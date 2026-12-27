@@ -9,13 +9,14 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import type { Placed } from "../world/placements.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 
-/** What two hands can lift: what the prompt calls it, and how fast (m/s) it leaves a throw, the lighter the faster, each a third or more past what its mass takes to knock a standing man down (`knocksDown`). A bench and a bike rack are too much for one man. Tuned by feel. */
-const LOADS = new Map<PrefabId, { text: string; speed: number }>([
-  [PREFAB.litterBin, { text: "Pick up the bin", speed: 8 }],
-  [PREFAB.newsBox, { text: "Pick up the news box", speed: 5.5 }],
+/** What two hands can lift: what the prompt calls it, and what it is in them; it leaves a throw a third or more past what its mass takes to knock a standing man down (`knocksDown`). A bench and a bike rack are too much for one man. */
+const LOADS = new Map<PrefabId, { text: string; id: number }>([
+  [PREFAB.litterBin, { text: "Pick up the bin", id: HELD.litterBin }],
+  [PREFAB.newsBox, { text: "Pick up the news box", id: HELD.newsBox }],
 ]);
 /** Thrown, it also goes up this fast (m/s). Tuned by feel. */
 const THROW_UP = 2;
@@ -63,12 +64,12 @@ type LoadsHost = {
   actorPlace(actor: number, out: ActorPlace): boolean;
   /** Whether player `car` was on his feet in the frame last read. */
   upright(car: number): boolean;
-  /** Where a load in player `car`'s hands has its middle as he is drawn, and its turn, into `out`; false while nothing says where he is. */
-  handsOf(car: number, out: HeldPose): boolean;
+  /** Where load `id` (`HELD`) in player `car`'s hands has its middle as he is drawn, and its turn, into `out`; false while nothing says where he is. */
+  handsOf(car: number, out: HeldPose, id: number): boolean;
   yawOf(car: number): number;
   /** The pool slot of the body that stands for player `car` (-1: none), and that body's two arms held out or let hang. */
   slotOf(car: number): number;
-  holdLoad(slot: number, held: boolean): void;
+  holdLoad(slot: number, held: boolean, id: number): void;
   wallBetween(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
   sendAct(kind: number, arg: number, eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, name?: Named | null): void;
 };
@@ -98,10 +99,15 @@ export function loadText(prefab: PrefabId): string {
   return LOADS.get(prefab)!.text;
 }
 
+/** What a `prefab` is in his hands (`HELD`). */
+export function loadId(prefab: PrefabId): number {
+  return LOADS.get(prefab)!.id;
+}
+
 /** How fast (m/s) a `prefab` leaves a throw along `yaw`, into `out`. */
 export function throwOf(prefab: PrefabId, yaw: number, out: THREE.Vector3): THREE.Vector3 {
-  const { speed } = LOADS.get(prefab)!;
-  return out.set(speed * detSin(yaw), THROW_UP, speed * detCos(yaw));
+  const { throwSpeed } = heldItem(loadId(prefab));
+  return out.set(throwSpeed * detSin(yaw), THROW_UP, throwSpeed * detCos(yaw));
 }
 
 /** The bins and news boxes players carry: the host's table of them (`MovedProps`), kept by the host from its own player's hands and its guests' acts, and every copy of them on this machine put where the table says. */
@@ -116,7 +122,7 @@ export class OpenWorldLoads {
   private letGo = new Uint16Array(0);
   /** Per placement, whose hands it was in last (-1: nobody's). */
   private last = new Int8Array(0);
-  /** Per player, whether his body's arms are out. */
+  /** Per player, whether his body's arms are out, and the load in his hands (`HELD`, 0: none). */
   private readonly laden = new Uint8Array(MAX_CARS);
   private readonly carries = new Uint8Array(MAX_CARS);
   /** Host: per player, for how long (s) he is given no load. */
@@ -325,14 +331,15 @@ export class OpenWorldLoads {
     for (let car = 0; car < MAX_CARS; car++) {
       if (this.carries[car] === 0 && this.laden[car] === 0) continue;
       const slot = this.host.slotOf(car);
-      if (slot >= 0) this.host.holdLoad(slot, this.carries[car] === 1);
-      this.laden[car] = this.carries[car]!;
+      if (slot >= 0) this.host.holdLoad(slot, this.carries[car]! > 0, this.carries[car]!);
+      this.laden[car] = this.carries[car]! > 0 ? 1 : 0;
     }
   }
 
   /** Load `index` is where player `car`'s hands are. */
   private inHands(index: number, car: number): void {
-    this.carries[car] = 1;
+    const id = loadId(this.host.race.props[index]!.prefab);
+    this.carries[car] = id;
     if (this.state[index] !== IN_HANDS) {
       if (this.state[index] === SLIDING) this.host.ragdolls.letGoProp(index, -1, _v.set(0, 0, 0));
       this.state[index] = IN_HANDS;
@@ -340,7 +347,7 @@ export class OpenWorldLoads {
     }
     this.clock[index] = this.clock[index]! + this.dt;
     _held.share = smoothstep(this.clock[index]! / LIFT_S);
-    if (this.host.handsOf(car, _held)) this.host.ragdolls.holdProp(index, _held);
+    if (this.host.handsOf(car, _held, id)) this.host.ragdolls.holdProp(index, _held);
   }
 
   /** Load `index` is in nobody's hands: a release is carried out once, and a guest's copy that came to rest elsewhere slides to where the host's lies. */

@@ -351,6 +351,7 @@ export class OpenWorldTraffic {
   spawnDrivenCar(resident: number, fromSpot: number, toSpot: number, options?: { urgent?: boolean; ambulance?: boolean; dueSeconds?: number }): DrivenCar | null {
     const count = this.parkingSpots.count;
     if (fromSpot < 0 || fromSpot >= count || toSpot < 0 || toSpot >= count || fromSpot === toSpot) return null;
+    if (this.kerb.dragged(fromSpot)) return null;
     const kerbCar = this.kerb.carAt(fromSpot);
     const stood = kerbCar < 0 ? null : this.context.ports.cars()[kerbCar]!.style.id;
     if (kerbCar >= 0) this.kerb.clearSpot(fromSpot);

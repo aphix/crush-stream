@@ -4,7 +4,7 @@ import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
 import { exitDoorOf, SEATS_NOTICE } from "../net/seats-codec.ts";
-import { ACT, ACT_KINDS, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
+import { ACT, ACT_KINDS, HOOK_CUT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
@@ -93,8 +93,8 @@ type ActPorts = {
   getOut(actor: number, door: number): number;
   /** Actor `actor` fires the hook along `ray`; `sawPerson`: his own reticle had lit a person, named in the act (`TetherDirector.fireFor`). */
   hookFire(actor: number, ray: LookRay, sawPerson: boolean): void;
-  /** Actor `actor` cuts his cables (`TetherDirector.cutFor`). */
-  hookCut(actor: number): void;
+  /** Actor `actor` cuts his cables (`TetherDirector.cutFor`), or with `heldOnly` calls off the first end he holds and keeps them (`letGoFor`). */
+  hookCut(actor: number, heldOnly: boolean): void;
   /** Actor `actor`'s winch reels or stops (`TetherDirector.reelFor`). */
   hookReel(actor: number, on: boolean): void;
 };
@@ -167,7 +167,7 @@ export class OpenWorldActs {
     if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.none : this.ports.getOut(actor, exitDoorOf(act.arg));
     if (act.kind === ACT.hookFire) return this.hearHookFire(actor, act);
     if (act.kind === ACT.hookCut) {
-      this.ports.hookCut(actor);
+      this.ports.hookCut(actor, act.arg === HOOK_CUT.held);
       return SEATS_NOTICE.none;
     }
     if (act.kind === ACT.hookReelOn || act.kind === ACT.hookReelOff) {

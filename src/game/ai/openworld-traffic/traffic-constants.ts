@@ -111,6 +111,8 @@ export const ARRIVED_DISTANCE = 0.8;
 export const ARRIVED_SPEED = 0.5;
 /** Seconds a driving car may stand still before it is towed, unless a person holds it (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
+/** A parked car farther than this (m) from the middle of its kerb space was dragged out of it: well past what a bump shifts one. */
+export const OFF_SPACE_M = 4;
 
 /** No car appears within this far (m) of a player's car, seen or not: it would show up behind the camera. */
 export const SPAWN_CLEAR = 30;

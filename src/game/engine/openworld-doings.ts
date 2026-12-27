@@ -1,9 +1,10 @@
 import { hypot2 } from "../kernel/physics-core.js";
-import { BODY_POSTURE, CUP_SLOT, DOING } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING } from "../net/body-codec.ts";
+import { useAfter } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { isTasted } from "../world/openworld/held-items.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
-import { CupGrip } from "./cup-grip.ts";
 import { ActFigure } from "./onfoot-figure.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
@@ -30,7 +31,7 @@ type DoingsWorld = {
   crowdSeconds(): number;
   /** The pool slot of the body that stands for player `car`, -1 for none, and that body's world. */
   slotOf(car: number): number;
-  host: Pick<BodyHost, "torso" | "veil" | "holdCup"> | null;
+  host: Pick<BodyHost, "torso" | "veil"> | null;
   /** A hand is on animal `civilian` for `seconds` (0: it lets go) from (x, z), and it likes it or not. */
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
 };
@@ -43,17 +44,17 @@ export function likesHand(dog: boolean, civilian: number, seconds: number): bool
   return dog || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
 }
 
-/** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and his hand holds his cup. */
+/** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and he sips and bites as his counter says. */
 export class OpenWorldDoings {
   private readonly world: DoingsWorld;
   private readonly figures = Array.from({ length: MAX_CARS }, () => new ActFigure());
-  private readonly cups = Array.from({ length: MAX_CARS }, () => new CupGrip());
-  /** Per player: whether his record was here last frame, the doing and target his figure last began (-1: none since he did nothing), the animal under his hand (-1: none), the pool slot veiled for him (-1: none) and his sips so far. */
+  /** Per player: whether his record was here last frame, the doing and target his figure last began (-1: none since he did nothing), the animal under his hand (-1: none), the pool slot veiled for him (-1: none), his sips so far and the seconds since the last. */
   private readonly seen = new Uint8Array(MAX_CARS);
   private readonly ran = new Int32Array(MAX_CARS).fill(-1);
   private readonly petted = new Int32Array(MAX_CARS).fill(-1);
   private readonly veiled = new Int16Array(MAX_CARS).fill(-1);
   private readonly sips = new Uint8Array(MAX_CARS);
+  private readonly usedFor = new Float32Array(MAX_CARS).fill(Infinity);
   /** The frame's seconds (a double handed across a call is boxed; a field is written in place). */
   private dt = 0;
 
@@ -87,15 +88,6 @@ export class OpenWorldDoings {
     return false;
   }
 
-  /** Player `car` is on foot in the frame last read. */
-  sees(car: number): boolean {
-    return this.world.players.armsSeen[car] === 1;
-  }
-
-  cupOf(car: number): CupGrip {
-    return this.cups[car]!;
-  }
-
   /** The way player `car` faces as he is drawn (rad). */
   yawOf(car: number): number {
     const figure = this.figures[car]!;
@@ -121,28 +113,25 @@ export class OpenWorldDoings {
   private forget(car: number): void {
     this.seen[car] = 0;
     this.ran[car] = -1;
-    this.cups[car]!.drop();
+    this.world.players.poses.held[car] = 0;
     this.figures[car]!.end();
     this.world.players.figured[car] = 0;
     this.letGo(car);
     this.unveil(car);
   }
 
-  /** The cup in his hand, and the sips his counter shows. */
+  /** What is in his hand, and how far through the sip or bite his counter last showed. */
   private hold(car: number): void {
-    const { players, host } = this.world;
-    const cup = this.cups[car]!;
+    const { players } = this.world;
+    const { held, use } = players.poses;
+    const id = players.armsWeapon[car]!;
     const shots = players.armsShots[car]!;
-    const holds = players.armsWeapon[car] === CUP_SLOT;
-    if (holds && !cup.held) cup.take();
-    else if (holds && shots !== this.sips[car]) cup.raise();
+    if (id !== held[car]) this.usedFor[car] = Infinity;
+    else if (shots !== this.sips[car]) this.usedFor[car] = 0;
+    else this.usedFor[car] = this.usedFor[car]! + this.dt;
     this.sips[car] = shots;
-    const held = cup.held;
-    if (!holds) cup.drop();
-    if (!held) return;
-    cup.frame(this.dt);
-    const slot = this.world.slotOf(car);
-    if (slot >= 0) host?.holdCup(slot, cup.grip());
+    held[car] = id;
+    use[car] = isTasted(id) ? useAfter(id, this.usedFor[car]!) : 0;
   }
 
   /** His figure begins what his record says he does, carries it on, and gets up once the record says another thing. */
@@ -168,14 +157,13 @@ export class OpenWorldDoings {
         figure.step();
       }
     }
-    players.poses.cup[car] = this.cups[car]!.grip();
     players.figured[car] = figure.active ? 1 : 0;
     if (!figure.active) {
       this.letGo(car);
       this.unveil(car);
       return;
     }
-    figure.holdCup(this.cups[car]!);
+    figure.holds(players.armsWeapon[car]!, players.poses.use[car]!);
     players.standIn(car, figure.pose);
     this.veil(car);
   }

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { RAPIER, THING, thingCode, WORLD } from "../contact/tether.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { driverLook } from "../present/driver-look.ts";
+import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { PREFAB } from "../world/constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -118,6 +119,56 @@ describe("given the real engine in the open world, its player on foot", () => {
     rig.run(TOW_S);
     if (empty) expect(car.velocity.length(), "cut loose, it stands on its brakes again (m/s)").toBeLessThan(0.1);
     car.spawnFacing(FAR_M, FAR_M, 0, 0);
+  });
+
+  it("when he holds a first end with a cable out, then a right click, G and the pad's B each call it off and the cable stays; a right button held to aim does not", () => {
+    rig.getOut();
+    rig.press("Digit0");
+    const { engine } = rig;
+    const actor = engine["seat"].carIndex;
+    const tethers = engine["world"].tethers;
+    const car = rig.cars()[0]!.group.position;
+    const slot = tethers.open(actor);
+    tethers.setEnd(slot, 0, 0, 0, 0, 0);
+    tethers.setEnd(slot, 1, WORLD, car.x, car.y, car.z + 5);
+    tethers.fit(slot, rig.cars());
+    const hold = engine.tether["holds"][actor]!;
+    const right = (type: "pointerdown" | "pointerup", at: number): void => {
+      const event = Object.assign(new Event(type), { button: 2 });
+      Object.defineProperty(event, "timeStamp", { value: at });
+      engine[type === "pointerdown" ? "onArmsDown" : "onArmsUp"](event as PointerEvent);
+    };
+    const ways: [string, () => void, boolean][] = [
+      ["a right click", () => (right("pointerdown", 0), right("pointerup", 120)), false],
+      ["an aim", () => (right("pointerdown", 0), right("pointerup", 900)), true],
+      ["G", () => rig.press("KeyG"), false],
+      ["the pad's B", () => ((engine["touch"].tapped |= 1 << PAD_BUTTON.east), rig.run(FRAME)), false],
+    ];
+    for (const [way, act, held] of ways) {
+      hold.held = true;
+      act();
+      expect(hold.held, `held after ${way}`).toBe(held);
+      expect(tethers.isAlive(slot), `the cable after ${way}`).toBe(true);
+    }
+    engine.tether.cut();
+  });
+
+  it("when his car is stood somewhere else with a cable on it, then the cable goes (the towed car crept after it across the city)", () => {
+    rig.getOut();
+    const tethers = rig.engine["world"].tethers;
+    const own = rig.cars()[0]!;
+    const { x, y, z } = own.group.position;
+    const slot = tethers.open(rig.engine["seat"].carIndex);
+    tethers.setEnd(slot, 0, 0, 0, 0, 0);
+    tethers.setEnd(slot, 1, WORLD, x, y, z + 5);
+    tethers.fit(slot, rig.cars());
+    rig.run(FRAME);
+    expect(tethers.isAlive(slot), "control: before").toBe(true);
+    rig.engine["race"]["place"](own, x + 2, z, own.yaw, y);
+    expect(tethers.isAlive(slot), "set upright beside where it lay").toBe(true);
+    rig.engine["race"]["place"](own, x + 100, z, own.yaw, y);
+    expect(tethers.isAlive(slot), "after").toBe(false);
+    own.spawnFacing(start.x, start.z, start.yaw, 0);
   });
 
   it("when a cable is tied between a standing bin and the ground, then the bin is off its spot for the rules and the host's guests are told; the other bins stand", () => {

@@ -6,6 +6,7 @@ import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -13,6 +14,7 @@ import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readFoot, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { blankStance, walkStance, type Stance } from "./people.ts";
+import { raisedAt } from "./hand-grips.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** One civilian's drawing state: where she stands, her walk, and the activity (`ACTIVITY`) she is in. */
@@ -49,16 +51,18 @@ export type ActivityPose = {
   gazeYaw: number;
   gazePitch: number;
   gazeTorso: number;
-  /** A cup in the +x hand: 0 none, to 1 as the hand closes on it, to 2 at the mouth; any at all keeps a clip's main limbs on the other side. */
-  cup: number;
+  /** What is in the +x hand (`HELD`), which keeps a clip's main limbs on the other side, and how far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
+  held: number;
+  use: number;
 };
 
 const ACTIVITY_NAMES = Object.keys(ACTIVITY) as ActivityName[];
 const ACTIVITY_CODES = ACTIVITY_NAMES.length;
-/** Which side a clip's main limbs take: the civilian's dominant one, the partner's, or her right (-x) always. */
-const CLIP_SIDE = { handed: 0, partner: 1, right: 2 } as const;
-/** The mirroring that puts a clip's main limbs on her -x side (her right). */
+/** Which side a clip's main limbs take: the civilian's dominant one, the partner's, her right (-x) always, or the hand that holds things. */
+const CLIP_SIDE = { handed: 0, partner: 1, right: 2, held: 3 } as const;
+/** The mirroring that puts a clip's main limbs on her -x side (her right), and on the side of the hand that holds things. */
 const MAIN_ON_MINUS_X = 0;
+const MAIN_ON_PLUS_X = 1;
 const TIME_TOLERANCE = 1e-9;
 
 /** Fails at load on a track that would misbehave: keys out of order, a loop that does not close, a clip's keys past its length. */
@@ -294,9 +298,10 @@ function fillBase(pose: ActivityPose): void {
   if (pose.speed > WALKING_ABOVE) fillWalk(pose);
 }
 
-/** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, toward a partner it reacts to, else her handedness. */
+/** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, clear of what she holds or moving it, toward a partner it reacts to, else her handedness. */
 function mirrorIndexOf(pose: ActivityPose, side: number): number {
-  if (side === CLIP_SIDE.right || pose.cup > 0) return MAIN_ON_MINUS_X;
+  if (pose.held !== HELD.none && side === CLIP_SIDE.held) return MAIN_ON_PLUS_X;
+  if (side === CLIP_SIDE.right || pose.held !== HELD.none) return MAIN_ON_MINUS_X;
   if (side === CLIP_SIDE.partner && pose.hasPartner && Math.abs(pose.bearing) > BEARING_DEAD_ZONE) return pose.bearing > 0 ? 1 : 0;
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
@@ -734,30 +739,41 @@ function restHands(): void {
   }
 }
 
-/** The +x hand's fingertips with a cup (m): how far over the waist, ahead and out she holds it, clear over a table. Tuned by eye. */
-const CUP_HELD = { over: 0.28, ahead: 0.38, out: 0.2 } as const;
-const CUP_SIDE = 1;
+/** The fingertips of the hand that holds something (both hands', of a load), by how it is carried (m): how far over the waist, ahead and out: a drink clear over a table, a gun held out, a phone at the ear, a broom's shaft and a load before the chest; what hangs leaves the arm to the walk. Tuned by eye, as `HOLD_ARM` holds a body's. */
+const HOLD_HAND = {
+  upright: { over: 0.28, ahead: 0.38, out: 0.2 },
+  aimed: { over: 0.47, ahead: 0.6, out: 0.22 },
+  ear: { over: 0.78, ahead: 0.02, out: 0.14 },
+  pole: { over: 0.2, ahead: 0.36, out: 0.22 },
+  front: { over: 0.24, ahead: 0.44, out: 0.24 },
+  hanging: null,
+} as const satisfies Record<Carry, { over: number; ahead: number; out: number } | null>;
+const HELD_SIDE = 1;
 
-function holdCup(pose: ActivityPose): void {
-  const held = Math.min(1, pose.cup);
-  if (held <= NEGLIGIBLE_WEIGHT) return;
-  const arm = armChannel(CUP_SIDE, 0);
-  const up = HIP_Y + CUP_HELD.over - channels[CHANNEL.pelvisDrop]!;
-  const reaching = channels[arm + ARM.hand]!;
-  // A hand already on its way somewhere eases over from there; an idle one eases by its reach alone.
-  const share = reaching > NEGLIGIBLE_WEIGHT ? held : 1;
-  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + share * (up - channels[arm + ARM.handY]!);
-  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + share * (CUP_HELD.ahead - channels[arm + ARM.handZ]!);
-  channels[arm + ARM.handOut] = channels[arm + ARM.handOut]! + share * (CUP_HELD.out - channels[arm + ARM.handOut]!);
-  channels[arm + ARM.hand] = Math.max(reaching, held);
-  channels[arm + ARM.roll] = channels[arm + ARM.roll]! * (1 - held);
+/** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
+const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || CLIP_SIDES[pose.activity] !== CLIP_SIDE.held);
+
+/** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. */
+function holdItem(pose: ActivityPose): void {
+  if (!armHolds(pose)) return;
+  const { carry, hands } = heldItem(pose.held);
+  const at = HOLD_HAND[carry];
+  if (at === null) return;
+  for (let side = HELD_SIDE; side > HELD_SIDE - hands; side--) {
+    const arm = armChannel(side, 0);
+    channels[arm + ARM.handY] = HIP_Y + at.over - channels[CHANNEL.pelvisDrop]!;
+    channels[arm + ARM.handZ] = at.ahead;
+    channels[arm + ARM.handOut] = at.out;
+    channels[arm + ARM.hand] = 1;
+    channels[arm + ARM.roll] = 0;
+  }
 }
 
-/** The arm on its way from where the cup is held (`solveHands`) to her lips. */
+/** The arm on its way from where a thing is held (`solveHands`) to her lips. */
 function sip(pose: ActivityPose): void {
-  const raised = pose.cup - 1;
+  const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
-  const arm = armChannel(CUP_SIDE, 0);
+  const arm = armChannel(HELD_SIDE, 0);
   channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);
   channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing - channels[arm + ARM.swing]!);
   channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist - channels[arm + ARM.twist]!);
@@ -813,11 +829,11 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
-  holdCup(pose);
+  holdItem(pose);
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);
   // Feet a clip plants have stopped walking: a clip begins in the walk's pose and plants them a frame later, which is eased as a stop is.
-  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE && channels[CHANNEL.plant]! < 1 ? 1 : 0, channels);
+  smoothing?.apply(civilian, pose.activity, pose.speed > WALKING_ABOVE && channels[CHANNEL.plant]! < 1 ? 1 : 0, channels, pose.held);
   renderRig(sink, slot, pose, channels);
 }

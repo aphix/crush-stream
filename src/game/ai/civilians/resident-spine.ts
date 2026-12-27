@@ -176,6 +176,11 @@ export const EVENT_KINDS = {
   // CityServices
   serviceCar: { about: "which car is the bus or the rubbish truck", remark: null, brain: [] },
   serviceOut: { about: "the bus or the rubbish truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  // Hands
+  litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
+  litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
+  spotX: { about: "where the litter is, west to east", remark: null, brain: SECOND_PARTY },
+  spotZ: { about: "where the litter is, north to south", remark: null, brain: SECOND_PARTY },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /** The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. */

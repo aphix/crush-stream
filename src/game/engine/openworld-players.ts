@@ -2,7 +2,7 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
-import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, heldOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
@@ -48,8 +48,8 @@ function lookHash(look: DriverLook): number {
   return (Math.imul(h, 31) + (look.tie ?? -1)) | 0;
 }
 
-/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, and how he holds a cup (`CrowdPoses.cup`). */
-export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; cup: number };
+/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, what is in his hand (`HELD`) and how far through a use of it he is (`CrowdPoses.use`). */
+export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; held: number; use: number };
 
 /** What a guest's own walker is told (`obey`): the engine's ports to knock it, to stagger it and to drag it. */
 type OwnWalkerPorts = { knockWalker(vx: number, vy: number, vz: number): boolean; staggerWalker(dirX: number, dirZ: number): void; dragWalker(t: BodyMotion): void };
@@ -91,7 +91,7 @@ export class OpenWorldPlayers {
   private ownShots = 0;
   private readonly ownFar = new Float32Array(3);
   /** Host: per guest, the arms byte and the far end of his latest shot (m) as his machine last sent them. */
-  private readonly footArms = new Uint8Array(MAX_CARS);
+  private readonly footArms = new Uint16Array(MAX_CARS);
   private readonly footFar = new Float32Array(3 * MAX_CARS);
   /** This machine's own player and, on the host, each guest as his machine last sent it: what he does (`DOING`) and at which seat, animal or place. */
   private readonly saysDoing = new Uint8Array(MAX_CARS);
@@ -139,7 +139,8 @@ export class OpenWorldPlayers {
     poses.activity[car] = figure.activity;
     poses.activityClock[car] = figure.clock;
     poses.activityLeft[car] = figure.left;
-    poses.cup[car] = figure.cup;
+    poses.held[car] = figure.held;
+    poses.use[car] = figure.use;
   }
 
   /** Host: guest `car`'s walker as his machine sent it, heard at wall second `now`. */
@@ -387,9 +388,9 @@ export class OpenWorldPlayers {
     }
   }
 
-  /** This machine's player holds weapon slot `slot` (`WEAPON_ORDER` of the arms) from now on. */
-  setOwnWeapon(slot: number): void {
-    this.ownWeapon = slot;
+  /** This machine's player holds thing `held` (`HELD`) from now on. */
+  setOwnWeapon(held: number): void {
+    this.ownWeapon = held;
   }
 
   /** This machine's player took a sip: his counter steps, as a shot's does. */
@@ -399,7 +400,12 @@ export class OpenWorldPlayers {
 
   /** This machine's player fired: his shot counter steps (it wraps) and the far end of his tracer is (x, y, z). */
   noteShot(x: number, y: number, z: number): void {
-    this.ownShots = (this.ownShots + 1) & SHOT_COUNT_MASK;
+    this.noteSip();
+    this.noteSpot(x, y, z);
+  }
+
+  /** Where this machine's player last put something, or took it from. */
+  noteSpot(x: number, y: number, z: number): void {
     this.ownFar[0] = x;
     this.ownFar[1] = y;
     this.ownFar[2] = z;
@@ -414,7 +420,7 @@ export class OpenWorldPlayers {
       if (frame.kind[at] !== BODY_KIND.player || car === ownCar || car >= MAX_CARS) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, this.armsPlace[car]!);
       this.armsSeen[car] = 1;
-      this.armsWeapon[car] = weaponOfArms(frame.arms[at]!);
+      this.armsWeapon[car] = heldOfArms(frame.arms[at]!);
       this.armsShots[car] = shotsOfArms(frame.arms[at]!);
       this.doing[car] = doingOf(frame.activity[at]!);
       this.doingAt[car] = frame.target[at]!;

@@ -44,12 +44,36 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
+import { LITTER } from "./litter-table.ts";
+import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { applyServiceOut } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { noteEvent } from "./society-day.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** An event's subject is a u16 on the wire: a spot's axis goes in centimetres from the map's middle, and a piece's kind and height (cm) share one. */
+const WORD = 65536;
+const LITTER_KINDS = 8;
+/** The host's piece and a peer's lie within this far (m) of each other. */
+const PICKED_WITHIN = 0.3;
+
+/** The subject of a `spotX` or `spotZ` event for `metres`. */
+export function spotSubject(metres: number): number {
+  return Math.max(0, Math.min(WORD - 1, Math.round(metres * CENTIMETRES_PER_METRE) + WORD / 2));
+}
+
+/** The subject of a `litterDown` event: a piece of `kind` (`LITTER`) lying `height` m over the ground. */
+export function litterSubject(kind: number, height: number): number {
+  return kind + LITTER_KINDS * Math.max(0, Math.min(WORD / LITTER_KINDS - 1, Math.round(height * CENTIMETRES_PER_METRE)));
+}
+
+/** The subject of the event at `at` when it is a `kind` of second `seconds`, else -1. */
+function partyAt(events: ArrayLike<number>, at: number, kind: number, seconds: number): number {
+  const named = events[at + 1]!;
+  return at + EVENT_TRIPLE <= events.length && events[at] === kind && events[at + 2] === seconds && Number.isInteger(named) && named >= 0 && named < WORD ? named : -1;
 }
 
 function nextHourTick(tick: number): number {
@@ -78,6 +102,13 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       if (!subjectInRange(state, EVENT_KIND.knock, subject)) continue;
       if (party === EVENT_KIND.alongside && subjectInRange(state, EVENT_KIND.knock, named)) subject += state.capacity * (named + 1);
     }
+    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) {
+      const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
+      const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
+      if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
+      at += 2 * EVENT_TRIPLE;
+      subject += WORD * (x + WORD * z);
+    }
     if (!subjectInRange(state, kind, subject)) continue;
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
@@ -94,6 +125,7 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
+  if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   return (kind === EVENT_KIND.knock || kind === EVENT_KIND.crime || kind === EVENT_KIND.bust || kind === EVENT_KIND.jaywalk || kind === EVENT_KIND.ambulance) && subject < state.capacity;
@@ -131,6 +163,19 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   markDirty(state, resident);
 }
 
+/** A player's litter event (`subject` as `queueEvents` packs it): the piece lies there from now on, or the one there is gone. */
+function applyLitter(state: CityState, kind: number, subject: number, tick: number): void {
+  const what = subject % WORD;
+  const x = ((Math.floor(subject / WORD) % WORD) - WORD / 2) / CENTIMETRES_PER_METRE;
+  const z = (Math.floor(subject / (WORD * WORD)) - WORD / 2) / CENTIMETRES_PER_METRE;
+  if (kind === EVENT_KIND.litterDown) {
+    dropLitter(state, what % LITTER_KINDS, x, z, tick, Math.floor(what / LITTER_KINDS) / CENTIMETRES_PER_METRE);
+    return;
+  }
+  const slot = litterNear(state, x, z, PICKED_WITHIN);
+  if (slot >= 0) takeLitter(state, slot);
+}
+
 /** A crash near the garage gets the mechanic out to look: from the garage, to the wreck (or the next door over when the garage itself was hit). */
 function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): void {
   const garage = state.index.placeByName.get(PLACE_NAMES.garage);
@@ -160,6 +205,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
