@@ -91,12 +91,13 @@ export function carryToPrevious(builder: NodeBuilder, shift: Node<"vec3">): void
   if (wantsLastFrame(builder)) positionPrevious.addAssign(shift);
 }
 
-/** What a material writes to the velocity target: its motion; a surface seen through weights it by its alpha (so it blends into the motion behind it), and an additive one writes none. */
-const motionOf = (velocity: Node<"vec2">): Node<"vec4"> =>
+/** What a material writes to the velocity target: its motion and, `ranged`, one over its distance from the eye (0 for the sky); a surface seen through weights them by its alpha (so it blends into the motion behind it), and an additive one writes none. */
+const motionOf = (velocity: Node<"vec2">, ranged: boolean): Node<"vec4"> =>
   Fn((builder) => {
-    const { material } = builder;
-    if (material === null || !material.transparent) return vec4(velocity, 0, 1);
-    return material.blending === THREE.AdditiveBlending ? vec4(0) : vec4(velocity, 0, output.a);
+    const { material, object } = builder;
+    const nearness = ranged && object.name !== SKY_DOME_NAME ? modelViewMatrix.mul(positionLocal).z.negate().reciprocal() : 0;
+    if (material === null || !material.transparent) return vec4(velocity, nearness, 1);
+    return material.blending === THREE.AdditiveBlending ? vec4(0) : vec4(velocity, nearness, output.a);
   })();
 
 /** What a material writes to the reactive mask: a surface seen through flags its pixels by its alpha, which the upscaler reads as "favour this frame over history"; an opaque one clears them. */
@@ -111,14 +112,14 @@ function besideColour(outputs: MRTNode, names: readonly string[]): MRTNode {
   return outputs;
 }
 
-/** The scene pass's outputs for the upscaler: the colour, the velocity and the reactive mask. */
-export function sceneOutputs(velocity: VelocityNode): MRTNode {
-  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2")), [REACTIVE_OUTPUT]: reactiveFlag() }), ["velocity", REACTIVE_OUTPUT]);
+/** The scene pass's outputs for the upscaler: the colour, the velocity (`ranged` when the motion blur reads it too) and the reactive mask. */
+export function sceneOutputs(velocity: VelocityNode, ranged = false): MRTNode {
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2"), ranged), [REACTIVE_OUTPUT]: reactiveFlag() }), ["velocity", REACTIVE_OUTPUT]);
 }
 
-/** The scene pass's outputs for the motion blur at native size: the colour and the velocity. */
+/** The scene pass's outputs for the motion blur at native size: the colour and the velocity with the distance, so the pass need not keep its multisampled depth. */
 export function motionOutputs(velocity: VelocityNode): MRTNode {
-  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2")) }), ["velocity"]);
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2"), true) }), ["velocity"]);
 }
 
 /** What three's after-draw event nodes hold that is ours to guard: the node's kind and its callback. */

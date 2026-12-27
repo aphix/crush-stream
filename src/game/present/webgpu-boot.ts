@@ -74,18 +74,18 @@ function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; disp
 /**
  * One frame pipeline: the scene pass alone or, when `upscaled`, the scene drawn at `fraction` of the canvas per side and reconstructed to the canvas by the upscaler (the velocity it writes is
  * `budgetedVelocity`), then the post chain `kind` (`setPost`). The post chain takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
- * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing but the motion blur (`effects`) reads the scene's depth after a native pass.
+ * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing reads the scene's depth after a native pass.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
 export function makeFramePipeline({ renderer, looks, environment, mirror, turn, effects }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
-  const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: effects.blur });
+  const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
   let upscaler: UpscalerNode | null = null;
   if (upscaled) {
     const velocity = budgetedVelocity();
-    scenePass.setMRT(sceneOutputs(velocity));
+    scenePass.setMRT(sceneOutputs(velocity, effects.blur));
     scenePass.setResolutionScale(fraction);
     const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity, reactive: scenePass.getTextureNode(REACTIVE_OUTPUT) });
     disposers.push(() => reconstructed.dispose());
@@ -95,7 +95,7 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
     scenePass.setMRT(motionOutputs(budgetedVelocity()));
   }
   // Asked for here and not by the chain that reads it: the pass makes a target for the outputs asked for by its first draw.
-  const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null;
+  const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), camera } : null;
   const chains = new PostChains((next) =>
     postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: next === "high" ? motion : null }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
   );

@@ -146,10 +146,10 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
     expect(kept).toBe("colour false, depth false, resolved colour true");
   });
 
-  it("when the address asks for the motion blur, then the pass writes the motion beside the colour, both resolved, and keeps its depth for the blur to read", async () => {
+  it("when the address asks for the motion blur, then the pass writes the motion beside the colour, both resolved, and still keeps no multisampled texture", async () => {
     const { textures, kept } = await targetsOf(4, "?gpu=webgpu&blur=1");
     expect(textures).toBe("output 1, output-msaa 4, velocity 1, velocity-msaa 4, depth 4");
-    expect(kept).toBe("colour false, depth true, resolved colour true");
+    expect(kept).toBe("colour false, depth false, resolved colour true");
   });
 
   it("when the address asks for the motion blur, then no see-through material of any blending asks for the alpha of an output that has none: the browser refuses its pipeline, and it is not drawn", async () => {
