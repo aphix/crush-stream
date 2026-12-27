@@ -252,7 +252,7 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   if (row.moods === ANY_MOOD ? mood === MOOD.afraid : ((row.moods >> mood) & 1) === 0) return false;
   if (!isHourIn(hour, row.hours[0], row.hours[1])) return false;
   if (row.from === FROM.home && current !== intAt(state, resident, RESIDENT_INT.home)) return false;
-  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
+  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || (state.weighing?.dwelt ?? tick - intAt(state, resident, RESIDENT_INT.arriveTick)) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;
 }
 
@@ -273,6 +273,7 @@ export function considerInteractions(state: CityState, resident: number, current
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
+    state.weighing?.options.push({ purpose: row.purpose, place, row: at, score: utility });
     if (utility <= best) continue;
     best = utility;
     state.chosenRow = at;

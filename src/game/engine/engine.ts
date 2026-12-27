@@ -100,7 +100,7 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
-import type { ChaseHud, LookAtHud } from "../hud/hud-store.ts";
+import type { ChaseHud, CrashHudState, LookAtHud } from "../hud/hud-store.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { TetherDirector } from "./engine-tether.ts";
 import { ownLook } from "../present/driver-look.ts";
@@ -919,6 +919,15 @@ export class CrashEngine extends EngineGarage {
     return this.openWorld.lookAt();
   }
 
+  protected override thoughtsHud(): Pick<CrashHudState, "heads" | "mind" | "society"> {
+    return this.openWorld.thoughts;
+  }
+
+  /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
+  layHeads(ids: readonly number[], width: number, height: number): Float32Array {
+    return this.openWorld.thoughts.lay(ids, this.camera, width, height);
+  }
+
   protected override bustText(): ChaseHud | null {
     return this.openWorld.bustOf(this.race.self);
   }
@@ -1735,6 +1744,7 @@ export class CrashEngine extends EngineGarage {
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
+    this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
     this.poseCup(wallDt);
     this.onFoot.interact.carry.pose(wallDt);

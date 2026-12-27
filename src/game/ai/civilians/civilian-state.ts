@@ -28,6 +28,12 @@ import { PathFinder } from "./walk-path.ts";
 /** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
 export type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
 
+/** A candidate a decision weighed: what for, where, the interaction row that offered it (-1: a need) and its utility. */
+export type WeighedOption = { purpose: number; place: number; row: number; score: number };
+
+/** What a replayed decision notes for the debug view (`weighLastDecision`); `dwelt` is how long (ticks) she had been where she was, which her row no longer says. */
+type Weighing = { options: WeighedOption[]; dwelt: number };
+
 /** The whole society and crowd of the city as typed arrays; the worker and the main thread each hold one and keep it equal by the same pure steps. */
 export class CityState {
   readonly seed: number;
@@ -96,6 +102,8 @@ export class CityState {
   chosenRow = -1;
   chosenPartner = NO_PLACE;
   scratchPartner = NO_PLACE;
+  /** Set only while a decision is replayed for the debug view: the candidates are noted here. */
+  weighing: Weighing | null = null;
 
   constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number) {
     this.seed = seed;

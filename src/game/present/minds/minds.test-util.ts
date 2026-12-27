@@ -51,6 +51,11 @@ export class StandInWorker {
     this.onmessage?.(new MessageEvent("message", { data: message }));
   }
 
+  /** The model's words for the last ask it was sent. */
+  answer(text: string): void {
+    this.reply({ kind: "answer", id: this.lastAsk(), text });
+  }
+
   /** The id of the last ask sent, -1 for none. */
   lastAsk(): number {
     for (let at = this.sent.length - 1; at >= 0; at--) {
