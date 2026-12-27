@@ -1,11 +1,11 @@
 import { tickAt } from "./civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, PLAN_LEAD_TICKS } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE } from "./civilian-constants.ts";
 import { EVENT_LOG_CAPACITY, NOT_A_CIVILIAN } from "./civilian-crowd-constants.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 
 export const NO_EVENTS: readonly number[] = [];
 
-/** The crowd's event log (kind, subject, crowd seconds triples) and the batch of them queued for the brain's next plan. */
+/** The crowd's event log (kind, subject, crowd seconds triples) and the batch of them queued for the brain. */
 export class CrowdEventLog {
   private readonly remote: CivilianRemote;
   private readonly log = new Float64Array(EVENT_LOG_CAPACITY * EVENT_TRIPLE);
@@ -15,8 +15,6 @@ export class CrowdEventLog {
   private replayed = 0;
   private readonly batch: Float64Array;
   private batchCount = 0;
-  /** The newest tick posted to the brain, kept in step with the remote's own: an event is posted at the next one. */
-  private postedThrough = -1;
 
   constructor(capacity: number, remote: CivilianRemote) {
     this.remote = remote;
@@ -40,11 +38,6 @@ export class CrowdEventLog {
       }
     }
     return first;
-  }
-
-  /** The brain has been advanced through `tick`: the next event is posted past the plans it has made ahead. */
-  advanced(tick: number): void {
-    this.postedThrough = Math.max(this.postedThrough, tick + PLAN_LEAD_TICKS);
   }
 
   /** After the catch-up, the log's events still to come (the host's clock is ahead of a client's) go to the brain as heard ones do. */
@@ -93,11 +86,10 @@ export class CrowdEventLog {
     this.batch[at + 2] = seconds;
   }
 
-  /** The queued events go to the brain with the next tick it has not been asked to plan, so a knock hides its civilian at once and every peer gets the plan its events ride. */
+  /** The queued events go to the brain now, so a knock hides its civilian at once. */
   postBatch(): void {
     if (this.batchCount === 0) return;
-    this.postedThrough++;
-    this.remote.post(this.postedThrough, this.batch.subarray(0, this.batchCount * EVENT_TRIPLE));
+    this.remote.tell(this.batch.subarray(0, this.batchCount * EVENT_TRIPLE));
     this.batchCount = 0;
   }
 }

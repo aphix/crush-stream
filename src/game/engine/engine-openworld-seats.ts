@@ -296,25 +296,36 @@ export class OpenWorldSeats {
     return true;
   }
 
-  /** A guest takes back his last `askIn`: a get-out naming no door, which frees the seat the host gave him for it, if any, while he is still on foot (`getOut`). The host reads no eye off it. */
+  /** A guest takes back his last `askIn`: a get-out naming no door, which frees the seat the host gave him for it, if any, while he is still on foot (`getOut`). */
   cancelIn(): void {
-    this.ports.place(this.ports.self(), _place);
-    this.ports.sendAct(ACT.getOut, exitDoorArg(0), _place, _up);
+    this.sendOut(0);
     this.askedAct = -1;
   }
 
-  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`). */
+  /** A guest on foot gives back a seat the table has him in and waits for the answer: free, or his when a reset gave it (`getOut`). */
+  giveBack(): void {
+    this.sendOut(0);
+    this.askedAct = this.ports.lastAct();
+  }
+
+  /** A guest's get-out by the door at x sign `side` (0: none) goes to the host, which reads no eye off it. */
+  private sendOut(side: number): void {
+    this.ports.sendAct(ACT.getOut, exitDoorArg(side), _eye, _up);
+  }
+
+  /** This machine's player asks to get out of his seat: carried out here by the host and solo. A guest sends the host the door he will climb out by (`exitDoorArg`), and is refused here when his own machine finds no door with room, unless he is still on foot (`getOut`).
+   * One whom the host has in no seat has nothing to wait for; the host is told all the same, since a reset of his may be on its way to seat him. */
   askOut(): number {
-    if (this.ports.guest()) {
-      const body = this.ports.cars()[this.myCar()];
-      if (body === undefined) return this.refuse(SEATS_NOTICE.noCar);
-      const side = this.myExitSide();
-      if (side === 0 && !this.ports.place(this.ports.self(), _place)) return this.refuse(SEATS_NOTICE.doorBlocked);
-      this.ports.sendAct(ACT.getOut, exitDoorArg(side), body.group.position, _up);
-      this.askedAct = this.ports.lastAct();
-      return ASK.sent;
+    if (!this.ports.guest()) return this.refuse(this.getOut(this.ports.self()));
+    if (this.myCar() < 0) {
+      this.sendOut(seatDoorSide(SEAT_DRIVER));
+      return ASK.done;
     }
-    return this.refuse(this.getOut(this.ports.self()));
+    const side = this.myExitSide();
+    if (side === 0 && !this.ports.place(this.ports.self(), _place)) return this.refuse(SEATS_NOTICE.doorBlocked);
+    this.sendOut(side);
+    this.askedAct = this.ports.lastAct();
+    return ASK.sent;
   }
 
   private refuse(notice: number): number {
@@ -342,6 +353,7 @@ export class OpenWorldSeats {
       const present = actor === this.ports.self() || this.ports.peer(actor);
       if (present && this.known[actor] === 0) {
         this.known[actor] = 1;
+        this.byReset[actor] = 0;
         this.table.sit(actor, actor, SEAT_DRIVER);
         this.lastDriven[actor] = actor;
       } else if (!present && this.known[actor] === 1) {

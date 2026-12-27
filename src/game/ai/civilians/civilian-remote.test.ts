@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, EVENT_KIND, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, NEVER_TICK, PLAN_LEAD_TICKS, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { answerDigest, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
@@ -215,6 +215,21 @@ describe("given the crowd's frame loop advancing the brain a tick at a time", ()
     expect(firstMismatch(plans.map((plan) => plan.tick), [0, 1, 2, 3, 4, 5, 6, 7]), "ticks planned, in order, four ahead of the last advanced").toBeUndefined();
     expect(plans[0]!.events.length, "numbers in the first plan's events").toBe(3);
     expect(plans[1]!.events.length, "numbers in the second plan's events").toBe(0);
+  });
+});
+
+describe("given a crowd that tells its brain of ten people run down within a tick, each on its own", () => {
+  // mutation: sed -i 's/^    this.sendPlan(this.postedThrough, events);/    this.sendPlan(this.postedThrough + 1, events);/' src/game/ai/civilians/civilian-remote.ts
+  it("when they are told, then every one of them is due at the tick six seconds on, and no plan is asked for ahead of its time", () => {
+    usePageWorker(ScriptedWorker);
+    const remote = CivilianRemote.open(noFailure);
+    remote.init(SEED, map, RESIDENTS);
+    const struck = 3;
+    for (let tick = 0; tick <= struck; tick++) remote.advance(tick, []);
+    for (let person = 0; person < 10; person++) remote.tell([EVENT_KIND.knock, remote.state.cast.length + person, struck / DECISION_HZ]);
+    expect(remote.state.events.map((event) => event.reactionTick).join(), "ticks they are due").toBe(Array.from({ length: 10 }, () => struck + EVENT_LEAD_TICKS).join());
+    const plans = ScriptedWorker.last.posted.flatMap((entry) => (entry.message.kind === "plan" ? [entry.message] : []));
+    expect(Math.max(...plans.map((plan) => plan.tick)), "the last tick asked for").toBe(struck + PLAN_LEAD_TICKS);
   });
 });
 

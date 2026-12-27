@@ -25,7 +25,7 @@ import {
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS } from "./civilian-crowd-constants.ts";
-import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
@@ -188,14 +188,13 @@ describe("given thirty people walking out of the same door when a danger is seen
   });
 });
 
-/** A person at the door of `HOME` run down by a car at the scene's tick, nine more out on the stoop; the knock applied and the call due `delay` ticks on. */
+/** A person at the door of `HOME` run down by a car at the scene's tick, nine more out on the stoop; the tick the call is due. */
 function knockAndCall(withWitnesses: boolean): { cast: Cast; victim: number; people: number[]; due: number } {
   const cast = newCast(NOON);
   const victim = cast.resident + CROWD_SIZE;
   const people = withWitnesses ? outAtDoor(cast, 9) : [];
   stageResident(cast.state, victim, { place: HOME, home: HOME, tick: cast.tick, nextDecision: cast.tick + DWELL_TICKS });
   queueEvents(cast.state, cast.tick, [EVENT_KIND.knock, victim, cast.tick / DECISION_HZ]);
-  applyIndividualEvents(cast.state, cast.tick);
   return { cast, victim, people, due: cast.tick + AMBULANCE_DELAY_SECONDS * DECISION_HZ };
 }
 

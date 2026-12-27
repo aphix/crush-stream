@@ -15,7 +15,8 @@ import { carAtWalker, CROWD_SEED, FRAME_SECONDS, newCrowd, posesDigest, shownRes
 const map = buildFixtureMap();
 const CAR_SPEED = 14;
 const RUN_UP = 6;
-const AFTERMATH_SECONDS = 6;
+/** The knock reaches the society 6 s after it (`EVENT_LEAD_TICKS`), at a tick's start. */
+const AFTERMATH_SECONDS = 7;
 const LATE_JOINER_SECONDS = 100;
 
 /** A host crowd and a client crowd of one seed on one clock counted in frames (zero latency, no render delay): each frame the host steps and sends its crowd message through the wire's codec, the client hears it and steps by its clock. */

@@ -2,6 +2,8 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import {
   ALARM_DELAY_STEPS,
+  EVENT_KIND,
+  FLAG,
   HISTORY_FIELD,
   HISTORY_FIELDS,
   LEG_BEND_STRIDE,
@@ -23,8 +25,8 @@ import type { PedestrianSignals } from "./civilian-signals.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
-/** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): the civilian it hit (or the place) changes at `individualTick`, everyone drawn into it at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it) and the society at `societyTick`. */
-type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; individualTick: number; reactionTick: number; societyTick: number; individualDone: boolean; reactionDone: boolean };
+/** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
+type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
 
 /** The whole society and crowd of the city as typed arrays; the worker and the main thread each hold one and keep it equal by the same pure steps. */
 export class CityState {
@@ -154,6 +156,21 @@ export function commitResident(state: CityState, resident: number): void {
   state.alive++;
   if (home !== NO_PLACE) state.occupants[home]!++;
   if (work !== NO_PLACE) state.headcount[work]!++;
+}
+
+/** Whether a knock or an arrest has `resident` off the street at `tick`: from the moment it happened, before her row says so. */
+export function isOffStreet(state: CityState, resident: number, tick: number): boolean {
+  return tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!;
+}
+
+/** Whether `resident` has been run down: her row (`FLAG.hurt`) says so only from the knock's reaction tick on. */
+export function isRunDown(state: CityState, resident: number): boolean {
+  if ((state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return true;
+  for (let at = 0; at < state.events.length; at++) {
+    const event = state.events[at]!;
+    if (event.kind === EVENT_KIND.knock && event.subject === resident && !event.reactionDone) return true;
+  }
+  return false;
 }
 
 /** The row is changed in this step: it goes to the peers in the step's answer. */

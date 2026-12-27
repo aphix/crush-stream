@@ -495,6 +495,20 @@ describe("given the room's roster", () => {
     expect(f.table.driverOf(PARKED_SEDAN), "the wheel is free").toBe(-1);
   });
 
+  // mutation: sed -i '/^        this.byReset\[actor\] = 0;$/d' src/game/engine/engine-openworld-seats.ts
+  it("when a guest whose seat a reset gave him drops out of the room, is seated anew on foot and gives the seat back, then it is free", () => {
+    const f = fixture();
+    f.seats.respawned(1);
+    f.state.peers.delete(1);
+    f.seats.frame(0);
+    f.state.peers.add(1);
+    standAt(f, 1, 1, DRIVER_SIDE);
+    f.seats.frame(0);
+    expect(f.table.driverOf(1), "control: the roster seats him in his own car").toBe(1);
+    expect(f.seats.getOut(1)).toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(1), "the car he sits in").toBe(-1);
+  });
+
   it("when a player on foot presses reset, then he sits at the wheel of the car he last drove if it is free, and that car is the one put back", () => {
     const f = fixture();
     walkUp(f, 0, PARKED_SEDAN, DRIVER_SIDE);

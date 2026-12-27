@@ -15,7 +15,7 @@ export const TICKS_PER_GAME_HOUR = TICKS_PER_GAME_MINUTE * MINUTES_PER_GAME_HOUR
 export const TICKS_PER_GAME_DAY = TICKS_PER_GAME_HOUR * HOURS_PER_GAME_DAY;
 /** A plan for tick T is asked for at tick T - PLAN_LEAD_TICKS (2 s): a worker round trip is milliseconds, so the answer is in long before it is due. */
 export const PLAN_LEAD_TICKS = 4;
-/** An event at tick t changes the society at the first hour tick at least this many ticks later (6 s): a peer that hears of it this late still applies it on the same tick as the host. Over `PLAN_LEAD_TICKS`, under the shortest dwell. */
+/** An event at tick t changes whoever it names or draws in this many ticks later (6 s), and the society at the first hour tick from then on: a peer that hears of it this late still applies it on the same tick as the host. Over `PLAN_LEAD_TICKS`, under the shortest dwell. */
 export const EVENT_LEAD_TICKS = 12;
 /** Days in a week; Monday is day 0 of it, so Friday is 4 and Saturday 5. */
 export const DAYS_PER_WEEK = 7;

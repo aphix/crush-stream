@@ -18,6 +18,8 @@ export interface OnFootDesk {
   askIn(car: number): number;
   /** A guest takes back his last ask to get in: whatever seat the host gave him for it is free again. */
   cancelIn(): void;
+  /** A guest on foot gives back a seat he never climbed into; the host's answer (`takeNotice`) follows. */
+  giveBack(): void;
   askOut(): number;
   /** The host's answer to the last ask (`SEATS_NOTICE`), 0 for none yet; read once. */
   takeNotice(): number;
@@ -42,7 +44,10 @@ type RideHost = {
 
 /** A guest waits this long (s) for the host's answer to what he asked, then gives up. */
 const ASK_WAIT_SECONDS = 3;
+/** A guest on foot whom the table has in a seat for this long (s) did not climb into it. Longer than a table takes to follow the news of a driver thrown out. */
+const STRAY_SECONDS = 1;
 const NOT_SET = -2;
+const NO_SEAT = -1;
 const REFUSAL_OF: Record<number, OnFootRefusal> = {
   [SEATS_NOTICE.noCar]: "noCarInReach",
   [SEATS_NOTICE.tooFast]: "tooFast",
@@ -73,6 +78,12 @@ export class OnFootRide {
   private outLate = false;
   /** A guest on foot whose cars others drive has asked his host for one: the wheel the table next has him at is his. */
   private wheelDue = false;
+  /** How long (s) he has been on foot with a seat in the table, and whether he has given it back and waits for the answer. */
+  private strayFor = 0;
+  private givingBack = false;
+  /** He has had a seat in the table, or his own machine put him at a wheel, and how long (s) the table has had him in none since. */
+  private hadSeat = false;
+  private unseatedFor = 0;
   private key = NOT_SET;
 
   constructor(host: RideHost) {
@@ -156,7 +167,54 @@ export class OnFootRide {
 
   /** Whether he waits for the host. */
   get waiting(): boolean {
-    return this.asked !== "none";
+    return this.asked !== "none" || this.givingBack;
+  }
+
+  /**
+   * Once a frame while a guest stands on foot: a seat the table keeps him in (`STRAY_SECONDS`) is one he never climbed into. His reset crossed the end of his climb out or the news that he was thrown out, or the host met him anew after
+   * a blackout. He gives it back; the wheel a reset gave him the host does not take back (`OpenWorldSeats.getOut`), and he takes it.
+   */
+  shedSeat(wallDt: number): void {
+    const desk = this.host.desk();
+    if (desk === null || this.asked !== "none" || this.wheelDue) return;
+    this.strayFor = desk.myCar() < 0 ? 0 : this.strayFor + wallDt;
+    if (this.givingBack) {
+      const answered = desk.takeNotice() !== SEATS_NOTICE.none;
+      if (!answered && this.strayFor > 0 && this.strayFor <= ASK_WAIT_SECONDS) return;
+      this.givingBack = false;
+      this.wheelDue = answered && desk.mySeat() === SEAT_DRIVER;
+      this.strayFor = 0;
+    } else if (this.strayFor >= STRAY_SECONDS) {
+      this.strayFor = 0;
+      this.givingBack = true;
+      desk.giveBack();
+    }
+  }
+
+  /** A get-out he still waits on is over: he has asked for a reset, and would climb out of the wheel the host then gives him, or he has been thrown out. */
+  dropOut(): void {
+    if (this.asked === "exitStarted") this.asked = "none";
+    this.outLate = false;
+  }
+
+  /** His own machine has put him at a wheel: the first seat the table then gives him he takes, also when it is another car's. */
+  atWheel(): void {
+    this.key = NO_SEAT;
+    this.hadSeat = true;
+  }
+
+  /**
+   * Once a frame while a guest sits in a car: true when the host has him in no seat of any for as long as an answer may take. The driver was thrown out as he sat down, or another took the wheel his reset asked for: the car obeys him no more,
+   * and he is to climb out. Not one who has just joined, whom the table has yet to seat.
+   */
+  unseated(wallDt: number): boolean {
+    const desk = this.host.desk();
+    this.unseatedFor = desk === null || !this.hadSeat || this.waiting || desk.myCar() >= 0 ? 0 : this.unseatedFor + wallDt;
+    if (this.unseatedFor < ASK_WAIT_SECONDS) return false;
+    this.unseatedFor = 0;
+    this.side = DRIVER_SIDE;
+    this.passenger = this.host.seat.mode !== "drive";
+    return true;
   }
 
   /** A guest on foot asked his host for a car: he keeps his feet until the table has him at its wheel (`wheelGiven`). */
@@ -189,6 +247,10 @@ export class OnFootRide {
     this.asked = "none";
     this.outLate = false;
     this.wheelDue = false;
+    this.strayFor = 0;
+    this.givingBack = false;
+    this.hadSeat = false;
+    this.unseatedFor = 0;
     this.passenger = false;
     this.rode = false;
     this.key = NOT_SET;
@@ -202,9 +264,10 @@ export class OnFootRide {
     const desk = this.host.desk();
     if (desk === null) return;
     const car = desk.myCar();
-    const key = car < 0 ? -1 : car * MAX_SEATS + desk.mySeat();
+    const key = car < 0 ? NO_SEAT : car * MAX_SEATS + desk.mySeat();
     if (this.key !== NOT_SET && key !== this.key && key >= 0) this.take(car, desk.mySeat());
     this.key = key;
+    this.hadSeat ||= key >= 0;
   }
 
   /** The seat follows car `car`, his place in it `seat`: at the driver's he drives it. */

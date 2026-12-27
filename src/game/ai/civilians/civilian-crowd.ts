@@ -248,7 +248,6 @@ export class CivilianCrowd {
       const next = this.advancedThrough + 1;
       this.remote.advance(next, this.started ? NO_EVENTS : this.log.replayDue(next));
       this.advancedThrough = next;
-      this.log.advanced(next);
       if (this.authority) this.raiseCrimes(next);
     }
     if (!this.started) {
