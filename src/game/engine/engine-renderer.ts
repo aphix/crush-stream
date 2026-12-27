@@ -13,6 +13,16 @@ const lightsChunk = THREE.ShaderChunk.lights_fragment_begin;
 if (!lightsChunk.includes(RE_DIRECT)) throw new Error("three's lights_fragment_begin changed: re-check the dark-light skip");
 if (!lightsChunk.includes(SKIP_DARK)) THREE.ShaderChunk.lights_fragment_begin = lightsChunk.replaceAll(RE_DIRECT, SKIP_DARK);
 
+/** three moves `info.render.frame`, its key for "this geometry's buffers were looked at", on between the draw walk and the shadow pass. Held back for the pass, the pass looks only at what that walk did not. */
+function shareBufferChecksWithShadows({ shadowMap, info }: THREE.WebGLRenderer): void {
+  const drawShadows = shadowMap.render;
+  shadowMap.render = (lights, scene, camera) => {
+    info.render.frame--;
+    drawShadows.call(shadowMap, lights, scene, camera);
+    info.render.frame++;
+  };
+}
+
 /**
  * The page's renderer: sRGB out, ACES at the game's exposure, PCF shadows; its pixel ratio is the Render scale (`PlayerQuality`). The
  * canvas has MSAA on a device of pixel ratio 1 or less, as it always has: the plain tiers (off, minimal), which draw straight to it,
@@ -31,6 +41,7 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
   renderer.toneMappingExposure = 1.45;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  shareBufferChecksWithShadows(renderer);
   renderer.setOpaqueSort(sortByDrawClass);
   return renderer;
 }
