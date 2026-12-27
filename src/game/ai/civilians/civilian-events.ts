@@ -38,11 +38,13 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
-import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
+import { applyServiceOut } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { noteEvent } from "./society-day.ts";
 
@@ -92,6 +94,7 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
+  if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   return (kind === EVENT_KIND.knock || kind === EVENT_KIND.crime || kind === EVENT_KIND.bust || kind === EVENT_KIND.jaywalk || kind === EVENT_KIND.ambulance) && subject < state.capacity;
 }
@@ -123,7 +126,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(struck + HOSPITAL_TICKS, tick + 1);
   for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = HOSPITAL_NEEDS[need]!;
-  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state, spotX, spotZ, NO_PLACE), struck);
+  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state.index, spotX, spotZ, NO_PLACE), struck);
   setMoodEvent(state, resident, EVENT_CODE.knocked, struck);
   markDirty(state, resident);
 }
@@ -139,7 +142,7 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
     const base = resident * RESIDENT_INT_STRIDE;
     const dwellingAtGarage = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.place] === garage && tick >= state.ints[base + RESIDENT_INT.arriveTick]! && tick < state.ints[base + RESIDENT_INT.nextDecisionTick]!;
     if (!dwellingAtGarage || (state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) continue;
-    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state, placeX[garage]!, placeZ[garage]!, garage);
+    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state.index, placeX[garage]!, placeZ[garage]!, garage);
     sendResidentTo(state, resident, tick, destination, PURPOSE.mechanicOut, MECHANIC_LOOK_MINUTES * TICKS_PER_GAME_MINUTE);
   }
 }
@@ -156,6 +159,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+  else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */

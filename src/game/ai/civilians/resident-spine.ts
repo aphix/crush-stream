@@ -100,6 +100,8 @@ export const PURPOSES = {
   fight: { about: "gets into a fight in the street", label: "a fight", log: "got into a fight outside", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#enterFight"] },
   lookOn: { about: "stands at the door looking at trouble", label: "looking on", log: "stood looking at the trouble outside", mood: M.afraid, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#alarmAt"] },
   callAmbulance: { about: "calls an ambulance for someone down", label: "calling an ambulance", log: "called an ambulance from", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#callAmbulanceFor"] },
+  // CityServices
+  sweep: { about: "sweeps the streets, a job", label: "sweeping the street", log: "swept the street to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#sweepOn"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -171,6 +173,9 @@ export const EVENT_KINDS = {
   spared: { about: "the hook took a suspect out of the police's hands", remark: null, brain: [] },
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
+  // CityServices
+  serviceCar: { about: "which car is the bus or the rubbish truck", remark: null, brain: [] },
+  serviceOut: { about: "the bus or the rubbish truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /** The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. */
