@@ -153,6 +153,23 @@ describe(`given ${TRIANGLES} loose skin triangles strewn over and round a camber
       expect(counted.lists, "lists made once it left it").toBe(1);
     });
 
+    // mutation: sed -i '/^    this.sagNear\[w\]!.forget();$/d' src/game/vehicle/car-tyre-skin.ts
+    it(`when more of a ${label}'s points come to rest over the tyre while the skin and the wheel stand, then the next hold lifts them as the JS does bit for bit`, () => {
+      const fewer = strewn.liftable.map((liftable, v) => (v < strewn.liftable.length / 2 ? liftable : 0));
+      const [js, kernel] = [false, true].map((inKernel) => {
+        const skin = strewnSkin(frame, { ...strewn, liftable: fewer }, pushSide, inKernel);
+        const before = sagLifts(skin, strewn.pos).slice();
+        skin["over"][0]!.set(Float32Array.from(strewn.liftable, (liftable) => (liftable === 1 ? 0 : NaN)));
+        skin["overAt"][0] = new Int32Array(strewn.liftable.length);
+        skin["liftable"].set(strewn.liftable);
+        skin["indexOver"](0);
+        seatWheel(skin, HUB, AXLE);
+        return { before, after: sagLifts(skin, strewn.pos) };
+      });
+      assertSameNumbers(kernel!.after, js!.after, "lift");
+      expect(firstMismatch(js!.after, js!.before), "the control: the points that came lift otherwise").toBeDefined();
+    });
+
     it(`when the wheel leaves the room of a ${label}'s listed triangles and they are not listed again, then the lifts are not the JS's: the rows above can fail`, () => {
       const js = strewnSkin(frame, strewn, pushSide, false);
       const kernel = strewnSkin(frame, strewn, pushSide, true);
