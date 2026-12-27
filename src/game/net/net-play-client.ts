@@ -409,8 +409,9 @@ export abstract class NetPlayClient {
     this.sendAcc = 0;
     this.w.off = 0;
     writeInput(this.w, input, this.resetWanted, input === this.idle ? 0 : seat.boost);
+    // The packet with a reset goes reliably, after the get-ins and get-outs sent before it: lost, he sat in a car the host had him in no seat of.
+    t.send(this.w.done(), this.hostId, this.resetWanted !== 0);
     this.resetWanted = 0;
-    t.send(this.w.done(), this.hostId);
     const link = this.game.crowdLink();
     if (link !== null) this.bodyWire.sendFoot(link, t, this.w, this.hostId);
   }

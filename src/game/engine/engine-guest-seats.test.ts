@@ -2,7 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { writeRace } from "../net/codec.ts";
 import { ACT } from "../net/act-codec.ts";
-import { packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { exitDoorArg, packSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { blankEjection } from "../vehicle/ejection.ts";
 import { RESET_HOLD } from "../hud/reset-hold.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -481,6 +483,145 @@ describe("given the real engine as a guest at the wheel of his car who asked to 
     answer([], SEATS_NOTICE.granted, second);
     rig.run(CLIMB_S);
     expect(rig.phase(), "he is out").toBe("onFoot");
+  });
+});
+
+const AT_HIS_WHEEL = [[GUEST_CAR, GUEST_CAR, 0]] as const;
+
+/** The host's table arrives, asked for by nobody. */
+function hostSays(entries: Parameters<typeof tableWith>[0]): void {
+  hear(packSeats(tableWith(entries), SEATS_NOTICE.none));
+}
+
+/** The acts (kind and argument) he sends the host while `during` runs. */
+function actsSent(during: () => void): string[] {
+  const sent = vi.spyOn(rig.engine["net"], "sendAct");
+  try {
+    during();
+    return sent.mock.calls.map(([kind, arg]) => `${kind}:${arg}`);
+  } finally {
+    sent.mockRestore();
+  }
+}
+
+const GIVES_BACK = `${ACT.getOut}:0`;
+
+describe("given the real engine as a guest whose reset crosses the host's answers on a slow link", () => {
+  // mutation: sed -i 's/^    if (this.asked === "exitStarted") this.asked = "none";//' src/game/engine/engine-onfoot-ride.ts
+  it("when he asks to get out, then for a reset before the answer, and the yes and then the wheel of the reset arrive, then he never leaves his car and drives it", () => {
+    hostSays(AT_HIS_WHEEL);
+    rig.run(0.2);
+    rig.press("Enter");
+    rig.engine["requestRespawn"]();
+    answer([]);
+    rig.run(0.2);
+    expect(rig.phase(), "let out by the host, his reset on its way").toBe("inCar");
+    hostSays(AT_HIS_WHEEL);
+    rig.run(CLIMB_S);
+    expectDrives(GUEST_CAR, "once the host has seated him again");
+  });
+
+  // mutation: sed -i '/^    this.ride.dropOut();/d' src/game/engine/engine-onfoot.ts
+  it("when he asks to get out and is thrown out of the car before the host's yes arrives, then he is on foot where he was thrown, his view still on the car", () => {
+    hostSays(AT_HIS_WHEEL);
+    rig.run(0.2);
+    rig.press("Enter");
+    const car = rig.cars()[GUEST_CAR]!;
+    const thrown = blankEjection();
+    thrown.car = GUEST_CAR;
+    thrown.dir.set(0, 0, 1).applyQuaternion(car.group.quaternion);
+    thrown.pos.copy(car.group.position).addScaledVector(thrown.dir, 0.6);
+    thrown.pos.y += 1.3;
+    thrown.quat.copy(car.group.quaternion);
+    thrown.rel.set(0, 2, 1);
+    expect(rig.engine["onFoot"].takeEjected(thrown), "control: he is the one thrown out").toBe(true);
+    answer([]);
+    rig.run(0.3);
+    expect(rig.phase(), "he is on foot").toBe("onFoot");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+    expect(rig.engine["seat"].carIndex, "the car his view is on").toBe(GUEST_CAR);
+  });
+
+  // mutation: sed -i '/^    this.ride.atWheel();/d' src/game/engine/engine-onfoot.ts
+  it("when the seat he had asked for in another car arrives in the frame in which he resets, then he drives the car the host has him in, not the one he was put in here", () => {
+    outOnFoot(GUEST_CAR);
+    rig.holdReset();
+    expectDrives(GUEST_CAR, "control: here, at once");
+    hostSays([[GUEST_CAR, TAKEN_CAR, 0]]);
+    rig.run(0.3);
+    expectDrives(TAKEN_CAR, "as the host has him");
+  });
+});
+
+describe("given the real engine as a guest on foot whom the host's table has at the wheel of his car", () => {
+  // mutation: sed -i 's/^const STRAY_SECONDS = 1;/const STRAY_SECONDS = 1e9;/' src/game/engine/engine-onfoot-ride.ts
+  it("when it still has him there a second on, then he gives the seat back once, and when the host leaves him in it (a reset of his gave it) he is at that wheel", () => {
+    outOnFoot(GUEST_CAR);
+    hostSays(AT_HIS_WHEEL);
+    expect(actsSent(() => rig.run(0.9)), "acts in the first 0.9 s").toHaveLength(0);
+    const later = actsSent(() => rig.run(0.5));
+    expect(later.join(), "acts in the next 0.5 s").toBe(GIVES_BACK);
+    expect(rig.phase(), "until the host answers").toBe("onFoot");
+    answer(AT_HIS_WHEEL);
+    rig.run(3 * FRAME);
+    expectDrives(GUEST_CAR, "once the host has left him the seat");
+  });
+
+  // mutation: sed -i 's/      this.wheelDue = answered \&\& desk.mySeat() === SEAT_DRIVER;/      this.wheelDue = true;/' src/game/engine/engine-onfoot-ride.ts
+  it("when he has given it back and the host takes it, then he keeps his feet, asks nothing more, and a wheel the table later has him at is not his at once", () => {
+    outOnFoot(GUEST_CAR);
+    hostSays(AT_HIS_WHEEL);
+    rig.run(1.2);
+    answer([]);
+    expect(actsSent(() => rig.run(1.5)), "acts once it is free").toHaveLength(0);
+    hostSays(AT_HIS_WHEEL);
+    rig.run(0.3);
+    expect(rig.phase(), "he is on foot").toBe("onFoot");
+    expect(rig.walker().state, "on his feet").toBe("stand");
+  });
+});
+
+describe("given the real engine as a guest in a car the host has him in no seat of", () => {
+  // mutation: sed -i 's/^      return ASK.done;/      return this.refuse(SEATS_NOTICE.noCar);/' src/game/engine/engine-openworld-seats.ts
+  it("when he asks to get out, then he climbs out at once and tells the host by which door, since a reset of his may yet seat him there", () => {
+    hostSays([]);
+    rig.run(0.2);
+    const sent = actsSent(() => rig.press("Enter"));
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "with no answer from the host").toBe("onFoot");
+    expect(sent.join(), "what the host is told").toBe(`${ACT.getOut}:${exitDoorArg(DRIVER_SIDE)}`);
+  });
+
+  // mutation: sed -i 's/^    if (this.unseatedFor < ASK_WAIT_SECONDS) return false;/    if (this.unseatedFor < 1e9) return false;/' src/game/engine/engine-onfoot-ride.ts
+  it("when the host took his seat and gives him none for three seconds, then he climbs out by himself; one whom the table has not seated yet stays in", () => {
+    hostSays([]);
+    rig.run(3.5);
+    expect(rig.phase(), "control: never seated by the table").toBe("inCar");
+    hostSays(AT_HIS_WHEEL);
+    rig.run(0.2);
+    hostSays([]);
+    rig.run(2.5);
+    expect(rig.phase(), "two and a half seconds on").toBe("inCar");
+    rig.run(0.6 + CLIMB_S);
+    expect(rig.phase(), "past three").toBe("onFoot");
+    expect(rig.walker().state, "on his feet").toBe("stand");
+    expect(rig.away(), "the car he may get back into").toBe(GUEST_CAR);
+  });
+
+  // mutation: sed -i 's/^    if (desk !== null \&\& desk.myCar() < 0) {/    if (false) {/' src/game/engine/engine-onfoot.ts
+  it("when the host takes the seat from him while he climbs in (its driver was thrown out), then he stands on foot at the car's door", () => {
+    outOnFoot(GUEST_CAR);
+    hostSays([]);
+    rig.walkToDoor(rig.cars()[GUEST_CAR]!);
+    rig.press("Enter");
+    answer(AT_HIS_WHEEL);
+    rig.run(0.2);
+    expect(rig.phase(), "control: he climbs in").toBe("entering");
+    hostSays([]);
+    rig.run(CLIMB_S);
+    expect(rig.phase(), "he is on foot").toBe("onFoot");
+    expect(rig.walker().state, "on his feet").toBe("stand");
+    expect(rig.away(), "the car he may get back into").toBe(GUEST_CAR);
   });
 });
 
