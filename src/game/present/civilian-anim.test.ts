@@ -8,7 +8,7 @@ import { bPillarBand } from "../vehicle/car-lines.ts";
 import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
@@ -122,8 +122,8 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     const headAt = (body: Capture, x: number, y: number, z: number): THREE.Vector3 => pointOn(body, HEAD, new THREE.Vector3(x - PARTS[HEAD].c[0], y - PARTS[HEAD].c[1], z - PARTS[HEAD].c[2]));
     for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
       const cup = new THREE.Matrix4();
-      const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))) };
-      expect(poseHeld(drawn, 0, HELD.cup, 0, 0.5, cup), "control: it is in his hand").toBe(true);
+      const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))), closeHand: () => {}, palmRest: (_row, out) => void out.set(PALM_OUT, PALM_UP, 0) };
+      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5 }, cup), "control: it is in his hand").toBe(true);
       const edge = rim.clone().applyMatrix4(cup);
       expect(edge.distanceTo(headAt(body, 0, 1.51, 0.12)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {

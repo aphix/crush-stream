@@ -43,7 +43,7 @@ import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
-import { type Bodies, forearmOf, palmOf, poseHeld } from "../present/hand-grips.ts";
+import { type Bodies, forearmOf, type Holder, palmOf, poseHeld } from "../present/hand-grips.ts";
 import { HeldArt } from "../present/held-art.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
@@ -174,6 +174,7 @@ const THING_HIGH = 1.35;
 const OVER_CAR = 0.1;
 const DOWN_TO_CAR = 0.5;
 const _heldAt = new THREE.Matrix4();
+const _holder: Holder = { yaw: 0, use: 0 };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
 const _down = new LookRay();
 const _carUnder: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
@@ -346,7 +347,11 @@ export class CrashEngine extends EngineGarage {
   });
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
-    pose: (car, id, use, out) => poseHeld(this.bodiesOf(car), this.rowOf(car), id, this.openWorld.playerDoings?.yawOf(car) ?? 0, use, out),
+    pose: (car, id, out) => {
+      _holder.yaw = this.openWorld.playerDoings?.yawOf(car) ?? 0;
+      _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
+      return poseHeld(this.bodiesOf(car), this.rowOf(car), id, _holder, out);
+    },
     hold: (car, id, use) => this.ragdolls.walkers[this.openWorld.playerSlot(car)]?.holds(id, use),
     thrown: (car, id, from, v) => this.things.fly(car, id, from, v),
     stood: (car, id, from, to) => this.things.stand(car, id, from, to),
@@ -1549,8 +1554,10 @@ export class CrashEngine extends EngineGarage {
     const { hands, interact } = this.onFoot;
     if (!hands.full || !this.onFoot.armed()) return false;
     const figure = interact.figure();
-    if (figure === null) return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, this.ragdolls.walker.facing, hands.use, out);
-    return this.onFoot.footView !== "first" && poseHeld(this.openWorld.playerFigures, this.ownCar(), hands.held, figure.yaw, hands.use, out);
+    _holder.yaw = figure === null ? this.ragdolls.walker.facing : figure.yaw;
+    _holder.use = hands.use;
+    if (figure === null) return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, _holder, out);
+    return this.onFoot.footView !== "first" && poseHeld(this.openWorld.playerFigures, this.ownCar(), hands.held, _holder, out);
   }
 
   /** Where load `id` between player `car`'s hands has its middle: his body's hands, his figure's, else ahead of where his record has him; and it is turned as he is. */

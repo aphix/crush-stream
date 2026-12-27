@@ -40,6 +40,16 @@ describe("given the walker's key line", () => {
     expect(footKeys(null, null, { slot: 4 }, 2)).toContain("▸0 Hook 2/6");
   });
 
+  it("when he holds a cup, then the line says what fire, aim and let go do with it, and no weapon is marked", () => {
+    const cup = { name: "Cup", use: "Sip" };
+    const keyboard = footKeys(null, null, { slot: 0 }, 0, false, cup);
+    for (const text of ["left click sip", "right button aim a throw", "G set down the cup"]) expect(keyboard, text).toContain(text);
+    expect(keyboard, "a weapon marked").not.toContain("▸");
+    const pad = footKeys("xbox", null, { slot: 0 }, 0, false, cup);
+    for (const text of ["RT sip", "LT aim a throw", "B set down the cup"]) expect(pad, text).toContain(text);
+    expect(footKeys("xbox", null, { slot: 0 }), "B with nothing in hand is the camera's").not.toContain("B let go");
+  });
+
   it("when he walks on a pad in a race, then B (Circle) is the camera, because View pauses the race", () => {
     expect(footKeys("xbox", null, null, 0, true)).toContain("B camera");
     expect(footKeys("playstation", null, null, 0, true)).toContain("Circle camera");

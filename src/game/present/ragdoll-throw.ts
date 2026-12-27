@@ -222,6 +222,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
     if (placed < 0) return placed;
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, yaw);
+    this.walkers[placed]!.armShort = this.mesh.armShort(placed);
     return placed;
   }
 

@@ -8,9 +8,9 @@ import { addManners, MANNER, manner, packManners, readManner } from "./civilian-
 import { HEEL_BEHIND, NEGLIGIBLE_WEIGHT, readFootRise, solve, SOLVE_BEND, SOLVE_DOWN, SOLVE_FORWARD, SOLVE_LINE, SOLVE_LOWER, SOLVE_OFFSET, SOLVE_UPPER, solveLeg, solveTwoBone, TOE_AHEAD } from "./civilian-anim-limbs.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { fillWalk, STRIDE_LEVEL, strideQuery } from "./civilian-anim-walk.ts";
-import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, SIP_SHORT, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
+import { type Carry, HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
@@ -190,7 +190,7 @@ const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 
 /** The numbers the functions below hand each other in slots, as `solve` does: a car door's openness and the reach's weight, the pace and the amplitude of the person, her seat. */
-const scratch = new Float64Array(12);
+const scratch = new Float64Array(13);
 /** The highest tread (m) under a foot (`readTread`). */
 const TREAD = 0;
 const REACH_OPENNESS = 1;
@@ -202,6 +202,8 @@ const RISER_SHIFT = 6;
 /** 1 while her seat is a stoop tread whose table the hips follow: her root stands on the tread, so no floor under the hips is added to it. */
 const ON_STOOP_SEAT = 7;
 const SEATED_HIP = 8;
+/** How much shorter (m) than the rig's the arm is that reaches with what one hand holds: a thing goes where it goes whoever holds it. */
+const HOLD_SHORT = 12;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 9;
 /** How much (0 to 1) of her own bearing shows: all of it as she stands, walks or does what leaves her standing (`ClipSpec.stands`). */
@@ -616,7 +618,8 @@ function solveHands(): void {
     const lateral = target.x - sideSign(side) * SHOULDER_X;
     const horizontal = Math.sqrt(lateral * lateral + target.z * target.z);
     solve[SOLVE_UPPER] = UPPER_ARM_LENGTH;
-    solve[SOLVE_LOWER] = FOREARM_LENGTH;
+    // Not a ternary that picks a double: it boxes one on the heap every call.
+    solve[SOLVE_LOWER] = FOREARM_LENGTH - (side === HELD_SIDE ? 1 : 0) * scratch[HOLD_SHORT]!;
     solve[SOLVE_FORWARD] = horizontal;
     solve[SOLVE_DOWN] = SHOULDER_Y - HIP_Y - target.y;
     solveTwoBone();
@@ -719,8 +722,9 @@ const HELD_SIDE = 1;
 const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || (CLIP_SIDES[pose.activity] !== CLIP_SIDE.held && CLIP_SIDES[pose.activity] !== CLIP_SIDE.left));
 
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. A clip that moves the thing itself begins and ends there. */
-function holdItem(pose: ActivityPose): void {
+function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
   const { carry, hands } = heldItem(pose.held);
+  if (hands === 1 && !isWeapon(pose.held) && sink.armShort !== undefined) scratch[HOLD_SHORT] = sink.armShort(slot);
   const at = HOLD_HAND[carry];
   if (at === null) return;
   for (let side = HELD_SIDE; side > HELD_SIDE - hands; side--) {
@@ -738,10 +742,11 @@ function sip(pose: ActivityPose): void {
   const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
-  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);
-  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing - channels[arm + ARM.swing]!);
-  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist - channels[arm + ARM.twist]!);
-  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow - channels[arm + ARM.elbow]!);
+  const short = scratch[HOLD_SHORT]!;
+  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep - channels[arm + ARM.sweep]!);
+  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing - channels[arm + ARM.swing]!);
+  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist + short * SIP_SHORT.twist - channels[arm + ARM.twist]!);
+  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow + short * SIP_SHORT.elbow - channels[arm + ARM.elbow]!);
   channels[arm + ARM.out] = channels[arm + ARM.out]! * (1 - raised);
 }
 
@@ -777,7 +782,8 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   scratch[ON_STEPS] = isSittingOrRising(code) && onStoopTread(pose) ? 1 : 0;
   scratch[BEARING] = 1;
   const byClip = pose.held !== HELD.none && !armHolds(pose);
-  if (byClip) holdItem(pose);
+  scratch[HOLD_SHORT] = 0;
+  if (byClip) holdItem(pose, sink, slot);
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
   bearHerself();
   const seatAt = sink.seatAt !== undefined && scratch[ON_STEPS] === 1 ? sink.seatAt(slot) : -1;
@@ -806,7 +812,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
-  if (pose.held !== HELD.none && !byClip) holdItem(pose);
+  if (pose.held !== HELD.none && !byClip) holdItem(pose, sink, slot);
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);

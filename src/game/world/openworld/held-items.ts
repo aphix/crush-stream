@@ -43,8 +43,8 @@ const UP_THE_ARM = [0, 1, 0] as const;
 const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
-/** A thing `round` m in radius lies against the palm, its middle that far out of it. */
-const against = (round: number) => ({ grip: [round, 0, 0], round }) as const;
+/** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on. */
+const against = (round: number) => ({ grip: [round, 0, 0.015], round }) as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 
@@ -59,7 +59,7 @@ const HELD_ITEMS = {
   bottle: { ...DRINK, name: "Bottle", ...against(0.031), uses: 6, throwSpeed: 12, litter: "bottle" },
   glass: { ...DRINK, name: "Glass", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
   takeaway: { ...DRINK, name: "Takeaway", ...against(0.046), use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
-  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.024, 0, 0], use: "call", throwSpeed: 11, setDown: true },
+  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.037, -0.01, 0], use: "call", throwSpeed: 11, setDown: true },
   broom: { ...WEAPON, name: "Broom", carry: "pole", ...against(0.0175), up: TO_THUMB, use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
   litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true },
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },

@@ -6,8 +6,8 @@ import { HELD, heldItem, isWeapon } from "../world/openworld/held-items.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
 
 type RemoteHandsHost = {
-  /** Thing `id` in player `car`'s hand as he is drawn, `use` through a use of it, into `out`; false while nothing draws him. */
-  pose(car: number, id: number, use: number, out: THREE.Matrix4): boolean;
+  /** Thing `id` in player `car`'s hand as he is drawn, into `out`; false while nothing draws him. */
+  pose(car: number, id: number, out: THREE.Matrix4): boolean;
   /** The arms of the body that stands for player `car` hold thing `id`. */
   hold(car: number, id: number, use: number): void;
   /** Player `car` let go of thing `id` at `from`: it flies at `v` m/s, or goes down to stand with its foot at `to`. */
@@ -56,7 +56,7 @@ export class RemoteHands {
       const use = players.poses.use[car]!;
       this.host.hold(car, upright && players.figured[car] === 0 ? id : HELD.none, use);
       if (this.was[car] !== id) this.change(car, id, players);
-      if (isThing(id) && this.host.pose(car, id, use, _matrix)) {
+      if (isThing(id) && this.host.pose(car, id, _matrix)) {
         art.add(id, _matrix);
         this.palm[car]!.setFromMatrixPosition(_matrix);
       }

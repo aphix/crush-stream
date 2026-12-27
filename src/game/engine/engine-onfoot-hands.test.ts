@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
@@ -46,10 +47,12 @@ function drawnAt(id: number): THREE.Matrix4 {
   return rig.engine["heldArt"].matrixOf(id, 0, new THREE.Matrix4());
 }
 
-/** The city's rows have no litter: what a row before left lying is none of this one's. */
+/** The city's rows have no litter, nor any on its way to them: what a row before left lying is none of this one's. */
 function sweep(): void {
   const { state } = rig.engine["openWorld"].city!;
   for (let slot = litterNear(state, 0, 0, Infinity); slot >= 0; slot = litterNear(state, 0, 0, Infinity)) takeLitter(state, slot);
+  const kept = state.events.filter(({ kind }) => kind !== EVENT_KIND.litterDown && kind !== EVENT_KIND.litterUp);
+  state.events.splice(0, state.events.length, ...kept);
 }
 
 /** What lies nearest him within `reach` m: the city's litter or a thing this machine keeps. */
@@ -246,6 +249,8 @@ describe("given him on foot before his car's bonnet with a cup", () => {
     standAtNose();
     hands().take(HELD.cup);
     rig.run(1);
+    // Nothing renders here, so nothing else brings the car's meshes to where it stands for a ray to meet.
+    rig.cars()[0]!.group.updateMatrixWorld(true);
     rig.press("KeyG");
     rig.run(1);
     const cup = lying();
@@ -281,6 +286,22 @@ describe("given him on foot with a first hook end held and a rope out", () => {
     expect(hands().held, "in his hand after G again").toBe(HELD.none);
     expect(tethers.isAlive(slot), "the rope").toBe(true);
     engine.tether.cut();
+  });
+});
+
+describe("given a cup in his hand and twelve glasses lying about", () => {
+  it("when 600 frames of them are drawn, then they allocate under 8 KB", () => {
+    withThing(HELD.cup);
+    const { engine } = rig;
+    const { x, y, z } = rig.torso();
+    const draw = (): void => {
+      for (let frame = 0; frame < 600; frame++) engine["poseThings"](FRAME);
+    };
+    for (let thing = 0; thing < 12; thing++) engine["things"].fly(engine["ownCar"](), HELD.glass, new THREE.Vector3(x, y + 1, z), new THREE.Vector3(detSin(thing), 4, detCos(thing)));
+    for (let warm = 0; warm < 5; warm++) draw();
+    const bytes = untilQuiet(() => allocatedBytes(draw), 8192);
+    expect(engine["heldArt"].drawn(HELD.glass), "control: they are drawn").toBe(12);
+    expect(bytes, "bytes allocated by 600 frames").toBeLessThanOrEqual(8192);
   });
 });
 
