@@ -302,6 +302,9 @@ function mirrorIndexOf(pose: ActivityPose, side: number): number {
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
 }
 
+/** Getting into or out of a car: its roof and door post leave everyone the same way, with no amplitude and no gaze of her own. */
+const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut;
+
 /** `scratch` holds the pace and the amplitude her look word gives her for activity `code`: the flinch by how jumpy she is. */
 function fillPersonal(code: number, pose: ActivityPose): void {
   if (code === ACTIVITY.recoil) {
@@ -310,7 +313,7 @@ function fillPersonal(code: number, pose: ActivityPose): void {
     return;
   }
   scratch[PACE] = 1 + PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
-  scratch[AMPLITUDE] = 1 + AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  scratch[AMPLITUDE] = isAtCarDoor(code) ? 1 : 1 + AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
 }
 
 /**
@@ -802,7 +805,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     plantOnTreads(pose);
     levelClimbingFeet();
   }
-  if (pose.gazed) applyGaze(pose);
+  if (pose.gazed && !isAtCarDoor(pose.activity)) applyGaze(pose);
   solveLegs(sink, slot);
   const seated = channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT;
   if (!pose.onSpur && (seated || getsOnOrOffStoop(pose.activity))) {

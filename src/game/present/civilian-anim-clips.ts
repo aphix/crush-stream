@@ -343,9 +343,15 @@ const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 const BEHIND_DOOR = -DRIVER_SIDE * 0.16;
 /** Between the open door and the door post she goes this far turned (rad) from facing the car, her side to the door: on the sedan 0.66 m is all there is between them. Upright, too: a lean takes her head through the window. */
 const ALONG_DOOR = DRIVER_SIDE * 1.1;
-/** She ducks her head (rad) under the roof's edge. */
-const DUCK_HEAD = 0.25;
-/** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: it is beside her shoulder, and square to the nose her elbow bends back through her chest. */
+/** On the seat she leans back (rad) as the lowest roof's driver does (`driverSeat`: the sedan's and the hatchback's), or her head stands through it, and holds her head level on that back. */
+const RECLINED = -0.56;
+const HEAD_LEVEL = 0.6;
+/**
+ * Between the seat and the door her back is upright and her chin on her chest (rad), and her head still brushes the edge of a low roof: leaning back it is through the door post, bent forward through the open door,
+ * and leant to the side a stout man's thigh is through the floor.
+ */
+const DUCK_HEAD = 1;
+/** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
 /** How high a foot is lifted: its keys in shares of the car's cabin floor's height, 1 standing on it. It crosses the sill at 1: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
 const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(leg(group, "raise"), ...pairs), ofFloor: true });
@@ -369,8 +375,8 @@ const CAR_IN: ClipSpec = {
     track(leg(OTHER, "footZ"), 0, 0, 1.17, 0, 1.59, 0.67, 1.79, CAR_DOOR.footAhead),
     track(leg(OTHER, "out"), 0, 0, 1.17, 0, 1.59, 0.1, 1.79, 0),
     liftTrack(OTHER, 0, 0, 1.17, 0, 1.44, 1),
-    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.4, SEATED_PITCH),
-    track(CHANNEL.headPitch, 0, 0, 1.01, 0, 1.49, DUCK_HEAD, 1.74, DUCK_HEAD, 2, 0),
+    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.4, SEATED_PITCH, 1.95, SEATED_PITCH, 2.35, RECLINED),
+    track(CHANNEL.headPitch, 0, 0, 1.01, 0, 1.5, DUCK_HEAD, 2, DUCK_HEAD, 2.35, HEAD_LEVEL),
     ...bothArms("swing", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_SWING)),
     ...bothArms("elbow", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_ELBOW)),
   ],
@@ -383,12 +389,12 @@ const CAR_OUT: ClipSpec = {
   side: "right",
   tracks: [
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
-    track(CHANNEL.reachInsideHandle, 0, 0, 0.3, 1, 0.75, 1, 0.95, 0),
+    track(CHANNEL.reachInsideHandle, 0, 1, 0.75, 1, 0.95, 0),
     track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.63, 0),
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.81, SEAT_ASIDE, 1.5, BEHIND_DOOR, 1.82, BEHIND_DOOR, 2.23, 0),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.08, ALONG_DOOR, 1.48, ALONG_DOOR, 1.89, 0),
-    track(CHANNEL.seat, 0, 1, 0.65, 1, 1.47, 0),
+    track(CHANNEL.seat, 0, 1, 0.8, 1, 1.5, 0),
     hold(CHANNEL.plant, 1),
     track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.85, CAR_DOOR.footAhead, 1.01, 0.66, 1.38, 0),
     track(leg(OTHER, "out"), 0, 0, 0.85, 0, 1.01, 0.11, 1.38, 0),
@@ -396,8 +402,8 @@ const CAR_OUT: ClipSpec = {
     track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.16, CAR_DOOR.footAhead, 1.33, 0.59, 1.75, 0),
     track(leg(MAIN, "out"), 0, 0, 1.16, 0, 1.33, 0.47, 1.75, 0),
     liftTrack(MAIN, 0, 1, 1.47, 1, 1.75, 0),
-    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 1.7, SEATED_PITCH, 2.4, 0),
-    track(CHANNEL.headPitch, 0, 0, 0.7, 0, 0.91, DUCK_HEAD, 1.04, DUCK_HEAD, 1.9, 0),
+    track(CHANNEL.torsoPitch, 0, RECLINED, 0.2, RECLINED, 0.8, SEATED_PITCH, 1.7, SEATED_PITCH, 2.4, 0),
+    track(CHANNEL.headPitch, 0, HEAD_LEVEL, 0.5, DUCK_HEAD, 1.05, DUCK_HEAD, 1.7, 0),
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.7, LAP_SWING, 0.9, 0)),
     ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.7, LAP_ELBOW, 0.9, 0)),
   ],
