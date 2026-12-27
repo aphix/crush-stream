@@ -30,6 +30,8 @@ export const RAPIER = -2;
 export const THING = { doll: 1, prop: 2, box: 3 } as const;
 const THING_RADIX = 1 << 16;
 
+/** A cable that has pulled this hard (N), about a tenth of a small car's weight, tows; one tied to a car at rest only trembles far below it. */
+const TOW_TENSION = 1000;
 /** One cable's numbers in `TetherSet.rows`: alive, the two ends' car index, the two ends' coordinates, its length (m), its averaged tension (N), its strength (N), the two ends' things, the actor that fired it (`NO_OWNER`: none) and whether its winch reels. */
 export const ROW = 16;
 const R_ALIVE = 0;
@@ -89,6 +91,8 @@ export class TetherSet {
 
   /** The slot a full set gives up next (the oldest). */
   private oldest = 0;
+  /** Per slot, 1 once the cable has pulled with `TOW_TENSION`: it tows from then on, slack or not. */
+  private readonly towed = new Uint8Array(MAX_TETHERS);
 
   isAlive(slot: number): boolean {
     return this.rows[slot * ROW + R_ALIVE] === 1;
@@ -110,6 +114,7 @@ export class TetherSet {
     this.oldest = (slot + 1) % MAX_TETHERS;
     const o = slot * ROW;
     this.rows.fill(0, o, o + ROW);
+    this.towed[slot] = 0;
     this.rows[o + R_ALIVE] = 1;
     this.rows[o + R_OWNER] = owner;
     this.rows[o + R_STRENGTH] = BREAK_FORCE;
@@ -158,14 +163,31 @@ export class TetherSet {
     return false;
   }
 
-  /** Whether a cable can pull on car `car`: one whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it. */
-  pullsCar(car: number): boolean {
+  /** Cable `slot` pulled with `tension` (N) this slice. */
+  pulled(slot: number, tension: number): void {
+    if (tension > TOW_TENSION) this.towed[slot] = 1;
+  }
+
+  /**
+   * Whether car `car` is towed: a cable on it has pulled tight since it was tied (`ahead`: and leads it from the front, not a load behind it).
+   * One whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it.
+   */
+  pullsCar(car: number, cars: readonly DeformableCar[], ahead: boolean): boolean {
     if (this.count === 0) return false;
     for (let slot = 0; slot < MAX_TETHERS; slot++) {
-      if (!this.isAlive(slot)) continue;
-      for (let end = 0; end < 2; end++) if (this.endCar(slot, end) === car && this.endCar(slot, 1 - end) !== RAPIER) return true;
+      if (!this.isAlive(slot) || this.towed[slot] === 0) continue;
+      for (let end = 0; end < 2; end++) {
+        if (this.endCar(slot, end) !== car || this.endCar(slot, 1 - end) === RAPIER) continue;
+        if (!ahead || this.leads(slot, 1 - end, cars[car], cars)) return true;
+      }
     }
     return false;
+  }
+
+  /** Cable `slot`'s end `end` lies ahead of `body`. */
+  private leads(slot: number, end: number, body: DeformableCar | undefined, cars: readonly DeformableCar[]): boolean {
+    if (body === undefined || !this.anchor(slot, end, cars, _to)) return false;
+    return _to.sub(body.group.position).dot(_from.set(0, 0, 1).applyQuaternion(body.group.quaternion)) > 0;
   }
 
   /** The thing (`thingCode` of its `THING` kind and index) on cable `slot`'s `RAPIER` end `end`. */
@@ -412,5 +434,6 @@ function wear(set: TetherSet, slot: number, h: number): void {
   if (_work[slot * W_STRIDE + W_LIVE] === 0) return;
   const tension = tensionAfter(set, slot, _work[slot * W_STRIDE + W_GIVEN]!, h);
   set.rows[slot * ROW + R_TENSION] = tension;
+  set.pulled(slot, tension);
   if (tension > set.rows[slot * ROW + R_STRENGTH]!) set.release(slot);
 }

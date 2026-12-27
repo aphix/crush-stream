@@ -14,6 +14,11 @@ const SETTLE_S = 3;
 const BEHIND_M = 7.5;
 const TOW_S = 4;
 const TOWED_M = 15;
+/** A driver of the city on his way (m/s at least), how far (m) ahead of him the player's car is set in his lane, and how long (s) he has to pull up behind it. */
+const DRIVING_MPS = 3;
+const AHEAD_M = 9;
+const PULL_UP_S = 2;
+const ROOM_M = 70;
 /** Off the map (m, each way), out of the next row's street. */
 const FAR_M = 4000;
 /** The pool slot the man he hooks stands in: a base slot no civilian's body takes. */
@@ -21,6 +26,24 @@ const MAN = 0;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
+/** A car of the city on its way along a straight street, with no other car on the next `ROOM_M` m of it; the city runs on until there is one. */
+function driverWithRoomAhead(): number {
+  for (let waited = 0; waited < 60; waited++) {
+    const cars = rig.cars();
+    const found = cars.findIndex((car, index) => {
+      if (index === 0 || car.stored || rig.engine["openWorld"].canEnter(index) || car.velocity.length() < DRIVING_MPS || Math.abs(detSin(2 * car.yaw)) > 0.05) return false;
+      return cars.every((other) => {
+        const dx = other.group.position.x - car.group.position.x;
+        const dz = other.group.position.z - car.group.position.z;
+        const ahead = dx * detSin(car.yaw) + dz * detCos(car.yaw);
+        return other === car || other.stored || ahead < 0 || ahead > ROOM_M || Math.abs(dx * detCos(car.yaw) - dz * detSin(car.yaw)) > 2.5;
+      });
+    });
+    if (found > 0) return found;
+    rig.run(0.5);
+  }
+  return -1;
+}
 /** Where his car starts, the street ahead of it clear. */
 let start: { x: number; z: number; yaw: number };
 
@@ -95,14 +118,22 @@ describe("given the real engine in the open world, its player on foot", () => {
   ])("when his car is tied to %s behind it and he drives off, then it comes along until he cuts it loose, and then it stops (it stood on its brakes and held him)", (_what, empty) => {
     const { engine } = rig;
     const own = rig.cars()[0]!;
-    const towed = rig.cars().findIndex((car, index) => index > 0 && !car.stored && engine["openWorld"].canEnter(index) === empty);
+    const towed = empty ? rig.cars().findIndex((car, index) => index > 0 && !car.stored && engine["openWorld"].canEnter(index)) : driverWithRoomAhead();
     expect(towed, "control: there is one").toBeGreaterThan(0);
     const car = rig.cars()[towed]!;
-    const { x, z, yaw } = start;
-    own.spawnFacing(x, z, yaw, 0);
-    rig.run(0.5);
-    rig.getOut();
-    car.spawnFacing(x - BEHIND_M * detSin(yaw), z - BEHIND_M * detCos(yaw), yaw, 0);
+    // An empty car is set behind his; a driver keeps to his route, so there his car is set ahead in that one's lane and he pulls up behind it.
+    if (empty) {
+      const { x, z, yaw } = start;
+      own.spawnFacing(x, z, yaw, 0);
+      rig.run(0.5);
+      rig.getOut();
+      car.spawnFacing(x - BEHIND_M * detSin(yaw), z - BEHIND_M * detCos(yaw), yaw, 0);
+    } else {
+      const { x, z } = car.group.position;
+      own.spawnFacing(x + AHEAD_M * detSin(car.yaw), z + AHEAD_M * detCos(car.yaw), car.yaw, 0);
+      rig.run(PULL_UP_S);
+      rig.getOut();
+    }
     const tethers = engine["world"].tethers;
     const slot = tethers.open(0);
     tethers.setEnd(slot, 0, 0, 0, 0.5, -2);
@@ -110,9 +141,11 @@ describe("given the real engine in the open world, its player on foot", () => {
     tethers.fit(slot, rig.cars());
     rig.getIn();
     const from = car.group.position.clone();
+    const left = own.group.position.clone();
     engine["keys"].add("KeyW");
     rig.run(TOW_S);
     engine["keys"].clear();
+    expect(own.group.position.distanceTo(left), "control: how far he got himself (m)").toBeGreaterThan(TOWED_M);
     expect(tethers.isAlive(slot), "the cable holds").toBe(true);
     expect(car.group.position.distanceTo(from), "how far the parked car came along (m)").toBeGreaterThan(TOWED_M);
     rig.press("Delete");

@@ -41,6 +41,8 @@ export const LOOK_SECONDS = 2.5;
 export const LOOK_MINIMUM = 18;
 /** Sideways reach (m) from a route point in which a car is in our way: both half widths and 0.2 m. */
 export const PATH_REACH = 2.2;
+/** The most (m) that reach grows to for a car turned across the way (`sideReach`), a little over. */
+export const TURNED_REACH = 3.8;
 /** Spacing (m) of the route points sampled for traffic ahead. */
 export const PATH_SAMPLE_STEP = 3;
 /** Speed caps (m/s) through a turn: a right turn's radius is 4 m, a left's 7 m. */
@@ -107,10 +109,25 @@ export const BOX_BLOCKING_SPEED = 2;
 /** A car this close (m) to the end of its route, and slower than `ARRIVED_SPEED` (m/s), has arrived. */
 export const ARRIVED_DISTANCE = 0.8;
 export const ARRIVED_SPEED = 0.5;
-/** Seconds a driving car may stand still before it is towed, unless a person holds it (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
+/** Seconds a driving car may stand still before it is towed, unless what holds it will go, as a person does (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
 /** A parked car farther than this (m) from the middle of its kerb space was dragged out of it: well past what a bump shifts one. */
 export const OFF_SPACE_M = 4;
+/** A car this slow (m/s) is standing. */
+export const STANDING_SPEED = 0.5;
+
+/** Seconds a car waits behind one that stands for good before it goes round it: seeded per car between the two, `urgent` for one on a call. */
+export const PASS_WAIT = { least: 3, most: 6, urgent: 1.5 } as const;
+/** It asks again whether the way round is open this often (s). */
+export const PASS_RETRY = 0.5;
+/** It goes round at this speed (m/s), about 14 km/h: half lock at it turns within the gap it stopped at. */
+export const PASS_SPEED = 4;
+/** Seconds a pass takes over its length at `PASS_SPEED`: getting under way from a stand. */
+export const PASS_START_SECONDS = 1;
+/** Its look-ahead (m) on the way round: from `FOLLOW_GAP` behind, traffic's own (`PURSUIT_SHORT` and up) swings out too wide to clear the standing car's corner. */
+export const PASS_PURSUIT = 3;
+/** At a light a car is passed only once it has stood through this many seconds of the green: a driver slow off the line is not. */
+export const PASS_GREEN_STOOD = 3;
 
 /** No car appears within this far (m) of a player's car, seen or not: it would show up behind the camera. */
 export const SPAWN_CLEAR = 30;

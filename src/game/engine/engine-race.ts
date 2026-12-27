@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { applyDrive, COAST, DRIVE, type DriveInput } from "../vehicle/car-drive.ts";
+import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { stepGridRev } from "../vehicle/vehicle-classes.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
@@ -620,8 +620,8 @@ export class RaceDirector extends RaceHudLayer {
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
         const peer = this.peerDriving(i);
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
-        // One the hook has a cable on holds nobody back, or no car could tow it: with nobody in it it rolls, and somebody of the city at its wheel drives only while he wants to go faster than it does (his own steering would hold the tow back).
-        const rolls = this.host.roped(i) && (driven === null || driven.throttle * DRIVE.maxFwd <= car.velocity.length());
+        // One the hook's cable has pulled on holds nobody back, or no car could tow it: with nobody in it it rolls, and so does one led from the front with somebody of the city at its wheel (he would steer round the car that tows him). With a load behind him he drives as ever.
+        const rolls = this.host.roped(i, driven !== null);
         if (driven !== null && !rolls) {
           applyAiDrive(car, driven, dt);
           continue;

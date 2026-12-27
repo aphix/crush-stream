@@ -50,7 +50,7 @@ const HALF_WIDE = 0.95;
 const SIDE_MARGIN = 0.5;
 
 /** Half-width (m) of the zone round a car for one turned `s` (|sin|) and `c` (|cos|) of the angle between the pair's axes: `LAT` side by side (both cars' half-widths and the margin), more as the pair turns across each other, one car's length reaching past the other's axis. */
-function reachAcross(s: number, c: number): number {
+export function reachAcross(s: number, c: number): number {
   return SIDE_MARGIN + HALF_WIDE + HALF_LONG * s + HALF_WIDE * c;
 }
 

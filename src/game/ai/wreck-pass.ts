@@ -9,11 +9,11 @@ const MAX_CANDIDATES = 4 + 4 * MAX_OBSTACLES;
 /** Margins closer than this (m) tie in the blockade gap choice. */
 const TIE = 1e-6;
 /** Centre-to-centre distance (m) a pass lane keeps from a stopped car: a car width and a hand's breadth either side of the gap (it was 3.3 m before this planner). */
-const PASS_CLEAR = 3.3;
+export const PASS_CLEAR = 3.3;
 /** Room (m) beyond `PASS_CLEAR` at which a lane is as comfortable as it gets: tighter lanes carry risk and a lower pass speed. */
 const PASS_COMFORT = 1.5;
 /** A stopped car this far behind the nose (m) still holds the lane: the car's own length plus a margin, so the rejoin never clips the wreck it has just passed. */
-const PASS_TAIL = 7;
+export const PASS_TAIL = 7;
 /** A lane on the edge of the room the road leaves (`room`, itself the road's half width less the planner's edge margin) still has this much (m) to spare, so edge lanes carry risk but are not barred. */
 const EDGE_SLACK = 0.5;
 /** Score of a lane: its free run to the next stopped car (share of the look-ahead) times `FREE_W`, less `RISK_W` at no room to spare, `PATH_W` a metre off the line, `LANE_W` a metre of lane change, `TAKEN_W` where a rival has committed, plus `COMMIT_W` where it committed itself. */

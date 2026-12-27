@@ -4,9 +4,9 @@ import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
-import { blankAiCar } from "../derby-ai.ts";
+import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { CRUISE_SPEED, LOOK_MINIMUM, NOSE_OVERHANG, PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
+import { CRUISE_SPEED, LOOK_MINIMUM, NOSE_OVERHANG, PASS_GREEN_STOOD, PASS_WAIT, PERSON_GAP, PERSON_REACH, THROUGH_GREEN_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { CYCLE_SECONDS, KinematicCar, STEP_SECONDS } from "./traffic-world.test-util.ts";
@@ -151,6 +151,181 @@ describe("given a car chased by a patrol car behind it", () => {
     };
     expect(Math.abs(steerWith(chaserAt(0, -300))), "a chaser far behind: straight on").toBeLessThan(0.02);
     expect(steerWith(chaserAt(0, -10)), "a chaser dead behind: the nose swings off its line").toBeGreaterThan(0.1);
+  });
+});
+
+describe("given a car on its trip held up by a car that stands in its lane and waits for nothing", () => {
+  const LANE_Z = network.junctionZ[junction]! + network.laneOffset;
+  const MID_STREET_X = barX - 60;
+  const AT_BAR_X = barX - NOSE_OVERHANG;
+  /** Half a car's length and width (m). */
+  const HALF_LONG = 2.3;
+  const HALF_WIDE = 0.95;
+  const OUT_OF_LANE_M = 1;
+  /** The test car, slow off a stand, takes up to this long (s) from its start to `OUT_OF_LANE_M`. */
+  const PULL_OUT_S = 4.5;
+  const PATIENCE_S = 30;
+
+  function standing(id: number, x: number, z: number, yaw = Math.PI / 2): AiCar {
+    return Object.assign(blankAiCar(id), { x, z, yaw });
+  }
+
+  /** How far (m) the corners of a car at `a` are outside the body of the one at `b`: negative when one is in it. */
+  function cornerGap(a: AiCar, b: AiCar): number {
+    let least = Infinity;
+    for (const [ahead, side] of [[HALF_LONG, HALF_WIDE], [HALF_LONG, -HALF_WIDE], [-HALF_LONG, HALF_WIDE], [-HALF_LONG, -HALF_WIDE]] as const) {
+      const dx = a.x + ahead * Math.sin(a.yaw) + side * Math.cos(a.yaw) - b.x;
+      const dz = a.z + ahead * Math.cos(a.yaw) - side * Math.sin(a.yaw) - b.z;
+      const along = Math.abs(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) - HALF_LONG;
+      const across = Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) - HALF_WIDE;
+      least = Math.min(least, Math.max(along, across));
+    }
+    return least;
+  }
+
+  /** The car driven for `seconds` among `others` (each moved on by its own speed), the signals' clock held at `clock`: how far out of its lane it got (m), when it first left it (s; Infinity: never) and how near it came to any of them, body to body (m). */
+  function driveAmong(route: TripRoute, car: KinematicCar, others: AiCar[], seconds: number, clock: number, urgent = false): { out: number; leftAt: number; clear: number } {
+    const snap = blankAiCar(CAR_ID);
+    const cars = [snap, ...others];
+    const seen = { out: 0, leftAt: Infinity, clear: Infinity };
+    for (let step = 0; step < seconds / STEP_SECONDS; step++) {
+      for (const other of others) {
+        other.x += other.vx * STEP_SECONDS;
+        other.z += other.vz * STEP_SECONDS;
+      }
+      car.snapshot(CAR_ID, snap);
+      car.run(driver.think(snap, route, sedan, cars, clock, STEP_SECONDS, urgent), STEP_SECONDS);
+      const out = LANE_Z - car.group.position.z;
+      seen.out = Math.max(seen.out, out);
+      if (out > OUT_OF_LANE_M) seen.leftAt = Math.min(seen.leftAt, step * STEP_SECONDS);
+      for (const other of others) seen.clear = Math.min(seen.clear, cornerGap(snap, other), cornerGap(other, snap));
+    }
+    return seen;
+  }
+
+  /** The trip, its car already stopped behind the car standing at `standX`. */
+  function heldUp(standX: number): { route: TripRoute; car: KinematicCar; stander: AiCar } {
+    const { route, car } = newTrip();
+    car.stand(standX - 7.5, LANE_Z, Math.PI / 2);
+    return { route, car, stander: standing(CAR_ID + 1, standX, LANE_Z) };
+  }
+
+  /** A second of the cycle `into` s after the trip's own light turned green. */
+  function intoGreen(into: number): number {
+    const green = (at: number): boolean => lightState(junction, SIGNAL_PHASE.eastWestThrough, at) === LIGHT.green;
+    for (let at = 0; at < CYCLE_SECONDS; at += 0.5) if (!green(at) && green(at + 0.5)) return at + 0.5 + into;
+    throw new Error("the light never turns green");
+  }
+
+  it("when nothing comes the other way, then it waits a few seconds, goes round through the oncoming lane without touching it and drives on in its own lane", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const seen = driveAmong(route, car, [stander], PASS_WAIT.most + PULL_OUT_S, timeShowing(LIGHT.green));
+    expect(seen.leftAt, "seconds it waited").toBeGreaterThan(PASS_WAIT.least);
+    expect(seen.leftAt, "seconds until it went").toBeLessThan(PASS_WAIT.most + PULL_OUT_S);
+    let clear = seen.clear;
+    for (let waited = 0; waited < PATIENCE_S && car.group.position.x < MID_STREET_X + 25; waited += STEP_SECONDS) clear = Math.min(clear, driveAmong(route, car, [stander], STEP_SECONDS, timeShowing(LIGHT.green)).clear);
+    expect(clear, "metres between the two cars at their nearest").toBeGreaterThan(0.2);
+    expect(car.group.position.x, "past the standing car").toBeGreaterThan(MID_STREET_X + 20);
+    expect(Math.abs(car.group.position.z - LANE_Z), "metres off its own lane's line afterwards").toBeLessThan(0.5);
+  });
+
+  it("when it is on an urgent call, then it goes round sooner than any other car would", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    expect(driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green), true).leftAt, "seconds until it went").toBeLessThan(PASS_WAIT.urgent + PULL_OUT_S);
+    driver.forget(CAR_ID);
+    car.stand(MID_STREET_X - 7.5, LANE_Z, Math.PI / 2);
+    expect(driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green)).leftAt, "control: any other car").toBeGreaterThan(PASS_WAIT.urgent + PULL_OUT_S);
+  });
+
+  it("when a car comes the other way, then it stays in its lane until that one is past, and goes round then", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const oncoming = standing(CAR_ID + 2, MID_STREET_X + 85, LANE_Z - 2 * network.laneOffset, -Math.PI / 2);
+    oncoming.vx = -8;
+    const before = driveAmong(route, car, [stander, oncoming], 10.5, timeShowing(LIGHT.green));
+    expect(oncoming.x, "control: the oncoming car is only now level with it").toBeGreaterThan(car.group.position.x);
+    expect(before.out, "metres it had pulled out").toBeLessThan(OUT_OF_LANE_M);
+    driveAmong(route, car, [stander, oncoming], PATIENCE_S, timeShowing(LIGHT.green));
+    expect(car.group.position.x, "past the standing car once the road is clear").toBeGreaterThan(MID_STREET_X + 10);
+  });
+
+  it("when someone stands on the other side, then it stays in its lane; when she steps out after it has pulled out, then it stops short of her and goes on once she has gone", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const person = { count: 1, x: Float32Array.of(MID_STREET_X + 8), z: Float32Array.of(LANE_Z - 2 * network.laneOffset), shown: Uint8Array.of(1) };
+    driver.people = person;
+    expect(driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green)).out, "metres it pulled out while she stood there").toBeLessThan(OUT_OF_LANE_M);
+    person.shown[0] = 0;
+    for (let waited = 0; waited < PATIENCE_S && car.group.position.x < MID_STREET_X - 3; waited += STEP_SECONDS) driveAmong(route, car, [stander], STEP_SECONDS, timeShowing(LIGHT.green));
+    expect(LANE_Z - car.group.position.z, "control: it is out of its lane when she steps out").toBeGreaterThan(OUT_OF_LANE_M);
+    person.shown[0] = 1;
+    driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green));
+    expect(car.speed, "it waits for her").toBeLessThan(0.3);
+    expect(hypot2(person.x[0]! - car.group.position.x, person.z[0]! - car.group.position.z), "its middle this far from her").toBeGreaterThan(PERSON_GAP - 1);
+    person.shown[0] = 0;
+    driveAmong(route, car, [stander], PATIENCE_S, timeShowing(LIGHT.green));
+    driver.people = null;
+    expect(car.group.position.x, "past the standing car once she has gone").toBeGreaterThan(MID_STREET_X + 10);
+  });
+
+  it("when the car ahead is one of traffic's waiting at a red, then it waits behind it as long as the red lasts", () => {
+    const { route, car } = heldUp(AT_BAR_X);
+    const LEADER_ID = CAR_ID + 1;
+    const leaderRoute = new TripRoute();
+    planner.plan(leaderRoute, fromSpot, toSpot);
+    driver.forget(LEADER_ID);
+    const leader = new KinematicCar();
+    leader.stand(AT_BAR_X - 1, LANE_Z, Math.PI / 2);
+    const leaderSnap = blankAiCar(LEADER_ID);
+    const red = timeShowing(LIGHT.red);
+    let out = 0;
+    for (let step = 0; step < PATIENCE_S / STEP_SECONDS; step++) {
+      leader.snapshot(LEADER_ID, leaderSnap);
+      leader.run(driver.think(leaderSnap, leaderRoute, sedan, [leaderSnap], red, STEP_SECONDS, false), STEP_SECONDS);
+      out = Math.max(out, driveAmong(route, car, [leaderSnap], STEP_SECONDS, red).out);
+    }
+    expect(leader.speed, "control: the leader waits at the bar").toBeLessThan(0.3);
+    expect(out, "metres it pulled out").toBeLessThan(OUT_OF_LANE_M);
+    expect(car.group.position.x, "it is still behind the leader").toBeLessThan(leader.group.position.x - NOSE_OVERHANG);
+  });
+
+  const atTheBar = [
+    { it: "when that car stands at the stop bar and the light is green and the box empty, then it goes round it over the junction", clock: "green", inBox: false, goes: true },
+    { it: "when that car stands at the stop bar and the light is red, then it stays", clock: "red", inBox: false, goes: false },
+    { it: "when that car stands at the stop bar and the light is yellow, then it stays", clock: "yellow", inBox: false, goes: false },
+    { it: "when that car stands at the stop bar and the light has only just turned green, then it stays: a driver may be slow off the line", clock: "new green", inBox: false, goes: false },
+    { it: "when that car stands at the stop bar and too little of the green is left for the way round, then it stays", clock: "old green", inBox: false, goes: false },
+    { it: "when that car stands at the stop bar and a car is in the box, then it stays though the light is green", clock: "green", inBox: true, goes: false },
+  ] as const;
+
+  for (const testCase of atTheBar) {
+    it(testCase.it, () => {
+      const clocks = { green: intoGreen(PASS_GREEN_STOOD + 1), "new green": intoGreen(PASS_GREEN_STOOD - 1), "old green": intoGreen(THROUGH_GREEN_SECONDS - 2), red: timeShowing(LIGHT.red), yellow: timeShowing(LIGHT.yellow) };
+      const { route, car, stander } = heldUp(AT_BAR_X);
+      const others = [stander];
+      if (testCase.inBox) others.push(standing(CAR_ID + 2, network.junctionX[junction]! + 2, network.junctionZ[junction]! - 4, 0));
+      const seen = driveAmong(route, car, others, PATIENCE_S, clocks[testCase.clock]);
+      expect(seen.out > OUT_OF_LANE_M, `it pulled out (${seen.out.toFixed(2)} m)`).toBe(testCase.goes);
+      expect(car.group.position.x > network.junctionX[junction]!, `it is over the junction (x ${car.group.position.x.toFixed(1)})`).toBe(testCase.goes);
+    });
+  }
+
+  it("when the car is parked beside the lane, turned so that its nose is in it, then it is not run into: the car goes round its nose", () => {
+    const { route, car } = newTrip();
+    const crooked = standing(CAR_ID + 1, MID_STREET_X, network.junctionZ[junction]! + network.parkingOffset, 0.3);
+    const seen = driveAmong(route, car, [crooked], 40, timeShowing(LIGHT.green));
+    expect(car.group.position.x, "it got past").toBeGreaterThan(MID_STREET_X + 10);
+    expect(seen.clear, "metres between the two cars at their nearest").toBeGreaterThan(0.2);
+  });
+
+  it("when that car drives off beside it while it is being passed, then it keeps out of its lane until the other is clear", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    for (let waited = 0; waited < PATIENCE_S && car.group.position.x < MID_STREET_X; waited += STEP_SECONDS) driveAmong(route, car, [stander], STEP_SECONDS, timeShowing(LIGHT.green));
+    expect(car.group.position.x, "control: it is level with it").toBeGreaterThanOrEqual(MID_STREET_X);
+    stander.vx = 3.5;
+    const seen = driveAmong(route, car, [stander], 6, timeShowing(LIGHT.green));
+    expect(seen.clear, "metres between the two cars at their nearest").toBeGreaterThan(0.2);
+    stander.vx = 12;
+    driveAmong(route, car, [stander], 8, timeShowing(LIGHT.green));
+    expect(Math.abs(car.group.position.z - LANE_Z), "metres off its own lane's line once the other has gone ahead").toBeLessThan(0.5);
   });
 });
 

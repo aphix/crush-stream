@@ -1,11 +1,12 @@
-import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { hash01 } from "../../kernel/scalar.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
+import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
@@ -50,10 +51,8 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
-/** A car this fast (m/s) and going away does not hold up a pull-out; a slower one beside the space may stand there. */
+/** A car this fast (m/s) and going away does not hold up a pull-out once it is `FOLLOW_GAP` off; a slower one beside the space may stand there. */
 const MOVING_SPEED = 1;
-/** A car this slow (m/s) while driving is standing. */
-const STANDING_SPEED = 0.5;
 
 function isWreck(car: TrafficCar): boolean {
   return car.driverOut !== null || !car.deform.drivetrainAlive || car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y;
@@ -236,10 +235,10 @@ export class MoverFleet {
     if (best >= 0) this.rerouteFrom(slot, best);
   }
 
-  /** Plans the driving car's trip afresh from where it is to space `toSpot` and takes it over; false (the trip kept) when there is no way. */
-  private rerouteFrom(slot: number, toSpot: number): boolean {
+  /** Plans the driving car's trip afresh from where it is to space `toSpot` and takes it over (`straightOn`: over the next junction without a turn); false (the trip kept) when there is no way. */
+  private rerouteFrom(slot: number, toSpot: number, straightOn = false): boolean {
     const snap = this.context.snaps[this.first + slot]!;
-    if (!this.planner.planFrom(this.spareRoute, snap.x, snap.z, snap.yaw, toSpot)) return false;
+    if (!this.planner.planFrom(this.spareRoute, snap.x, snap.z, snap.yaw, toSpot, straightOn)) return false;
     const old = this.routes[slot]!;
     this.routes[slot] = this.spareRoute;
     this.spareRoute = old;
@@ -430,12 +429,14 @@ export class MoverFleet {
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
     this.stillFor[slot] = speed < STANDING_SPEED && this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;
-    // A car held still by a person in its lane (or queued behind one held so) waits in view and is towed only out of every eye's sight; any other jam is towed at once.
-    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && (!this.driver.heldByPerson(id) || this.unseenAndFar(slot, car)))) {
+    // A car held still by a person in its lane, or by a car it waits its turn to go round (or queued behind one held so), waits in view and is towed only out of every eye's sight; any other jam is towed at once.
+    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && (!this.driver.holdWillEnd(id) || this.unseenAndFar(slot, car)))) {
       this.tow(slot);
       return;
     }
+    // A car that stands at a light cannot be passed into a turn: one about to turn there goes straight on round it, and on to where it was going.
     if (this.chaser[slot]! >= 0) this.tendChased(slot);
+    else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     if (this.seconds > this.dueAt[slot]! && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
     this.park(slot);
@@ -506,14 +507,15 @@ export class MoverFleet {
     this.leaves[slot] = -1;
   }
 
-  /** Whether no car on the lane's line, from behind or oncoming, stands beside the waiting car or reaches it at its own speed within the gap it asks for (`PULL_OUT_GAP`). */
+  /** Whether no car on the lane's line, from behind or oncoming, stands beside the waiting car or reaches it at its own speed (one held up close behind may start any moment: at `MOVING_SPEED` at least) within the gap it asks for (`PULL_OUT_GAP`); one going its way in the oncoming lane passes somebody and is coming back. */
   private wayClear(slot: number): boolean {
-    const { network, snaps } = this.context;
+    const { network, snaps, spots } = this.context;
     const id = this.first + slot;
     const me = snaps[id]!;
-    // The street's own direction: a car that parked a few degrees off would look metres beside the lane 80 m away.
-    const dirX = Math.round(detSin(me.yaw));
-    const dirZ = Math.round(detCos(me.yaw));
+    // The street's own direction, by the space: a car that parked a few degrees off would look metres beside the lane 80 m away, and one 30 degrees off nowhere near it.
+    const heading = spots.heading[this.leaves[slot]!]!;
+    const dirX = HEADING_DX[heading]!;
+    const dirZ = HEADING_DZ[heading]!;
     const gap = this.seconds - this.waitsFrom[slot]! > PULL_OUT_GAP.patience ? PULL_OUT_GAP.least : PULL_OUT_GAP.wanted;
     for (let index = 0; index < snaps.length; index++) {
       const other = snaps[index]!;
@@ -522,9 +524,10 @@ export class MoverFleet {
       const dz = other.z - me.z;
       const along = dx * dirX + dz * dirZ;
       const speed = other.vx * dirX + other.vz * dirZ;
-      if (Math.abs(speed) >= MOVING_SPEED && along * speed > 0) continue;
+      if (Math.abs(speed) >= MOVING_SPEED && along * speed > 0 && Math.abs(along) > FOLLOW_GAP) continue;
       const offLane = dx * dirZ - dz * dirX - (network.parkingOffset - network.laneOffset);
-      if (Math.abs(offLane) <= PATH_REACH && Math.abs(along) - FOLLOW_GAP < gap * Math.abs(speed)) return false;
+      const comesBack = speed >= MOVING_SPEED && offLane > 0 && offLane <= 2 * network.laneOffset + PATH_REACH;
+      if ((Math.abs(offLane) <= PATH_REACH || comesBack) && Math.abs(along) - FOLLOW_GAP < gap * Math.max(MOVING_SPEED, Math.abs(speed))) return false;
     }
     return true;
   }
