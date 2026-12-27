@@ -1,7 +1,7 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
-import { noteNeuroticism } from "./civilian-temperament.ts";
+import { noteNeuroticism } from "./civilian-traits.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 
 /** Where a walker is and which way it faces (heading 0 = +Z, positive toward +X): the out parameter of the position functions. */

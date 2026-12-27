@@ -1,5 +1,5 @@
 import { RUN_STRIDES_PER_SECOND, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
+import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import { CHANNELS } from "./civilian-anim-channels.ts";
 import type { ActivityPose } from "./civilian-anim.ts";
 
@@ -41,7 +41,7 @@ export class PoseSmoothing {
   private readonly lastMoving: Uint8Array;
   private readonly lastHeld: Uint8Array;
   private readonly lastStamp: Int32Array;
-  /** Each civilian's jumpiness (`neuroticismOf` the look word she was last read with), kept so the hash is made again only when her look changes. */
+  /** Each civilian's jumpiness (`TRAIT.neuroticism` of the look word she was last read with), kept so the hash is made again only when her look changes. */
   readonly nerve: Float64Array;
   private readonly nerveLook: Uint32Array;
   private readonly brainX: Float64Array;
@@ -78,14 +78,14 @@ export class PoseSmoothing {
     this.drawnYaw = new Float64Array(capacity);
     this.drawnSpeed = new Float64Array(capacity);
     this.drawnPhase = new Float64Array(capacity);
-    for (let civilian = 0; civilian < capacity; civilian++) this.nerve[civilian] = neuroticismOf(0);
+    for (let civilian = 0; civilian < capacity; civilian++) this.nerve[civilian] = traitOfLook(0, TRAIT.neuroticism);
   }
 
   /** `nerve[civilian]` is the jumpiness of her look word `looks[civilian]`. */
   refreshNerve(looks: Uint32Array, civilian: number): void {
     if (this.nerveLook[civilian] === looks[civilian]) return;
     this.nerveLook[civilian] = looks[civilian]!;
-    this.nerve[civilian] = neuroticismOf(looks[civilian]!);
+    this.nerve[civilian] = traitOfLook(looks[civilian]!, TRAIT.neuroticism);
   }
 
   /** Once a frame before the civilians are posed: this frame's number (one more than the last's, so a civilian posed in both is continuous) and the seconds since the last. */

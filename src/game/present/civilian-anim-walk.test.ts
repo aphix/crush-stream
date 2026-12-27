@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
+import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { DOOR, type Frontage, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
@@ -171,8 +171,9 @@ describe("given people whose look words give them a pace and an amplitude of the
 
 describe("given a flinch from a crash by the calmest and the jumpiest of 256 people", () => {
   const LOOKS = Array.from({ length: 256 }, (_, person) => Math.imul(person + 1, 0x9e3779b1) >>> 0);
-  const CALM = LOOKS.reduce((best, look) => (neuroticismOf(look) < neuroticismOf(best) ? look : best));
-  const JUMPY = LOOKS.reduce((best, look) => (neuroticismOf(look) > neuroticismOf(best) ? look : best));
+  const nervesOf = (look: number): number => traitOfLook(look, TRAIT.neuroticism);
+  const CALM = LOOKS.reduce((best, look) => (nervesOf(look) < nervesOf(best) ? look : best));
+  const JUMPY = LOOKS.reduce((best, look) => (nervesOf(look) > nervesOf(best) ? look : best));
   const DANGER = { hasPartner: true, bearing: 0.6 } as const;
   const CLOCKS = Array.from({ length: 91 }, (_, step) => step * 0.01);
 
@@ -182,7 +183,7 @@ describe("given a flinch from a crash by the calmest and the jumpiest of 256 peo
   const peakClock = (look: number): number => CLOCKS.reduce((best, clock) => (lean(look, clock) > lean(look, best) ? clock : best));
 
   it("when they flinch, then the jumpy one leans back further and sooner than the calm one", () => {
-    expect(neuroticismOf(JUMPY) - neuroticismOf(CALM), "the people differ").toBeGreaterThan(0.5);
+    expect(nervesOf(JUMPY) - nervesOf(CALM), "the people differ").toBeGreaterThan(0.5);
     expect(lean(JUMPY, peakClock(JUMPY)), "further").toBeGreaterThan(lean(CALM, peakClock(CALM)) * 1.4);
     expect(peakClock(JUMPY), "sooner").toBeLessThan(peakClock(CALM));
   });

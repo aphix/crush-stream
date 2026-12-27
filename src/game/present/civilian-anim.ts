@@ -41,7 +41,7 @@ export type ActivityPose = {
   bearing: number;
   /** The civilian's look word: her handedness, where in a loop her fidgets start, her pace and her amplitude. */
   variant: number;
-  /** How jumpy she is (`neuroticismOf` her look word, 0..1): the flinch's size and pace. */
+  /** How jumpy she is (`TRAIT.neuroticism` of her look word, 0..1): the flinch's size and pace. */
   nerve: number;
   /** She walks a stoop's door spur, and the stoops that tell the height of the tread under a foot: her feet stand on the treads (`plantOnTreads`). */
   onSpur: boolean;
@@ -209,7 +209,7 @@ const SPREAD_BITS = 7;
 const SPREAD_SIZE = 1 << SPREAD_BITS;
 /** The bits as a number from -1 (the top half set, all of it) to just under 1, 0 for none set. */
 const CENTRED = Float64Array.from({ length: SPREAD_SIZE }, (_, raw) => (raw >= SPREAD_SIZE / 2 ? raw - SPREAD_SIZE : raw) / (SPREAD_SIZE / 2));
-/** A flinch is quicker and bigger the jumpier the person (`neuroticismOf`): the pace and the amplitude of the calmest and the jumpiest. */
+/** A flinch is quicker and bigger the jumpier the person (`TRAIT.neuroticism`): the pace and the amplitude of the calmest and the jumpiest. */
 const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 

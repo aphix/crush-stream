@@ -100,6 +100,9 @@ export const PURPOSES = {
   fight: { about: "gets into a fight in the street", label: "a fight", log: "got into a fight outside", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#enterFight"] },
   lookOn: { about: "stands at the door looking at trouble", label: "looking on", log: "stood looking at the trouble outside", mood: M.afraid, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#alarmAt"] },
   callAmbulance: { about: "calls an ambulance for someone down", label: "calling an ambulance", log: "called an ambulance from", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#callAmbulanceFor"] },
+  // PersonCore
+  stormOut: { about: "walks out of a job she has had enough of", label: "walking out of the job", log: "walked out of the job at", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-work.ts#walkOut"] },
+  partFight: { about: "steps in between two who fight", label: "breaking up a fight", log: "broke up a fight outside", mood: M.busy, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#stepIn"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -173,49 +176,58 @@ export const EVENT_KINDS = {
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
-/** The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. */
-type LogRow = Row & { readonly mood: number };
+/**
+ * The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. `stress` is what it does to her nerves: the share of the way to the end of her rope (over 0), or back to
+ * calm (under 0); none: nothing.
+ */
+type LogRow = Row & { readonly mood: number; readonly stress?: number };
 
 export const LOG_EVENTS = {
   none: { about: "no event", mood: M.fine },
   arrived: { about: "moved into the neighbourhood", mood: M.happy },
   born: { about: "was born", mood: M.happy },
-  gotJob: { about: "got a job", mood: M.proud },
-  retired: { about: "retired from work", mood: M.fine },
-  fired: { about: "lost a job", mood: M.sad },
-  promoted: { about: "was promoted", mood: M.proud },
-  relationship: { about: "started seeing someone", mood: M.busy },
-  breakup: { about: "broke up", mood: M.sad },
-  married: { about: "got married", mood: M.happy },
-  baby: { about: "had a baby", mood: M.exhausted },
-  moved: { about: "moved house", mood: M.happy },
-  injured: { about: "was injured", mood: M.hurt },
-  cured: { about: "got better", mood: M.happy },
-  knocked: { about: "was knocked down by a car", mood: M.hurt },
+  gotJob: { about: "got a job", mood: M.proud, stress: -0.25 },
+  retired: { about: "retired from work", mood: M.fine, stress: -0.3 },
+  fired: { about: "lost a job", mood: M.sad, stress: 0.3 },
+  promoted: { about: "was promoted", mood: M.proud, stress: -0.1 },
+  relationship: { about: "started seeing someone", mood: M.busy, stress: -0.15 },
+  breakup: { about: "broke up", mood: M.sad, stress: 0.25 },
+  married: { about: "got married", mood: M.happy, stress: -0.25 },
+  baby: { about: "had a baby", mood: M.exhausted, stress: 0.1 },
+  moved: { about: "moved house", mood: M.happy, stress: 0.05 },
+  injured: { about: "was injured", mood: M.hurt, stress: 0.2 },
+  cured: { about: "got better", mood: M.happy, stress: -0.1 },
+  knocked: { about: "was knocked down by a car", mood: M.hurt, stress: 0.3 },
   backFromHospital: { about: "came back from hospital", mood: M.happy },
-  workplaceClosed: { about: "the workplace shut", mood: M.sad },
-  workplaceReopened: { about: "the workplace reopened", mood: M.happy },
-  lostSomeone: { about: "lost someone close", mood: M.sad },
-  familyKnocked: { about: "family was knocked down", mood: M.sad },
-  stoopWrecked: { about: "a car wrecked the stoop", mood: M.angry },
-  staticComplaint: { about: "the midnight radio's static", mood: M.annoyed },
+  workplaceClosed: { about: "the workplace shut", mood: M.sad, stress: 0.15 },
+  workplaceReopened: { about: "the workplace reopened", mood: M.happy, stress: -0.1 },
+  lostSomeone: { about: "lost someone close", mood: M.sad, stress: 0.4 },
+  familyKnocked: { about: "family was knocked down", mood: M.sad, stress: 0.3 },
+  stoopWrecked: { about: "a car wrecked the stoop", mood: M.angry, stress: 0.15 },
+  staticComplaint: { about: "the midnight radio's static", mood: M.annoyed, stress: 0.03 },
   backOnBus: { about: "came back on the bus", mood: NO_MOOD },
-  shoplifted: { about: "lifted something from a shop", mood: M.worried },
-  muggedSomeone: { about: "mugged someone", mood: M.worried },
-  brokeIntoCar: { about: "broke into a car", mood: M.worried },
-  wasMugged: { about: "was mugged", mood: M.afraid },
-  carBrokenInto: { about: "the car was broken into", mood: M.angry },
-  shopRobbed: { about: "the shop was robbed", mood: M.angry },
+  shoplifted: { about: "lifted something from a shop", mood: M.worried, stress: 0.05 },
+  muggedSomeone: { about: "mugged someone", mood: M.worried, stress: 0.05 },
+  brokeIntoCar: { about: "broke into a car", mood: M.worried, stress: 0.05 },
+  wasMugged: { about: "was mugged", mood: M.afraid, stress: 0.3 },
+  carBrokenInto: { about: "the car was broken into", mood: M.angry, stress: 0.15 },
+  shopRobbed: { about: "the shop was robbed", mood: M.angry, stress: 0.1 },
   reportedCrime: { about: "reported a crime", mood: M.busy },
-  fledDanger: { about: "ran home from trouble", mood: M.afraid },
-  arrested: { about: "was arrested", mood: M.sad },
+  fledDanger: { about: "ran home from trouble", mood: M.afraid, stress: 0.1 },
+  arrested: { about: "was arrested", mood: M.sad, stress: 0.25 },
   released: { about: "was let out of custody", mood: M.annoyed },
-  fought: { about: "got into a fight", mood: M.angry },
-  foughtStranger: { about: "fought a stranger", mood: M.angry },
-  foughtWalker: { about: "fought someone on foot", mood: M.angry },
-  jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed },
-  sawDanger: { about: "saw trouble outside", mood: M.afraid },
-  calledAmbulance: { about: "called an ambulance", mood: M.worried },
+  fought: { about: "got into a fight", mood: M.angry, stress: 0.15 },
+  foughtStranger: { about: "fought a stranger", mood: M.angry, stress: 0.1 },
+  foughtWalker: { about: "fought someone on foot", mood: M.angry, stress: 0.15 },
+  jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed, stress: 0.1 },
+  sawDanger: { about: "saw trouble outside", mood: M.afraid, stress: 0.05 },
+  calledAmbulance: { about: "called an ambulance", mood: M.worried, stress: 0.05 },
+  // PersonCore
+  walkedOut: { about: "had enough and walked out of the job", mood: M.angry, stress: -0.5 },
+  sawWalkout: { about: "saw a workmate walk out", mood: M.busy, stress: 0.05 },
+  stayedAway: { about: "stayed away from work", mood: M.fine, stress: -0.1 },
+  hungover: { about: "woke with a hangover", mood: M.exhausted, stress: 0.03 },
+  partedFight: { about: "broke up a fight", mood: M.proud },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open). */

@@ -1,6 +1,6 @@
 import type { PlaceKind } from "../../world/openworld/walk-graph.ts";
 import { CAST, type CastMember } from "./civilian-cast.ts";
-import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, MOOD_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
+import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
 import { LEG_PURPOSES, LOG_EVENTS, MOODS, NEEDS, codesOf } from "./resident-spine.ts";
 
 /** Names a present-day city's residents are drawn from (the reference's lists, dressed for today). */
@@ -96,8 +96,9 @@ export const KIND_COUNT = KIND_WORDS.length;
 export const EVENT_CODE = codesOf(LOG_EVENTS);
 export const VISIT_BASE = Object.keys(LOG_EVENTS).length;
 
-/** Mood each event leaves (EVENT_CODE order). */
+/** Mood each event leaves, and what it does to her stress (EVENT_CODE order). */
 const EVENT_MOODS: readonly number[] = Object.values(LOG_EVENTS).map((row) => row.mood);
+export const EVENT_STRESS: readonly number[] = Object.values(LOG_EVENTS).map((row) => ("stress" in row ? row.stress : 0));
 
 /** What a walk is for, in the look-at line ("{label} -> {place}"), by purpose: the needs first, then the stories and the bus. */
 export const PURPOSE_LABELS: readonly string[] = LEG_PURPOSES.map((row) => row.label);
@@ -116,5 +117,6 @@ export function moodOfCode(code: number): number {
 
 export function moodHold(code: number): number {
   if (code === EVENT_CODE.stoopWrecked) return ANGRY_HOLD_TICKS;
+  if (code === EVENT_CODE.hungover) return HANGOVER_HOLD_TICKS;
   return code === EVENT_CODE.staticComplaint ? STATIC_HOLD_TICKS : MOOD_HOLD_TICKS;
 }

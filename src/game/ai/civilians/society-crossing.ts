@@ -1,7 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import {
-  CROSS_DART_BASE,
-  CROSS_DART_JUMPY,
+  CROSS_DART_MOST,
   DECISION_HZ,
   MAX_PATH_NODES,
   MAX_WAITS,
@@ -14,7 +13,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 
 /** Whether the way between two neighbouring nodes of the walk graph crosses a road. */
 export function isCrossingBetween(state: CityState, from: number, to: number): boolean {
@@ -30,7 +29,7 @@ export function clearWaits(state: CityState, resident: number): void {
 
 /**
  * Works out the waits at kerbs of the leg resident \`resident\` has just been given along \`state.pathNodes\` (departing at \`departTick\`, walking at their pace): each crossing a walker comes to is waited at while the cars of the
- * street have the green (\`state.signals\`), the next crossing met that much later. A walker who goes against the light (by a seeded draw for each crossing, likelier for the jumpy) waits for none. Up to \`MAX_WAITS\` are kept in the
+ * street have the green (\`state.signals\`), the next crossing met that much later. A walker who goes against the light (by a seeded draw for each crossing, likelier for the reckless) waits for none. Up to \`MAX_WAITS\` are kept in the
  * row (the later crossings are walked without one); returns their total, in ticks, for the leg to be that much longer. Nothing is written, and 0 returned, without lights.
  */
 export function planWaits(state: CityState, resident: number, departTick: number): number {
@@ -58,7 +57,8 @@ function askLights(state: CityState, resident: number, signals: PedestrianSignal
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const { nodeX, nodeZ } = state.map.graph;
   const draw = residentDraws(state.seed, resident, STREAM.cross, decision);
-  const dartChance = CROSS_DART_BASE + CROSS_DART_JUMPY * residentNeuroticism(state, resident);
+  const recklessness = (traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2;
+  const dartChance = CROSS_DART_MOST * recklessness * recklessness * recklessness * recklessness;
   let waits = 0;
   let waitedTicks = 0;
   for (let step = 0; step + 1 < count && waits < MAX_WAITS; step++) {

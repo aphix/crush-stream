@@ -15,10 +15,12 @@ import { ActivityReading, readActivity } from "./society-activity.ts";
 import { CrimeDesk, crimePlaceOf, isWanted } from "./society-crime.ts";
 import { expireWanted } from "./society-reactions.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
-import { buildSocietyMap, intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { buildSocietyMap, intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { TRAIT } from "./civilian-traits.ts";
 import { detCos, hypot2 } from "../../kernel/physics-core.js";
 
 const NOON = 12;
+const MORNING = 8;
 const BODEGA = placeIn(societyMap, PLACE_NAMES.bodega);
 const HOME_A1 = placeIn(societyMap, "Rowhome A1-1");
 const HOME_A1_NEXT = placeIn(societyMap, "Rowhome A1-2");
@@ -263,10 +265,12 @@ describe("given a bust raised for someone who is not wanted", () => {
   });
 });
 
-/** The share of `pushes` pushes between two residents at a door that became a fight, the pair calm or angry; `ages`: of the pushed one and the other. */
+/** The share of `pushes` pushes between two residents of a middling temper at a door that became a fight, the pair calm or angry; `ages`: of the pushed one and the other. All on one day: nobody has a birthday between a push and what comes of it. */
 function fightShare(pushes: number, angry: boolean, ages: readonly [number, number] = [30, 30]): number {
-  const cast = newCast(NOON);
-  const { state, resident, neighbour } = cast;
+  const cast = newCast(MORNING);
+  const { state } = cast;
+  const tempers = stageByTrait(state, cast.tick, HOME_A1, TRAIT.aggression);
+  const [resident, neighbour] = [tempers[tempers.length >> 1]!, tempers[(tempers.length >> 1) + 1]!];
   let fights = 0;
   for (let push = 0; push < pushes; push++) {
     const tick = cast.tick + 4 * push;
