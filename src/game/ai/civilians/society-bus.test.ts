@@ -1,15 +1,18 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { buildCityTransit, type CityTransit } from "./city-transit.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, MAX_PATH_NODES, RESIDENT_INT, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
+import { legPose, LegPose } from "./civilian-leg.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { SERVICE } from "./litter-table.ts";
 import { createCityState } from "./society.ts";
-import { goesByBus } from "./society-bus.ts";
+import { ActivityReading } from "./society-activity.ts";
+import { goesByBus, readBusStop } from "./society-bus.ts";
 import { intAt } from "./society.test-util.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -64,6 +67,9 @@ function offTimetable({ bus }: CityTransit, at: Float64Array, stop: number, seco
 describe("given three hundred people and the bus for four days", () => {
   const rides: Ride[] = [];
   const landed = new Map<Ride, number>();
+  /** How far (m) from the bus's middle at her stop each rider is drawn as she gets off. */
+  const gotOff = new Map<Ride, number>();
+  const reading = new ActivityReading();
   let transit: CityTransit;
 
   beforeAll(() => {
@@ -71,6 +77,11 @@ describe("given three hundred people and the bus for four days", () => {
     transit = state.transit!;
     runUntil(state, DAYS * TICKS_PER_GAME_DAY, (tick) => {
       rides.push(...boarding(state, tick));
+      for (const ride of rides) {
+        if (ride.parks !== tick || intAt(state, ride.resident, RESIDENT_INT.driveParkTick) !== tick) continue;
+        expect(readBusStop(state, ride.resident, tick / DECISION_HZ, ride.leaves / DECISION_HZ, tick / DECISION_HZ, reading), `resident ${ride.resident} is seen getting off`).toBe(true);
+        gotOff.set(ride, hypot2(reading.x - transit.stops[ride.off]!.x, reading.z - transit.stops[ride.off]!.z));
+      }
       // One who finds it shut sets out again from there on the same tick.
       for (const ride of rides) if (ride.arrives === tick) landed.set(ride, intAt(state, ride.resident, intAt(state, ride.resident, RESIDENT_INT.arriveTick) > tick ? RESIDENT_INT.fromPlace : RESIDENT_INT.place));
     });
@@ -90,8 +101,10 @@ describe("given three hundred people and the bus for four days", () => {
     }
   });
 
-  // mutation: sed -i 's/transit.stops\[off\]!.node, doorNode\[destination\]!, fearWeight))/transit.stops[board === 0 ? 1 : 0]!.node, doorNode[destination]!, fearWeight))/' src/game/ai/civilians/society-bus.ts
-  it("when each rider's walk is over, then she is at the place she set out for, and no other stop but one had been much nearer it", () => {
+  // mutation: sed -i 's/(boards ? RESIDENT_INT.driveFirst : RESIDENT_INT.driveLast)/RESIDENT_INT.driveFirst/' src/game/ai/civilians/society-bus.ts
+  it("when each rider gets off, then she is drawn at the bus's door at the stop near the place she set out for, and her walk ends there", () => {
+    expect(gotOff.size, "riders seen getting off").toBeGreaterThan(0);
+    for (const [{ resident, off }, metres] of gotOff) expect(metres, `resident ${resident}: metres from the bus at stop ${off}`).toBeLessThan(4);
     expect(landed.size, "rides seen to their end").toBeGreaterThan(0);
     for (const [{ resident, place, off }, at] of landed) {
       expect(at, `resident ${resident}'s place`).toBe(place);
@@ -117,10 +130,16 @@ function cityWithRider(waiting: boolean): { state: CityState; ride: Ride } {
   return { state, ride: found };
 }
 
-/** The bus comes to grief now at the stop she got on at; the ticks until she is where she was going, -1 when she is not within a quarter of a day. */
-function ticksToGetThere(state: CityState, { resident, place, board }: Ride): number {
+/** The bus comes to grief now at the stop she got on at, and the brain has heard of it. */
+function wreckBus(state: CityState, { board }: Ride): void {
   const now = state.nextTick;
   queueEvents(state, now, [EVENT_KIND.serviceOut, state.transit!.stops[board]!.node * 2 + SERVICE.bus, now / DECISION_HZ]);
+  runUntil(state, now + EVENT_LEAD_TICKS + 2, () => {});
+}
+
+/** The ticks until she is where she was going, -1 when she is not within a quarter of a day. */
+function ticksToGetThere(state: CityState, { resident, place }: Ride): number {
+  const now = state.nextTick;
   let there = -1;
   runUntil(state, now + TICKS_PER_GAME_DAY / 4, (tick) => {
     if (intAt(state, resident, RESIDENT_INT.place) !== place || tick < intAt(state, resident, RESIDENT_INT.arriveTick) || goesByBus(state, resident)) return false;
@@ -134,7 +153,12 @@ describe("given somebody who counts on a bus that is wrecked", () => {
   // mutation: sed -i 's/^    if (state.ints\[base + RESIDENT_INT.driveParkTick\]! > tick \&\& /    if (false \&\& /' src/game/ai/civilians/society-outage.ts
   it("when she is on board, then she walks on from where it stands and gets there", () => {
     const { state, ride } = cityWithRider(false);
-    expect(ticksToGetThere(state, ride)).toBeGreaterThan(0);
+    wreckBus(state, ride);
+    const pose = new LegPose();
+    expect(legPose(state, ride.resident, state.nextTick / DECISION_HZ, pose), "she is on her feet").toBe(true);
+    const { x, z } = state.transit!.stops[ride.board]!;
+    expect(hypot2(pose.x - x, pose.z - z), "metres from the wreck").toBeLessThan(10);
+    expect(ticksToGetThere(state, ride), "ticks to the place she set out for").toBeGreaterThan(0);
     expect(intAt(state, ride.resident, RESIDENT_INT.driveFirst), "her ride").toBe(-1);
   });
 
@@ -143,18 +167,21 @@ describe("given somebody who counts on a bus that is wrecked", () => {
     const { state, ride } = cityWithRider(true);
     const setOut = intAt(state, ride.resident, RESIDENT_INT.departTick);
     const nodes = intAt(state, ride.resident, RESIDENT_INT.pathCount);
+    wreckBus(state, ride);
     expect(ticksToGetThere(state, ride)).toBeGreaterThan(0);
     expect(intAt(state, ride.resident, RESIDENT_INT.departTick), "her walk, begun again so she is at the stop now").toBeGreaterThanOrEqual(setOut);
     expect(intAt(state, ride.resident, RESIDENT_INT.pathCount), "the same way").toBe(nodes);
   });
 
   // mutation: sed -i 's/^  if (seconds \* DECISION_HZ < city.litter.ints\[SERVICE.bus\]!) return false;//' src/game/ai/civilians/city-transit.ts
-  it("when it is out, then nobody gets on one until it is repaired three game hours later, and people ride again after", () => {
+  it("when it is out, for three game hours or longer, then nobody gets on one until it is back, and people ride again after", () => {
     const { state, ride } = cityWithRider(false);
     const wrecked = state.nextTick;
-    ticksToGetThere(state, ride);
-    const until = state.litter.ints[SERVICE.bus]!;
-    expect((until - wrecked) / DECISION_HZ / 60, "game hours out").toBeCloseTo(3, 1);
+    wreckBus(state, ride);
+    expect((state.litter.ints[SERVICE.bus]! - wrecked) / DECISION_HZ / 60, "game hours out").toBeCloseTo(3, 1);
+    // Three hours may pass with nobody riding anyway: out for two days, in which somebody would.
+    const until = wrecked + 2 * TICKS_PER_GAME_DAY;
+    state.litter.ints[SERVICE.bus] = until;
     let during = 0;
     let after = 0;
     runUntil(state, until + 2 * TICKS_PER_GAME_DAY, (tick) => {

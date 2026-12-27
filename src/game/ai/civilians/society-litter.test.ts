@@ -45,9 +45,11 @@ describe("given a city's litter table", () => {
   });
 
   // mutation: sed -i 's/^export const LITTER_CAP = 96;/export const LITTER_CAP = 400;/' src/game/ai/civilians/litter-table.ts
-  it("when three hundred people live four days in it, then there are never more than 96 pieces, though more than that were dropped", () => {
+  it("when three hundred people live four days in it with every bin full and no truck, then its 96 slots fill and hold, though more than that were dropped", () => {
     const state = city(300);
     const { litter } = state;
+    litter.ints[SERVICE.truck] = NEVER_TICK;
+    litter.ints.fill(BIN_ROOM, litter.binBase, litter.pieceBase);
     let most = 0;
     let dropped = 0;
     let before = Int32Array.from(litter.ints);
@@ -56,7 +58,7 @@ describe("given a city's litter table", () => {
       for (let slot = 0; slot < LITTER_CAP; slot++) if (litter.ints[litter.pieceBase + slot * PIECE_INTS + PIECE.tick] !== before[litter.pieceBase + slot * PIECE_INTS + PIECE.tick]) dropped++;
       before = Int32Array.from(litter.ints);
     });
-    expect(most, "the most that lay at once").toBeLessThanOrEqual(96);
+    expect(most, "the most that lay at once").toBe(96);
     expect(dropped, "pieces dropped in all").toBeGreaterThan(96);
   });
 });
