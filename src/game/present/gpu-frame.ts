@@ -82,6 +82,8 @@ export class PostDrive {
   frameSeconds = 0;
   pace = 0;
   shutter = SHUTTER_SECONDS;
+  /** The strength of the sun's flare in the lens. */
+  flare = 1;
   readonly center = new THREE.Vector2(0.5, 0.5);
 }
 
