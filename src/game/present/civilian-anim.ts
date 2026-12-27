@@ -714,9 +714,8 @@ const HELD_SIDE = 1;
 /** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
 const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || (CLIP_SIDES[pose.activity] !== CLIP_SIDE.held && CLIP_SIDES[pose.activity] !== CLIP_SIDE.left));
 
-/** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. */
+/** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. A clip that moves the thing itself begins and ends there. */
 function holdItem(pose: ActivityPose): void {
-  if (!armHolds(pose)) return;
   const { carry, hands } = heldItem(pose.held);
   const at = HOLD_HAND[carry];
   if (at === null) return;
@@ -773,6 +772,8 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   const code = pose.activity;
   scratch[ON_STEPS] = isSittingOrRising(code) && onStoopTread(pose) ? 1 : 0;
   scratch[BEARING] = 1;
+  const byClip = pose.held !== HELD.none && !armHolds(pose);
+  if (byClip) holdItem(pose);
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
   bearHerself();
   const seatAt = sink.seatAt !== undefined && scratch[ON_STEPS] === 1 ? sink.seatAt(slot) : -1;
@@ -798,7 +799,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
-  holdItem(pose);
+  if (pose.held !== HELD.none && !byClip) holdItem(pose);
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);

@@ -284,7 +284,7 @@ const CHEERS: ClipSpec = {
   side: "left",
   stands: true,
   tracks: [
-    track(arm(MAIN, "hand"), 0, 0, 0.25, 1),
+    hold(arm(MAIN, "hand"), 1),
     track(arm(MAIN, "handY"), 0, 1.1, 0.7, 1.58, 1, 1.5, 1.7, 1.55, 2.6, 1.115),
     track(arm(MAIN, "handZ"), 0, 0.38, 0.7, 0.5, 1, 0.62, 1.3, 0.5, 2.6, 0.38),
     track(arm(MAIN, "handOut"), 0, 0.2, 0.7, 0.12, 1, 0.02, 1.4, 0.12, 2.6, 0.2),
@@ -305,7 +305,7 @@ const TOSS_LITTER: ClipSpec = {
   side: "left",
   stands: true,
   tracks: [
-    track(arm(MAIN, "hand"), 0, 0, 0.12, 1, 0.75, 1, 1.25, 0),
+    track(arm(MAIN, "hand"), 0, 1, 0.75, 1, 1.25, 0),
     track(arm(MAIN, "handY"), 0, 1.1, 0.35, 1.2, 0.6, 1.06, 0.8, 1.08),
     track(arm(MAIN, "handZ"), 0, 0.38, 0.6, 0.66, 0.8, 0.66),
     track(arm(MAIN, "handOut"), 0, 0.2, 0.6, 0.1),
@@ -316,9 +316,9 @@ const TOSS_LITTER: ClipSpec = {
 };
 
 /** A broom's shaft through both hands (m, her frame, the fingertips): the lower one is the hand that holds things. */
-const SHAFT = { lowUp: 0.86, lowAhead: 0.36, highUp: 1.2, highAhead: 0.24 } as const;
+const SHAFT = { lowUp: 0.905, lowAhead: 0.44, highUp: 1.24, highAhead: 0.35 } as const;
 const STROKE = 1.7;
-/** Sweeping: short strokes across her front, the lower hand driving the broom from side to side and the upper one turning it, the body turning with it. */
+/** Sweeping: short strokes across her front, both hands on the shaft, which is carried from side to side and lifted on the way back, the body turning with it. */
 const SWEEP: ClipSpec = {
   blendIn: 0.4,
   blendOut: 0.4,
@@ -329,12 +329,12 @@ const SWEEP: ClipSpec = {
     loop(arm(MAIN, "handOut"), STROKE, 0, 0.18, 0.6, -0.06, 0.8, -0.07, 1.5, 0.18, STROKE, 0.18),
     loop(arm(MAIN, "handZ"), STROKE, 0, SHAFT.lowAhead, 0.4, SHAFT.lowAhead + 0.06, 0.8, SHAFT.lowAhead, STROKE, SHAFT.lowAhead),
     loop(arm(MAIN, "handY"), STROKE, 0, SHAFT.lowUp, 0.8, SHAFT.lowUp, 1.15, SHAFT.lowUp + 0.05, STROKE, SHAFT.lowUp),
-    loop(arm(OTHER, "handOut"), STROKE, 0, 0, 0.6, 0.07, 0.8, 0.07, 1.5, 0, STROKE, 0),
-    hold(arm(OTHER, "handZ"), SHAFT.highAhead),
+    loop(arm(OTHER, "handOut"), STROKE, 0, -0.25, 0.6, -0.03, 0.8, 0, 1.5, -0.25, STROKE, -0.25),
+    loop(arm(OTHER, "handZ"), STROKE, 0, SHAFT.highAhead, 0.4, SHAFT.highAhead + 0.06, 0.8, SHAFT.highAhead, STROKE, SHAFT.highAhead),
     loop(arm(OTHER, "handY"), STROKE, 0, SHAFT.highUp, 0.8, SHAFT.highUp, 1.15, SHAFT.highUp + 0.05, STROKE, SHAFT.highUp),
     ...weightShift(STROKE, [0, 0.03], [0.7, -0.03], [1.5, 0.03], [STROKE, 0.03]),
     loop(CHANNEL.torsoTwist, STROKE, 0, 0.1, 0.7, -0.16, 1.5, 0.1, STROKE, 0.1),
-    hold(CHANNEL.torsoPitch, 0.2),
+    hold(CHANNEL.torsoPitch, 0.17),
     hold(CHANNEL.headPitch, 0.32),
   ],
 };
