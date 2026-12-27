@@ -30,6 +30,8 @@ const IVY_LUMPS = 3;
 const IVY_REACH = 0.8;
 /** A canopy lump's lowest point is over a head (m). */
 const CANOPY_FROM = 1;
+/** A tree's highest wood stands at least this far (m) above the middle of its lowest leaves. */
+const IN_THE_LEAVES = 0.2;
 /** The height a walker's head needs over the clear path (m): 1.8 m and a margin. */
 const HEADROOM = 2.2;
 /** A canopy keeps this far (m) from a bay's front. */
@@ -127,6 +129,16 @@ describe("given the street trees' drawings", () => {
         expect(hypot2(middle.x, middle.z) * TREE_SCALE, `${skin} ivy reach`).toBeLessThanOrEqual(IVY_REACH);
       }
       for (const lump of leaves.filter((piece) => !ivy.includes(piece))) expect(boundsOf(lump).min.y * TREE_SCALE, `${skin} canopy`).toBeGreaterThan(CANOPY_FROM);
+    }
+  });
+
+  it("when each kind's wood is read, then it reaches up into the canopy (a young tree's bare trunk ended 0.6 m under its lowest leaves: they hung in the air)", () => {
+    for (const skin of skins) {
+      const pieces = streetTreePieces(skin);
+      const woodTop = Math.max(...pieces.filter((piece) => piece[2] === MAT.TREE_BARK).map((piece) => boundsOf(piece).max.y * TREE_SCALE));
+      const middles = pieces.filter((piece) => piece[2] === MAT.CONIFER_FOLIAGE).map((piece) => boundsOf(piece).getCenter(new THREE.Vector3()).y * TREE_SCALE);
+      const lowestLeaf = Math.min(...middles.filter((height) => height > IVY_TOP_MAX));
+      expect(woodTop - lowestLeaf, `${skin}: how far (m) its wood reaches past the middle of its lowest leaves`).toBeGreaterThan(IN_THE_LEAVES);
     }
   });
 

@@ -75,7 +75,11 @@ const STREET_FORMS: Readonly<Record<StreetKind, BareForm>> = {
     rootRadius: 0.1,
     topRadius: 0.07,
     bark: [0x6e5c4a, 0x7a6754],
-    limbs: [],
+    limbs: [
+      [0.35, 5.3, 0.1, 0.07, 0.025],
+      [0.9, 4.3, -0.35, 0.045, 0.02],
+      [-0.35, 4.8, 0.3, 0.04, 0.02],
+    ],
     canopy: [
       [0.3, 4.6, 0, 1.2, 1.6, 1.2, YOUNG_LEAVES[0]],
       [0.4, 5.6, 0.2, 0.9, 1.0, 0.9, YOUNG_LEAVES[1]],
