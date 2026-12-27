@@ -7,8 +7,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
-import { ticksToSpot } from "./society-antics.ts";
-import { ACT_FLAG, isActing } from "./society-cues.ts";
+import { ACT_FLAG, isActing, ticksToSpot } from "./society-cues.ts";
 
 /** This drunk she reels as she walks. */
 const REELING = 0.45;

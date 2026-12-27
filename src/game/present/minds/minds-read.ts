@@ -6,6 +6,7 @@ import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
 import type { CityState } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
+import { groupOf } from "../../ai/civilians/society-groups.ts";
 import { topNeed } from "../../ai/civilians/needs.ts";
 import { EVENT_KINDS } from "../../ai/civilians/resident-spine.ts";
 import { ageOf } from "../../ai/civilians/society-day.ts";
@@ -71,7 +72,7 @@ export function readResident(sit: Situation, world: MindsWorld, state: CityState
   sit.purpose = purposeNow(state, resident);
   sit.walking = tick < ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.pathCount]! > 0;
   sit.hasWork = ints[base + RESIDENT_INT.work] !== NO_PLACE;
-  sit.hasCompany = poses.partner[resident]! >= 0;
+  sit.hasCompany = poses.partner[resident]! >= 0 || groupOf(state, resident) !== null;
   workOutNeeds(state, resident, tick);
   sit.topNeed = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
   sit.topLevel = sit.topNeed < 0 ? 0 : state.scratchNeeds[sit.topNeed]!;

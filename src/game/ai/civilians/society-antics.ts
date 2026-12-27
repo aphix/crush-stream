@@ -12,9 +12,8 @@ import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
-import { ACT_FLAG, CUE, isActing, setCue, startAct } from "./society-cues.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
-import { warmTo } from "./society-friends.ts";
+import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, ticksToSpot } from "./society-cues.ts";
+import { ageOf, befriend, noteEvent } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
 import { holdWalk, isDwelling, isFreePerson, isInFight, letGo, nearestPlaceTo } from "./society-reactions.ts";
 import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
@@ -38,17 +37,17 @@ const ANTICS: readonly Antic[] = [
 /** Nobody plays the fool sober and calm: this drunk, or this much after a thrill, she may. */
 const MERRY = 0.25;
 const DAREDEVIL = 0.8;
-/** The way along the pavement she goes for it (m), and at what pace (m/s). */
+/** She goes this far (m) out of her way for it. */
 const REACH = 7;
-const ANTIC_PACE = 1.2;
-/** A car at the kerb by her counts from this far (m) off its owner's door, and stepping up on it takes this long (ticks). */
+/** A car at the kerb by her counts from this far (m) off its owner's door. */
 const CAR_REACH = 12;
-const CLIMB_TICKS = 4;
 /** She stands this far (m) from a post or a bin. */
 const BESIDE = { [NEAR.post]: 0.34, [NEAR.bin]: 0.55 } as const;
-/** It comes between these shares of the walk. */
-const EARLIEST = 0.15;
-const LATEST = 0.8;
+/** It comes to her between these shares of the walk; with nothing of what she needs in reach she looks again every so many ticks, and this near her door she makes do with a song or a howl. */
+const EARLIEST = 0.1;
+const LATEST = 0.5;
+const LOOK_AGAIN_TICKS = 8;
+const LAST_CHANCE_TICKS = 50;
 /** Noise wakes people whose door is this near (m) between these hours; this share of them, for someone of average nerves, call the police about it. */
 const EARSHOT = 24;
 const NIGHT = [22, 7] as const;
@@ -154,7 +153,7 @@ function showFriends(state: CityState, resident: number, x: number, z: number, t
     if (friend === resident || intAt(state, friend, RESIDENT_INT.groupLead) !== lead || !isFreePerson(state, friend)) continue;
     if (!legPose(state, friend, tick / DECISION_HZ, state.pose) || hypot2(state.pose.x - x, state.pose.z - z) > SEEN_BY_FRIENDS) continue;
     noteEvent(state, friend, EVENT_CODE.sawAntics, residentName(state, resident), tick);
-    warmTo(state, friend, resident, LAUGH_BOND, tick);
+    befriend(state, friend, resident, LAUGH_BOND, tick);
   }
 }
 
@@ -176,38 +175,37 @@ function wakeNeighbours(state: CityState, resident: number, x: number, z: number
   }
 }
 
-/** `resident`, whose walk had something silly in it at `tick`, does it, if she is out on the pavement with nothing else going on: the first act from a drawn one on that suits how drunk she is and what stands near. */
-export function runAntic(state: CityState, resident: number, tick: number): void {
-  const { pose } = state;
-  if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || !legPose(state, resident, tick / DECISION_HZ, pose)) return;
-  if (pose.evading || pose.waiting || pose.speed <= 0 || isCrossingBetween(state, pose.from, pose.to)) return;
-  const { x, z, yaw } = pose;
+/** The act `resident` has in mind on this walk: the same one each time she looks for the place for it, of those she is drunk enough for; the `last` time one that needs nothing. */
+function anticOf(state: CityState, resident: number, tick: number, last: boolean): Antic {
   const drunk = drunkOf(state, resident, tick);
-  const first = Math.floor(residentDraws(state.seed, resident, STREAM.antics, tick)() * ANTICS.length);
-  for (let step = 0; step < ANTICS.length; step++) {
-    const antic = ANTICS[(first + step) % ANTICS.length]!;
-    spot.yaw = yaw;
-    if (drunk < antic.drunk || !findSpot(state, antic.near, x, z, tick)) continue;
-    const there = antic.near === NEAR.car ? CLIMB_TICKS : Math.ceil((hypot2(spot.x - x, spot.z - z) / ANTIC_PACE) * DECISION_HZ);
-    const until = tick + 2 * there + Math.round(antic.seconds * DECISION_HZ);
-    if (!antic.walks) holdWalk(state, resident, tick, 0, x, z, until);
-    startAct(state, resident, antic.act, tick, until);
-    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;
-    writeSpot(state, resident);
-    noteEvent(state, resident, antic.code, nearestPlaceTo(state, x, z, NO_PLACE), tick);
-    showFriends(state, resident, x, z, tick);
-    if (antic.loud) wakeNeighbours(state, resident, x, z, tick);
-    return;
-  }
+  const first = Math.floor(residentDraws(state.seed, resident, STREAM.antics, intAt(state, resident, RESIDENT_INT.departTick))() * ANTICS.length);
+  let at = first;
+  while (drunk < ANTICS[at]!.drunk || (last && ANTICS[at]!.near !== NEAR.nothing)) at = (at + 1) % ANTICS.length;
+  return ANTICS[at]!;
 }
 
-/** How many ticks `resident`, held in the street for an act, takes from her walk to where she does it. */
-export function ticksToSpot(state: CityState, resident: number): number {
-  if ((intAt(state, resident, RESIDENT_INT.cue) & ACT_FLAG.onCar) !== 0) return CLIMB_TICKS;
-  if (!legPose(state, resident, intAt(state, resident, RESIDENT_INT.actTick) / DECISION_HZ, state.pose)) return 0;
-  const x = intAt(state, resident, RESIDENT_INT.actX) / CENTIMETRES_PER_METRE;
-  const z = intAt(state, resident, RESIDENT_INT.actZ) / CENTIMETRES_PER_METRE;
-  return Math.ceil((hypot2(x - state.pose.x, z - state.pose.z) / ANTIC_PACE) * DECISION_HZ);
+/** `resident`, whose walk had something silly in it at `tick`, does it, if she still has it in her: on the pavement, where what she needs for it is in reach; else she looks again a little further on. */
+export function runAntic(state: CityState, resident: number, tick: number): void {
+  const { pose } = state;
+  if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || sillinessOf(state, resident, tick) === 0 || !legPose(state, resident, tick / DECISION_HZ, pose)) return;
+  const left = intAt(state, resident, RESIDENT_INT.arriveTick) - tick;
+  const { x, z, yaw } = pose;
+  spot.yaw = yaw;
+  const onPavement = !pose.evading && !pose.waiting && pose.speed > 0 && !isCrossingBetween(state, pose.from, pose.to);
+  const antic = anticOf(state, resident, tick, left < LAST_CHANCE_TICKS);
+  if (!onPavement || !findSpot(state, antic.near, x, z, tick)) {
+    if (left > LOOK_AGAIN_TICKS) setCue(state, resident, CUE.antic, tick + LOOK_AGAIN_TICKS);
+    return;
+  }
+  const there = antic.near === NEAR.car ? CLIMB_TICKS : Math.ceil((hypot2(spot.x - x, spot.z - z) / ANTIC_PACE) * DECISION_HZ);
+  const until = tick + 2 * there + Math.round(antic.seconds * DECISION_HZ);
+  if (!antic.walks) holdWalk(state, resident, tick, 0, x, z, until);
+  startAct(state, resident, antic.act, tick, until);
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;
+  writeSpot(state, resident);
+  noteEvent(state, resident, antic.code, nearestPlaceTo(state, x, z, NO_PLACE), tick);
+  showFriends(state, resident, x, z, tick);
+  if (antic.loud) wakeNeighbours(state, resident, x, z, tick);
 }
 
 /** The police tell `resident` off (the host's event): she stops what she is doing, goes back to her way and, wherever it led, home. */

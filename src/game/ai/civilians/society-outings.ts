@@ -11,9 +11,8 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { cueWayHome } from "./society-antics.ts";
 import { isAngry } from "./society-crime.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { noteEvent } from "./society-day.ts";
-import { warmTo } from "./society-friends.ts";
-import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, isOutTogether, leaveGroup, STATUS, statusAt, WAIT_TICKS } from "./society-groups.ts";
+import { befriend, noteEvent } from "./society-day.ts";
+import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } from "./society-groups.ts";
 import { servesMeals, settleBill } from "./society-meals.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { isFreePerson } from "./society-reactions.ts";
@@ -39,10 +38,12 @@ const MORNING_HOUR = 11;
 /** People dance from this hour on. */
 const DANCE_HOUR = 20;
 /** The way to the next bar is a race when the wildest two are this wild between them (thrill and drink), by this share. */
-const RACE_WILD = 1.35;
+const RACE_WILD = 1.2;
 const RACE_SHARE = 0.5;
 /** What an evening together does for a friendship. */
 const EVENING_BOND = 9;
+/** Whoever would be with the others for less than this (ticks) does not go after them. */
+const WORTH_FOLLOWING = 45;
 /** A place nobody can be seen in counts this many times as far. */
 const UNSEEN_DISTANCE = 2.5;
 /** Once home from an evening they sit down this long (game minutes) before they think of anything else. */
@@ -60,6 +61,21 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function setInt(state: CityState, resident: number, field: number, value: number): void {
   state.ints[resident * RESIDENT_INT_STRIDE + field] = value;
+}
+
+/** A purpose that has them out together somewhere. */
+function isOutTogether(purpose: number): boolean {
+  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.race;
+}
+
+const STATUS = { gone: 0, coming: 1, here: 2 } as const;
+
+/** Where `resident` is for those of `lead`'s group who are at `place` at `tick`: with them, still coming (on the way, or not away from home yet, until nobody waits any more), or not coming. */
+function statusAt(state: CityState, resident: number, lead: number, place: number, tick: number): number {
+  if (!isFreePerson(state, resident) || intAt(state, resident, RESIDENT_INT.groupLead) !== lead || intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.sentHome) return STATUS.gone;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (intAt(state, resident, RESIDENT_INT.place) === place && (purpose === PURPOSE.meetUp || isOutTogether(purpose))) return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick ? STATUS.here : STATUS.coming;
+  return tick < intAt(state, resident, RESIDENT_INT.groupTick) + WAIT_TICKS ? STATUS.coming : STATUS.gone;
 }
 
 function paceOf(state: CityState, resident: number): number {
@@ -130,10 +146,10 @@ function spanTicks(span: readonly [number, number], unit: number): number {
   return Math.round((span[0] + (span[1] - span[0]) * unit) * TICKS_PER_GAME_MINUTE);
 }
 
-/** The household in the first `count` of `party` (who leads first) goes out to eat at `place`. */
-export function eatOut(state: CityState, party: Int32Array, count: number, tick: number, place: number, unit: number): void {
+/** The first `count` of `party` (who leads first), one household, go out from home to eat at `place`, and stay a meal and the `wait` ticks for whoever comes there from elsewhere (`follow`). */
+export function eatOut(state: CityState, party: Int32Array, count: number, tick: number, place: number, unit: number, wait: number): void {
   present.set(party);
-  goTogether(state, count, tick, place, PURPOSE.mealOut, spanTicks(MEAL, unit));
+  goTogether(state, count, tick, place, PURPOSE.mealOut, spanTicks(MEAL, unit) + wait);
 }
 
 /** The first `count` of `present` (who leads first) go to `place` together for `purpose` and stay `dwell` ticks: everyone in the group knows where they went. */
@@ -238,7 +254,7 @@ function follow(state: CityState, resident: number, lead: number, tick: number):
   const walk = place === current ? 0 : walkTicks(state, resident, current, place, tick);
   const left = intAt(state, lead, RESIDENT_INT.nextDecisionTick) - tick - walk;
   const purpose = intAt(state, lead, RESIDENT_INT.legPurpose);
-  const joins = walk >= 0 && left >= ROUND[0] && !isAngry(state, resident, tick) && stayOnArrival(state, resident, place, tick + walk, left, true) >= left;
+  const joins = walk >= 0 && left >= WORTH_FOLLOWING && !isAngry(state, resident, tick) && stayOnArrival(state, resident, place, tick + walk, left, true) >= left;
   if (joins && place === current) stayOn(state, resident, tick, place, purpose, left + FOLLOW_TICKS, STAY_SPOT.table);
   else if (!joins || !planLeg(state, resident, tick, place, purpose, left + FOLLOW_TICKS, true)) {
     leaveGroup(state, resident);
@@ -273,7 +289,7 @@ function wildest(state: CityState, count: number, tick: number): number {
 /** They part at `place`: an evening made them better friends, and each household walks home together. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
 function breakUp(state: CityState, count: number, tick: number, place: number, family: boolean): void {
   settleBill(state, present, count, place, family, tick);
-  for (let one = 0; one < count && !family; one++) for (let two = 0; two < count; two++) if (one !== two) warmTo(state, present[one]!, present[two]!, EVENING_BOND, tick);
+  for (let one = 0; one < count && !family; one++) for (let two = 0; two < count; two++) if (one !== two) befriend(state, present[one]!, present[two]!, EVENING_BOND, tick);
   for (let at = 0; at < count; at++) {
     const home = intAt(state, present[at]!, RESIDENT_INT.home);
     let first = at;

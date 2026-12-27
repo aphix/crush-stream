@@ -36,6 +36,7 @@ import { purposeNow } from "./civilian-leg.ts";
 import { isRunDown, type CityState } from "./civilian-state.ts";
 import { ageOf } from "./society-day.ts";
 import { topNeed } from "./needs.ts";
+import { GROUP, groupOf } from "./society-groups.ts";
 import { stressOf, workOutNeeds } from "./civilian-body.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 
@@ -85,6 +86,8 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const group = groupOf(state, resident);
+  const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
   // A fight holds the walk she was on: its place is not where she fights.
   const destination = legPurpose === PURPOSE.fight ? "" : ` -> ${placeName(state, intAt(state, resident, RESIDENT_INT.place))}`;
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose}${destination}, feeling ${mood}`;
@@ -92,7 +95,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const work = intAt(state, resident, RESIDENT_INT.work);
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
-  return `${name}, ${age}${job} - ${purpose}${destination}, feeling ${mood}`;
+  return `${name}, ${age}${job} - ${purpose}${idea}${destination}, feeling ${mood}`;
 }
 
 function historyText(state: CityState, code: number, subject: number): string {

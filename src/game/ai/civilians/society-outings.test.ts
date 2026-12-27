@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { FLAG, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
+import type { CityState } from "./civilian-state.ts";
+import { computeTick } from "./civilian-tick.ts";
+import { createCityState } from "./society.ts";
+import { GROUP, joinGroup, WAIT_TICKS } from "./society-groups.ts";
+import { newCast, societyMap } from "./society-scenes.test-util.ts";
+import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { VENUE } from "./society-venues.ts";
+
+const HOME = placeIn(societyMap, "Rowhome A1-1");
+const HOMES = [HOME, placeIn(societyMap, "Rowhome A1-2"), placeIn(societyMap, "Rowhome B2-1")];
+const EVENING = 18;
+/** An evening out is over, with everybody home, this long after it began. */
+const OVER_BY = 16 * TICKS_PER_GAME_HOUR;
+
+/** Three friends at their homes at six who have agreed to meet at the first one's at seven; `late` leaves the third there until the evening is over. */
+function threeFriends(late: number) {
+  const cast = newCast(EVENING);
+  const { state, tick } = cast;
+  const friends = [cast.resident, cast.neighbour, cast.victim];
+  const sets = tick + TICKS_PER_GAME_HOUR;
+  for (const [at, friend] of friends.entries()) {
+    stageResident(state, friend, { place: HOMES[at]!, tick, nextDecision: at === 2 ? tick + 1 + late : tick + 1, age: 30 + at });
+    joinGroup(state, friend, { lead: friends[0]!, kind: GROUP.friends, meet: HOME, place: NO_PLACE, tick: sets });
+  }
+  state.nextTick = tick;
+  return { state, friends, tick, sets };
+}
+
+/** Runs `state` on until `ends`, telling `look` of each tick. */
+function watch(state: CityState, ends: number, look: (tick: number) => void): void {
+  while (state.nextTick < ends) {
+    computeTick(state, state.nextTick);
+    look(state.nextTick - 1);
+  }
+}
+
+function isAt(state: CityState, resident: number, purpose: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.legPurpose) === purpose && intAt(state, resident, RESIDENT_INT.arriveTick) <= tick;
+}
+
+describe("given three friends who have agreed to meet", () => {
+  it("when the evening is run, then all three are in the bar together, and later each is out with nobody", () => {
+    const { state, friends, tick } = threeFriends(0);
+    let together = 0;
+    watch(state, tick + OVER_BY, (now) => {
+      if (friends.every((friend) => isAt(state, friend, PURPOSE.nightOut, now) && state.venues.venueOf[intAt(state, friend, RESIDENT_INT.place)] === VENUE.bar)) together++;
+    });
+    expect(together, "ticks all three were in the bar").toBeGreaterThan(0);
+    for (const friend of friends) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
+  });
+
+  // mutation: sed -i 's/  if (coming > 0 \&\& tick < giveUp) {/  if (coming > 0) {/' src/game/ai/civilians/society-outings.ts
+  it("when one never leaves home, then the other two wait for her no longer than they said and go without her", () => {
+    const { state, friends, tick, sets } = threeFriends(OVER_BY);
+    let wentAt = -1;
+    watch(state, tick + OVER_BY, () => {
+      if (wentAt < 0 && intAt(state, friends[0]!, RESIDENT_INT.legPurpose) === PURPOSE.nightOut) wentAt = state.nextTick - 1;
+    });
+    expect(wentAt, "the tick they left for the bar").toBeGreaterThanOrEqual(sets);
+    expect(wentAt, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
+  });
+});
+
+/** What must hold of every living person in every tick of a city: counted over `days` game days. */
+function auditCity(days: number) {
+  const state = createCityState(3, societyMap, 60);
+  const waited = new Int32Array(state.capacity);
+  const found = { sharedSeats: 0, longestWait: 0, outings: 0 };
+  watch(state, days * TICKS_PER_GAME_DAY, (tick) => {
+    const taken = new Set<number>();
+    for (let resident = 0; resident < state.capacity; resident++) {
+      if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) continue;
+      waited[resident] = isAt(state, resident, PURPOSE.meetUp, tick) ? waited[resident]! + 1 : 0;
+      found.longestWait = Math.max(found.longestWait, waited[resident]!);
+      if (isAt(state, resident, PURPOSE.nightOut, tick) || isAt(state, resident, PURPOSE.mealOut, tick)) found.outings++;
+      const seat = intAt(state, resident, RESIDENT_INT.seat);
+      if (seat === NO_SEAT) continue;
+      const slot = state.venues.seatBase[intAt(state, resident, RESIDENT_INT.place)]! + seat;
+      if (taken.has(slot)) found.sharedSeats++;
+      taken.add(slot);
+    }
+  });
+  return found;
+}
+
+describe("given a city left to itself for six game days", () => {
+  it("when every tick is looked at, then no seat has two people, and nobody waits at a door for friends longer than it takes them to give up", () => {
+    const { sharedSeats, longestWait, outings } = auditCity(6);
+    expect(outings, "control: ticks somebody was out with others").toBeGreaterThan(0);
+    expect(sharedSeats, "people on a seat somebody else has").toBe(0);
+    // A meeting is at most two game hours off when she sets out for it.
+    expect(longestWait, "the longest wait (ticks)").toBeLessThanOrEqual(WAIT_TICKS + 2 * TICKS_PER_GAME_HOUR);
+  });
+
+  it("when two machines run it, then they agree on every tick", () => {
+    const [one, two] = [createCityState(3, societyMap, 60), createCityState(3, societyMap, 60)];
+    expect(runTicks(one, 3 * TICKS_PER_GAME_DAY) === runTicks(two, 3 * TICKS_PER_GAME_DAY), "the ticks' answers are the same").toBe(true);
+    expect(stateDigest(one), "the states at the end").toBe(stateDigest(two));
+  });
+});
+
+describe("given somebody in a group whose leader is taken away", () => {
+  // mutation: sed -i 's/  if (lead === resident || statusAt(state, lead, lead, place, tick) !== STATUS.gone) return lead;/  return lead;/' src/game/ai/civilians/society-outings.ts
+  it("when the evening is run, then the others go on without him and are home by the end", () => {
+    const { state, friends, tick, sets } = threeFriends(0);
+    let went = 0;
+    watch(state, tick + OVER_BY, (now) => {
+      if (now === sets - 1) state.ints[friends[0]! * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.hurt;
+      if (isAt(state, friends[1]!, PURPOSE.nightOut, now) && isAt(state, friends[2]!, PURPOSE.nightOut, now)) went++;
+    });
+    expect(went, "ticks the other two were out together").toBeGreaterThan(0);
+    for (const friend of friends.slice(1)) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
+  });
+});

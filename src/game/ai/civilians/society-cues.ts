@@ -1,5 +1,7 @@
 import { ACTIVITY } from "./civilian-activity.ts";
-import { NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { legPose } from "./civilian-leg.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 
 /** What someone does part way through a leg or a stay, in `RESIDENT_INT.cue`. */
@@ -7,6 +9,20 @@ export const CUE = { none: 0, shots: 1, flirt: 2, quarrel: 3, blows: 4, raceWon:
 
 /** While she is at an act the cue is spent, and holds what is so of the act, as bits: it is done on a car, and somebody has called the police about it. */
 export const ACT_FLAG = { onCar: 8, complainedOf: 16 } as const;
+
+/** How fast (m/s) she goes from her walk to where she does something silly, and how long (ticks) stepping up on a car takes. */
+export const ANTIC_PACE = 1.2;
+export const CLIMB_TICKS = 4;
+
+/** How many ticks `resident`, held in the street for an act, takes from her walk to where she does it. */
+export function ticksToSpot(state: CityState, resident: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  if ((state.ints[base + RESIDENT_INT.cue]! & ACT_FLAG.onCar) !== 0) return CLIMB_TICKS;
+  if (!legPose(state, resident, state.ints[base + RESIDENT_INT.actTick]! / DECISION_HZ, state.pose)) return 0;
+  const x = state.ints[base + RESIDENT_INT.actX]! / CENTIMETRES_PER_METRE;
+  const z = state.ints[base + RESIDENT_INT.actZ]! / CENTIMETRES_PER_METRE;
+  return Math.ceil((hypot2(x - state.pose.x, z - state.pose.z) / ANTIC_PACE) * DECISION_HZ);
+}
 
 /** Nothing is on `resident`'s mind, and she does nothing beside her leg or stay. */
 export function clearCues(state: CityState, resident: number): void {

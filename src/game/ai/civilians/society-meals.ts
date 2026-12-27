@@ -1,15 +1,12 @@
-import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { eat } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { openOnArrival } from "./civilian-plan.ts";
 import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
-import { warmTo } from "./society-friends.ts";
-import { VENUE, cooksAt } from "./society-venues.ts";
+import { ageOf, befriend, noteEvent } from "./society-day.ts";
+import { cooksAt } from "./society-venues.ts";
 
 /** What someone without a job has to spend, someone in the lowest job, and more for each step up to `TOP_TITLE`. */
 const PURSE = { jobless: 0.4, employed: 0.7, step: 0.1 } as const;
@@ -53,7 +50,7 @@ export function settleBill(state: CityState, party: Int32Array, count: number, p
   for (let at = 0; at < count; at++) {
     if (party[at] === payer) continue;
     noteEvent(state, party[at]!, EVENT_CODE.wasTreated, name, tick);
-    warmTo(state, party[at]!, payer, TREAT_BOND, tick);
+    befriend(state, party[at]!, payer, TREAT_BOND, tick);
   }
 }
 
@@ -65,22 +62,6 @@ export function eatsAtHome(state: CityState, resident: number): boolean {
 /** Whether `place`, reached at `tick`, serves meals: its kitchen is open and somebody works there. */
 export function servesMeals(state: CityState, place: number, tick: number): boolean {
   return state.headcount[place]! > 0 && cooksAt(state.venues.venueOf[place]!, hourOfDay(tick, state.startHour));
-}
-
-/** `chosen`, the eatery `resident` would go to from `current`, or a bar that cooks at this hour and is nearer. */
-export function nearerKitchen(state: CityState, resident: number, current: number, chosen: number, tick: number): number {
-  const { placeX, placeZ } = state.index;
-  const bars = state.venues.byVenue[VENUE.bar!]!;
-  let best = chosen;
-  let bestDistance = chosen === NO_PLACE ? Infinity : hypot2(placeX[chosen]! - placeX[current]!, placeZ[chosen]! - placeZ[current]!);
-  for (let at = 0; at < bars.length; at++) {
-    const bar = bars[at]!;
-    const distance = hypot2(placeX[bar]! - placeX[current]!, placeZ[bar]! - placeZ[current]!);
-    if (distance >= bestDistance || !servesMeals(state, bar, tick) || !openOnArrival(state, resident, current, bar, tick)) continue;
-    bestDistance = distance;
-    best = bar;
-  }
-  return best;
 }
 
 /** `resident` gets up at `tick` from a meal at home or in a bar: `settleBody` counts an eatery's only. */

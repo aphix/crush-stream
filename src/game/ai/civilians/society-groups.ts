@@ -1,6 +1,5 @@
-import { FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
-import { isFreePerson } from "./society-reactions.ts";
 
 /** What people are out together for, in `RESIDENT_INT.groupKind`; `sentHome`: with nobody any more, on the way home by order of the police. */
 export const GROUP = { none: 0, friends: 1, family: 2, sentHome: 3 } as const;
@@ -66,21 +65,6 @@ export function gatherMembers(state: CityState, lead: number, out: Int32Array): 
     if (resident !== lead && intAt(state, resident, RESIDENT_INT.groupLead) === lead && intAt(state, resident, RESIDENT_INT.alive) === 1) out[count++] = resident;
   }
   return count;
-}
-
-/** A purpose that has them out together somewhere. */
-export function isOutTogether(purpose: number): boolean {
-  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.race;
-}
-
-export const STATUS = { gone: 0, coming: 1, here: 2 } as const;
-
-/** Where `resident` is for those of `lead`'s group who are at `place` at `tick`: with them, still coming (on the way, or not away from home yet, until nobody waits any more), or not coming. */
-export function statusAt(state: CityState, resident: number, lead: number, place: number, tick: number): number {
-  if (!isFreePerson(state, resident) || intAt(state, resident, RESIDENT_INT.groupLead) !== lead || intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.sentHome) return STATUS.gone;
-  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  if (intAt(state, resident, RESIDENT_INT.place) === place && (purpose === PURPOSE.meetUp || isOutTogether(purpose))) return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick ? STATUS.here : STATUS.coming;
-  return tick < intAt(state, resident, RESIDENT_INT.groupTick) + WAIT_TICKS ? STATUS.coming : STATUS.gone;
 }
 
 /** Whether `resident` is ill or in trouble: friends go without her, and miss her. */

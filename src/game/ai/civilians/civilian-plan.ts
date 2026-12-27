@@ -64,12 +64,8 @@ import { dwellTicksOf, needWeight } from "./needs.ts";
 import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
-import { cueWayHome, morningAfter } from "./society-antics.ts";
 import { leaveGroup } from "./society-groups.ts";
-import { callFriendsOut, takeHouseholdOut } from "./society-invitations.ts";
-import { eatsAtHome, finishMeal, nearerKitchen } from "./society-meals.ts";
-import { cueStay } from "./society-nightlife.ts";
-import { keepCompany } from "./society-outings.ts";
+import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
@@ -130,7 +126,7 @@ function distanceBetween(state: CityState, from: number, to: number): number {
 }
 
 /** Whether `place` can take resident `resident` setting out from `from` at `tick`: not wrecked, and within its hours by the soonest she could be at its door (walks take game hours: one open now that will be shut when she gets there is no candidate; the place she is at is judged now). */
-export function openOnArrival(state: CityState, resident: number, from: number, place: number, tick: number): boolean {
+function openOnArrival(state: CityState, resident: number, from: number, place: number, tick: number): boolean {
   return isOpen(state, place, tick) && withinHours(state, place, soonestArrival(state, resident, from, place, tick));
 }
 
@@ -226,6 +222,21 @@ function candidateFor(state: CityState, resident: number, need: number, current:
     const shop = favouriteOrNearest(state, RESIDENT_INT.favouriteShop, PLACE_KIND.shop, resident, current, tick, hour, draw);
     state.chosenPlace = shop !== NO_PLACE ? shop : nearestOpen(state, resident, PLACE_KIND.transit, current, tick, hour);
   }
+}
+
+/** `chosen`, the eatery `resident` would go to from `current`, or a bar that cooks at this hour and is nearer. */
+function nearerKitchen(state: CityState, resident: number, current: number, chosen: number, tick: number): number {
+  const bars = state.venues.byVenue[VENUE.bar!]!;
+  let best = chosen;
+  let bestDistance = chosen === NO_PLACE ? Infinity : distanceBetween(state, current, chosen);
+  for (let at = 0; at < bars.length; at++) {
+    const bar = bars[at]!;
+    const distance = distanceBetween(state, current, bar);
+    if (distance >= bestDistance || !servesMeals(state, bar, tick) || !openOnArrival(state, resident, current, bar, tick)) continue;
+    bestDistance = distance;
+    best = bar;
+  }
+  return best;
 }
 
 /** Company sought in a bar is a drink from this hour on; by day it is a restaurant. */
@@ -649,8 +660,20 @@ function wakesHungover(state: CityState, resident: number, tick: number): boolea
 /** One who walks out of a job stands out at its door this long (game minutes) before she goes. */
 const WALK_OUT_MINUTES = 10;
 
-/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment first, else the best need or table row by utility; a leg to the place, or a stay. */
-export function decideResident(state: CityState, resident: number, tick: number): void {
+/** What evenings and meals out have to say to a decision (`society-evenings.ts`): handed in, since they plan their legs with this file. */
+export type Evenings = {
+  /** She does what the people she is out with do; false: she decides for herself. */
+  keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She calls friends out, or takes the household out to eat. */
+  goOut(state: CityState, resident: number, current: number, tick: number): boolean;
+  /** She wakes with a hangover. */
+  morningAfter(state: CityState, resident: number, tick: number): void;
+  /** Her next leg or stay is written, after one at `current`. */
+  afterwards(state: CityState, resident: number, current: number, tick: number): void;
+};
+
+/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment first, then whoever she is out with, else the best need or table row by utility; a leg to the place, or a stay. */
+export function decideResident(state: CityState, resident: number, tick: number, evenings: Evenings | null = null): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const current = state.ints[base + RESIDENT_INT.place]!;
   const hour = hourOfDay(tick, state.startHour);
@@ -662,7 +685,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
   finishFight(state, resident, tick);
   if (wakesHungover(state, resident, tick)) {
     noteEvent(state, resident, EVENT_CODE.hungover, current, tick);
-    morningAfter(state, resident, tick);
+    evenings?.morningAfter(state, resident, tick);
   }
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
   if (named && keepAppointment(state, resident, tick, current)) return;
@@ -672,7 +695,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   if (letOut) leaveGroup(state, resident);
-  else if (!named && keepCompany(state, resident, tick)) return;
+  else if (!named && evenings?.keepCompany(state, resident, tick) === true) return;
   if (aloneAtCounter(state, resident, current, tick)) {
     // The same stay, longer: another one would begin her time at work anew, and could move her along the counter.
     state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + staffTicksLeft(state, current, tick, STAY_MINUTES * TICKS_PER_GAME_MINUTE);
@@ -685,7 +708,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
     if (staysAway(state, resident, tick)) noteStayAway(state, resident, tick);
     else if (planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) return;
   }
-  if (!named && !letOut && (takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick))) return;
+  if (!named && !letOut && evenings?.goOut(state, resident, current, tick) === true) return;
   chooseByUtility(state, resident, current, tick, hour, draw);
   if (letOut) goHomeFromCustody(state, resident, current);
   const purpose = state.chosenPurpose;
@@ -730,6 +753,5 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   cutDwellForShift(state, resident, tick);
-  if (state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.drink) cueStay(state, resident);
-  else if (state.venues.venueOf[current] === VENUE.bar) cueWayHome(state, Int32Array.of(resident), 1, tick);
+  evenings?.afterwards(state, resident, current, tick);
 }

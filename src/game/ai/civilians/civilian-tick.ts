@@ -7,6 +7,7 @@ import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runAntic } from "./society-antics.ts";
 import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
+import { EVENINGS } from "./society-evenings.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
 
@@ -25,7 +26,7 @@ function decideDue(state: CityState, tick: number): void {
     const base = resident * RESIDENT_INT_STRIDE;
     if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.cueTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) runCue(state, resident, tick);
-    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick, EVENINGS);
   }
 }
 

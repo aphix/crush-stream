@@ -40,7 +40,7 @@ import { EVENT_CODE, EVENT_STRESS, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from 
 import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
 import { dropCarLeg, moveCarHome } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
-import { fadeBonds, forgetFriend } from "./society-friends.ts";
+import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
 
@@ -160,6 +160,11 @@ function rollWork(state: CityState, resident: number, age: number, rolls: { job:
 function link(state: CityState, first: number, second: number): void {
   state.ints[first * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = second;
   state.ints[second * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = first;
+}
+
+/** `resident` likes `other` more by `by` (`warmTo`): a line in her log when that makes them friends. */
+export function befriend(state: CityState, resident: number, other: number, by: number, tick: number): void {
+  if (warmTo(state, resident, other, by)) noteEvent(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
 }
 
 /** Two who are both alone start seeing each other. */

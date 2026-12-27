@@ -8,8 +8,8 @@ import { standOutside } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { ageOf, noteEvent, startSeeing } from "./society-day.ts";
-import { bondOf, coolTo, FRIEND_BOND, warmTo } from "./society-friends.ts";
+import { ageOf, befriend, noteEvent, startSeeing } from "./society-day.ts";
+import { bondOf, coolTo, FRIEND_BOND } from "./society-friends.ts";
 import { moneyOf } from "./society-meals.ts";
 import { isDwelling, isFighter, isFreePerson, startFight, temperOf } from "./society-reactions.ts";
 import { DRINKING_AGE } from "./society-table.ts";
@@ -89,7 +89,7 @@ function buyRound(state: CityState, payer: number, place: number, tick: number):
     startAct(state, guest, ACTIVITY.cheers, tick, tick + Math.ceil(ACTIVITY_SECONDS.cheers * DECISION_HZ));
     if (guest === payer) continue;
     guests++;
-    warmTo(state, guest, payer, ROUND_BOND, tick);
+    befriend(state, guest, payer, ROUND_BOND, tick);
     noteEvent(state, guest, EVENT_CODE.toasted, name, tick);
   }
   if (guests > 0) noteEvent(state, payer, EVENT_CODE.boughtRound, place, tick);
@@ -123,8 +123,8 @@ function getTalking(state: CityState, resident: number, place: number, tick: num
   }
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
   state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = resident;
-  warmTo(state, resident, other, TALK_BOND, tick);
-  warmTo(state, other, resident, TALK_BOND, tick);
+  befriend(state, resident, other, TALK_BOND, tick);
+  befriend(state, other, resident, TALK_BOND, tick);
   if (bondOf(state, resident, other) >= COURTING_BOND) {
     startSeeing(state, resident, other, tick);
     return;

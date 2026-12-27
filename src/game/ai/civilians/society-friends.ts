@@ -1,10 +1,8 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FLAG, JOB_AGE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { noteEvent } from "./society-day.ts";
 
 /** A friend's slot holds who it is times this, plus how much she likes them. */
 const BOND_STEP = 128;
@@ -66,15 +64,15 @@ function roomFor(state: CityState, resident: number, bond: number): number {
   return weakest;
 }
 
-/** `resident` likes `other` more by `by`: a line in her log at `tick` when it makes a friend of a stranger. One of the household is family, not kept here. */
-export function warmTo(state: CityState, resident: number, other: number, by: number, tick: number): void {
-  if (resident === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home)) return;
+/** `resident` likes `other` more by `by`; true when that makes a friend of a stranger. One of the household is family, not kept here. */
+export function warmTo(state: CityState, resident: number, other: number, by: number): boolean {
+  if (resident === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home)) return false;
   const known = slotOf(state, resident, other);
   const before = known < 0 ? 0 : bondAt(state, resident, known);
   const slot = known < 0 ? roomFor(state, resident, by) : known;
-  if (slot < 0) return;
+  if (slot < 0) return false;
   keep(state, resident, slot, other, before + by);
-  if (before < FRIEND_BOND && before + by >= FRIEND_BOND) noteEvent(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
+  return before < FRIEND_BOND && before + by >= FRIEND_BOND;
 }
 
 /** `resident` likes `other` less by `by`. */
