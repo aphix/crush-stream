@@ -1,7 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
-import { bruise, drunkOf, noteSleep, settleBody, stressOf } from "./civilian-body.ts";
+import { bandage, bruise, drunkOf, noteSleep, settleBody, stressOf } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
   ASIDE_SECONDS,
@@ -162,6 +162,8 @@ function partFight(state: CityState, resident: number, anchor: number, tick: num
   standOutside(state, resident, tick, PURPOSE.partFight, PART_MINUTES * TICKS_PER_GAME_MINUTE, anchor);
   if (seen) setAside(state, resident, drawn.x, drawn.z, tick);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = partyA;
+  // Who comes between two fighters catches a blow meant for one of them.
+  bandage(state, resident, tick);
   noteEvent(state, resident, EVENT_CODE.partedFight, anchor, tick);
 }
 
@@ -240,6 +242,7 @@ export function reactToCrime(state: CityState, criminal: number, tick: number): 
   } else if (victim >= 0 && intAt(state, victim, RESIDENT_INT.alive) === 1) {
     if (kind === CRIME_KIND.breakIn) noteEvent(state, victim, EVENT_CODE.carBrokenInto, place, tick);
     else {
+      bruise(state, victim, tick);
       noteEvent(state, victim, EVENT_CODE.wasMugged, place, tick);
       if (isFreePerson(state, victim)) fleeHome(state, victim, tick);
     }
@@ -367,8 +370,13 @@ function enterFight(state: CityState, resident: number, other: number, anchor: n
     state.ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
     state.ints[base + RESIDENT_INT.wantedUntilTick] = tick + FIGHT_WANTED_TICKS;
   }
-  if (other >= 0) noteEvent(state, resident, EVENT_CODE.fought, residentName(state, other), tick);
-  else noteEvent(state, resident, other === FIGHT_PLAYER ? EVENT_CODE.foughtWalker : EVENT_CODE.foughtStranger, anchor, tick);
+  if (other >= 0) {
+    noteEvent(state, resident, EVENT_CODE.fought, residentName(state, other), tick);
+    return;
+  }
+  // Nobody comes out of a fight with the player or a car unmarked; which of two civilians is hit is `startFight`'s to say.
+  bruise(state, resident, tick + wait + 1);
+  noteEvent(state, resident, other === FIGHT_PLAYER ? EVENT_CODE.foughtWalker : EVENT_CODE.foughtStranger, anchor, tick);
 }
 
 /**
@@ -425,7 +433,7 @@ export function applyPush(state: CityState, subject: number, seconds: number, ti
   startFight(state, victim, other, seconds, tick, bearing, byCar);
 }
 
-/** A civilian run down in front of someone standing at a door: the seeded chance that they take on the driver. */
+/** A civilian run down in front of someone standing at a door: the seeded chance that they take on the driver. One who stands there from a fight is no bystander: most likely it was with her. */
 export function applyKnockWitness(state: CityState, knocked: number, seconds: number, tick: number): void {
   if ((intAt(state, knocked, RESIDENT_INT.flags) & FLAG.hurt) === 0) return;
   const spotX = intAt(state, knocked, RESIDENT_INT.knockX) / CENTIMETRES_PER_METRE;
@@ -434,7 +442,8 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   let witness = -1;
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (resident === knocked || !isFreePerson(state, resident) || !isDwelling(state, resident, tick) || !isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) continue;
+    const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+    if (resident === knocked || purpose === PURPOSE.fight || !isOutdoorPurpose(purpose) || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     const at = intAt(state, resident, RESIDENT_INT.place);
     const distance = hypot2(placeX[at]! - spotX, placeZ[at]! - spotZ);
     if (distance >= nearest) continue;
