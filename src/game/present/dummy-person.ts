@@ -118,26 +118,39 @@ export function shiftRest(
   let oy = y;
   let oz = z;
 
-  const onLimb = boneA >= 2 || (boneB >= 2 && boneW > 0.45);
-  if (!onLimb) {
-    const waist = smooth(WAIST_LO, 1.08, y) * (1 - smooth(1.14, WAIST_HI, y));
-    const hip = smooth(HIP_LO, 0.84, y) * (1 - smooth(0.9, HIP_HI, y));
-    const shoulder = smooth(SHOULDER_LO, 1.4, y) * (1 - smooth(1.46, SHOULDER_HI, y)) * smooth(0.08, 0.16, ax);
-    ox += side * ax * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip + (SHOULDER_SHARE * ds - 0.16 * child - 0.06 * elder) * shoulder);
-    oz += z * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip) * 0.65;
-    if (z > 0 && y > 1.05 && y < 1.32) oz += (BELLY_OUT * dw + (woman && (marks & MARK.expecting) !== 0 ? EXPECTING_OUT : 0)) * smooth(1.08, 1.16, y) * (1 - smooth(1.24, 1.32, y)) * smooth(0, 0.04, z);
-    oy -= ELDER_DROP * elder * shoulder;
+  const armBone = (b: number) => b >= 2 && b <= 5;
+  const legBone = (b: number) => b >= 6 && b <= 11;
+  const armShare = armBone(boneA) && armBone(boneB) ? 1 : armBone(boneA) ? 1 - boneW : armBone(boneB) ? boneW : 0;
+  const legShare = legBone(boneA) && legBone(boneB) ? 1 : legBone(boneA) ? 1 - boneW : legBone(boneB) ? boneW : 0;
+  const fromArm = Math.abs(armShare - 0.5) * 2;
+  const fromLeg = Math.abs(legShare - 0.5) * 2;
+  if (armShare < 0.5 && legShare < 0.5) {
+    const span = smooth(0.4, 0.75, y) * (1 - smooth(1.36, 1.48, y));
+    const waist = smooth(0.98, 1.05, y) * (1 - smooth(1.1, 1.18, y));
+    const pit = hypot2(ax - 0.17, y - 1.22);
+    const fromPit = smooth(0.02, 0.08, pit);
+    const girth = 1 + (dw * 0.3 * span * fromArm * fromLeg - ds * 0.08 * waist) * fromPit;
+    ox = x * girth;
+    oz = z * girth;
+    const shoulder = smooth(SHOULDER_LO, 1.4, y) * (1 - smooth(1.46, SHOULDER_HI, y));
+    ox += side * ax * 0.12 * ds * shoulder * fromArm;
+    const chest = smooth(1.12, 1.22, y) * (1 - smooth(1.3, 1.4, y));
+    ox += side * ax * 0.24 * ds * chest * fromArm;
+    oz += z * 0.24 * ds * chest * fromArm;
+    if (z > 0 && y > 0.95 && y < 1.3) oz += (0.06 * Math.max(0, dw) + (woman && (marks & MARK.expecting) !== 0 ? EXPECTING_OUT : 0)) * smooth(1.0, 1.12, y) * (1 - smooth(1.2, 1.3, y)) * fromArm;
+    if (z < -0.02 && dw > 0) oz += dw * 0.02 * (bell(y - 0.84, 0, 0.035, 1) + bell(y - 1.0, 0, 0.035, 1) - 1.6 * bell(y - 0.92, 0, 0.03, 1));
+    oy -= ELDER_DROP * elder * shoulder * smooth(0.08, 0.16, ax);
   }
-
   const arm = hypot2(ax - ARM_X, z);
-  if (y > 0.8 && y < 1.36 && arm < 0.12) {
-    const gain = 1 + ARM_SHARE * ds - 0.08 * elder;
+  if (armShare > 0.5 && y > 0.8 && y < 1.36 && arm < 0.14) {
+    const fromPit = smooth(0.02, 0.08, hypot2(ax - 0.17, y - 1.22));
+    const gain = 1 + (0.24 * ds + 0.22 * dw) * fromArm * fromPit - 0.08 * elder;
     ox += side * (ax - ARM_X) * (gain - 1);
     oz += z * (gain - 1);
   }
   const thigh = hypot2(ax - LEG_X, z);
-  if (y > 0.28 && y < 0.86 && thigh < 0.16) {
-    const gain = 1 + THIGH_SHARE * dw;
+  if (legShare > 0.5 && y > 0.28 && y < 0.86 && thigh < 0.16) {
+    const gain = 1 + THIGH_SHARE * dw * fromLeg;
     ox += side * (ax - LEG_X) * (gain - 1);
     oz += z * (gain - 1);
   }
@@ -148,7 +161,7 @@ export function shiftRest(
   }
 
   if (head && y > NECK_LO && y < NECK_HI && ax < 0.07) {
-    const neck = 1 + NECK_SHARE * ds - 0.16 * elder + 0.06 * child;
+    const neck = 1 + NECK_SHARE * ds + 0.16 * dw - 0.16 * elder + 0.06 * child;
     ox *= neck;
     oz *= neck;
   }
@@ -176,8 +189,9 @@ export function shiftRest(
     ox += side * JAW_OUT * (woman ? -0.7 : 1) * (1 - 0.4 * elder) * jaw;
     oy -= 0.004 * elder * bell(x, y - (JAW_Y - 0.01), 0.025, 0.012);
     const cheek = bell(ax - 0.055, y - CHEEK_Y, 0.022, 0.02);
-    oz += CHEEK_OUT * (child * 1.3 - elder * 0.8) * cheek;
+    oz += CHEEK_OUT * (child * 1.3 - elder * 0.8 + dw) * cheek;
     ox += side * 0.003 * child * cheek;
+    if (y < 1.5 && y > 1.42 && z > 0.02 && ax < 0.045) oz += 0.004 * dw;
     oz += 0.0015 * bell(x, y - (JAW_Y - 0.012), 0.02, 0.01);
   }
   return [ox, oy, oz];
@@ -235,36 +249,52 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
   float ox = p.x;
   float oy = p.y;
   float oz = p.z;
-  float onLimb = float(int(boneA + 0.5) >= 2 || (int(boneB + 0.5) >= 2 && boneW > 0.45));
-  if (onLimb < 0.5) {
-    float waist = personSmooth(${n(WAIST_LO)}, 1.08, p.y) * (1.0 - personSmooth(1.14, ${n(WAIST_HI)}, p.y));
-    float hip = personSmooth(${n(HIP_LO)}, 0.84, p.y) * (1.0 - personSmooth(0.9, ${n(HIP_HI)}, p.y));
-    float shoulder = personSmooth(${n(SHOULDER_LO)}, 1.4, p.y) * (1.0 - personSmooth(1.46, ${n(SHOULDER_HI)}, p.y)) * personSmooth(0.08, 0.16, ax);
-    ox += side * ax * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip + (${n(SHOULDER_SHARE)} * ds - 0.16 * child - 0.06 * elder) * shoulder);
-    oz += p.z * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip) * 0.65;
+  int aBone = int(boneA + 0.5);
+  int bBone = int(boneB + 0.5);
+  float aIsArm = float(aBone >= 2 && aBone <= 5);
+  float bIsArm = float(bBone >= 2 && bBone <= 5);
+  float aIsLeg = float(aBone >= 6 && aBone <= 11);
+  float bIsLeg = float(bBone >= 6 && bBone <= 11);
+  float armShare = aIsArm * bIsArm + aIsArm * (1.0 - bIsArm) * (1.0 - boneW) + (1.0 - aIsArm) * bIsArm * boneW;
+  float legShare = aIsLeg * bIsLeg + aIsLeg * (1.0 - bIsLeg) * (1.0 - boneW) + (1.0 - aIsLeg) * bIsLeg * boneW;
+  float fromArm = abs(armShare - 0.5) * 2.0;
+  float fromLeg = abs(legShare - 0.5) * 2.0;
+  if (armShare < 0.5 && legShare < 0.5) {
+    float span = personSmooth(0.4, 0.75, p.y) * (1.0 - personSmooth(1.36, 1.48, p.y));
+    float waist = personSmooth(0.98, 1.05, p.y) * (1.0 - personSmooth(1.1, 1.18, p.y));
+    float pit = length(vec2(ax - 0.17, p.y - 1.22));
+    float fromPit = personSmooth(0.02, 0.08, pit);
+    float girth = 1.0 + (dw * 0.3 * span * fromArm * fromLeg - ds * 0.08 * waist) * fromPit;
+    ox = p.x * girth;
+    oz = p.z * girth;
+    float shoulder = personSmooth(${n(SHOULDER_LO)}, 1.4, p.y) * (1.0 - personSmooth(1.46, ${n(SHOULDER_HI)}, p.y));
+    ox += side * ax * 0.12 * ds * shoulder * fromArm;
+    float chest = personSmooth(1.12, 1.22, p.y) * (1.0 - personSmooth(1.3, 1.4, p.y));
+    ox += side * ax * 0.24 * ds * chest * fromArm;
+    oz += p.z * 0.24 * ds * chest * fromArm;
     float expecting = woman * step(0.5, mod(floor(word / ${MARK.expecting}.0 + 0.5), 2.0));
-    if (p.z > 0.0 && p.y > 1.05 && p.y < 1.32) oz += (${n(BELLY_OUT)} * dw + expecting * ${n(EXPECTING_OUT)}) * personSmooth(1.08, 1.16, p.y) * (1.0 - personSmooth(1.24, 1.32, p.y)) * personSmooth(0.0, 0.04, p.z);
-    oy -= ${n(ELDER_DROP)} * elder * shoulder;
+    if (p.z > 0.0 && p.y > 0.95 && p.y < 1.3) oz += (0.06 * max(0.0, dw) + expecting * ${n(EXPECTING_OUT)}) * personSmooth(1.0, 1.12, p.y) * (1.0 - personSmooth(1.2, 1.3, p.y)) * fromArm;
+    if (p.z < -0.02 && dw > 0.0) oz += dw * 0.02 * (personBell(p.y - 0.84, 0.0, 0.035, 1.0) + personBell(p.y - 1.0, 0.0, 0.035, 1.0) - 1.6 * personBell(p.y - 0.92, 0.0, 0.03, 1.0));
+    oy -= ${n(ELDER_DROP)} * elder * shoulder * personSmooth(0.08, 0.16, ax);
   }
   float arm = length(vec2(ax - ${n(ARM_X)}, p.z));
-  if (p.y > 0.8 && p.y < 1.36 && arm < 0.12) {
-    float gain = 1.0 + ${n(ARM_SHARE)} * ds - 0.08 * elder;
+  if (armShare > 0.5 && p.y > 0.8 && p.y < 1.36 && arm < 0.14) {
+    float sleevePit = personSmooth(0.02, 0.08, length(vec2(ax - 0.17, p.y - 1.22)));
+    float gain = 1.0 + (0.24 * ds + 0.22 * dw) * fromArm * sleevePit - 0.08 * elder;
     ox += side * (ax - ${n(ARM_X)}) * (gain - 1.0);
     oz += p.z * (gain - 1.0);
   }
   float thigh = length(vec2(ax - ${n(LEG_X)}, p.z));
-  if (p.y > 0.28 && p.y < 0.86 && thigh < 0.16) {
-    float gain = 1.0 + ${n(THIGH_SHARE)} * dw;
+  if (legShare > 0.5 && p.y > 0.28 && p.y < 0.86 && thigh < 0.16) {
+    float gain = 1.0 + ${n(THIGH_SHARE)} * dw * fromLeg;
     ox += side * (ax - ${n(LEG_X)}) * (gain - 1.0);
     oz += p.z * (gain - 1.0);
   }
   if (abs(p.y - ${n(KNEE_Y)}) < 0.06 && p.z > -0.02) oz += ${n(KNEE_OUT)} * personBell(p.y - ${n(KNEE_Y)}, 0.0, 0.035, 1.0) * (p.z > 0.0 ? 1.0 : 0.3);
   if (p.y < 0.1 && p.z < 0.0) oz -= ${n(HEEL_BACK)} * personSmooth(0.1, 0.02, p.y);
-  int aBone = int(boneA + 0.5);
-  int bBone = int(boneB + 0.5);
   if ((aBone == 3 || aBone == 5 || bBone == 3 || bBone == 5) && p.y < ${n(WRIST_Y)} && ax > ${n(HAND_X)}) oz += ${n(KNUCKLE_OUT)} * (1.0 + ds) * personBell(p.y - 0.86, ax - 0.34, 0.04, 0.03);
   if (head > 0.0 && p.y > ${n(NECK_LO)} && p.y < ${n(NECK_HI)} && ax < 0.07) {
-    float neck = 1.0 + ${n(NECK_SHARE)} * ds - 0.16 * elder + 0.06 * child;
+    float neck = 1.0 + ${n(NECK_SHARE)} * ds + 0.16 * dw - 0.16 * elder + 0.06 * child;
     ox *= neck;
     oz *= neck;
   }
@@ -289,8 +319,9 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
     ox += side * ${n(JAW_OUT)} * mix(1.0, -0.7, woman) * (1.0 - 0.4 * elder) * jaw;
     oy -= 0.004 * elder * personBell(p.x, p.y - ${n(JAW_Y - 0.01)}, 0.025, 0.012);
     float cheek = personBell(ax - 0.055, p.y - ${n(CHEEK_Y)}, 0.022, 0.02);
-    oz += ${n(CHEEK_OUT)} * (child * 1.3 - elder * 0.8) * cheek;
+    oz += ${n(CHEEK_OUT)} * (child * 1.3 - elder * 0.8 + dw) * cheek;
     ox += side * 0.003 * child * cheek;
+    if (p.y < 1.5 && p.y > 1.42 && p.z > 0.02 && ax < 0.045) oz += 0.004 * dw;
     oz += 0.0015 * personBell(p.x, p.y - ${n(JAW_Y - 0.012)}, 0.02, 0.01);
   }
   return vec3(ox, oy, oz);
