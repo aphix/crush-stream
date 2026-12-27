@@ -28,7 +28,7 @@ const SIDE_PLUS_X = 1;
 export const sideSign = (side: number): number => side * 2 - 1;
 
 const MIRRORED_BODY = new Set<number>([CHANNEL.pelvisSide, CHANNEL.torsoRoll, CHANNEL.torsoTwist, CHANNEL.headYaw]);
-const OUTWARD_ARM = new Set<number>([ARM.out, ARM.twist, ARM.sweep]);
+const OUTWARD_ARM = new Set<number>([ARM.out, ARM.twist, ARM.sweep, ARM.roll]);
 
 const EXPRESSIVE_BODY = new Set<number>([CHANNEL.pelvisSide, CHANNEL.torsoPitch, CHANNEL.torsoRoll, CHANNEL.torsoTwist, CHANNEL.headPitch, CHANNEL.headYaw]);
 const EXPRESSIVE_ARM = new Set<number>([ARM.swing, ARM.out, ARM.elbow]);
@@ -38,7 +38,12 @@ export const EXPRESSIVE = new Uint8Array(CHANNELS);
 for (let channel = 0; channel < BODY_CHANNELS; channel++) EXPRESSIVE[channel] = EXPRESSIVE_BODY.has(channel) ? 1 : 0;
 for (const side of [SIDE_MINUS_X, SIDE_PLUS_X]) for (const field of EXPRESSIVE_ARM) EXPRESSIVE[armChannel(side, field)] = 1;
 
-/** Per mirror index (0: the main side is -x, 1: +x) and authored channel: the channel it drives, and the sign its value takes. Lateral angles are authored positive toward the main side, arm out, twist and sweep positive outward. */
+/** 1 for what a clip that only stands leaves to her walk as she goes: the hips, the planting and the legs. */
+export const LOWER_BODY = new Uint8Array(CHANNELS);
+for (const channel of [CHANNEL.pelvisDrop, CHANNEL.pelvisForward, CHANNEL.pelvisSide, CHANNEL.plant]) LOWER_BODY[channel] = 1;
+LOWER_BODY.fill(1, legChannel(SIDE_MINUS_X, 0));
+
+/** Per mirror index (0: the main side is -x, 1: +x) and authored channel: the channel it drives, and the sign its value takes. Lateral angles are authored positive toward the main side, arm out, twist and sweep positive outward, roll positive palm up. */
 export const MIRROR_CHANNEL = new Int32Array(2 * CHANNELS);
 export const MIRROR_SIGN = new Float64Array(2 * CHANNELS);
 

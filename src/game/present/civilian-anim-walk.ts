@@ -2,6 +2,7 @@ import { RUN_STRIDES_PER_SECOND, STRIDE_RADIANS_PER_METRE } from "../ai/civilian
 import { ARM, armChannel, CHANNEL, LEG, legChannel, sideSign } from "./civilian-anim-channels.ts";
 import type { ActivityPose } from "./civilian-anim.ts";
 import { HEEL_BEHIND, readFootRise, solve, SOLVE_BEND, SOLVE_DOWN, SOLVE_FORWARD, SOLVE_LINE, SOLVE_OFFSET, solveLeg, TOE_AHEAD } from "./civilian-anim-limbs.ts";
+import { addManners, packManners } from "./civilian-anim-manner.ts";
 import { HIP_Y, type PoseSink } from "./civilian-anim-rig.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { FOOT_RISE, FOOT_TURN, seatQuery } from "./dummy-seat.ts";
@@ -24,25 +25,31 @@ export const STRIDE_PACE = 0;
 export const STRIDE_LENGTH = 1;
 export const STRIDE_LEVEL = 2;
 
-/** `strideQuery[STRIDE_LENGTH]` = the metres `pose`'s person covers in a whole stride at `strideQuery[STRIDE_PACE]`: her feet cover the same, or they would slide. */
-export function readStride(_pose: ActivityPose): void {
+/** How much longer or shorter (a share) each manner takes its strides, and so fewer or more of them. */
+const MANNER_STRIDES = packManners({ old: { length: -0.22 }, child: { length: -0.15 }, heavy: { length: -0.08 }, drunk: { length: -0.12 }, low: { length: -0.1 }, high: { length: 0.05 }, brisk: { length: -0.09 } }, ["length"]);
+const ownStride = new Float64Array(1);
+
+/** `strideQuery[STRIDE_LENGTH]` = the metres a person of the `manner` read last covers in a whole stride at `strideQuery[STRIDE_PACE]`: her feet cover the same, or they would slide. */
+export function readStride(): void {
   const pace = strideQuery[STRIDE_PACE]!;
+  ownStride[0] = 1;
+  addManners(MANNER_STRIDES, ownStride);
   const share = SLOW_STRIDE + (1 - SLOW_STRIDE) * Math.min(1, pace / WALK_SPEED);
-  strideQuery[STRIDE_LENGTH] = Math.max(WALK_STRIDE * share, pace / RUN_STRIDES_PER_SECOND);
+  strideQuery[STRIDE_LENGTH] = Math.max(WALK_STRIDE * share, pace / RUN_STRIDES_PER_SECOND) * ownStride[0]!;
 }
 
 /** The stride's figures, each a walk's and a run's. Shares are of a whole stride, counted from the foot's landing. */
 const FIGURES = {
   /** How long a foot is down, and when it passes under the hip: the leg lands less far ahead than it leaves behind. */
-  stance: [0.6, 0.4],
-  underHip: [0.18, 0.13],
+  stance: [0.6, 0.45],
+  underHip: [0.18, 0.18],
   /** The turn of the foot over its toes (rad) as it lands (toes up) and as it leaves, and when the heel starts to come up. */
   landing: [-0.27, -0.1],
-  pushOff: [1, 0.95],
-  heelUp: [0.24, 0.16],
+  pushOff: [1, 0.75],
+  heelUp: [0.24, 0.2],
   /** How high (m) it is carried over the ground it swings across, and how much of the ground's speed it still has as it lifts and has again as it lands. */
   clearance: [0.03, 0.16],
-  liftSpeed: [0.2, 0.9],
+  liftSpeed: [0.2, 1],
   landSpeed: [0.5, 0.5],
   /** How far (m) the hips stand under straight legs, fall besides, and when after a landing they are lowest: in a walk with the legs spread, in a run over the bent one. */
   softKnees: [0.008, 0.012],
@@ -52,6 +59,8 @@ const FIGURES = {
   sway: [0.022, 0.011],
   counterLean: [0.03, 0.03],
   narrow: [0.025, 0.03],
+  /** The body goes this far (m) aside of its feet and back, off the beat of the steps. */
+  wander: [0, 0],
   /** The shoulders turn against the hips each step, and she leans into a run (rad). */
   twist: [0.1, 0.17],
   lean: [0, 0.16],
@@ -68,8 +77,29 @@ const FIGURE_NAMES = Object.keys(FIGURES) as Figure[];
 const AT = Object.fromEntries(FIGURE_NAMES.map((name, at) => [name, at])) as Readonly<Record<Figure, number>>;
 const WALKS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][0]);
 const RUNS = Float64Array.from(FIGURE_NAMES, (name) => FIGURES[name][1]);
+/** What each manner adds to the figures. The old put their feet down flat and early and hardly swing their arms; the heavy go from side to side over feet set wide; drink sets them wider and the body off its beat; low spirits drag, high ones bounce. */
+const MANNER_FIGURES = packManners<Figure>(
+  {
+    old: { stance: 0.07, underHip: 0.02, landing: 0.17, pushOff: -0.45, clearance: -0.012, softKnees: 0.022, hipFall: -0.012, narrow: -0.03, twist: -0.06, armSwing: -0.2 },
+    child: { clearance: 0.02, hipFall: 0.012, twist: 0.05, armSwing: 0.14, elbowFront: 0.15 },
+    heavy: { stance: 0.03, sway: 0.022, counterLean: 0.045, narrow: -0.05, armSwing: -0.06, twist: 0.02 },
+    strong: { counterLean: 0.02, twist: 0.05, forearmIn: 0.15 },
+    drunk: { stance: 0.05, landing: 0.1, clearance: 0.02, softKnees: 0.015, narrow: -0.075, wander: 0.075, armSwing: -0.1, elbow: -0.25 },
+    low: { landing: 0.07, pushOff: -0.2, clearance: -0.012, hipFall: -0.008, twist: -0.04, armSwing: -0.17 },
+    high: { pushOff: 0.12, hipFall: 0.012, twist: 0.03, armSwing: 0.13, elbowFront: 0.12 },
+    ample: { sway: 0.01, counterLean: 0.01, twist: 0.04, armSwing: 0.13, elbowFront: 0.12, hipFall: 0.006 },
+  },
+  FIGURE_NAMES,
+);
 /** The figures of the stride being posed. */
 const gait = new Float64Array(FIGURE_NAMES.length);
+/** A wandering body's sway goes round this many times a stride, its lean this much behind and its nod slower still (no whole share of a stride, or it would be a step's); it leans this far (rad) a metre aside. */
+const WANDER_TURNS = 0.31;
+const WANDER_NOD_TURNS = 0.23;
+const WANDER_LAG = 0.9;
+const WANDER_LEAN = 1.7;
+/** From the ankle to the hip of a straight leg (m). */
+const HIP_OVER_ANKLE = HIP_Y - ANKLE_Y;
 
 /** The sole is flat from this share of a stride after its landing. */
 const FLAT_FROM = 0.08;
@@ -160,9 +190,10 @@ function strideArm(side: number, stride: number, share: number, channels: Float6
  */
 export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseSink, slot: number): void {
   strideQuery[STRIDE_PACE] = pose.speed;
-  readStride(pose);
+  readStride();
   const run = Math.max(0, Math.min(1, (pose.speed / WALK_SPEED - 1) / (FULL_RUN - 1)));
   for (let at = 0; at < gait.length; at++) gait[at] = WALKS[at]! + (RUNS[at]! - WALKS[at]!) * run;
+  addManners(MANNER_FIGURES, gait);
   const settled = Math.min(1, pose.speed / SETTLE_UNDER);
   const share = settled * settled;
   const pace = share * Math.min(1, strideQuery[STRIDE_LENGTH]! / WALK_STRIDE);
@@ -170,18 +201,19 @@ export function fillWalk(pose: ActivityPose, channels: Float64Array, sink: PoseS
   const cosine = Math.cos(pose.stride);
   const landed = pose.stride / TURN - 0.25;
   const fallen = Math.cos(TURN * (landed - gait[AT.lowestAt]!));
-  const sway = gait[AT.sway]! * cosine * share;
+  const wander = gait[AT.wander]! * share;
+  const sway = gait[AT.sway]! * cosine * share + wander * Math.sin(WANDER_TURNS * pose.stride);
   step[STEP_STRIDE] = Math.min(LONGEST_STRIDE, strideQuery[STRIDE_LENGTH]!);
   step[STEP_SHARE] = share;
   channels[CHANNEL.pelvisSide] = sway;
   channels[CHANNEL.pelvisDrop] = pace * (gait[AT.softKnees]! + gait[AT.hipFall]! * fallen * fallen);
-  channels[CHANNEL.torsoRoll] = -gait[AT.counterLean]! * cosine * share;
+  channels[CHANNEL.torsoRoll] = -gait[AT.counterLean]! * cosine * share + WANDER_LEAN * wander * Math.sin(WANDER_TURNS * pose.stride - WANDER_LAG);
   channels[CHANNEL.torsoTwist] = -gait[AT.twist]! * sine * pace;
-  channels[CHANNEL.torsoPitch] = gait[AT.lean]!;
+  channels[CHANNEL.torsoPitch] = gait[AT.lean]! + WANDER_LEAN * wander * Math.sin(WANDER_NOD_TURNS * pose.stride);
   channels[CHANNEL.headYaw] = HEAD_COUNTER_TWIST * gait[AT.twist]! * sine * pace;
   channels[CHANNEL.headPitch] = HEAD_NOD * Math.cos(2 * pose.stride) - FACE_LEVEL * gait[AT.lean]!;
   for (let side = 0; side < 2; side++) {
-    channels[legChannel(side, LEG.out)] = -sway / HIP_Y - sideSign(side) * gait[AT.narrow]! * share;
+    channels[legChannel(side, LEG.out)] = -sway / HIP_OVER_ANKLE - sideSign(side) * gait[AT.narrow]! * share;
     const cycle = landed + side * 0.5;
     step[STEP_CYCLE] = cycle - Math.floor(cycle);
     readStep();

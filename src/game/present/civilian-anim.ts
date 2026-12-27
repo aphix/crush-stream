@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor } from "../ai/civilians/civilian-car-door.ts";
-import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
-import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
+import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, LOWER_BODY, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
+import { CLIPS } from "./civilian-anim-clips.ts";
+import type { TrackSpec } from "./civilian-anim-tracks.ts";
+import { addManners, MANNER, manner, packManners, readManner } from "./civilian-anim-manner.ts";
 import { HEEL_BEHIND, NEGLIGIBLE_WEIGHT, readFootRise, solve, SOLVE_BEND, SOLVE_DOWN, SOLVE_FORWARD, SOLVE_LINE, SOLVE_LOWER, SOLVE_OFFSET, SOLVE_UPPER, solveLeg, solveTwoBone, TOE_AHEAD } from "./civilian-anim-limbs.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { fillWalk, STRIDE_LEVEL, strideQuery } from "./civilian-anim-walk.ts";
@@ -41,6 +43,8 @@ export type ActivityPose = {
   bearing: number;
   /** The civilian's look word: her handedness, where in a loop her fidgets start, her pace and her amplitude. */
   variant: number;
+  /** What shows on her (`civilian-marks.ts`): her age, build, spirits and drink shape how she stands and walks (`readManner`). */
+  marks: number;
   /** How jumpy she is (`neuroticismOf` her look word, 0..1): the flinch's size and pace. */
   nerve: number;
   /** She walks a stoop's door spur, and the stoops that tell the height of the tread under a foot: her feet stand on the treads (`plantOnTreads`). */
@@ -58,8 +62,10 @@ export type ActivityPose = {
 
 const ACTIVITY_NAMES = Object.keys(ACTIVITY) as ActivityName[];
 const ACTIVITY_CODES = ACTIVITY_NAMES.length;
-/** Which side a clip's main limbs take: the civilian's dominant one, the partner's, her right (-x) always, or the hand that holds things. */
-const CLIP_SIDE = { handed: 0, partner: 1, right: 2, held: 3 } as const;
+/** Which side a clip's main limbs take: the civilian's dominant one, the partner's, her right (-x) always, the hand that holds things while something is in it, or that hand (+x) always. */
+const CLIP_SIDE = { handed: 0, partner: 1, right: 2, held: 3, left: 4 } as const;
+/** When a track is there at all. */
+const TRACK_WHEN = { always: 0, partner: 1, seated: 2 } as const;
 /** The mirroring that puts a clip's main limbs on her -x side (her right), and on the side of the hand that holds things. */
 const MAIN_ON_MINUS_X = 0;
 const MAIN_ON_PLUS_X = 1;
@@ -98,10 +104,14 @@ function packClips() {
     clipBlendOut: new Float64Array(ACTIVITY_CODES),
     clipSeconds: new Float64Array(ACTIVITY_CODES),
     clipSide: new Uint8Array(ACTIVITY_CODES),
+    clipStands: new Uint8Array(ACTIVITY_CODES),
+    clipBeat: new Float64Array(ACTIVITY_CODES),
     trackChannel: new Int32Array(trackTotal),
     trackPeriod: new Float64Array(trackTotal),
     trackAboveSurface: new Uint8Array(trackTotal),
     trackOfFloor: new Uint8Array(trackTotal),
+    trackOnTop: new Uint8Array(trackTotal),
+    trackWhen: new Uint8Array(trackTotal),
     trackKeyStart: new Int32Array(trackTotal),
     trackKeyCount: new Int32Array(trackTotal),
     keyTime: new Float64Array(keyTotal),
@@ -119,12 +129,16 @@ function packClips() {
     packed.clipBlendOut[code] = clip.blendOut;
     packed.clipSeconds[code] = ACTIVITY_SECONDS[name];
     packed.clipSide[code] = clip.side === undefined ? CLIP_SIDE.handed : CLIP_SIDE[clip.side];
+    packed.clipStands[code] = clip.stands === true ? 1 : 0;
+    packed.clipBeat[code] = clip.beat ?? 0;
     for (const spec of clip.tracks) {
       validateTrack(name, spec);
       packed.trackChannel[nextTrack] = spec.channel;
       packed.trackPeriod[nextTrack] = spec.period ?? 0;
       packed.trackAboveSurface[nextTrack] = spec.aboveSurface === true ? 1 : 0;
       packed.trackOfFloor[nextTrack] = spec.ofFloor === true ? 1 : 0;
+      packed.trackOnTop[nextTrack] = spec.onTop === true ? 1 : 0;
+      packed.trackWhen[nextTrack] = spec.when === undefined ? TRACK_WHEN.always : TRACK_WHEN[spec.when];
       packed.trackKeyStart[nextTrack] = nextKey;
       packed.trackKeyCount[nextTrack] = spec.keys.length;
       for (const [time, value] of spec.keys) {
@@ -138,8 +152,8 @@ function packClips() {
 }
 
 const PACKED = packClips();
-const { clipFirstTrack: CLIP_FIRST_TRACK, clipTrackCount: CLIP_TRACK_COUNT, clipBlendIn: CLIP_BLEND_IN, clipBlendOut: CLIP_BLEND_OUT, clipSeconds: CLIP_SECONDS, clipSide: CLIP_SIDES } = PACKED;
-const { trackChannel: TRACK_CHANNEL, trackPeriod: TRACK_PERIOD, trackAboveSurface: TRACK_ABOVE_SURFACE, trackOfFloor: TRACK_OF_FLOOR, trackKeyStart: TRACK_KEY_START, trackKeyCount: TRACK_KEY_COUNT, keyTime: KEY_TIME, keyValue: KEY_VALUE } = PACKED;
+const { clipFirstTrack: CLIP_FIRST_TRACK, clipTrackCount: CLIP_TRACK_COUNT, clipBlendIn: CLIP_BLEND_IN, clipBlendOut: CLIP_BLEND_OUT, clipSeconds: CLIP_SECONDS, clipSide: CLIP_SIDES, clipStands: CLIP_STANDS, clipBeat: CLIP_BEAT } = PACKED;
+const { trackChannel: TRACK_CHANNEL, trackPeriod: TRACK_PERIOD, trackAboveSurface: TRACK_ABOVE_SURFACE, trackOfFloor: TRACK_OF_FLOOR, trackOnTop: TRACK_ON_TOP, trackWhen: TRACK_WHENS, trackKeyStart: TRACK_KEY_START, trackKeyCount: TRACK_KEY_COUNT, keyTime: KEY_TIME, keyValue: KEY_VALUE } = PACKED;
 
 /** Where a hand's target sits until a clip names one: at the hip, so a hand's weight rising from 0 starts from a rest. */
 const REST_HAND_Z = 0.1;
@@ -164,21 +178,19 @@ const THIGH_HALF_THICKNESS = CAR_DOOR.hipOverSeat;
 /** The lowest the hips go (m) on a very low seat. */
 const LOWEST_SEATED_HIP_Y = 0.25;
 
-/** Bits of her look word give her her pace (the clip's clock runs this much faster or slower) and amplitude (how far she moves from her walk), a tenth and an eighth either way; none set is neither. */
+/** Her look word gives her a pace (the clip's clock runs this much faster or slower) and an amplitude (how far she moves from her walk), a tenth and an eighth either way. */
 const PACE_SPREAD = 0.1;
-const PACE_LOOK_SHIFT = 12;
 const AMPLITUDE_SPREAD = 0.125;
-const AMPLITUDE_LOOK_SHIFT = 19;
-const SPREAD_BITS = 7;
-const SPREAD_SIZE = 1 << SPREAD_BITS;
-/** The bits as a number from -1 (the top half set, all of it) to just under 1, 0 for none set. */
-const CENTRED = Float64Array.from({ length: SPREAD_SIZE }, (_, raw) => (raw >= SPREAD_SIZE / 2 ? raw - SPREAD_SIZE : raw) / (SPREAD_SIZE / 2));
+/** The old do everything this much slower. */
+const OLD_PACE = 0.25;
+/** The least somebody reels who is said to, and what being quite drunk adds. */
+const REELING = { least: 0.4, most: 1.1 } as const;
 /** A flinch is quicker and bigger the jumpier the person (`neuroticismOf`): the pace and the amplitude of the calmest and the jumpiest. */
 const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
 
 /** The numbers the functions below hand each other in slots, as `solve` does: a car door's openness and the reach's weight, the pace and the amplitude of the person, her seat. */
-const scratch = new Float64Array(10);
+const scratch = new Float64Array(11);
 /** The highest tread (m) under a foot (`readTread`). */
 const TREAD = 0;
 const REACH_OPENNESS = 1;
@@ -192,6 +204,31 @@ const ON_STOOP_SEAT = 7;
 const SEATED_HIP = 8;
 /** How far (0 to 1) she is walking up a stoop's steps (`readClimb`). */
 const CLIMB = 9;
+/** How much (0 to 1) of her own bearing shows: all of it as she stands, walks or does what leaves her standing (`ClipSpec.stands`). */
+const BEARING = 10;
+/** Added to a pace (m/s) over which a standing clip has none of her legs: `SETTLE_UNDER`'s, where her stride settles. */
+const STANDS_UNDER = 0.3;
+
+/** How each manner bears itself, standing or walking: a lean of the back forward, the head down, the arms out from the sides, forward (negative) and bent (rad). */
+const BEARINGS = ["lean", "headDown", "armOut", "armSwing", "elbow"] as const;
+const LEAN = 0;
+const HEAD_DOWN = 1;
+const ARM_OUT = 2;
+const ARM_FORWARD = 3;
+const ELBOW_BENT = 4;
+const MANNER_BEARINGS = packManners(
+  {
+    old: { lean: 0.2, headDown: -0.08, armSwing: -0.12, elbow: -0.4 },
+    child: { lean: -0.02, headDown: -0.06 },
+    heavy: { lean: -0.05, headDown: 0.03, armOut: 0.16 },
+    strong: { lean: -0.02, armOut: 0.1, elbow: -0.1 },
+    drunk: { lean: 0.07, headDown: 0.14, armOut: 0.1 },
+    low: { lean: 0.09, headDown: 0.22, armSwing: -0.05 },
+    high: { lean: -0.03, headDown: -0.07 },
+  },
+  BEARINGS,
+);
+const ownBearing = new Float64Array(BEARINGS.length);
 
 const channels = new Float64Array(CHANNELS);
 const torsoInverse = new THREE.Quaternion();
@@ -215,7 +252,7 @@ function fillBase(pose: ActivityPose, sink: PoseSink, slot: number): void {
 
 /** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, clear of what she holds or moving it, toward a partner it reacts to, else her handedness. */
 function mirrorIndexOf(pose: ActivityPose, side: number): number {
-  if (pose.held !== HELD.none && side === CLIP_SIDE.held) return MAIN_ON_PLUS_X;
+  if (side === CLIP_SIDE.left || (pose.held !== HELD.none && side === CLIP_SIDE.held)) return MAIN_ON_PLUS_X;
   if (side === CLIP_SIDE.right || pose.held !== HELD.none) return MAIN_ON_MINUS_X;
   if (side === CLIP_SIDE.partner && pose.hasPartner && Math.abs(pose.bearing) > BEARING_DEAD_ZONE) return pose.bearing > 0 ? 1 : 0;
   return (pose.variant & HANDEDNESS_BIT) === 0 ? 1 : 0;
@@ -232,8 +269,11 @@ function fillPersonal(code: number, pose: ActivityPose): void {
     return;
   }
   const own = isAtCarDoor(code) ? 0 : 1;
-  scratch[PACE] = 1 + own * PACE_SPREAD * CENTRED[(pose.variant >>> PACE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
-  scratch[AMPLITUDE] = 1 + own * AMPLITUDE_SPREAD * CENTRED[(pose.variant >>> AMPLITUDE_LOOK_SHIFT) & (SPREAD_SIZE - 1)]!;
+  // A clip of a set length keeps its clock for the old too: its owner ends it on time. The beat is everybody's.
+  scratch[PACE] = CLIP_BEAT[code]! > 0 ? 1 : 1 + own * PACE_SPREAD * manner[MANNER.brisk]! - (CLIP_SECONDS[code] === 0 ? OLD_PACE * manner[MANNER.old]! : 0);
+  // A sleeper's turned as far back as her bed lets her.
+  scratch[AMPLITUDE] = code === ACTIVITY.asleep ? 1 : 1 + own * AMPLITUDE_SPREAD * manner[MANNER.ample]!;
+  if (code === ACTIVITY.stagger) scratch[AMPLITUDE] = REELING.least + (REELING.most - REELING.least) * manner[MANNER.drunk]!;
 }
 
 /**
@@ -246,7 +286,7 @@ function applyClip(code: number, pose: ActivityPose): void {
   fillPersonal(code, pose);
   const clock = pose.clock * scratch[PACE]!;
   const amplitude = scratch[AMPLITUDE]!;
-  const scalesAll = code === ACTIVITY.recoil;
+  const scalesAll = code === ACTIVITY.recoil || code === ACTIVITY.stagger;
   const blendIn = CLIP_BLEND_IN[code]!;
   const blendOut = CLIP_BLEND_OUT[code]!;
   const seconds = CLIP_SECONDS[code]!;
@@ -256,9 +296,16 @@ function applyClip(code: number, pose: ActivityPose): void {
   const weight = rising * rising * (3 - 2 * rising) * (falling * falling * (3 - 2 * falling));
   const growing = Math.min(1, Math.max(0, pose.clock / FIDGET_RAMP_SECONDS));
   const fidgetRamp = growing * growing * (3 - 2 * growing);
-  const loopOffset = (((pose.variant >>> LOOP_OFFSET_SHIFT) & LOOP_OFFSET_STEPS) / LOOP_OFFSET_STEPS) * LOOP_OFFSET_SECONDS;
+  const beat = CLIP_BEAT[code]!;
+  const spread = (((pose.variant >>> LOOP_OFFSET_SHIFT) & LOOP_OFFSET_STEPS) / LOOP_OFFSET_STEPS) * LOOP_OFFSET_SECONDS;
+  const loopOffset = beat > 0 ? Math.floor(spread / beat) * beat : spread;
+  const stands = CLIP_STANDS[code] === 1;
+  const still = stands ? Math.max(0, 1 - pose.speed / STANDS_UNDER) : 1;
+  if (!stands) scratch[BEARING] = 1 - weight;
   const mirrorAt = mirrorIndexOf(pose, CLIP_SIDES[code]!) * CHANNELS;
   for (let track = first; track < end; track++) {
+    const when = TRACK_WHENS[track]!;
+    if ((when === TRACK_WHEN.partner && !pose.hasPartner) || (when === TRACK_WHEN.seated && pose.surface <= 0)) continue;
     const period = TRACK_PERIOD[track]!;
     const from = TRACK_KEY_START[track]!;
     const last = from + TRACK_KEY_COUNT[track]! - 1;
@@ -277,8 +324,25 @@ function applyClip(code: number, pose: ActivityPose): void {
     if (TRACK_OF_FLOOR[track] === 1) value *= pose.floor;
     const slot = mirrorAt + TRACK_CHANNEL[track]!;
     const channel = MIRROR_CHANNEL[slot]!;
-    const strength = EXPRESSIVE[channel] === 1 ? weight * amplitude : scalesAll ? Math.min(1, weight * amplitude) : weight;
-    channels[channel] = channels[channel]! + strength * (MIRROR_SIGN[slot]! * value - channels[channel]!);
+    const share = EXPRESSIVE[channel] === 1 ? weight * amplitude : scalesAll ? Math.min(1, weight * amplitude) : weight;
+    const strength = when === TRACK_WHEN.seated ? 1 : LOWER_BODY[channel] === 1 ? share * still : share;
+    channels[channel] = channels[channel]! + strength * (MIRROR_SIGN[slot]! * value - (1 - TRACK_ON_TOP[track]!) * channels[channel]!);
+  }
+}
+
+/** Her own bearing on top of her walk, her stand or a clip that leaves her standing. */
+function bearHerself(): void {
+  const share = scratch[BEARING]!;
+  if (share <= NEGLIGIBLE_WEIGHT) return;
+  ownBearing.fill(0);
+  addManners(MANNER_BEARINGS, ownBearing);
+  channels[CHANNEL.torsoPitch] = channels[CHANNEL.torsoPitch]! + share * ownBearing[LEAN]!;
+  channels[CHANNEL.headPitch] = channels[CHANNEL.headPitch]! + share * (ownBearing[HEAD_DOWN]! - Math.max(0, ownBearing[LEAN]!));
+  for (let side = 0; side < 2; side++) {
+    const arm = armChannel(side, 0);
+    channels[arm + ARM.out] = channels[arm + ARM.out]! + sideSign(side) * share * ownBearing[ARM_OUT]!;
+    channels[arm + ARM.swing] = channels[arm + ARM.swing]! + share * ownBearing[ARM_FORWARD]!;
+    channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + share * ownBearing[ELBOW_BENT]!;
   }
 }
 
@@ -509,6 +573,8 @@ function solveLegs(sink: PoseSink, slot: number): void {
   for (let side = 0; side < 2; side++) {
     const leg = legChannel(side, 0);
     solve[SOLVE_FORWARD] = channels[leg + LEG.footZ]! - channels[CHANNEL.pelvisForward]!;
+    // The hips go aside over planted feet.
+    channels[leg + LEG.out] = channels[leg + LEG.out]! - plant * Math.atan(channels[CHANNEL.pelvisSide]! / (hipY - ANKLE_Y));
     // A foot turns over only as it is planted: the leg lifts the ankle for the turn by `plant` too, so a turn ahead of it puts the toes through the floor.
     const over = channels[leg + LEG.turnedOver]! * plant * plant;
     channels[leg + LEG.turnedOver] = over;
@@ -632,7 +698,7 @@ const UPRIGHT_HELD = { over: 0.28, ahead: 0.38, out: 0.2 } as const;
 const HELD_SIDE = 1;
 
 /** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
-const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || CLIP_SIDES[pose.activity] !== CLIP_SIDE.held);
+const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || (CLIP_SIDES[pose.activity] !== CLIP_SIDE.held && CLIP_SIDES[pose.activity] !== CLIP_SIDE.left));
 
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. */
 function holdItem(pose: ActivityPose): void {
@@ -681,9 +747,12 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   scratch[CLIMB] = 0;
   if (pose.onSpur) readClimb(pose);
   strideQuery[STRIDE_LEVEL] = scratch[CLIMB]!;
+  readManner(pose);
   fillBase(pose, sink, slot);
   const code = pose.activity;
+  scratch[BEARING] = 1;
   if (code < ACTIVITY_CODES && CLIP_TRACK_COUNT[code]! > 0) applyClip(code, pose);
+  bearHerself();
   const seatAt = sink.seatAt !== undefined && isSittingOrRising(pose.activity) && onStoopTread(pose) ? sink.seatAt(slot) : -1;
   if (seatAt >= 0) {
     readSeatFor(sink, seatAt, LEVEL_THIGHS);

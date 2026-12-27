@@ -1,5 +1,6 @@
 import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
 import { CHANNELS } from "./civilian-anim-channels.ts";
+import { readManner } from "./civilian-anim-manner.ts";
 import { readStride, STRIDE_LENGTH, STRIDE_PACE, strideQuery } from "./civilian-anim-walk.ts";
 import type { ActivityPose } from "./civilian-anim.ts";
 
@@ -137,7 +138,8 @@ export class PoseSmoothing {
     const faces = this.drawnYaw[civilian]!;
     const way = stepX * Math.sin(faces) + stepZ * Math.cos(faces) < BACKING * metres ? -1 : 1;
     strideQuery[STRIDE_PACE] = speed;
-    readStride(pose);
+    readManner(pose);
+    readStride();
     this.drawnPhase[civilian]! += (way * metres * TWO_PI) / strideQuery[STRIDE_LENGTH]!;
     const reach = MAX_TURN_RATE * this.frameSeconds;
     const away = off - TWO_PI * Math.floor((off + Math.PI) / TWO_PI);
