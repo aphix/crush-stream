@@ -180,6 +180,34 @@ describe("given a car painted a colour, as traffic stands one", () => {
     expect(firstMismatch(dented.image.data as Uint8Array, carSprayDepthTexture(sprayCovers(car)).image.data as Uint8Array), "first byte that is not the undented car's").toBeUndefined();
   });
 
+  it("when it is one colour all over, then its hood, boot and doors draw in the body's one paint; when its hood is picked in another, then the hood alone has a paint of its own, and gives it up when it matches again", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
+    const ownPaints = (): string => {
+      const m = car.lookMeshes();
+      return Object.entries({ hood: m.hood, trunk: m.trunk, doorL: m.doors[0]!, doorR: m.doors[1]! }).filter(([, mesh]) => mesh.material !== m.bodyPaint).map(([name]) => name).join();
+    };
+    const hoodColour = (): number => (car.lookMeshes().hood.material as THREE.MeshPhysicalMaterial).color.getHex();
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc }, null);
+    expect(ownPaints(), "panels in a paint of their own, one colour all over").toBe("");
+    expect(hoodColour(), "the hood's colour with the body's").toBe(0x2244cc);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, hood: 0xcc2222 }, null);
+    expect(ownPaints(), "panels in a paint of their own, the hood picked red").toBe("hood");
+    expect(hoodColour(), "the red hood").toBe(0xcc2222);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, hood: 0x2244cc }, null);
+    expect(ownPaints(), "panels in a paint of their own, the hood back in the body's colour").toBe("");
+  });
+
+  it("when it is freed, then the paints its panels had put by are freed with it", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
+    wearCarLook(car, { ...NO_CAR_PICK, hood: 0xcc2222 }, null);
+    let freed = 0;
+    (car.lookMeshes().hood.material as THREE.Material).addEventListener("dispose", () => freed++);
+    wearCarLook(car, NO_CAR_PICK, null);
+    expect(freed, "freed while the car lives").toBe(0);
+    car.dispose();
+    expect(freed, "times the hood's own paint was freed").toBeGreaterThan(0);
+  });
+
   it("when the first car of its style to be sprayed has a dented door, then the door's card stays where the dent put it", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "coupe");
     const card = car.partSeats[PART_KIND.liningL]!;
