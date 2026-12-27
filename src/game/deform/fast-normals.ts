@@ -132,16 +132,13 @@ function normalOf(pos: Float32Array, nor: Float32Array, idx: ArrayLike<number>, 
   nor[o + 2] = z * inv;
 }
 
-/** The normals of the first `n` vertices of `verts` alone, each the full pass's to the bit. The geometry must be indexed and have float normals. */
-export function computeNormalsOf(geometry: THREE.BufferGeometry, verts: ArrayLike<number>, n: number): void {
+/** The normals of the first `n` vertices of `verts` alone, each the full pass's to the bit, into `nor`, the geometry's own or one beside it. The geometry must be indexed. */
+export function computeNormalsOf(geometry: THREE.BufferGeometry, nor: Float32Array, verts: ArrayLike<number>, n: number): void {
   const posAttr = geometry.getAttribute("position") as THREE.BufferAttribute;
-  const normalAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
   const pos = posAttr.array as Float32Array;
-  const nor = normalAttr.array as Float32Array;
   const idx = geometry.index!.array;
   const inc = incidenceOf(idx, posAttr.count);
   for (let k = 0; k < n; k++) normalOf(pos, nor, idx, inc, verts[k]!);
-  normalAttr.needsUpdate = true;
 }
 
 /**
@@ -160,7 +157,8 @@ export function computeNormalsNear(geometry: THREE.BufferGeometry, changed: Arra
   const inc = incidenceOf(index.array, posAttr.count);
   const marked = markAround(index.array, inc, changed, n);
   for (let k = 0; k < marked; k++) inc.vertexMark[inc.verts[k]!] = 0;
-  computeNormalsOf(geometry, inc.verts, marked);
+  computeNormalsOf(geometry, normalAttr.array, inc.verts, marked);
+  normalAttr.needsUpdate = true;
 }
 
 /** A crash rewrites this geometry whole every skin pass (every vertex moves, so no update range helps): dynamic-draw hint on its position and normal, set before the first upload. */

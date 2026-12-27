@@ -9,6 +9,7 @@ import type { CarFrame } from "./car-rig.ts";
 import type { PartSeat } from "./part-geometry.ts";
 import { PartSamples, topSamples } from "./part-samples.ts";
 import { admitCarried, capAtRest, carryLift, clearOver, findCaps, FALL, HELD_ELEMENTS, newCarried, onGrid, poseWithin, REACH, type Carried } from "./tyre-carried.ts";
+import { SAG_CLEAR, SAG_EDGE_FADE, SagNear } from "./tyre-sag-near.ts";
 
 /** How far (m) a held skin point stands over the tyre: the triangles between held points sag under their chords (edges up to 25 cm over a tyre). */
 const TYRE_GAP = 0.05;
@@ -28,15 +29,12 @@ const LEVEL_SLOPE = 1;
 const UPPER_FADE = 0.1;
 /** How many tyre radii off its seat a torn-off wheel's hub has gone when the hold over it has let go: it fades out as the wheel leaves, no one-frame drop. */
 const LEAVE_FADE = 2;
-/** How far (m) a triangle spanning a tyre's top must stand over it: twice the 5 mm the drawn skin keeps over a tyre, so a stretched triangle's chord is lifted before it dips through. */
-const SAG_CLEAR = 0.01;
 /** The most (m) a triangle's points read for sag lie apart along its longest edge: a chord of the arc stands 0.9 mm under it across 5 cm (L²/8r, r 0.342); at 10 cm the drawn skin stood 2.2 mm off a hold found every frame (bar 2 mm). */
 const SAG_STEP = 0.05;
 /** How far (m) over `SAG_CLEAR` a triangle's clearance floor (`sagFloor`) must stand for its lattice to go unread: the rounding between the floor and a point's own read (some 1e-16 m), with room. */
 const SAG_FLOOR_SLACK = 1e-9;
 /** The tyre's top a sagging triangle is read over: out along the road to this share of the radius, its read fading in over `SAG_EDGE_FADE` inside it, and across the tread to its edges, fading out over `SAG_EDGE_FADE` past them. */
 const SAG_TOP_AHEAD = 0.95;
-const SAG_EDGE_FADE = 0.1;
 /** From this share of a point's height that comes from points the hold can lift, it clears the point whole: below it the triangle sags on points the hold cannot move, and lifting the others clear would carry them a metre. */
 const SAG_LIFTABLE = 0.5;
 /** Under this share the hold lifts nothing for the point; between it and `SAG_LIFTABLE` it clears that much of it (`sagLift`), so the lift follows the share and never stands past twice the shortfall. */
@@ -242,6 +240,8 @@ export class TyreSkin {
   private readonly sagRead: Float32Array[] = [];
   /** Per wheel, the first corner (an index in its `overTris`) of each distinct welded point among them, ascending. */
   private readonly sagFirst: Int32Array[] = [];
+  /** Per wheel, the triangles of its `overTris` the kernel's sag passes read: those that can sag into it where it stands. */
+  private readonly sagNear = Array.from({ length: 4 }, () => new SagNear());
   /** What the kernel's sag pass reads and writes of this skin (`TyreSagArena.sagPass`). */
   private readonly sagSkin: SagSkin;
   /** The class lift, hub shift and wheel scale `over` was found for, then per wheel the seat travel (x, z) it was found at. */
@@ -252,7 +252,7 @@ export class TyreSkin {
   private readonly written: Float32Array;
   private hasWritten = false;
   private writes = 0;
-  private normalsRewritten = false;
+  private normalsStale = false;
   /** Whether the last hold moved any drawn point: until one does, the drawn skin is `written` as it stands, and nothing need be put back, re-shaded or re-uploaded. */
   private held = false;
   /** A hold made with `defer` found only a wheel move: `heldAt` took the pose, the lift waits for `settle` with that hold's `owedOut` and `owedWheels`. */
@@ -293,9 +293,12 @@ export class TyreSkin {
   private nearCount = 0;
   /** Counts the holds that moved the drawn mesh off what its writer left there, or back onto it. */
   relifts = 0;
-  /** How many lifts rewrote the normals since they were last drawn round here. */
+  /** How many lifts moved the mesh since its normals were last drawn round here, and how many of those had their own made for it. */
   private lays = 0;
-  private readonly round = new HeldRound();
+  private lit = 0;
+  private readonly round: HeldRound;
+  /** Whether the owner draws the mesh round after the next lifts (`drawRound`), which finds the normals they move itself: none are made for them first. */
+  roundFollows = false;
 
   /** Whether a vertex beside a tyre's end leaves by the tyre's side (the body paint) rather than over its top (a bonnet's chords need the top). */
   private readonly pushSide: boolean;
@@ -329,12 +332,13 @@ export class TyreSkin {
     this.dirty = room.dirty;
     this.dirtyWords = room.dirtyWords;
     this.partFloor = new Float32Array(this.lift.length);
+    this.round = new HeldRound(rest.length);
     this.written = new Float32Array(rest.length);
     this.liftable = new Uint8Array(rest.length / 3);
     this.lifted = new Int32Array(rest.length / 3);
     this.liftedBefore = new Int32Array(rest.length / 3);
     this.near = new Int32Array((2 * rest.length) / 3);
-    this.sagSkin = { serial: 0, weld: this.edges.weld, liftable: this.liftable, sagFree: this.sagFree, rest, lift: this.lift, dirty: this.dirty, overTris: this.overTris, overTrisN: this.overTrisN, sagRead: this.sagRead, heldAt: this.heldAt, restHub: this.restHub, restScale: this.overFor, sagTop: this.sagTop, fade: this.fade };
+    this.sagSkin = { weld: this.edges.weld, liftable: this.liftable, sagFree: this.sagFree, rest, lift: this.lift, dirty: this.dirty, overTris: this.overTris, overTrisN: this.overTrisN, heldAt: this.heldAt, restHub: this.restHub, restScale: this.overFor, sagTop: this.sagTop, fade: this.fade };
     this.carried = newCarried(rest.length / 3, { downStart: shape.downStart, downTo: shape.downTo, scratch: room.scratch, touched: room.touched, mark: room.mark, written: this.written, rest, liftable: this.liftable, over: this.over, wheelNow: this.wheelNow, heldAt: this.heldAt, ownLift: this.ownLift, lift: this.lift, rep: this.neighbours.rep, push: this.push, pushDir: this.pushDir, dirty: this.dirty, dirtyWords: this.dirtyWords, start: this.edges.start, to: this.edges.to, drop: this.edges.drop });
   }
 
@@ -471,6 +475,7 @@ export class TyreSkin {
       for (let k = 0; k < 3; k++) tris[n++] = corners[t * 3 + k]!;
     }
     this.overTrisN[w] = n;
+    this.sagNear[w]!.forget();
     if ((this.sagRead[w]?.length ?? 0) < tris.length) this.sagRead[w] = new Float32Array(tris.length);
   }
 
@@ -607,31 +612,25 @@ export class TyreSkin {
     if (!moved) return;
     attr.needsUpdate = true;
     this.relifts++;
-    computeNormalsNear(this.mesh.geometry, this.near, this.nearCount);
     this.lays++;
-    this.normalsRewritten = true;
+    this.normalsStale = true;
+    if (this.roundFollows) return;
+    computeNormalsNear(this.mesh.geometry, this.near, this.nearCount);
+    this.lit++;
   }
 
   /** The mesh drawn round again after lifts with no skin written, its vertices at rest at `restNormals`. */
   drawRound(strength: number, restNormals: Float32Array | null): void {
-    this.round.draw(this.mesh.geometry, this.rest, strength, restNormals, this.lays, this.near, this.nearCount);
+    this.round.draw(this.mesh.geometry, this.rest, strength, restNormals, this.lays, this.lit, this.near, this.nearCount);
     this.lays = 0;
+    this.lit = 0;
   }
 
   /** Lifts the triangles over each standing tyre that sag into it (`liftSaggingTriangles`), carrying and capping the lifts after each read, until none does or `SAG_PASSES`. */
   private liftSaggingSkin(pos: Float32Array, wheelCount: number, out: number): void {
-    // Bit w: wheel w's last read lifted nothing; until a corner of its triangles rises, reading it again finds the same.
-    let quiet = 0;
-    this.sagSkin.serial++;
     for (let pass = 0; pass < SAG_PASSES; pass++) {
       let sagged = false;
-      for (let w = 0; w < wheelCount; w++) {
-        if ((out >> w) & 1 || ((quiet >> w) & 1 && !this.cornersRose(w))) continue;
-        if (this.liftSaggingTriangles(pos, w, pass > 0)) {
-          sagged = true;
-          quiet &= ~(1 << w);
-        } else quiet |= 1 << w;
-      }
+      for (let w = 0; w < wheelCount; w++) if (((out >> w) & 1) === 0 && this.liftSaggingTriangles(pos, w, pass > 0)) sagged = true;
       if (!sagged) return;
       carryLift(this.carried);
       // The sag passes read the lifts as capped: capped after them, a triangle lifted by a corner the cap then lowered sagged back into the tyre.
@@ -639,11 +638,11 @@ export class TyreSkin {
     }
   }
 
-  /** Whether a lift laid since the last ask rewrote normals on the mesh (flat ones, where the drawn skin had its contour-smoothed or rest ones): the owner draws them round again. Clears itself. */
-  takeNormalsRewritten(): boolean {
-    const rewritten = this.normalsRewritten;
-    this.normalsRewritten = false;
-    return rewritten;
+  /** Whether a lift laid since the last ask left normals on the mesh that are not drawn round (flat ones made for it, or, with `roundFollows`, those from before it): the owner draws them round again. Clears itself. */
+  takeNormalsStale(): boolean {
+    const stale = this.normalsStale;
+    this.normalsStale = false;
+    return stale;
   }
 
   /** How much of its hold a gone wheel keeps at its last `seat` (mesh frame): whole in its arch, none once its hub is `LEAVE_FADE` tyre radii off it. */
@@ -823,7 +822,14 @@ export class TyreSkin {
    */
   private liftSaggingTriangles(pos: Float32Array, w: number, again: boolean): boolean {
     const kernel = this.kernel;
-    if (kernel) return kernel.tyre.sagPass(this.sagSkin, pos, w, again, this.frame.rig.tyre);
+    if (kernel) {
+      const near = this.sagNear[w]!;
+      const { tyre } = this.frame.rig;
+      if (!again) near.follow(this.sagSkin, pos, this.writes, w, tyre);
+      return kernel.tyre.sagPass(this.sagSkin, near, w, again, tyre);
+    }
+    // Until a corner of its triangles rises, reading the wheel again finds what it found.
+    if (again && !this.cornersRose(w)) return false;
     this.readSagWheel(w);
     const tris = this.overTris[w]!;
     const { weld } = this.edges;

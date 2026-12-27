@@ -1736,7 +1736,7 @@ export abstract class CarParts extends CarGlass {
     p.held = poseShell(p.region!, (p.object as THREE.Mesh).geometry, this.shellSkin(), p.posed, p.shellFlutter, floor);
   }
 
-  /** Every hinged panel's shell bent again as it was last posed: the tyre hold of the skin under it was laid late. */
+  /** Every hinged panel's shell bent again as it was last posed: the tyre hold moved the skin under it. */
   protected bendOpenShells(): void {
     for (const p of this.parts) if (p.region && p.open && !p.detached) this.bendShell(p, this.shellFloor(p));
   }

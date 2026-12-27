@@ -10,6 +10,7 @@ import { buildCar } from "./drawn-body.test-util.ts";
 import { PART_KIND, type PartSeat } from "./part-geometry.ts";
 import { spreadSagLift, TyreSkin } from "./car-tyre-skin.ts";
 import { computeNormalsFast } from "../deform/fast-normals.ts";
+import { DEFAULT_CONTOUR_STRENGTH } from "./normal-smooth.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { skinKernel } from "../deform/skin-kernel.ts";
 import { TyreSagArena } from "../deform/tyre-sag-kernel.ts";
@@ -886,6 +887,35 @@ describe(`given a hatchback crushed against a wall at ${KERNEL_ROW_KPH} km/h, it
     expect(seen.apart, `and the control moved the skin ${(seen.apart * 1000).toFixed(1)} mm: the row can fail`).toBeGreaterThan(0);
   });
 
+  it(`when a front wheel rises ${RISE_M * 1000} mm under its body and the car draws it round after, then its normals are those of a hold that first made its own; not drawn round, they are still the ones from before the lift`, () => {
+    const { car } = fixture;
+    const crushed = fixture.meshes[0]!;
+    const lift = CLASSES[carClass(car)].lift;
+    const { normal } = crushed.mesh.geometry.attributes;
+    const wheel = car.wheels[FRONT_RIGHT_WHEEL]!;
+    const afterRise = (roundFollows: boolean, drawn: boolean): { before: Float32Array; after: Float32Array } => {
+      const skin = new TyreSkin(car.frame, crushed.mesh, crushed.rest, crushed.pushSide);
+      writeSkin(crushed.mesh, crushed.written);
+      skin.hold(car.group, car.wheels, 0, lift, true, crushed.under);
+      skin.drawRound(DEFAULT_CONTOUR_STRENGTH, null);
+      const before = Float32Array.from(normal!.array);
+      wheel.position.y += RISE_M;
+      try {
+        skin.roundFollows = roundFollows;
+        skin.hold(car.group, car.wheels, 0, lift, false, crushed.under);
+      } finally {
+        wheel.position.y -= RISE_M;
+      }
+      if (drawn) skin.drawRound(DEFAULT_CONTOUR_STRENGTH, null);
+      return { before, after: Float32Array.from(normal!.array) };
+    };
+    const [left, made] = [afterRise(true, true), afterRise(false, true)];
+    assertSameNumbers(left.after, made.after, "normals drawn round");
+    expect(firstMismatch(left.after, left.before), "the control: the first normal the lift turned").toBeDefined();
+    const undrawn = afterRise(true, false);
+    assertSameNumbers(undrawn.after, undrawn.before, "normals left alone by the hold");
+  });
+
   it("when another car of its style is held between two holds of its bonnet, then the second hold draws it as if the other had not been: the room they share carries nothing over", () => {
     const { car } = fixture;
     const crushed = fixture.meshes[1]!;
@@ -1186,7 +1216,33 @@ describe("given a sedan wreck driven in a slalom whose tyre holds are deferred w
     assertSameNumbers(seen, hungShell(lazy.car, name), "the hung panel's shell");
   });
 
-  // mutation: sed -i 's/^      if (laidLate) this.bendOpenShells();$//' src/game/vehicle/car.ts
+  /** Frames on which only a wheel's move lifts the skin under the hung panel, before the row on them ends. */
+  const LIFTED_FRAMES = 5;
+
+  // mutation: sed -i 's/^    return this.bodyTyres.relifts !== relifts;$/    return false;/' src/game/vehicle/car.ts
+  it("when a wheel moves under a car in view whose quarter panel hangs open, its skin not written that frame, then the panel lies on the skin as the wheel lifted it: bent on it again, no point moves", () => {
+    const name = "quarterR";
+    let last: Float32Array | null = null;
+    let lifted = 0;
+    const twins = hiddenTwins((_lazy, car) => {
+      if (!car.crashed || panelOf(car, name).detached) return false;
+      Object.assign(panelOf(car, name), { hingeMax: 1, fatigue: 0, hingeT: HUNG_OPEN });
+      if (!panelOf(car, name).open) return false;
+      const drawn = Float32Array.from(hungShell(car, name));
+      car["raiseSkin"]();
+      car["bendOpenShells"]();
+      const bent = hungShell(car, name);
+      if (!car.deform.skinnedThisFrame && last !== null && farthestApart(bent, last) > 0) {
+        assertSameNumbers(drawn, bent, `the panel's shell on lifted frame ${lifted}`);
+        lifted++;
+      }
+      last = Float32Array.from(bent);
+      return lifted >= LIFTED_FRAMES;
+    });
+    must(twins, "wheels lifted the skin under the hung panel on frames it was not written");
+  });
+
+  // mutation: sed -i 's/^      if (lifted) this.bendOpenShells();$//' src/game/vehicle/car.ts
   it("when it is in view as its next frame is skinned, then its body and that panel are the held twin's bit for bit too", () => {
     const twins = owedUnderHungPanel();
     twins.lazy.car.setHoldDeferred(false);
