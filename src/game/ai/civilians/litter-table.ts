@@ -7,7 +7,7 @@ const SERVICES = 2;
 /** Most pieces lying in the city at once: one more, and the oldest goes. Tuned by feel: a street has a few, not a carpet. */
 export const LITTER_CAP = 96;
 /** Pieces a street bin holds before it overflows. */
-export const BIN_ROOM = 12;
+export const BIN_ROOM = 8;
 /** A piece in `LitterTable.ints`: its kind (`NO_PIECE`: the slot is free), where it lies and how high (cm), and the tick it was put there. */
 export const PIECE = { kind: 0, x: 1, z: 2, y: 3, tick: 4 } as const;
 export const PIECE_INTS = 5;
@@ -22,6 +22,8 @@ export class LitterTable {
   readonly binBase = SERVICES;
   readonly pieceBase: number;
   dirty = false;
+  /** Goes up whenever a crowd's own copy of the table takes a new state, so its drawing knows. */
+  version = 0;
 
   constructor(bins: Float32Array, benches: Float32Array) {
     this.bins = bins;

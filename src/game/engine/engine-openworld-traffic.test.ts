@@ -67,7 +67,7 @@ function openWorldLobby(movers: number, patrol = 0): { w: World; traffic: OpenWo
       w.live()[id]!.stored = false;
     },
   };
-  const traffic = new OpenWorldTraffic([], ports, new ProximitySight(ports), { movers, kerb: 0, patrol, ambulance: 0 }, null);
+  const traffic = new OpenWorldTraffic([], ports, new ProximitySight(ports), { movers, kerb: 0, patrol, ambulance: 0, service: 0 }, null);
   w.race.freeDrivers = traffic;
   return { w, traffic };
 }

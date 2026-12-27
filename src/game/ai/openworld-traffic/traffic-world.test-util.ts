@@ -5,6 +5,7 @@ import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { OpenWorldTraffic } from "./openworld-traffic.ts";
 import { ALL_RED_SECONDS, LEFT_GREEN_SECONDS, STORE_AT, THROUGH_GREEN_SECONDS, YELLOW_SECONDS } from "./traffic-constants.ts";
+import type { ServiceDesk } from "./city-services.ts";
 import type { TrafficPorts } from "./traffic-ports.ts";
 import { PLACE_KIND, type Place } from "../../world/openworld/walk-graph.ts";
 import type { CommuterFeed } from "./traffic-sight.ts";
@@ -184,13 +185,13 @@ export class FakeField {
 }
 
 /** The sizes a test names: patrol cars default to none. */
-type TestSize = { movers: number; kerb: number; patrol?: number; ambulance?: number };
+type TestSize = { movers: number; kerb: number; patrol?: number; ambulance?: number; service?: number };
 
 export const SMALL_FLEET: TestSize = { movers: 6, kerb: 4 };
 
 /** Traffic on a fake field with the sight field that knows only where the players are. */
-export function makeTraffic(field: FakeField, size: TestSize = SMALL_FLEET, feed: CommuterFeed | null = null, places: readonly Place[] = []): OpenWorldTraffic {
-  return new OpenWorldTraffic(places, field.ports, new ProximitySight(field.ports), { ...size, patrol: size.patrol ?? 0, ambulance: size.ambulance ?? 0 }, feed);
+export function makeTraffic(field: FakeField, size: TestSize = SMALL_FLEET, feed: CommuterFeed | null = null, places: readonly Place[] = [], desk: ServiceDesk | null = null): OpenWorldTraffic {
+  return new OpenWorldTraffic(places, field.ports, new ProximitySight(field.ports), { ...size, patrol: size.patrol ?? 0, ambulance: size.ambulance ?? 0, service: size.service ?? 0 }, feed, desk);
 }
 
 /** The crowd clock a test runs traffic on. */

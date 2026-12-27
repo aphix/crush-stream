@@ -2,6 +2,7 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PLAYER_ACTORS } from "../ai/civilians/civilian-constants.ts";
+import { CrewPose } from "../ai/civilians/city-transit.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
@@ -10,12 +11,14 @@ import { FRAME_DT } from "./bench-frame.ts";
 import { MEDICS, OpenWorldMedics, placeMedics } from "./engine-openworld-medics.ts";
 
 const DOWN = { x: 12.5, z: -40.25 };
+/** The figures before the rubbish truck's man are the medics. */
+const KNEELING = MEDICS.collector;
 
 describe("given someone run down and an ambulance called for them", () => {
   it("when the ambulance is loading at the scene, then both medics kneel either side of where it was called to, facing them", () => {
     const poses = createCrowdPoses(MEDICS.count);
     placeMedics(poses, DOWN.x, DOWN.z, AMBULANCE.loading, FRAME_DT);
-    for (let medic = 0; medic < MEDICS.count; medic++) {
+    for (let medic = 0; medic < KNEELING; medic++) {
       expect(poses.shown[medic], `medic ${medic} drawn`).toBe(1);
       expect(poses.activity[medic], "kneeling").toBe(ACTIVITY.kneel);
       expect(hypot2(poses.x[medic]! - DOWN.x, poses.z[medic]! - DOWN.z), "beside them").toBeCloseTo(MEDICS.beside, 5);
@@ -30,7 +33,7 @@ describe("given someone run down and an ambulance called for them", () => {
     const poses = createCrowdPoses(MEDICS.count);
     for (const state of [AMBULANCE.idle, AMBULANCE.coming, AMBULANCE.leaving]) {
       placeMedics(poses, DOWN.x, DOWN.z, state, FRAME_DT);
-      expect(Array.from(poses.shown), `state ${state}`).toEqual([0, 0]);
+      expect(Array.from(poses.shown), `state ${state}`).toEqual([0, 0, 0]);
     }
   });
 
@@ -64,8 +67,8 @@ describe("given a full room on foot, every foot cop out and both medics kneeling
     medics.setScene(DOWN.x, DOWN.z);
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
     medics.feed(onFoot);
-    expect(onFoot.count, "bodies on foot").toBe(others + MEDICS.count);
-    for (let medic = 0; medic < MEDICS.count; medic++) {
+    expect(onFoot.count, "bodies on foot").toBe(others + KNEELING);
+    for (let medic = 0; medic < KNEELING; medic++) {
       expect(onFoot.x[others + medic], `medic ${medic}'s x`).toBe(medics.poses.x[medic]);
       expect(onFoot.z[others + medic], `medic ${medic}'s z`).toBe(medics.poses.z[medic]);
     }
@@ -85,7 +88,7 @@ describe("given the hook has taken one of the two medics kneeling at a scene", (
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
     medics.take(1);
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
-    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 0]);
+    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 0, 0]);
   });
 
   it("when the ambulance has left and comes to another scene, then both medics kneel there again", () => {
@@ -95,6 +98,27 @@ describe("given the hook has taken one of the two medics kneeling at a scene", (
     medics.take(1);
     medics.frame(AMBULANCE.leaving, 0, 0, sight, FRAME_DT);
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
-    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 1]);
+    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 1, 0]);
+  });
+});
+
+describe("given the rubbish truck's man off his truck", () => {
+  // mutation: sed -i 's/^  poses.shown\[at\] = crew === null ? 0 : 1;/  poses.shown[at] = 0;/' src/game/engine/engine-openworld-medics.ts
+  it("when he walks to a bin, then he is drawn there and is a body cars stop for; back on the truck he is neither", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    const sight = {} as Parameters<OpenWorldMedics["frame"]>[3];
+    const onFoot = new CrowdWalkers();
+    const crew = new CrewPose();
+    Object.assign(crew, { x: 20, z: 5, speed: 1.8 });
+    medics.crew = crew;
+    medics.frame(AMBULANCE.idle, 0, 0, sight, FRAME_DT);
+    medics.feed(onFoot);
+    expect(Array.from(medics.poses.shown), "drawn").toEqual([0, 0, 1]);
+    expect([onFoot.count, onFoot.x[0], onFoot.z[0]], "the body on foot").toEqual([1, 20, 5]);
+    onFoot.clear();
+    medics.crew = null;
+    medics.frame(AMBULANCE.idle, 0, 0, sight, FRAME_DT);
+    medics.feed(onFoot);
+    expect([medics.poses.shown[MEDICS.collector], onFoot.count], "riding").toEqual([0, 0]);
   });
 });

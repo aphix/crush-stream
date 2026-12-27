@@ -4,8 +4,9 @@ import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { busLine, truckRound, type BusLine, type ServiceRound } from "../openworld-traffic/service-timetable.ts";
 import { CYCLE_SECONDS } from "../openworld-traffic/traffic-lights.ts";
-import { DAYS_PER_WEEK, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DAYS_PER_WEEK, DECISION_HZ, HOURS_PER_GAME_DAY, MINUTES_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { nearestNode } from "./crowd-places.ts";
+import { SERVICE } from "./litter-table.ts";
 
 /** The collector's pace (m/s) between the truck and the bins, and the time (s) one takes to empty. */
 const CREW_PACE = 1.8;
@@ -26,10 +27,12 @@ type TruckRound = ServiceRound & { readonly stops: readonly ServiceStop[]; reado
 /** The bus and the rubbish truck as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
 export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly shared: boolean };
 
-/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday), with this long (s) between two. */
+/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday): two whose streets follow on, with at least this long (s) between them to drive to the next one's first stop. */
 const TRUCK_HOUR = 5;
-const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 1], [2, 3], [0, 1], [2, 3], [0, 1], [2, 3], []];
-const TURNROUND_SECONDS = 20;
+const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 2], [1, 3], [0, 2], [1, 3], [0, 2], [1, 3], []];
+const TURNROUND_SECONDS = 80;
+/** Two rounds of a day are at most this far (s) apart: the next begins on a whole light cycle. */
+export const BETWEEN_ROUNDS_SECONDS = TURNROUND_SECONDS + CYCLE_SECONDS;
 
 /** Which round the truck is on and how far into it (s): what `readTruck` fills. */
 export class TruckClock {
@@ -53,6 +56,22 @@ export function readTruck(transit: CityTransit, startHour: number, startWeekday:
   return false;
 }
 
+/** What says when a service runs: the city's services, its clock and its outages (`CityState` is one). */
+export type ServiceCity = { readonly transit: CityTransit | null; readonly startHour: number; readonly startWeekday: number; readonly litter: { readonly ints: Int32Array } };
+
+/** One car is both the bus and the truck in a small city: the bus is off the road this long (s) either side of the truck's rounds, and so for the whole of the time between two. */
+const SHARED_MARGIN = Math.ceil(BETWEEN_ROUNDS_SECONDS / 2);
+
+const truckNow = new TruckClock();
+
+/** Whether the bus is on the road at crowd second `seconds`: not out of service, and its car not the truck's. */
+export function busRuns(city: ServiceCity, transit: CityTransit, seconds: number): boolean {
+  if (seconds * DECISION_HZ < city.litter.ints[SERVICE.bus]!) return false;
+  if (!transit.shared) return true;
+  for (let side = -1; side <= 1; side++) if (readTruck(transit, city.startHour, city.startWeekday, seconds + side * SHARED_MARGIN, truckNow)) return false;
+  return true;
+}
+
 function stopAt(map: OpenWorldMap, spot: number): ServiceStop {
   const { spots } = serviceKerbs();
   const heading = spots.heading[spot]!;
@@ -65,6 +84,52 @@ function stopAt(map: OpenWorldMap, spot: number): ServiceStop {
 function truckTail(stop: ServiceStop, out: { x: number; z: number }): void {
   out.x = stop.x - stop.dirX * TAIL_BEHIND + stop.kerbX * TAIL_TO_KERB;
   out.z = stop.z - stop.dirZ * TAIL_BEHIND + stop.kerbZ * TAIL_TO_KERB;
+}
+
+/** The rubbish collector at one moment: where he stands or walks, the way he faces, his pace (m/s; 0: he empties a bin), how far he has walked (m), and the stop his truck stands at. */
+export class CrewPose {
+  x = 0;
+  z = 0;
+  yaw = 0;
+  speed = 0;
+  walked = 0;
+  stop = 0;
+}
+
+const tailNow = { x: 0, z: 0 };
+
+/** He goes from (`out.x`, `out.z`) toward (toX, toZ) for at most `seconds`; the seconds left once he is there, negative when he is still on his way. */
+function crewWalks(out: CrewPose, toX: number, toZ: number, seconds: number): number {
+  const metres = hypot2(toX - out.x, toZ - out.z);
+  const left = seconds - metres / CREW_PACE;
+  const share = left < 0 ? (seconds * CREW_PACE) / metres : 1;
+  if (metres > 0) out.yaw = detAtan2(toX - out.x, toZ - out.z);
+  out.x += (toX - out.x) * share;
+  out.z += (toZ - out.z) * share;
+  out.walked += metres * share;
+  out.speed = left < 0 ? CREW_PACE : 0;
+  return left;
+}
+
+/** The collector as the truck's clock has him, into `out`: from the truck's tail to each bin of the stop in turn and back; false while he rides. */
+export function readCrew(transit: CityTransit, bins: Float32Array, clock: TruckClock, out: CrewPose): boolean {
+  const round = transit.rounds[clock.round]!;
+  let stop = 0;
+  while (stop < round.stops.length && round.leaves[stop]! <= clock.since) stop++;
+  if (stop === round.stops.length || clock.since < round.due[stop]! || round.bins[stop]!.length === 0) return false;
+  truckTail(round.stops[stop]!, tailNow);
+  out.x = tailNow.x;
+  out.z = tailNow.z;
+  out.walked = 0;
+  out.stop = stop;
+  let left = clock.since - round.due[stop]!;
+  const order = round.bins[stop]!;
+  for (let turn = 0; turn < order.length; turn++) {
+    left = crewWalks(out, bins[order[turn]! * 2]!, bins[order[turn]! * 2 + 1]!, left);
+    if (left < EMPTY_SECONDS) return true;
+    left -= EMPTY_SECONDS;
+  }
+  return crewWalks(out, tailNow.x, tailNow.z, left) < 0;
 }
 
 /** `bins` in the order the collector walks them from the tail, the nearest next each time, the second each is tipped, and the seconds until the collector is back at the tail. */
@@ -90,6 +155,16 @@ function walkBins(at: Float32Array, stop: ServiceStop, bins: number[]): { order:
   return { order, tipped, seconds: Math.ceil(metres / CREW_PACE + order.length * EMPTY_SECONDS) };
 }
 
+/** A bin across the road counts as this much farther (m): the collector works his own side of the street. */
+const ACROSS_ROAD = 20;
+
+/** How far (m) bin `bin` is from `stop` for its collector. */
+function binReach(at: Float32Array, bin: number, stop: ServiceStop): number {
+  const dx = at[bin * 2]! - stop.x;
+  const dz = at[bin * 2 + 1]! - stop.z;
+  return hypot2(dx, dz) + (dx * stop.kerbX + dz * stop.kerbZ < 0 ? ACROSS_ROAD : 0);
+}
+
 /** The services of a city of `residents` people. */
 export function buildCityTransit(map: OpenWorldMap, residents: number): CityTransit {
   const kerbs = serviceKerbs();
@@ -98,7 +173,7 @@ export function buildCityTransit(map: OpenWorldMap, residents: number): CityTran
   const every = rounds.flat();
   for (let bin = 0; bin * 2 < at.length; bin++) {
     let nearest = every[0]!;
-    for (const candidate of every) if (hypot2(candidate.stop.x - at[bin * 2]!, candidate.stop.z - at[bin * 2 + 1]!) < hypot2(nearest.stop.x - at[bin * 2]!, nearest.stop.z - at[bin * 2 + 1]!)) nearest = candidate;
+    for (const candidate of every) if (binReach(at, bin, candidate.stop) < binReach(at, bin, nearest.stop)) nearest = candidate;
     nearest.bins.push(bin);
   }
   return {

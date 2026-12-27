@@ -98,7 +98,10 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
   }
   for (let at = 0; at < answer.closures.length; at += 2) state.closedUntilTick[answer.closures[at]!] = answer.closures[at + 1]!;
   if (answer.fear.length > 0) state.fear.set(answer.fear);
-  if (answer.litter.length > 0) state.litter.ints.set(answer.litter);
+  if (answer.litter.length > 0) {
+    state.litter.ints.set(answer.litter);
+    state.litter.version++;
+  }
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;
 }

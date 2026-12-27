@@ -94,6 +94,8 @@ export class CityState {
   signals: PedestrianSignals | null = null;
   /** The bus and the rubbish truck, or none. */
   transit: CityTransit | null = null;
+  /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
+  busSeen: Float64Array | null = null;
   readonly litter: LitterTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;

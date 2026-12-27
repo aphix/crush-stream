@@ -41,7 +41,7 @@ const SCATTER = 0.45;
 /** The chance she takes it to a bin: a base, what discipline adds, and what drink takes away. */
 const TIDY = { base: 0.15, discipline: 1.1, drunk: 0.7, least: 0.02, most: 0.97 } as const;
 /** A person this disciplined carries it indoors when her way has no bin; one this disciplined picks up after others now and then. */
-const TAKES_IT_IN = 0.6;
+const TAKES_IT_IN = 0.4;
 const PICKS_UP = 0.58;
 const PICKS_UP_SHARE = 0.35;
 /** She is done with what she bought between these many seconds after setting out. */
@@ -52,12 +52,12 @@ const BIN_FOOT = 5;
 const SWEEP_SHIFT_HOURS = 8;
 
 /** What people carry out of a place: the share of customers who do, then each kind's share of it. */
-const CARRIED_OUT: Readonly<Record<number, { readonly share: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
-  [VENUE.coffee]: { share: 0.75, kinds: [[LITTER.cup, 1]] },
-  [VENUE.diner]: { share: 0.45, kinds: [[LITTER.takeaway, 0.55], [LITTER.can, 1]] },
-  [VENUE.bar]: { share: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
-  [VENUE.shop]: { share: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
-  [VENUE.supermarket]: { share: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
+const CARRIED_OUT: Readonly<Record<number, { readonly carried: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
+  [VENUE.coffee]: { carried: 0.75, kinds: [[LITTER.cup, 1]] },
+  [VENUE.diner]: { carried: 0.45, kinds: [[LITTER.takeaway, 0.55], [LITTER.can, 1]] },
+  [VENUE.bar]: { carried: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
+  [VENUE.shop]: { carried: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
+  [VENUE.supermarket]: { carried: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
 };
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -232,7 +232,7 @@ function discard(state: CityState, resident: number, kind: number, x: number, z:
 }
 
 /** The tick her hands were set to (`RESIDENT_INT.handTick`) has come. */
-export function useHands(state: CityState, resident: number, tick: number): void {
+export function handsDue(state: CityState, resident: number, tick: number): void {
   if (!legPose(state, resident, tick / DECISION_HZ, state.pose)) return;
   const { x, z } = state.pose;
   const what = intAt(state, resident, RESIDENT_INT.handWhat);
@@ -265,7 +265,7 @@ export function packHands(state: CityState, resident: number, tick: number): voi
   const customer = ints[base + RESIDENT_INT.work] !== from && (ints[base + RESIDENT_INT.flags]! & FLAG.fromOutside) === 0;
   const bought = customer ? CARRIED_OUT[state.venues.venueOf[from]!] : undefined;
   const draw = residentDraws(state.seed, resident, STREAM.litter, 2 * ints[base + RESIDENT_INT.decisionCount]!);
-  if (bought !== undefined && draw() < bought.share) {
+  if (bought !== undefined && draw() < bought.carried) {
     const which = draw();
     const kind = bought.kinds.find((entry) => which < entry[1])![0];
     const done = ints[base + RESIDENT_INT.departTick]! + Math.round((FINISH_SECONDS.least + (FINISH_SECONDS.most - FINISH_SECONDS.least) * draw()) * DECISION_HZ);
@@ -283,16 +283,23 @@ export function isSweeping(state: CityState, resident: number, tick: number): bo
   return (hourOfDay(tick, state.startHour) - intAt(state, resident, RESIDENT_INT.shiftStart) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY < SWEEP_SHIFT_HOURS;
 }
 
-/** The place by the oldest litter, for a sweeper at `current`, who has swept round its door; none when the streets are clean. */
+/** The place by the oldest litter a sweeper at a door can reach, for one at `current`, who has swept round its door; none when there is no such piece. */
 export function nextToSweep(state: CityState, current: number): number {
   const { ints, pieceBase } = state.litter;
   takeAllNear(state, state.index.placeX[current]!, state.index.placeZ[current]!, DOORSTEP);
-  let oldest = -1;
+  let oldest = Infinity;
+  let door = NO_PLACE;
   for (let slot = 0; slot < LITTER_CAP; slot++) {
     const base = pieceBase + slot * PIECE_INTS;
-    if (ints[base + PIECE.kind] !== NO_PIECE && (oldest < 0 || ints[base + PIECE.tick]! < ints[oldest + PIECE.tick]!)) oldest = base;
+    if (ints[base + PIECE.kind] === NO_PIECE || ints[base + PIECE.tick]! >= oldest) continue;
+    const x = ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
+    const z = ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
+    const place = nearestPlaceTo(state.index, x, z, current);
+    if (hypot2(state.index.placeX[place]! - x, state.index.placeZ[place]! - z) > DOORSTEP) continue;
+    oldest = ints[base + PIECE.tick]!;
+    door = place;
   }
-  return oldest < 0 ? NO_PLACE : nearestPlaceTo(state.index, ints[oldest + PIECE.x]! / CENTIMETRES_PER_METRE, ints[oldest + PIECE.z]! / CENTIMETRES_PER_METRE, current);
+  return door;
 }
 
 const truck = new TruckClock();

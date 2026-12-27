@@ -115,5 +115,15 @@ export const FRONTAGE_KITS: Partial<Record<PlaceKind, readonly KitItem[]>> = {
   ],
 };
 
+/** A bus stop out in the streets: `offset` is how far (m) ahead of the standing bus's middle a piece stands, clear of those who wait at its door; each slides this far (m) to find room, and the stop nearer a bus shelter than this (m) has none of it. */
+export const STOP_KIT: readonly KitItem[] = [
+  { piece: PIECE.busStopSign, offset: 3, turn: ALONG_STREET, stripShare: MIDDLE },
+  { piece: PIECE.bench, offset: -4, turn: SQUARE_ON, stripShare: MIDDLE },
+];
+export const STOP_SLIDE = 8;
+export const STOP_SHELTER_REACH = 12;
+/** A stop's own curb is nearer the standing bus's middle than this (m). */
+export const STOP_CURB_REACH = 4;
+
 /** The hydrant at a face: its outlets angled to the street and the sidewalk. */
 export const HYDRANT_ITEM: KitItem = { piece: PIECE.hydrant, offset: 0, turn: ANGLED, stripShare: NEAR_CURB };

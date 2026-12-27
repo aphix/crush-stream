@@ -9,6 +9,8 @@ export const MOVER_CARS = { desktop: 15, phone: 6 } as const;
 export const PATROL_CARS = { desktop: 5, phone: 1 } as const;
 /** Of the mover cars, just before the patrol cruisers: ambulances (a police body in white with its light bar), leased only to a call. */
 export const AMBULANCE_CARS = { desktop: 1, phone: 1 } as const;
+/** Of the mover cars, just before the ambulances: the city's own (pickups with another body on), leased only as the bus and the rubbish truck; a phone's one is both in turn. */
+export const SERVICE_CARS = { desktop: 2, phone: 1 } as const;
 /** Cars that stand parked as scenery near the players: real cars at the kerb, taken from a second pool that never drives. */
 export const KERB_CARS = { desktop: 10, phone: 4 } as const;
 
