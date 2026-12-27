@@ -1,6 +1,8 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import type { BodyStyle } from "../../vehicle/car-variants.ts";
+import { drawnSideX } from "../../vehicle/car-mesh.ts";
+import { type BodyStyle, CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { DRIVER_SIDE } from "../../vehicle/constants.ts";
+import { EVERYDAY_BODIES } from "../openworld-traffic/traffic-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 
 /**
@@ -12,19 +14,45 @@ import { ACTIVITY } from "./civilian-activity.ts";
 export const CAR_DOOR = {
   outFromSeat: 1.05,
   behindSeat: 0.4,
-  /** The door's front edge on the body side, which it swings about, `openRad` at full open. */
-  hinge: { across: 0.54, along: 0.45 },
+  /** How far (rad) the door swings about its hinge at full open. */
   openRad: 0.8,
-  /** The outer handle and the middle of the outer panel (their `up` over the ground), the inner handle (`aboveSeat` over the seat top). */
-  outsideHandle: { across: 0.57, along: -0.4, up: 0.98 },
-  outsidePanel: { across: 0.56, along: 0.03, up: 0.9 },
-  insideHandle: { across: 0.38, along: 0.1, aboveSeat: 0.3 },
   /** A seated person's feet: ahead of her hips, and her soles over the cabin's floor (the drawn mat stands 3 cm over the tub), as a seated driver's (`FEET` in `interior.ts`). */
   footAhead: 0.7,
   soleOverFloor: 0.04,
   /** The hip joint stands this far over the seat top (a thigh's half thickness). */
   hipOverSeat: 0.075,
 } as const;
+
+/** The outer handle's rear end and the edge a door is shoved by: ahead of the door cut's rear end, over the hinge, off the drawn skin (m). */
+const OUTER_HANDLE = { aheadOfRear: 0.05, overHinge: 0.22, offSkin: 0.01 } as const;
+const OUTER_EDGE = { ...OUTER_HANDLE, aheadOfRear: 0 } as const;
+/** The inner handle: ahead of the seat, where a seated arm reaches it on every body with the door wide open, and in from the skin past the door's own thickness (m). */
+const INNER_HANDLE = { aheadOfSeat: 0.25, overHinge: 0.09, offSkin: -0.075 } as const;
+
+/** A point of the shut door: `across` and `along` from the seat's H-point, `up` over the ground (m). */
+export type DoorPoint = { across: number; along: number; up: number };
+
+/** The driver's door of a body as a hand finds it: its seat's top over the ground (m), the hinge it swings about, and where hands take it. */
+export type HeldDoor = { seatTop: number; hinge: { across: number; along: number }; outsideHandle: DoorPoint; outsidePanel: DoorPoint; insideHandle: DoorPoint };
+
+function heldDoorOf(style: BodyStyle): HeldDoor {
+  const { door, seats } = style;
+  const [seatX, seatY, seatZ] = seats.front;
+  const holdAt = (z: number, { overHinge, offSkin }: { overHinge: number; offSkin: number }): DoorPoint => {
+    const up = door.hingeY + overHinge;
+    return { across: drawnSideX(z, up, style) + offSkin - seatX, along: z - seatZ, up };
+  };
+  return {
+    seatTop: seatY - CAR_DOOR.hipOverSeat,
+    hinge: { across: door.hingeX - seatX, along: door.hingeZ - seatZ },
+    outsideHandle: holdAt(door.aperture[0] + OUTER_HANDLE.aheadOfRear, OUTER_HANDLE),
+    outsidePanel: holdAt(door.aperture[0] + OUTER_EDGE.aheadOfRear, OUTER_EDGE),
+    insideHandle: holdAt(seatZ + INNER_HANDLE.aheadOfSeat, INNER_HANDLE),
+  };
+}
+
+/** The doors of the bodies residents drive; a patrol car's is the sedan's. A pose names no body: her seat's height, 3 cm or more apart between these, tells whose door she is at. */
+export const HELD_DOORS: readonly HeldDoor[] = EVERYDAY_BODIES.map((id) => heldDoorOf(CAR_STYLES[id]));
 
 /** Seconds into the clip (`ACTIVITY.carIn`, `ACTIVITY.carOut`) the door starts and stops opening, and starts and stops closing. */
 const DOOR_TIMES = {

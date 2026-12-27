@@ -5,6 +5,7 @@ import { CAR_DOOR, carDoorOpenness, carDoorSpot } from "../ai/civilians/civilian
 import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { bPillarBand } from "../vehicle/car-lines.ts";
+import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
@@ -316,19 +317,19 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   const SEAT_TOP = 0.395;
   const FLOOR = 0.34;
   const CAR = { surface: SEAT_TOP, floor: FLOOR } as const;
-  /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points at the instants below. */
+  /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points on a sedan's door (whose seat is the nearest in height) at the instants below. */
   const SEAT_HIPS = new THREE.Vector3(0.4, 0.47, 1.05);
-  const OUTER_HANDLE_SHUT = new THREE.Vector3(0, 0.98, 0.48);
-  const INNER_HANDLE_SHUT = new THREE.Vector3(0.5, SEAT_TOP + 0.3, 0.67);
-  const INNER_HANDLE_PULLING = new THREE.Vector3(0.4828, SEAT_TOP + 0.3, 0.6251);
-  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.4653, SEAT_TOP + 0.3, 0.5001);
-  const OUTER_PANEL_SHOVING = new THREE.Vector3(0.4785, 0.9, 0.313);
+  const OUTER_HANDLE_SHUT = new THREE.Vector3(0.11, 0.79, 0.5848);
+  const INNER_HANDLE_SHUT = new THREE.Vector3(0.65, 0.66, 0.6825);
+  const INNER_HANDLE_PULLING = new THREE.Vector3(0.6423, 0.66, 0.6307);
+  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.6532, 0.66, 0.4936);
+  const OUTER_PANEL_SHOVING = new THREE.Vector3(0.1595, 0.79, 0.16);
   const HAND_ON_IT = 0.04;
   const FIT = 0.03;
   const middleOfHips = (body: Capture): THREE.Vector3 => hip(body, MINUS_X).add(hip(body, PLUS_X)).multiplyScalar(0.5);
   const middleOfAnkles = (body: Capture): THREE.Vector3 => ankle(body, MINUS_X).add(ankle(body, PLUS_X)).multiplyScalar(0.5);
 
-  it("when the door is still shut, then her right hand is on its outer handle, straight ahead and at the handle's height", () => {
+  it("when the door is still shut, then her right hand is on its outer handle", () => {
     expect(handTip(clipAt("carIn", 0.3, CAR), MINUS_X).distanceTo(OUTER_HANDLE_SHUT)).toBeLessThan(HAND_ON_IT);
   });
 
@@ -432,20 +433,72 @@ describe("given a civilian getting into and out of a car by its driver's door, s
     expect(Math.max(Math.abs(inChest.x) / across, Math.abs(inChest.z) / ahead), "from the chest's middle, in half-chests (1: at its side)").toBeGreaterThan(1);
   });
 
+  /** Where point `tip` of a person in clip `name` would be on the car of `style` were its door swung shut with it (m, car space: `x` out, `z` ahead). */
+  function onShutDoor(tip: THREE.Vector3, style: BodyStyle, name: "carIn" | "carOut", clock: number): { x: number; z: number } {
+    const { door: hung, seats } = style;
+    const swing = carDoorOpenness(ACTIVITY[name], clock) * CAR_DOOR.openRad;
+    const out = seats.front[0] + CAR_DOOR.outFromSeat - tip.z - hung.hingeX;
+    const along = seats.front[2] - CAR_DOOR.behindSeat + tip.x - hung.hingeZ;
+    return { x: hung.hingeX + out * Math.cos(swing) + along * Math.sin(swing), z: hung.hingeZ + along * Math.cos(swing) - out * Math.sin(swing) };
+  }
+
+  /** While a hand is on the door (s into the clip): which hand, and which of the door's faces it is on. */
+  const HOLDS = {
+    carIn: [
+      { doing: "pulling it open", side: MINUS_X, outer: true, from: 0.25, to: 0.55 },
+      { doing: "pulling it shut", side: PLUS_X, outer: false, from: 2.2, to: ACTIVITY_SECONDS.carIn },
+    ],
+    carOut: [
+      { doing: "pushing it open", side: PLUS_X, outer: false, from: 0, to: 0.5 },
+      { doing: "shoving it shut", side: PLUS_X, outer: true, from: 1.65, to: 2.08 },
+    ],
+  } as const;
+  const ON_DOOR = 0.06;
+  /** A fingertip may brush this far (m) into the door as it comes to it or leaves it. */
+  const BRUSH = 0.01;
+
+  for (const [id, name] of EVERY_WAY) {
+    it(`when somebody works the driver's door of a ${id} (${name}), then the fingertip is within 6 cm of the drawn door for as long as the hand is on it, never through it, and leaves it without passing through`, () => {
+      const style = CAR_STYLES[id];
+      const { door: hung } = style;
+      const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+      carDoorSpot(0, 0, 0, 0, style, door);
+      const drawn = makeDoorGeometry(1, style).getAttribute("position");
+      const innerFace = hung.hingeX + Math.min(...Array.from({ length: drawn.count }, (_, v) => drawn.getX(v)));
+      const holds = HOLDS[name].map((hold) => ({ ...hold, nearest: Infinity, furthest: -Infinity }));
+      let deepest = 0;
+      for (let clock = 0; clock <= ACTIVITY_SECONDS[name]; clock += FRAME_SECONDS) {
+        const body = clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY });
+        for (const side of [MINUS_X, PLUS_X]) {
+          const tip = handTip(body, side);
+          const { x, z } = onShutDoor(tip, style, name, clock);
+          const offSkin = x - drawnSideX(z, tip.y, style);
+          const inFromEdges = Math.min(z - hung.aperture[0], hung.aperture[1] - z, hung.halfHeight - Math.abs(tip.y - hung.hingeY));
+          deepest = Math.max(deepest, Math.min(-offSkin, x - innerFace, inFromEdges));
+          for (const hold of holds) {
+            if (hold.side !== side || clock < hold.from || clock > hold.to) continue;
+            // Past the door's edges there is no skin to be on: the distance is to the edge.
+            const off = Math.max(hold.outer ? offSkin : innerFace - x, -inFromEdges);
+            hold.nearest = Math.min(hold.nearest, off);
+            hold.furthest = Math.max(hold.furthest, off);
+          }
+        }
+      }
+      const read = holds.map((hold) => `${hold.doing} ${(hold.nearest * 1000).toFixed(0)} to ${(hold.furthest * 1000).toFixed(0)}`).join(", ");
+      expect(Math.min(...holds.map((hold) => hold.nearest)), `the fingertip off the door's face (mm): ${read}`).toBeGreaterThan(0);
+      expect(Math.max(...holds.map((hold) => hold.furthest)), `the fingertip off the door's face (mm): ${read}`).toBeLessThan(ON_DOOR);
+      expect(deepest, "the deepest either fingertip is in the door at any time (m)").toBeLessThan(BRUSH);
+    });
+  }
+
   it.each(EVERY_WAY)("when the door of a %s is shut or on its way (%s), then the hand on its inner side does not come out through its skin (2 cm of finger did through a pickup's)", (id, name) => {
     const style = CAR_STYLES[id];
-    const { door: hung, seats } = style;
     const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
     carDoorSpot(0, 0, 0, 0, style, door);
     const [from, to] = name === "carOut" ? [0, 0.75] : [2.2, ACTIVITY_SECONDS.carIn];
     for (let clock = from; clock <= to; clock += FRAME_SECONDS) {
       const tip = handTip(clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY }), PLUS_X);
-      const swing = carDoorOpenness(ACTIVITY[name], clock) * CAR_DOOR.openRad;
-      const out = seats.front[0] + CAR_DOOR.outFromSeat - tip.z - hung.hingeX;
-      const along = seats.front[2] - CAR_DOOR.behindSeat + tip.x - hung.hingeZ;
-      // The fingertip as the shut door would have it.
-      const x = hung.hingeX + out * Math.cos(swing) + along * Math.sin(swing);
-      const z = hung.hingeZ + along * Math.cos(swing) - out * Math.sin(swing);
+      const { x, z } = onShutDoor(tip, style, name, clock);
       expect(x - drawnSideX(z, tip.y, style), `${clock.toFixed(2)} s: fingertip past the door's skin (m)`).toBeLessThan(0);
     }
   });

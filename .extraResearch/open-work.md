@@ -43,9 +43,6 @@ Each a lane of its own:
   same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
   And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
   be over an hour late, and is then not sent.
-- **A resident's hand is 18 to 30 cm off the car door it pushes or pulls once that swings** (measured 2026-12-26). `CAR_DOOR.hinge` (0.54 across, 0.45 along) is an old car's; the bodies residents drive have
-  theirs 0.38 to 0.46 across and 0.65 to 0.82 along, so 0.42 and 0.7 for all would leave 3 to 9 cm. Tried: the reach is then further out, and at `car-out-push` the man's armpit crosses his torso by 22 mm (row: 18) and a
-  fingertip is 0.7 mm through the pickup's door; the inner handle 10 to 15 cm back or forward cures neither. Left: let go of the handle sooner (0.4 s, the door swinging on by the shove), or lean after it.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room
