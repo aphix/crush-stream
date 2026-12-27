@@ -3,7 +3,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { GQ, G } from "./ground-clock.ts";
 import { Ground, setGround } from "./ground.ts";
 import { mulberry32 } from "./placements.ts";
-import { armSolids, armTops, BAKE, C_TOUCH, HIT_SIZE, Surface, wheelContact } from "./surfaces.ts";
+import { armSolids, armTops, BAKE, C_ARG, C_H, C_OWNER, C_TOUCH, HIT_SIZE, Surface, wheelContact } from "./surfaces.ts";
 
 /**
  * A wheel's footprint (`wheelContact`) leaves a point unasked when the highest the static ground stands over the whole footprint puts it
@@ -57,6 +57,27 @@ function roof(): Surface {
   return tops;
 }
 
+/** Nodes a side of the roof with wells, 0.1 m apart about its middle, and the plan radius (m) past which it has none. */
+const DECK_NODES = 81;
+const DECK_REACH = 3.8;
+
+/** Another car's roof 1.2 m high with a well 0.4 m high, two nodes wide, every metre each way, turned and tilted over the middle of the square. `sure`: marked a disc, which no scan of its nodes rules out for a tyre. */
+function wellRoof(sure: boolean): Surface {
+  const tops = new Surface();
+  const half = (DECK_NODES - 1) / 20;
+  const heights = Float32Array.from({ length: DECK_NODES * DECK_NODES }, (_, k) => {
+    const [i, j] = [k % DECK_NODES, Math.floor(k / DECK_NODES)];
+    if (Math.hypot(i / 10 - half, j / 10 - half) > DECK_REACH) return NaN;
+    return i % 10 < 2 && j % 10 < 2 ? 0.4 : 1.2;
+  });
+  const axes = new Float64Array(9);
+  axesOf(0.7, 0.04, -0.05, axes);
+  tops.addGrid({ nu: DECK_NODES, nv: DECK_NODES, step: 0.1, stepV: 0.1, u0: -half, v0: -half, heights, hmax: 1.2, ox: 0, oy: 0, oz: 0, axes, reach: 0.25, radius: sure ? 1000 : undefined });
+  tops.own(0, 0);
+  tops.seal();
+  return tops;
+}
+
 /** The body's rotation (world x, y, z axes) turned `yaw` about up, then pitched `pitch` about its own x and rolled `roll` about its own z. */
 function axesOf(yaw: number, pitch: number, roll: number, out: Float64Array): void {
   const [cy, sy, cp, sp, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
@@ -64,9 +85,9 @@ function axesOf(yaw: number, pitch: number, roll: number, out: Float64Array): vo
   out.set([cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr, -cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr, sy * cp, -sp, cy * cp]);
 }
 
-function readAll(seed: number, bake: boolean, solids = false): { rows: number[][]; seeks: number; solidFinds: number } {
+function readAll(seed: number, bake: boolean, solids = false, ground: Ground | null = null): { rows: number[][]; seeks: number; solidFinds: number } {
   const random = mulberry32(seed);
-  setGround(solids ? flat() : patchwork(random));
+  setGround(ground ?? (solids ? flat() : patchwork(random)));
   if (solids) armSolids(props(random));
   const span = solids ? YARD : SPAN;
   const hub = new Float64Array(3);
@@ -91,11 +112,118 @@ function readAll(seed: number, bake: boolean, solids = false): { rows: number[][
   return { rows, seeks: GQ.calls[G.seek]!, solidFinds: GQ.calls[G.findAll]! };
 }
 
+/** Nodes a side of the grids below, 1 m apart about the middle. */
+const NODES = 40;
+
+/** Ground folded like a fan across z: every metre its slope turns from `slope` to -`slope` (m/m) or back. */
+function fan(slope: number): Ground {
+  const g = new Ground();
+  const heights = Float32Array.from({ length: NODES * NODES }, (_, k) => slope * (Math.floor(k / NODES) % 2));
+  g.addGrid({ nu: NODES, nv: NODES, step: 1, stepV: 1, u0: 0, v0: 0, heights, ox: -NODES / 2, oy: 0, oz: -NODES / 2, reach: Infinity, unbounded: true });
+  return g;
+}
+
+/** How high (m) the terrain stands over the road at the seam below. */
+const SEAM = 0.01;
+
+/** A level road on its crease up to z = 0, level terrain `SEAM` over it past there. */
+function seam(): Ground {
+  const g = new Ground();
+  const lat = Float32Array.from({ length: NODES * NODES }, (_, k) => (Math.floor(k / NODES) <= NODES / 2 ? 0 : NaN));
+  const level = new Float32Array(NODES * NODES);
+  g.addGrid({ nu: NODES, nv: NODES, step: 1, stepV: 1, u0: 0, v0: 0, heights: level.slice().fill(SEAM), crease: [level, lat, level], ox: -NODES / 2, oy: 0, oz: -NODES / 2, reach: Infinity, unbounded: true });
+  return g;
+}
+
+/** The contact of a wheel at (0.3, 0.45, `z`) on `axes`, with the footprint's skips (`bake`) or with every point asked; `scale` and `across` its size (`wheelContact`). */
+function contactAt(z: number, axes: Float64Array, bake: boolean, scale = 1, across = 1): number[] {
+  const out = new Float64Array(HIT_SIZE);
+  BAKE.on = bake;
+  try {
+    wheelContact(Float64Array.of(0.3, 0.45, z), axes, scale, across, -1, out);
+  } finally {
+    BAKE.on = true;
+  }
+  return Array.from(out.subarray(0, C_TOUCH + 1));
+}
+
+/** The footprint's first points are its five rings' bottoms (`C_ARG` under this). */
+const RING_BOTTOMS = 5;
+
+describe("given wheels under another car's roof, too high for any to touch, over one grid of ground", () => {
+  afterEach(() => {
+    armTops(null);
+    setGround(null);
+  });
+
+  it("when the ground's slope turns by 0 to 0.07 m/m each metre, then every contact entry is the same bit for bit as with every point asked", () => {
+    armTops(roof());
+    for (const slope of [0, 0.01, 0.02, 0.03, 0.035]) {
+      const skipped = readAll(1, true, false, fan(slope));
+      const asked = readAll(1, false, false, fan(slope));
+      for (let k = 0; k < HUBS; k++) expect(firstMismatch(skipped.rows[k], asked.rows[k]), `slope ${slope} wheel ${k}`).toBeUndefined();
+    }
+  });
+
+  it("when the slope turns by 0.04 m/m or less, then only a wheel's five ring bottoms and its hub ask the ground", () => {
+    armTops(roof());
+    for (const slope of [0, 0.02]) expect(readAll(1, true, false, fan(slope)).seeks / HUBS, `slope ${slope}: seeks a wheel`).toBeLessThanOrEqual(6);
+  });
+
+  it("when a small wide wheel, turned and leaning, rolls over a fold of 0.086 m/m, where an arc reads higher than its ring's bottom, then it is read as with every point asked", () => {
+    armTops(roof());
+    setGround(fan(0.043));
+    const axes = new Float64Array(9);
+    let arcs = 0;
+    for (const yaw of [-0.4, 0.4]) {
+      for (const roll of [-0.12, 0.12]) {
+        axesOf(yaw, 0, roll, axes);
+        for (let mm = -60; mm <= 60; mm++) {
+          const asked = contactAt(mm / 1000, axes, false, 0.8, 1.3);
+          if (asked[C_ARG]! >= RING_BOTTOMS) arcs++;
+          expect(firstMismatch(contactAt(mm / 1000, axes, true, 0.8, 1.3), asked), `yaw ${yaw} roll ${roll} hub at z ${mm} mm`).toBeUndefined();
+        }
+      }
+    }
+    expect(arcs, "control: wheels an arc of theirs sets the contact of").toBeGreaterThan(0);
+  });
+
+  it("when level terrain stands a centimetre over the level road at its seam, then a wheel rolling over the seam reads it as with every point asked, on the terrain before its hub is", () => {
+    armTops(roof());
+    setGround(seam());
+    const axes = Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1);
+    expect(contactAt(-0.02, axes, false)[C_H]! - contactAt(-0.5, axes, false)[C_H]!, "control: 2 cm short of the seam the tread stands on the terrain").toBeGreaterThan(SEAM / 2);
+    for (let mm = -500; mm <= 500; mm += 10) expect(firstMismatch(contactAt(mm / 1000, axes, true), contactAt(mm / 1000, axes, false)), `hub at z ${mm} mm`).toBeUndefined();
+  });
+});
+
 describe("given wheels over a patchwork of steps and edges", () => {
   afterEach(() => {
     armSolids(null);
     armTops(null);
     setGround(null);
+  });
+
+  it("when a car's tilted roof with wells in it stands over them, then every contact entry is the same bit for bit as with that roof asked by every tyre near it, and fewer than half as many points ask it", () => {
+    let answered = 0;
+    let points = 0;
+    let all = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const [scanned, sure] = [false, true].map((asked) => {
+        armTops(wellRoof(asked));
+        GQ.calls[G.seekTops] = 0;
+        const { rows } = readAll(seed, true, false, flat());
+        return { rows, asked: GQ.calls[G.seekTops]! };
+      });
+      for (let k = 0; k < HUBS; k++) {
+        if (sure!.rows[k]![C_OWNER] === 0) answered++;
+        expect(firstMismatch(scanned!.rows[k], sure!.rows[k]), `seed ${seed} wheel ${k}`).toBeUndefined();
+      }
+      points += scanned!.asked;
+      all += sure!.asked;
+    }
+    expect(answered, "control: wheels the roof holds").toBeGreaterThan(0);
+    expect(points, `points that asked the roof, against ${all}`).toBeLessThan(0.5 * all);
   });
 
   it("when another car's roof stands over the same wheels, too high for any to touch, then every contact entry is the same bit for bit as with every point asked, and the ground is asked at least a fifth fewer times", () => {

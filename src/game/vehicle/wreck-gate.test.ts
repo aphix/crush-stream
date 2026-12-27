@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { newWorld } from "../engine/world-step.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { GQ } from "../world/ground-clock.ts";
-import { setGround } from "../world/ground.ts";
+import { G, GQ } from "../world/ground-clock.ts";
+import { Ground, setGround } from "../world/ground.ts";
 import { blankPoint, pointOn } from "../world/track.ts";
 import { track } from "./ejection-slope.test-util.ts";
 import { frame, makeCar, worldOf } from "./ground-probe.test-util.ts";
@@ -48,6 +49,58 @@ function restedWreck(cls: VehicleClassId, attitude: (typeof ATTITUDES)[number]):
   const st = { acc: 0 };
   for (let f = 0; f < SECONDS * FRAME_HZ; f++) frame(world, null, st);
 }
+
+/** How far apart (m) two cars stand side by side: near enough that each asks the other's roof. */
+const ABREAST_M = 3;
+const ROLL_MPS = 4;
+
+/** What two sedan wrecks standing abreast ask of `ground` in half a second of rolling on, once settled on it: the ground queries' counts (`G`). */
+function askedAbreast(ground: Ground): Float64Array {
+  setGround(ground);
+  const cars = [0, ABREAST_M].map((x) => {
+    const car = makeCar("sedan");
+    car.spawnFacing(x, 0, 0, 0);
+    car.updateSkin();
+    car.applyImpact(car.group.position.clone().addScaledVector(car.forward, NOSE_HIT_M), car.forward.clone().negate(), HIT_MPS, HIT_MPS);
+    return car;
+  });
+  const world = newWorld(cars);
+  const st = { acc: 0 };
+  for (let f = 0; f < FRAME_HZ; f++) frame(world, null, st);
+  for (const car of cars) car.velocity.set(0, 0, ROLL_MPS);
+  GQ.calls.fill(0);
+  GQ.on = true;
+  for (let f = 0; f < FRAME_HZ / 2; f++) frame(world, null, st);
+  GQ.on = false;
+  return GQ.calls.slice();
+}
+
+describe("given two sedan wrecks rolling abreast, each within reach of the other's roof", () => {
+  afterEach(() => {
+    GQ.on = false;
+    setGround(null);
+  });
+
+  it("when the ground is level and under their whole bodies, then no body point is asked: a wreck takes no row from another wreck's roof", () => {
+    const g = new Ground();
+    g.addPlane(0, -100, 100, -100, 100, Infinity);
+    const asked = askedAbreast(g);
+    expect(asked[G.wheelContact], "control: the wrecks were stepped").toBeGreaterThan(0);
+    expect(asked[G.topsTop], "control: their roofs were asked").toBeGreaterThan(0);
+    expect(asked[G.ptClear]! + asked[G.pointContact]! + asked[G.pointContactNear]!, "body points visited").toBe(0);
+  });
+
+  it("when the ground rises 20 degrees across them and no solid is about, then their tyres' sides ask nothing: a wheel asks its hub and its five ring bottoms at most", () => {
+    const g = new Ground();
+    const rise = 200 * Math.tan(Math.PI / 9);
+    g.addFace(-100, -100, 0, 200, 200, -rise / 2, rise / 2, -rise / 2, rise / 2, Infinity);
+    const asked = askedAbreast(g);
+    const points = asked[G.pointContact]! + asked[G.pointContactNear]! + asked[G.pointContactHeld]!;
+    expect(asked[G.wheelContact], "control: the wrecks were stepped").toBeGreaterThan(0);
+    expect(asked[G.edgeCross]! + asked[G.ridgeCross]!, "control: no crossing asks").toBe(0);
+    expect((asked[G.seek]! - points) / asked[G.wheelContact]!, "ground queries a wheel").toBeLessThanOrEqual(6);
+  });
+});
 
 describe("given a wreck dropped in six attitudes on the stunt course's start straight and left to rest, with every skipped ground check cross-checked", () => {
   afterEach(() => {
