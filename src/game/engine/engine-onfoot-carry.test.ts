@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { HELD } from "../world/openworld/held-items.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACT } from "../net/act-codec.ts";
@@ -342,6 +343,20 @@ describe("given him on foot with a litter bin in his hands", () => {
       expect(nearest, `its middle's nearest to the middle of ${what}, on his side (m)`).toBeGreaterThan(0.36);
     });
   }
+
+  it("when he presses G before a bench with a cup in his hand, then the cup is stood on the bench", () => {
+    const { x, z } = standBefore(PREFAB.bench, [Math.PI / 2]);
+    hands().take(HELD.cup);
+    rig.run(1);
+    const stood = vi.spyOn(rig.engine["things"], "stand");
+    rig.press("KeyG");
+    expect(stood, "times it was stood somewhere").toHaveBeenCalledTimes(1);
+    const to = stood.mock.calls[0]![3];
+    stood.mockRestore();
+    const over = to.y - activeGround().heightAt(to.x, to.z);
+    expect(over > 0.3 && over < 1, `it stands on the bench, ${over.toFixed(2)} m over the ground`).toBe(true);
+    expect(hypot2(to.x - x, to.z - z), "how far from the bench's middle (m)").toBeLessThan(0.6);
+  });
 
   it("when he gets into his car facing its door, then it is set down beside the door, never in the car's body, and still stands there once he is at the wheel and the door is shut", () => {
     const car = rig.cars()[0]!;

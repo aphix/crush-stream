@@ -4,6 +4,7 @@ import { DECISION_HZ, NEED, PLAYER_PUNCH_LAND, RESIDENT_INT, RESIDENT_INT_STRIDE
 import { claimStand } from "../ai/civilians/society-seats.ts";
 import { stageResident } from "../ai/civilians/society.test-util.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
+import { activeGround } from "../world/ground.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -121,6 +122,20 @@ describe("given him on foot at the counter of a coffee shop", () => {
     // Who serves is settled at the press: the next step shows the clerk again, and she says nothing.
     city().poses.shown.fill(0);
     expect(getCup(), "what was said to him").toBeUndefined();
+  });
+
+  it("when he presses G at the counter with a cup in his hand, then the cup is stood on the counter's top", () => {
+    const [x, z, yaw, floor] = city().state.map.places.find((place) => place.name === SHOP)!.counter!;
+    rig.standAt(x!, z!, yaw!, floor!);
+    hands().take(HELD.cup);
+    rig.run(1);
+    const stood = vi.spyOn(rig.engine["things"], "stand");
+    rig.press("KeyG");
+    expect(stood, "times it was stood somewhere").toHaveBeenCalledTimes(1);
+    const to = stood.mock.calls[0]![3];
+    stood.mockRestore();
+    const over = to.y - activeGround().heightAt(x!, z!, floor!);
+    expect(over > 0.8 && over < 1.3, `it stands on the counter, ${over.toFixed(2)} m over the floor`).toBe(true);
   });
 
   it("when he comes with a cup in his hand, then he is not offered another", () => {
