@@ -380,8 +380,8 @@ export class MoverFleet {
   }
 
   /**
-   * The cable is off its car: a driver plans afresh from where he is, and with no way from there (left in a park, across the street) he stays in it where it stands; an empty car dragged out of its
-   * space stands there until nobody is near to see it go. True while it waits for that.
+   * The cable is off its car: a driver plans afresh from where he is; with no way from there he drives on, or, dragged off his route into a park or a yard, stays in it where it stands.
+   * An empty car dragged out of its space stands there until nobody is near to see it go. True while the car waits for that.
    */
   private leftAstray(slot: number, car: TrafficCar): boolean {
     const parked = this.state[slot] === MOVER.parked;
@@ -394,7 +394,8 @@ export class MoverFleet {
     this.hookedFor[slot] = 0;
     if (astray) {
       this.quitSpace(slot);
-      if (!this.rerouteFrom(slot, this.spot[slot]!)) {
+      const { x, z } = car.group.position;
+      if (!this.rerouteFrom(slot, this.spot[slot]!) && this.driver.offRoute(this.first + slot, this.routes[slot]!, x, z) > OFF_SPACE_M) {
         this.leave(slot);
         return true;
       }

@@ -111,7 +111,7 @@ export const ARRIVED_DISTANCE = 0.8;
 export const ARRIVED_SPEED = 0.5;
 /** Seconds a driving car may stand still before it is towed, unless what holds it will go, as a person does (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
-/** A parked car farther than this (m) from the middle of its kerb space was dragged out of it: well past what a bump shifts one. */
+/** A parked car farther than this (m) from the middle of its kerb space, or a driven one from its route, was dragged off it: well past what a bump shifts one. */
 export const OFF_SPACE_M = 4;
 /** A car this slow (m/s) is standing. */
 export const STANDING_SPEED = 0.5;

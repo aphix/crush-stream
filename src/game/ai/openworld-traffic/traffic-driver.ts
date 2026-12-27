@@ -122,6 +122,12 @@ export class TrafficDriver {
     return route.length - this.arc[id]! < ARRIVED_DISTANCE && speed < ARRIVED_SPEED;
   }
 
+  /** How far (m) from (x, z) the point of `route` is that car `id` had come to at its last step. */
+  offRoute(id: number, route: TripRoute, x: number, z: number): number {
+    pointAtArc(route, this.arc[id]!, this.segment[id]!, this.sample);
+    return hypot2(x - this.sample.x, z - this.sample.z);
+  }
+
   /** How far (m) of `route` car `id` has left to drive, as of its last step. */
   remaining(id: number, route: TripRoute): number {
     return route.length - this.arc[id]!;

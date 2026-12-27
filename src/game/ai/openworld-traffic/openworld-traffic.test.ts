@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
@@ -1868,6 +1868,23 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(hypot2(car.group.position.x - left.x, car.group.position.z - left.z), "metres he went by himself").toBeLessThan(1);
     expect(handle.lost, "his trip is off").toBe(true);
     expect(traffic.isEmptyCar(handle.index), "he sits in it").toBe(false);
+  });
+
+  it("when a driver on his route is cut loose where no new way can be planned (inside a box with no street straight on), then he drives on as he was going", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    const clock = new Clock();
+    const handle = traffic.spawnDrivenCar(5, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
+    runSeconds(field, traffic, clock, 6);
+    const car = field.cars[handle.index]!;
+    field.roped.add(handle.index);
+    runSeconds(field, traffic, clock, 1);
+    vi.spyOn(traffic["movers"]["planner"], "planFrom").mockReturnValue(false);
+    const { x, z } = car.group.position;
+    field.roped.clear();
+    runSeconds(field, traffic, clock, 5);
+    expect(handle.lost, "his trip is off").toBe(false);
+    expect(hypot2(car.group.position.x - x, car.group.position.z - z), "metres he drove on").toBeGreaterThan(5);
   });
 
   it("when a resident's kerb car is dragged off, then no clip of her is drawn at the empty space and its door stays shut", () => {

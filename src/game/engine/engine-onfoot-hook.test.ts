@@ -14,9 +14,9 @@ const SETTLE_S = 3;
 const BEHIND_M = 7.5;
 const TOW_S = 4;
 const TOWED_M = 15;
-/** The parked car stands this much askew (rad) behind his; towed, it stays at least this far (m) behind him and no farther than this (m) out beside his line, half a lane. */
+/** The parked car stands this much askew (rad) behind his; towed, it comes no more than this (m) closer than it was tied, and no farther than this (m) out beside his line, half a lane. */
 const ASKEW = 0.25;
-const LEAST_BEHIND_M = 5;
+const CLOSER_M = 0.5;
 const BESIDE_M = 1.5;
 /** A driver of the city on his way (m/s at least), how far (m) ahead of him the player's car is set in his lane, and how long (s) he has to pull up behind it. */
 const DRIVING_MPS = 3;
@@ -146,6 +146,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     rig.getIn();
     const from = car.group.position.clone();
     const left = own.group.position.clone();
+    const tied = from.distanceTo(left);
     engine["keys"].add("KeyW");
     rig.run(TOW_S);
     engine["keys"].clear();
@@ -154,7 +155,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     expect(car.group.position.distanceTo(from), "how far the parked car came along (m)").toBeGreaterThan(TOWED_M);
     const dx = car.group.position.x - own.group.position.x;
     const dz = car.group.position.z - own.group.position.z;
-    expect(dx * detSin(own.yaw) + dz * detCos(own.yaw), "how far ahead of him it is (m)").toBeLessThan(-LEAST_BEHIND_M);
+    expect(-(dx * detSin(own.yaw) + dz * detCos(own.yaw)), "how far behind him it is (m)").toBeGreaterThan(tied - CLOSER_M);
     expect(Math.abs(dx * detCos(own.yaw) - dz * detSin(own.yaw)), "how far out beside his line (m)").toBeLessThan(BESIDE_M);
     rig.press("Delete");
     rig.run(TOW_S);
