@@ -23,7 +23,7 @@ function hear(message: ToCivilianWorker): void {
     }
     const { state } = brain;
     if (state === null) throw new Error("plan before init");
-    queueEvents(state, message.tick, message.events);
+    queueEvents(state, Math.max(message.tick, state.nextTick), message.events);
     while (state.nextTick <= message.tick) {
       const answer = computeTick(state, state.nextTick);
       post({ kind: "answer", answer }, answerBuffers(answer));

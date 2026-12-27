@@ -37,12 +37,9 @@ Each a lane of its own:
   tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside
   1.5 s after the hit at 16 to 90 km/h, the hatchback was not read); the derby lift-off judged by how far the escape moved the
   car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
-- **Two rare ones in the open world's people** (found by reading, 2026-12-26, not measured). What a knock frees is free from the
-  tick each peer's brain hears it (the host five ticks after it, somebody who joins later four), and others' decisions read it: her
-  seat (`knockResident`), an arrested person's (`takeIntoCustody`), the car of someone run down (`dropCarLeg`). A decision about the
-  same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
-  And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
-  be over an hour late, and is then not sent.
+- **A guest who hears of a knock over 3.5 s late computes another city from then on**, and nothing puts it right but joining again: the
+  society's events are due 6 s after they happen on every machine (`EVENT_LEAD_TICKS`), its plans are made 2 s ahead, and one heard later is applied when it is heard.
+  A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.
 - **A resident's hand is 18 to 30 cm off the car door it pushes or pulls once that swings** (measured 2026-12-26). `CAR_DOOR.hinge` (0.54 across, 0.45 along) is an old car's; the bodies residents drive have
   theirs 0.38 to 0.46 across and 0.65 to 0.82 along, so 0.42 and 0.7 for all would leave 3 to 9 cm. Tried: the reach is then further out, and at `car-out-push` the man's armpit crosses his torso by 22 mm (row: 18) and a
   fingertip is 0.7 mm through the pickup's door; the inner handle 10 to 15 cm back or forward cures neither. Left: let go of the handle sooner (0.4 s, the door swinging on by the shove), or lean after it.

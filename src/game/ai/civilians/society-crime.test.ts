@@ -3,7 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, WANTED_TICKS } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
@@ -53,7 +53,6 @@ describe("given a criminal at a shop and the host's desk", () => {
     expect(desk.collect(cast.state, sinceCrimeDue(cast), due), "due crimes at the lag").toBe(1);
     expect(due[0], "who is due").toBe(cast.resident);
     expect(desk.collect(cast.state, sinceCrimeDue(cast) + 1, due), "due crimes a tick later, after it was listed").toBe(0);
-    applyIndividualEvents(cast.state, sinceCrimeDue(cast) + EVENT_LEAD_TICKS);
     applyReactionEvents(cast.state, sinceCrimeDue(cast) + EVENT_LEAD_TICKS);
     expect(intAt(cast.state, cast.resident, RESIDENT_INT.crimeTick), "tick of an open crime with no event").toBe(NEVER_TICK);
   });
@@ -68,6 +67,29 @@ describe("given a criminal at a shop and the host's desk", () => {
     expect(new CrimeDesk(state.capacity).collect(state, sinceCrimeDue(cast), due), "due while the victim is indoors").toBe(0);
     stageResident(state, victim, { place: HOME_A1_NEXT, tick: cast.tick, nextDecision: cast.tick + 1000, purpose: PURPOSE.stoopSit });
     expect(new CrimeDesk(state.capacity).collect(state, sinceCrimeDue(cast), due), "due while the victim is out on their stoop").toBe(1);
+  });
+
+  // mutation: sed -i 's/ || isOffStreet(state, resident, tick)) continue;/) continue;/' src/game/ai/civilians/society-crime.ts
+  it("when a car ran the criminal down a tick before the crime is due, then there is nothing due, though the society has not heard of it yet", () => {
+    const { state, resident, ...cast } = crimeScene();
+    const due = cast.tick + CRIME_LAG_TICKS;
+    queueEvents(state, due, [EVENT_KIND.knock, resident, (due - 1) / 2]);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.hurt, "control: her row does not say so yet").toBe(0);
+    expect(new CrimeDesk(state.capacity).collect(state, due, new Int32Array(state.capacity)), "due crimes").toBe(0);
+  });
+
+  // mutation: sed -i 's/tick + EVENT_LEAD_TICKS >= ints\[base + RESIDENT_INT.nextDecisionTick\]!) continue;/tick >= ints[base + RESIDENT_INT.nextDecisionTick]!) continue;/' src/game/ai/civilians/society-crime.ts
+  it("when she leaves before the crime would reach the society, then there is nothing due, and with a tick more of her stay there is", () => {
+    for (const [left, count] of [[EVENT_LEAD_TICKS, 0], [EVENT_LEAD_TICKS + 1, 1]] as const) {
+      const cast = crimeScene();
+      const { state, resident } = cast;
+      const due = sinceCrimeDue(cast);
+      state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick] = due + left;
+      expect(new CrimeDesk(state.capacity).collect(state, due, new Int32Array(state.capacity)), `due crimes ${left} ticks before she leaves`).toBe(count);
+      raiseCrime(cast, due + 5);
+      applyReactionEvents(state, due + EVENT_LEAD_TICKS);
+      if (count === 1) expect(isWanted(state, resident, due + EVENT_LEAD_TICKS), "control: the crime is done").toBe(true);
+    }
   });
 });
 
@@ -92,25 +114,24 @@ describe("given the host raises a crime four ticks after it happened", () => {
   const cast = crimeScene();
   const { state, resident } = cast;
   const happened = sinceCrimeDue(cast);
+  const door = societyMap.places[BODEGA]!.doorNode;
   raiseCrime(cast, happened + 4);
+  applyReactionEvents(state, happened + EVENT_LEAD_TICKS - 1);
+  const tickBefore = { crime: intAt(state, resident, RESIDENT_INT.crimeTick), fear: state.fear[door] };
+  applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
 
-  it("when its own tick comes, then the criminal is wanted for a game day from the tick it happened, and not before", () => {
-    applyIndividualEvents(state, happened + 3);
-    expect(intAt(state, resident, RESIDENT_INT.crimeTick), "crime before the post lands").toBe(NEVER_TICK);
-    applyIndividualEvents(state, happened + 4);
+  it("when the reaction tick comes, then the criminal is wanted for a game day from the tick it happened, and not before", () => {
+    expect(tickBefore.crime, "crime the tick before").toBe(NEVER_TICK);
     expect(intAt(state, resident, RESIDENT_INT.crimeTick), "tick the crime began").toBe(happened);
     expect(intAt(state, resident, RESIDENT_INT.crimeKind), "kind of crime").toBe(CRIME_KIND.theft);
     expect(crimePlaceOf(state, resident), "place of the crime").toBe(BODEGA);
-    expect(isWanted(state, resident, happened + 5), "wanted just after").toBe(true);
+    expect(isWanted(state, resident, happened + EVENT_LEAD_TICKS), "wanted at once").toBe(true);
     expect(isWanted(state, resident, happened + WANTED_TICKS), "wanted when the game day is up").toBe(false);
     expect(historyLines(state, resident)[0], "the criminal's newest line").toBe("lifted something from Bodega Supreme");
   });
 
   it("when the reaction tick comes, then the corner is feared and the shop's clerk is angry, and not before", () => {
-    const door = societyMap.places[BODEGA]!.doorNode;
-    applyReactionEvents(state, happened + EVENT_LEAD_TICKS - 1);
-    expect(state.fear[door], "fear at the shop's door the tick before").toBe(0);
-    applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
+    expect(tickBefore.fear, "fear at the shop's door the tick before").toBe(0);
     expect(state.fear[door], "fear at the shop's door").toBeGreaterThan(0.5);
     expect(historyLines(state, cast.neighbour)[0], "the clerk's newest line").toBe("Bodega Supreme was robbed");
     expect(moodOf(state, cast.neighbour, happened + EVENT_LEAD_TICKS + 1), "the clerk's mood").toBe(MOOD.angry);
@@ -133,10 +154,7 @@ describe("given a crime heard by a host at the tick it happened and by a peer te
     raiseCrime(hostScene, happened);
     for (let tick = happened - 1; tick < happened + 40; tick++) {
       if (tick === happened + 10) raiseCrime(peerScene, tick);
-      for (const scene of [hostScene, peerScene]) {
-        applyIndividualEvents(scene.state, tick);
-        applyReactionEvents(scene.state, tick);
-      }
+      for (const scene of [hostScene, peerScene]) applyReactionEvents(scene.state, tick);
     }
     expect(stateDigest(peerScene.state), "state of the late peer past the reaction").toBe(stateDigest(hostScene.state));
     expect(crimePlaceOf(peerScene.state, peerScene.resident), "the crime reached the peer").toBe(BODEGA);
@@ -148,8 +166,8 @@ describe("given a wanted criminal busted by the police", () => {
   const { state, resident } = cast;
   const happened = sinceCrimeDue(cast);
   raiseCrime(cast, happened + 4);
-  applyIndividualEvents(state, happened + 4);
-  const bustAt = happened + 8;
+  applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
+  const bustAt = happened + EVENT_LEAD_TICKS + 4;
   queueEvents(state, bustAt, [EVENT_KIND.bust, resident, bustAt / 2]);
 
   it("when the bust is queued, then they are off the street at once for the jail's length", () => {
@@ -158,7 +176,7 @@ describe("given a wanted criminal busted by the police", () => {
   });
 
   it("when its tick comes, then they are in custody, no longer wanted, the crime cleared, until the jail time is up, and then home with a line saying so", () => {
-    applyIndividualEvents(state, bustAt);
+    applyReactionEvents(state, bustAt + EVENT_LEAD_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(FLAG.custody);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "wanted flag").toBe(0);
     expect(intAt(state, resident, RESIDENT_INT.crimeTick), "crime tick").toBe(NEVER_TICK);
@@ -181,10 +199,10 @@ function bustedInStationCity(): { cast: Cast; bustAt: number } {
   state.headcount[BODEGA] = 1;
   stageResident(state, cast.resident, { place: BODEGA, home: HOME_A1, tick, nextDecision: tick + CRIME_DWELL, flags: FLAG.criminal, purpose: PURPOSE.shoplift });
   raiseCrime(cast, sinceCrimeDue(cast) + 4);
-  applyIndividualEvents(state, sinceCrimeDue(cast) + 4);
-  const bustAt = sinceCrimeDue(cast) + 8;
+  applyReactionEvents(state, sinceCrimeDue(cast) + EVENT_LEAD_TICKS);
+  const bustAt = sinceCrimeDue(cast) + EVENT_LEAD_TICKS + 4;
   queueEvents(state, bustAt, [EVENT_KIND.bust, cast.resident, bustAt / 2]);
-  applyIndividualEvents(state, bustAt);
+  applyReactionEvents(state, bustAt + EVENT_LEAD_TICKS);
   return { cast, bustAt };
 }
 
@@ -223,10 +241,10 @@ function bustOfTheInnocent(): Cast {
 }
 
 describe("given a bust raised for someone who is not wanted", () => {
-  it("when one peer steps its tick and another only applies that step's answer, then neither holds them, and both hide them for the same window", () => {
+  it("when one peer steps through its tick and another only applies those steps' answers, then neither holds them, and both hide them for the same window", () => {
     const stepped = bustOfTheInnocent();
     const mirrored = bustOfTheInnocent();
-    applyAnswer(mirrored.state, computeTick(stepped.state, stepped.tick));
+    for (let tick = stepped.tick; tick <= stepped.tick + EVENT_LEAD_TICKS; tick++) applyAnswer(mirrored.state, computeTick(stepped.state, tick));
     for (const { state, resident, tick } of [stepped, mirrored]) {
       expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(0);
       expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick their dwell ends").toBe(tick + 1000);
@@ -310,9 +328,14 @@ describe("given the host raises a fight between two residents at a door", () => 
     expect(hypot2(first.x - second.x, first.z - second.z), "metres between them").toBeCloseTo(1, 3);
   });
 
-  it("when one is busted, then the other is let go of the fight", () => {
+  // mutation: sed -i 's/ \&\& !(partner >= 0 \&\& isOffStreet(state, partner, scratch.tick));/;/' src/game/ai/civilians/society-activity.ts
+  it("when one is busted, then the other stops fighting at once, and is let go of the fight", () => {
+    const reading = new ActivityReading();
+    readActivity(state, neighbour, at / 2 + 0.3, reading);
+    expect(reading.code, "control: what the other does before the arrest").toBe(ACTIVITY.hit);
     queueEvents(state, at, [EVENT_KIND.bust, resident, at / 2]);
-    applyIndividualEvents(state, at);
+    readActivity(state, neighbour, at / 2 + 0.3, reading);
+    expect(reading.code, "what the other does once she is gone").toBe(ACTIVITY.idle);
     applyReactionEvents(state, at + EVENT_LEAD_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "the busted one's custody flag").toBe(FLAG.custody);
     expect(intAt(state, neighbour, RESIDENT_INT.fightTick), "the other's fight tick").toBe(NEVER_TICK);
@@ -353,7 +376,6 @@ describe("given a crime at the bodega with sixteen people out at doors a short w
   for (const witness of witnesses) stageResident(state, witness, { place: HOME_A1, tick: cast.tick, nextDecision: cast.tick + 1000, purpose: PURPOSE.stoopSit });
   const happened = sinceCrimeDue(cast);
   raiseCrime(cast, happened);
-  applyIndividualEvents(state, happened);
   applyReactionEvents(state, happened + EVENT_LEAD_TICKS);
 
   it("when the reaction tick has come, then some of them report it, the rest run for home, and nobody does neither", () => {

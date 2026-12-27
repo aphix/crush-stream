@@ -36,7 +36,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-temperament.ts";
-import type { CityState } from "./civilian-state.ts";
+import { isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
@@ -158,7 +158,8 @@ function fightEndTick(state: CityState, resident: number): number {
 /** A fight's clips from its first blow on, `FIGHT_TICKS` before its end; until then she comes back for it along her walk, or waits at her door for the one who does. `seconds` is `scratch.clock` as the caller was handed it. */
 function readFight(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const partner = intAt(state, resident, RESIDENT_INT.fightPartner);
-  const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK;
+  // The other one knocked out or arrested is gone at once, her row's fight a few seconds later.
+  const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK && !(partner >= 0 && isOffStreet(state, partner, scratch.tick));
   const starter = partner < 0 || resident < partner;
   const since = scratch.clock - (fightEndTick(state, resident) - FIGHT_TICKS) / DECISION_HZ;
   const slot = Math.floor(since / FIGHT_SLOT_SECONDS) % FIGHT_SLOTS;
@@ -673,7 +674,7 @@ export function findWalkerStrike(state: CityState, fromSeconds: number, toSecond
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.fightPartner] !== FIGHT_PLAYER || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
-    if (swingLandingIn(fightEndTick(state, resident), fromSeconds, toSeconds) < 0) continue;
+    if (swingLandingIn(fightEndTick(state, resident), fromSeconds, toSeconds) < 0 || isOffStreet(state, resident, toSeconds * DECISION_HZ)) continue;
     const towardX = walkerX - ints[base + RESIDENT_INT.fightX]! / CENTIMETRES_PER_METRE;
     const towardZ = walkerZ - ints[base + RESIDENT_INT.fightZ]! / CENTIMETRES_PER_METRE;
     const reach = hypot2(towardX, towardZ);
@@ -708,7 +709,7 @@ export function findCivilianBlow(state: CityState, firstResident: number, out: C
     const partner = ints[base + RESIDENT_INT.fightPartner]!;
     if (ints[base + RESIDENT_INT.alive] === 0 || partner < 0 || partner <= resident || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
     const landing = swingLandingIn(fightEndTick(state, resident), out.fromSeconds, out.toSeconds);
-    if (landing < 0) continue;
+    if (landing < 0 || isOffStreet(state, resident, landing * DECISION_HZ)) continue;
     out.striker = resident;
     out.victim = partner;
     out.landing = landing;

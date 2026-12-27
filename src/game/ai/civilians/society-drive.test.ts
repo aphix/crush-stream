@@ -8,6 +8,7 @@ import {
   DRIVE_MIN_METRES,
   DRIVE_SPEED,
   EVENT_KIND,
+  EVENT_LEAD_TICKS,
   FLAG,
   LATERAL_MAX,
   MAX_PATH_NODES,
@@ -21,7 +22,7 @@ import {
   RESIDENT_INT,
   TICKS_PER_GAME_DAY,
 } from "./civilian-constants.ts";
-import { applyIndividualEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { civilianLine } from "./civilian-mood.ts";
 import { stateDigest } from "./civilian-run.test-util.ts";
@@ -232,19 +233,27 @@ describe("given a driver knocked down on their way to the car, and one knocked d
     const driver = setOut(FAR.place);
     const tick = tickOf(driver);
     queueEvents(driver.cast.state, tick, [EVENT_KIND.knock, driver.owner, seconds(tick)]);
-    applyIndividualEvents(driver.cast.state, tick);
     return driver;
   }
 
-  it("when it is before they get in, then the car trip is given up and it stays at home", () => {
+  // mutation: sed -i 's/ \&\& driverStopped(state, resident, tick)/ \&\& false/' src/game/ai/civilians/society-commuters.ts
+  it("when it is before they get in, then the car never drives off, not even before the knock reaches the society, and the trip is given up and it stays at home", () => {
     const { cast, owner, row } = knockedAt((driver) => driver.row(RESIDENT_INT.driveLeaveTick) - 2);
+    const knocked = row(RESIDENT_INT.driveLeaveTick) - 2;
+    expect(knocked + EVENT_LEAD_TICKS, "control: the knock reaches the society after the tick they would get in").toBeGreaterThan(row(RESIDENT_INT.driveLeaveTick));
+    for (let tick = knocked; tick <= knocked + EVENT_LEAD_TICKS; tick++) {
+      applyReactionEvents(cast.state, tick);
+      const feed = feedAt(cast.state, tick, owner);
+      expect([feed.leg, feed.cars.place[feed.parked]].join("/"), `leg index, kerb place, ${tick - knocked} ticks after the knock`).toBe([-1, HOME].join("/"));
+    }
     expect([row(RESIDENT_INT.carTo), row(RESIDENT_INT.driveLeaveTick), row(RESIDENT_INT.carOwner)].join("/"), "where the car goes, tick they get in, whose car, after the knock").toBe([NO_PLACE, NEVER_TICK, NO_PLACE].join("/"));
     expect(carStandsAt(cast.state, owner, row(RESIDENT_INT.arriveTick) + 10), "where the car stands").toBe(HOME);
     expect(intAt(cast.state, owner, RESIDENT_INT.flags) & FLAG.hurt, "hurt").toBe(FLAG.hurt);
   });
 
   it("when it is after the car is parked, then the car stays where it parked", () => {
-    const { cast, owner } = knockedAt((driver) => driver.row(RESIDENT_INT.driveParkTick) + CAR_OUT_TICKS + 4);
+    const { cast, owner, row } = knockedAt((driver) => driver.row(RESIDENT_INT.driveParkTick) + CAR_OUT_TICKS + 4);
+    applyReactionEvents(cast.state, row(RESIDENT_INT.driveParkTick) + CAR_OUT_TICKS + 4 + EVENT_LEAD_TICKS);
     expect(carStandsAt(cast.state, owner, intAt(cast.state, owner, RESIDENT_INT.carParkTick) + 100), "where the car stands").toBe(FAR.place);
   });
 });

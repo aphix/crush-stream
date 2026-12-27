@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../civilians/civilian-graph.test-util.ts";
 import { newCrowd } from "../civilians/civilian-crowd.test-util.ts";
-import { CRIME_KIND, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_KIND, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { queueEvents } from "../civilians/civilian-events.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { StateOffenceSource } from "./state-offence-source.ts";
 
@@ -61,6 +62,19 @@ describe("the law reads a witness's call off the society's rows", () => {
   it("says none for a resident with no offence", () => {
     const { source } = robbery();
     expect(source.reportDoneTick(NEAR_CALLER)).toBe(NEVER_TICK);
+  });
+});
+
+describe("given a suspect a car has just run down, whose row does not say so yet", () => {
+  // mutation: sed -i 's/ \&\& !event.reactionDone) return true;/ \&\& event.reactionDone) return true;/' src/game/ai/civilians/civilian-state.ts
+  it("when the law asks, then she is knocked down from the moment it is told, and nobody else is", () => {
+    const { crowd, ints, source } = robbery();
+    const tick = crowd.state.nextTick;
+    expect(source.knocked(CRIMINAL), "before the car").toBe(false);
+    queueEvents(crowd.state, tick, [EVENT_KIND.knock, CRIMINAL, tick / DECISION_HZ]);
+    expect(ints[CRIMINAL * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt, "control: hurt in her row").toBe(0);
+    expect(source.knocked(CRIMINAL), "once the car has hit her").toBe(true);
+    expect(source.knocked(NEAR_CALLER), "the witness").toBe(false);
   });
 });
 
