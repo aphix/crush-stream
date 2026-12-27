@@ -49,7 +49,7 @@ class WheelLane {
   private squashMoved = false;
   private tintsMoved = false;
 
-  constructor(geo: THREE.BufferGeometry, material: THREE.Material, capacity: number) {
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
     this.capacity = capacity;
     this.blur = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.blur.setUsage(THREE.DynamicDrawUsage);
@@ -57,7 +57,7 @@ class WheelLane {
     this.squash = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     this.squash.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("tyreLoad", this.squash);
-    this.mesh = new THREE.InstancedMesh(geo, material, capacity);
+    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances span the pad and move every frame; a stale bound would cull live wheels.
     this.mesh.frustumCulled = false;
