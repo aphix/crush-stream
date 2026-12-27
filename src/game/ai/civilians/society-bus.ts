@@ -14,8 +14,7 @@ import {
   SPECIES,
 } from "./civilian-constants.ts";
 import { measurePath, type CityState } from "./civilian-state.ts";
-import { readTruck, TruckClock, type CityTransit } from "./city-transit.ts";
-import { SERVICE } from "./litter-table.ts";
+import { busRuns, type CityTransit } from "./city-transit.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { clearDriveLeg, DRIVE_BY_PURPOSE, planRide } from "./society-cars.ts";
 
@@ -28,8 +27,6 @@ const BUS_PATIENCE = 1.2;
 const AHEAD_LEAST = 16;
 const AHEAD_SPREAD = 24;
 const WAIT_MOST = 120;
-/** One car is both the bus and the truck in a small city: the bus is off the road this long (s) either side of the truck's rounds. */
-const SHARED_MARGIN = 60;
 /** Those waiting stand in a row this far (m) apart, this far from the bus's middle to the kerb side; its door is this far ahead of the middle and out from it. */
 const QUEUE_PLACES = 7;
 const QUEUE_GAP = 0.7;
@@ -41,15 +38,6 @@ const STOP_PACE = 1.3;
 
 /** What `planBus` settled: the tick she sets out and how long the leg is. */
 export const busTrip = { start: 0, ticks: 0 };
-
-const truck = new TruckClock();
-
-function busRuns(state: CityState, transit: CityTransit, seconds: number): boolean {
-  if (seconds * DECISION_HZ < state.litter.ints[SERVICE.bus]!) return false;
-  if (!transit.shared) return true;
-  for (let side = -1; side <= 1; side++) if (readTruck(transit, state.startHour, state.startWeekday, seconds + side * SHARED_MARGIN, truck)) return false;
-  return true;
-}
 
 /** The first second at or after `seconds` the bus leaves stop `stop`. */
 function nextBus({ bus }: CityTransit, stop: number, seconds: number): number {
@@ -119,7 +107,7 @@ export function planBus(state: CityState, resident: number, start: number, waits
 /** Whether her leg goes by bus: a ride in nobody's car. */
 export function goesByBus(state: CityState, resident: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
-  return state.ints[base + RESIDENT_INT.driveFirst]! >= 0 && state.ints[base + RESIDENT_INT.carOwner] === NO_PLACE;
+  return state.transit !== null && state.ints[base + RESIDENT_INT.driveFirst]! >= 0 && state.ints[base + RESIDENT_INT.carOwner] === NO_PLACE;
 }
 
 /** She is on her feet from (fromX, fromZ) to (toX, toZ), `seconds` into it. */

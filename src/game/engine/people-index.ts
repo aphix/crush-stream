@@ -2,8 +2,8 @@ import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { BODY_KIND } from "../net/body-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 
-/** The ambulance's crew (`MEDICS.count` in engine-openworld-medics.ts imports it). */
-export const MEDICS_COUNT = 2;
+/** The crews (`MEDICS.count` in engine-openworld-medics.ts imports it): the ambulance's two, and the rubbish truck's collector, the last. */
+export const MEDICS_COUNT = 3;
 /** The people past the crowd's residents: a player on foot for each car, the foot cops and the medics. */
 export const PEOPLE_EXTRA = MAX_CARS + FOOT_COP_COUNT + MEDICS_COUNT;
 

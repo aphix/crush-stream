@@ -22,6 +22,8 @@ export class LitterTable {
   readonly binBase = SERVICES;
   readonly pieceBase: number;
   dirty = false;
+  /** Goes up whenever a crowd's own copy of the table takes a new state, so its drawing knows. */
+  version = 0;
 
   constructor(bins: Float32Array, benches: Float32Array) {
     this.bins = bins;

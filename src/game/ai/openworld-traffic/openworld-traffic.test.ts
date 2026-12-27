@@ -72,7 +72,7 @@ describe("given traffic rebuilt on the same sight field (a new crowd key mid-ses
   it("when traffic is let go, then it gives back every sight id it claimed", () => {
     const field = quietField();
     const sight = new ProximitySight(field.ports);
-    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 3, patrol: 1, ambulance: 0 }, null);
+    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 3, patrol: 1, ambulance: 0, service: 0 }, null);
     traffic.dispose();
     expect(sight.claims.length, "claims").toBe(1);
     expect(sight.releases.length, "releases").toBe(1);
@@ -572,7 +572,7 @@ describe("given residents whose cars show at the kerb and drive off, over a minu
     feed.parked.count = 1;
     feed.parked.resident[0] = mismatched;
     feed.parked.place[0] = 0;
-    const traffic = new OpenWorldTraffic([homeAt(HOME.x, HOME.z)], field.ports, new SeenSight(field.ports), { movers: 0, kerb: 2, patrol: 0, ambulance: 0 }, feed);
+    const traffic = new OpenWorldTraffic([homeAt(HOME.x, HOME.z)], field.ports, new SeenSight(field.ports), { movers: 0, kerb: 2, patrol: 0, ambulance: 0, service: 0 }, feed);
     const base = field.rebuilt.length;
     field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
     runSeconds(field, traffic, new Clock(), 3);
@@ -1562,7 +1562,7 @@ describe("given a car of the traffic held still in its lane by a walker for long
     const field = quietField();
     const sight = new WatchedSight(field.ports);
     sight.watched = watched;
-    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 3, kerb: 0, patrol: 0, ambulance: 0 }, null);
+    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 3, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
     const car = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
     const walkers = { count: 0, x: new Float32Array(1), z: new Float32Array(1) };
     traffic.setWalkers(walkers);
@@ -1614,7 +1614,7 @@ describe("given cars of the traffic held still in view for longer than they are 
   function lane(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
     const field = quietField();
     const sight = new WatchedSight(field.ports);
-    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 0, patrol: 0, ambulance: 0 }, null);
+    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
     const walkers = { count: 0, x: new Float32Array(1), z: new Float32Array(1) };
     traffic.setWalkers(walkers);
     const clock = new Clock();

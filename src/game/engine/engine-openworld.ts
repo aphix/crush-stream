@@ -36,7 +36,7 @@ import { hasStoop, homeFrontages } from "../world/openworld/openworld-facade-sol
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
-import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
+import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { carPoseAtSpot } from "../ai/openworld-traffic/traffic-look.ts";
 import type { TrafficPorts } from "../ai/openworld-traffic/traffic-ports.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
@@ -61,6 +61,8 @@ import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
+import { ServiceCars } from "./engine-openworld-services.ts";
+import type { LitterTable } from "../ai/civilians/litter-table.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -218,6 +220,8 @@ export type OpenWorldPorts = {
   setDayHour(hour: number | null): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
+  /** The bodies of the bus and the rubbish truck and the litter of `litter`; absent: none is drawn. */
+  makeServices?(litter: LitterTable): ServiceArt;
   /** Absent in a director that draws no interiors (the tests'). */
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
@@ -260,6 +264,9 @@ export type OpenWorldPorts = {
   propMet(ray: LookRay, limit: number): number;
 };
 
+/** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number): void; dispose(): void };
+
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
  * course is left. It is the crowd's end of the netplay crowd message (`CrowdLink`) and answers the look-at panel.
@@ -277,6 +284,9 @@ export class OpenWorldDirector {
   private medics: OpenWorldMedics | null = null;
   /** Where the ambulance is: noted in the log by the host, read from it by a client (which has no traffic). */
   private readonly stages = new AmbulanceStages();
+  /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
+  private readonly serviceCars = new ServiceCars();
+  private serviceArt: ServiceArt | null = null;
   /** Whether a client has put its medics at the scene of the call it is hearing. */
   private sceneHeard = false;
   /** Where each resident was last run down (the strike's spot), for a client's medics to kneel at: the call names the resident, the host's alone knows where he lay. */
@@ -714,6 +724,9 @@ export class OpenWorldDirector {
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
+    this.serviceCars.hear(crowd.eventLog());
+    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ);
+    if (this.medics !== null) this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
@@ -770,6 +783,8 @@ export class OpenWorldDirector {
     this.animals?.dispose();
     this.law?.dispose();
     this.medics?.dispose();
+    this.serviceArt?.dispose();
+    this.serviceArt = null;
     this.clientDoors.release(this.ports.cars());
     this.crowd.dispose();
     this.unhook = null;
@@ -1347,6 +1362,8 @@ export class OpenWorldDirector {
     this.ownSeed = this.ports.seed() & CROWD_SEED_MASK;
     this.seconds = 0;
     this.stages.reset();
+    this.serviceCars.reset();
+    this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter) ?? null;
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
     this.knockZ = new Float32Array(this.crowd.state.capacity);
@@ -1439,7 +1456,8 @@ export class OpenWorldDirector {
       legs: { count: 0, resident: new Int32Array(capacity), fromPlace: new Int32Array(capacity), toPlace: new Int32Array(capacity), arriveSeconds: new Float64Array(capacity) },
       parked: { count: 0, resident: new Int32Array(capacity), place: new Int32Array(capacity) },
     };
-    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, phone ? { movers: MOVER_CARS.phone, kerb: KERB_CARS.phone, patrol: PATROL_CARS.phone, ambulance: AMBULANCE_CARS.phone } : { movers: MOVER_CARS.desktop, kerb: KERB_CARS.desktop, patrol: PATROL_CARS.desktop, ambulance: AMBULANCE_CARS.desktop }, this.feed);
+    const device = phone ? "phone" : "desktop";
+    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd));
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));

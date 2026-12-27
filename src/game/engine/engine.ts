@@ -77,6 +77,8 @@ import { STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
+import { LitterArt } from "../present/litter-art.ts";
+import { ServiceShells } from "../present/service-shells.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
 import { BODY_POSTURE, CUP_SLOT, type BodyMotion } from "../net/body-codec.ts";
@@ -855,6 +857,23 @@ export class CrashEngine extends EngineGarage {
             },
           };
         },
+      },
+      makeServices: (litter) => {
+        const pieces = new LitterArt(litter);
+        const shells = new ServiceShells();
+        this.scene.add(pieces.mesh);
+        this.queueWarm();
+        return {
+          update: (cars, carOf, eyeX, eyeZ) => {
+            shells.update(cars, carOf);
+            pieces.update(eyeX, eyeZ);
+          },
+          dispose: () => {
+            this.scene.remove(pieces.mesh);
+            pieces.dispose();
+            shells.dispose();
+          },
+        };
       },
       makeInteriors: (map) => {
         const interiors = new InteriorSet(map);
