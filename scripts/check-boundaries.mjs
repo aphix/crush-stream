@@ -239,7 +239,7 @@ const HOT = {
   "src/game/present/civilian-anim-limbs.ts": ["solveTwoBone", "solveLeg", "readFootRise"],
   "src/game/present/civilian-anim-manner.ts": ["readManner", "addManners"],
   "src/game/present/civilian-anim.ts": ["poseActivity", "fillBase", "mirrorIndexOf", "plantOnTreads", "readAnkle", "reachAnkle", "readTread", "readClimb", "levelClimbingFeet", "fillPersonal", "applyClip", "bearHerself", "seatPelvis", "solveLegs", "solveHands", "restHands", "holdItem", "sip", "reachForDoorPoint", "reachForDoor", "lookAtPartner", "applyGaze"],
-  "src/game/present/civilian-anim-smoothing.ts": ["begin", "refreshNerve", "apply", "walk"],
+  "src/game/present/civilian-anim-smoothing.ts": ["begin", "refreshNerve", "lowestTreads", "keepTreads", "apply", "walk"],
   "src/game/present/civilian-gaze.ts": ["update", "step", "know", "forget", "runClocks", "poll", "inSight", "target", "atFace", "aim", "goalTowards", "towards", "moveEyes", "offer", "ease", "writeOut"],
   "src/game/present/civilian-gaze-constants.ts": ["hash16"],
   "src/game/present/civilian-gaze-poll.ts": ["cellKey", "build", "passerAhead", "loadSelf", "carTrial", "rowTrial", "takeRow", "considerPasser", "attractorInView", "considerGlance", "chooseLook"],

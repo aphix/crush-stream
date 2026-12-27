@@ -25,6 +25,8 @@ const TWO_PI = Math.PI * 2;
 const BACKING = -0.5;
 /** Added to a divisor that may be 0 (a gap): no branch on a double is wanted here, as a ternary that picks a double boxes it on the heap every call. */
 const STILL_SPEED = 1e-9;
+/** Past the edge of a step the tread under a foot falls away no faster than this (m/s): a leg comes down onto the next one, it does not drop. */
+const STEP_DOWN_RATE = 1.5;
 /** The frame a civilian is taken to have last been posed in before she was ever: no frame is one before the next. */
 const NEVER_POSED = -(2 ** 30);
 
@@ -40,6 +42,8 @@ export class PoseSmoothing {
   private readonly lastMoving: Uint8Array;
   private readonly lastHeld: Uint8Array;
   private readonly lastStamp: Int32Array;
+  /** Per civilian the tread (m) her -x and +x foot last stood on. */
+  private readonly lastTreads: Float64Array;
   /** Each civilian's jumpiness (`neuroticismOf` the look word she was last read with), kept so the hash is made again only when her look changes. */
   readonly nerve: Float64Array;
   private readonly nerveLook: Uint32Array;
@@ -67,6 +71,7 @@ export class PoseSmoothing {
     this.lastMoving = new Uint8Array(capacity);
     this.lastHeld = new Uint8Array(capacity);
     this.lastStamp = new Int32Array(capacity).fill(NEVER_POSED);
+    this.lastTreads = new Float64Array(capacity * 2);
     this.nerve = new Float64Array(capacity);
     this.nerveLook = new Uint32Array(capacity);
     this.brainX = new Float64Array(capacity);
@@ -151,6 +156,17 @@ export class PoseSmoothing {
     pose.yaw = this.drawnYaw[civilian]!;
     pose.speed = speed;
     pose.stride = this.drawnPhase[civilian]!;
+  }
+
+  /** The lowest tread (m) each foot of civilian `civilian` can be on this frame, into `treads`; `keepTreads` hands back what they stood on. */
+  lowestTreads(civilian: number, treads: Float64Array): void {
+    const continuous = ((this.stamp - this.lastStamp[civilian]!) | 0) === 1 ? 1 : 0;
+    for (let side = 0; side < 2; side++) treads[side] = continuous * Math.max(0, this.lastTreads[civilian * 2 + side]! - STEP_DOWN_RATE * this.frameSeconds);
+  }
+
+  keepTreads(civilian: number, treads: Float64Array): void {
+    this.lastTreads[civilian * 2] = treads[0]!;
+    this.lastTreads[civilian * 2 + 1] = treads[1]!;
   }
 
   /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks; `held`: what is in her hand. */
