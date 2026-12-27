@@ -11,6 +11,7 @@ import { WALK_SPEED } from "./walker-locomotion.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
+import { heritageOf, MARK, readMarks } from "./dummy-person.ts";
 import { HIDE_GRACE, type SightField } from "./openworld-sight.ts";
 
 /** What the crowd's drawing asks of the sight field: whether a person is in view. */
@@ -212,7 +213,7 @@ export class CivilianArt {
       }
       this.slotOwner[slot] = civilian;
       this.slotOf[civilian] = slot;
-      this.dressSlot(slot, poses.look[civilian]!, civilian);
+      this.dressSlot(slot, poses.look[civilian]!, civilian, marksOf(poses, civilian));
     }
   }
 
@@ -232,10 +233,10 @@ export class CivilianArt {
     return (slot < this.detailSlots ? slot : slot - this.detailSlots) % SLOTS_PER_DUMMY_MESH;
   }
 
-  private dressSlot(slot: number, look: number, civilian: number): void {
+  private dressSlot(slot: number, look: number, civilian: number, word: number): void {
     if (this.dressOf === null) dressOfLook(look, this.dress);
     else this.dressOf(civilian, this.dress);
-    this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
+    this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress, word, heritageOf(look));
     this.slotLook[slot] = look;
   }
 
@@ -246,7 +247,7 @@ export class CivilianArt {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
-      if (this.slotLook[slot] !== poses.look[civilian]) this.dressSlot(slot, poses.look[civilian]!, civilian);
+      if (this.slotLook[slot] !== poses.look[civilian]) this.dressSlot(slot, poses.look[civilian]!, civilian, marksOf(poses, civilian));
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
     }
   }
@@ -288,11 +289,14 @@ export class CivilianArt {
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
     writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1);
+    const shown = readMarks(marksOf(poses, civilian));
+    const mourn = (shown.marks & MARK.mourning) !== 0 ? 0.35 : 1;
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {
-      shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]!;
-      trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]!;
+      shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]! * mourn;
+      trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]! * mourn;
       skins[colourAt + channel] = this.figureColours[cacheAt + SKIN_AT + channel]!;
     }
+    skins[colourAt] = skins[colourAt]! + shown.drunk * 0.15;
     const gaitAt = instance * FIGURE_FLOATS.GAIT;
     gaits[gaitAt + FIGURE_GAIT.PHASE] = poses.stride[civilian]!;
     gaits[gaitAt + FIGURE_GAIT.AMPLITUDE] = poses.lying[civilian] === 1 ? 0 : Math.min(FIGURE_MAX_GAIT, poses.speed[civilian]! / WALK_SPEED);
@@ -303,6 +307,12 @@ export class CivilianArt {
 }
 
 /** `slots` posed dummies of `geometry` in meshes of at most `SLOTS_PER_DUMMY_MESH`, none out yet. */
+/** The crowd's marks word when that lane has written it; 0 until then, a plain adult of the usual build. */
+function marksOf(poses: CrowdPoses, civilian: number): number {
+  if (!("marks" in poses) || !(poses.marks instanceof Uint32Array)) return 0;
+  return poses.marks[civilian]!;
+}
+
 function poolChunks(slots: number, geometry: () => THREE.BufferGeometry): DummyMesh[] {
   return Array.from({ length: Math.ceil(slots / SLOTS_PER_DUMMY_MESH) }, (_, chunk) => {
     const mesh = new DummyMesh(Math.min(SLOTS_PER_DUMMY_MESH, slots - chunk * SLOTS_PER_DUMMY_MESH), false, geometry());

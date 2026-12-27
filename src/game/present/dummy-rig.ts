@@ -74,14 +74,16 @@ export const PRINT_ATTRIBUTE = "print";
 
 /**
  * A slot's row in the pose texture: two texels per bone (translation, rotation), a texel per role colour, the flags (x: flags,
- * y: face row, z and w: the share of `hang` its torso and sleeves, then its trousers, take), the two bust orbs' lag (their w: the eyes' turn in the head, yaw then pitch), and the garment cuts.
+ * y: face row, z and w: the share of `hang` its torso and sleeves, then its trousers, take), the two bust orbs' lag (their w: the eyes' turn in the head, yaw then pitch), the garment cuts, and the person texel (`PERSON_AT`).
  */
 const BONES = PARTS.length;
 export const PALETTE_AT = BONES * 2;
 export const FLAGS_AT = PALETTE_AT + ROLES;
 export const ORBS_AT = FLAGS_AT + 1;
 export const CUTS_AT = ORBS_AT + 2;
-export const ROW_TEXELS = CUTS_AT + 2;
+/** Weight, strength, age and the marks word. A zero weight channel means the slot was never dressed. */
+export const PERSON_AT = CUTS_AT + 2;
+export const ROW_TEXELS = PERSON_AT + 1;
 /** A posed body lies within this distance (m) of its torso's middle: the standing feet are 1.11 m below it, a flung limb no farther. */
 export const BODY_REACH_M = 1.3;
 

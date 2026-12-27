@@ -260,6 +260,8 @@ civilian within `FAR_DRAW` of the eye.
   (`OpenWorldGaze.follow`): a `CrowdGaze` of their own on the same senses, turned on their poses the frame they are drawn, and
   pulsed by the same crashes, knocks and shots.
 
+The head's triangles carry a brow, sockets, nose, lips, jaw and ears (`shiftRest`); the lids sit lower so the eyes are not wide open. Weight and strength 0.5 leave the body as the builds have it, and clothes take the same move, so skin does not come through. A child is a larger head and rounder cheeks; an older person is thinner at the shoulder, with a heavier brow. The marks word paints a black eye, a bandage or cast, a drunk flush, mourning clothes and a belly. No extra triangles and no extra draw.
+
 ## Interactions, crime and seats (`ai/civilians/society-*.ts`)
 
 **The table** (`society-table.ts`, `INTERACTIONS`) answers what a resident does where, from mood x job x place x hour. A row applies when the
