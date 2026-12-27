@@ -146,18 +146,21 @@ export class StandingPass {
     return Infinity;
   }
 
-  /** A pass under way: given up while the car is still behind the one it passes and the way closes; back into its lane once that one is astern and nobody is level with it there; over when it is back. */
+  /** A pass under way: given up while the car is still behind the one it passes and the way closes; back into its lane once that one is astern and nobody is level with it there (one that drives off is let go ahead, one that stands is driven clear of); over when it is back. */
   private goOn(self: AiCar, route: TripRoute, arc: number, others: readonly AiCar[], seconds: number): number {
     const id = self.id;
     this.findLane(self, route, arc);
-    if (arc >= this.passTo[id]! + PARK_SWING) {
+    const turnsIn = this.passTo[id]!;
+    if (arc >= turnsIn + PARK_SWING) {
       this.passTo[id] = 0;
       return Infinity;
     }
-    if (arc >= this.passTo[id]!) {
-      if (!this.laneTaken(self, others)) return PASS_SPEED;
+    if (arc >= turnsIn) return PASS_SPEED;
+    if (arc >= turnsIn - PATH_SAMPLE_STEP) {
+      const speedBeside = this.speedBeside(self, others);
+      if (speedBeside < 0) return PASS_SPEED;
       this.passTo[id] = arc + PATH_SAMPLE_STEP;
-      return 0;
+      return speedBeside < STANDING_SPEED ? PASS_SPEED : 0;
     }
     const ahead = this.passBy[id]! - arc;
     if (ahead > 2 * NOSE_OVERHANG && !this.wayRound(self, route, arc, ahead, others, seconds, 0)) this.passTo[id] = 0;
@@ -312,13 +315,13 @@ export class StandingPass {
     return this.along > -PASS_TAIL && this.along < back + FOLLOW_GAP && Math.abs(this.left - lane) < PATH_REACH;
   }
 
-  /** Whether another car is in the car's own lane, level with it: one that drove off while it was being passed. */
-  private laneTaken(self: AiCar, others: readonly AiCar[]): boolean {
+  /** The speed (m/s) of a car in the car's own lane level with it, as one that drove off while it was being passed; -1 when there is none. */
+  private speedBeside(self: AiCar, others: readonly AiCar[]): number {
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
       this.place(other.x, other.z);
-      if (other.id !== self.id && Math.abs(this.along) < PASS_TAIL - NOSE_OVERHANG && Math.abs(this.left) < PATH_REACH) return true;
+      if (other.id !== self.id && Math.abs(this.along) < PASS_TAIL - NOSE_OVERHANG && Math.abs(this.left) < PATH_REACH) return hypot2(other.vx, other.vz);
     }
-    return false;
+    return -1;
   }
 }
