@@ -110,7 +110,9 @@ export class CityServices {
     }
     if (handle === null) {
       this.bringOut(duty, seconds, fresh);
-      duty.missingSince = duty.handle === null ? Math.min(duty.missingSince, seconds) : Infinity;
+      // A phone's one car may still be the other service's, on its way out of somebody's sight.
+      const waits = this.transit.shared && this.duties[1 - duty.service]!.handle !== null;
+      duty.missingSince = duty.handle === null && !waits ? Math.min(duty.missingSince, seconds) : Infinity;
       if (seconds - duty.missingSince > GIVE_UP_SECONDS) this.fail(duty, seconds);
       return;
     }

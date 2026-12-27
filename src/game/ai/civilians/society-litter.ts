@@ -52,12 +52,12 @@ const BIN_FOOT = 5;
 const SWEEP_SHIFT_HOURS = 8;
 
 /** What people carry out of a place: the share of customers who do, then each kind's share of it. */
-const CARRIED_OUT: Readonly<Record<number, { readonly share: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
-  [VENUE.coffee]: { share: 0.75, kinds: [[LITTER.cup, 1]] },
-  [VENUE.diner]: { share: 0.45, kinds: [[LITTER.takeaway, 0.55], [LITTER.can, 1]] },
-  [VENUE.bar]: { share: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
-  [VENUE.shop]: { share: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
-  [VENUE.supermarket]: { share: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
+const CARRIED_OUT: Readonly<Record<number, { readonly carried: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
+  [VENUE.coffee]: { carried: 0.75, kinds: [[LITTER.cup, 1]] },
+  [VENUE.diner]: { carried: 0.45, kinds: [[LITTER.takeaway, 0.55], [LITTER.can, 1]] },
+  [VENUE.bar]: { carried: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
+  [VENUE.shop]: { carried: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
+  [VENUE.supermarket]: { carried: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
 };
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -232,7 +232,7 @@ function discard(state: CityState, resident: number, kind: number, x: number, z:
 }
 
 /** The tick her hands were set to (`RESIDENT_INT.handTick`) has come. */
-export function useHands(state: CityState, resident: number, tick: number): void {
+export function handsDue(state: CityState, resident: number, tick: number): void {
   if (!legPose(state, resident, tick / DECISION_HZ, state.pose)) return;
   const { x, z } = state.pose;
   const what = intAt(state, resident, RESIDENT_INT.handWhat);
@@ -265,7 +265,7 @@ export function packHands(state: CityState, resident: number, tick: number): voi
   const customer = ints[base + RESIDENT_INT.work] !== from && (ints[base + RESIDENT_INT.flags]! & FLAG.fromOutside) === 0;
   const bought = customer ? CARRIED_OUT[state.venues.venueOf[from]!] : undefined;
   const draw = residentDraws(state.seed, resident, STREAM.litter, 2 * ints[base + RESIDENT_INT.decisionCount]!);
-  if (bought !== undefined && draw() < bought.share) {
+  if (bought !== undefined && draw() < bought.carried) {
     const which = draw();
     const kind = bought.kinds.find((entry) => which < entry[1])![0];
     const done = ints[base + RESIDENT_INT.departTick]! + Math.round((FINISH_SECONDS.least + (FINISH_SECONDS.most - FINISH_SECONDS.least) * draw()) * DECISION_HZ);

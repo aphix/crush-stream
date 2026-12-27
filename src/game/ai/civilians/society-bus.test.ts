@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { buildCityTransit, type CityTransit } from "./city-transit.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, MAX_PATH_NODES, RESIDENT_INT, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
 import type { CityState } from "./civilian-state.ts";

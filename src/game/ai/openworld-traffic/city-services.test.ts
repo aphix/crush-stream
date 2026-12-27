@@ -120,7 +120,7 @@ function truckRoundNow(world: ServiceWorld, clock: TruckClock): number {
 }
 
 describe("given the rubbish truck on a Monday morning", () => {
-  // mutation: sed -i 's/^const ROUNDS_OF_WEEKDAY: readonly (readonly number\[\])\[\] = \[\[0, 1\]/const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[]/' src/game/ai/civilians/city-transit.ts
+  // mutation: sed -i 's/^      this.aim(duty, seconds);/      this.aim(duty, seconds + 160);/' src/game/ai/openworld-traffic/city-services.ts
   it("when its two rounds are over, then it has stood at every stop with a bin while its man was to be off it", () => {
     const world = new ServiceWorld("desktop");
     const clock = new TruckClock();
@@ -131,7 +131,7 @@ describe("given the rubbish truck on a Monday morning", () => {
       const { spots: stops, due, leaves } = world.transit.rounds[now]!;
       for (let stop = 0; stop < stops.length; stop++) if (clock.since >= due[stop]! && clock.since < leaves[stop]! && world.standsIn(SERVICE.truck, stops[stop]!)) stood.add(`${now}.${stop}`);
     });
-    const wanted = [0, 1].flatMap((round) => world.transit.rounds[round]!.bins.flatMap((bins, stop) => (bins.length > 0 ? [`${round}.${stop}`] : [])));
+    const wanted = [0, 2].flatMap((round) => world.transit.rounds[round]!.bins.flatMap((bins, stop) => (bins.length > 0 ? [`${round}.${stop}`] : [])));
     expect(wanted.length, "stops with a bin").toBeGreaterThan(6);
     expect(wanted.filter((stop) => !stood.has(stop)), "stops with a bin it missed").toEqual([]);
   });

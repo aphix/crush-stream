@@ -27,10 +27,10 @@ type TruckRound = ServiceRound & { readonly stops: readonly ServiceStop[]; reado
 /** The bus and the rubbish truck as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
 export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly shared: boolean };
 
-/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday), with at least this long (s) between two to drive to the next one's first stop. */
+/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday): two whose streets follow on, with at least this long (s) between them to drive to the next one's first stop. */
 const TRUCK_HOUR = 5;
-const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 1], [2, 3], [0, 1], [2, 3], [0, 1], [2, 3], []];
-const TURNROUND_SECONDS = 60;
+const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 2], [1, 3], [0, 2], [1, 3], [0, 2], [1, 3], []];
+const TURNROUND_SECONDS = 80;
 /** Two rounds of a day are at most this far (s) apart: the next begins on a whole light cycle. */
 export const BETWEEN_ROUNDS_SECONDS = TURNROUND_SECONDS + CYCLE_SECONDS;
 
@@ -59,8 +59,8 @@ export function readTruck(transit: CityTransit, startHour: number, startWeekday:
 /** What says when a service runs: the city's services, its clock and its outages (`CityState` is one). */
 export type ServiceCity = { readonly transit: CityTransit | null; readonly startHour: number; readonly startWeekday: number; readonly litter: { readonly ints: Int32Array } };
 
-/** One car is both the bus and the truck in a small city: the bus is off the road this long (s) either side of the truck's rounds. */
-const SHARED_MARGIN = 60;
+/** One car is both the bus and the truck in a small city: the bus is off the road this long (s) either side of the truck's rounds, and so for the whole of the time between two. */
+const SHARED_MARGIN = Math.ceil(BETWEEN_ROUNDS_SECONDS / 2);
 
 const truckNow = new TruckClock();
 
