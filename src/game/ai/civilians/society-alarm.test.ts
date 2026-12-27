@@ -32,6 +32,7 @@ import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { residentNeuroticism } from "./civilian-temperament.ts";
+import { ambulanceCaller } from "./society-alarm.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { intAt, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
 
@@ -260,6 +261,64 @@ describe("given someone run down at a door with nine people out at it", () => {
       readActivity(state, resident, reactionTick / DECISION_HZ + intAt(state, resident, RESIDENT_INT.alarmDelay) / ALARM_DELAY_STEPS_PER_SECOND + 0.1, reading);
       expect(reading.partner, "who they look at").toBe(victim);
     }
+  });
+});
+
+describe("given people out at one door whom cars run down within the same tick", () => {
+  /** Lines of `resident`'s log about what she saw or did there, not about herself being run down. */
+  const seenBy = (state: CityState, resident: number): string[] => historyLines(state, resident).filter((line) => /saw|ambulance|took a swing|fought|ran home/.test(line));
+
+  // mutation: sed -i 's/^    if (event.reactionDone || event.reactionTick > tick) continue;$/    if (event.reactionDone || event.reactionTick > tick) continue; changeNamed(state, event, tick);/; s/^  for (let at = 0; at < events.length; at++) if (!events\[at\]!.reactionDone.*$//' src/game/ai/civilians/civilian-events.ts
+  it("when ten of them are, then none of the ten is a witness to another", () => {
+    const cast = newCast(NOON);
+    const { state } = cast;
+    const hit = outAtDoor(cast, 10);
+    const before = hit.map((resident) => seenBy(state, resident).length);
+    queueEvents(state, cast.tick, hit.flatMap((resident) => [EVENT_KIND.knock, resident, cast.tick / DECISION_HZ]));
+    applyReactionEvents(state, cast.tick + EVENT_LEAD_TICKS);
+    expect(hit.filter((resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hurt) === 0), "control: those not run down").toHaveLength(0);
+    expect(alarmedOf(state, hit, cast.tick + EVENT_LEAD_TICKS), "those of them who react to another's").toHaveLength(0);
+    expect(hit.filter((resident, at) => seenBy(state, resident).length !== before[at]), "those with a line about another's").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/^    if (event.reactionDone || event.reactionTick > tick) continue;$/    if (event.reactionDone || event.reactionTick > tick) continue; changeNamed(state, event, tick);/; s/^  for (let at = 0; at < events.length; at++) if (!events\[at\]!.reactionDone.*$//' src/game/ai/civilians/civilian-events.ts
+  it("when one lies there, the call for her is made and the next is run down in that tick, then a third one phones; asked by the host before the society knows, the second is passed over too", () => {
+    const cast = newCast(NOON);
+    const { state } = cast;
+    const [down, next, third] = outAtDoor(cast, 3) as [number, number, number];
+    const called = cast.tick + EVENT_LEAD_TICKS;
+    queueEvents(state, cast.tick, [EVENT_KIND.knock, down, cast.tick / DECISION_HZ]);
+    // Only the knock itself: the two who saw it stay as they are.
+    state.events.length = 0;
+    state.ints[down * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.hurt;
+    state.ints[down * RESIDENT_INT_STRIDE + RESIDENT_INT.knockX] = Math.round(door.doorX * CENTIMETRES_PER_METRE);
+    state.ints[down * RESIDENT_INT_STRIDE + RESIDENT_INT.knockZ] = Math.round(door.doorZ * CENTIMETRES_PER_METRE);
+    expect(ambulanceCaller(state, down, called, true), "control: who would phone while the second is on her feet").toBe(next);
+    queueEvents(state, called, [EVENT_KIND.ambulance, down, called / DECISION_HZ, EVENT_KIND.knock, next, called / DECISION_HZ]);
+    expect(ambulanceCaller(state, down, called, true), "who would phone, asked by the host").toBe(third);
+    expect(ambulanceCaller(state, down, called), "control: the brain goes by the rows alone").toBe(next);
+    applyReactionEvents(state, called + EVENT_LEAD_TICKS);
+    expect(historyLines(state, third).join("|"), "the third one's log").toContain("called an ambulance for ");
+    expect(historyLines(state, next).join("|"), "the second one's log").not.toContain("called an ambulance");
+  });
+});
+
+describe("given two neighbours talking at a door", () => {
+  // mutation: sed -i 's/ || isOffStreet(state, companion, scratch.tick)) return -1;/) return -1;/' src/game/ai/civilians/society-activity.ts
+  it("when a car runs one of them down, then the other stops talking at once", () => {
+    const cast = newCast(NOON);
+    const { state, resident, neighbour, tick } = cast;
+    for (const [one, other] of [[resident, neighbour], [neighbour, resident]] as const) {
+      stageResident(state, one, { place: HOME, tick, nextDecision: tick + DWELL_TICKS, purpose: PURPOSE.stoopTalk });
+      state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
+    }
+    const struck = tick / DECISION_HZ + 2;
+    const reading = new ActivityReading();
+    readActivity(state, resident, struck + 0.5, reading);
+    expect([reading.code, reading.partner].join("/"), "control: activity and partner before").toBe([ACTIVITY.talk, neighbour].join("/"));
+    queueEvents(state, tick + 2 * DECISION_HZ, [EVENT_KIND.knock, neighbour, struck]);
+    readActivity(state, resident, struck + 0.5, reading);
+    expect([reading.code, reading.partner].join("/"), "activity and partner half a second after").toBe([ACTIVITY.idle, -1].join("/"));
   });
 });
 

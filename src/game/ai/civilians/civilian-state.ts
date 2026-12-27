@@ -26,7 +26,7 @@ import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
 /** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
-type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
+export type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
 
 /** The whole society and crowd of the city as typed arrays; the worker and the main thread each hold one and keep it equal by the same pure steps. */
 export class CityState {
@@ -163,14 +163,18 @@ export function isOffStreet(state: CityState, resident: number, tick: number): b
   return tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!;
 }
 
-/** Whether `resident` has been run down: her row (`FLAG.hurt`) says so only from the knock's reaction tick on. */
-export function isRunDown(state: CityState, resident: number): boolean {
-  if ((state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return true;
+/** Whether an event of `kind` about `subject` has been told and has yet to reach the rows. */
+export function isPending(state: CityState, kind: number, subject: number): boolean {
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
-    if (event.kind === EVENT_KIND.knock && event.subject === resident && !event.reactionDone) return true;
+    if (event.kind === kind && event.subject === subject && !event.reactionDone) return true;
   }
   return false;
+}
+
+/** Whether `resident` has been run down: her row (`FLAG.hurt`) says so only from the knock's reaction tick on. */
+export function isRunDown(state: CityState, resident: number): boolean {
+  return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 || isPending(state, EVENT_KIND.knock, resident);
 }
 
 /** The row is changed in this step: it goes to the peers in the step's answer. */

@@ -37,7 +37,7 @@ import {
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent } from "./civilian-state.ts";
+import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
@@ -144,32 +144,45 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
   }
 }
 
-/** Events whose reaction tick has come, in the order the host logged them: first whoever one names (run down, arrested, the criminal, the mechanic near a wreck), then the others drawn into it, who read what the first left free. */
+/** The event's own side: whoever it names (run down, arrested, the criminal, the mechanic near a wreck). */
+function changeNamed(state: CityState, event: PendingEvent, tick: number): void {
+  const { kind, subject, seconds } = event;
+  if (kind === EVENT_KIND.knock) {
+    releaseFightPartner(state, subject);
+    knockResident(state, subject, seconds, tick);
+  } else if (kind === EVENT_KIND.wreck) sendMechanicOut(state, subject, tick);
+  else if (kind === EVENT_KIND.crime) applyCrime(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.bust) {
+    applyBust(state, subject, seconds);
+    releaseFightPartner(state, subject);
+  } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+}
+
+/** The others' side of the event: who saw it, phones or takes it up. */
+function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void {
+  const { kind, subject, seconds } = event;
+  const { nodeX, nodeZ } = state.map.graph;
+  if (kind === EVENT_KIND.knock) {
+    applyKnockWitness(state, subject, seconds, tick);
+    alarmAtKnock(state, subject, tick);
+  } else if (kind === EVENT_KIND.ambulance) callAmbulanceFor(state, subject, tick);
+  else if (kind === EVENT_KIND.wreck || kind === EVENT_KIND.danger) {
+    const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
+    alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
+  } else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
+  else if (kind === EVENT_KIND.push) applyPush(state, subject, seconds, tick, event.bearing, event.byCar);
+  else if (kind === EVENT_KIND.fight) startFight(state, subject % state.capacity, Math.floor(subject / state.capacity) - 1, seconds, tick, event.bearing, event.byCar);
+}
+
+/** Events whose reaction tick has come, in the order the host logged them: first all of those they name, then the others drawn into them, so nobody whom one has lying in the street is a witness to another or phones about it. */
 export function applyReactionEvents(state: CityState, tick: number): void {
-  for (let at = 0; at < state.events.length; at++) {
-    const event = state.events[at]!;
+  const { events } = state;
+  for (let at = 0; at < events.length; at++) if (!events[at]!.reactionDone && events[at]!.reactionTick <= tick) changeNamed(state, events[at]!, tick);
+  for (let at = 0; at < events.length; at++) {
+    const event = events[at]!;
     if (event.reactionDone || event.reactionTick > tick) continue;
     event.reactionDone = true;
-    if (event.kind === EVENT_KIND.knock) {
-      releaseFightPartner(state, event.subject);
-      knockResident(state, event.subject, event.seconds, tick);
-      applyKnockWitness(state, event.subject, event.seconds, tick);
-      alarmAtKnock(state, event.subject, tick);
-    } else if (event.kind === EVENT_KIND.ambulance) callAmbulanceFor(state, event.subject, tick);
-    else if (event.kind === EVENT_KIND.wreck) {
-      sendMechanicOut(state, event.subject, tick);
-      const door = state.index.doorNode[event.subject]!;
-      alarmAt(state, state.map.graph.nodeX[door]!, state.map.graph.nodeZ[door]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
-    } else if (event.kind === EVENT_KIND.danger) alarmAt(state, state.map.graph.nodeX[event.subject]!, state.map.graph.nodeZ[event.subject]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
-    else if (event.kind === EVENT_KIND.crime) {
-      applyCrime(state, event.subject, event.seconds, tick);
-      reactToCrime(state, event.subject, tick);
-    } else if (event.kind === EVENT_KIND.bust) {
-      applyBust(state, event.subject, event.seconds);
-      releaseFightPartner(state, event.subject);
-    } else if (event.kind === EVENT_KIND.jaywalk) applyJaywalk(state, event.subject, event.seconds);
-    else if (event.kind === EVENT_KIND.push) applyPush(state, event.subject, event.seconds, tick, event.bearing, event.byCar);
-    else if (event.kind === EVENT_KIND.fight) startFight(state, event.subject % state.capacity, Math.floor(event.subject / state.capacity) - 1, event.seconds, tick, event.bearing, event.byCar);
+    drawOthersIn(state, event, tick);
   }
 }
 
