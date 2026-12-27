@@ -7,26 +7,28 @@ import { inTurn, type Turn } from "../kernel/scalar.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
+import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
 import { measureGpuCost } from "./gpu-cost.ts";
 import { sendAttributesOnChange, sendUniformsOnChange } from "./gpu-writes.ts";
 import { LookChains } from "./look-chains.ts";
 import { environmentPrefilter } from "./look-env-gpu.ts";
 import { observeGameUpdates } from "./observer-seam.ts";
 import { provideNodePatches } from "./node-patches.ts";
+import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { StreetMirror } from "./street-mirror.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
 import { endUntoned, renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
-import { budgetedVelocity, budgetVelocityAttributes, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
+import { budgetedVelocity, budgetVelocityAttributes, motionOutputs, REACTIVE_OUTPUT, sceneOutputs } from "./velocity-nodes.ts";
 
 /** What the WebGL renderer is given (`makeRenderer`): the clear colour, ACES at the game's exposure, PCF shadows. */
 const CLEAR_COLOR = 0x12141a;
 const TONE_MAPPING_EXPOSURE = 1.45;
 
 /** The renderer the frame's pipelines draw with, and what the game keeps beside it. */
-type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment; mirror: StreetMirror; turn: Turn };
+type FrameRenderer = { renderer: WebGPURenderer; looks: LookChains; environment: SceneEnvironment; mirror: StreetMirror; turn: Turn; effects: FrameEffects };
 
 /** Runs `compile` as a render inside another render (which the scene pass is, drawn by its pipeline's quad): three keeps a draw's buffers apart by that depth, so a compile outside made a set the frames never used. */
 function insideARender(renderer: WebGPURenderer, compile: () => Promise<void>): Promise<void> {
@@ -75,22 +77,28 @@ function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; disp
  * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing reads the scene's depth after a native pass.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
-export function makeFramePipeline({ renderer, looks, environment, mirror, turn }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
+export function makeFramePipeline({ renderer, looks, environment, mirror, turn, effects }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
   const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: false });
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
   let upscaler: UpscalerNode | null = null;
   if (upscaled) {
-    const velocity = budgetedVelocity();
-    scenePass.setMRT(sceneOutputs(velocity));
+    const velocity = budgetedVelocity(drive);
+    scenePass.setMRT(sceneOutputs(velocity, effects.blur));
     scenePass.setResolutionScale(fraction);
     const reconstructed = upscale(sceneColour, scenePass.getTextureNode("depth"), scenePass.getTextureNode("velocity"), camera, { velocityNode: velocity, reactive: scenePass.getTextureNode(REACTIVE_OUTPUT) });
     disposers.push(() => reconstructed.dispose());
     upscaler = reconstructed;
     colour = reconstructed;
+  } else if (effects.blur) {
+    scenePass.setMRT(motionOutputs(budgetedVelocity(drive)));
   }
-  const chains = new PostChains((next) => postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive }, renderer.toneMapping, renderer.outputColorSpace), next === "none"));
+  // Asked for here and not by the chain that reads it: the pass makes a target for the outputs asked for by its first draw.
+  const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), camera } : null;
+  const chains = new PostChains((next) =>
+    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: next === "high" ? motion : null }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
+  );
   let pipeline = chains.of(kind);
   const reset = (): void => {
     renderer.setRenderTarget(null);
@@ -209,8 +217,9 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   sendAttributesOnChange(renderer);
   sendUniformsOnChange(renderer);
   const turn = inTurn();
-  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn };
-  const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive));
+  const effects = effectsAsked(window.location.search);
+  const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn, effects };
+  const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive), effects.blur);
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
   Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.

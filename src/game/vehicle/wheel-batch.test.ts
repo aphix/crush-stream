@@ -1,16 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
 import * as THREE from "three";
-import { NodeFrame, NodeMaterial } from "three/webgpu";
+import { NodeFrame, NodeMaterial, TextureNode } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { DETAIL_LEVELS } from "../present/car-detail.ts";
 import { WorldStage } from "../present/engine-world.ts";
 import { provideNodePatches } from "../present/node-patches.ts";
 import { installNodePatches } from "../present/webgpu-boot.ts";
-import { afterDrawNodes, buildShader, runAfterDraw, shaderRenderer, upscalerRenderer, writesTo } from "../present/wgsl-build.test-util.ts";
+import { buildAsDrawn, buildShader, shaderRenderer, textureReads, upscalerRenderer, vertexAttributes, writesTo } from "../present/wgsl-build.test-util.ts";
 import { makeWheelGeometry, RUBBER, treadNormalMap, WHEEL_DESIGNS, type WheelDesign } from "./car-materials.ts";
 import { DeformableCar } from "./car.ts";
 import { assertSameNumbers, paint, stageBatch } from "./test-support.ts";
 import { STYLE_WHEELS, WHEEL_SHADOW_LAYER, WheelBatch } from "./wheel-batch.ts";
+import { travelTexture } from "./wheel-travel.ts";
 import { CAR_STYLE_IDS, CAR_STYLES, type CarStyleId } from "./car-variants.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -420,60 +421,154 @@ describe("given the wheel draws built as node materials for WebGPU", () => {
   });
 });
 
-describe("given a parked car's wheels drawn for the WebGPU upscaler", () => {
-  test("when each full and far wheel draw is built, then last frame's vertex is this frame's with the tyre's foot flattened, taken before each frame's own matrix moves it, and a second sync leaves the matrices as they were: no motion", () => {
+describe("given the wheel draws built for a WebGPU pass that writes motion", () => {
+  test("when each full and far wheel draw is built, then last frame's vertex is this frame's less what its wheel went, and none of three's copies of last frame's matrices, which hold the spin, is bound", () => {
     provideNodePatches();
     const renderer = upscalerRenderer();
     installNodePatches(renderer.library);
-    const { batch, car, draw } = stage();
-    const cars = [car(10)];
-    draw(cars);
-    const matrices = nearOf(batch, "sedan").instanceMatrix.array.slice();
-    draw(cars);
-    assertSameNumbers(nearOf(batch, "sedan").instanceMatrix.array, matrices, "the wheels' matrices", 0);
+    const { batch } = stage();
     for (const mesh of batch.meshes.slice(0, -1)) {
       must(!Array.isArray(mesh.material), "one material");
       const node = renderer.library.fromMaterial(mesh.material);
       must(node instanceof NodeMaterial, "a node material");
-      const { vertex } = buildShader(renderer, mesh, node);
-      const [now, before] = [writesTo(vertex, "positionLocal"), writesTo(vertex, "positionPrevious")];
-      expect([now.length, before.length], "each at rest, flattened, then stood by its matrix").toEqual([3, 3]);
-      expect(now[1], "control: the foot is flattened").not.toBe(now[0]);
-      expect(before[1], "last frame's foot").toBe("varyings.positionLocal");
-      expect(vertex.indexOf(`positionPrevious = ${before[1]!};`), "taken before the matrix").toBeLessThan(vertex.indexOf(`positionLocal = ${now[2]!};`));
+      const shader = buildShader(renderer, mesh, node);
+      expect(textureReads(shader.vertex).loads, "reads of its wheel's travel").toBe(1);
+      const read = /(nodeVar\d+) = textureLoad\([^;]*instanceIndex/.exec(shader.vertex)?.[1];
+      const gone = /\( positionLocal - (nodeVarying\d+) \)/.exec(shader.fragment)?.[1];
+      expect(shader.vertex, "taken from where the vertex is now: added, it would smear backwards").toContain(`varyings.${gone} = ${read}.xyz;`);
+      expect(writesTo(shader.vertex, "positionPrevious"), "last frame's own place").toEqual([]);
+      expect(vertexAttributes(shader), "vertex inputs").toBeLessThanOrEqual(16);
     }
   });
 });
 
-describe("given a car's wheels drawn for the WebGPU upscaler, each frame packed for its main and its shadow pass", () => {
-  test("when the car moves, stands for two frames, moves and stands, then its wheels read as moved on the frames it moved and as still on the others, though a still wheel is not sent", () => {
+describe("given two wheel draws, which three gives one shader", () => {
+  test("when each is drawn with it, then each reads its own wheels' travel", () => {
     provideNodePatches();
     const renderer = upscalerRenderer();
     installNodePatches(renderer.library);
-    const { batch, car, draw } = stage();
-    const cars = [car(10)];
-    draw(cars);
-    const mesh = nearOf(batch, "sedan");
-    must(!Array.isArray(mesh.material), "one material");
-    const node = renderer.library.fromMaterial(mesh.material);
-    must(node instanceof NodeMaterial, "a node material");
-    const built = afterDrawNodes(renderer, mesh, node);
+    const [first, second] = stage().batch.meshes;
+    must(first && second && !Array.isArray(first.material), "two draws of one material each");
+    const updated: unknown = Reflect.get(buildAsDrawn(renderer, first, first.material), "updateNodes");
+    must(Array.isArray(updated), "the build lists what it updates");
+    const reads = updated.filter((node): node is TextureNode => node instanceof TextureNode && node.value === travelTexture(first));
     const frame = new NodeFrame();
-    const now = mesh.instanceMatrix.array;
-    const set = vi.spyOn(Float32Array.prototype, "set");
-    runAfterDraw(built, mesh, frame);
-    const last: unknown = set.mock.contexts[set.mock.calls.findIndex(([source]) => source === now)];
-    set.mockRestore();
-    must(last instanceof Float32Array, "three keeps last frame's matrices after a draw");
-    const moved = [0.5, 0, 0, 0.5, 0].map((by) => {
-      cars[0]!.group.position.x += by;
-      draw(cars);
-      draw(cars);
-      const seen = now[12]! - last[12]!;
-      runAfterDraw(built, mesh, frame);
-      return seen.toFixed(3);
+    const own = [second, first].map((mesh) => {
+      frame.object = mesh;
+      for (const read of reads) frame.updateNode(read);
+      return reads.map((read) => read.value === travelTexture(mesh)).join();
     });
-    expect(moved.join(), "the first wheel's motion in each frame (m)").toBe("0.500,0.000,0.000,0.500,0.000");
+    expect(own.join(" ")).toBe("true true");
+  });
+});
+
+describe("given cars drawn frame by frame for a WebGPU pass that writes motion, each frame packed twice", () => {
+  /** `went(row)`: what the wheel packed in `row` of the sedans' draw went since the frame before (m). */
+  function followed() {
+    let drawn = 0;
+    const s = stageBatch((detail) => new WheelBatch(16, (c) => detail.isFar(c)), (b, cars) => b.sync(cars, null, drawn));
+    const next = (cars: DeformableCar[]) => {
+      drawn++;
+      s.draw(cars);
+      s.draw(cars);
+    };
+    const went = (row = 0): string => {
+      const rows = travelTexture(nearOf(s.batch, "sedan"))?.image.data;
+      must(rows instanceof Float32Array, "the draw keeps its wheels' travel");
+      return Array.from(rows.subarray(row * 4, row * 4 + 3), (metres) => metres.toFixed(2)).join(" ");
+    };
+    return { ...s, next, went, skip: () => void drawn++ };
+  }
+
+  test("when a car drives half a metre on wheels that turn 78 degrees, then each wheel went half a metre and its turn is no part of it", () => {
+    const { car, next, went } = followed();
+    const own = car(10);
+    next([own]);
+    own.group.position.x += 0.5;
+    for (const wheel of own.wheels) wheel.rotation.x += 1.36;
+    next([own]);
+    expect([0, 1, 2, 3].map(went).join(", ")).toBe("0.50 0.00 0.00, 0.50 0.00 0.00, 0.50 0.00 0.00, 0.50 0.00 0.00");
+  });
+
+  test("when the game is paused after a car drove, then its wheels go nowhere from the first paused frame on, and drive on from there after it", () => {
+    const { car, next, went } = followed();
+    const own = car(10);
+    const metres = [0, 0.5, 0, 0, 0.3].map((by) => {
+      own.group.position.x += by;
+      next([own]);
+      return went();
+    });
+    expect(metres.join(", ")).toBe("0.00 0.00 0.00, 0.50 0.00 0.00, 0.00 0.00 0.00, 0.00 0.00 0.00, 0.30 0.00 0.00");
+  });
+
+  test("when a car is put on a spot 2 m on by a reset, then its wheels went nowhere, and what it drives after counts", () => {
+    const { car, next, went } = followed();
+    const own = car(10);
+    next([own]);
+    const { x, z } = own.group.position;
+    own.spawnFacing(x + 2, z, 0, 0);
+    next([own]);
+    expect(went(), "in the reset's frame").toBe("0.00 0.00 0.00");
+    own.group.position.x += 0.5;
+    next([own]);
+    expect(went(), "in the frame after").toBe("0.50 0.00 0.00");
+  });
+
+  test("when a guest's car stands 40 m on because its host respawned it, then its wheels went nowhere", () => {
+    const { car, next, went } = followed();
+    const own = car(10);
+    next([own]);
+    own.group.position.x += 40;
+    next([own]);
+    expect(went()).toBe("0.00 0.00 0.00");
+  });
+
+  test("when a wheel is torn off, then it goes its own way from where it was and not the car's", () => {
+    const { car, next, went } = followed();
+    const own = car(10);
+    own.deform.armMasses(own.group, own.velocity, own.angular);
+    own["dropWheel"](0, "hubFL");
+    own.wheels[0]!.updateMatrixWorld(true);
+    next([own]);
+    own.group.position.x += 0.5;
+    own.wheels[0]!.position.z += 0.2;
+    own.wheels[0]!.updateMatrixWorld(true);
+    next([own]);
+    expect([went(0), went(1)].join(", ")).toBe("0.00 0.00 0.20, 0.50 0.00 0.00");
+  });
+
+  test("when a car leaves the picture and the next car's wheels take its rows, then each wheel went what its own car drove", () => {
+    const { car, next, went } = followed();
+    const [gone, stays] = [car(10), car(14)];
+    next([gone, stays]);
+    stays.group.position.x += 0.5;
+    next([stays]);
+    expect(went()).toBe("0.50 0.00 0.00");
+  });
+
+  test("when a car was out of the picture for a frame and stands 3 m on, then its wheels went nowhere", () => {
+    const { car, next, skip, went } = followed();
+    const own = car(10);
+    next([own]);
+    skip();
+    own.group.position.x += 3;
+    next([own]);
+    expect(went()).toBe("0.00 0.00 0.00");
+  });
+
+  test("when the batch is let go, then so is the travel of each of its draws", () => {
+    const { batch } = followed();
+    const released = vi.fn();
+    const draws = batch.meshes.slice(0, -1);
+    for (const mesh of draws) travelTexture(mesh)!.addEventListener("dispose", released);
+    batch.dispose();
+    expect(released).toHaveBeenCalledTimes(draws.length);
+  });
+
+  test("when the wheels are drawn by WebGL, then no travel is kept", () => {
+    const { batch, car, draw } = stage();
+    draw([car(10)]);
+    expect(batch["near"].map((lane) => lane["travels"]).every((rows) => rows === null)).toBe(true);
   });
 });
 

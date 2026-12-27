@@ -407,7 +407,7 @@ export class CrashEngine extends EngineGarage {
       }
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
-      this.wheels.sync(drawn, this.glOrNull);
+      this.wheels.sync(drawn, this.glOrNull, this.cine.post.motionFrame);
       this.lampBatch.night = this.stage.night;
       this.lampBatch.sync(drawn, this.cine.post.motionFrame);
       this.partBatch.sync(drawn, this.cine.post.motionFrame);
@@ -1715,7 +1715,8 @@ export class CrashEngine extends EngineGarage {
       if (this.trace.due(wallDt, this.captureTrace)) this.trace.sample(this.traceSetup(), cars, this.traceClock());
       this.stepDerby(simDt);
       this.seat.step(simDt);
-      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? this.watchedCar() : null);
+      const watched = this.watchedCar();
+      this.cine.update(wallDt, simDt, cars, this.followedCar(), this.seat.mode === "drive", this.net.client, this.boostZoom ? watched : null, watched);
       lapPart(PART.fx);
       if (this.derbyMode) {
         const boosts = this.derby.consumeBoosts();

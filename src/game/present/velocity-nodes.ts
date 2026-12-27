@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { cameraViewMatrix, Fn, modelViewMatrix, mrt, output, positionLocal, positionPrevious, vec4 } from "three/tsl";
+import { cameraViewMatrix, Fn, instanceIndex, int, ivec2, modelViewMatrix, mrt, output, positionLocal, positionPrevious, texture, varying, vec4 } from "three/tsl";
 import { BlendMode, VelocityNode, type Node, type NodeBuilder, type NodeFrame, type WebGPURenderer } from "three/webgpu";
 import type MRTNode from "three/src/nodes/core/MRTNode.js";
 import { asNode } from "../vehicle/car-look-stack.ts";
 import { NEEDS_PREVIOUS, readsInstanceScale, wantsLastFrame } from "../vehicle/node-parts.ts";
+import { keepsTravel, travelTexture } from "../vehicle/wheel-travel.ts";
 import { SKY_DOME_NAME } from "./sky-dome.ts";
 
 /** The scene pass output the upscaler reads as its reactive mask. */
@@ -24,12 +25,12 @@ function neverTumbles(object: THREE.InstancedMesh): boolean {
 }
 
 /**
- * Whether `object` is an instanced mesh drawn with the camera's motion alone: one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
- * (the velocity pass would pass the 16 locations a vertex stage may read). Camera motion alone is exact for instances that stand still.
+ * Whether `object` is an instanced mesh drawn without last frame's matrices: one that keeps its rows' travel itself (`keepTravel`), one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
+ * (the velocity pass would pass the 16 locations a vertex stage may read). The last two have the camera's motion alone, which is exact for instances that stand still.
  */
 export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   if (!(object instanceof THREE.InstancedMesh)) return false;
-  if (neverTumbles(object)) return true;
+  if (keepsTravel(object) || neverTumbles(object)) return true;
   const own = Object.keys(object.geometry.attributes).length + (object.instanceColor === null ? 0 : 1);
   // Three shares instance data between meshes (the matrices are then always attributes) while the buffers of the mesh, its matrices and its colour fit eight.
   const matricesAreAttributes = own + 2 <= MAX_VERTEX_BUFFERS || object.instanceMatrix.count * MATRIX_BYTES > UNIFORM_BINDING_BYTES;
@@ -38,16 +39,55 @@ export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   return own + scale + 2 * MATRIX_LOCATIONS > MAX_VERTEX_ATTRIBUTES;
 }
 
-/** three's velocity, except that where `dropsPreviousFrame` holds the previous position is the instanced current one (the previous instance matrices are not bound). */
+/** Where last frame had the vertex of an instanced mesh whose previous matrices are not bound (`dropsPreviousFrame`): where it is now, less what its row went if the mesh keeps that. */
+function withoutLastMatrix(object: THREE.Object3D): Node<"vec3"> {
+  const rows = travelTexture(object);
+  if (rows === undefined) return positionLocal;
+  const map = texture(rows);
+  const row = map.load(ivec2(int(instanceIndex), 0));
+  // three shares one shader between the draws that agree on its key: each reads its own rows.
+  row.onObjectUpdate(({ object: drawn }) => {
+    const own = drawn === null ? undefined : travelTexture(drawn);
+    if (own !== undefined) map.value = own;
+  });
+  return positionLocal.sub(varying(row.xyz));
+}
+
+/** The number of the frame being drawn (`GpuFrame.draw`): three's own moves on in frames the game does not draw too. */
+type DrawnFrame = { readonly drawn: number };
+
+/** The frame each object was last drawn in with its motion. */
+const drawnIn = new WeakMap<THREE.Object3D, number>();
+
+/** three's velocity, except where `dropsPreviousFrame` holds (`withoutLastMatrix`), and for an object that comes into view: three has the matrix of its last draw, however long ago, so it starts where it stands. */
 class BudgetedVelocityNode extends VelocityNode {
+  private readonly frame: DrawnFrame;
+
+  constructor(frame: DrawnFrame) {
+    super();
+    this.frame = frame;
+  }
+
   static get type(): string {
     return "BudgetedVelocityNode";
+  }
+
+  override update(nodeFrame: NodeFrame): boolean | undefined {
+    const updated = super.update(nodeFrame);
+    const { object } = nodeFrame;
+    if (object !== null && drawnIn.get(object) !== this.frame.drawn - 1) this.previousModelWorldMatrix.value.copy(object.matrixWorld);
+    return updated;
+  }
+
+  override updateAfter(nodeFrame: NodeFrame): boolean | undefined {
+    if (nodeFrame.object !== null) drawnIn.set(nodeFrame.object, this.frame.drawn);
+    return super.updateAfter(nodeFrame);
   }
 
   override setup(builder: NodeBuilder): Node {
     if (builder.object.name === SKY_DOME_NAME) return this.turnOnly();
     const previousModelView = this.previousCameraViewMatrix.mul(this.previousModelWorldMatrix);
-    const before = dropsPreviousFrame(builder.object) ? positionLocal : positionPrevious;
+    const before = dropsPreviousFrame(builder.object) ? withoutLastMatrix(builder.object) : positionPrevious;
     const current = this.currentProjectionMatrix.mul(modelViewMatrix).mul(positionLocal);
     const previous = this.previousProjectionMatrix.mul(previousModelView).mul(before);
     return current.xy.div(current.w).sub(previous.xy.div(previous.w));
@@ -63,9 +103,9 @@ class BudgetedVelocityNode extends VelocityNode {
   }
 }
 
-/** The motion source the upscaler's scene pass writes (`BudgetedVelocityNode`). */
-export function budgetedVelocity(): VelocityNode {
-  return new BudgetedVelocityNode();
+/** The motion source a scene pass writes (`BudgetedVelocityNode`). */
+export function budgetedVelocity(frame: DrawnFrame): VelocityNode {
+  return new BudgetedVelocityNode(frame);
 }
 
 /**
@@ -76,25 +116,35 @@ export function carryToPrevious(builder: NodeBuilder, shift: Node<"vec3">): void
   if (wantsLastFrame(builder)) positionPrevious.addAssign(shift);
 }
 
-/** What a material writes to the velocity target: its motion; a surface seen through weights it by its alpha (so it blends into the motion behind it), and an additive one writes none. */
-const motionOf = (velocity: Node<"vec2">): Node<"vec4"> =>
+/** What a material writes to the velocity target: its motion and, `ranged`, one over its distance from the eye (0 for the sky); a surface seen through weights them by its alpha (so it blends into the motion behind it), and an additive one writes none. */
+const motionOf = (velocity: Node<"vec2">, ranged: boolean): Node<"vec4"> =>
   Fn((builder) => {
-    const { material } = builder;
-    if (material === null || !material.transparent) return vec4(velocity, 0, 1);
-    return material.blending === THREE.AdditiveBlending ? vec4(0) : vec4(velocity, 0, output.a);
+    const { material, object } = builder;
+    const nearness = ranged && object.name !== SKY_DOME_NAME ? modelViewMatrix.mul(positionLocal).z.negate().reciprocal() : 0;
+    if (material === null || !material.transparent) return vec4(velocity, nearness, 1);
+    return material.blending === THREE.AdditiveBlending ? vec4(0) : vec4(velocity, nearness, output.a);
   })();
 
 /** What a material writes to the reactive mask: a surface seen through flags its pixels by its alpha, which the upscaler reads as "favour this frame over history"; an opaque one clears them. */
 const reactiveFlag = (): Node<"vec4"> => Fn((builder) => (builder.material?.transparent === true ? vec4(1, 0, 0, output.a) : vec4(0, 0, 0, 1)))();
 
-/** The scene pass's outputs for the upscaler: the colour, the velocity and the reactive mask, the last two blended by the material's own blending and cleared to nothing. */
-export function sceneOutputs(velocity: VelocityNode): MRTNode {
-  const outputs = mrt({ output, velocity: motionOf(asNode(velocity, "vec2")), [REACTIVE_OUTPUT]: reactiveFlag() });
-  for (const name of ["velocity", REACTIVE_OUTPUT]) {
+/** `outputs` with those beside the colour blended by the material's own blending and cleared to nothing. */
+function besideColour(outputs: MRTNode, names: readonly string[]): MRTNode {
+  for (const name of names) {
     outputs.setBlendMode(name, new BlendMode(THREE.MaterialBlending));
     outputs.setClearColor(name, 0x000000, 0);
   }
   return outputs;
+}
+
+/** The scene pass's outputs for the upscaler: the colour, the velocity (`ranged` when the motion blur reads it too) and the reactive mask. */
+export function sceneOutputs(velocity: VelocityNode, ranged = false): MRTNode {
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2"), ranged), [REACTIVE_OUTPUT]: reactiveFlag() }), ["velocity", REACTIVE_OUTPUT]);
+}
+
+/** The scene pass's outputs for the motion blur at native size: the colour and the velocity with the distance, so the pass need not keep its multisampled depth. */
+export function motionOutputs(velocity: VelocityNode): MRTNode {
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2"), true) }), ["velocity"]);
 }
 
 /** What three's after-draw event nodes hold that is ours to guard: the node's kind and its callback. */

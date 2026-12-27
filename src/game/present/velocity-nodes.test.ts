@@ -84,6 +84,28 @@ describe("given instanced meshes the budget has no reason to touch", () => {
   });
 });
 
+describe("given a car's body drawn for a pass that writes motion", () => {
+  it("when it drives, is out of the picture for 60 frames and comes back 40 m on, then it went nowhere in the frame it comes back in, and what it drives counts in every other", () => {
+    const frame = { drawn: 0 };
+    const velocity = budgetedVelocity(frame);
+    const body = new THREE.Mesh();
+    const nodes = new NodeFrame();
+    nodes.camera = new THREE.PerspectiveCamera();
+    nodes.object = body;
+    const went = (frames: number, metres: number): string => {
+      frame.drawn += frames;
+      nodes.frameId += frames * 4;
+      body.position.x += metres;
+      body.updateMatrixWorld();
+      nodes.updateNode(velocity);
+      const before = velocity.previousModelWorldMatrix.value.elements[12]!;
+      runAfterDraw([velocity], body, nodes);
+      return (body.position.x - before).toFixed(2);
+    };
+    expect([went(1, 0), went(1, 0.5), went(1, 0.5), went(61, 40), went(1, 0.5)].join()).toBe("0.00,0.50,0.50,0.00,0.50");
+  });
+});
+
 describe("given a prop mesh whose placements a knock may or may not move", () => {
   const prop = (knockOf: number[]): THREE.InstancedMesh => {
     const mesh = instanced(3, MANY, true);
@@ -224,7 +246,7 @@ describe("given materials drawn into the upscaler's scene pass", () => {
   });
 
   it("when the pass's outputs are made, then the velocity and the reactive mask are blended as each material blends and cleared to nothing, so a surface seen through weighs into what is behind it", () => {
-    const outputs = sceneOutputs(budgetedVelocity());
+    const outputs = sceneOutputs(budgetedVelocity({ drawn: 0 }));
     for (const name of ["velocity", "reactive"]) {
       expect(outputs.getBlendMode(name).blending, `${name} blending`).toBe(THREE.MaterialBlending);
       expect(outputs.getClearColor(name)?.a, `${name} clear alpha`).toBe(0);

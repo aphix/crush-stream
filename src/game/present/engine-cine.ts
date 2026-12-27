@@ -544,6 +544,14 @@ export class CrashCam {
   }
 }
 
+/** How fast the shot goes (m/s): the car it watches, else the fastest of `cars`. */
+function paceOf(cars: readonly DeformableCar[], watched: DeformableCar | null): number {
+  if (watched !== null) return hypot2(watched.velocity.x, watched.velocity.z);
+  let fastest = 0;
+  for (let i = 0; i < cars.length; i++) fastest = Math.max(fastest, hypot2(cars[i]!.velocity.x, cars[i]!.velocity.z));
+  return fastest;
+}
+
 type FxRefs = { sparks: SparkSystem; fountains: FountainSystem; glass: GlassDotSystem; witness: Witness };
 
 /**
@@ -700,10 +708,10 @@ export class Cinematics {
 
   /**
    * After the physics and FX steps: hits from each car's velocity jump,
-   * the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), and the decay of every punch value. `velocityHits`: the world's own
+   * the boost zoom of `zoomCar` (the car the shot watches; null: none, or the setting off), the pace of `watched` (that car, whatever the setting), and the decay of every punch value. `velocityHits`: the world's own
    * contacts are not running here (a netplay client mirrors the host's cars), so the followed car's velocity jump also shakes its view.
    */
-  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, velocityHits: boolean, zoomCar: DeformableCar | null): void {
+  update(wallDt: number, simDt: number, cars: readonly DeformableCar[], followed: DeformableCar | null, driving: boolean, velocityHits: boolean, zoomCar: DeformableCar | null, watched: DeformableCar | null): void {
     if (this.tierNow === "off") return;
     this.hitStop = Math.max(0, this.hitStop - wallDt);
     if (simDt > MIN_SIM_DT) this.detectHits(cars, followed, driving, wallDt, velocityHits);
@@ -717,6 +725,7 @@ export class Cinematics {
     this.zoomProgress = stepBoostZoom(this.zoomProgress, boosting, wallDt);
     if (zoomCar !== null) this.zoomSpeed = easeBoostZoomSpeed(this.zoomSpeed, zoomCar.speed, wallDt);
     this.post.radial = boostZoomStrength(this.zoomProgress, this.zoomSpeed);
+    this.post.pace = calm ? 0 : paceOf(cars, watched);
   }
 
   /**
@@ -761,6 +770,8 @@ export class Cinematics {
     this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z);
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);
+    // Only a frame the game moved on in has a pace (`update`): turning round a paused game smears nothing.
+    this.post.pace = 0;
     this.gpu?.end();
   }
 

@@ -3,7 +3,9 @@ import { makeWheelGeometry, makeWheelGeometryFar, makeWheelMaterial, treadNormal
 import type { DeformableCar } from "./car.ts";
 import { storeFloat, storeMatrix, uploadRange } from "./buffer-store.ts";
 import type { CarStyleId } from "./car-variants.ts";
+import { NO_MOTION } from "./seat-motion.ts";
 import { spokeSmear } from "./wheel-blur.ts";
+import { HubTrail, keepTravel, TravelRows } from "./wheel-travel.ts";
 import { PLATFORM_TYRE } from "../kernel/rig-spec.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
@@ -47,6 +49,8 @@ class WheelLane {
   /** Per instance, in one buffer (one vertex slot): how smeared its spokes are drawn (`spokeSmear` of the turn since the last drawn frame), then its squash: the hub-frame down (y, z), flatten over crown radius, and sidewall bulge in the mesh's own units (`makeWheelMaterial`). */
   private readonly tyres: THREE.InstancedInterleavedBuffer;
   private readonly capacity: number;
+  /** How far each wheel's hub went since the last drawn frame; null until a WebGPU frame that needs the motion asks. */
+  private travels: TravelRows | null = null;
   private n = 0;
   /** Whether a wheel packed since `begin` changed what each buffer holds: a buffer that stood still is not sent. */
   private matricesMoved = false;
@@ -72,6 +76,16 @@ class WheelLane {
     // A player's rim colour (`userData.rim` on the wheel, `car-look.ts`) tints the instance: the alloy takes it, the black tyre stays black.
     this.mesh.setColorAt(0, UNTINTED);
     this.mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    keepTravel(this.mesh, () => this.travelRows().texture);
+  }
+
+  private travelRows(): TravelRows {
+    return (this.travels ??= new TravelRows(this.capacity));
+  }
+
+  /** The wheel `add` packs next went `gone` since the last drawn frame. */
+  went(gone: THREE.Vector3): void {
+    this.travelRows().set(this.n, gone);
   }
 
   begin(): void {
@@ -113,6 +127,12 @@ class WheelLane {
     if (resized || this.tyresMoved) uploadRange(this.tyres, 0, n * TYRE_FLOATS);
     if (resized || this.tintsMoved) uploadRange(mesh.instanceColor!, 0, n * 3);
   }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+    this.travels?.texture.dispose();
+  }
 }
 
 /** The shadow proxy's prism is twelve-sided, of equal area to the tyre's circle so the shadow keeps its size. */
@@ -151,7 +171,7 @@ export class WheelBatch {
    * Each wheel's angle at its last change and the turn that change made: the turn between two drawn frames is what the
    * eye sees. A second `sync` in the same frame (a render pass per target) finds no change and keeps the step.
    */
-  private readonly turn = new WeakMap<THREE.Object3D, { angle: number; step: number }>();
+  private readonly turn = new WeakMap<THREE.Object3D, { angle: number; step: number; hub: HubTrail | null }>();
 
   /** `isFar`: whether the distance detail has cut a car to its body (`CarDetail.isFar`): its wheels are drawn far wheels. */
   constructor(capacity: number, isFar: (car: DeformableCar) => boolean) {
@@ -200,8 +220,9 @@ export class WheelBatch {
   /**
    * Pack the shown wheels of `cars` (world matrices must be current); a car the detail has cut gets the far wheel. `renderer` is the one drawing: its shadow pass is hooked once.
    * A wheel on its hub and down (`wheelsDown`) carries its class's rest load as a flattened foot at its hub-frame bottom.
+   * `frame`: the number of the WebGPU frame being drawn whose velocity pass reads how far each hub went (`GpuFrame.motionFrame`).
    */
-  sync(cars: readonly DeformableCar[], renderer: ShadowPass | null): void {
+  sync(cars: readonly DeformableCar[], renderer: ShadowPass | null, frame = NO_MOTION): void {
     if (renderer === null) this.seatOnShadowLayer();
     else if (this.attached !== renderer) this.attach(renderer);
     for (const lane of this.near) lane.begin();
@@ -225,7 +246,7 @@ export class WheelBatch {
           onHub ||= p === car.group;
         }
         let t = this.turn.get(w);
-        if (!t) this.turn.set(w, (t = { angle: w.rotation.x, step: 0 }));
+        if (!t) this.turn.set(w, (t = { angle: w.rotation.x, step: 0, hub: null }));
         if (w.rotation.x !== t.angle) {
           t.step = w.rotation.x - t.angle;
           t.angle = w.rotation.x;
@@ -235,6 +256,7 @@ export class WheelBatch {
         const loaded = onHub && ((car.wheelsDown >> i) & 1) !== 0;
         // The body's down in the spun wheel's frame: the foot stays at the bottom however far the wheel has turned.
         const spin = w.rotation.x;
+        if (frame !== NO_MOTION) lane.went((t.hub ??= new HubTrail()).follow(w.matrixWorld, frame, car.placements));
         lane.add(
           world,
           spokeSmear(t.step),
@@ -257,9 +279,9 @@ export class WheelBatch {
   dispose(): void {
     this.detach?.();
     this.attached = null;
-    for (const mesh of this.meshes) {
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
+    for (const lane of this.near) lane.dispose();
+    this.far.dispose();
+    this.shadow.geometry.dispose();
+    this.shadow.dispose();
   }
 }

@@ -61,6 +61,9 @@ export class PostChains<Output> {
   }
 }
 
+/** How long the motion blur's shutter stands open (s): in seconds and not in frames, so 60 and 240 frames a second smear alike. */
+const SHUTTER_SECONDS = 0.011;
+
 /** The composite's strengths for this frame, written by `PostFX.render` and read by the pipeline's uniform nodes: plain numbers, so a frame writes without allocating. */
 export class PostDrive {
   bloom = 0;
@@ -75,7 +78,13 @@ export class PostDrive {
   letterbox = 0;
   /** The blue noise's phase (0 to 1), stepped each frame. */
   phase = 0;
+  /** The frame's wall time (s), and how fast what the picture follows goes (m/s): the motion blur's length. */
+  frameSeconds = 0;
+  pace = 0;
+  shutter = SHUTTER_SECONDS;
   readonly center = new THREE.Vector2(0.5, 0.5);
+  /** The number of the frame being drawn, one more each `GpuFrame.draw`. */
+  drawn = 0;
 }
 
 /** Builds the pipeline for `scene` seen by `camera`, its scene pass with `samples` of MSAA, upscaling from `fraction` of the canvas per side when `upscaled`, with the post chain `kind`, whose strengths it reads from `drive`. */
@@ -102,6 +111,8 @@ export class GpuFrame {
   /** The MSAA samples the scene has at native size under each post chain, asked when the pipelines are built. */
   samplesOf: (kind: PostKind) => number = () => 0;
   private readonly makePipeline: PipelineMaker;
+  /** Every pipeline writes the scene's motion, not only the upscaled one. */
+  private readonly alwaysMoves: boolean;
   /** The native pipeline each post chain draws with: one, shared, where their samples are the same. */
   private native: Record<PostKind, Kept> | null = null;
   private upscaledKept: Kept | null = null;
@@ -110,13 +121,13 @@ export class GpuFrame {
   private builtScene: THREE.Scene | null = null;
   private builtCamera: THREE.Camera | null = null;
   private upscaled = false;
-  private drawn = 0;
   private fraction = 1;
   private kind: PostKind = "none";
   private compiling: Promise<void> = Promise.resolve();
 
-  constructor(makePipeline: PipelineMaker) {
+  constructor(makePipeline: PipelineMaker, alwaysMoves = false) {
     this.makePipeline = makePipeline;
+    this.alwaysMoves = alwaysMoves;
   }
 
   /** Whether the scene is drawn at `fraction` (0 to 1) of the canvas per side and reconstructed by the upscaler. A changed fraction resizes the upscaled pass in place (the upscaler follows it). */
@@ -134,13 +145,13 @@ export class GpuFrame {
   }
 
   draw(scene: THREE.Scene, camera: THREE.Camera): void {
-    this.drawn++;
+    this.drive.drawn++;
     this.pickFor(scene, camera).pipeline.render();
   }
 
-  /** The number of the frame being drawn, the same in every render of the scene it makes (the shadow pass's too), for what keeps last frame's data for the upscaler; `NO_MOTION` when drawing native, which reads none. */
+  /** The number of the frame being drawn, the same in every render of the scene it makes (the shadow pass's too), for what keeps last frame's data for the motion target; `NO_MOTION` when the pass that draws has none. */
   get motionFrame(): number {
-    return this.upscaled ? this.drawn : NO_MOTION;
+    return this.upscaled || this.alwaysMoves ? this.drive.drawn : NO_MOTION;
   }
 
   /** The drawing pipeline's upscaler: null when drawing native or before the first draw. */
