@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
@@ -46,10 +46,12 @@ function drawnAt(id: number): THREE.Matrix4 {
   return rig.engine["heldArt"].matrixOf(id, 0, new THREE.Matrix4());
 }
 
-/** The city's rows have no litter: what a row before left lying is none of this one's. */
+/** The city's rows have no litter, nor any on its way to them: what a row before left lying is none of this one's. */
 function sweep(): void {
   const { state } = rig.engine["openWorld"].city!;
   for (let slot = litterNear(state, 0, 0, Infinity); slot >= 0; slot = litterNear(state, 0, 0, Infinity)) takeLitter(state, slot);
+  const kept = state.events.filter(({ kind }) => kind !== EVENT_KIND.litterDown && kind !== EVENT_KIND.litterUp);
+  state.events.splice(0, state.events.length, ...kept);
 }
 
 /** What lies nearest him within `reach` m: the city's litter or a thing this machine keeps. */
@@ -246,6 +248,8 @@ describe("given him on foot before his car's bonnet with a cup", () => {
     standAtNose();
     hands().take(HELD.cup);
     rig.run(1);
+    // Nothing renders here, so nothing else brings the car's meshes to where it stands for a ray to meet.
+    rig.cars()[0]!.group.updateMatrixWorld(true);
     rig.press("KeyG");
     rig.run(1);
     const cup = lying();

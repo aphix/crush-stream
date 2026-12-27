@@ -7,7 +7,11 @@ import { PARTS } from "./ragdoll-body.ts";
 import { smoothstep } from "./walker-math.ts";
 
 /** What poses bodies: the ragdoll pool's dummies, the crowd or the players drawn as figures. False: nothing draws that body. */
-export type Bodies = { partPoint(body: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): unknown };
+export type Bodies = {
+  partPoint(body: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): unknown;
+  /** `DummyMesh.closeHand`. */
+  closeHand(body: number, round: number, axis: THREE.Vector3): void;
+};
 
 /** The other hand's part (`PARTS`). */
 const OTHER = 3;
@@ -60,12 +64,14 @@ export function unseenPalm(id: number, place: { x: number; y: number; z: number;
   forearm.z = cos;
 }
 
-/** Thing `id` as it is in the hand of body `body`, facing `yaw`, `use` through a use of it (`ActivityPose.use`), into `out`; false while nothing draws the body. */
+/** Thing `id` as it is in the hand of body `body`, facing `yaw`, `use` through a use of it (`ActivityPose.use`), into `out`, the hand closed round it; false while nothing draws the body. */
 export function poseHeld(bodies: Bodies, body: number, id: number, yaw: number, use: number, out: THREE.Matrix4): boolean {
   if (!palmOf(bodies, body, id, yaw, _at)) return false;
-  const { carry } = heldItem(id);
+  const { carry, round } = heldItem(id);
   if (carry === "ear") turnWithHand(bodies, body, id);
   else _turn.setFromEuler(_euler.set(carry === "upright" ? -SIP.tilt * raisedAt(use) ** 2 : carry === "pole" ? -POLE_LEAN : 0, yaw, 0, "YXZ"));
+  // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
+  if (round > 0) bodies.closeHand(body, round, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
   out.compose(_at, _turn, ONE);
   return true;
 }

@@ -114,6 +114,12 @@ export class CivilianArt {
     return true;
   }
 
+  /** The hand of civilian `civilian` that holds things is closed (`DummyMesh.closeHand`), if a dummy draws them. */
+  closeHand(civilian: number, round: number, axis: THREE.Vector3): void {
+    const slot = this.slotOf[civilian]!;
+    if (slot !== NO_SLOT) this.meshOf(slot).closeHand(this.indexIn(slot), round, axis);
+  }
+
   /** Draw the crowd as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last frame: once a frame, after the crowd's step. `held` (per civilian, 1: a physical body in the dummies' world stands for her) draws none of them here. */
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held: Uint8Array | null = null): void {
     const count = Math.min(poses.count, this.capacity);

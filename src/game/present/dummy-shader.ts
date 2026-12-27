@@ -3,7 +3,7 @@ import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_N
 import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
-import { CLOSED_AT, closeHandGlsl, HOLDING } from "./hand-close.ts";
+import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
@@ -54,7 +54,7 @@ void dollSkin(out vec3 p, out vec3 n) {
   }
   if ((bones.z < 0.5 ? a : b) == ${HOLDING}) {
     float closed = dollTexel(${CLOSED_AT}).w;
-    if (closed > 0.0) dollCloseHand(shaped, shapedNormal, flags, closed);
+    if (closed > 0.0) dollCloseHand(shaped, shapedNormal, flags, closed, vec2(dollTexel(${LEAN_OUT_AT}).w, dollTexel(${LEAN_UP_AT}).w));
   }
   int role = int(roleKind.x + 0.5);
   vec4 cuts = dollTexel(${CUTS_AT});

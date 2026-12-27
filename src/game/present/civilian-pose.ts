@@ -1,6 +1,5 @@
 import { ACTIVITY_OPEN_ENDED, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { heldItem } from "../world/openworld/held-items.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -67,7 +66,6 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.surface = poses.surfaceY[civilian]! - pose.y;
   pose.floor = poses.floorY[civilian]! - pose.y;
   pose.held = poses.held[civilian]!;
-  mesh.closeHand(slot, heldItem(pose.held).round);
   pose.use = poses.use[civilian]!;
   pose.variant = poses.look[civilian]!;
   smoothing.refreshNerve(poses.look, civilian);

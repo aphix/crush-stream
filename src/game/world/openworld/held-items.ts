@@ -59,7 +59,7 @@ const HELD_ITEMS = {
   bottle: { ...DRINK, name: "Bottle", ...against(0.031), uses: 6, throwSpeed: 12, litter: "bottle" },
   glass: { ...DRINK, name: "Glass", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
   takeaway: { ...DRINK, name: "Takeaway", ...against(0.046), use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
-  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.024, 0, 0], use: "call", throwSpeed: 11, setDown: true },
+  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.037, -0.01, 0], use: "call", throwSpeed: 11, setDown: true },
   broom: { ...WEAPON, name: "Broom", carry: "pole", ...against(0.0175), up: TO_THUMB, use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
   litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true },
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },

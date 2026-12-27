@@ -130,6 +130,8 @@ type CrowdArt = {
   dressOf?: ((row: number, out: DriverLook) => void) | null;
   /** Where a point of a row's part was last posed (`CivilianArt.partPoint`); art that poses no bodies leaves it. */
   partPoint?(row: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean;
+  /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
+  closeHand?(row: number, round: number, axis: THREE.Vector3): void;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -484,10 +486,16 @@ export class OpenWorldDirector {
   }
 
   /** The players drawn as figures (this machine's own too), by their car, for a hand's place. */
-  readonly playerFigures: Bodies = { partPoint: (car, part, rest, out) => this.playersArt?.partPoint?.(car, part, rest, out) === true };
+  readonly playerFigures: Bodies = {
+    partPoint: (car, part, rest, out) => this.playersArt?.partPoint?.(car, part, rest, out) === true,
+    closeHand: (car, round, axis) => this.playersArt?.closeHand?.(car, round, axis),
+  };
 
   /** The crowd's figures, for a hand's place. */
-  private readonly figures: Bodies = { partPoint: (row, part, rest, out) => this.art?.partPoint?.(row, part, rest, out) === true };
+  private readonly figures: Bodies = {
+    partPoint: (row, part, rest, out) => this.art?.partPoint?.(row, part, rest, out) === true,
+    closeHand: (row, round, axis) => this.art?.closeHand?.(row, round, axis),
+  };
 
   /** What resident `resident` holds as she is drawn, by her body in `pool` where she has one, into `out`; false for empty hands or nobody drawn. */
   heldBy(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
