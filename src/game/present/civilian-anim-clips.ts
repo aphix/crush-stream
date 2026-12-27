@@ -351,23 +351,27 @@ const HEAD_LEVEL = 0.6;
  * and leant to the side a stout man's thigh is through the floor.
  */
 const DUCK_HEAD = 1;
-/** Seated, she turns her chest this far (rad) to the door while her hand is on its inner handle: square to the nose her elbow bends back through her chest. */
+/** She turns her chest this far (rad) to the door while her hand is on a handle: seated square to the nose her elbow bends back through her chest. */
 const DOOR_TWIST = -DRIVER_SIDE * 0.25;
+/** At the outer handle she stands this far turned (rad) from facing the car: square to it, the hatchback's is 12 cm out of her reach. */
+const TO_HANDLE = DRIVER_SIDE * 0.8;
+/** She leans this far (rad) to the outer handle: the hatchback's is the lowest and furthest from her spot. */
+const HANDLE_LEAN = 0.2;
 /** How high a foot is lifted: its keys in shares of the car's cabin floor's height, 1 standing on it. It crosses the sill at 1: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
 const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(leg(group, "raise"), ...pairs), ofFloor: true });
 
-/** Into the car by the driver's door: a hand on the handle as it opens, a step back along the car out of its way, round until her side is to it, the right foot in over the sill, down onto the seat, the left foot after it, a hand on the inner handle to pull it shut. */
+/** Into the car by the driver's door: a hand on the handle to pull it, let go as it swings, a step back along the car out of its way, round until her side is to it, the right foot in over the sill, down onto the seat, the left foot after it, a hand on the inner handle to pull it shut. */
 const CAR_IN: ClipSpec = {
   blendIn: 0.25,
   blendOut: 0,
   side: "right",
   tracks: [
-    track(CHANNEL.torsoTwist, 0, 0, 1.9, 0, 2.2, DOOR_TWIST),
-    track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.85, 1, 1, 0),
+    track(CHANNEL.torsoTwist, 0, 0, 0.25, DOOR_TWIST, 0.35, DOOR_TWIST, 0.75, 0, 1.9, 0, 2.2, DOOR_TWIST),
+    track(CHANNEL.reachOutsideHandle, 0, 0, 0.25, 1, 0.5, 1, 0.62, 0),
     track(CHANNEL.reachInsideHandle, 0, 0, 2, 0, 2.2, 1, 2.6, 1),
     track(CHANNEL.shiftForward, 0, 0, 0.91, 0, 2, SEAT_FORWARD),
-    track(CHANNEL.shiftSide, 0, 0, 0.3, 0, 0.75, BEHIND_DOOR, 1.13, BEHIND_DOOR, 1.69, SEAT_ASIDE),
-    track(CHANNEL.bodyYaw, 0, 0, 0.8, 0, 1.17, ALONG_DOOR, 1.43, ALONG_DOOR, 2.12, TURN_TO_FRONT),
+    track(CHANNEL.shiftSide, 0, 0, 0.4, 0, 0.78, BEHIND_DOOR, 1.13, BEHIND_DOOR, 1.69, SEAT_ASIDE),
+    track(CHANNEL.bodyYaw, 0, 0, 0.25, TO_HANDLE, 0.8, TO_HANDLE, 1.17, ALONG_DOOR, 1.43, ALONG_DOOR, 2.12, TURN_TO_FRONT),
     track(CHANNEL.seat, 0, 0, 1.14, 0, 2.05, 1),
     hold(CHANNEL.plant, 1),
     track(leg(MAIN, "footZ"), 0, 0, 0.85, 0, 1.28, CAR_DOOR.footAhead),
@@ -375,25 +379,26 @@ const CAR_IN: ClipSpec = {
     track(leg(OTHER, "footZ"), 0, 0, 1.17, 0, 1.59, 0.67, 1.79, CAR_DOOR.footAhead),
     track(leg(OTHER, "out"), 0, 0, 1.17, 0, 1.59, 0.1, 1.79, 0),
     liftTrack(OTHER, 0, 0, 1.17, 0, 1.44, 1),
-    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.08, 1.05, 0.1, 1.4, SEATED_PITCH, 1.95, SEATED_PITCH, 2.35, RECLINED),
+    track(CHANNEL.torsoPitch, 0, 0, 0.25, HANDLE_LEAN, 0.35, HANDLE_LEAN, 0.75, SEATED_PITCH, 1.05, 0.1, 1.4, SEATED_PITCH, 1.95, SEATED_PITCH, 2.35, RECLINED),
     track(CHANNEL.headPitch, 0, 0, 1.01, 0, 1.5, DUCK_HEAD, 2, DUCK_HEAD, 2.35, HEAD_LEVEL),
     ...bothArms("swing", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_SWING)),
     ...bothArms("elbow", (channel) => track(channel, 0, 0, 1.06, 0, 1.72, LAP_ELBOW)),
   ],
 };
 
-/** Out of the car: a hand on the inner handle pushes the door open, the left foot out over the sill, up and round and out onto it, the right foot after it, a hand on the outer panel shoves it shut. She starts seated and ends standing at the door spot. */
+/** Out of the car: a hand on the inner handle shoves the door, which swings on open, the left foot out over the sill, up and round and out onto it, the right foot after it, a hand by the door's rear edge shoves it shut. She starts seated and ends standing at the door spot. */
 const CAR_OUT: ClipSpec = {
   blendIn: 0,
   blendOut: 0.3,
   side: "right",
   tracks: [
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
-    track(CHANNEL.reachInsideHandle, 0, 1, 0.75, 1, 0.95, 0),
-    track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.7, 1, 2.1, 1, 2.3, 0),
+    // Let go before the door is half open: followed to its stop, a man's arm folds into his chest.
+    track(CHANNEL.reachInsideHandle, 0, 1, 0.45, 1, 0.57, 0),
+    track(CHANNEL.reachOutsidePanel, 0, 0, 1.5, 0, 1.65, 1, 2.08, 1, 2.28, 0),
     track(CHANNEL.shiftForward, 0, SEAT_FORWARD, 0.62, SEAT_FORWARD, 1.63, 0),
     track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.81, SEAT_ASIDE, 1.5, BEHIND_DOOR, 1.82, BEHIND_DOOR, 2.23, 0),
-    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.08, ALONG_DOOR, 1.48, ALONG_DOOR, 1.89, 0),
+    track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.7, TURN_TO_FRONT, 1.08, ALONG_DOOR, 1.55, ALONG_DOOR, 1.97, 0),
     track(CHANNEL.seat, 0, 1, 0.8, 1, 1.5, 0),
     hold(CHANNEL.plant, 1),
     track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.85, CAR_DOOR.footAhead, 1.01, 0.66, 1.38, 0),

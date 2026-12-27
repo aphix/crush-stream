@@ -39,7 +39,7 @@ const CAR_FLOOR_HEIGHT = 0.42;
 const HEAD_TURN_LIMIT = Math.PI / 2;
 const HEAD_PITCH_LIMIT = Math.PI / 4;
 /** Seconds into the clips whose extremes are read: the punch's guard, wind-up and full reach, the block, the hit's head snap and arm throw, the flinch, the leaning stoop sitter, the car's step in and duck, the phone and the cuffs. */
-const CLIP_AT_S = { guard: 0.12, wind: 0.18, reach: 0.36, block: 0.8, hitHead: 0.1, hitArm: 0.4, recoil: 0.3, stoopLap: 1, stoopLean: 4.5, carInStep: 0.9, carInDuck: 1.3, carInSeat: 1.7, carOutPush: 0.6, carOutDuck: 1.4, phone: 2, cuffed: 3 } as const;
+const CLIP_AT_S = { guard: 0.12, wind: 0.18, reach: 0.36, block: 0.8, hitHead: 0.1, hitArm: 0.4, recoil: 0.3, stoopLap: 1, stoopLean: 4.5, carInStep: 0.9, carInDuck: 1.3, carInSeat: 1.7, carOutPush: 0.4, carOutDuck: 1.4, phone: 2, cuffed: 3 } as const;
 
 /** Every pose a figure can be put in: the rest (every part standing), the civilians' walk and run at their strides' extremes and as the legs pass, her sit, her kneel, the guards' aim and the seated driver; then the fight, flinch, stoop, car, phone, cuff and head-turn extremes. */
 export const POSE_NAMES = [
