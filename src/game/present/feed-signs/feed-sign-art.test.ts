@@ -71,7 +71,7 @@ describe("given a city whose first home puts a banner out", () => {
     art.dispose();
   });
 
-  // mutation: sed -i 's/this.loud\[made\] = sign === SIGN.party || sign === SIGN.deckLights ? 1 : 0;/this.loud[made] = 1;/' src/game/present/feed-signs/feed-sign-art.ts
+  // mutation: sed -i 's/(sign === SIGN.party || sign === SIGN.deckLights)/(sign !== SIGN.none)/' src/game/present/feed-signs/feed-sign-art.ts
   it("when a party is on, then its music is near at the door, half gone eight metres off and silent down the street, and a banner makes none", () => {
     const state = createCityState(3, map, 60);
     const art = new FeedSignArt(map.places, []);

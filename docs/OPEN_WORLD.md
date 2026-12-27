@@ -442,6 +442,91 @@ milliseconds a frame at 50, 150 and 300 civilians. A look word that is all ones 
 - **Shop signs** (always on, `present/openworld-shop-signs.ts`): every business inside the walls (`isBusiness`: a building that is not a home) gets a sign with its `Place.name` and a line of what it sells, by its `style` then its `sector` (a trade the table does not know gets a colour from its name and its sector as the line). All signs are cells of one atlas texture (96 px a metre, rows of up to 2048 px) drawn by one mesh: one draw call. The sign is a 1 m band from 2.9 m up on the building's drawn street wall (`drawnHalf`, short of the footprint's edge), 0.1 m proud of it, as wide as that wall less `FACE_MARGIN` (0.4 m) at each end (`frontWallRoom`) and at most 10.6 m: over the door where it fits, else slid along the wall until it does (`onFrontFace`; an interior's door stands off the wall's middle, so a sign centred on it ran past the corner); a shopfront's own sign-band geometry can take `ShopSigns.texture` and `uvRect(placeIndex)` instead of the panels.
 - **Names** (the Track debug button, `Debug views > Track`): while it is on, every named place inside the walls prints its name over its door on its front face, its plate kept `FACE_MARGIN` inside the drawn wall's ends (so a rowhome's name, wider than the room beside its door, is centred on its wall): a home's under the 3.6 m ground storey's top, a business's over its sign band, a place with no front (park, alley, yard, bus stop) at head height over its door point, written on both sides. Two places that share a door (a house and its roof deck) stack. The names are quads from one glyph atlas drawn in the track debug's label style (`drawOutlinedText`), inked by the kind of place, in 64 m chunks: a chunk is one draw call, hidden while past 120 m from the eye or, when a sight field is given, unseen. They are built the first time the button is on and cost nothing while it is off. Presentation only: nothing here reaches the sim or the wire.
 
+## What a feed leaves in the street (`ai/civilians/feed-shown.ts`, `feed-signs.ts`, `present/feed-signs/`)
+
+Every line of a person's feed can be seen by walking past: a **sign** at a place (a banner, bin bags at the kerb, a mast on a roof), a **mark** on the body (a black eye, a bandage, an arm in plaster, mourning clothes) or an **act** at the end of a walk. `LOG_SHOWN` and `WALK_SHOWN` are the closed lists: a new life event, need or purpose without a row there does not compile, and a row that shows nothing fails `feed-signs.test.ts`.
+
+- **A sign is a reading.** `logHistory` hands each new line to `raiseFeedSigns`, which writes the sign, the spot and the tick it comes down into the city's state (`signOf`, `signUntil`: a slot for each of the 13 `SIGN_SPOTS` of each place). `SIGNS` in the spine says for each sign its words, its spot, how many game hours it stands and in which hours of the day it is seen. No draw is made for it: gender and traits decide where a row asks for them. A later sign takes the spot of an earlier one, except that a sign the neighbours answer to is never replaced by one they do not (washing does not end a party).
+- **Two stand for good:** the pirate radio's mast and dish on Dee's roof (its red lamp and its ON AIR board are lit after each broadcast that somebody complains of) and Sal's pigeon coop. FOR RENT hangs on a home whose last people moved out.
+- **The neighbours answer.** Whoever wants company or a row picks, among the homes in reach, one whose sign asks for it (`SIGN_CALL`): a visit after a birth, a wedding, a death, a homecoming, a move or good news at work, a row at the door of a party. At eleven at night a party keeps everyone at home within 25 m of it up (`keepNeighboursUp`): the line `keptAwake`, an angry mood, TURN IT DOWN in the window.
+- **Light and music.** A house with a party counts three more people awake, so its windows are lit. The music is the eighth layer of the background sound (`party`, `ambient-loops.ts`): a kick and a bass note, what a brick wall lets through, under a murmur. At nine in the evening the background at the door is 5 dB louder, at half the music (eight metres off) 2 dB, past 60 m unchanged.
+- **Every machine alike.** The signs are computed by the brain from the rows, so a client that replays the host's log has the same ones; the worker sends the changed slots with each tick (`TickAnswer.signs`).
+- **Drawn as one.** `FeedSignArt` packs the signs near the eye into one `PackedMesh` (the interiors' own), with one material and one lettered canvas (`feed-sign-atlas.ts`): two draws, the picture's and the shadow's, however many are up. It is not a `BatchedMesh`, because Firefox lacks `WEBGL_multi_draw` and draws one of those sign by sign. What stands on a roof or over a door is drawn within 220 m, the rest within 70 m. A frame in which no sign changed and the eye moved under 5 m does no work beyond a few compares. `signStands` finds each spot on each kind of place: a rowhome's bay and stoop, round a shop's door, the way in of a lot without a building; the kerb spot is the one farthest from trees, lamps and hydrants. Signs have no collider.
+
+Measured over six game days on the city's map, three seeds, from the third day on. "Round an eye" is what the two distances let through at four spots of the map, before anything is hidden behind a house.
+
+| People | Signs up at once, mean (most) | Drawn round an eye, mean (most) | Triangles round an eye, mean (most) | Ticks with a sign changing | Kept awake a day |
+|---|---|---|---|---|---|
+| 60 | 31 (59) | 6 (15) | 1,535 (4,228) | 1.3 % | 0.1 |
+| 150 | 70 (122) | 17 (42) | 4,267 (10,320) | 2.5 % | 0.6 |
+| 300 | 123 (223) | 28 (63) | 6,396 (13,926) | 4.6 % | 0.8 |
+
+In the real engine (High, Tasker Street, seed 1, the same frame with the signs hidden): 29 signs in range at one in the afternoon add 2 draws and 17,142 triangles, 14 at eight in the evening add 2 draws and 9,672, both with the shadow pass, which draws every triangle a second time. In node, crossing a city of 300 at 20 m/s, a frame that reads the distances again costs 0.08 ms (0.8 ms at most), any other about 130 ns.
+
+| Entry | Seen before | Left to be seen (where, how long) |
+|---|---|---|
+| moved into the neighbourhood | nothing | moving boxes at the kerb (home, kerb, 12 h) |
+| was born | nothing | a banner: IT'S A GIRL (home, front wall, 48 h); a banner: IT'S A BOY (home, front wall, 48 h) |
+| got a job | nothing | balloons on the rail (home, stoop rail, 16 h) |
+| retired from work | nothing | a lawn chair out front (home, sidewalk, 48 h, from 8 to 21); a well-kept flower bed (home, bed at the front, 120 h); a sign in the window: HELP WANTED (the place, window, 72 h) |
+| lost a job | nothing | a box of desk things on the step (home, step, 24 h); a sign in the window: HELP WANTED (the place, window, 72 h); a tag sprayed on the wall (aggressive people only; the place, low on the wall, 72 h); the flower bed has gone wild (slack people only; home, bed at the front, 96 h) |
+| was promoted | nothing | balloons on the rail (home, stoop rail, 16 h); a party: lights and music (sociable people only; home, over the door, 27 h, from 18 to 3) |
+| started seeing someone | nothing | roses on the step (home, step, 20 h) |
+| broke up | nothing | bin bags and a guitar at the kerb (home, kerb, 24 h) |
+| got married | nothing | a banner: JUST MARRIED (home, front wall, 48 h); a party: lights and music (home, over the door, 27 h, from 18 to 3) |
+| had a baby | nothing | a pram by the front (home, sidewalk, 72 h, from 7 to 21) |
+| moved house | nothing | moving boxes at the kerb (home, kerb, 12 h) |
+| was injured | nothing | an arm in plaster (on the body) |
+| got better | nothing | a pair of crutches put out at the kerb (home, kerb, 24 h) |
+| was knocked down by a car | thrown by the car, the ambulance | a bandage (on the body) |
+| came back from hospital | nothing | a banner: WELCOME HOME (home, front wall, 24 h) |
+| the workplace shut | its shop sign dark | the window is boarded up (the place, window, 48 h); traffic cones round the damage (the place, kerb, 36 h) |
+| the workplace reopened | its shop sign lit again | a board outside: OPEN AGAIN (the place, sidewalk, 24 h) |
+| lost someone close | nothing | a black-ribboned wreath on the door (home, door, 72 h); candles and lilies on the step (home, step, 48 h); mourning clothes (on the body) |
+| family was knocked down | nothing | get-well flowers on the step (home, step, 48 h) |
+| a car wrecked the stoop | nothing | broken stone where a car hit the stoop (the place, step, 48 h); traffic cones round the damage (the place, kerb, 36 h) |
+| the midnight radio's static | nothing | the red lamp on the mast is lit: on the air (the radio's house, mast, 5 h); a sign in the window: TURN IT DOWN (very aggressive people only; home, window, 24 h) |
+| came back on the bus | she stands at the stop | a suitcase just off the bus (the place, sidewalk, 2 h) |
+| lifted something from a shop | she walks out of the shop | a sign in the window: SMILE, YOU'RE ON CAMERA (the place, window, 48 h) |
+| mugged someone | the two at the door | the blinds are down (home, window, 6 h) |
+| broke into a car | she stands by the car | broken car glass in the gutter (the place, kerb, 24 h) |
+| was mugged | the two at the door | a poster on a post: WANTED (the place, kerb, 48 h); a black eye (on the body) |
+| the car was broken into | nothing | broken car glass in the gutter (the place, kerb, 24 h) |
+| the shop was robbed | nothing | a sign in the window: SMILE, YOU'RE ON CAMERA (the place, window, 48 h) |
+| reported a crime | she stands at the door | a police board: DID YOU SEE IT? (the place, kerb, 16 h) |
+| ran home from trouble | she runs home | shopping dropped on the sidewalk (the place, sidewalk, 4 h) |
+| was arrested | cuffed and led away | a sign in the window: FREE HER (home, window, 24 h); a sign in the window: FREE HIM (home, window, 24 h) |
+| was let out of custody | she walks home | a banner: WELCOME HOME (home, front wall, 24 h) |
+| got into a fight | the fight | a black eye (on the body); swinging a punch (the act) |
+| fought a stranger | the fight | a black eye (on the body) |
+| fought someone on foot | the fight | a black eye (on the body) |
+| was arrested for jaywalking | cuffed and led away | a police board: USE THE CROSSWALK (the place, kerb, 16 h) |
+| saw trouble outside | she flinches and looks on | flinching back from danger (the act) |
+| called an ambulance | she phones | phoning for an ambulance (the act) |
+| had enough and walked out of the job | she stands outside | a box of desk things on the step (home, step, 24 h); a sign in the window: HELP WANTED (the place, window, 72 h); a tag sprayed on the wall (aggressive people only; the place, low on the wall, 72 h) |
+| saw a workmate walk out | nothing | a sign in the window: HELP WANTED (her work, window, 72 h) |
+| stayed away from work | nothing | a lawn chair out front (home, sidewalk, 48 h, from 8 to 21) |
+| woke with a hangover | nothing | empty bottles on the step (home, step, 10 h); the flower bed has gone wild (slack people only; home, bed at the front, 96 h) |
+| broke up a fight | she steps between them | a bandage (on the body) |
+| a neighbour's party kept the house awake | nothing | a sign in the window: TURN IT DOWN (home, window, 24 h) |
+
+| Walk | Seen before | Left to be seen (where, how long) |
+|---|---|---|
+| go home to rest or sleep | the walk | washing out on the line (tidy people only; home, over the door, 10 h, from 8 to 19); going through a door (the act) |
+| Sal feeds the pigeons | the walk | pigeons lined up on the roof (the place, roof edge, 4 h) |
+| Biscuit the cat steals fish | the walk | fish bones by the door (the place, step, 8 h) |
+| Jamal puts up flyers for Pepper, a lost cat | the walk | a poster on a post: LOST CAT (the place, kerb, 48 h) |
+| the Okafors' Friday party | the walk | music and lights on the roof (the place, roof, 6 h, from 18 to 3) |
+| Vince fixes his van, again | the walk | a toolbox and tyres at the kerb (the place, kerb, 5 h) |
+| the tabby gang runs about | the walk | a bin knocked over (the place, kerb, 6 h) |
+| a dog chases the tabby gang | the walk | a bin knocked over (the place, kerb, 6 h) |
+| the mechanic comes out to look at a wreck | the walk | a toolbox and tyres at the kerb (the place, kerb, 5 h) |
+| a guest goes up to the Friday party | the walk | music and lights on the roof (the place, roof, 6 h, from 18 to 3) |
+| hangs about outside a shop | the walk | a tag sprayed on the wall (thrill-seeking people only; the place, low on the wall, 72 h); standing about (the act) |
+| runs home from trouble, or lies low when wanted | the walk | the blinds are down (home, window, 6 h) |
+
+The other walks are seen as the act at their end.
+
 ## Seen and unseen (`SightField`)
 
 `OpenWorldDirector.sight` (`present/openworld-sight.ts`, updated at the top of each frame) answers one question for everything that draws or streams: does a local eye see this? `seen(x, z, radius)` is true when the thing's column (the radius, 2 m tall, on flat ground) is inside some eye's view frustum and at least one of the lines from that eye to its top (through its middle and both sides across the view) clears every building box of the course (`hidingSight` of the course's solids: boxes 2.5 m or taller; the line's height against the roof counts, so a camera above sees over a block). A box an endpoint stands in never blocks that line. The boxes sit in a 16 m grid and each query walks the cells under its lines: no allocation, no per-id state.
@@ -618,6 +703,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | Drawing | `present/civilian-art.ts`, `civilian-dress.ts`, `civilian-pose.ts`, `civilian-figure.ts` |
 | Cats and dogs | placed `ai/civilians/animal-spot.ts`; drawn `present/animal-art.ts`, `animal-figure.ts` |
 | Trees and greenery: street trees, park trees, stoop plants | `world/openworld/openworld-{greenery,park-trees}.ts`, `present/street-trees.ts`, `DrawnPose` in `present/prop-tumble.ts` |
+| What a feed leaves in the street | rows `ai/civilians/feed-{shown,signs}.ts`, `SIGNS` in `resident-spine.ts`; drawn `present/feed-signs/` |
 | Signs: shop signs, names on the buildings | `present/openworld-shop-signs.ts`, `openworld-signs.ts` (the label style from `track-debug.ts`) |
 | Rowhome facade kit | `present/facade-bays.ts`, `facade-bay-parts.ts`, `facade-kit-atlas.ts`; plan and colliders `world/openworld/openworld-facade-solids.ts` |
 | Animation | `present/civilian-anim{,-clips,-rig,-channels}.ts`, `ai/civilians/civilian-activity.ts` |
