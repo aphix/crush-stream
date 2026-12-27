@@ -28,6 +28,7 @@ import {
   WRECK_LOCKOUT_SECONDS,
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
+import { spotSubject } from "./civilian-events.ts";
 import { heldOf, useOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
@@ -195,6 +196,15 @@ export class CivilianCrowd {
   raisePair(kind: number, first: number, second: number, seconds = this.seconds): void {
     if (!this.authority) return;
     this.log.logPair(kind, first, second, seconds);
+    this.log.postBatch();
+  }
+
+  /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
+  raiseLitter(kind: number, what: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(kind, what, this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
     this.log.postBatch();
   }
 

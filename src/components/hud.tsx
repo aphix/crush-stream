@@ -172,7 +172,7 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   return (
     <>
-      <Crosshair arms={state.foot?.arms ?? null} mouseLook={state.mouseLook} />
+      <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
       <FootPrompt foot={state.foot} button={touch ? null : state.pad !== null && state.padMapped ? "D-pad →" : "E"} pad={state.pad !== null && state.padMapped} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}

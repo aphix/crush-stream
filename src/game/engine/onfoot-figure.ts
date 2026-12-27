@@ -6,9 +6,8 @@ import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, isWeapon } from "../world/openworld/held-items.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
-import type { CupGrip } from "./cup-grip.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** A seat's are `stepIn` to `stepOut`; a clip is knelt or bought through, then he straightens. */
@@ -115,9 +114,10 @@ export class ActFigure {
     }
   }
 
-  holdCup(cup: CupGrip): void {
-    this.pose.held = cup.held ? HELD.cup : HELD.none;
-    this.pose.use = cup.use();
+  /** Thing `id` is in his hand, `use` through a use of it; a weapon is put by while he sits or kneels. */
+  holds(id: number, use: number): void {
+    this.pose.held = isWeapon(id) ? HELD.none : id;
+    this.pose.use = use;
   }
 
   /** It is over this instant: his own body is drawn. */

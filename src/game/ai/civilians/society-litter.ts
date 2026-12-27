@@ -65,12 +65,12 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** What lies in slot `slot` (`LITTER`), `NO_PIECE` when nothing does. */
-function litterKindAt(state: CityState, slot: number): number {
+export function litterKindAt(state: CityState, slot: number): number {
   return state.litter.ints[state.litter.pieceBase + slot * PIECE_INTS + PIECE.kind]!;
 }
 
 /** Puts a piece of `kind` down at (x, z), `y` m up (a bench, a table), in a free slot or the oldest piece's; its slot. */
-function dropLitter(state: CityState, kind: number, x: number, z: number, tick: number, y = 0): number {
+export function dropLitter(state: CityState, kind: number, x: number, z: number, tick: number, y = 0): number {
   const { litter } = state;
   let slot = 0;
   let oldest = Infinity;
@@ -92,13 +92,13 @@ function dropLitter(state: CityState, kind: number, x: number, z: number, tick: 
 }
 
 /** The piece in slot `slot` is picked up. */
-function takeLitter(state: CityState, slot: number): void {
+export function takeLitter(state: CityState, slot: number): void {
   state.litter.ints[state.litter.pieceBase + slot * PIECE_INTS + PIECE.kind] = NO_PIECE;
   state.litter.dirty = true;
 }
 
 /** The slot of the piece nearest (x, z) within `reach` m, -1 for none. */
-function litterNear(state: CityState, x: number, z: number, reach: number): number {
+export function litterNear(state: CityState, x: number, z: number, reach: number): number {
   const { ints, pieceBase } = state.litter;
   let best = -1;
   let bestGap = reach;

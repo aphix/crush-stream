@@ -1,6 +1,7 @@
 import { PLAYER_PUNCH_COOLDOWN, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
+import { isTasted } from "../world/openworld/held-items.ts";
 
 export type WeaponId = "fists" | "pistol" | "shotgun" | "rifle" | "hook";
 /** A gun: its name, the speed (m/s) a hit adds to the part it lands on (a showcase click is 6), its range (m), rays a shot, the half-angle (rad) they scatter in, seconds between shots, whether a held fire repeats, the push (N·s) a ray gives a car and the speed (m/s) it knocks a prop at. */
@@ -30,8 +31,12 @@ type ArmsHost = {
   /** Mouse capture as the `;` key drives it: whether it is on, and turning it on or off. */
   captured(): boolean;
   capture(on: boolean): void;
-  /** Fire goes to what he is doing or holds instead of the weapon: true when it was spent on that. */
-  use(): boolean;
+  /** What is in his hands (`HELD`); weapon `id` is taken in hand; the one there is put away, anything else kept (`OnFootHands`). */
+  held(): number;
+  wield(id: number): void;
+  sheathe(): void;
+  /** Fire goes to what he is doing or holds instead of the weapon, thrown if it can be (`throws`): true when it was spent on that. */
+  use(throws: boolean): boolean;
   /** One shot of `gun`, all its rays. */
   shoot(gun: Gun): void;
   /** Fire with the hook in hand: one end is placed. */
@@ -42,6 +47,8 @@ type ArmsHost = {
 
 /** A trigger past this is pulled. */
 const TRIGGER_PULLED = 0.5;
+/** With no aim on a touch screen, Fire held this long (s) throws what a tap would sip from. */
+const TOUCH_THROW_S = 0.4;
 /** The wheel control (LB, Tab) held this long (s) opens the weapon wheel; a shorter press is a tap. */
 const WHEEL_HOLD_S = 0.2;
 /** The stick, or the mouse travel, must reach this far (0 to 1) from the wheel's middle to pick a spoke. */
@@ -55,7 +62,6 @@ const SCROLL_STEP_PX = 100;
 export class OnFootArms {
   /** Aim is held. */
   aiming = false;
-  weapon: WeaponId = "fists";
   /** The wheel is open; the spoke picked (-1: none yet), as a `WEAPON_ORDER` slot. */
   wheelOpen = false;
   wheelPick = -1;
@@ -71,11 +77,17 @@ export class OnFootArms {
   private tookCapture = false;
   private cooldown = 0;
   private landIn = -1;
+  /** How long (s) a finger has been on Fire with something to sip from in hand, -1 for none. */
+  private touchFor = -1;
   private padFire = false;
   private padAim = false;
 
   constructor(host: ArmsHost) {
     this.host = host;
+  }
+
+  get weapon(): WeaponId {
+    return weaponAt(this.host.held());
   }
 
   /** Fire goes down: a left press with the mouse captured, a click with it free, the right trigger, the touch button. */
@@ -107,9 +119,17 @@ export class OnFootArms {
   /** The pad's triggers this frame (`offered`: the game offers the walk; false while paused). The poll merges the touch stick (up: RT, down: LT) and the pedals (gas: RT, brake: LT) into `pad.rt` and `pad.lt`, so a trigger counts only when it is above what the touch layout alone puts there. */
   pad(pad: PadState | null, touch: TouchPad, wheelKey = false, offered = true): void {
     const live = pad !== null && pad.connected;
-    const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || (touch.held & (1 << PAD_BUTTON.rt)) !== 0);
-    if (fire && !this.padFire) this.press();
-    if (!fire && this.padFire) this.release();
+    const touched = (touch.held & (1 << PAD_BUTTON.rt)) !== 0;
+    const fire = live && (pad.rt > Math.max(TRIGGER_PULLED, touch.gas, -touch.y) || touched);
+    if (fire && !this.padFire) {
+      if (touched && isTasted(this.host.held())) this.touchFor = 0;
+      else this.press();
+    }
+    if (!fire && this.padFire) {
+      if (this.touchFor >= 0) this.press();
+      this.touchFor = -1;
+      this.release();
+    }
     this.padFire = fire;
     const aim = live && pad.lt > Math.max(TRIGGER_PULLED, touch.brake, touch.y);
     if (aim !== this.padAim) {
@@ -129,7 +149,8 @@ export class OnFootArms {
   /** Once a frame: cooldowns run, a punch in flight lands, and everything is let go when the arms are no longer his. */
   frame(dt: number): void {
     if (!this.host.armed()) {
-      this.weapon = "fists";
+      this.host.sheathe();
+      this.touchFor = -1;
       this.wheelOpen = false;
       this.wheelDown = false;
       this.firing = false;
@@ -138,6 +159,13 @@ export class OnFootArms {
       return;
     }
     this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.touchFor >= 0) {
+      this.touchFor += dt;
+      if (this.touchFor >= TOUCH_THROW_S) {
+        this.touchFor = -1;
+        this.host.use(true);
+      }
+    }
     if (this.wheelDown && !this.wheelOpen) {
       this.wheelFor += dt;
       if (this.wheelFor >= WHEEL_HOLD_S) this.openWheel();
@@ -228,13 +256,8 @@ export class OnFootArms {
     this.host.changed();
   }
 
-  /** The weapon in his hand is put away: he needs the hand. */
-  putAway(): void {
-    if (this.weapon !== "fists") this.take("fists");
-  }
-
   private take(weapon: WeaponId): void {
-    this.weapon = weapon;
+    this.host.wield(slotOfWeapon(weapon));
     if (weapon !== "fists") this.lastOut = weapon;
     this.host.changed();
   }
@@ -256,7 +279,7 @@ export class OnFootArms {
 
   /** One shot of the weapon in hand. Fists: a punch, when the last one is done. */
   private fire(): void {
-    if (this.cooldown > 0 || this.host.use()) return;
+    if (this.cooldown > 0 || this.host.use(this.aiming)) return;
     if (this.weapon === "fists") {
       if (!this.host.punch()) return;
       this.cooldown = PLAYER_PUNCH_COOLDOWN;

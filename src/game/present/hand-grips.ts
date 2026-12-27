@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { heldItem } from "../world/openworld/held-items.ts";
+import { SIP } from "./civilian-anim-rig.ts";
+import { PARTS } from "./ragdoll-body.ts";
 import { smoothstep } from "./walker-math.ts";
 
 /** What poses bodies: the ragdoll pool's dummies, the crowd or the players drawn as figures. False: nothing draws that body. */
@@ -12,9 +14,21 @@ const OTHER = 3;
 /** The middle of a palm as the body stands at rest (m): out from the middle line, and up: past the forearm's box, half way down the drawn hand. */
 const PALM_OUT = 0.24;
 const PALM_UP = 0.715;
+/** Somebody nothing draws has his hand this far (m) ahead of him. Tuned by feel. */
+const UNSEEN_AHEAD = 0.3;
+/** A broom leans this far (rad) from who holds it, its head before his feet. */
+const POLE_LEAN = 0.25;
 
 const _rest = new THREE.Vector3();
 const _left = new THREE.Vector3();
+const _at = new THREE.Vector3();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _euler = new THREE.Euler(0, 0, 0, "YXZ");
+const _turn = new THREE.Quaternion();
+const _basis = new THREE.Matrix4();
+const ONE = new THREE.Vector3(1, 1, 1);
 
 /** Where the origin of thing `id`'s shape is in the hands of body `body` of `bodies` as it is posed now, facing `yaw`, into `out`: the one place a grip becomes a point. False while nothing draws the body. */
 export function palmOf(bodies: Bodies, body: number, id: number, yaw: number, out: THREE.Vector3): boolean {
@@ -28,6 +42,49 @@ export function palmOf(bodies: Bodies, body: number, id: number, yaw: number, ou
   return true;
 }
 
+/** The unit way the arm that holds things points in body `body`, elbow to hand, into `out`; false while nothing draws it. */
+export function forearmOf(bodies: Bodies, body: number, out: THREE.Vector3): boolean {
+  if (bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), out) === false) return false;
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PARTS[HOLDING].c[1], 0), _left);
+  out.sub(_left).normalize();
+  return true;
+}
+
+/** `palmOf` and `forearmOf` for somebody nothing draws: his hand held out ahead of his torso, which `place` has. */
+export function unseenPalm(id: number, place: { x: number; y: number; z: number; heading: number }, palm: THREE.Vector3, forearm: THREE.Vector3): void {
+  const { grip } = heldItem(id);
+  const sin = detSin(place.heading);
+  const cos = detCos(place.heading);
+  palm.x = place.x + cos * (PALM_OUT - grip[0]) + sin * UNSEEN_AHEAD;
+  palm.y = place.y + PALM_UP + grip[1] - PARTS[0].c[1];
+  palm.z = place.z - sin * (PALM_OUT - grip[0]) + cos * UNSEEN_AHEAD;
+  forearm.x = sin;
+  forearm.y = 0;
+  forearm.z = cos;
+}
+
+/** Thing `id` as it is in the hand of body `body`, facing `yaw`, `use` through a use of it (`ActivityPose.use`), into `out`; false while nothing draws the body. */
+export function poseHeld(bodies: Bodies, body: number, id: number, yaw: number, use: number, out: THREE.Matrix4): boolean {
+  if (!palmOf(bodies, body, id, yaw, _at)) return false;
+  const { carry } = heldItem(id);
+  if (carry === "ear") turnWithHand(bodies, body, id);
+  else _turn.setFromEuler(_euler.set(carry === "upright" ? -SIP.tilt * raisedAt(use) ** 2 : carry === "pole" ? -POLE_LEAN : 0, yaw, 0, "YXZ"));
+  out.compose(_at, _turn, ONE);
+  return true;
+}
+
+/** Into `_turn`: the thing's up axis where its row has it in the hand, its face (+z) away from the palm. */
+function turnWithHand(bodies: Bodies, body: number, id: number): void {
+  const { up } = heldItem(id);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), _left);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - up[0], PALM_UP + up[1], up[2]), _y);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - 1, PALM_UP, 0), _z);
+  _y.sub(_left);
+  _z.sub(_left);
+  _x.crossVectors(_y, _z);
+  _turn.setFromRotationMatrix(_basis.makeBasis(_x, _y, _z));
+}
+
 /** The parts of a sip or a bite: on its way up until the first, on its way down from the second. */
 const UP_BY = 0.25;
 const DOWN_FROM = 2 / 3;
@@ -35,4 +92,10 @@ const DOWN_FROM = 2 / 3;
 /** How near the mouth (0 as it is held, 1 at the lips) a thing is `use` through a sip or a bite (`ActivityPose.use`). */
 export function raisedAt(use: number): number {
   return smoothstep(Math.max(0, Math.min(1, use / UP_BY, (1 - use) / (1 - DOWN_FROM))));
+}
+
+/** How far through a use of `id` somebody is `seconds` after he began it (`CrowdPoses.use`): 0 once it is over. */
+export function useAfter(id: number, seconds: number): number {
+  const { useSeconds } = heldItem(id);
+  return seconds < useSeconds ? seconds / useSeconds : 0;
 }

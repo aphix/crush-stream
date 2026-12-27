@@ -6,7 +6,7 @@ import { CLIPS, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
@@ -739,8 +739,15 @@ function restHands(): void {
   }
 }
 
-/** The +x hand's fingertips with a thing carried upright (m): how far over the waist, ahead and out she holds it, clear over a table. Tuned by eye. */
-const UPRIGHT_HELD = { over: 0.28, ahead: 0.38, out: 0.2 } as const;
+/** The fingertips of the hand that holds something (both hands', of a load), by how it is carried (m): how far over the waist, ahead and out: a drink clear over a table, a gun held out, a phone at the ear, a broom's shaft and a load before the chest; what hangs leaves the arm to the walk. Tuned by eye, as `HOLD_ARM` holds a body's. */
+const HOLD_HAND = {
+  upright: { over: 0.28, ahead: 0.38, out: 0.2 },
+  aimed: { over: 0.47, ahead: 0.6, out: 0.22 },
+  ear: { over: 0.78, ahead: 0.02, out: 0.14 },
+  pole: { over: 0.2, ahead: 0.36, out: 0.22 },
+  front: { over: 0.24, ahead: 0.44, out: 0.24 },
+  hanging: null,
+} as const satisfies Record<Carry, { over: number; ahead: number; out: number } | null>;
 const HELD_SIDE = 1;
 
 /** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
@@ -748,18 +755,23 @@ const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (po
 
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. */
 function holdItem(pose: ActivityPose): void {
-  if (!armHolds(pose) || heldItem(pose.held).carry !== "upright") return;
-  const arm = armChannel(HELD_SIDE, 0);
-  channels[arm + ARM.handY] = HIP_Y + UPRIGHT_HELD.over - channels[CHANNEL.pelvisDrop]!;
-  channels[arm + ARM.handZ] = UPRIGHT_HELD.ahead;
-  channels[arm + ARM.handOut] = UPRIGHT_HELD.out;
-  channels[arm + ARM.hand] = 1;
-  channels[arm + ARM.roll] = 0;
+  if (!armHolds(pose)) return;
+  const { carry, hands } = heldItem(pose.held);
+  const at = HOLD_HAND[carry];
+  if (at === null) return;
+  for (let side = HELD_SIDE; side > HELD_SIDE - hands; side--) {
+    const arm = armChannel(side, 0);
+    channels[arm + ARM.handY] = HIP_Y + at.over - channels[CHANNEL.pelvisDrop]!;
+    channels[arm + ARM.handZ] = at.ahead;
+    channels[arm + ARM.handOut] = at.out;
+    channels[arm + ARM.hand] = 1;
+    channels[arm + ARM.roll] = 0;
+  }
 }
 
 /** The arm on its way from where a thing is held (`solveHands`) to her lips. */
 function sip(pose: ActivityPose): void {
-  const raised = armHolds(pose) ? raisedAt(pose.use) : 0;
+  const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
   channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);

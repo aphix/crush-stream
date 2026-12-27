@@ -35,7 +35,6 @@ import { SETTING_KEY } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
 /** The pad's let-go for the hook's first end (B). */
-const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad bit `readIntent` reads as Boost (0 if none), for a press shorter than a frame that only `pad.pressed` keeps. */
 const BOOST_PAD_BUTTON = boostPadButton();
 const BOOST_PAD_MASK = BOOST_PAD_BUTTON === null ? 0 : 1 << BOOST_PAD_BUTTON;
@@ -1035,8 +1034,8 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
-    const letsGo = (pad.pressed & LET_GO_BUTTON) !== 0 && this.tether.letGo();
-    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTON : pad.pressed;
+    const letsGo = this.onFoot.lettingGo(pad.pressed) && this.tether.letGo();
+    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
     if (hit === 0) return;
     if (this.onFoot.padPress(hit)) {
       this.emitHud();
