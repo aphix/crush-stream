@@ -1,7 +1,7 @@
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
+import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import {
   ALIGN_MASK,
   ALIGN_SHIFT,
@@ -248,7 +248,7 @@ export class CrowdGaze {
     if (this.traitKnown[civilian] === 1 && this.traitLook[civilian] === look) return;
     this.traitKnown[civilian] = 1;
     this.traitLook[civilian] = look;
-    this.nerve[civilian] = neuroticismOf(look);
+    this.nerve[civilian] = traitOfLook(look, TRAIT.neuroticism);
     this.align[civilian] = HEAD_ALIGN_MIN + ((1 - HEAD_ALIGN_MIN) * ((look >>> ALIGN_SHIFT) & ALIGN_MASK)) / ALIGN_MASK;
   }
 

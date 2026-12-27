@@ -1,4 +1,4 @@
-import { drunkOf, strengthOf, weightOf } from "./civilian-body.ts";
+import { BLACK_EYE_TICKS, drunkOf, strengthOf, weightOf } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
@@ -12,10 +12,12 @@ import { ageOf } from "./society-day.ts";
  */
 export const MARK = { blackEye: 1 << 16, bandage: 1 << 17, plaster: 1 << 18, mourning: 1 << 19, expecting: 1 << 20 } as const;
 
+/** Where each field of the word starts (bits). */
 const STRENGTH_SHIFT = 4;
 const DRUNK_SHIFT = 8;
 const AGE_SHIFT = 11;
 const SPIRITS_SHIFT = 14;
+/** Steps a build is told in. */
 const BUILD_LEVELS = 16;
 const BUILD_MASK = BUILD_LEVELS - 1;
 /** The level of the usual build, stored as 0. */
@@ -51,11 +53,12 @@ export function marksWord(state: CityState, resident: number, tick: number): num
   word |= Math.round(drunkOf(state, resident, tick) * DRUNK_MOST) << DRUNK_SHIFT;
   word |= ageBand(ageOf(state, resident, dayOf(tick, state.startHour))) << AGE_SHIFT;
   word |= spiritsOf(moodOf(state, resident, tick)) << SPIRITS_SHIFT;
-  if (tick < ints[base + RESIDENT_INT.blackEyeUntilTick]!) word |= MARK.blackEye;
+  // The blow that gives it lands a little after the fight that writes it.
+  const blackEyeLeft = ints[base + RESIDENT_INT.blackEyeUntilTick]! - tick;
+  if (blackEyeLeft > 0 && blackEyeLeft <= BLACK_EYE_TICKS) word |= MARK.blackEye;
   if (tick < ints[base + RESIDENT_INT.bandageUntilTick]!) word |= MARK.bandage;
   if (tick < ints[base + RESIDENT_INT.plasterUntilTick]!) word |= MARK.plaster;
-  if (tick < ints[base + RESIDENT_INT.mournUntilTick]!) word |= MARK.mourning;
-  return ints[base + RESIDENT_INT.dueTick] === 0 ? word : word | MARK.expecting;
+  return word;
 }
 
 /** 0 the lightest build, 0.5 the usual one, towards 1 the heaviest. */
@@ -81,5 +84,5 @@ export function marksAge(word: number): number {
 /** -1 in low spirits, 0 plain, 1 in high spirits. */
 export function marksSpirits(word: number): number {
   const spirits = (word >>> SPIRITS_SHIFT) & 3;
-  return spirits === SPIRITS.high ? 1 : -spirits;
+  return spirits === SPIRITS.high ? 1 : 0 - spirits;
 }

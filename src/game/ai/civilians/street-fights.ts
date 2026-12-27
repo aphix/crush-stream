@@ -5,7 +5,8 @@ import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { isAngry } from "./society-crime.ts";
-import { isDwelling, isFighter } from "./society-reactions.ts";
+import { FIGHT_ANGRY_FACTOR } from "./civilian-constants.ts";
+import { isDwelling, isFighter, temperOf } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** Crowd seconds from the city's start, or from one fight, before the next is looked for: this many, and up to the span more by a seeded draw. The least is past a fight's lead and length, so two never overlap. */
@@ -58,24 +59,24 @@ export class StreetFights {
     return QUIET_SECONDS + Math.floor(residentDraws(this.seed, 0, STREAM.brawl, this.started)() * (QUIET_SPAN_SECONDS + 1));
   }
 
-  /** The pair of the crowd's neighbour list that may fight here and now, the one with most angry in it; -1 for none. */
+  /** The pair of the crowd's neighbour list that may fight here and now, the one with the worst tempers between them (an angry one's counts `FIGHT_ANGRY_FACTOR` times); -1 for none. */
   private findPair(crowd: CivilianCrowd): number {
     const { state, poses, separation } = crowd;
     const { pairFirst, pairSecond, fixed, capacity } = separation;
     const { x, z, shown } = poses;
     const tick = tickAt(crowd.crowdSeconds);
     let best = -1;
-    let bestAngry = -1;
+    let worst = -1;
     for (let pair = 0; pair < separation.pairCount; pair++) {
       const first = pairFirst[pair]!;
       const second = pairSecond[pair]!;
       if (second >= capacity || shown[first] === 0 || shown[second] === 0 || fixed[first] === 1 || fixed[second] === 1) continue;
       if (hypot2(x[first]! - x[second]!, z[first]! - z[second]!) > FIGHTERS_REACH || !this.inView(x[first]!, z[first]!)) continue;
       if (!staysToFight(crowd, first, tick) || !staysToFight(crowd, second, tick)) continue;
-      const angry = (isAngry(state, first, tick) ? 1 : 0) + (isAngry(state, second, tick) ? 1 : 0);
-      if (angry <= bestAngry) continue;
+      const temper = temperOf(state, first, tick) * (isAngry(state, first, tick) ? FIGHT_ANGRY_FACTOR : 1) + temperOf(state, second, tick) * (isAngry(state, second, tick) ? FIGHT_ANGRY_FACTOR : 1);
+      if (temper <= worst) continue;
       best = pair;
-      bestAngry = angry;
+      worst = temper;
     }
     return best;
   }

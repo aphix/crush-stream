@@ -1,6 +1,6 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { hourOfDay, tickAt } from "./civilian-clock.ts";
+import { dayOf, hourOfDay, tickAt } from "./civilian-clock.ts";
 import {
   CENTIMETRES_PER_METRE,
   CLOSED_DAYS,
@@ -19,6 +19,7 @@ import {
   MECHANIC_REACH,
   NEED,
   NEED_COUNT,
+  NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
@@ -36,7 +37,8 @@ import {
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
+import { addStress, bandage, bruise, noteSleep, settleBody } from "./civilian-body.ts";
+import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
@@ -44,7 +46,7 @@ import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { noteEvent } from "./society-day.ts";
+import { ageOf, noteEvent } from "./society-day.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -101,8 +103,12 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return;
-  endFight(state, resident);
   const struck = tickAt(seconds);
+  settleBody(state, resident, struck);
+  if (ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK) bruise(state, resident, struck);
+  bandage(state, resident, struck + HOSPITAL_TICKS);
+  addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
+  endFight(state, resident);
   const onLeg = legPose(state, resident, seconds, state.pose);
   dropCarLeg(state, resident, struck);
   const at = placeNow(state, resident, struck);
@@ -123,6 +129,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(struck + HOSPITAL_TICKS, tick + 1);
   for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = HOSPITAL_NEEDS[need]!;
+  noteSleep(state, resident, ageOf(state, resident, dayOf(tick, state.startHour)));
   logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state, spotX, spotZ, NO_PLACE), struck);
   setMoodEvent(state, resident, EVENT_CODE.knocked, struck);
   markDirty(state, resident);

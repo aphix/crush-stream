@@ -169,7 +169,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
   if (person) giveTraits(state, id, spec, tick);
-  giveBody(state, id, tick);
+  if (person) giveBody(state, id, tick);
   rollNeeds(floats, floatBase, draw);
   const pace = SPECIES_SPEED[spec.species]! * spec.paceFactor * (1 + (draw() * 2 - 1) * WALK_SPEED_SPREAD);
   floats[floatBase + RESIDENT_FLOAT.pace] = pace;

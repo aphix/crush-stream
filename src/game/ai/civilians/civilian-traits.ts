@@ -29,3 +29,11 @@ export function traitOfLook(look: number, trait: number): number {
 export function traitOf(state: CityState, resident: number, trait: number): number {
   return traitOfLook(lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE), trait);
 }
+
+/** Her neuroticism into `state.jumpy[resident]`, worked out again only when her look word changes: a double returned from a call V8 does not inline is boxed, and walkers that evade or flinch ask every frame. */
+export function noteNeuroticism(state: CityState, resident: number): void {
+  const look = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+  if (state.jumpyLook[resident] === look) return;
+  state.jumpyLook[resident] = look;
+  state.jumpy[resident] = traitOfLook(look, TRAIT.neuroticism);
+}

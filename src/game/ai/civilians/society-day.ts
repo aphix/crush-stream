@@ -35,7 +35,8 @@ import {
   STREAM,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
+import { addStress, setInPlaster } from "./civilian-body.ts";
+import { EVENT_CODE, EVENT_STRESS, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
 import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
 import { dropCarLeg, moveCarHome } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
@@ -49,8 +50,9 @@ export function ageOf(state: CityState, resident: number, day: number): number {
   return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : day - birthDay;
 }
 
-/** One event in a resident's life: a line in the log, the mood it leaves, and the row goes out in the answer. */
+/** One event in a resident's life: a line in the log, the mood it leaves, what it does to her nerves, and the row goes out in the answer. */
 export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
   logHistory(state, resident, code, subject, tick);
   setMoodEvent(state, resident, code, tick);
   markDirty(state, resident);
@@ -241,6 +243,7 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
     noteEvent(state, resident, EVENT_CODE.cured, NO_PLACE, tick);
   } else if (!injured && roll < (INJURY_BASE + age) / ROLL_RANGE) {
     setFlag(state, resident, FLAG.injured, true);
+    setInPlaster(state, resident, tick);
     noteEvent(state, resident, EVENT_CODE.injured, NO_PLACE, tick);
   }
 }

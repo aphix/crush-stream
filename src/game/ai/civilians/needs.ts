@@ -24,7 +24,7 @@ export function needWeight(need: number, hour: number, shiftStart: number): numb
   return sinceWindowOpened < SHIFT_HOURS_BEFORE + SHIFT_HOURS_AFTER ? 1 : WORK_OFF_SHIFT;
 }
 
-/** Writes into `out` the needs at `tick` of a resident whose needs stood as stored in `floats` at `fromTick`, who walked to `arriveTick` and has dwelt since at a place of `dwellKind` (it eases the needs that kind answers while the others keep rising). */
+/** Writes into `out` the needs at `tick` of a resident whose needs stood as stored in `floats` at `fromTick`, who walked to `arriveTick` and has dwelt since at a place of `dwellKind` (it eases the needs that kind answers while the others keep rising; rest by the less the more drunk she went to bed). */
 export function evolveNeeds(floats: Float32Array, floatBase: number, fromTick: number, arriveTick: number, tick: number, dwellKind: number, out: Float32Array): void {
   const risingTicks = Math.max(0, Math.min(tick, arriveTick) - fromTick);
   const dwellTicks = Math.max(0, tick - arriveTick);
@@ -32,7 +32,8 @@ export function evolveNeeds(floats: Float32Array, floatBase: number, fromTick: n
   const dwellMinutes = dwellTicks / TICKS_PER_GAME_MINUTE;
   const relief = RELIEF_PER_MINUTE[dwellKind]!;
   for (let need = 0; need < NEED_COUNT; need++) {
-    const value = floats[floatBase + RESIDENT_FLOAT.needs + need]! + floats[floatBase + RESIDENT_FLOAT.rates + need]! * hours - relief[need]! * dwellMinutes;
+    const eased = relief[need]! * dwellMinutes * (need === NEED.rest ? 1 - floats[floatBase + RESIDENT_FLOAT.sleepLoss]! : 1);
+    const value = floats[floatBase + RESIDENT_FLOAT.needs + need]! + floats[floatBase + RESIDENT_FLOAT.rates + need]! * hours - eased;
     out[need] = clamp01(value);
   }
 }

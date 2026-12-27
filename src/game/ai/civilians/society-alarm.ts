@@ -25,10 +25,11 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
+import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
 import { isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { addStress } from "./civilian-body.ts";
 import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo, walkFromHere } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
@@ -53,6 +54,7 @@ function seeingFrom(state: CityState, resident: number, tick: number): number {
 function noteSight(state: CityState, resident: number, code: number, subject: number, tick: number): void {
   logHistory(state, resident, code, subject, tick);
   setVisitMood(state, resident, code, tick);
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
   markDirty(state, resident);
 }
 
@@ -85,7 +87,7 @@ export function alarmAt(state: CityState, x: number, z: number, tick: number, vi
     if (resident === victim) continue;
     const sees = seeingFrom(state, resident, tick);
     if (sees === SEES.nothing || hypot2(state.pose.x - x, state.pose.z - z) > ALARM_SIGHT) continue;
-    const neuroticism = residentNeuroticism(state, resident);
+    const neuroticism = traitOf(state, resident, TRAIT.neuroticism);
     const draw = residentDraws(state.seed, resident, STREAM.alarm, tick);
     if (draw() >= (NEURO_REACT_FLOOR + (1 - NEURO_REACT_FLOOR) * neuroticism) * attention) continue;
     // Clearing a road from an earlier hazard, they are metres off their schedule, and this one in its place would set them back on it until they notice it.
@@ -111,8 +113,8 @@ export function alarmAtKnock(state: CityState, victim: number, tick: number): vo
 }
 
 /**
- * Who would phone for an ambulance for `victim`, who is down where they were run down, at `tick`: the nearest free person standing out at a door within sight (not the one down), or -1 when there is none or the victim
- * is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned, and passes over (`asHost`) whoever a knock or an arrest took off the street that the rows do not know of yet; the brain may not,
+ * Who would phone for an ambulance for `victim`, who is down where they were run down, at `tick`: the nearest free person standing out at a door within sight (not the one down), the generous stepping up from farther off
+ * than the selfish, or -1 when there is none or the victim is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned, and passes over (`asHost`) whoever a knock or an arrest took off the street that the rows do not know of yet; the brain may not,
  * since the machines hear of those at different ticks.
  */
 export function ambulanceCaller(state: CityState, victim: number, tick: number, asHost = false): number {
@@ -121,12 +123,14 @@ export function ambulanceCaller(state: CityState, victim: number, tick: number, 
   const x = state.ints[victimBase + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
   const z = state.ints[victimBase + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
   let caller = -1;
-  let nearest = ALARM_SIGHT;
+  let nearest = Infinity;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === victim || seeingFrom(state, resident, tick) !== SEES.standing || (asHost && isOffStreet(state, resident, tick))) continue;
     const distance = hypot2(state.pose.x - x, state.pose.z - z);
-    if (distance >= nearest) continue;
-    nearest = distance;
+    if (distance >= ALARM_SIGHT) continue;
+    const reluctance = distance / (0.5 + traitOf(state, resident, TRAIT.generosity));
+    if (reluctance >= nearest) continue;
+    nearest = reluctance;
     caller = resident;
   }
   return caller;
