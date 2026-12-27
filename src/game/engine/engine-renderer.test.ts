@@ -5,6 +5,23 @@ import { makeRenderer } from "./engine-renderer.ts";
 
 const LOOKED_AT_EACH_FRAME = 1;
 
+/** A canvas whose context writes down, in order, each buffer it is sent and each draw. */
+function recordingCanvas(log: string[]): HTMLCanvasElement {
+  const canvas = element();
+  const context = canvas.getContext("webgl2")!;
+  const recorded = new Proxy(context, {
+    get: (target, name) => {
+      const call: unknown = Reflect.get(target, name);
+      if (name !== "bufferSubData" && name !== "drawElements") return call;
+      return (...args: unknown[]) => {
+        log.push(name);
+        return typeof call === "function" ? Reflect.apply(call, target, args) : undefined;
+      };
+    },
+  });
+  return Object.assign(canvas, { getContext: () => recorded });
+}
+
 /** A box that casts the sun's shadow, and how often its positions were looked at for new data. */
 function watchedCaster(): { box: THREE.Mesh; looks: () => number } {
   const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
@@ -28,6 +45,22 @@ describe("given the page's renderer and a sunlit scene with one box that casts a
     const sun = new THREE.DirectionalLight();
     sun.castShadow = true;
     scene.add(sun);
+  });
+
+  it("when the scene's own hook moves the box's vertices as each frame starts, as the cars' batches do, then they go up before the shadow is drawn from them, every frame", () => {
+    const log: string[] = [];
+    const recording = makeRenderer(recordingCanvas(log));
+    const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    box.castShadow = true;
+    scene.add(box);
+    recording.render(scene, camera);
+    scene.onBeforeRender = () => (box.geometry.getAttribute("position").needsUpdate = true);
+    for (let frame = 1; frame <= 3; frame++) {
+      recording.render(new THREE.Scene(), camera);
+      log.length = 0;
+      recording.render(scene, camera);
+      expect(log.join(), `frame ${frame}: the vertices, then the shadow's draw and the box's`).toBe("bufferSubData,drawElements,drawElements");
+    }
   });
 
   const cases = [
