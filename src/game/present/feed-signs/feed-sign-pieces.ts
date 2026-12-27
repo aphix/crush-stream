@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { cornersOf, LIGHT_FLOATS } from "../interiors/interior-pack.ts";
+import type { Piece } from "../prefab-pieces.ts";
 import { signCellRect, type SignCell } from "./feed-sign-atlas.ts";
 
 export type Vec = readonly [number, number, number];
@@ -53,26 +55,22 @@ export function patch(outline: readonly (readonly [number, number])[], at: Vec, 
   return piece(new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)))), colour, at, turn);
 }
 
-/** A sign's triangles, corner by corner: position, normal and linear colour (3 floats each), atlas uv (2) and glow (1). */
-export type SignShape = { corners: number; position: Float32Array; normal: Float32Array; colour: Float32Array; uv: Float32Array; glow: Float32Array };
+/** A sign as a `PackedMesh` takes it: its pieces, and for each of their corners, in that mesh's fourth stream (`light`), the atlas u and v and the glow. */
+export type SignShape = { readonly corners: number; readonly pieces: readonly Piece[]; readonly light: Float32Array };
 
-/** `pieces` as one shape; their geometries are spent. */
-export function merged(pieces: readonly SignPiece[]): SignShape {
-  const flat = pieces.map(({ geometry, colour, glow }) => ({ geometry: geometry.index === null ? geometry : geometry.toNonIndexed(), colour, glow }));
-  const corners = flat.reduce((sum, { geometry }) => sum + geometry.getAttribute("position").count, 0);
-  const shape: SignShape = { corners, position: new Float32Array(corners * 3), normal: new Float32Array(corners * 3), colour: new Float32Array(corners * 3), uv: new Float32Array(corners * 2), glow: new Float32Array(corners) };
-  const tint = new THREE.Color();
+export function shapeOf(pieces: readonly SignPiece[]): SignShape {
+  const corners = pieces.reduce((sum, { geometry }) => sum + cornersOf(geometry), 0);
+  const light = new Float32Array(corners * LIGHT_FLOATS);
   let at = 0;
-  for (const { geometry, colour, glow } of flat) {
-    const { count } = geometry.getAttribute("position");
-    shape.position.set(geometry.getAttribute("position").array, at * 3);
-    shape.normal.set(geometry.getAttribute("normal").array, at * 3);
-    shape.uv.set(geometry.getAttribute("uv").array, at * 2);
-    shape.glow.fill(glow, at, at + count);
-    tint.setHex(colour);
-    for (let corner = at; corner < at + count; corner++) tint.toArray(shape.colour, corner * 3);
-    at += count;
-    geometry.dispose();
+  for (const { geometry, glow } of pieces) {
+    const uv = geometry.getAttribute("uv");
+    const count = cornersOf(geometry);
+    for (let corner = 0; corner < count; corner++, at += LIGHT_FLOATS) {
+      const vertex = geometry.index === null ? corner : geometry.index.getX(corner);
+      light[at] = uv.getX(vertex);
+      light[at + 1] = uv.getY(vertex);
+      light[at + 2] = glow;
+    }
   }
-  return shape;
+  return { corners, pieces: pieces.map(({ geometry, colour }): Piece => [geometry, colour]), light };
 }

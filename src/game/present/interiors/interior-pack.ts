@@ -58,7 +58,7 @@ export class PackedMesh {
   }
 
   /** Pack `pieces` (in the building's frame, turned by `yaw` about y and moved to (x, z)) after what is packed; the slot to take them out by, or `NO_SLOT` when they have no vertex. `light`: their corners' baked light (`RoomBaker.light`); null: full light. */
-  add(pieces: readonly Piece[], yaw: number, x: number, z: number, light: Float32Array | null = null): number {
+  add(pieces: readonly Piece[], yaw: number, x: number, z: number, light: Float32Array | null = null, y = 0): number {
     let count = 0;
     for (let at = 0; at < pieces.length; at++) count += cornersOf(pieces[at]![0]);
     if (count === 0) return NO_SLOT;
@@ -68,7 +68,7 @@ export class PackedMesh {
     const cos = detCos(yaw);
     const sin = detSin(yaw);
     let at = start;
-    for (let piece = 0; piece < pieces.length; piece++) at = this.write(pieces[piece]!, at, cos, sin, x, z);
+    for (let piece = 0; piece < pieces.length; piece++) at = this.write(pieces[piece]!, at, cos, sin, x, y, z);
     const lit = this.light.array as Float32Array;
     if (light === null) lit.fill(1, start * LIGHT_FLOATS, at * LIGHT_FLOATS);
     else lit.set(light.subarray(0, count * LIGHT_FLOATS), start * LIGHT_FLOATS);
@@ -172,7 +172,7 @@ export class PackedMesh {
   }
 
   /** Write a piece's triangle corners from vertex `at`, the building's frame turned and moved into the world's (`rotateY` then `translate`); the vertex after the last. */
-  private write(piece: Piece, at: number, cos: number, sin: number, x: number, z: number): number {
+  private write(piece: Piece, at: number, cos: number, sin: number, x: number, y: number, z: number): number {
     const [geometry, hex] = piece;
     if (geometry.getAttribute("normal") === undefined) geometry.computeVertexNormals();
     const from = geometry.getAttribute("position");
@@ -191,7 +191,7 @@ export class PackedMesh {
       const nz = fromNormal.getZ(vertex);
       const out = (at + corner) * STREAM_FLOATS;
       position[out] = cos * px + sin * pz + x;
-      position[out + 1] = from.getY(vertex);
+      position[out + 1] = from.getY(vertex) + y;
       position[out + 2] = -sin * px + cos * pz + z;
       normal[out] = cos * nx + sin * nz;
       normal[out + 1] = fromNormal.getY(vertex);

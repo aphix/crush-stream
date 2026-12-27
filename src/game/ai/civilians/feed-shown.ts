@@ -66,7 +66,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   fledDanger: { signs: [raise("groceries", "there")] },
   arrested: { signs: [{ ...raise("freeHer"), ...HERS }, { ...raise("freeHim"), ...HIS }] },
   released: { signs: [raise("welcomeBanner")] },
-  fought: mark("blackEye"),
+  // Only the one who is hit has the black eye.
+  fought: { ...mark("blackEye"), ...act("swing") },
   foughtStranger: mark("blackEye"),
   foughtWalker: mark("blackEye"),
   jaywalkArrest: { signs: [raise("crosswalk", "there")] },

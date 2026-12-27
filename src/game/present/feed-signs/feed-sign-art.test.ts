@@ -1,5 +1,5 @@
-import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { PLACE_NAMES } from "../../ai/civilians/civilian-cast.ts";
 import { AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Shown } from "../../ai/civilians/feed-shown.ts";
 import { raiseSign } from "../../ai/civilians/feed-signs.ts";
 import { SIGN_SPOT, SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
@@ -9,6 +9,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { FeedSignArt } from "./feed-sign-art.ts";
+import { buildSignShape } from "./feed-sign-shapes.ts";
 import { signStands } from "./feed-sign-stands.ts";
 
 stubBrowser();
@@ -17,12 +18,13 @@ const homes = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.ho
 const ROOF_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_SPOT.roofEdge];
 const SPOT_IDS = Object.keys(SIGN_SPOTS) as (keyof typeof SIGN_SPOTS)[];
 
-/** Where the batch draws its visible instances. */
-function drawnAt(art: FeedSignArt, instances: number): THREE.Vector3[] {
-  const matrix = new THREE.Matrix4();
-  const spots: THREE.Vector3[] = [];
-  for (let at = 0; at < instances; at++) if (art.mesh.getVisibleAt(at)) spots.push(new THREE.Vector3().setFromMatrixPosition(art.mesh.getMatrixAt(at, matrix)));
-  return spots;
+/** The heights (m) of the corners drawn within `reach` m of (x, z). */
+function heightsDrawnAt(art: FeedSignArt, x: number, z: number, reach: number): number[] {
+  const { drawRange } = art.mesh.geometry;
+  const position = art.mesh.geometry.getAttribute("position");
+  const heights: number[] = [];
+  for (let corner = 0; corner < drawRange.count; corner++) if (Math.hypot(position.getX(corner) - x, position.getZ(corner) - z) < reach) heights.push(position.getY(corner));
+  return heights;
 }
 
 describe("given every place of the city and every sign an entry puts up there", () => {
@@ -53,14 +55,17 @@ describe("given a city whose first home puts a banner out", () => {
     art.update(state, 10, x, z);
     const standing = art.count;
     expect(standing, "the mast and the coop stand for good").toBe(2);
+    const before = art.mesh.geometry.drawRange.count;
     raiseSign(state, home, SIGN.welcomeBanner, 10);
     art.update(state, 11, x, z);
     expect(art.count, "one more sign").toBe(standing + 1);
-    const near = drawnAt(art, 3).filter((spot) => Math.hypot(spot.x - x, spot.z - z) < 12);
-    expect(near, "signs drawn at the house").toHaveLength(1);
-    expect(near[0]!.y, "over head height (m)").toBeGreaterThan(3);
+    const { corners } = buildSignShape("welcomeBanner");
+    const heights = heightsDrawnAt(art, x, z, 12);
+    expect(heights.length, "corners drawn at the house: the banner's").toBe(corners);
+    expect(art.mesh.geometry.drawRange.count - before, "corners more in all: nowhere else").toBe(corners);
+    expect(Math.min(...heights), "over head height (m)").toBeGreaterThan(3);
     art.update(state, 12, x + 400, z);
-    expect(drawnAt(art, 3).filter((spot) => Math.hypot(spot.x - x, spot.z - z) < 12), "from 400 m").toHaveLength(0);
+    expect(heightsDrawnAt(art, x, z, 12), "from 400 m").toHaveLength(0);
     art.update(state, 10 + 24 * 120, x, z);
     expect(art.count, "a day later").toBe(standing);
     art.dispose();
@@ -86,14 +91,24 @@ describe("given a city whose first home puts a banner out", () => {
     art.dispose();
   });
 
-  // mutation: sed -i 's/    if (!this.reach.includes(0)) this.grow();/    if (this.reach.length < 0) this.grow();/' src/game/present/feed-signs/feed-sign-art.ts
-  it("when every home puts signs out, then the batch grows and draws them all in one mesh", () => {
+  // mutation: sed -i 's/^const NEAR_RANGE = 70;/const NEAR_RANGE = 7;/' src/game/present/feed-signs/feed-sign-art.ts
+  it("when every home puts signs out, then one mesh draws, in one range, every banner within 220 m of the eye and every bunch of balloons within 70 m; when the eye leaves for good it draws nothing", () => {
     const state = createCityState(3, map, 60);
     const art = new FeedSignArt(map.places, []);
     for (const home of homes) for (const sign of [SIGN.welcomeBanner, SIGN.balloons]) raiseSign(state, home, sign, 0);
-    art.update(state, 1, 0, 0);
-    expect(art.count).toBe(2 * homes.length + 2);
-    expect(art.mesh.instanceCount, "instances").toBe(2 * homes.length + 2);
+    const { x, z } = map.places[homes[0]!]!;
+    art.update(state, 1, x, z);
+    expect(art.count, "signs up in the city").toBe(2 * homes.length + 2);
+    const stands = signStands(map.places, []);
+    const within = (places: readonly number[], reach: number): number => places.filter((place) => Math.hypot(stands[place]!.x - x, stands[place]!.z - z) < reach).length;
+    const roofs = map.places.flatMap((place, index) => (place.name.startsWith("Dee") || place.name === PLACE_NAMES.salCoop ? [index] : []));
+    expect(within(homes, 70), "control: some homes are near").toBeGreaterThan(5);
+    expect(within(homes, 220), "control: and some are far").toBeLessThan(homes.length);
+    expect(within(roofs, 220), "control: of the mast and the coop only the mast is in range").toBe(1);
+    const corners = within(homes, 220) * buildSignShape("welcomeBanner").corners + within(homes, 70) * buildSignShape("balloons").corners + buildSignShape("mast").corners;
+    expect(art.mesh.geometry.drawRange.count, "corners in the one range").toBe(corners);
+    art.update(state, 2, x + 4000, z);
+    expect(art.mesh.geometry.drawRange.count, "from 4 km").toBe(0);
     art.dispose();
   });
 });

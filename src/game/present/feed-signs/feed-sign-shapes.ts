@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { SIGNS } from "../../ai/civilians/resident-spine.ts";
 import type { SignCell } from "./feed-sign-atlas.ts";
-import { ball, box, card, merged, NO_TURN, patch, piece, rod, tube, type SignPiece, type SignShape, type Vec } from "./feed-sign-pieces.ts";
+import { ball, box, card, NO_TURN, patch, piece, rod, shapeOf, tube, type SignPiece, type SignShape, type Vec } from "./feed-sign-pieces.ts";
 
 /** The feed signs' shapes, each round its spot: x along the front, y up, z out to the street (m). */
 
@@ -465,10 +465,10 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
 
 /** Sign `id`'s shape, built anew: the caller keeps it. */
 export function buildSignShape(id: Exclude<keyof typeof SIGNS, "none">): SignShape {
-  return merged(BUILDERS[id]());
+  return shapeOf(BUILDERS[id]());
 }
 
 /** The post a window's card is nailed to where there is no window: a lot without a building. */
 export function buildStakeShape(): SignShape {
-  return merged([box([0.08, 1.9, 0.06], [0, -0.75, -0.04], WOOD)]);
+  return shapeOf([box([0.08, 1.9, 0.06], [0, -0.75, -0.04], WOOD)]);
 }
