@@ -76,8 +76,8 @@ export class ArrestRides {
       sameSecond++;
       if (sameSecond <= this.handledAtNewest) continue;
       this.handledAtNewest = sameSecond;
-      if (kind === EVENT_KIND.arrestRide) arrests.rideHeard(resident, car, seconds);
-      else arrests.alight(car, seconds);
+      if (kind === EVENT_KIND.arrestRide) arrests.rideHeard(resident, car, when, seconds);
+      else arrests.alight(car, when);
     }
   }
 }

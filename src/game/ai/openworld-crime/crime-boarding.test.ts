@@ -4,10 +4,11 @@ import { must } from "../../kernel/must.test-util.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
+import { playerSubject } from "../civilians/civilian-constants.ts";
 import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
 import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_LINGER_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
-import { bustedResidents, harness, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
+import { bustedResidents, harness, kerbCar, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -164,5 +165,39 @@ describe("given two who have fought, each led away by a cop of his own, and the 
     expect(ways, "one pair to the car, the other to the station").toBe(`${ESCORT_TO.car} ${ESCORT_TO.station}`);
     runUntil(run, STAGE_LIMIT_SECONDS, () => run.busts.length > 1);
     expect(bustedResidents(run), "both are at the station").toBe(`${FIRST_FIGHTER},${SECOND_FIGHTER}`);
+  });
+});
+
+describe("given a peer that hears of the ride of the player on foot from the host", () => {
+  const RIDE_SECONDS = 20;
+
+  /** The player held by a cop on a peer whose own law has no car for him, led off on foot. */
+  function heldOnFoot(): Harness {
+    const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar({ x: 52 }), carForArrest: () => -1 } });
+    run.signals.against = true;
+    run.scene.setFoot(true, 65, 0, 1, 0, 0);
+    runTo(run, SUBJECT_MODE.escorted, 1);
+    return run;
+  }
+
+  it("when both words come at once, late, then the ride is as long as the host's: he is set down where it ended (by this peer's own clock there was none, and he was led on)", () => {
+    const run = heldOnFoot();
+    const { arrests } = run.scene.foot;
+    const now = run.scene.foot.seconds;
+    expect(arrests.rideHeard(playerSubject(0), CAR, now - RIDE_SECONDS, now), "his ride").toBe(true);
+    arrests.alight(CAR, now);
+    runFor(run, PAIR_SECONDS.alighting + 0.5);
+    expect(run.footDelivered, "set down").toHaveLength(1);
+  });
+
+  it("when the word comes two seconds after the two started getting in, then they are in when the host's are", () => {
+    const run = heldOnFoot();
+    const { arrests, table } = run.scene.foot;
+    const now = run.scene.foot.seconds;
+    arrests.rideHeard(playerSubject(0), CAR, now - 2, now);
+    runFor(run, PAIR_SECONDS.boarding - 2 - 0.2);
+    expect(table.mode[0], "still getting in").toBe(SUBJECT_MODE.boarding);
+    runFor(run, 0.3);
+    expect(table.mode[0], "in").toBe(SUBJECT_MODE.conveyed);
   });
 });
