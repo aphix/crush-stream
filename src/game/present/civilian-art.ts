@@ -2,8 +2,9 @@ import * as THREE from "three";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
+import { BED_DRAW, BED_KEY_SCALE, DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
 import { dressOfLook, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
@@ -21,6 +22,7 @@ import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
 const NO_SLOT = -1;
 const NEAR_DRAW_SQUARED = NEAR_DRAW * NEAR_DRAW;
 const FAR_DRAW_SQUARED = FAR_DRAW * FAR_DRAW;
+const BED_DRAW_SQUARED = BED_DRAW * BED_DRAW;
 const KEEP_SLOT_SQUARED = SLOT_KEEP_DISTANCE_SCALE * SLOT_KEEP_DISTANCE_SCALE;
 const DETAIL_NEAR_SQUARED = DETAIL_NEAR_M * DETAIL_NEAR_M;
 const DETAIL_KEEP_SQUARED = DETAIL_KEEP_M * DETAIL_KEEP_M;
@@ -148,7 +150,8 @@ export class CivilianArt {
     for (let civilian = 0; civilian < count; civilian++) {
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
-      if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || (held !== null && held[civilian] === 1) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
+      const abed = poses.abed[civilian] === 1;
+      if ((poses.shown[civilian] === 0 && !abed) || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || (held !== null && held[civilian] === 1) || dx * dx + dz * dz > (abed ? BED_DRAW_SQUARED : FAR_DRAW_SQUARED)) {
         this.unseenSeconds[civilian] = HIDE_GRACE;
         continue;
       }
@@ -170,6 +173,7 @@ export class CivilianArt {
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
       let key = dx * dx + dz * dz;
+      if (poses.abed[civilian] === 1) key *= BED_KEY_SCALE;
       if (this.slotOf[civilian]! !== NO_SLOT) key *= KEEP_SLOT_SQUARED;
       if (key > NEAR_DRAW_SQUARED) continue;
       if (selected === slots && key >= this.nearKey[slots - 1]!) continue;
@@ -251,11 +255,11 @@ export class CivilianArt {
     }
   }
 
-  /** Every shown civilian within `FAR_DRAW` that has no dummy, packed into the figures' instances from 0. */
+  /** Every shown civilian within `FAR_DRAW` that has no dummy, packed into the figures' instances from 0; a figure cannot lie in a bed. */
   private drawFigures(poses: CrowdPoses, count: number): void {
     let drawn = 0;
     for (let civilian = 0; civilian < count; civilian++) {
-      if (this.visibleStamp[civilian] !== this.stamp || this.nearStamp[civilian] === this.stamp) continue;
+      if (this.visibleStamp[civilian] !== this.stamp || this.nearStamp[civilian] === this.stamp || poses.abed[civilian] === 1) continue;
       const dx = poses.x[civilian]! - this.eyeX;
       const dz = poses.z[civilian]! - this.eyeZ;
       if (dx * dx + dz * dz > FAR_DRAW_SQUARED) continue;
@@ -287,7 +291,7 @@ export class CivilianArt {
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
-    writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1);
+    writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1, STATURE_OF_AGE[poses.age[civilian]!]!);
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {
       shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]!;
       trousers[colourAt + channel] = this.figureColours[cacheAt + TROUSERS_AT + channel]!;

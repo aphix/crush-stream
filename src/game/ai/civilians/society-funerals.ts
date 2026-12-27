@@ -33,7 +33,7 @@ import { ageOf, noteEvent } from "./society-day.ts";
 /** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. */
 const FUNERAL_FROM_HOUR = 10;
 const FUNERAL_LAST_HOUR = 16;
-const FUNERAL_MINUTES = 45;
+const FUNERAL_MINUTES = 60;
 /** The family mourns this many game days; this many friends come to the funeral. */
 const MOURNING_DAYS = 2;
 const FRIENDS = 4;
@@ -48,7 +48,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** Where grave `serial` (counted from the city's first) is kept in `CityState.graves`: the oldest gives its row and its stone's spot to the newest. */
-function graveRow(serial: number): number {
+export function graveRow(serial: number): number {
   return (serial % GRAVE_MAX) * GRAVE_FIELDS;
 }
 
@@ -92,7 +92,7 @@ function funeralOf(state: CityState, resident: number, tick: number): number {
   return tick < funeralEnd(begins) ? begins : NEVER_TICK;
 }
 
-function funeralEnd(begins: number): number {
+export function funeralEnd(begins: number): number {
   return begins + FUNERAL_MINUTES * TICKS_PER_GAME_MINUTE;
 }
 
@@ -104,7 +104,7 @@ function graveWalkTicks(state: CityState, resident: number, graveyard: number): 
 }
 
 /** Mourners are at the grave this long before the funeral begins, and nobody sets out who would miss more than half of it. */
-const FUNERAL_LEAD_TICKS = 5 * TICKS_PER_GAME_MINUTE;
+export const FUNERAL_LEAD_TICKS = 5 * TICKS_PER_GAME_MINUTE;
 const LATEST_ARRIVAL_TICKS = (FUNERAL_MINUTES / 2) * TICKS_PER_GAME_MINUTE;
 
 /** The tick `resident` has to leave `from` at for the funeral she is asked to, or `NEVER_TICK` when there is none she can still get to from `tick` on. */

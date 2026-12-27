@@ -1,4 +1,5 @@
-import { ACTIVITY_OPEN_ENDED, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
@@ -84,4 +85,12 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     pose.bearing = Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
   }
   poseActivity(mesh, slot, pose, smoothing, civilian);
+  mesh.sizeAbout(slot, STATURE_OF_AGE[poses.age[civilian]!]!, pose.x, pose.y + pose.surface * offFeet(), pose.z);
+}
+
+/** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
+function offFeet(): number {
+  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep) return 1;
+  if (pose.activity === ACTIVITY.sitDown) return Math.min(1, pose.clock / ACTIVITY_SECONDS.sitDown);
+  return pose.activity === ACTIVITY.standUp ? Math.max(0, 1 - pose.clock / ACTIVITY_SECONDS.standUp) : 0;
 }

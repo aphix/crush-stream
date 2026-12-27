@@ -320,7 +320,7 @@ export const COURTSHIP_ROLL_MIN = 1500;
 export const COURTSHIP_ROLL_MAX = 2500;
 export const COURTSHIP_CENTRE = 2000;
 /** The reference's `diff` (half the distance of the roll from the centre): a baby under BABY_DIFF_BASE - age / 2, a relationship under RELATIONSHIP_DIFF, a break-up over it. */
-export const BABY_DIFF_BASE = 70;
+export const BABY_DIFF_BASE = 100;
 export const RELATIONSHIP_DIFF = 100;
 /** The share of new parents who marry (the reference's 7 in 10). */
 export const MARRY_SHARE = 0.7;

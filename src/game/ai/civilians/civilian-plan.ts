@@ -60,7 +60,7 @@ import { bringAlong, childToTake, minorDay, paceWith, takeChargeHome } from "./s
 import { ageOf, diesOfWounds } from "./society-day.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { attendFuneral, funeralLeaveTick } from "./society-funerals.ts";
-import { goToSchool, schoolLeaveTick } from "./society-school.ts";
+import { fetchFromSchool, fetchLeaveTick, goToSchool, schoolLeaveTick, schoolMorningTicks } from "./society-school.ts";
 import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
 import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
 import { clearWaits, planWaits } from "./society-crossing.ts";
@@ -505,22 +505,26 @@ function cutDwellForShift(state: CityState, resident: number, tick: number): voi
   state.ints[base + RESIDENT_INT.nextDecisionTick] = leaveBy;
 }
 
-/** A funeral or school is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
+/** A funeral, school or a child to be fetched from it is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
 function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const place = state.ints[base + RESIDENT_INT.place]!;
   const there = Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!);
-  const leaveBy = Math.min(funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there));
+  const leaveBy = Math.min(funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
   if (leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
   const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(state.ints[base + RESIDENT_INT.nextDecisionTick]!, Math.max(least, leaveBy));
 }
 
-/** What a person does now whatever they would rather: stands at a grave, brings the child they are out with home, spends a small child's day, goes to school. True: their next leg or stay is planned. */
+/** What a person does now whatever they would rather: stands at a grave, brings the child they are out with home, spends a small child's day, goes to school or fetches a child from it. True: their next leg or stay is planned. */
 function keepDuty(state: CityState, resident: number, tick: number, current: number): boolean {
   if (attendFuneral(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
-  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current)) return false;
+  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current)) {
+    const morning = schoolMorningTicks(state, resident, tick, current);
+    if (morning <= 0) return false;
+    stayPut(state, resident, tick, current, morning, NEED.rest);
+  }
   cutDwellForShift(state, resident, tick);
   cutDwellForDuty(state, resident, tick);
   return true;
@@ -630,7 +634,10 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   const draw = residentDraws(state.seed, resident, STREAM.decision, state.ints[base + RESIDENT_INT.decisionCount]!);
-  if (!named && !letOut && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) return;
+  if (!named && !letOut && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) {
+    cutDwellForDuty(state, resident, tick);
+    return;
+  }
   chooseByUtility(state, resident, current, tick, hour, draw);
   if (letOut) goHomeFromCustody(state, resident, current);
   const purpose = state.chosenPurpose;

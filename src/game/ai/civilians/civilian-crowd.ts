@@ -39,7 +39,7 @@ import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
 import { buildingAt, nearestNode } from "./crowd-places.ts";
 import { CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
-import { createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
+import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
@@ -392,7 +392,7 @@ export class CivilianCrowd {
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
-      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident)) continue;
+      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident) || isSmall(this.poses, resident)) continue;
       const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
@@ -448,6 +448,7 @@ export class CivilianCrowd {
         const spotX = x[resident]!;
         const spotZ = z[resident]!;
         const animal = this.isAnimal(resident);
+        if (isSmall(this.poses, resident)) continue;
         if (coming && !animal) this.aftermath.watchApproach(resident, carIndex, spotX - carX, spotZ - carZ, car.velocity.x, car.velocity.z, carSpeed, seconds);
         const apartX = carX - spotX;
         const apartZ = carZ - spotZ;

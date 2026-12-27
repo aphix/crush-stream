@@ -10,7 +10,7 @@ export const YEARS_PER_DAY = LIFE_YEARS / LIFE_DAYS;
 /** Ages (years) at which a baby walks by a grown-up's hand, a child goes out alone, a child is a teenager, a teenager is grown up. */
 export const WALK_AGE = 3;
 export const ALONE_AGE = 10;
-const TEEN_AGE = 13;
+export const TEEN_AGE = 13;
 export const ADULT_AGE = 18;
 export const SCHOOL_AGE = 5;
 /** From here a person is old: slower every year, and mortal. */
@@ -64,7 +64,7 @@ export function birthDayFor(age: number, day: number): number {
 }
 
 /** The calendar year of game day `day`, for a gravestone. */
-function yearOfDay(day: number): number {
+export function yearOfDay(day: number): number {
   const FIRST_YEAR = 2026;
   return FIRST_YEAR + Math.floor(day * YEARS_PER_DAY);
 }

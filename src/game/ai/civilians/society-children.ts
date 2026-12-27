@@ -21,8 +21,9 @@ import { BODY_GAP } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
-import { leftSpotOf, planLeg, stayPut, takeSeat } from "./civilian-plan.ts";
+import { leftSpotOf, planLeg, sendResidentTo, stayPut, takeSeat } from "./civilian-plan.ts";
 import { logHistory, markDirty, type CityState } from "./civilian-state.ts";
+import { evolveNeeds } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
 import { clearDriveLeg } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
@@ -55,17 +56,18 @@ function isInAt(state: CityState, person: number, home: number, tick: number): b
   return (ints[base + RESIDENT_INT.flags]! & NOT_FREE) === 0 && ints[base + RESIDENT_INT.place] === home && tick >= ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.legPurpose] === NEED.rest;
 }
 
-function hasTimeBeforeShift(state: CityState, person: number, tick: number): boolean {
-  return intAt(state, person, RESIDENT_INT.work) === NO_PLACE || (shiftStartOf(state, person) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= OUTING_SPARE_HOURS;
+/** Whether `person` has no shift that starts within `hours`. */
+export function hasTimeBeforeShift(state: CityState, person: number, tick: number, hours: number): boolean {
+  return intAt(state, person, RESIDENT_INT.work) === NO_PLACE || (shiftStartOf(state, person) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= hours;
 }
 
-/** The grown-up who can bring small `child` somewhere from their home now: the parent if free, else the first of the household who is; none when nobody is. */
-export function minderAtHome(state: CityState, child: number, tick: number): number {
+/** The grown-up who can bring small `child` somewhere from their home now, with `hours` to spare before a shift: the parent if free, else the first of the household who is; none when nobody is. */
+export function minderAtHome(state: CityState, child: number, tick: number, hours: number): number {
   const home = intAt(state, child, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
   let first = NO_PLACE;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick)) continue;
+    if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick, hours)) continue;
     if (other === intAt(state, child, RESIDENT_INT.parent)) return other;
     if (first === NO_PLACE) first = other;
   }
@@ -77,7 +79,7 @@ export function childToTake(state: CityState, grownUp: number, place: number, pu
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
   if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar) return NO_PLACE;
-  if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick)) return NO_PLACE;
+  if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS)) return NO_PLACE;
   const home = intAt(state, grownUp, RESIDENT_INT.home);
   let child = NO_PLACE;
   let othersIn = 0;
@@ -152,6 +154,16 @@ export function takeChargeHome(state: CityState, grownUp: number, tick: number, 
   return false;
 }
 
+/** Someone of `child`'s household who waits at the door of `place` to take her home; none when nobody came. */
+function fetcherAt(state: CityState, child: number, place: number, tick: number): number {
+  const home = intAt(state, child, RESIDENT_INT.home);
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== place || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
+    if (intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.schoolRun && intAt(state, other, RESIDENT_INT.arriveTick) <= tick && intAt(state, other, RESIDENT_INT.charge) === NO_PLACE && (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) === 0) return other;
+  }
+  return NO_PLACE;
+}
+
 /** A child too small to go about alone (`ALONE_AGE`) decides nothing herself: she stays by the grown-up she is out with, goes to school when it is time, and is at home otherwise. Her needs are in `state.scratchNeeds`. */
 export function minorDay(state: CityState, child: number, tick: number, current: number): void {
   const base = child * RESIDENT_INT_STRIDE;
@@ -165,6 +177,13 @@ export function minorDay(state: CityState, child: number, tick: number, current:
   }
   state.ints[base + RESIDENT_INT.guardian] = NO_PLACE;
   if (current !== home) {
+    const fetcher = fetcherAt(state, child, current, tick);
+    if (fetcher !== NO_PLACE && sendResidentTo(state, fetcher, tick, home, NEED.rest, HOME_TICKS, child)) {
+      bringAlong(state, fetcher, child, tick, NEED.rest, intAt(state, fetcher, RESIDENT_INT.arriveTick) + HOME_TICKS);
+      return;
+    }
+    // The fetcher's needs were worked out for that: the child's again.
+    if (fetcher !== NO_PLACE) evolveNeeds(state.floats, child * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[current]!, state.scratchNeeds);
     // A baby whose grown-up was run down or taken in is carried home by a neighbour nobody sees.
     const walks = ageOf(state, child, dayOf(tick, state.startHour)) >= WALK_AGE;
     if (!walks || !planLeg(state, child, tick, home, NEED.rest, HOME_TICKS)) stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);

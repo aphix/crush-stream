@@ -1,0 +1,295 @@
+import * as THREE from "three";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { yearOfDay } from "../ai/civilians/civilian-ages.ts";
+import { GRAVE_FIELD, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
+import { packedNameText } from "../ai/civilians/civilian-names.ts";
+import type { CityState } from "../ai/civilians/civilian-state.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { funeralEnd, FUNERAL_LEAD_TICKS, graveRow } from "../ai/civilians/society-funerals.ts";
+import { MAT } from "../kernel/material-ids.ts";
+import { tagMaterial } from "../vehicle/material-class.ts";
+import { GRAVE_MAX, stoneSpot } from "../world/openworld/graveyard.ts";
+import { SECTOR, type Place } from "../world/openworld/walk-graph.ts";
+import { FAR_DRAW, FEET_Y } from "./civilian-art-constants.ts";
+import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
+
+/** Prams out at once: more than the babies of the biggest city who are ever out together. */
+const PRAMS = 16;
+/** A pram's middle is this far (m) ahead of whoever pushes it: her hands on its handle, 0.35 ahead of her. */
+const PRAM_AHEAD = 0.8;
+/** The pram comes round a corner over about this long (s): it swings, where her row's heading snaps. */
+const PRAM_TURN_SECONDS = 0.18;
+const PRAM_CLOTH = 0x27406b;
+const PRAM_METAL = 0x8d9399;
+const PRAM_RUBBER = 0x1b1c1e;
+const BLANKET = 0xe9e2cf;
+const BABY_SKIN = 0xd9a98a;
+
+/** A pram about its middle on the ground, pushed toward +z: the hood at the far end, the baby under a blanket with her head in it, the handle 0.95 m up at the near end. */
+function pramPieces(): Piece[] {
+  const wheels = [-1, 1].flatMap((side) => [-0.24, 0.3].map((along): Piece => [cyl(0.13, 0.13, -0.02, 0.02, 12).rotateZ(Math.PI / 2).translate(side * 0.21, 0.13, along), PRAM_RUBBER]));
+  const legs = [-1, 1].flatMap((side) => [-0.24, 0.3].map((along): Piece => [box(0.02, 0.36, 0.02, side * 0.18, 0.31, along), PRAM_METAL]));
+  const arms = [-1, 1].map((side): Piece => [box(0.02, 0.02, 0.36, 0, 0, 0).rotateX(0.95).translate(side * 0.16, 0.82, -0.36), PRAM_METAL]);
+  return [
+    ...wheels,
+    ...legs,
+    ...arms,
+    [box(0.36, 0.03, 0.03, 0, 0.95, -0.45), PRAM_RUBBER],
+    [box(0.38, 0.24, 0.72, 0, 0.58, 0.04), PRAM_CLOTH],
+    [box(0.31, 0.05, 0.44, 0, 0.72, -0.08), BLANKET],
+    [new THREE.SphereGeometry(0.075, 10, 8).translate(0, 0.76, 0.2), BABY_SKIN],
+    [new THREE.CylinderGeometry(0.2, 0.2, 0.38, 10, 1, false, Math.PI / 2, Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0.69, 0.2), PRAM_CLOTH],
+  ];
+}
+
+/** The babies out in the street: one pram for everyone the crowd has pushing one. */
+class Prams {
+  readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  /** Per civilian, the pram's own heading and the frame it was last out in. */
+  private readonly yaw: Float32Array;
+  private readonly outAt: Int32Array;
+  private frame = 0;
+
+  constructor(capacity: number, material: THREE.MeshStandardMaterial) {
+    this.mesh = new THREE.InstancedMesh(painted(pramPieces()), material, PRAMS);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    this.yaw = new Float32Array(capacity);
+    this.outAt = new Int32Array(capacity).fill(-2);
+  }
+
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, wallDt: number): void {
+    const matrix = this.mesh.instanceMatrix.array;
+    const ease = 1 - Math.exp(-wallDt / PRAM_TURN_SECONDS);
+    this.frame++;
+    let drawn = 0;
+    for (let civilian = 0; civilian < poses.count && drawn < PRAMS; civilian++) {
+      if (poses.activity[civilian] !== ACTIVITY.pushPram || poses.shown[civilian] === 0) continue;
+      const dx = poses.x[civilian]! - eyeX;
+      const dz = poses.z[civilian]! - eyeZ;
+      if (dx * dx + dz * dz > FAR_DRAW * FAR_DRAW) continue;
+      const heading = poses.yaw[civilian]!;
+      const behind = Math.atan2(Math.sin(heading - this.yaw[civilian]!), Math.cos(heading - this.yaw[civilian]!));
+      this.yaw[civilian] = this.outAt[civilian] === this.frame - 1 ? this.yaw[civilian]! + behind * ease : heading;
+      this.outAt[civilian] = this.frame;
+      const sin = Math.sin(this.yaw[civilian]!);
+      const cos = Math.cos(this.yaw[civilian]!);
+      const at = drawn++ * 16;
+      matrix[at] = cos;
+      matrix[at + 2] = -sin;
+      matrix[at + 5] = 1;
+      matrix[at + 8] = sin;
+      matrix[at + 10] = cos;
+      matrix[at + 12] = poses.x[civilian]! + sin * PRAM_AHEAD;
+      matrix[at + 13] = FEET_Y + poses.feetY[civilian]!;
+      matrix[at + 14] = poses.z[civilian]! + cos * PRAM_AHEAD;
+      matrix[at + 15] = 1;
+    }
+    this.mesh.count = drawn;
+    this.mesh.visible = drawn > 0;
+    if (drawn > 0) this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** What stands at a grave: nothing yet, the coffin on its trestles while the funeral is held, the stone over fresh earth, and later over grass. */
+const STAGE = { none: 0, service: 1, fresh: 2, grown: 3 } as const;
+/** The earth of a grave is bare this many game days. */
+const FRESH_DAYS = 3;
+const STONE = { width: 0.56, height: 0.62, depth: 0.12 } as const;
+const STONE_GREYS = [0x9a9c98, 0x7f8280, 0xb4b0a4] as const;
+/** The grave in front of its stone (m): how far from it the mound begins, and its size. */
+const MOUND = { from: 0.25, length: 1.85, width: 0.75, height: 0.16 } as const;
+const EARTH = 0x5a4431;
+const GRASS = 0x55713a;
+const COFFIN_WOOD = 0x5d3a20;
+const TRESTLE = 0x7d6a4c;
+/** The plate with the name: its size on the stone (m) and its cell in the atlas (px), eight a row. */
+const PLATE = { width: 0.46, height: 0.4 } as const;
+const CELL_PX = 128;
+const CELLS_PER_ROW = 8;
+const ATLAS_ROWS = Math.ceil(GRAVE_MAX / CELLS_PER_ROW);
+
+/** A stone facing +z, its foot at the origin: a rounded one, a plain slab or a cross on a block, by `kind`; how high its name plate's middle is, and how far forward its face. */
+function stonePieces(kind: number, grey: number): { pieces: Piece[]; plateY: number; faceZ: number } {
+  const { width, height, depth } = STONE;
+  if (kind === 2) {
+    const block = 0.46;
+    return {
+      pieces: [
+        [box(width, block, 0.24, 0, block / 2, 0), grey, MAT.STONE],
+        [box(0.13, 0.75, 0.11, 0, block + 0.375, 0), grey, MAT.STONE],
+        [box(0.46, 0.13, 0.11, 0, block + 0.5, 0), grey, MAT.STONE],
+      ],
+      plateY: block / 2,
+      faceZ: 0.12,
+    };
+  }
+  const slab: Piece = [box(width, height, depth, 0, height / 2, 0), grey, MAT.STONE];
+  const top: Piece = kind === 0 ? [new THREE.CylinderGeometry(width / 2, width / 2, depth, 12, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, height, 0), grey, MAT.STONE] : [box(width + 0.06, 0.07, depth + 0.05, 0, height + 0.035, 0), grey, MAT.STONE];
+  return { pieces: [slab, top], plateY: height * 0.55, faceZ: depth / 2 };
+}
+
+function mound(colour: number, id: typeof MAT.TERRAIN_DIRT | typeof MAT.TERRAIN_GRASS): Piece {
+  const shape = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(MOUND.width / 2, MOUND.height, MOUND.length / 2);
+  return [shape.translate(0, 0, MOUND.from + MOUND.length / 2), colour, id];
+}
+
+function coffinPieces(): Piece[] {
+  const middle = MOUND.from + MOUND.length / 2;
+  return [
+    [box(0.62, 0.34, 1.9, 0, 0.72, middle), COFFIN_WOOD, MAT.WOOD],
+    [box(0.5, 0.08, 1.75, 0, 0.93, middle), COFFIN_WOOD, MAT.WOOD],
+    ...[-0.6, 0.6].map((along): Piece => [box(0.6, 0.55, 0.06, 0, 0.275, middle + along), TRESTLE, MAT.WOOD]),
+  ];
+}
+
+/** The graveyard's stones with the names and years of the city's dead, its mounds, and the coffin at a funeral. Rebuilt when one of them changes: a few times a game day. */
+class Graves {
+  readonly group = new THREE.Group();
+  private readonly plot: Place;
+  private readonly material: THREE.MeshStandardMaterial;
+  private readonly plateMaterial = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  private readonly atlas: { texture: THREE.CanvasTexture; pen: CanvasRenderingContext2D } | null;
+  private body: THREE.Mesh | null = null;
+  private plates: THREE.Mesh | null = null;
+  /** What the drawn stones were built from: the count of graves dug and the stage of each. */
+  private built = 0;
+
+  constructor(plot: Place, material: THREE.MeshStandardMaterial) {
+    this.plot = plot;
+    this.material = material;
+    this.atlas = typeof document === "undefined" ? null : makeAtlas();
+    if (this.atlas !== null) this.plateMaterial.map = this.atlas.texture;
+  }
+
+  update(state: CityState, tick: number): void {
+    let now = state.graveCount + 1;
+    for (let serial = Math.max(0, state.graveCount - GRAVE_MAX); serial < state.graveCount; serial++) now = (Math.imul(now, 31) + stageOf(state, serial, tick)) | 0;
+    if (now === this.built) return;
+    this.built = now;
+    this.build(state, tick);
+  }
+
+  private build(state: CityState, tick: number): void {
+    this.clear();
+    const pieces: Piece[] = [];
+    const plates: THREE.BufferGeometry[] = [];
+    const spot = { x: 0, z: 0, yaw: 0 };
+    for (let serial = Math.max(0, state.graveCount - GRAVE_MAX); serial < state.graveCount; serial++) {
+      const stage = stageOf(state, serial, tick);
+      if (stage === STAGE.none) continue;
+      const grave = serial % GRAVE_MAX;
+      stoneSpot(this.plot, grave, spot);
+      // The stone faces whoever looks at it: +z of its own turned to the mourners.
+      const place = (geometry: THREE.BufferGeometry): THREE.BufferGeometry => geometry.rotateY(spot.yaw + Math.PI).translate(spot.x, FEET_Y, spot.z);
+      const grey = STONE_GREYS[serial % STONE_GREYS.length]!;
+      const stone = stage === STAGE.service ? null : stonePieces(Math.floor(serial / STONE_GREYS.length) % 3, grey);
+      const parts = stone === null ? coffinPieces() : [...stone.pieces, stage === STAGE.fresh ? mound(EARTH, MAT.TERRAIN_DIRT) : mound(GRASS, MAT.TERRAIN_GRASS)];
+      for (const [geometry, colour, id] of parts) pieces.push([place(geometry), colour, id]);
+      if (stone === null || this.atlas === null) continue;
+      paintPlate(this.atlas.pen, grave, grey, state.graves, graveRow(serial));
+      plates.push(place(plateGeometry(grave).translate(0, stone.plateY, stone.faceZ + 0.003)));
+    }
+    if (pieces.length === 0) return;
+    this.body = new THREE.Mesh(painted(pieces), this.material);
+    this.body.castShadow = true;
+    this.body.receiveShadow = true;
+    this.group.add(this.body);
+    if (this.atlas === null || plates.length === 0) return;
+    this.atlas.texture.needsUpdate = true;
+    this.plates = new THREE.Mesh(painted(plates.map((plate): Piece => [plate, 0xffffff])), this.plateMaterial);
+    this.group.add(this.plates);
+  }
+
+  private clear(): void {
+    for (const mesh of [this.body, this.plates]) {
+      mesh?.removeFromParent();
+      mesh?.geometry.dispose();
+    }
+    this.body = null;
+    this.plates = null;
+  }
+
+  dispose(): void {
+    this.clear();
+    this.plateMaterial.dispose();
+    this.atlas?.texture.dispose();
+  }
+}
+
+function stageOf(state: CityState, serial: number, tick: number): number {
+  const begins = state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]!;
+  if (begins < 0) return STAGE.grown;
+  if (tick < begins - FUNERAL_LEAD_TICKS) return STAGE.none;
+  if (tick < funeralEnd(begins)) return STAGE.service;
+  return tick < begins + FRESH_DAYS * TICKS_PER_GAME_DAY ? STAGE.fresh : STAGE.grown;
+}
+
+function makeAtlas(): { texture: THREE.CanvasTexture; pen: CanvasRenderingContext2D } {
+  const canvas = document.createElement("canvas");
+  canvas.width = CELLS_PER_ROW * CELL_PX;
+  canvas.height = ATLAS_ROWS * CELL_PX;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return { texture, pen: canvas.getContext("2d")! };
+}
+
+/** The name in two lines and the years under it, cut dark into the stone's own grey. */
+function paintPlate(pen: CanvasRenderingContext2D, grave: number, grey: number, graves: Int32Array, row: number): void {
+  const x = (grave % CELLS_PER_ROW) * CELL_PX;
+  const y = Math.floor(grave / CELLS_PER_ROW) * CELL_PX;
+  pen.fillStyle = `#${grey.toString(16).padStart(6, "0")}`;
+  pen.fillRect(x, y, CELL_PX, CELL_PX);
+  pen.fillStyle = "#24262a";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  const [first = "", ...family] = packedNameText(graves[row + GRAVE_FIELD.name]!).toUpperCase().split(" ");
+  const lines = [first, family.join(" "), `${yearOfDay(graves[row + GRAVE_FIELD.bornDay]!)} – ${yearOfDay(graves[row + GRAVE_FIELD.diedDay]!)}`];
+  for (let line = 0; line < lines.length; line++) {
+    pen.font = line < 2 ? "bold 26px serif" : "20px serif";
+    pen.fillText(lines[line]!, x + CELL_PX / 2, y + CELL_PX * (0.24 + 0.26 * line), CELL_PX - 10);
+  }
+}
+
+/** A plate facing +z whose picture is cell `grave` of the atlas. */
+function plateGeometry(grave: number): THREE.BufferGeometry {
+  const plate = new THREE.PlaneGeometry(PLATE.width, PLATE.height);
+  const uv = plate.getAttribute("uv");
+  const column = grave % CELLS_PER_ROW;
+  const row = ATLAS_ROWS - 1 - Math.floor(grave / CELLS_PER_ROW);
+  for (let corner = 0; corner < uv.count; corner++) uv.setXY(corner, (column + uv.getX(corner)) / CELLS_PER_ROW, (row + uv.getY(corner)) / ATLAS_ROWS);
+  return plate;
+}
+
+/** What the city's births and deaths leave in the street: babies in prams, and the graveyard. */
+export class LifeArt {
+  readonly group = new THREE.Group();
+  private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.03 }), MAT.GENERIC);
+  private readonly prams: Prams;
+  private readonly graves: Graves | null;
+
+  constructor(capacity: number, places: readonly Place[]) {
+    this.prams = new Prams(capacity, this.material);
+    this.group.add(this.prams.mesh);
+    const plot = places.find((place) => place.sector === SECTOR.burial);
+    this.graves = plot === undefined ? null : new Graves(plot, this.material);
+    if (this.graves !== null) this.group.add(this.graves.group);
+  }
+
+  /** Once a frame, after the crowd's step at decision tick `tick`. */
+  update(poses: CrowdPoses, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void {
+    this.prams.update(poses, eyeX, eyeZ, wallDt);
+    this.graves?.update(state, tick);
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    this.prams.mesh.geometry.dispose();
+    this.prams.mesh.dispose();
+    this.graves?.dispose();
+    this.material.dispose();
+  }
+}

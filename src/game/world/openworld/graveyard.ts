@@ -43,7 +43,7 @@ function columnAcross(grave: number): number {
 }
 
 /** Where stone `grave` (0 to `GRAVE_MAX` - 1) stands; `yaw` is that of someone looking at its face. */
-function stoneSpot(plot: Plot, grave: number, out: GravePoint): void {
+export function stoneSpot(plot: Plot, grave: number, out: GravePoint): void {
   plotPoint(plot, rowDeep(grave), columnAcross(grave), out);
 }
 

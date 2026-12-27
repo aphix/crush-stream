@@ -1,4 +1,5 @@
 import { ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
@@ -35,6 +36,11 @@ export type CrowdPoses = {
   /** 1: drawn laid flat on its back, its feet at (x, feetY, z), head along yaw (a person the host has down, with no ragdoll on this machine). */
   lying: Uint8Array;
 };
+
+/** Whether row `row` is a child: no car, fist, bullet or hook of the game ever meets one, and none is given a body in the ragdolls' world, whose dummies are grown-ups. */
+export function isSmall(poses: Pick<CrowdPoses, "age">, row: number): boolean {
+  return poses.age[row]! < TEEN_AGE;
+}
 
 /** What a row that nobody ages (a cop, a medic, a player) is drawn as. */
 const GROWN_AGE = 30;
