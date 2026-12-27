@@ -123,7 +123,7 @@ describe("given a walker struck off his feet as he stands", () => {
   /** Under this (m) the head's middle is near enough the ground to be stopped by it, or by the arms that keep it off. */
   const NEAR_GROUND = 0.35;
 
-  // mutation: sed -i 's/    if (this.state !== "down") this.doll?.fall.begin();//' src/game/present/ragdoll-walker.ts
+  // mutation: sed -i 's/    if (this.state !== "down") this.doll?.fall.begin(cold);//' src/game/present/ragdoll-walker.ts
   it.each([["on his face", 1], ["on his back", -1]] as const)("when the blow puts him %s, then his arms and neck keep his head from being stopped by the ground at more than 4 m/s", (_, way) => {
     frames(system, SETTLE_SECONDS);
     const { x, y, z } = system["dolls"][WALKER]!.bodies[0]!.translation();

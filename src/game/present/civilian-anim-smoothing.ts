@@ -27,6 +27,8 @@ const BACKING = -0.5;
 const STILL_SPEED = 1e-9;
 /** Past the edge of a step the tread under a foot falls away no faster than this (m/s): a leg comes down onto the next one, it does not drop. */
 const STEP_DOWN_RATE = 1.5;
+/** As she sits down on a step the tread comes up under a foot no faster than this (m/s): she may stop with one already reaching for the step below, and it comes back up onto hers. */
+const STEP_BACK_RATE = 2;
 /** The frame a civilian is taken to have last been posed in before she was ever: no frame is one before the next. */
 const NEVER_POSED = -(2 ** 30);
 
@@ -158,10 +160,14 @@ export class PoseSmoothing {
     pose.stride = this.drawnPhase[civilian]!;
   }
 
-  /** The lowest tread (m) each foot of civilian `civilian` can be on this frame, into `treads`; `keepTreads` hands back what they stood on. */
-  lowestTreads(civilian: number, treads: Float64Array): void {
-    const continuous = ((this.stamp - this.lastStamp[civilian]!) | 0) === 1 ? 1 : 0;
-    for (let side = 0; side < 2; side++) treads[side] = continuous * Math.max(0, this.lastTreads[civilian * 2 + side]! - STEP_DOWN_RATE * this.frameSeconds);
+  /** The lowest tread (m) each foot of civilian `civilian` can be on this frame, into `treads`, and after them the highest, for one who sits down; `keepTreads` hands back what they stood on. */
+  limitTreads(civilian: number, sitsDown: boolean, treads: Float64Array): void {
+    if (((this.stamp - this.lastStamp[civilian]!) | 0) !== 1) return;
+    for (let side = 0; side < 2; side++) {
+      const last = this.lastTreads[civilian * 2 + side]!;
+      treads[side] = Math.max(0, last - STEP_DOWN_RATE * this.frameSeconds);
+      if (sitsDown) treads[side + 2] = last + STEP_BACK_RATE * this.frameSeconds;
+    }
   }
 
   keepTreads(civilian: number, treads: Float64Array): void {

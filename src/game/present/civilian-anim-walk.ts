@@ -67,7 +67,7 @@ const FIGURES = {
   /** The arms swing about a rest, the elbow bent this much at the back of the swing and more at its front, the forearm brought in a little across her (rad): further in, a runner's hand goes through her jacket. */
   armSwing: [0.36, 0.55],
   armRest: [-0.02, 0.12],
-  elbow: [-0.2, -1.35],
+  elbow: [-0.2, -1.5],
   elbowFront: [0.42, 0.35],
   forearmIn: [0.2, 0.18],
 } as const satisfies Readonly<Record<string, readonly [walk: number, run: number]>>;
@@ -140,7 +140,7 @@ function readStep(): void {
     const over = landing * (1 - flat * flat * (3 - 2 * flat)) + pushOff * rising * rising;
     step[STEP_OVER] = over;
     // Turned over its toe the ankle goes ahead over the foot; toes up, back over the heel.
-    step[STEP_AHEAD] = stride * (gait[AT.underHip]! - cycle) + (over > 0 ? TOE_AHEAD : -HEEL_BEHIND) * (1 - Math.cos(over)) + ANKLE_Y * Math.sin(over);
+    step[STEP_AHEAD] = stride * (gait[AT.underHip]! - cycle) + TOE_AHEAD * (1 - Math.cos(Math.max(0, over))) - HEEL_BEHIND * (1 - Math.cos(Math.min(0, over))) + ANKLE_Y * Math.sin(over);
     step[STEP_LIFT] = 0;
     return;
   }

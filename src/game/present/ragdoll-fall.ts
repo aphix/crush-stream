@@ -3,11 +3,13 @@ import type { Doll } from "./ragdoll-body.ts";
 import { GAIT } from "./walker-gait.ts";
 import { HIP_L, MOTOR_FLOOR, MOTORS } from "./walker-motors.ts";
 
-/** A limb motor's stiffness and damping as shares of the get-up's (`MOTORS`): while he braces, and once he has let go (a fallen body is not a puddle: its muscles still damp it). */
+/** A limb motor's stiffness and damping as shares of the get-up's (`MOTORS`): while he braces, and once he has let go. */
 type Muscle = { brace: readonly [stiffness: number, damping: number]; limp: readonly [stiffness: number, damping: number] };
-const ARM_MUSCLE: Muscle = { brace: [2.5, 1.4], limp: [0.08, 0.2] };
-const LEG_MUSCLE: Muscle = { brace: [0.16, 0.6], limp: [0.04, 0.4] };
-const NECK_MUSCLE: Muscle = { brace: [1, 0.5], limp: [0.12, 0.2] };
+/** Every joint alike, so that he comes to rest and stays there. */
+const LIMP: Muscle["limp"] = [0.08, 0.08];
+const ARM_MUSCLE: Muscle = { brace: [2.5, 1.4], limp: LIMP };
+const LEG_MUSCLE: Muscle = { brace: [0.12, 0.3], limp: LIMP };
+const NECK_MUSCLE: Muscle = { brace: [1, 0.5], limp: LIMP };
 /** `JOINTS`: the neck is the first, the arms the next four (`MotorRow.arm`), then the hips, knees and ankles. */
 const muscleOf = (row: (typeof MOTORS)[number]): Muscle => (row.arm ? ARM_MUSCLE : row.joint >= HIP_L ? LEG_MUSCLE : NECK_MUSCLE);
 const BRACE_STIFFNESS = Float64Array.from(MOTORS, (row) => row.stiffness * muscleOf(row).brace[0]);
@@ -17,10 +19,10 @@ const LIMP_DAMPING = Float64Array.from(MOTORS, (row) => row.damping * muscleOf(r
 
 /** The brace comes up over this long (s), ends when his torso or his head is this near the ground (m) or after this long at most (s), and is let go at this rate (1/s). */
 const BRACE_RISE = 0.12;
-const BRACE_UNTIL = 0.34;
+const BRACE_UNTIL = 0.24;
 const HEAD_DOWN = 0.18;
 const BRACE_LONGEST = 1.1;
-const LET_GO_RATE = 3.5;
+const LET_GO_RATE = 10;
 /** Thrown faster than this (m/s) he braces less, and at the second speed only by the least share: the hit has him. */
 const DAZED_FROM = 4;
 const DAZED_AT = 14;
@@ -53,10 +55,11 @@ export class Fall {
   /** Turns over from fall to fall: which leg and arm lie bent the more. */
   private bentSide = 1;
 
-  begin(): void {
+  /** `cold`: a blow to the head has put him out, and he goes down without bracing. */
+  begin(cold = false): void {
     this.active = true;
     this.age = this.hold = this.thrownAt = 0;
-    this.letGo = false;
+    this.letGo = cold;
     this.bentSide = -this.bentSide;
   }
 

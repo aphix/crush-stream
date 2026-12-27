@@ -246,8 +246,8 @@ export abstract class RagdollPool {
   protected lastSlot = 0;
   /** The cars' proxies in the dummies' world. */
   protected readonly proxies = new CarProxies(this.dolls);
-  /** A walker struck hard enough (`knocksDown`) by a loose part or a knocked prop goes limp: the walker of pool slot `slot`. */
-  protected readonly goLimp = (slot: number): void => this.walkers[slot]!.struck();
+  /** A walker struck hard enough (`knocksDown`) by a loose part or a knocked prop goes limp: the walker of pool slot `slot` (`cold`: struck on the head). */
+  protected readonly goLimp = (slot: number, cold = false): void => this.walkers[slot]!.struck(cold);
   /** The sim's loose car parts and wheels in the dummies' world: slow ones block them, fast ones strike them (`goLimp`). Near a knocked prop or carton, they and the parts that stand out of a car's body meet it. */
   protected readonly loose = new LooseProxies(this.goLimp, this.proxies.strikes, (x, y, z, r) => this.props.touches(_near.set(x, y, z), r, 0, 0) || this.boxes.touches(_near, r));
   /** The tether's cables that end in this world (`Ropes`), and where they stood after the last frame (`command`: how many rope commands this world has heard). */

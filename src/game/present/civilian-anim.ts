@@ -430,8 +430,9 @@ function getsOnOrOffStoop(code: number): boolean {
 
 /** The tread heights under a foot: `Stoops.liftFeet` reads a spot out of, and writes its answer into, rows of arrays. */
 const FOOT_SAMPLES = 5;
-/** The tread (m) each foot stands on this frame, no lower than `PoseSmoothing.lowestTreads` lets it be. */
-const treads = new Float64Array(2);
+/** The tread (m) each foot stands on this frame, no lower than `PoseSmoothing.limitTreads` lets it be, and the highest it can be. */
+const treads = new Float64Array(4);
+const HIGHEST_TREAD = 2;
 const footX = new Float32Array(FOOT_SAMPLES);
 const footZ = new Float32Array(FOOT_SAMPLES);
 const footY = new Float32Array(FOOT_SAMPLES);
@@ -444,8 +445,6 @@ const OTHER_HEEL_AT = 4;
 const SEATED_HEEL_MARGIN_M = 0.02;
 /** A sitting foot rises or lowers over this much (m) of its travel, so it lifts and lands over several frames; it is sampled half of it behind its heel so a foot leaving a step stays up until the heel has passed the nosing. */
 const SEATED_EASE_M = 0.09;
-/** As she sits down it rises over more: she may stop with a foot already reaching for the step below, and it comes back up onto hers. */
-const SITTING_DOWN_EASE_M = 0.15;
 /** How far (m) a shoe's corners stand to either side of its ankle. */
 const SHOE_ASIDE = PARTS[10].h[0];
 /** Going up, a foot looks this much (m) past its toe for the next tread and rises over this much: it is on top of the step when the toe gets to the riser, the stout man's too, whose shoe is 43 mm longer than the foot part. */
@@ -527,8 +526,7 @@ function readTread(pose: ActivityPose, seated: boolean): void {
   const cosine = Math.cos(pose.yaw);
   const turnLeft = Math.abs(pose.turnLeft);
   const around = seated ? 0 : scratch[CLIMB]! * TURNING_LOOK_M * Math.max(0, Math.min(1, turnLeft, (Math.PI - turnLeft) / TURNING_LOOK_EASE));
-  const seatedEase = pose.activity === ACTIVITY.sitDown ? SITTING_DOWN_EASE_M : SEATED_EASE_M;
-  const heelBehind = HEEL_BEHIND + (seated ? SEATED_HEEL_MARGIN_M + seatedEase / 2 : around);
+  const heelBehind = HEEL_BEHIND + (seated ? SEATED_HEEL_MARGIN_M + SEATED_EASE_M / 2 : around);
   const toeAhead = TOE_AHEAD + (seated ? 0 : Math.max(around, scratch[CLIMB]! * CLIMB_TOE_M));
   const aside = SHOE_ASIDE + around;
   footX[TOE_AT] = footX[ANKLE_AT]! + sine * toeAhead + cosine * aside;
@@ -539,7 +537,7 @@ function readTread(pose: ActivityPose, seated: boolean): void {
   footZ[HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind - sine * aside;
   footX[OTHER_HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind - cosine * aside;
   footZ[OTHER_HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind + sine * aside;
-  const ease = seated ? seatedEase : scratch[CLIMB]! > NEGLIGIBLE_WEIGHT ? CLIMB_EASE_M : undefined;
+  const ease = seated ? SEATED_EASE_M : scratch[CLIMB]! > NEGLIGIBLE_WEIGHT ? CLIMB_EASE_M : undefined;
   let highest = 0;
   for (let sample = 0; sample < FOOT_SAMPLES; sample++) {
     pose.stoops!.liftFeet(footX, footZ, footY, sample, ease);
@@ -565,7 +563,7 @@ function plantOnTreads(pose: ActivityPose, seated = false): void {
   for (let side = 0; side < 2; side++) {
     readAnkle(pose, side);
     readTread(pose, seated);
-    treads[side] = Math.max(treads[side]!, scratch[TREAD]!);
+    treads[side] = Math.min(treads[HIGHEST_TREAD + side]!, Math.max(treads[side]!, scratch[TREAD]!));
     const rise = treads[side]! - pose.y;
     if (Math.abs(rise) < NEGLIGIBLE_RISE) continue;
     // Straight up: a leg that stands out or in slants the more the shorter it gets.
@@ -792,8 +790,9 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     scratch[ON_STOOP_SEAT] = 0;
   }
   seatPelvis(pose);
-  treads.fill(0);
-  smoothing?.lowestTreads(civilian, treads);
+  treads.fill(0, 0, HIGHEST_TREAD);
+  treads.fill(Infinity, HIGHEST_TREAD);
+  smoothing?.limitTreads(civilian, code === ACTIVITY.sitDown, treads);
   if (pose.onSpur) {
     plantOnTreads(pose);
     levelClimbingFeet();

@@ -107,7 +107,7 @@ const STAND_UP: ClipSpec = {
   tracks: [
     track(CHANNEL.seat, 0, 1, 0.28, 1, 0.9, 0),
     hold(CHANNEL.plant, 1),
-    // The feet are drawn in under her one after the other and the back comes well forward over them before the hips leave the seat.
+    // The feet are drawn in under her one after the other, then the back comes well forward over them as the hips leave the seat: sooner, a stout man's belly meets his knees.
     ...only("floor", [
       track(legPart(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.26, 0.13, 0.6, 0.13, 0.98, 0),
       track(legPart(MAIN, "raise"), 0, 0, 0.13, 0.03, 0.26, 0),
@@ -115,7 +115,7 @@ const STAND_UP: ClipSpec = {
       track(legPart(OTHER, "raise"), 0, 0, 0.1, 0, 0.23, 0.03, 0.36, 0),
     ]),
     ...only("steps", [track(legPart(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.28, SEATED_FOOT_Z[0], 0.9, 0), track(legPart(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.28, SEATED_FOOT_Z[1], 0.9, 0)]),
-    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.34, 0.56, 0.6, 0.42, 1.1, 0),
+    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.2, 0.1, 0.5, 0.52, 0.7, 0.4, 1.1, 0),
     track(CHANNEL.headPitch, 0, 0, 0.34, -0.25, 0.7, -0.12, 1.1, 0),
     track(CHANNEL.lookAtPartner, 0, SEATED_LOOK, 0.4, 0),
     ...bothArms("lap", (channel) => track(channel, 0, 1, 0.3, 1, 0.75, 0)),

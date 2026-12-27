@@ -230,9 +230,9 @@ export class Walker {
     this.asking = ASK_HOLD;
   }
 
-  /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow. Struck again as he lies, he only flops. */
-  drop(): void {
-    if (this.state !== "down") this.doll?.fall.begin();
+  /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
+  drop(cold = false): void {
+    if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
     this.strength = 0;
     this.downFor = 0;
@@ -263,9 +263,9 @@ export class Walker {
     return this.held === HELD.none ? null : HOLD_ARM[heldItem(this.held).carry];
   }
 
-  /** A car struck him (`RagdollSystem.knockWalker` has launched the bodies): he goes limp, and is not struck again for a moment. */
-  struck(): void {
-    this.drop();
+  /** A car struck him (`RagdollSystem.knockWalker` has launched the bodies), or a blow landed (on his head: `cold`): he goes limp, and is not struck again for a moment. */
+  struck(cold = false): void {
+    this.drop(cold);
     this.sinceStruck = 0;
   }
 
