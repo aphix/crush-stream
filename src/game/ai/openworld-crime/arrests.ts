@@ -397,15 +397,16 @@ export class Arrests {
     this.walkToStation(slot, table.holder[slot]!, seconds, station);
   }
 
-  /** The suspect of subject slot `slot` is let go. At the car's door, getting in or out: the door is shut, the car is done with, every peer hears that nobody rides in it, and her cop, unless he is down, is free for his case. */
+  /** The suspect of subject slot `slot` is let go. Driven off already (a hook's word comes up to a law step late): the car is done with. At its door, getting in or out: the door is shut as well, every peer hears that nobody rides in it, and her cop, unless he is down, is free for his case. */
   breakOff(slot: number, seconds: number): void {
     const { table } = this;
     const mode = table.mode[slot]!;
     const cars = this.hooks.cars();
-    if (cars === null || (mode !== SUBJECT_MODE.boarding && mode !== SUBJECT_MODE.alighting)) return;
+    if (cars === null || (mode !== SUBJECT_MODE.boarding && mode !== SUBJECT_MODE.alighting && mode !== SUBJECT_MODE.conveyed)) return;
     const car = table.carOf[slot]!;
-    cars.openDoor(car, 0);
     cars.finishRide(car, seconds);
+    if (mode === SUBJECT_MODE.conveyed) return;
+    cars.openDoor(car, 0);
     if (mode === SUBJECT_MODE.boarding) this.hooks.alighted(slot, cars.carIndexOf(car));
     table.carOf[slot] = -1;
     this.cops.resume(table.holder[slot]!);

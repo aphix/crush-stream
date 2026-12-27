@@ -119,6 +119,15 @@ describe("given a cop and his suspect at the driver's door of his patrol car", (
     expect(streetOf(run).released, "the car is let go").toContain(CAR);
   });
 
+  it("when she is taken out of the law's hands just after the car has driven off with her, then the car is let go a while after (it stood at the station for good: nobody was left to get out)", () => {
+    const run = arrestWithCar();
+    runTo(run, SUBJECT_MODE.conveyed);
+    run.scene.foot.spare(CRIMINAL);
+    expect(run.scene.foot.table.mode[0], "she is out of the law's hands").toBe(SUBJECT_MODE.free);
+    runFor(run, CAR_LINGER_SECONDS + 1);
+    expect(streetOf(run).released, "the car is let go").toContain(CAR);
+  });
+
   it("when somebody drives the car off as they get in, then they walk to the station from where they stand and leave its door alone, and every peer is told that nobody rides in it (they were taken along to wherever it was)", () => {
     const run = arrestWithCar();
     const { table, walkers } = run.scene.foot;
