@@ -17,6 +17,7 @@ import { historyText, moodOf, residentNameText } from "../ai/civilians/civilian-
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, VISIT_BASE } from "../ai/civilians/civilian-names.ts";
 import { isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
+import { ACTIVITIES } from "../ai/civilians/resident-spine.ts";
 import { restWeightAt, sleepsAt } from "../ai/civilians/society-awake.ts";
 import { NEED_LABELS, clockAt, type LevelHud } from "./mind-readers.ts";
 import type { NeedleHud } from "./needle-report.ts";
@@ -43,7 +44,7 @@ function isInside(state: CityState, resident: number, field: number, tick: numbe
 const WHEREABOUTS: readonly Whereabouts[] = [
   { label: "in hospital", holds: isRunDown },
   { label: "in custody", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
-  { label: "asleep", holds: (state, resident, tick, restWeight) => isInside(state, resident, RESIDENT_INT.home, tick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.rest && sleepsAt(restWeight, resident) },
+  { label: ACTIVITIES.asleep.words, holds: (state, resident, tick, restWeight) => isInside(state, resident, RESIDENT_INT.home, tick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.rest && sleepsAt(restWeight, resident) },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },
   { label: "on the way", holds: (state, resident, tick) => tick < intAt(state, resident, RESIDENT_INT.arriveTick) },
