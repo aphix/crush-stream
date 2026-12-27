@@ -21,12 +21,17 @@ import { clearDriveLeg, DRIVE_BY_PURPOSE, planRide } from "./society-cars.ts";
 /** A walk shorter than this (m) is walked, and a stop farther than this from either door is no use. */
 const BUS_LEAST_METRES = 180;
 const STOP_NEAR_METRES = 190;
-/** The bus is taken when it gets her there within this share of the walk's time; to work it must be no slower. */
+/** The bus is taken when she is out of doors no longer by it than this share of the walk's time; to work it must get her there no later than her feet. */
 const BUS_PATIENCE = 1.2;
+/** Who can wait for it at home sets out up to this long (s) later than she would on foot: she knows the timetable. */
+const HOME_WAIT = 150;
 /** She is at the stop this many ticks before the bus leaves, by who she is, and no longer than `WAIT_MOST` where she cannot wait at home. */
 const AHEAD_LEAST = 16;
 const AHEAD_SPREAD = 24;
 const WAIT_MOST = 120;
+/** People go on waiting for a late bus, as drawn, up to this long (s) after it was to leave; one seen this long (s) before that has come. */
+const LATE_SHOWN = 60;
+const COME_BEFORE = 9;
 /** Those waiting stand in a row this far (m) apart, this far from the bus's middle to the kerb side; its door is this far ahead of the middle and out from it. */
 const QUEUE_PLACES = 7;
 const QUEUE_GAP = 0.7;
@@ -64,8 +69,10 @@ export function planBus(state: CityState, resident: number, start: number, waits
   const base = resident * RESIDENT_INT_STRIDE;
   if (transit === null || walk < BUS_LEAST_METRES || DRIVE_BY_PURPOSE[purpose] !== 1 || ints[base + RESIDENT_INT.species] !== SPECIES.person || (ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0) return false;
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
-  const latest = (start / DECISION_HZ) + (walk / pace) * (purpose === NEED.work ? 1 : BUS_PATIENCE);
-  let bestArrival = latest;
+  const walkSeconds = walk / pace;
+  const homeWait = purpose === NEED.work || !waitsHome ? 0 : HOME_WAIT;
+  const longest = walkSeconds * (purpose === NEED.work ? 1 : BUS_PATIENCE);
+  let bestArrival = start / DECISION_HZ + homeWait + longest;
   let board = -1;
   let off = -1;
   for (let from = 0; from < transit.stops.length; from++) {
@@ -75,7 +82,8 @@ export function planBus(state: CityState, resident: number, start: number, waits
     for (let to = 0; to < transit.stops.length; to++) {
       const fromStop = blockMetres(state, destination, transit.stops[to]!);
       const arrival = leaves + rideSeconds(transit, from, to) + fromStop / pace;
-      if (to === from || fromStop > STOP_NEAR_METRES || arrival >= bestArrival) continue;
+      const outdoors = homeWait > 0 ? arrival - leaves + toStop / pace + AHEAD_LEAST / DECISION_HZ : 0;
+      if (to === from || fromStop > STOP_NEAR_METRES || arrival >= bestArrival || outdoors > longest) continue;
       bestArrival = arrival;
       board = from;
       off = to;
@@ -93,7 +101,8 @@ export function planBus(state: CityState, resident: number, start: number, waits
   const leaveTick = leaves * DECISION_HZ;
   busTrip.start = waitsHome ? Math.max(start, leaveTick - toStop - AHEAD_LEAST - (resident % AHEAD_SPREAD)) : start;
   busTrip.ticks = parks * DECISION_HZ + CAR_OUT_TICKS + onward - busTrip.start;
-  if ((busTrip.start + busTrip.ticks) / DECISION_HZ > latest || leaveTick - busTrip.start - toStop > WAIT_MOST || !busRuns(state, transit, leaves) || !busRuns(state, transit, parks)) {
+  const arrives = busTrip.start + busTrip.ticks;
+  if (arrives > start + (homeWait + longest) * DECISION_HZ || (homeWait > 0 && busTrip.ticks > longest * DECISION_HZ + AHEAD_SPREAD) || leaveTick - busTrip.start - toStop > WAIT_MOST || !busRuns(state, transit, leaves) || !busRuns(state, transit, parks)) {
     clearDriveLeg(state, resident);
     ints[base + RESIDENT_INT.pathCount] = state.finder.find(doorNode[current]!, doorNode[destination]!, state.fear, fearWeight, state.pathNodes, first, MAX_PATH_NODES);
     measurePath(state, resident);
@@ -121,18 +130,29 @@ function stroll(fromX: number, fromZ: number, toX: number, toZ: number, seconds:
   out.walked = metres * share;
 }
 
-/** Someone at a bus stop at crowd second `seconds`: she walks to her place in the row, waits facing the street and gets on as the bus leaves (at `leaves`), or gets off (at `parks`). False while she is not at one. */
+/** The stop at walk node `node`. */
+function stopAtNode(transit: CityTransit, node: number): number {
+  let at = 0;
+  while (transit.stops[at]!.node !== node) at++;
+  return at;
+}
+
+/** Someone at a bus stop at crowd second `seconds`: she walks to her place in the row, waits facing the street and gets on as the bus leaves (at `leaves`), or gets off (at `parks`). A bus that has not come (`CityState.busSeen`) keeps her waiting. False while she is not at one. */
 export function readBusStop(state: CityState, resident: number, seconds: number, leaves: number, parks: number, out: ActivityReading): boolean {
   const { transit, ints, pathNodes, pathDistance } = state;
-  if (transit === null || (seconds >= leaves && seconds < parks)) return false;
+  if (transit === null) return false;
   const base = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
+  if (seconds >= leaves && seconds < parks) {
+    if (state.busSeen === null || seconds >= Math.min(parks, leaves + LATE_SHOWN) || state.busSeen[stopAtNode(transit, pathNodes[first + ints[base + RESIDENT_INT.driveFirst]!]!)]! > leaves - COME_BEFORE) return false;
+    leaves = seconds + LATE_SHOWN;
+  }
   const boards = seconds < leaves;
   const node = first + ints[base + (boards ? RESIDENT_INT.driveFirst : RESIDENT_INT.driveLast)]!;
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const here = boards ? seconds - ints[base + RESIDENT_INT.departTick]! / DECISION_HZ - pathDistance[node]! / pace : seconds - parks;
   if (here < 0 || (!boards && here >= CAR_OUT_TICKS / DECISION_HZ)) return false;
-  const stop = transit.stops.find((candidate) => candidate.node === pathNodes[node])!;
+  const stop = transit.stops[stopAtNode(transit, pathNodes[node]!)]!;
   const doorX = stop.x + stop.dirX * DOOR_AHEAD + stop.kerbX * DOOR_OUT;
   const doorZ = stop.z + stop.dirZ * DOOR_AHEAD + stop.kerbZ * DOOR_OUT;
   const pathX = state.map.graph.nodeX[stop.node]!;

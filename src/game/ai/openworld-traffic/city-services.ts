@@ -1,3 +1,4 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { busRuns, readTruck, TruckClock, type CityTransit, type ServiceCity } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
@@ -38,6 +39,9 @@ class Duty {
   downUntil = -Infinity;
   /** The crowd second its car was first looked for in vain (Infinity: it is out, or not due). */
   missingSince = Infinity;
+  /** Where its car was last seen on the road (m): a car towed or taken is elsewhere by the time it is missed. */
+  x = 0;
+  z = 0;
 
   constructor(service: number) {
     this.service = service;
@@ -89,20 +93,24 @@ export class CityServices {
 
   private tend(duty: Duty, seconds: number, fresh: boolean): void {
     const { handle } = duty;
+    if (handle !== null && !handle.lost) {
+      duty.x = handle.car.group.position.x;
+      duty.z = handle.car.group.position.z;
+    }
     if (handle !== null && (handle.lost || isWreck(handle.car))) {
-      if (!duty.done) this.fail(duty, handle.car.group.position.x, handle.car.group.position.z, seconds);
+      if (!duty.done) this.fail(duty, seconds);
       if (handle.lost) duty.handle = null;
       return;
     }
     if (seconds < duty.downUntil || !this.isDue(duty, seconds)) {
+      if (handle !== null) this.retire(duty, handle, seconds);
       duty.done = true;
-      if (handle !== null && this.unseen(handle, seconds)) this.putAway(duty);
       return;
     }
     if (handle === null) {
       this.bringOut(duty, seconds, fresh);
       duty.missingSince = duty.handle === null ? Math.min(duty.missingSince, seconds) : Infinity;
-      if (seconds - duty.missingSince > GIVE_UP_SECONDS) this.fail(duty, this.context.spots.x[this.spot(duty)]!, this.context.spots.z[this.spot(duty)]!, seconds);
+      if (seconds - duty.missingSince > GIVE_UP_SECONDS) this.fail(duty, seconds);
       return;
     }
     if (duty.done) {
@@ -114,7 +122,7 @@ export class CityServices {
     const late = seconds - this.leavesAt(duty);
     if (late < 0) return;
     if (handle.arrived) this.goOn(duty, handle, seconds);
-    else if (late > GIVE_UP_SECONDS) this.fail(duty, handle.car.group.position.x, handle.car.group.position.z, seconds);
+    else if (late > GIVE_UP_SECONDS) this.fail(duty, seconds);
     else if (late > CATCH_UP_SECONDS && this.unseen(handle, seconds) && spotUnseen(this.context, this.spot(duty))) {
       this.putAway(duty);
       this.standUp(duty);
@@ -136,9 +144,10 @@ export class CityServices {
       const { phase, seconds: round } = this.transit.bus;
       duty.start = phase + Math.floor((seconds - phase) / round) * round;
     } else {
-      if (!readTruck(this.transit, city.startHour, city.startWeekday, seconds, this.truck)) readTruck(this.transit, city.startHour, city.startWeekday, seconds + LEAD_SECONDS, this.truck);
+      const at = readTruck(this.transit, city.startHour, city.startWeekday, seconds, this.truck) ? seconds : seconds + LEAD_SECONDS;
+      if (at !== seconds) readTruck(this.transit, city.startHour, city.startWeekday, at, this.truck);
       duty.round = this.truck.round;
-      duty.start = seconds - this.truck.since;
+      duty.start = at - this.truck.since;
     }
     while (this.leavesAt(duty) < seconds && this.advance(duty));
   }
@@ -163,7 +172,7 @@ export class CityServices {
       if (!readTruck(this.transit, city.startHour, city.startWeekday, seconds + LEAD_SECONDS, this.truck) || this.truck.round === duty.round) return;
       this.aim(duty, seconds + LEAD_SECONDS);
     }
-    if (!this.fleet.redirect(handle, this.spot(duty))) this.fail(duty, handle.car.group.position.x, handle.car.group.position.z, seconds);
+    if (!this.fleet.redirect(handle, this.spot(duty))) this.fail(duty, seconds);
   }
 
   /** Stands the car at the first stop to come that nobody sees (`fresh`: the very first, seen or not), to wait for its time there. */
@@ -184,12 +193,28 @@ export class CityServices {
     if (duty.handle !== null) this.desk.car(duty.service, duty.handle.index);
   }
 
+  /** Off duty: put away at once where nobody sees it, else it drives to the stop farthest off, again from there while it is still in sight. */
+  private retire(duty: Duty, handle: DrivenCar, seconds: number): void {
+    if (this.unseen(handle, seconds)) {
+      this.putAway(duty);
+      return;
+    }
+    if (duty.done && !handle.arrived) return;
+    const { spots } = this.context;
+    let far = this.held[0]!;
+    for (let index = 1; index < this.held.length; index++) {
+      const spot = this.held[index]!;
+      if (hypot2(spots.x[spot]! - duty.x, spots.z[spot]! - duty.z) > hypot2(spots.x[far]! - duty.x, spots.z[far]! - duty.z)) far = spot;
+    }
+    this.fleet.redirect(handle, far);
+  }
+
   /** The service is out: whoever counts on it hears, and the brain says when it runs again. */
-  private fail(duty: Duty, x: number, z: number, seconds: number): void {
+  private fail(duty: Duty, seconds: number): void {
     duty.done = true;
     duty.missingSince = Infinity;
     duty.downUntil = seconds + TELL_SECONDS;
-    this.desk.out(duty.service, x, z);
+    this.desk.out(duty.service, duty.x, duty.z);
   }
 
   private putAway(duty: Duty): void {

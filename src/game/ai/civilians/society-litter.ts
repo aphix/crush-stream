@@ -41,7 +41,7 @@ const SCATTER = 0.45;
 /** The chance she takes it to a bin: a base, what discipline adds, and what drink takes away. */
 const TIDY = { base: 0.15, discipline: 1.1, drunk: 0.7, least: 0.02, most: 0.97 } as const;
 /** A person this disciplined carries it indoors when her way has no bin; one this disciplined picks up after others now and then. */
-const TAKES_IT_IN = 0.6;
+const TAKES_IT_IN = 0.4;
 const PICKS_UP = 0.58;
 const PICKS_UP_SHARE = 0.35;
 /** She is done with what she bought between these many seconds after setting out. */

@@ -68,9 +68,12 @@ export class LitterArt {
   private version = -1;
   private eyeX = Infinity;
   private eyeZ = Infinity;
+  private readonly isLifted: (x: number, z: number) => boolean;
 
-  constructor(table: LitterTable) {
+  /** `isLifted`: the piece the table has at (x, z) is in somebody's hand already. */
+  constructor(table: LitterTable, isLifted: (x: number, z: number) => boolean) {
     this.table = table;
+    this.isLifted = isLifted;
     this.bins = table.bins.length / 2;
     const kinds = Object.values(LITTER);
     const geometries = [...kinds.map(litterGeometry), heapGeometry()];
@@ -94,6 +97,11 @@ export class LitterArt {
     }
   }
 
+  /** A piece was lifted: the next frame looks at every one again. */
+  recheck(): void {
+    this.eyeX = Infinity;
+  }
+
   /** Once a frame: the changed table's pieces, and which are near enough to the eye to be drawn. */
   update(eyeX: number, eyeZ: number): void {
     const { version } = this.table;
@@ -106,7 +114,9 @@ export class LitterArt {
     let any = false;
     for (let slot = 0; slot < LITTER_CAP; slot++) {
       const base = pieceBase + slot * PIECE_INTS;
-      const near = ints[base + PIECE.kind] !== NO_PIECE && hypot2(ints[base + PIECE.x]! * CENTIMETRE - eyeX, ints[base + PIECE.z]! * CENTIMETRE - eyeZ) < DRAWN_WITHIN;
+      const x = ints[base + PIECE.x]! * CENTIMETRE;
+      const z = ints[base + PIECE.z]! * CENTIMETRE;
+      const near = ints[base + PIECE.kind] !== NO_PIECE && hypot2(x - eyeX, z - eyeZ) < DRAWN_WITHIN && !this.isLifted(x, z);
       this.mesh.setVisibleAt(slot, near);
       any ||= near;
     }

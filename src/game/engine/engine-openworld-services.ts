@@ -46,6 +46,17 @@ export class ServiceCars {
     }
   }
 
+  /** Notes at which stop the bus stands now, for those who wait there (`CityState.busSeen`). */
+  watchBus({ state, crowdSeconds }: CivilianCrowd, cars: readonly { readonly group: { readonly position: { readonly x: number; readonly z: number } } }[]): void {
+    if (state.transit === null) return;
+    const { stops } = state.transit;
+    state.busSeen ??= new Float64Array(stops.length).fill(-Infinity);
+    const car = cars[this.carOf[SERVICE.bus]!];
+    if (car === undefined) return;
+    const { x, z } = car.group.position;
+    for (let stop = 0; stop < stops.length; stop++) if (hypot2(x - stops[stop]!.x, z - stops[stop]!.z) < AT_STOP) state.busSeen[stop] = crowdSeconds;
+  }
+
   /** The rubbish truck's man as `crowd`'s clock has him; null while he rides, and while his truck is not at the stop. */
   collector(crowd: CivilianCrowd, cars: readonly { readonly group: { readonly position: { readonly x: number; readonly z: number } } }[]): CrewPose | null {
     const { transit, litter, startHour, startWeekday } = crowd.state;

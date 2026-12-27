@@ -241,8 +241,8 @@ export type OpenWorldPorts = {
   setDayHour(hour: number | null): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
-  /** The bodies of the bus and the rubbish truck and the litter of `litter`; absent: none is drawn. */
-  makeServices?(litter: LitterTable): ServiceArt;
+  /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
+  makeServices?(litter: LitterTable, isLifted: (x: number, z: number) => boolean): ServiceArt;
   /** Absent in a director that draws no interiors (the tests'). */
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
@@ -286,7 +286,7 @@ export type OpenWorldPorts = {
 };
 
 /** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
-type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number): void; dispose(): void };
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number): void; lifted(): void; dispose(): void };
 
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
@@ -527,6 +527,7 @@ export class OpenWorldDirector {
     this.lifted[at] = x;
     this.lifted[at + 1] = z;
     this.lifted[at + 2] = this.crowd.crowdSeconds + CITY_HEARS_S;
+    this.serviceArt?.lifted();
     this.crowd.raiseLitter(EVENT_KIND.litterUp, 0, x, z);
   }
 
@@ -806,6 +807,7 @@ export class OpenWorldDirector {
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
     this.serviceCars.hear(crowd.eventLog());
+    this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ);
     if (this.medics !== null) this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
@@ -1449,7 +1451,7 @@ export class OpenWorldDirector {
     this.seconds = 0;
     this.stages.reset();
     this.serviceCars.reset();
-    this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter) ?? null;
+    this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
     this.knockZ = new Float32Array(this.crowd.state.capacity);

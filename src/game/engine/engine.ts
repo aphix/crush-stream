@@ -907,8 +907,8 @@ export class CrashEngine extends EngineGarage {
           };
         },
       },
-      makeServices: (litter) => {
-        const pieces = new LitterArt(litter);
+      makeServices: (litter, isLifted) => {
+        const pieces = new LitterArt(litter, isLifted);
         const shells = new ServiceShells();
         this.scene.add(pieces.mesh);
         this.queueWarm();
@@ -917,6 +917,7 @@ export class CrashEngine extends EngineGarage {
             shells.update(cars, carOf);
             pieces.update(eyeX, eyeZ);
           },
+          lifted: () => pieces.recheck(),
           dispose: () => {
             this.scene.remove(pieces.mesh);
             pieces.dispose();

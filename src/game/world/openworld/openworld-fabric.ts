@@ -1,4 +1,4 @@
-import { detCos, detSin } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PREFABS, type PrefabId } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
 import { streetSignStyle } from "../street-kit.ts";
@@ -28,6 +28,9 @@ import {
   QUARTER_TURN,
   SHELTER_WALL,
   SLIDE_STEP,
+  STOP_KIT,
+  STOP_SHELTER_REACH,
+  STOP_SLIDE,
   TREE_CROWN_CLEARANCE,
   type FurniturePiece,
   type KitItem,
@@ -35,6 +38,8 @@ import {
 import type { BlockRef, Geometry, Lots } from "./openworld-layout.ts";
 import { BAY, homeFrontages } from "./openworld-facade-solids.ts";
 import { STREETS_X, STREETS_Z } from "./openworld-programme.ts";
+import { HEADING_DX, HEADING_DZ } from "./openworld-roads.ts";
+import { serviceKerbs } from "./openworld-transit.ts";
 import { lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "./openworld-sides.ts";
 import { PLACE_KIND, type WalkGraph } from "./walk-graph.ts";
 
@@ -200,12 +205,37 @@ function standKit(lanes: readonly (readonly Lane[])[], lots: Lots, index: number
   for (const [slot, item] of kit.entries()) standItem(lane, item, door + item.offset, isBusStop && slot === 0 ? lane.side.length : KIT_SLIDE, lots.geometry, props);
 }
 
-/** Bus stops first (their shelter is the widest piece), then the businesses' kits and a hydrant per face, round lamps and street trees. */
+/** The sign and the bench of each bus stop out in the streets, on the face its kerb belongs to; the one at the bus stop's own shelter has that. */
+function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: FabricProp[]): void {
+  const { bus, spots } = serviceKerbs();
+  for (const spot of bus) {
+    const x = spots.x[spot]!;
+    const z = spots.z[spot]!;
+    if (lots.places.some((place) => place.kind === PLACE_KIND.transit && hypot2(place.doorX - x, place.doorZ - z) < STOP_SHELTER_REACH)) continue;
+    let nearest: Lane | null = null;
+    let nearestGap = Infinity;
+    for (const lane of lanes.flat()) {
+      const along = lane.side.alongX ? x : z;
+      if (along < lane.side.start || along > lane.side.start + lane.side.length) continue;
+      const curb = sidePoint(lane.side, along, lots.geometry.sidewalk);
+      const gap = hypot2(curb.x - x, curb.z - z);
+      if (gap >= nearestGap) continue;
+      nearest = lane;
+      nearestGap = gap;
+    }
+    const heading = spots.heading[spot]!;
+    const ahead = HEADING_DX[heading]! + HEADING_DZ[heading]!;
+    for (const item of STOP_KIT) standItem(nearest!, item, (nearest!.side.alongX ? x : z) + ahead * item.offset, STOP_SLIDE, lots.geometry, props);
+  }
+}
+
+/** Bus stops first (their shelter is the widest piece), then the businesses' kits, the stops out in the streets and a hydrant per face, round lamps and street trees. */
 function frontageProps(lots: Lots, random: () => number): FabricProp[] {
   const lanes = lots.blocks.map((block) => sidesOf(block, lots.geometry).map(laneOf));
   const props: FabricProp[] = [];
   for (const [index, place] of lots.places.entries()) if (place.kind === PLACE_KIND.transit) standKit(lanes, lots, index, props);
   for (const [index, place] of lots.places.entries()) if (place.kind !== PLACE_KIND.transit) standKit(lanes, lots, index, props);
+  standStops(lanes, lots, props);
   for (const faces of lanes) {
     for (const lane of faces) {
       const preferred = lane.side.start + lane.side.length * (HYDRANT_SHARE.min + (HYDRANT_SHARE.max - HYDRANT_SHARE.min) * random());
