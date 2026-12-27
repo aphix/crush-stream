@@ -70,12 +70,12 @@ export const ESCORT_ARRIVE = 2;
 /** Led along the street, she is walked to a corner at least this far (m) from where she was cuffed, so the walk away is seen. */
 export const ESCORT_MIN_DISTANCE = 6;
 /** With a police station: she is led to the case's patrol car for at most this long (s), then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway. */
-export const CAR_BOARD_SECONDS = 30;
+export const CAR_BOARD_SECONDS = 40;
 export const STATION_ESCORT_SECONDS = 300;
 /** A cop's car this near (m) to where he cuffed her stays put and she is led to it; one farther is called to the kerb nearest her; a cop and his suspect within this many metres of the car's driver's door get in. */
 export const HOME_CAR_NEAR = 30;
-export const BOARD_REACH = 2;
-/** A cop stopped at the sidewalk's last node walks straight to a car's door this far (m) off: the kerb space and the car's width lie between the sidewalk and its street side. */
+export const BOARD_REACH = 0.3;
+/** A cop this far (m) or less from a car's door, or from the way round the car to it, leaves the sidewalk's nodes and walks straight there. */
 export const DOOR_APPROACH = 10;
 /** A home car that could not be leased (the pool has none) is tried again after this long (s). */
 export const HOME_RETRY_SECONDS = 10;

@@ -1,4 +1,5 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { wrapPi } from "../../kernel/scalar.ts";
 import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { DRIVER_SIDE } from "../../vehicle/constants.ts";
@@ -7,10 +8,14 @@ import { CAR_DOOR, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { type AtDoor, blankAtDoor, copAtDoor, PAIR_SECONDS, pairDoorOpenness, PLAYER_IN_SECONDS, suspectAtDoor } from "./car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
+import { roundCar } from "./round-car.ts";
 import { BOARD_REACH, CAR_BOARD_SECONDS, COPS_PER_CASE, DOOR_APPROACH, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, MAX_SUBJECTS, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { COP_MODE, type FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
+
+/** From where they stand as they come to the car's door the cop and his suspect take their places by it in this long (s): his hand is on the handle by then. */
+const SETTLE_SECONDS = 0.3;
 
 /** The police station's door, where the law takes the arrested. */
 type Station = { readonly x: number; readonly z: number };
@@ -52,6 +57,13 @@ export class Arrests {
   private readonly doorX = new Float64Array(MAX_SUBJECTS);
   private readonly doorZ = new Float64Array(MAX_SUBJECTS);
   private readonly doorYaw = new Float64Array(MAX_SUBJECTS);
+  /** Per subject slot: 1 while she and her cop, out of the car, walk round it to the sidewalk. */
+  private readonly roundsCar = new Uint8Array(MAX_SUBJECTS);
+  /** Per subject slot, the cop then her: where the two stood and faced as they came to the car's door. */
+  private readonly cameX = new Float64Array(2 * MAX_SUBJECTS);
+  private readonly cameZ = new Float64Array(2 * MAX_SUBJECTS);
+  private readonly cameYaw = new Float64Array(2 * MAX_SUBJECTS);
+  private readonly way = { x: 0, z: 0 };
   /** What one of the two does at the door (`readAtDoor`), and where that is in the world. */
   private readonly at: AtDoor = blankAtDoor();
   private readonly spot = { x: 0, z: 0, yaw: 0 };
@@ -159,10 +171,26 @@ export class Arrests {
       this.stepToCar(slot, cop, seconds);
       return;
     }
+    if (this.roundsCar[slot] === 1 && station !== null) {
+      this.stepRoundCar(slot, cop, elapsed, station);
+      return;
+    }
     const arrived = cops.gapTo(cop, cops.aimX[cop]!, cops.aimZ[cop]!) <= ESCORT_ARRIVE;
     if (!arrived && elapsed < (to === ESCORT_TO.station ? STATION_ESCORT_SECONDS : ESCORT_SECONDS)) return;
     if ((to === ESCORT_TO.station && station !== null) || table.isPlayerSlot(slot)) this.hooks.raise(caseIndex, slot);
     this.finishCustody(slot, cop, seconds);
+  }
+
+  /** Out of the car on its street side: round it to the sidewalk, then on to the station. */
+  private stepRoundCar(slot: number, cop: number, elapsed: number, station: Station): void {
+    const { cops, walkers, way } = this;
+    if (elapsed < CAR_BOARD_SECONDS && roundCar(this.doorX[slot]!, this.doorZ[slot]!, this.doorYaw[slot]!, walkers.x[cop]!, walkers.z[cop]!, false, way)) {
+      cops.aimX[cop] = way.x;
+      cops.aimZ[cop] = way.z;
+      return;
+    }
+    this.roundsCar[slot] = 0;
+    this.leadTo(slot, cop, ESCORT_TO.station, station.x, station.z);
   }
 
   /** She is let out of the cop's hands: the crowd keeps her off the street till her next walk, and he runs on for his case. */
@@ -172,7 +200,7 @@ export class Arrests {
     this.cops.resume(cop);
   }
 
-  /** Led to the car's driver's door, which follows the car while it is still coming: at the door, standing, they get in; not there in `CAR_BOARD_SECONDS`, or the car gone, they walk. */
+  /** Led to the car's driver's door, round the car, following it while it is still coming: at the door, standing, they get in; not there in `CAR_BOARD_SECONDS`, or the car gone, they walk. */
   private stepToCar(slot: number, cop: number, seconds: number): void {
     const { table, cops, station } = this;
     const cars = this.hooks.cars();
@@ -182,8 +210,9 @@ export class Arrests {
       if (station !== null) this.walkToStation(slot, cop, seconds, station);
       return;
     }
-    cops.aimX[cop] = this.door.x;
-    cops.aimZ[cop] = this.door.z;
+    const aim = roundCar(this.door.x, this.door.z, this.door.yaw, this.walkers.x[cop]!, this.walkers.z[cop]!, true, this.way) ? this.way : this.door;
+    cops.aimX[cop] = aim.x;
+    cops.aimZ[cop] = aim.z;
     if (cops.gapTo(cop, this.door.x, this.door.z) <= BOARD_REACH && cars.isStill(car)) {
       this.takeToDoor(slot, cop, seconds, SUBJECT_MODE.boarding);
       return;
@@ -201,6 +230,12 @@ export class Arrests {
     this.doorX[slot] = this.door.x;
     this.doorZ[slot] = this.door.z;
     this.doorYaw[slot] = this.door.yaw;
+    for (let who = 0; who < 2; who++) {
+      const walker = who === 0 ? cop : FOOT_COP_COUNT + slot;
+      this.cameX[2 * slot + who] = this.walkers.x[walker]!;
+      this.cameZ[2 * slot + who] = this.walkers.z[walker]!;
+      this.cameYaw[2 * slot + who] = this.walkers.yaw[walker]!;
+    }
     this.cops.grip(cop);
     this.standAtDoor(slot, cop, seconds);
   }
@@ -217,6 +252,12 @@ export class Arrests {
     spot.x = this.doorX[slot]! + left * detCos(yaw) - at.back * detSin(yaw);
     spot.z = this.doorZ[slot]! - left * detSin(yaw) - at.back * detCos(yaw);
     spot.yaw = yaw + at.turn;
+    if (!boarding || clock >= SETTLE_SECONDS) return;
+    const came = 2 * slot + (suspect ? 1 : 0);
+    const share = Math.max(0, clock / SETTLE_SECONDS);
+    spot.x = this.cameX[came]! + (spot.x - this.cameX[came]!) * share;
+    spot.z = this.cameZ[came]! + (spot.z - this.cameZ[came]!) * share;
+    spot.yaw = this.cameYaw[came]! + wrapPi(spot.yaw - this.cameYaw[came]!) * share;
   }
 
   /** The two walkers stand where they are by the door at crowd second `seconds`. */
@@ -278,6 +319,7 @@ export class Arrests {
       return;
     }
     this.walkToStation(slot, cop, seconds, station);
+    this.roundsCar[slot] = 1;
   }
 
   /** Car `carSlot` has come to the station: the suspects it carries get out at its door with their cops. */
@@ -293,6 +335,7 @@ export class Arrests {
   }
 
   private walkToStation(slot: number, cop: number, seconds: number, station: Station): void {
+    this.roundsCar[slot] = 0;
     this.table.since[slot] = seconds;
     this.table.mode[slot] = SUBJECT_MODE.escorted;
     this.leadTo(slot, cop, ESCORT_TO.station, station.x, station.z);

@@ -3,7 +3,7 @@ import { hash01, wrapPi } from "../../kernel/scalar.ts";
 import { blockOnRight, HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, laneLength, rightX, rightZ, type RoadNetwork } from "./openworld-roads.ts";
 
 /** One parked car per 6.0 m of kerb, and 6 m clear of a junction's box (a car's length of sight line at the corner). */
-const PARKING_SPACE = 6;
+export const PARKING_SPACE = 6;
 const PARKING_CORNER_GAP = 6;
 /** A share of the spaces stand empty, so a street is not a solid row of cars. */
 const EMPTY_SPACE_SHARE = 0.3;

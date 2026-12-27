@@ -82,7 +82,8 @@ describe("given the player on foot held the whole hold beside a cop with a patro
     const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.boarding);
-    runFor(run, 0.2);
+    // By then the two have taken their places by the door from where they came to it.
+    runFor(run, 0.5);
     const street = streetOf(run);
     const car = street.snaps[holdersCar(run)]!;
     const first = run.footLed[0]!;
