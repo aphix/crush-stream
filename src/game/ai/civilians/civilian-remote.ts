@@ -5,6 +5,7 @@ import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
+import { buildCityTransit } from "./city-transit.ts";
 import { createCityState } from "./society.ts";
 
 /** Messages and bytes posted to the worker, messages heard from it, and the answers that came after the main thread had computed the tick itself. */
@@ -80,7 +81,7 @@ export class CivilianRemote {
 
   /** Starts the city: builds the mirror and has the worker build its own from the same seed and map. */
   init(seed: number, map: OpenWorldMap, playableResidents: number, signals = false): void {
-    this.mirror = createCityState(seed, map, playableResidents, signals ? openWorldSignals() : null);
+    this.mirror = createCityState(seed, map, playableResidents, signals ? openWorldSignals() : null, signals ? buildCityTransit(map, playableResidents) : null);
     this.heard.clear();
     if (this.worker === null) return;
     const wire = mapForWorker(map);

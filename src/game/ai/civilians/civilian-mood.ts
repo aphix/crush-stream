@@ -16,7 +16,9 @@ import {
   SPECIES,
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
+import { goesByBus } from "./society-bus.ts";
 import {
+  BUS_WORD,
   DRIVING_WORD,
   EVENT_CODE,
   KIND_WORDS,
@@ -80,7 +82,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
-  const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   // A fight holds the walk she was on: its place is not where she fights.
   const destination = legPurpose === PURPOSE.fight ? "" : ` -> ${placeName(state, intAt(state, resident, RESIDENT_INT.place))}`;
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose}${destination}, feeling ${mood}`;

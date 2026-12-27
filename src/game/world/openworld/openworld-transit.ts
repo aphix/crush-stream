@@ -1,0 +1,95 @@
+import { once } from "../../kernel/scalar.ts";
+import { LAYOUT } from "./openworld-constants.ts";
+import { openWorldGeometry } from "./openworld-layout.ts";
+import { buildParkingSpots, type ParkingSpots } from "./openworld-parking.ts";
+import { alongX, buildRoadNetwork, HEADING, type RoadNetwork } from "./openworld-roads.ts";
+
+/** A kerb space asked for: on street row `row` (or column, for a lane along z), driving `heading`, nearest `along` (x, or z). */
+type KerbWish = { heading: number; street: number; along: number };
+
+/** Where the bus stops, in the order it comes to them: east along Moore St from the bus stop at the corner, back west along the street a block north. */
+const BUS_WISHES: readonly KerbWish[] = [
+  { heading: HEADING.east, street: 2, along: -174.8 },
+  { heading: HEADING.east, street: 2, along: -14 },
+  { heading: HEADING.east, street: 2, along: 128 },
+  { heading: HEADING.west, street: 1, along: 160 },
+  { heading: HEADING.west, street: 1, along: 14 },
+  { heading: HEADING.west, street: 1, along: -128 },
+];
+
+/** The four rounds of the rubbish truck, one a morning in turn, each driven clockwise round its blocks so every bin is on the kerb side: the kerb spaces it stops in. The last one goes round the park. */
+const TRUCK_WISHES: readonly (readonly KerbWish[])[] = [
+  [
+    { heading: HEADING.east, street: 0, along: -144 },
+    { heading: HEADING.east, street: 0, along: -47 },
+    { heading: HEADING.east, street: 0, along: 177 },
+    { heading: HEADING.west, street: 1, along: 149 },
+    { heading: HEADING.west, street: 1, along: 47 },
+    { heading: HEADING.west, street: 1, along: -139 },
+  ],
+  [
+    { heading: HEADING.east, street: 1, along: -106 },
+    { heading: HEADING.east, street: 1, along: 85 },
+    { heading: HEADING.east, street: 1, along: 149 },
+    { heading: HEADING.west, street: 2, along: 82 },
+    { heading: HEADING.west, street: 2, along: -141 },
+  ],
+  [
+    { heading: HEADING.east, street: 2, along: -116 },
+    { heading: HEADING.east, street: 2, along: 0 },
+    { heading: HEADING.east, street: 2, along: 158 },
+    { heading: HEADING.west, street: 3, along: 177 },
+    { heading: HEADING.west, street: 3, along: -178 },
+  ],
+  [
+    { heading: HEADING.east, street: 1, along: -42 },
+    { heading: HEADING.east, street: 1, along: 0 },
+    { heading: HEADING.east, street: 1, along: 42 },
+    { heading: HEADING.south, street: 2, along: 0 },
+    { heading: HEADING.west, street: 2, along: 42 },
+    { heading: HEADING.west, street: 2, along: 0 },
+    { heading: HEADING.west, street: 2, along: -42 },
+    { heading: HEADING.north, street: 1, along: 0 },
+  ],
+];
+
+/** The roads, the kerb spaces and the spaces the city's own vehicles stop in: nobody else's car may stand there. */
+type ServiceKerbs = {
+  network: RoadNetwork;
+  spots: ParkingSpots;
+  /** The bus's stops in order, as kerb spaces. */
+  bus: readonly number[];
+  /** Per round of the rubbish truck, its stops in order. */
+  truck: readonly (readonly number[])[];
+};
+
+/** The space nearest the wish on its lane that a car would stand in for good: kept clear, no resident's own choice of space moves. */
+function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish): number {
+  const runsAlongX = alongX(wish.heading);
+  let best = -1;
+  let bestOff = Infinity;
+  for (let spot = 0; spot < spots.count; spot++) {
+    if (spots.heading[spot] !== wish.heading || spots.stays[spot] === 0) continue;
+    const column = spots.junction[spot]! % network.junctionColumns;
+    const row = Math.floor(spots.junction[spot]! / network.junctionColumns);
+    if ((runsAlongX ? row : column) !== wish.street) continue;
+    const off = Math.abs((runsAlongX ? spots.x[spot]! : spots.z[spot]!) - wish.along);
+    if (off >= bestOff) continue;
+    best = spot;
+    bestOff = off;
+  }
+  if (best < 0) throw new Error(`openworld: no kerb space for a stop near ${wish.along} on street ${wish.street}`);
+  return best;
+}
+
+/** The stops of the bus and the truck on the shipped layout, worked out once: pure, the same on every peer and in the brain's worker. */
+export const serviceKerbs = once((): ServiceKerbs => {
+  const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
+  const spots = buildParkingSpots(network);
+  return {
+    network,
+    spots,
+    bus: BUS_WISHES.map((wish) => spaceFor(network, spots, wish)),
+    truck: TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish))),
+  };
+});

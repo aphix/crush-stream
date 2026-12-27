@@ -1,4 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { PREFAB } from "../constants.ts";
+import { fabricProps } from "./openworld-fabric.ts";
+import { parkProps } from "./openworld-park.ts";
 import type { BlockRef, Geometry, Lots, PathPlan, Side } from "./openworld-layout.ts";
 import { PLACE_KIND, placeRecord, type OpenWorldMap, type Place, type WalkGraph } from "./walk-graph.ts";
 
@@ -204,5 +207,8 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const entrances = geometry.outerPath ? layOuterPath(builder, geometry) : edgeNodes(rings, lots.blocks, geometry);
   const stops = lots.places.flatMap((place, index) => (place.kind === PLACE_KIND.transit && doorNodes[index]! >= 0 ? [doorNodes[index]!] : []));
   const places: Place[] = lots.places.map((place, index) => placeRecord(place, doorNodes[index]!));
-  return { graph: builder.toGraph(), places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ };
+  const graph = builder.toGraph();
+  const props = [...fabricProps(lots, graph), ...parkProps(lots)];
+  const standing = (prefab: string): Float32Array => Float32Array.from(props.flatMap((prop) => (prop.prefab === prefab ? [prop.x, prop.z] : [])));
+  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench) };
 }
