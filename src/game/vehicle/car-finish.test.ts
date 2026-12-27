@@ -16,6 +16,7 @@ import { makePaintMaterial, trimMaterial } from "./car-materials.ts";
 import { assertSameNumbers, paint } from "./test-support.ts";
 import { GARAGE } from "../present/garage-art.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { compileHooks } from "./car-detail-map.test-util.ts";
 
 /** What a car material's program key is with the finish off: the strings these tests prove an OFF material still has (the trim's names its fittings hook). */
 const PAINT_KEY_TODAY = "car-paint-primer";
@@ -489,6 +490,7 @@ describe("given the real engine with its cars on the screen", () => {
       expect(hood.material, "painted apart: a paint of its own").not.toBe(bodyPaint);
       expect((hood.material as THREE.Material).customProgramCacheKey(), "the hood's program").toBe(bodyPaint.customProgramCacheKey());
       expect(bodyPaint.customProgramCacheKey(), "the body's program").toContain(FINISH_KEY_MARK);
+      expect(compileHooks(hood.material as THREE.Material).uniforms.wearMap, "the scratches the hood draws: the car's own").toBe(compileHooks(bodyPaint).uniforms.wearMap);
     } finally {
       dressIn({});
     }
