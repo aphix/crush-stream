@@ -21,6 +21,7 @@ export function heldOf(state: CityState, resident: number, tick: number): number
   if (ints[base + RESIDENT_INT.alive] === 0 || tick < arrived + SERVED_AFTER || tick >= ints[base + RESIDENT_INT.nextDecisionTick]! || ints[base + RESIDENT_INT.seat] === NO_SEAT) return HELD.none;
   const venue = state.venues.venueOf[ints[base + RESIDENT_INT.place]!]!;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
+  if (purpose === PURPOSE.mealOut || (purpose === NEED.food && (venue === VENUE.bar || venue === VENUE.diner))) return HELD.takeaway;
   if (venue === VENUE.bar && (purpose === PURPOSE.drink || purpose === PURPOSE.nightOut) && ints[base + RESIDENT_INT.act] !== ACTIVITY.dance) return HELD.glass;
   if (venue === VENUE.coffee && (purpose === PURPOSE.coffee || purpose === NEED.food)) return HELD.cup;
   return HELD.none;

@@ -8,7 +8,7 @@ import { standOutside } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { ageOf, befriend, noteEvent, startSeeing } from "./society-day.ts";
+import { ageOf, befriend, noteMoment, startSeeing } from "./society-day.ts";
 import { bondOf, coolTo, FRIEND_BOND } from "./society-friends.ts";
 import { moneyOf } from "./society-meals.ts";
 import { isDwelling, isFighter, isFreePerson, startFight, temperOf } from "./society-reactions.ts";
@@ -90,9 +90,9 @@ function buyRound(state: CityState, payer: number, place: number, tick: number):
     if (guest === payer) continue;
     guests++;
     befriend(state, guest, payer, ROUND_BOND, tick);
-    noteEvent(state, guest, EVENT_CODE.toasted, name, tick);
+    noteMoment(state, guest, EVENT_CODE.toasted, name, tick);
   }
-  if (guests > 0) noteEvent(state, payer, EVENT_CODE.boughtRound, place, tick);
+  if (guests > 0) noteMoment(state, payer, EVENT_CODE.boughtRound, place, tick);
 }
 
 /** The guest of `place` nearest in age to `resident` who suits: for a `quarrel` anybody she is no friend of, else a man for a woman and a woman for a man, both alone. -1: nobody. */
@@ -119,7 +119,7 @@ function getTalking(state: CityState, resident: number, place: number, tick: num
   const theirs = residentName(state, other);
   const spark = 0.3 + 0.2 * (traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability)) + bondOf(state, resident, other) / 200;
   if (unit >= spark) {
-    noteEvent(state, resident, EVENT_CODE.turnedDown, theirs, tick);
+    noteMoment(state, resident, EVENT_CODE.turnedDown, theirs, tick);
     return;
   }
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
@@ -131,8 +131,8 @@ function getTalking(state: CityState, resident: number, place: number, tick: num
     startSeeing(state, resident, other, tick);
     return;
   }
-  noteEvent(state, resident, EVENT_CODE.gotTalking, theirs, tick);
-  noteEvent(state, other, EVENT_CODE.gotTalking, mine, tick);
+  noteMoment(state, resident, EVENT_CODE.gotTalking, theirs, tick);
+  noteMoment(state, other, EVENT_CODE.gotTalking, mine, tick);
 }
 
 /** `resident` falls out with somebody in the bar; by the temper of the two they take it outside, where it comes to blows. */
@@ -141,8 +141,8 @@ function fallOut(state: CityState, resident: number, place: number, tick: number
   if (other < 0) return;
   coolTo(state, resident, other, QUARREL_BOND);
   coolTo(state, other, resident, QUARREL_BOND);
-  noteEvent(state, resident, EVENT_CODE.quarrelled, residentName(state, other), tick);
-  noteEvent(state, other, EVENT_CODE.quarrelled, residentName(state, resident), tick);
+  noteMoment(state, resident, EVENT_CODE.quarrelled, residentName(state, other), tick);
+  noteMoment(state, other, EVENT_CODE.quarrelled, residentName(state, resident), tick);
   const outside = unit < OUTSIDE_SHARE * Math.max(temperOf(state, resident, tick), temperOf(state, other, tick)) && isFighter(state, resident, tick) && isFighter(state, other, tick);
   if (!outside) return;
   for (const [one, two] of [[resident, other], [other, resident]] as const) {
@@ -163,7 +163,7 @@ function comeToBlows(state: CityState, resident: number, tick: number): void {
 /** What `resident` had in mind for tick `tick` of her stay (a `CUE`) happens, if she is still where she thought of it. */
 export function runBarCue(state: CityState, resident: number, cue: number, tick: number): void {
   if (cue === CUE.raceWon) {
-    noteEvent(state, resident, EVENT_CODE.wonRace, intAt(state, resident, RESIDENT_INT.place), tick);
+    noteMoment(state, resident, EVENT_CODE.wonRace, intAt(state, resident, RESIDENT_INT.place), tick);
     return;
   }
   if (cue === CUE.blows) {

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { FLAG, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { workOutNeeds } from "./civilian-body.ts";
+import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
 import { GROUP, joinGroup, WAIT_TICKS } from "./society-groups.ts";
+import { eatOnNightOut } from "./society-meals.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
-import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
 import { VENUE } from "./society-venues.ts";
 
 const HOME = placeIn(societyMap, "Rowhome A1-1");
@@ -64,6 +67,58 @@ describe("given three friends who have agreed to meet", () => {
     });
     expect(wentAt, "the tick they left for the bar").toBeGreaterThanOrEqual(sets);
     expect(wentAt, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
+  });
+});
+
+const ROWHOMES = societyMap.places.flatMap((place, at) => (place.name.startsWith("Rowhome") ? [at] : []));
+
+/** A couple and their boy of eight, hungry at home at ten, in the first of the fixture's homes whose family eats out that day; the tick they are all at one table, and where. */
+function familyMeal() {
+  for (const home of ROWHOMES) {
+    const cast = newCast(10);
+    const { state, tick } = cast;
+    const family = [cast.resident, cast.neighbour, cast.victim];
+    for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
+    for (const [at, person] of family.entries()) stageResident(state, person, { place: home, tick, nextDecision: tick + 1 + at, age: [36, 34, 8][at]!, needs: needsWith({ [NEED.food]: 0.8 }) });
+    state.nextTick = tick;
+    let satAt = -1;
+    watch(state, tick + 9 * TICKS_PER_GAME_HOUR, (now) => {
+      if (satAt < 0 && family.every((person) => isAt(state, person, PURPOSE.mealOut, now))) satAt = now;
+    });
+    if (satAt >= 0) return { state, family, home, satAt };
+  }
+  throw new Error("no family of the fixture ate out");
+}
+
+describe("given a family at home at midday", () => {
+  // mutation: sed -i 's/  if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/  if (intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/' src/game/ai/civilians/society-outings.ts
+  it("when it is a day they eat out, then all three, the boy too, are at one place for the meal, a grown-up pays, and afterwards they are out with nobody and no longer hungry", () => {
+    const { state, family, home, satAt } = familyMeal();
+    watch(state, satAt + 12 * TICKS_PER_GAME_HOUR, () => {});
+    const paid = family.map((person) => historyLines(state, person).filter((line) => line.startsWith("paid for everybody")).length);
+    expect(paid.reduce((sum, times) => sum + times, 0), "bills paid").toBe(1);
+    expect(paid[2], "by the boy").toBe(0);
+    for (const person of family) expect(intAt(state, person, RESIDENT_INT.groupLead), `${person} afterwards`).toBe(NO_PLACE);
+    expect(intAt(state, family[2]!, RESIDENT_INT.home), "control: the boy still lives there").toBe(home);
+  });
+});
+
+describe("given somebody out for the evening who came hungry", () => {
+  /** How hungry she is before and after a round that began at `hour` in a bar with a cook at work. */
+  function hungerAfterRound(hour: number) {
+    const { state, tick, resident } = newCast(hour);
+    const bar = state.venues.byVenue[VENUE.bar!]![0]!;
+    state.headcount[bar] = 1;
+    stageResident(state, resident, { place: bar, home: HOME, tick, purpose: PURPOSE.nightOut, needs: needsWith({ [NEED.food]: 0.8 }) });
+    eatOnNightOut(state, resident, bar, tick + 60);
+    workOutNeeds(state, resident, tick + 60);
+    return state.scratchNeeds[NEED.food]!;
+  }
+
+  // mutation: sed -i 's/  if (!servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) return;//' src/game/ai/civilians/society-meals.ts
+  it("when the kitchen was open, then she has eaten; when it had closed, then she is as hungry as before", () => {
+    expect(hungerAfterRound(18), "at six in the evening").toBeLessThan(0.05);
+    expect(hungerAfterRound(23), "at eleven at night").toBeGreaterThan(0.7);
   });
 });
 

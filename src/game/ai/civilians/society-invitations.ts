@@ -7,11 +7,12 @@ import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { stayPut, walkTicks } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
+import { walkInTicks } from "./society-aisle.ts";
+import { ageOf, noteMoment } from "./society-day.ts";
 import { bondAt, FRIEND_BOND, FRIEND_SLOTS, friendAt } from "./society-friends.ts";
 import { GROUP, GROUP_MOST, isKeptAway, joinGroup, type Group } from "./society-groups.ts";
 import { shiftStartOf } from "./society-hours.ts";
-import { moneyOf, payerOf } from "./society-meals.ts";
+import { HUNGRY, moneyOf, payerOf } from "./society-meals.ts";
 import { eatOut, pickPlace } from "./society-outings.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { DRINKING_AGE } from "./society-table.ts";
@@ -36,10 +37,8 @@ const MEAL_SHARE = 0.4;
 const DINNER_SHARE = 0.6;
 const LUNCH = [10, 14] as const;
 const DINNER = [15, 19] as const;
-/** Nobody takes the others out to eat who is less hungry than this: they have just been. */
-const HUNGRY = 0.3;
 /** Whoever could be at the table only this long (ticks) after the one who asks is not asked along. */
-const LATEST_TO_TABLE = 180;
+const LATEST_TO_TABLE = 300;
 /** A household's draws are numbered from here on, a resident's own from 1. */
 const HOUSEHOLD_DRAWS = 1 << 16;
 
@@ -129,8 +128,14 @@ function askFriends(state: CityState, resident: number, tick: number, draw: () =
     const feelsLikeIt = draw() < 0.35 + 0.4 * traitOf(state, friend, TRAIT.sociability) + bondAt(state, resident, slot) / 250;
     if (feelsLikeIt && canComeOut(state, friend, tick, CLEAR_HOURS) && ageOf(state, friend, day) >= DRINKING_AGE) party[count++] = friend;
   }
-  if (count > 1 && missed >= 0) noteEvent(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
+  if (count > 1 && missed >= 0) noteMoment(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
   return count;
+}
+
+/** The tick `resident`, called away at `tick`, can leave where she is at the soonest: at the door of where she is going, without going in, or once she has walked in where she has just come. */
+function soonestAway(state: CityState, resident: number, tick: number): number {
+  const arrive = intAt(state, resident, RESIDENT_INT.arriveTick);
+  return arrive > tick ? arrive : Math.max(tick + 1, arrive + walkInTicks(state, resident, intAt(state, resident, RESIDENT_INT.place)));
 }
 
 /** The first `count` of `party` agree to meet: each leaves in time to be there when they set out, the undisciplined later. */
@@ -151,7 +156,7 @@ function agreeToMeet(state: CityState, count: number, tick: number, place: numbe
     joinGroup(state, friend, group);
     if (friend === lead) stayPut(state, friend, tick, from, leaves - tick, NEED.rest);
     // Out somewhere, she leaves no later than she would have: she does not sit on in a place that shuts.
-    else setInt(state, friend, RESIDENT_INT.nextDecisionTick, from === intAt(state, friend, RESIDENT_INT.home) ? leaves : Math.max(tick + 1, Math.min(leaves, intAt(state, friend, RESIDENT_INT.nextDecisionTick))));
+    else setInt(state, friend, RESIDENT_INT.nextDecisionTick, from === intAt(state, friend, RESIDENT_INT.home) ? leaves : Math.max(soonestAway(state, friend, tick), Math.min(leaves, intAt(state, friend, RESIDENT_INT.nextDecisionTick))));
     markDirty(state, friend);
   }
 }
@@ -197,7 +202,7 @@ function callToTable(state: CityState, walk: number, tick: number): number {
   let latest = -1;
   for (let at = 1; at <= gathered.elsewhere; at++) {
     const other = party[GROUP_MOST - at]!;
-    const leaves = Math.max(tick, intAt(state, other, RESIDENT_INT.arriveTick)) + at;
+    const leaves = soonestAway(state, other, tick);
     const walks = walkTicks(state, other, intAt(state, other, RESIDENT_INT.place), group.place, tick);
     const behind = leaves - tick + walks - walk;
     if (walks < 0 || behind > LATEST_TO_TABLE) continue;
@@ -230,7 +235,7 @@ export function takeHouseholdOut(state: CityState, resident: number, current: nu
   group.tick = tick;
   const wait = callToTable(state, walkTicks(state, resident, current, place, tick), tick);
   if (withHer < 2 && wait < 0) return false;
-  if (missed >= 0) noteEvent(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
+  if (missed >= 0) noteMoment(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
   for (let at = 0; at < withHer; at++) joinGroup(state, party[at]!, group);
   eatOut(state, party, withHer, tick, place, draw(), Math.max(0, wait));
   return true;

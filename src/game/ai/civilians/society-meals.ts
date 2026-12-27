@@ -1,16 +1,18 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { eat } from "./civilian-body.ts";
+import { eat, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { ageOf, befriend, noteEvent } from "./society-day.ts";
+import { ageOf, befriend, noteMoment } from "./society-day.ts";
 import { cooksAt } from "./society-venues.ts";
 
 /** What someone without a job has to spend, someone in the lowest job, and more for each step up to `TOP_TITLE`. */
 const PURSE = { jobless: 0.4, employed: 0.7, step: 0.1 } as const;
 const TOP_TITLE = 4;
+/** Nobody less hungry than this sits down to a meal, or takes the household out for one: they have just had theirs. */
+export const HUNGRY = 0.3;
 /** Somebody this generous or more pays for the table; the others split it. */
 const TREATS_FROM = 0.5;
 const TREAT_BOND = 6;
@@ -44,12 +46,12 @@ export function payerOf(state: CityState, party: Int32Array, count: number, tick
 export function settleBill(state: CityState, party: Int32Array, count: number, place: number, family: boolean, tick: number): void {
   const payer = payerOf(state, party, count, tick);
   if (payer < 0 || (!family && traitOf(state, payer, TRAIT.generosity) < TREATS_FROM)) return;
-  noteEvent(state, payer, EVENT_CODE.treated, place, tick);
+  noteMoment(state, payer, EVENT_CODE.treated, place, tick);
   if (family) return;
   const name = residentName(state, payer);
   for (let at = 0; at < count; at++) {
     if (party[at] === payer) continue;
-    noteEvent(state, party[at]!, EVENT_CODE.wasTreated, name, tick);
+    noteMoment(state, party[at]!, EVENT_CODE.wasTreated, name, tick);
     befriend(state, party[at]!, payer, TREAT_BOND, tick);
   }
 }
@@ -62,6 +64,16 @@ export function eatsAtHome(state: CityState, resident: number): boolean {
 /** Whether `place`, reached at `tick`, serves meals: its kitchen is open and somebody works there. */
 export function servesMeals(state: CityState, place: number, tick: number): boolean {
   return state.headcount[place]! > 0 && cooksAt(state.venues.venueOf[place]!, hourOfDay(tick, state.startHour));
+}
+
+/** `resident`, out for the evening at `place`, has eaten by `tick` when she came hungry while its kitchen was open. */
+export function eatOnNightOut(state: CityState, resident: number, place: number, tick: number): void {
+  if (!servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) return;
+  workOutNeeds(state, resident, tick);
+  const hunger = state.scratchNeeds[NEED.food]!;
+  if (hunger < HUNGRY) return;
+  eat(state, resident, 1, tick);
+  state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + NEED.food] -= hunger;
 }
 
 /** `resident` gets up at `tick` from a meal at home or in a bar: `settleBody` counts an eatery's only. */

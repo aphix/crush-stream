@@ -12,9 +12,9 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { cueWayHome } from "./society-antics.ts";
 import { isAngry } from "./society-crime.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { befriend, noteEvent } from "./society-day.ts";
+import { befriend, noteMoment } from "./society-day.ts";
 import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } from "./society-groups.ts";
-import { servesMeals, settleBill } from "./society-meals.ts";
+import { eatOnNightOut, servesMeals, settleBill } from "./society-meals.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { freeSeats, freeStands } from "./society-seats.ts";
@@ -216,7 +216,7 @@ function dropTheGone(state: CityState, count: number, lead: number, place: numbe
     const status = statusAt(state, resident, lead, place, tick);
     if (status === STATUS.coming) coming++;
     if (status !== STATUS.gone) continue;
-    if (isKeptAway(state, resident)) noteEvent(state, lead, EVENT_CODE.missedFriend, residentName(state, resident), tick);
+    if (isKeptAway(state, resident)) noteMoment(state, lead, EVENT_CODE.missedFriend, residentName(state, resident), tick);
     leaveGroup(state, resident);
   }
   return coming;
@@ -237,13 +237,13 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const place = there < 2 ? NO_PLACE : pickPlace(state, lead, meet, there, tick, false, draw);
   if (place === NO_PLACE) {
-    if (there < 2) noteEvent(state, lead, EVENT_CODE.stoodUp, meet, tick);
+    if (there < 2) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
     for (let at = 0; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.groupLead) === lead) leaveGroup(state, members[at]!);
     return false;
   }
   for (let at = 1; coming > 0 && at < count; at++) {
     if (statusAt(state, members[at]!, lead, meet, tick) !== STATUS.coming) continue;
-    noteEvent(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
+    noteMoment(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
     break;
   }
   goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
@@ -365,6 +365,7 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
     breakUp(state, count, tick, family);
     return true;
   }
+  for (let at = 0; at < count; at++) eatOnNightOut(state, present[at]!, place, tick);
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const hour = hourOfDay(tick, state.startHour);
   const round = spanTicks(ROUND, draw());

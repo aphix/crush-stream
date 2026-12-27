@@ -37,7 +37,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { addStress, setInPlaster } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
-import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
+import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent, setVisitMood } from "./civilian-state.ts";
 import { dropCarLeg, moveCarHome } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
@@ -56,6 +56,14 @@ export function noteEvent(state: CityState, resident: number, code: number, subj
   addStress(state, resident, EVENT_STRESS[code]!, tick);
   logHistory(state, resident, code, subject, tick);
   setMoodEvent(state, resident, code, tick);
+  markDirty(state, resident);
+}
+
+/** Something of an evening out or a walk home: a line, a mood and what it does to her nerves as an event has them, but no grudge is forgotten over it (`setVisitMood`). */
+export function noteMoment(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
+  logHistory(state, resident, code, subject, tick);
+  setVisitMood(state, resident, code, tick);
   markDirty(state, resident);
 }
 
@@ -164,7 +172,7 @@ function link(state: CityState, first: number, second: number): void {
 
 /** `resident` likes `other` more by `by` (`warmTo`): a line in her log when that makes them friends. */
 export function befriend(state: CityState, resident: number, other: number, by: number, tick: number): void {
-  if (warmTo(state, resident, other, by)) noteEvent(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
+  if (warmTo(state, resident, other, by)) noteMoment(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
 }
 
 /** Two who are both alone start seeing each other. */

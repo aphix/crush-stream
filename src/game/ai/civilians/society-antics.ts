@@ -13,7 +13,7 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, ticksToSpot } from "./society-cues.ts";
-import { ageOf, befriend, noteEvent } from "./society-day.ts";
+import { ageOf, befriend, noteMoment } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
 import { holdWalk, isDwelling, isFreePerson, isInFight, letGo, nearestPlaceTo } from "./society-reactions.ts";
 import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
@@ -152,7 +152,7 @@ function showFriends(state: CityState, resident: number, x: number, z: number, t
   for (let friend = 0; friend < state.capacity; friend++) {
     if (friend === resident || intAt(state, friend, RESIDENT_INT.groupLead) !== lead || !isFreePerson(state, friend)) continue;
     if (!legPose(state, friend, tick / DECISION_HZ, state.pose) || hypot2(state.pose.x - x, state.pose.z - z) > SEEN_BY_FRIENDS) continue;
-    noteEvent(state, friend, EVENT_CODE.sawAntics, residentName(state, resident), tick);
+    noteMoment(state, friend, EVENT_CODE.sawAntics, residentName(state, resident), tick);
     befriend(state, friend, resident, LAUGH_BOND, tick);
   }
 }
@@ -167,10 +167,10 @@ function wakeNeighbours(state: CityState, resident: number, x: number, z: number
     const home = intAt(state, sleeper, RESIDENT_INT.home);
     if (intAt(state, sleeper, RESIDENT_INT.place) !== home || !isFreePerson(state, sleeper) || !isDwelling(state, sleeper, tick) || intAt(state, sleeper, RESIDENT_INT.legPurpose) !== NEED.rest) continue;
     if (home === intAt(state, resident, RESIDENT_INT.home) || hypot2(placeX[home]! - x, placeZ[home]! - z) > EARSHOT) continue;
-    noteEvent(state, sleeper, EVENT_CODE.wokenUp, name, tick);
+    noteMoment(state, sleeper, EVENT_CODE.wokenUp, name, tick);
     if (called || residentDraws(state.seed, sleeper, STREAM.antics, tick)() >= COMPLAIN_SHARE * (0.5 + traitOf(state, sleeper, TRAIT.neuroticism))) continue;
     called = true;
-    noteEvent(state, sleeper, EVENT_CODE.complained, name, tick);
+    noteMoment(state, sleeper, EVENT_CODE.complained, name, tick);
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] |= ACT_FLAG.complainedOf;
   }
 }
@@ -208,7 +208,7 @@ export function runAntic(state: CityState, resident: number, tick: number): void
   startAct(state, resident, antic.act, tick, until);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;
   writeSpot(state, resident);
-  noteEvent(state, resident, antic.code, nearestPlaceTo(state, x, z, NO_PLACE), tick);
+  noteMoment(state, resident, antic.code, nearestPlaceTo(state, x, z, NO_PLACE), tick);
   showFriends(state, resident, x, z, tick);
   if (antic.loud) wakeNeighbours(state, resident, x, z, tick);
 }
@@ -224,7 +224,7 @@ export function applySentHome(state: CityState, resident: number, tick: number):
   }
   if (intAt(state, resident, RESIDENT_INT.cue) === CUE.antic) setCue(state, resident, CUE.none, NEVER_TICK);
   orderHome(state, resident);
-  noteEvent(state, resident, EVENT_CODE.toldToGoHome, NO_PLACE, tick);
+  noteMoment(state, resident, EVENT_CODE.toldToGoHome, NO_PLACE, tick);
 }
 
 /** `resident` saw the player play the fool (the host's event): one who has it in her joins in, another laughs. */
@@ -233,7 +233,7 @@ export function catchOn(state: CityState, resident: number, tick: number): void 
   const walking = intAt(state, resident, RESIDENT_INT.pathCount) > 0 && intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
   if (!walking && !isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) return;
   if (walking && residentDraws(state.seed, resident, STREAM.antics, tick)() < sillinessOf(state, resident, tick)) setCue(state, resident, CUE.antic, tick + CATCH_ON_TICKS);
-  else noteEvent(state, resident, EVENT_CODE.sawAntics, NO_PLACE, tick);
+  else noteMoment(state, resident, EVENT_CODE.sawAntics, NO_PLACE, tick);
 }
 
 /** `resident` wakes with a hangover: what she got up to last night comes back to her. */
@@ -245,7 +245,7 @@ export function morningAfter(state: CityState, resident: number, tick: number): 
     if (tick - state.ints[line + HISTORY_FIELD.tick]! > LAST_NIGHT_TICKS) return;
     const code = state.ints[line + HISTORY_FIELD.code]!;
     if (!ANTICS.some((antic) => antic.code === code)) continue;
-    noteEvent(state, resident, EVENT_CODE.embarrassed, NO_PLACE, tick);
+    noteMoment(state, resident, EVENT_CODE.embarrassed, NO_PLACE, tick);
     return;
   }
 }
