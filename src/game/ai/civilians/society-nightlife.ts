@@ -24,9 +24,9 @@ const QUARREL_SHARE = 0.03;
 /** It comes between these shares of the stay. */
 const EARLIEST = 0.2;
 const LATEST = 0.8;
-/** What a round bought, a good talk and a falling-out do to how much people like each other. */
+/** What a round bought, a talk (from the least to the best, which makes friends at once) and a falling-out do to how much people like each other. */
 const ROUND_BOND = 8;
-const TALK_BOND = 15;
+const TALK_BOND = { least: 12, best: 32 } as const;
 const QUARREL_BOND = 20;
 /** Two who like each other this much and are both alone start seeing each other. */
 const COURTING_BOND = 40;
@@ -117,14 +117,16 @@ function getTalking(state: CityState, resident: number, place: number, tick: num
   if (other < 0) return;
   const mine = residentName(state, resident);
   const theirs = residentName(state, other);
-  if (unit >= 0.3 + 0.2 * (traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability)) + bondOf(state, resident, other) / 200) {
+  const spark = 0.3 + 0.2 * (traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability)) + bondOf(state, resident, other) / 200;
+  if (unit >= spark) {
     noteEvent(state, resident, EVENT_CODE.turnedDown, theirs, tick);
     return;
   }
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
   state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = resident;
-  befriend(state, resident, other, TALK_BOND, tick);
-  befriend(state, other, resident, TALK_BOND, tick);
+  const bond = Math.round(TALK_BOND.best - (TALK_BOND.best - TALK_BOND.least) * (unit / spark));
+  befriend(state, resident, other, bond, tick);
+  befriend(state, other, resident, bond, tick);
   if (bondOf(state, resident, other) >= COURTING_BOND) {
     startSeeing(state, resident, other, tick);
     return;

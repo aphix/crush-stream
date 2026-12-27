@@ -34,8 +34,8 @@ const ANTICS: readonly Antic[] = [
   { act: ACTIVITY.howl, code: EVENT_CODE.howled, near: NEAR.nothing, seconds: 7, drunk: 0, loud: true, walks: false },
 ];
 
-/** Nobody plays the fool sober and calm: this drunk, or this much after a thrill, she may. */
-const MERRY = 0.25;
+/** Nobody plays the fool sober and calm: this drunk (a drink and a half in her), or this much after a thrill, she may. */
+const MERRY = 0.15;
 const DAREDEVIL = 0.8;
 /** She goes this far (m) out of her way for it. */
 const REACH = 7;
@@ -175,13 +175,18 @@ function wakeNeighbours(state: CityState, resident: number, x: number, z: number
   }
 }
 
-/** The act `resident` has in mind on this walk: the same one each time she looks for the place for it, of those she is drunk enough for; the `last` time one that needs nothing. */
-function anticOf(state: CityState, resident: number, tick: number, last: boolean): Antic {
+/** The act `resident` at (x, z) does, with its `spot`: of those she is drunk enough for, the first from the one she has in mind on this walk whose bench, post, bin or car is in reach; one that needs nothing only when it is what she had in mind, or the `last` time she looks. Null: nothing here for her. */
+function anticAt(state: CityState, resident: number, x: number, z: number, tick: number, last: boolean): Antic | null {
   const drunk = drunkOf(state, resident, tick);
   const first = Math.floor(residentDraws(state.seed, resident, STREAM.antics, intAt(state, resident, RESIDENT_INT.departTick))() * ANTICS.length);
-  let at = first;
-  while (drunk < ANTICS[at]!.drunk || (last && ANTICS[at]!.near !== NEAR.nothing)) at = (at + 1) % ANTICS.length;
-  return ANTICS[at]!;
+  let makesDo: Antic | null = null;
+  for (let step = 0; step < ANTICS.length; step++) {
+    const antic = ANTICS[(first + step) % ANTICS.length]!;
+    if (drunk < antic.drunk) continue;
+    if (antic.near === NEAR.nothing && step > 0) makesDo ??= last ? antic : null;
+    else if (findSpot(state, antic.near, x, z, tick)) return antic;
+  }
+  return makesDo;
 }
 
 /** `resident`, whose walk had something silly in it at `tick`, does it, if she still has it in her: on the pavement, where what she needs for it is in reach; else she looks again a little further on. */
@@ -192,8 +197,8 @@ export function runAntic(state: CityState, resident: number, tick: number): void
   const { x, z, yaw } = pose;
   spot.yaw = yaw;
   const onPavement = !pose.evading && !pose.waiting && pose.speed > 0 && !isCrossingBetween(state, pose.from, pose.to);
-  const antic = anticOf(state, resident, tick, left < LAST_CHANCE_TICKS);
-  if (!onPavement || !findSpot(state, antic.near, x, z, tick)) {
+  const antic = onPavement ? anticAt(state, resident, x, z, tick, left < LAST_CHANCE_TICKS) : null;
+  if (antic === null) {
     if (left > LOOK_AGAIN_TICKS) setCue(state, resident, CUE.antic, tick + LOOK_AGAIN_TICKS);
     return;
   }

@@ -11,16 +11,19 @@ import { VENUE } from "./society-venues.ts";
 
 const HOME = placeIn(societyMap, "Rowhome A1-1");
 const HOMES = [HOME, placeIn(societyMap, "Rowhome A1-2"), placeIn(societyMap, "Rowhome B2-1")];
-const EVENING = 18;
+const EVENING = 16;
+/** They meet this long after four: the walk between two of these homes takes two game hours and a half. */
+const TILL_THEY_MEET = 3 * TICKS_PER_GAME_HOUR;
 /** An evening out is over, with everybody home, this long after it began. */
-const OVER_BY = 16 * TICKS_PER_GAME_HOUR;
+const OVER_BY = 18 * TICKS_PER_GAME_HOUR;
 
-/** Three friends at their homes at six who have agreed to meet at the first one's at seven; `late` leaves the third there until the evening is over. */
+/** Three friends at their homes at four who have agreed to meet at the first one's at seven, everybody else staying in, so there is room in the bar; `late` leaves the third at home until the evening is over. */
 function threeFriends(late: number) {
   const cast = newCast(EVENING);
   const { state, tick } = cast;
   const friends = [cast.resident, cast.neighbour, cast.victim];
-  const sets = tick + TICKS_PER_GAME_HOUR;
+  const sets = tick + TILL_THEY_MEET;
+  for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
   for (const [at, friend] of friends.entries()) {
     stageResident(state, friend, { place: HOMES[at]!, tick, nextDecision: at === 2 ? tick + 1 + late : tick + 1, age: 30 + at });
     joinGroup(state, friend, { lead: friends[0]!, kind: GROUP.friends, meet: HOME, place: NO_PLACE, tick: sets });

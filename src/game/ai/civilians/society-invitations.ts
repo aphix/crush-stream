@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
@@ -32,12 +32,14 @@ const LATE_MOST = 70;
 /** Whoever follows is to be there this many ticks before they set out. */
 const EARLY_TICKS = 4;
 /** The share of days a household eats out, the share of those that are dinners, and the hours it sets out for either. */
-const MEAL_SHARE = 0.28;
+const MEAL_SHARE = 0.4;
 const DINNER_SHARE = 0.6;
 const LUNCH = [10, 14] as const;
 const DINNER = [15, 19] as const;
-/** Whoever could be at the table only this long (ticks) after the others is not asked along. */
-const LATEST_TO_TABLE = 120;
+/** Nobody takes the others out to eat who is less hungry than this: they have just been. */
+const HUNGRY = 0.3;
+/** Whoever could be at the table only this long (ticks) after the one who asks is not asked along. */
+const LATEST_TO_TABLE = 180;
 /** A household's draws are numbered from here on, a resident's own from 1. */
 const HOUSEHOLD_DRAWS = 1 << 16;
 
@@ -53,14 +55,26 @@ function setInt(state: CityState, resident: number, field: number, value: number
   state.ints[resident * RESIDENT_INT_STRIDE + field] = value;
 }
 
-/** Whether `resident`, staying somewhere at `tick`, is free to come out: nothing on her hands and no shift within `hours`. */
-function canComeOut(state: CityState, resident: number, tick: number, hours: number): boolean {
+/** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, and has no shift within `hours`. */
+function hasTime(state: CityState, resident: number, tick: number, hours: number): boolean {
   if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
-  if (intAt(state, resident, RESIDENT_INT.arriveTick) > tick || intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick || intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work) return false;
+  if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick) return false;
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if ((flags & FLAG.wanted) !== 0) return false;
   if (intAt(state, resident, RESIDENT_INT.work) === NO_PLACE || (flags & FLAG.laidOff) !== 0) return true;
   return (shiftStartOf(state, resident) - hourOfDay(tick, state.startHour) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY >= hours;
+}
+
+/** Whether `resident` can be called out from where she is staying at `tick`: she has time and is not at work. */
+function canComeOut(state: CityState, resident: number, tick: number, hours: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick && intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.work && hasTime(state, resident, tick, hours);
+}
+
+/** Whether `resident`, one of a household, can be called to its table at `tick`: from where she stays, or on her way somewhere on an ordinary errand, which she then finishes with a look in at the door. */
+function canBeCalled(state: CityState, resident: number, tick: number): boolean {
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  const under = intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
+  return purpose !== NEED.work && (!under || purpose < NEED_COUNT) && hasTime(state, resident, tick, MEAL_CLEAR_HOURS);
 }
 
 /** Whether a friend of `resident`'s is sad or angry. */
@@ -161,19 +175,19 @@ export function callFriendsOut(state: CityState, resident: number, current: numb
   return true;
 }
 
-/** The household of `home` into `party` after `resident`, those at home first, the ones elsewhere from the end: how many of either are free to come. Who is ill or in trouble is `missed`. */
-const gathered = { atHome: 0, elsewhere: 0, missed: -1 };
+/** The household of `home` into `party` after `resident`, who asks them from `here`: those with her first, the ones elsewhere from the end, and how many of either are free to come. Who is ill or in trouble is `missed`. */
+const gathered = { withHer: 0, elsewhere: 0, missed: -1 };
 
-function gatherHousehold(state: CityState, resident: number, home: number, tick: number): void {
-  gathered.atHome = 1;
+function gatherHousehold(state: CityState, resident: number, home: number, here: number, tick: number): void {
+  gathered.withHer = 1;
   gathered.elsewhere = 0;
   gathered.missed = -1;
   party[0] = resident;
-  for (let other = 0; other < state.capacity && gathered.atHome + gathered.elsewhere < GROUP_MOST; other++) {
+  for (let other = 0; other < state.capacity && gathered.withHer + gathered.elsewhere < GROUP_MOST; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
     if (isKeptAway(state, other)) gathered.missed = other;
-    else if (!canComeOut(state, other, tick, MEAL_CLEAR_HOURS)) continue;
-    else if (intAt(state, other, RESIDENT_INT.place) === home) party[gathered.atHome++] = other;
+    else if (!canBeCalled(state, other, tick)) continue;
+    else if (intAt(state, other, RESIDENT_INT.place) === here && intAt(state, other, RESIDENT_INT.arriveTick) <= tick) party[gathered.withHer++] = other;
     else party[GROUP_MOST - ++gathered.elsewhere] = other;
   }
 }
@@ -183,39 +197,41 @@ function callToTable(state: CityState, walk: number, tick: number): number {
   let latest = -1;
   for (let at = 1; at <= gathered.elsewhere; at++) {
     const other = party[GROUP_MOST - at]!;
-    const way = walkTicks(state, other, intAt(state, other, RESIDENT_INT.place), group.place, tick);
-    if (way < 0 || way - walk > LATEST_TO_TABLE) continue;
-    latest = Math.max(latest, way - walk, 0);
+    const leaves = Math.max(tick, intAt(state, other, RESIDENT_INT.arriveTick)) + at;
+    const walks = walkTicks(state, other, intAt(state, other, RESIDENT_INT.place), group.place, tick);
+    const behind = leaves - tick + walks - walk;
+    if (walks < 0 || behind > LATEST_TO_TABLE) continue;
+    latest = Math.max(latest, behind, 0);
     joinGroup(state, other, group);
-    setInt(state, other, RESIDENT_INT.nextDecisionTick, tick + at);
+    setInt(state, other, RESIDENT_INT.nextDecisionTick, leaves);
   }
   return latest;
 }
 
-/** `resident`, a grown-up at home at a mealtime, takes the household out to eat on the days they do: whoever is in comes along, who is elsewhere with time to spare meets them there, who is ill is missed. False: not today, nobody to take, nobody to pay, or no table. */
+/** `resident`, a grown-up who is hungry at a mealtime, takes the household out to eat on the days they do: whoever is with her at `current` comes along, who is elsewhere with time to spare meets them at the table, who is ill is missed. False: not today, nobody to take, nobody to pay, or no table. Her needs are worked out. */
 export function takeHouseholdOut(state: CityState, resident: number, current: number, tick: number): boolean {
   const home = intAt(state, resident, RESIDENT_INT.home);
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
   const dinner = hour >= DINNER[0] && hour < DINNER[1];
-  if (current !== home || (!dinner && (hour < LUNCH[0] || hour >= LUNCH[1])) || ageOf(state, resident, day) < JOB_AGE) return false;
+  if (home === NO_PLACE || (!dinner && (hour < LUNCH[0] || hour >= LUNCH[1])) || ageOf(state, resident, day) < JOB_AGE) return false;
   const draw = residentDraws(state.seed, home, STREAM.group, HOUSEHOLD_DRAWS + day);
   if (draw() >= MEAL_SHARE || draw() < DINNER_SHARE !== dinner) return false;
-  if (!canComeOut(state, resident, tick, MEAL_CLEAR_HOURS) || dayOf(intAt(state, resident, RESIDENT_INT.groupTick), state.startHour) === day) return false;
-  gatherHousehold(state, resident, home, tick);
-  const { atHome, elsewhere, missed } = gathered;
-  if (atHome + elsewhere < 2 || payerOf(state, party, atHome, tick) < 0) return false;
-  const place = pickPlace(state, resident, home, atHome + elsewhere, tick, true, draw);
+  if (state.scratchNeeds[NEED.food]! < HUNGRY || !hasTime(state, resident, tick, MEAL_CLEAR_HOURS)) return false;
+  gatherHousehold(state, resident, home, current, tick);
+  const { withHer, elsewhere, missed } = gathered;
+  if (withHer + elsewhere < 2 || payerOf(state, party, withHer, tick) < 0) return false;
+  const place = pickPlace(state, resident, current, withHer + elsewhere, tick, true, draw);
   if (place === NO_PLACE) return false;
   group.lead = resident;
   group.kind = GROUP.family;
   group.meet = home;
   group.place = place;
   group.tick = tick;
-  const wait = callToTable(state, walkTicks(state, resident, home, place, tick), tick);
-  if (atHome < 2 && wait < 0) return false;
+  const wait = callToTable(state, walkTicks(state, resident, current, place, tick), tick);
+  if (withHer < 2 && wait < 0) return false;
   if (missed >= 0) noteEvent(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
-  for (let at = 0; at < atHome; at++) joinGroup(state, party[at]!, group);
-  eatOut(state, party, atHome, tick, place, draw(), Math.max(0, wait));
+  for (let at = 0; at < withHer; at++) joinGroup(state, party[at]!, group);
+  eatOut(state, party, withHer, tick, place, draw(), Math.max(0, wait));
   return true;
 }

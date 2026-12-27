@@ -20,9 +20,18 @@ const LATE_EVENING = 21;
 /** The love of thrills that has somebody play the fool sober. */
 const DAREDEVIL = 0.8;
 
+/** A lamp post and a bench stand every so many metres of the fixture's streets, which have none of their own. */
+const FURNISHED = { every: 5, x: 200, z: 150 } as const;
+
+function furnished(): Float32Array {
+  const points: number[] = [];
+  for (let x = -FURNISHED.x; x <= FURNISHED.x; x += FURNISHED.every) for (let z = -FURNISHED.z; z <= FURNISHED.z; z += FURNISHED.every) points.push(x, z);
+  return Float32Array.from(points);
+}
+
 /** Everybody of a city `drunk` on their way from one home to the bar at nine, those who love thrills least first. */
 function walkers(drunk: number) {
-  const { state, tick } = newCast(LATE_EVENING);
+  const { state, tick } = newCast(LATE_EVENING, { ...societyMap, posts: furnished(), benches: furnished() });
   const people = stageByTrait(state, tick, HOME, TRAIT.thrill);
   for (const person of people) {
     state.floats[person * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.drunk] = drunk;

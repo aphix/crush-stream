@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drunkOf, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
@@ -37,9 +38,11 @@ const LATE_HOUR = 1;
 const MORNING_HOUR = 11;
 /** People dance from this hour on. */
 const DANCE_HOUR = 20;
-/** The way to the next bar is a race when the wildest two are this wild between them (thrill and drink), by this share. */
-const RACE_WILD = 1.2;
-const RACE_SHARE = 0.5;
+/** When the wildest two are this wild between them (thrill and drink), this share of evenings ends in a race down the street, to a door this near and far (m) on the way home, where they get their breath back (ticks). */
+const RACE_WILD = 1.3;
+const RACE_SHARE = 0.4;
+const RACE_METRES = [45, 150] as const;
+const BREATH_TICKS = 36;
 /** What an evening together does for a friendship. */
 const EVENING_BOND = 9;
 /** Whoever would be with the others for less than this (ticks) does not go after them. */
@@ -104,7 +107,7 @@ function walkTogether(state: CityState, party: Int32Array, count: number, tick: 
     company.lead = at === 0 || races ? -1 : party[0]!;
     settleBody(state, resident, tick);
     workOutNeeds(state, resident, tick);
-    if (!planLeg(state, resident, tick, place, purpose, dwell, purpose !== PURPOSE.homeward, company)) leaveGroup(state, resident);
+    if (!planLeg(state, resident, tick, place, purpose, dwell, purpose !== PURPOSE.homeward && !races, company)) leaveGroup(state, resident);
   }
 }
 
@@ -286,9 +289,8 @@ function wildest(state: CityState, count: number, tick: number): number {
   return first + second;
 }
 
-/** They part at `place`: an evening made them better friends, and each household walks home together. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
-function breakUp(state: CityState, count: number, tick: number, place: number, family: boolean): void {
-  settleBill(state, present, count, place, family, tick);
+/** They part: an evening made them better friends, and each household walks home together. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
+function breakUp(state: CityState, count: number, tick: number, family: boolean): void {
   for (let one = 0; one < count && !family; one++) for (let two = 0; two < count; two++) if (one !== two) befriend(state, present[one]!, present[two]!, EVENING_BOND, tick);
   for (let at = 0; at < count; at++) {
     const home = intAt(state, present[at]!, RESIDENT_INT.home);
@@ -302,14 +304,14 @@ function breakUp(state: CityState, count: number, tick: number, place: number, f
   if (!family) cueWayHome(state, present, count, tick);
 }
 
-/** Another round for the first `count` of `present` at `place`: some get up and dance; who stood or has just come in takes a seat at the table. */
-function orderAgain(state: CityState, count: number, tick: number, place: number, round: number, arrived: boolean, draw: () => number): void {
+/** Another round for the first `count` of `present` at `place`: some get up and dance; who danced takes a seat at the table. */
+function orderAgain(state: CityState, count: number, tick: number, place: number, round: number, draw: () => number): void {
   const { seatCount } = state.venues;
   for (let at = 0; at < count; at++) {
     const resident = present[at]!;
-    const floor = dances(state, resident, tick, draw()) && !arrived;
+    const floor = dances(state, resident, tick, draw());
     const seat = intAt(state, resident, RESIDENT_INT.seat);
-    stayOn(state, resident, tick, place, PURPOSE.nightOut, round, floor ? STAY_SPOT.floor : arrived || seat >= seatCount[place]! ? STAY_SPOT.table : STAY_SPOT.keep);
+    stayOn(state, resident, tick, place, PURPOSE.nightOut, round, floor ? STAY_SPOT.floor : seat >= seatCount[place]! ? STAY_SPOT.table : STAY_SPOT.keep);
   }
   settleIn(state, count);
   for (let at = 0; at < count; at++) {
@@ -318,7 +320,36 @@ function orderAgain(state: CityState, count: number, tick: number, place: number
   }
 }
 
-/** `lead` where they are out at the end of a round or a meal: another one, on to the next bar (a race, when they are wild), or home. */
+/** The door the first `count` of `present` race to from `place`: a home's, near enough, nearest to where whoever leads lives. `NO_PLACE`: none. */
+function finishLine(state: CityState, place: number): number {
+  const { placeX, placeZ, kindOf } = state.index;
+  const home = intAt(state, present[0]!, RESIDENT_INT.home);
+  let best = NO_PLACE;
+  let bestGap = Infinity;
+  for (let other = 0; other < state.map.places.length; other++) {
+    if (kindOf[other] !== PLACE_KIND.home) continue;
+    const metres = hypot2(placeX[other]! - placeX[place]!, placeZ[other]! - placeZ[place]!);
+    const gap = hypot2(placeX[other]! - placeX[home]!, placeZ[other]! - placeZ[home]!);
+    if (metres < RACE_METRES[0] || metres > RACE_METRES[1] || gap >= bestGap) continue;
+    bestGap = gap;
+    best = other;
+  }
+  return best;
+}
+
+/** The evening is over at `place`: the bill, then home, or first a race down the street when they are wild. */
+function callItANight(state: CityState, count: number, tick: number, place: number, draw: () => number): void {
+  settleBill(state, present, count, place, false, tick);
+  const finish = wildest(state, count, tick) >= RACE_WILD && draw() < RACE_SHARE ? finishLine(state, place) : NO_PLACE;
+  if (finish === NO_PLACE) {
+    breakUp(state, count, tick, false);
+    return;
+  }
+  goTogether(state, count, tick, finish, PURPOSE.race, BREATH_TICKS);
+  cueRaceWon(state, count);
+}
+
+/** `lead` where they are out at the end of a round, a meal or a race: another round, on to the next bar, or home. */
 function leadOn(state: CityState, lead: number, tick: number): boolean {
   const place = intAt(state, lead, RESIDENT_INT.groupPlace);
   const family = intAt(state, lead, RESIDENT_INT.groupKind) === GROUP.family;
@@ -329,8 +360,9 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
     leaveGroup(state, lead);
     return false;
   }
-  if (family) {
-    breakUp(state, count, tick, place, true);
+  if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {
+    if (family) settleBill(state, present, count, place, true, tick);
+    breakUp(state, count, tick, family);
     return true;
   }
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
@@ -338,21 +370,18 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
   const round = spanTicks(ROUND, draw());
   const late = (hour >= LATE_HOUR && hour < MORNING_HOUR) || tick - intAt(state, lead, RESIDENT_INT.groupTick) > EVENING_HOURS * TICKS_PER_GAME_HOUR;
   const choice = draw();
-  // They ran here: this is their first round.
-  const arrived = intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race;
-  if (!late && (arrived || choice < ANOTHER_ROUND) && state.closedUntilTick[place]! <= tick && stayOnArrival(state, lead, place, tick, round, true) >= round / 2) {
-    orderAgain(state, count, tick, place, round, arrived, draw);
+  if (!late && choice < ANOTHER_ROUND && state.closedUntilTick[place]! <= tick && stayOnArrival(state, lead, place, tick, round, true) >= round / 2) {
+    orderAgain(state, count, tick, place, round, draw);
     return true;
   }
   const next = !late && choice < ON_TO_THE_NEXT ? pickPlace(state, lead, place, count, tick, false, draw) : NO_PLACE;
   if (next === NO_PLACE) {
-    breakUp(state, count, tick, place, false);
+    callItANight(state, count, tick, place, draw);
     return true;
   }
-  const races = wildest(state, count, tick) >= RACE_WILD && draw() < RACE_SHARE;
-  goTogether(state, count, tick, next, races ? PURPOSE.race : PURPOSE.nightOut, races ? 2 * WAIT_STEP : round);
-  if (races) cueRaceWon(state, count);
-  else cueWayHome(state, present, count, tick);
+  settleBill(state, present, count, place, false, tick);
+  goTogether(state, count, tick, next, PURPOSE.nightOut, round);
+  cueWayHome(state, present, count, tick);
   return true;
 }
 
