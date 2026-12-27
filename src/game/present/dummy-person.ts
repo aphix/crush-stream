@@ -119,13 +119,16 @@ export function shiftRest(
   let oy = y;
   let oz = z;
 
-  const waist = smooth(WAIST_LO, 1.08, y) * (1 - smooth(1.14, WAIST_HI, y));
-  const hip = smooth(HIP_LO, 0.84, y) * (1 - smooth(0.9, HIP_HI, y));
-  const shoulder = smooth(SHOULDER_LO, 1.4, y) * (1 - smooth(1.46, SHOULDER_HI, y)) * smooth(0.08, 0.16, ax);
-  ox += side * ax * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip + (SHOULDER_SHARE * ds - 0.16 * child - 0.06 * elder) * shoulder);
-  oz += z * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip) * 0.65;
-  if (z > 0 && y > 1.05 && y < 1.32) oz += (BELLY_OUT * dw + (woman && (marks & MARK.expecting) !== 0 ? EXPECTING_OUT : 0)) * smooth(1.08, 1.16, y) * (1 - smooth(1.24, 1.32, y)) * smooth(0, 0.04, z);
-  oy -= ELDER_DROP * elder * shoulder;
+  const onLimb = boneA >= 2 || (boneB >= 2 && boneW > 0.45);
+  if (!onLimb) {
+    const waist = smooth(WAIST_LO, 1.08, y) * (1 - smooth(1.14, WAIST_HI, y));
+    const hip = smooth(HIP_LO, 0.84, y) * (1 - smooth(0.9, HIP_HI, y));
+    const shoulder = smooth(SHOULDER_LO, 1.4, y) * (1 - smooth(1.46, SHOULDER_HI, y)) * smooth(0.08, 0.16, ax);
+    ox += side * ax * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip + (SHOULDER_SHARE * ds - 0.16 * child - 0.06 * elder) * shoulder);
+    oz += z * (WAIST_SHARE * dw * waist + HIP_SHARE * dw * hip) * 0.65;
+    if (z > 0 && y > 1.05 && y < 1.32) oz += (BELLY_OUT * dw + (woman && (marks & MARK.expecting) !== 0 ? EXPECTING_OUT : 0)) * smooth(1.08, 1.16, y) * (1 - smooth(1.24, 1.32, y)) * smooth(0, 0.04, z);
+    oy -= ELDER_DROP * elder * shoulder;
+  }
 
   const arm = hypot2(ax - ARM_X, z);
   if (y > 0.8 && y < 1.36 && arm < 0.12) {
@@ -134,7 +137,7 @@ export function shiftRest(
     oz += z * (gain - 1);
   }
   const thigh = hypot2(ax - LEG_X, z);
-  if (y > 0.28 && y < 0.86 && thigh < 0.1) {
+  if (y > 0.28 && y < 0.86 && thigh < 0.16) {
     const gain = 1 + THIGH_SHARE * dw;
     ox += side * (ax - LEG_X) * (gain - 1);
     oz += z * (gain - 1);
@@ -167,8 +170,13 @@ export function shiftRest(
     oz -= SOCKET_IN * socket;
     oz += 0.003 * bell(ax - EYE_X, y - EYE_Y, 0.008, 0.006);
     oz += BROW_OUT * (woman ? 0.55 : 1) * (1 + 0.45 * elder) * bell(ax - EYE_X, y - BROW_Y, 0.03, 0.016);
-    oz += LIP_OUT * (0.65 + 0.7 * heritage) * (woman ? 1.25 : 1) * (bell(x, y - (LIP_Y + 0.008), 0.022, 0.01) + bell(x, y - (LIP_Y - 0.006), 0.02, 0.008));
-    oz -= 0.0022 * bell(x, y - LIP_Y, 0.016, 0.004);
+    oz -= 0.009 * bell(x, y - LIP_Y, 0.02, 0.005);
+    oz += 0.007 * (woman ? 1.15 : 1) * bell(x, y - (LIP_Y - 0.01), 0.018, 0.007);
+    oz -= 0.005 * bell(x, y - (LIP_Y - 0.018), 0.016, 0.005);
+    oz -= 0.006 * bell(ax - 0.026, y - LIP_Y, 0.01, 0.007);
+    oz -= 0.008 * smooth(0.028, 0.05, ax) * smooth(1.5, 1.56, y) * (1 - smooth(1.56, 1.61, y));
+    oz += 0.005 * bell(ax - 0.014, y - (NOSE_Y - 0.01), 0.008, 0.008);
+    ox += side * 0.003 * bell(ax - 0.014, y - (NOSE_Y - 0.01), 0.008, 0.008);
     const jaw = bell(ax - 0.055, y - JAW_Y, 0.03, 0.018);
     ox += side * JAW_OUT * (woman ? -0.7 : 1) * (1 - 0.4 * elder) * jaw;
     oy -= 0.004 * elder * bell(x, y - (JAW_Y - 0.01), 0.025, 0.012);
@@ -232,14 +240,17 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
   float ox = p.x;
   float oy = p.y;
   float oz = p.z;
-  float waist = personSmooth(${n(WAIST_LO)}, 1.08, p.y) * (1.0 - personSmooth(1.14, ${n(WAIST_HI)}, p.y));
-  float hip = personSmooth(${n(HIP_LO)}, 0.84, p.y) * (1.0 - personSmooth(0.9, ${n(HIP_HI)}, p.y));
-  float shoulder = personSmooth(${n(SHOULDER_LO)}, 1.4, p.y) * (1.0 - personSmooth(1.46, ${n(SHOULDER_HI)}, p.y)) * personSmooth(0.08, 0.16, ax);
-  ox += side * ax * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip + (${n(SHOULDER_SHARE)} * ds - 0.16 * child - 0.06 * elder) * shoulder);
-  oz += p.z * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip) * 0.65;
-  float expecting = woman * step(0.5, float(int(word) & ${MARK.expecting}));
-  if (p.z > 0.0 && p.y > 1.05 && p.y < 1.32) oz += (${n(BELLY_OUT)} * dw + expecting * ${n(EXPECTING_OUT)}) * personSmooth(1.08, 1.16, p.y) * (1.0 - personSmooth(1.24, 1.32, p.y)) * personSmooth(0.0, 0.04, p.z);
-  oy -= ${n(ELDER_DROP)} * elder * shoulder;
+  float onLimb = float(int(boneA + 0.5) >= 2 || (int(boneB + 0.5) >= 2 && boneW > 0.45));
+  if (onLimb < 0.5) {
+    float waist = personSmooth(${n(WAIST_LO)}, 1.08, p.y) * (1.0 - personSmooth(1.14, ${n(WAIST_HI)}, p.y));
+    float hip = personSmooth(${n(HIP_LO)}, 0.84, p.y) * (1.0 - personSmooth(0.9, ${n(HIP_HI)}, p.y));
+    float shoulder = personSmooth(${n(SHOULDER_LO)}, 1.4, p.y) * (1.0 - personSmooth(1.46, ${n(SHOULDER_HI)}, p.y)) * personSmooth(0.08, 0.16, ax);
+    ox += side * ax * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip + (${n(SHOULDER_SHARE)} * ds - 0.16 * child - 0.06 * elder) * shoulder);
+    oz += p.z * (${n(WAIST_SHARE)} * dw * waist + ${n(HIP_SHARE)} * dw * hip) * 0.65;
+    float expecting = woman * step(0.5, mod(floor(word / ${MARK.expecting}.0 + 0.5), 2.0));
+    if (p.z > 0.0 && p.y > 1.05 && p.y < 1.32) oz += (${n(BELLY_OUT)} * dw + expecting * ${n(EXPECTING_OUT)}) * personSmooth(1.08, 1.16, p.y) * (1.0 - personSmooth(1.24, 1.32, p.y)) * personSmooth(0.0, 0.04, p.z);
+    oy -= ${n(ELDER_DROP)} * elder * shoulder;
+  }
   float arm = length(vec2(ax - ${n(ARM_X)}, p.z));
   if (p.y > 0.8 && p.y < 1.36 && arm < 0.12) {
     float gain = 1.0 + ${n(ARM_SHARE)} * ds - 0.08 * elder;
@@ -247,7 +258,7 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
     oz += p.z * (gain - 1.0);
   }
   float thigh = length(vec2(ax - ${n(LEG_X)}, p.z));
-  if (p.y > 0.28 && p.y < 0.86 && thigh < 0.1) {
+  if (p.y > 0.28 && p.y < 0.86 && thigh < 0.16) {
     float gain = 1.0 + ${n(THIGH_SHARE)} * dw;
     ox += side * (ax - ${n(LEG_X)}) * (gain - 1.0);
     oz += p.z * (gain - 1.0);
@@ -270,14 +281,19 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
   }
   if (head > 0.0 && skin > 0.0) {
     float noseW = 0.012 + 0.01 * heritage;
-    float nose = personBell(p.x, p.y - ${n(NOSE_Y)}, noseW, 0.022) + 0.55 * personBell(p.x, p.y - ${n(NOSE_Y + 0.02)}, 0.01, 0.018);
+    float nose = personBell(p.x, p.y - ${n(NOSE_Y)}, 0.012, 0.012) + 0.45 * personBell(p.x, p.y - ${n(NOSE_Y + 0.02)}, 0.01, 0.016);
     oz += ${n(NOSE_OUT)} * (0.55 + 0.9 * heritage) * nose * mix(1.0, 0.85, woman);
     oz -= 0.004 * personBell(ax - noseW * 1.4, p.y - ${n(NOSE_Y - 0.016)}, 0.01, 0.014);
     oz -= ${n(SOCKET_IN)} * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.02, 0.02);
     oz += 0.003 * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.008, 0.006);
     oz += ${n(BROW_OUT)} * mix(1.0, 0.55, woman) * (1.0 + 0.45 * elder) * personBell(ax - ${n(EYE_X)}, p.y - ${n(BROW_Y)}, 0.03, 0.016);
-    oz += ${n(LIP_OUT)} * (0.65 + 0.7 * heritage) * mix(1.0, 1.25, woman) * (personBell(p.x, p.y - ${n(LIP_Y + 0.008)}, 0.022, 0.01) + personBell(p.x, p.y - ${n(LIP_Y - 0.006)}, 0.02, 0.008));
-    oz -= 0.0022 * personBell(p.x, p.y - ${n(LIP_Y)}, 0.016, 0.004);
+    oz -= 0.009 * personBell(p.x, p.y - ${n(LIP_Y)}, 0.02, 0.005);
+    oz += 0.007 * mix(1.0, 1.15, woman) * personBell(p.x, p.y - ${n(LIP_Y - 0.01)}, 0.018, 0.007);
+    oz -= 0.005 * personBell(p.x, p.y - ${n(LIP_Y - 0.018)}, 0.016, 0.005);
+    oz -= 0.006 * personBell(ax - 0.026, p.y - ${n(LIP_Y)}, 0.01, 0.007);
+    oz -= 0.008 * personSmooth(0.028, 0.05, ax) * personSmooth(1.5, 1.56, p.y) * (1.0 - personSmooth(1.56, 1.61, p.y));
+    oz += 0.005 * personBell(ax - 0.014, p.y - ${n(NOSE_Y - 0.01)}, 0.008, 0.008);
+    ox += side * 0.003 * personBell(ax - 0.014, p.y - ${n(NOSE_Y - 0.01)}, 0.008, 0.008);
     float jaw = personBell(ax - 0.055, p.y - ${n(JAW_Y)}, 0.03, 0.018);
     ox += side * ${n(JAW_OUT)} * mix(1.0, -0.7, woman) * (1.0 - 0.4 * elder) * jaw;
     oy -= 0.004 * elder * personBell(p.x, p.y - ${n(JAW_Y - 0.01)}, 0.025, 0.012);

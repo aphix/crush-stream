@@ -53,7 +53,7 @@ const MOUSTACHE_SINK = 0.002;
  * out `EAR_SWEEP` rad from the skull's surface (a lobe that narrows to the jaw line), `EAR_BACK` m behind the head's middle at `EAR_AT` of the head's height over the chin.
  * Its rings: m over the ear's middle, half length front to back, half thickness, and how far (m) the outer face is dished toward the head there (a rim round a bowl).
  */
-const EAR_RINGS = [[0.03, 0.012, 0.0035, 0.001], [0.016, 0.02, 0.004, 0.002], [0.004, 0.018, 0.004, 0.0035], [-0.01, 0.014, 0.004, 0.002], [-0.02, 0.012, 0.0045, 0.001], [-0.03, 0.009, 0.005, 0]] as const;
+const EAR_RINGS = [[0.032, 0.015, 0.004, 0.0005], [0.021, 0.023, 0.005, 0.0015], [0.005, 0.022, 0.005, 0.003], [-0.01, 0.017, 0.005, 0.003], [-0.023, 0.011, 0.004, 0.0015], [-0.032, 0.005, 0.003, 0]] as const;
 /** 22.5 degrees: the blade's long axis lies along a vertex of the ear's octagon, so its two ends are corners. */
 const EAR_SWEEP = Math.PI / 8;
 /** The front edge sits this far (m) inside the head's widest. */
