@@ -28,9 +28,9 @@ export const hold = (channel: number, value: number): TrackSpec => track(channel
 /** `spec` played `seconds` later (sooner when negative: what is over by then is where it left off). */
 export const later = (seconds: number, spec: TrackSpec): TrackSpec => ({ ...spec, keys: spec.keys.map(([time, value]): Key => [time + seconds, value]) });
 export const loop = (channel: number, period: number, ...pairs: number[]): TrackSpec => ({ channel, period, keys: keys(...pairs) });
-export const arm = (group: number, field: keyof typeof ARM): number => armChannel(group, ARM[field]);
-export const leg = (group: number, field: keyof typeof LEG): number => legChannel(group, LEG[field]);
-export const bothArms = (field: keyof typeof ARM, make: (channel: number) => TrackSpec): TrackSpec[] => [make(arm(MAIN, field)), make(arm(OTHER, field))];
+export const armPart = (group: number, field: keyof typeof ARM): number => armChannel(group, ARM[field]);
+export const legPart = (group: number, field: keyof typeof LEG): number => legChannel(group, LEG[field]);
+export const bothArms = (field: keyof typeof ARM, make: (channel: number) => TrackSpec): TrackSpec[] => [make(armPart(MAIN, field)), make(armPart(OTHER, field))];
 
 /**
  * `plant` so far past 1 (`solveLegs` caps it) that the feet are planted from the first frame of a clip's blend to the last, however little of the clip that frame holds: planted by the blend's own share, the hips sink faster
@@ -38,17 +38,22 @@ export const bothArms = (field: keyof typeof ARM, make: (channel: number) => Tra
  */
 export const PLANTED_THROUGHOUT = 1e9;
 
+/** How long (s) most clips take to blend in or out. */
+export const BLEND = { usual: 0.3, gentle: 0.4 } as const;
+
 /** An arm by its joints (rad): forward is negative, out and twist outward positive, the elbow's bend negative. */
-export type ArmPose = { readonly swing: number; readonly out: number; readonly twist: number; readonly elbow: number };
+export type ArmPose = readonly [swing: number, out: number, twist: number, elbow: number];
 /** An arm hanging at rest beside her. */
-export const HANGING: ArmPose = { swing: 0, out: POSE_ARM_OUT, twist: -0.1, elbow: -0.14 };
-const ARM_FIELDS = ["swing", "out", "twist", "elbow"] as const;
+export const HANGING: ArmPose = [0, POSE_ARM_OUT, -0.1, -0.14];
+/** The arm channel of each place in an `ArmPose`. */
+const ARM_JOINTS = [ARM.swing, ARM.out, ARM.twist, ARM.elbow] as const;
 
 /** Arm `group` from one pose to the next, each reached at its time and eased between; with a `period` it repeats. */
 export const armThrough = (group: number, period: number | null, ...stops: readonly (readonly [time: number, pose: ArmPose])[]): TrackSpec[] =>
-  ARM_FIELDS.map((field) => {
-    const pairs = stops.flatMap(([time, pose]) => [time, pose[field]]);
-    return period === null ? track(arm(group, field), ...pairs) : loop(arm(group, field), period, ...pairs);
+  ARM_JOINTS.map((field, joint) => {
+    const pairs = stops.flatMap(([time, pose]) => [time, pose[joint]!]);
+    const channel = armChannel(group, field);
+    return period === null ? track(channel, ...pairs) : loop(channel, period, ...pairs);
   });
 export const armHeld = (group: number, pose: ArmPose): TrackSpec[] => armThrough(group, null, [0, pose]);
 export const only = (when: When, specs: readonly TrackSpec[]): TrackSpec[] => specs.map((spec) => ({ ...spec, when }));
@@ -56,13 +61,13 @@ export const only = (when: When, specs: readonly TrackSpec[]): TrackSpec[] => sp
 /** A seated civilian's feet (m ahead of the hips, main side then other), her back, and the arms (rad: the guards' seated ones) her hands go to and come from her thighs by (`lap`). */
 export const SEATED_FOOT_Z = [0.3, 0.26] as const;
 export const SEATED_PITCH = 0.05;
-export const IN_LAP: ArmPose = { swing: -0.35, out: POSE_ARM_OUT, twist: 0, elbow: -0.9 };
+export const IN_LAP: ArmPose = [-0.35, POSE_ARM_OUT, 0, -0.9];
 /** The seated body every sit clip holds: the pelvis on the seat, the feet on the floor. */
 export const seated = (): TrackSpec[] => [
   hold(CHANNEL.seat, 1),
   hold(CHANNEL.plant, 1),
-  hold(leg(MAIN, "footZ"), SEATED_FOOT_Z[0]),
-  hold(leg(OTHER, "footZ"), SEATED_FOOT_Z[1]),
+  hold(legPart(MAIN, "footZ"), SEATED_FOOT_Z[0]),
+  hold(legPart(OTHER, "footZ"), SEATED_FOOT_Z[1]),
 ];
 
 /** A breath (s) at rest, and how far it lifts the chest back (rad) and the arms out. */

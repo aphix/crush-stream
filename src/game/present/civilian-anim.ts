@@ -15,7 +15,7 @@ import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
-import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readFoot, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
+import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
 import { raisedAt } from "./hand-grips.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
@@ -184,7 +184,7 @@ const AMPLITUDE_SPREAD = 0.125;
 /** The old do everything this much slower. */
 const OLD_PACE = 0.25;
 /** The least somebody reels who is said to, and what being quite drunk adds. */
-const REELING = { least: 0.4, most: 1.1 } as const;
+const REELING = { faint: 0.4, full: 1.1 } as const;
 /** A flinch is quicker and bigger the jumpier the person (`neuroticismOf`): the pace and the amplitude of the calmest and the jumpiest. */
 const RECOIL_PACE = { calm: 0.85, jumpy: 1.25 } as const;
 const RECOIL_AMPLITUDE = { calm: 0.7, jumpy: 1.3 } as const;
@@ -212,7 +212,7 @@ const ON_STEPS = 11;
 const STANDS_UNDER = 0.3;
 
 /** How each manner bears itself, standing or walking: a lean of the back forward, the head down, the arms out from the sides, forward (negative) and bent (rad). */
-const BEARINGS = ["lean", "headDown", "armOut", "armSwing", "elbow"] as const;
+const BEARINGS = ["bowed", "headDown", "armOut", "armSwing", "elbow"] as const;
 const LEAN = 0;
 const HEAD_DOWN = 1;
 const ARM_OUT = 2;
@@ -220,13 +220,13 @@ const ARM_FORWARD = 3;
 const ELBOW_BENT = 4;
 const MANNER_BEARINGS = packManners(
   {
-    old: { lean: 0.27, headDown: -0.06, armSwing: -0.16, elbow: -0.42 },
-    child: { lean: -0.02, headDown: -0.06 },
-    heavy: { lean: -0.05, headDown: 0.03, armOut: 0.16 },
-    strong: { lean: -0.02, armOut: 0.1, elbow: -0.1 },
-    drunk: { lean: 0.07, headDown: 0.14, armOut: 0.1 },
-    low: { lean: 0.09, headDown: 0.22, armSwing: -0.05 },
-    high: { lean: -0.03, headDown: -0.07 },
+    old: { bowed: 0.27, headDown: -0.06, armSwing: -0.16, elbow: -0.42 },
+    child: { bowed: -0.02, headDown: -0.06 },
+    heavy: { bowed: -0.05, headDown: 0.03, armOut: 0.16 },
+    strong: { bowed: -0.02, armOut: 0.1, elbow: -0.1 },
+    drunk: { bowed: 0.07, headDown: 0.14, armOut: 0.1 },
+    low: { bowed: 0.09, headDown: 0.22, armSwing: -0.05 },
+    high: { bowed: -0.03, headDown: -0.07 },
   },
   BEARINGS,
 );
@@ -275,7 +275,7 @@ function fillPersonal(code: number, pose: ActivityPose): void {
   scratch[PACE] = CLIP_BEAT[code]! > 0 ? 1 : 1 + own * PACE_SPREAD * manner[MANNER.brisk]! - (CLIP_SECONDS[code] === 0 ? OLD_PACE * manner[MANNER.old]! : 0);
   // A sleeper's turned as far back as her bed lets her.
   scratch[AMPLITUDE] = code === ACTIVITY.asleep ? 1 : 1 + own * AMPLITUDE_SPREAD * manner[MANNER.ample]!;
-  if (code === ACTIVITY.stagger) scratch[AMPLITUDE] = REELING.least + (REELING.most - REELING.least) * manner[MANNER.drunk]!;
+  if (code === ACTIVITY.stagger) scratch[AMPLITUDE] = REELING.faint + (REELING.full - REELING.faint) * manner[MANNER.drunk]!;
 }
 
 /**

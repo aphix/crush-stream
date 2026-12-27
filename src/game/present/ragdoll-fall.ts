@@ -98,25 +98,25 @@ export class Fall {
   /** The pose (rad, `GAIT` order) for ground coming from `toSide` (+1: his +x side) and `toChest` (+1: he goes down on his face, -1: on his back). */
   private aim(lying: boolean, toSide: number, toChest: number): void {
     const pose = this.pose;
-    const face = Math.max(0, toChest);
-    const back = Math.max(0, -toChest);
+    const onFace = Math.max(0, toChest);
+    const onBack = Math.max(0, -toChest);
     for (let s = 0; s < 2; s++) {
       const outward = s === 0 ? -1 : 1;
       const under = Math.max(0, toSide * outward);
       const over = Math.max(0, -toSide * outward);
       const more = outward === this.bentSide ? 1 : 0;
       // Ahead of him, behind him, out to the side he falls to; the other arm comes across. On his face the arms slide out ahead and apart, so he is not left propped on his elbows.
-      pose[GAIT.ARM_L + s] = lying ? 0.1 * back - (2 + 0.4 * more) * face - 0.15 * over : 0.95 * back - 1.6 * face - 0.7 * over - 0.25 * under;
-      pose[GAIT.ARM_ROLL_L + s] = outward * (lying ? 0.3 + 0.25 * more + 0.4 * face : 0.22 + 0.45 * back + 0.95 * under - 0.35 * over);
-      pose[GAIT.ELBOW_L + s] = lying ? -0.35 - 0.5 * more * (1 - face) : -0.45 - 0.1 * back + 0.1 * face;
-      pose[GAIT.HIP_L + s] = lying ? -0.06 - 0.24 * more : -0.15 - 0.6 * back - 0.25 * more;
+      pose[GAIT.ARM_L + s] = lying ? 0.1 * onBack - (2 + 0.4 * more) * onFace - 0.15 * over : 0.95 * onBack - 1.6 * onFace - 0.7 * over - 0.25 * under;
+      pose[GAIT.ARM_ROLL_L + s] = outward * (lying ? 0.3 + 0.25 * more + 0.4 * onFace : 0.22 + 0.45 * onBack + 0.95 * under - 0.35 * over);
+      pose[GAIT.ELBOW_L + s] = lying ? -0.35 - 0.5 * more * (1 - onFace) : -0.45 - 0.1 * onBack + 0.1 * onFace;
+      pose[GAIT.HIP_L + s] = lying ? -0.06 - 0.24 * more : -0.15 - 0.6 * onBack - 0.25 * more;
       pose[GAIT.ROLL_L + s] = outward * (lying ? 0.14 : 0.08);
-      pose[GAIT.KNEE_L + s] = lying ? 0.12 + 0.35 * more : 0.3 + 0.35 * back + 0.2 * face + 0.3 * more;
+      pose[GAIT.KNEE_L + s] = lying ? 0.12 + 0.35 * more : 0.3 + 0.35 * onBack + 0.2 * onFace + 0.3 * more;
       pose[GAIT.ANKLE_L + s] = 0.25;
     }
     pose[GAIT.ARM_TURN_R] = 0;
     // The head up off the ground ahead, the chin in going backwards; lying on his face it is turned to a side.
-    pose[GAIT.NECK_NOD] = lying ? 0 : 0.6 * back - 0.55 * face;
-    pose[GAIT.NECK_TURN] = lying ? this.bentSide * (0.2 + 0.5 * face) : 0;
+    pose[GAIT.NECK_NOD] = lying ? 0 : 0.6 * onBack - 0.55 * onFace;
+    pose[GAIT.NECK_TURN] = lying ? this.bentSide * (0.2 + 0.5 * onFace) : 0;
   }
 }

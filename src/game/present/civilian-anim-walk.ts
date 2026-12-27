@@ -26,7 +26,7 @@ export const STRIDE_LENGTH = 1;
 export const STRIDE_LEVEL = 2;
 
 /** How much longer or shorter (a share) each manner takes its strides, and so fewer or more of them. */
-const MANNER_STRIDES = packManners({ old: { length: -0.22 }, child: { length: -0.15 }, heavy: { length: -0.08 }, drunk: { length: -0.12 }, low: { length: -0.1 }, high: { length: 0.05 }, brisk: { length: -0.09 } }, ["length"]);
+const MANNER_STRIDES = packManners({ old: { longer: -0.22 }, child: { longer: -0.15 }, heavy: { longer: -0.08 }, drunk: { longer: -0.12 }, low: { longer: -0.1 }, high: { longer: 0.05 }, brisk: { longer: -0.09 } }, ["longer"]);
 const ownStride = new Float64Array(1);
 
 /** `strideQuery[STRIDE_LENGTH]` = the metres a person of the `manner` read last covers in a whole stride at `strideQuery[STRIDE_PACE]`: her feet cover the same, or they would slide. */

@@ -6,7 +6,7 @@ import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { RUN_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { detAcos, detAtan2, hypot2 } from "../kernel/physics-core.js";
+import { detAcos, detAtan2, hypot2, hypot3 } from "../kernel/physics-core.js";
 
 const FRAME = 1 / FRAME_HZ;
 /** The pool slot the walker takes. */
@@ -115,6 +115,34 @@ describe("given a walker standing on open ground", () => {
     expect(torso.linvel().z, "his torso's speed along +z (m/s)").toBeCloseTo(before + direction.z * 3, 4);
     frames(system, FRAME);
     expect(system.walker.state, "a frame later").toBe("stand");
+  });
+});
+
+describe("given a walker struck off his feet as he stands", () => {
+  const HEAD = 1;
+  /** Under this (m) the head's middle is near enough the ground to be stopped by it, or by the arms that keep it off. */
+  const NEAR_GROUND = 0.35;
+
+  // mutation: sed -i 's/    if (this.state !== "down") this.doll?.fall.begin();//' src/game/present/ragdoll-walker.ts
+  it.each([["on his face", 1], ["on his back", -1]] as const)("when the blow puts him %s, then his arms and neck keep his head from being stopped by the ground at more than 4 m/s", (_, way) => {
+    frames(system, SETTLE_SECONDS);
+    const { x, y, z } = system["dolls"][WALKER]!.bodies[0]!.translation();
+    system.strikeWalker(WALKER, new THREE.Vector3(x, y + 0.12, z), new THREE.Vector3(0, 0.1, way).normalize(), 6);
+    const head = system["dolls"][WALKER]!.bodies[HEAD]!;
+    let before = 0;
+    let hardest = 0;
+    let lowest = Infinity;
+    frames(system, 2, () => {
+      const v = head.linvel();
+      const speed = hypot3(v.x, v.y, v.z);
+      const height = head.translation().y;
+      lowest = Math.min(lowest, height);
+      if (height < NEAR_GROUND) hardest = Math.max(hardest, before - speed);
+      before = speed;
+    });
+    expect(system.walker.state, "he is down").toBe("down");
+    expect(lowest, "control: his head came near the ground (m)").toBeLessThan(NEAR_GROUND);
+    expect(hardest, "the most his head's speed fell in a frame there (m/s)").toBeLessThan(4);
   });
 });
 

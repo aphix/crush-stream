@@ -149,7 +149,7 @@ export const ACTIVITIES = {
   pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
   tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
   stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${READ}readActivity`] },
-  dance: { about: "dancing", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
+  dance: { about: "dancing to the music", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
   cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${READ}readActivity`] },
   sweep: { about: "sweeping with a broom", words: "sweeping up", clip: 0, launch: [`${READ}readActivity`] },
   sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${READ}readActivity`] },
