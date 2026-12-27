@@ -29,7 +29,8 @@ const pose: ActivityPose = {
   gazeYaw: 0,
   gazePitch: 0,
   gazeTorso: 0,
-  cup: 0,
+  held: 0,
+  use: 0,
 };
 
 const liftX = new Float32Array(1);
@@ -64,7 +65,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;
   pose.floor = poses.floorY[civilian]! - pose.y;
-  pose.cup = poses.cup[civilian]!;
+  pose.held = poses.held[civilian]!;
+  pose.use = poses.use[civilian]!;
   pose.variant = poses.look[civilian]!;
   smoothing.refreshNerve(poses.look, civilian);
   pose.nerve = smoothing.nerve[civilian]!;
