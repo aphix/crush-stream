@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts";
-import { carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, carDoorOpenness, carDoorSpot } from "../ai/civilians/civilian-car-door.ts";
+import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { bPillarBand } from "../vehicle/car-lines.ts";
+import { cantX, cantY, glassX, roofAt } from "../vehicle/car-mesh.ts";
+import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
@@ -315,9 +319,9 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points at the instants below. */
   const SEAT_HIPS = new THREE.Vector3(0.4, 0.47, 1.05);
   const OUTER_HANDLE_SHUT = new THREE.Vector3(0, 0.98, 0.48);
-  const INNER_HANDLE_SHUT = new THREE.Vector3(0.1, SEAT_TOP + 0.3, 0.63);
-  const INNER_HANDLE_PULLING = new THREE.Vector3(0.0909, SEAT_TOP + 0.3, 0.5356);
-  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.1234, SEAT_TOP + 0.3, 0.2886);
+  const INNER_HANDLE_SHUT = new THREE.Vector3(0.5, SEAT_TOP + 0.3, 0.63);
+  const INNER_HANDLE_PULLING = new THREE.Vector3(0.4878, SEAT_TOP + 0.3, 0.5854);
+  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.4828, SEAT_TOP + 0.3, 0.4642);
   const OUTER_PANEL_SHOVING = new THREE.Vector3(0.4785, 0.9, 0.313);
   const HAND_ON_IT = 0.04;
   const FIT = 0.03;
@@ -331,7 +335,8 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   it("when she has pulled the door shut behind her, then she sits on the seat: hips on it, facing the car's nose, feet on the cabin floor ahead of her", () => {
     const body = clipAt("carIn", ACTIVITY_SECONDS.carIn, CAR);
     expect(middleOfHips(body).distanceTo(SEAT_HIPS), "hips on the seat").toBeLessThan(FIT);
-    expect(facing(body, TORSO).x, "facing the nose").toBeGreaterThan(0.95);
+    const ahead = facing(body, TORSO);
+    expect(ahead.x / Math.hypot(ahead.x, ahead.z), "facing the nose, her back leant or not").toBeGreaterThan(0.95);
     const feet = middleOfAnkles(body);
     expect(feet.y, "her ankles over the floor").toBeCloseTo(FLOOR + 0.08, 2);
     expect(feet.x - SEAT_HIPS.x, "feet ahead of the hips").toBeGreaterThan(0.5);
@@ -366,6 +371,76 @@ describe("given a civilian getting into and out of a car by its driver's door, s
     const walk = posed(CAR);
     expect(gap(out, walk).distance).toBeLessThan(TIGHT);
     expect(gap(out, walk).angle).toBeLessThan(TIGHT);
+  });
+
+  /** The bodies residents drive and cops ride in. */
+  const BODIES = [...EVERYDAY_BODIES, "police"] as const;
+  const BOTH_WAYS = ["carIn", "carOut"] as const;
+  /** The amplitude bits of the look word that make a person move the least. */
+  const LEAST_AMPLITUDE = 64 << 19;
+  const HEAD_BOX = new THREE.Vector3(...PARTS[HEAD]!.h);
+
+  /** How far a head with its middle at `at` is from what stands round the driver's door of `style`, in heads (1: its box just touches): the roof with its rolled side edge, the door post with the body behind it, the windscreen. */
+  function clearOfCar(at: THREE.Vector3, style: BodyStyle): number {
+    const [across, , along] = style.seats.front;
+    const head = new THREE.Vector3(across + CAR_DOOR.outFromSeat - at.z, at.y, along + at.x - CAR_DOOR.behindSeat);
+    const inHeads = head.clone().divide(HEAD_BOX);
+    const toEdge = (from: THREE.Vector3, to: THREE.Vector3): number =>
+      new THREE.Line3(from.divide(HEAD_BOX), to.divide(HEAD_BOX)).closestPointToPoint(inHeads, true, new THREE.Vector3()).distanceTo(inHeads);
+    const z = THREE.MathUtils.clamp(head.z, ...style.roofZ);
+    const roof = roofAt(z, style);
+    const eave = (): THREE.Vector3 => new THREE.Vector3(roof.x, roof.y, z);
+    const side = glassX(head.z, head.y, style);
+    const behindDoor = new THREE.Vector3(side, Math.min(head.y, cantY(head.z, style)), Math.min(head.z, bPillarBand(style).top[1]));
+    const inside = Math.min(head.x, side);
+    return Math.min(
+      toEdge(new THREE.Vector3(0, roof.y, z), eave()),
+      toEdge(eave(), new THREE.Vector3(cantX(z, style), cantY(z, style), z)),
+      behindDoor.divide(HEAD_BOX).distanceTo(inHeads),
+      toEdge(new THREE.Vector3(inside, ...style.windshieldTop), new THREE.Vector3(inside, ...style.windshield.base)),
+    );
+  }
+
+  /** When she sits leant back (s into the clip), and the longest (s) her head may be `DEEP` (in heads, 5 cm) in the car's edge as it passes: between a low roof, the door post and the open door there is no way clear of all three. */
+  const SEATED = { carIn: [2.3, ACTIVITY_SECONDS.carIn], carOut: [0, 0.6] } as const;
+  /** As the crowd draws her: with a gaze, here at a sign over a shop. */
+  const LOOKING_UP = { gazed: true, gazePitch: -0.45 } as const;
+  const DEEP = 0.5;
+  const MOST_DEEP_SECONDS = 0.25;
+
+  it.each(BODIES.flatMap((id) => BOTH_WAYS.map((name) => [id, name] as const)))("when anybody gets into or out of a %s (%s), then on its seat the head is clear of the roof, and in passing it is 5 cm into the edge for under a quarter of a second (0.9 s in and out of a sedan)", (id, name) => {
+    const style = CAR_STYLES[id];
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
+    const [from, to] = SEATED[name];
+    for (const variant of [0, LEAST_AMPLITUDE]) {
+      let [nearestSeated, deepFor] = [Infinity, 0];
+      for (let clock = 0; clock <= ACTIVITY_SECONDS[name]; clock += FRAME_SECONDS) {
+        const clear = clearOfCar(clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY, variant, ...LOOKING_UP }).centres[HEAD]!, style);
+        if (clock >= from && clock <= to) nearestSeated = Math.min(nearestSeated, clear);
+        if (clear < DEEP) deepFor += FRAME_SECONDS;
+      }
+      expect(nearestSeated, "seated, how far from the car in heads (1: touching)").toBeGreaterThan(1);
+      expect(deepFor, "5 cm or more into the car, in all (s)").toBeLessThan(MOST_DEEP_SECONDS);
+    }
+  });
+
+  it.each([["carOut", 0], ["carOut", 0.3], ["carIn", 2.3], ["carIn", ACTIVITY_SECONDS.carIn]] as const)("when she sits with her hand on the inner handle (%s, %f s), then her elbow is beside her chest, not in it (it was 3 cm from its middle)", (name, clock) => {
+    const body = clipAt(name, clock, CAR);
+    const inChest = elbow(body, PLUS_X).sub(body.centres[TORSO]!).applyQuaternion(body.turns[TORSO]!.clone().invert());
+    const [across, , ahead] = PARTS[TORSO]!.h;
+    expect(Math.max(Math.abs(inChest.x) / across, Math.abs(inChest.z) / ahead), "from the chest's middle, in half-chests (1: at its side)").toBeGreaterThan(1);
+  });
+
+  it.each(BOTH_WAYS)("when the door is shut or on its way (%s), then the hand on its inner side does not come out through its skin", (name) => {
+    const [from, to] = name === "carOut" ? [0, 0.75] : [2.2, ACTIVITY_SECONDS.carIn];
+    for (let clock = from; clock <= to; clock += FRAME_SECONDS) {
+      const tip = handTip(clipAt(name, clock, CAR), PLUS_X);
+      const swing = carDoorOpenness(ACTIVITY[name], clock) * CAR_DOOR.openRad;
+      const across = CAR_DOOR.outFromSeat - tip.z - CAR_DOOR.hinge.across;
+      const along = tip.x - CAR_DOOR.behindSeat - CAR_DOOR.hinge.along;
+      expect(across * Math.cos(swing) + along * Math.sin(swing), `${clock.toFixed(2)} s: fingertip past the door's skin (m)`).toBeLessThan(0);
+    }
   });
 
   it("when the clips run, then the door they open stands shut, opens, stands open and shuts again on each clip's own times", () => {

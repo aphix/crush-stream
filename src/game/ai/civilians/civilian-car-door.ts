@@ -18,7 +18,7 @@ export const CAR_DOOR = {
   /** The outer handle and the middle of the outer panel (their `up` over the ground), the inner handle (`aboveSeat` over the seat top). */
   outsideHandle: { across: 0.57, along: -0.4, up: 0.98 },
   outsidePanel: { across: 0.56, along: 0.03, up: 0.9 },
-  insideHandle: { across: 0.42, along: -0.3, aboveSeat: 0.3 },
+  insideHandle: { across: 0.42, along: 0.1, aboveSeat: 0.3 },
   /** A seated person's feet: ahead of her hips, and her soles over the cabin's floor (the drawn mat stands 3 cm over the tub), as a seated driver's (`FEET` in `interior.ts`). */
   footAhead: 0.7,
   soleOverFloor: 0.04,
