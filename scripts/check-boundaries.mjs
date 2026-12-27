@@ -264,7 +264,7 @@ const HOT = {
   "src/game/ai/openworld-crime/state-offence-source.ts": ["reportDoneTick", "offenceSpot", "offenceTick"],
   "src/game/ai/openworld-crime/traffic-signals.ts": ["againstSignal", "nearestJunction"],
   "src/game/ai/openworld-traffic/traffic-driver.ts": ["think", "turnLimit", "signalLimit", "leadLimit", "gatherAhead", "personNearAhead", "walkerNear", "holdWillEnd"],
-  "src/game/ai/openworld-traffic/standing-pass.ts": ["tend", "goOn", "offsetAt", "findLane", "place", "standsForGood", "wayRound", "laneFreeFrom", "junctionsAllow", "carInBox", "sideReach", "offLine", "laneRound", "personOnRoad", "onRoad", "someoneComes", "metresToRed", "inPassLane", "laneTaken"],
+  "src/game/ai/openworld-traffic/standing-pass.ts": ["tend", "goOn", "passes", "offsetAt", "findLane", "place", "standsForGood", "wayRound", "laneFreeFrom", "junctionsAllow", "carInBox", "sideReach", "offLine", "laneRound", "personOnRoad", "onRoad", "someoneComes", "metresToRed", "inPassLane", "speedBeside"],
   "src/game/ai/openworld-traffic/mover-fleet.ts": ["step", "inputOf", "tend", "tendParked", "tendDriving", "wayClear", "quitSpace"],
   "src/game/ai/openworld-traffic/openworld-traffic.ts": ["step", "drive", "inputOf", "refreshSnaps", "watchSignals", "clipSpot", "clipAtClaim", "clipFits", "carPoseOf", "holderOf", "claimMovable", "moveClaim"],
   "src/game/ai/openworld-traffic/traffic-ports.ts": ["inSpace", "spotBlocked", "spotUnseen"],
