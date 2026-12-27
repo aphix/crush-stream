@@ -17,6 +17,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { ArrestRides } from "./engine-openworld-arrest-rides.ts";
+import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 
@@ -78,6 +79,12 @@ function hear(guest: Harness, rides: ArrestRides, log: Float64Array): void {
   rides.hear(log, guest.scene.foot.arrests, guest.scene.foot.seconds);
 }
 
+/** The angle (rad) this peer draws the driver's door of `car` at, by what the guest's people are seen to do at it. */
+function drawnDoor(guest: Harness, car: DeformableCar): number {
+  new OpenWorldClientDoors().frame(guest.poses, guest.scene.copPoses, [car], 1);
+  return Math.abs(car.doorHinge(DRIVER_SIDE).theta);
+}
+
 /** A car standing `CAR_SHORT_OF_DOOR_M` short of the station's door with its door shut: where the host's car delivers the pair. */
 function carAtStation(): DeformableCar {
   const car = pooledCar(0);
@@ -137,7 +144,7 @@ describe("given a client whose own law is walking an arrested civilian to the st
     expect(guest.poses.shown[CRIMINAL], "seen").toBe(1);
     expect(guest.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carInLed);
     expect(hypot2(guest.poses.x[CRIMINAL]! - car.group.position.x, guest.poses.z[CRIMINAL]! - car.group.position.z), "at that car (m from its middle)").toBeLessThan(2);
-    expect(car.doorHinge(DRIVER_SIDE).theta, "its door is open (rad)").toBeGreaterThan(0.5);
+    expect(drawnDoor(guest, car), "its door is open (rad)").toBeGreaterThan(0.5);
     runFor(guest, PAIR_SECONDS.boarding);
     expect(table.mode[0], "in the car").toBe(SUBJECT_MODE.conveyed);
     expect(guest.poses.shown[CRIMINAL], "off the street").toBe(0);
@@ -206,7 +213,7 @@ describe("given a client whose own law is walking an arrested civilian to the st
     runFor(guest, 1);
     expect(table.mode[0], "getting out").toBe(SUBJECT_MODE.alighting);
     expect(guest.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carOutLed);
-    expect(car.doorHinge(DRIVER_SIDE).theta, "the door is open").toBeGreaterThan(0.1);
+    expect(drawnDoor(guest, car), "the door is open").toBeGreaterThan(0.1);
     runFor(guest, PAIR_SECONDS.alighting);
     expect(table.mode[0], "led on").toBe(SUBJECT_MODE.escorted);
     expect(table.escortTo[0], "to the station's door").toBe(ESCORT_TO.station);

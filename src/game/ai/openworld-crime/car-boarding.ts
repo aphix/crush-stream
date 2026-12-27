@@ -16,17 +16,17 @@ export const blankAtDoor = (): AtDoor => ({ activity: ACTIVITY.none, clock: 0, l
 /** He stands this far (m) back from the door spot while she passes between him and the car. */
 const STEPS_BACK = 0.75;
 
-/** Seconds into the boarding: he has let go of the handle and steps back, she sets off from beside him, his clip gives way to standing, she is at the door and gets in, he has stepped back, comes forward again, and gets in. */
-const IN = { copBack: 0.5, sheGoes: 0.6, copStands: 0.8, copIsBack: 1, sheIn: 1.05, copComes: 1.5, copActs: 2.05 } as const;
+/** Seconds into the boarding: he has let go of the handle, his clip gives way to his feet and he steps back (a clip holds his feet still: he glid), she sets off from beside him, she is at the door and gets in, he has stepped back, comes forward again, and gets in, his clip taken up at `copResumes`. */
+const IN = { copStands: 0.55, sheGoes: 0.65, sheIn: 1.1, copIsBack: 1.1, copComes: 1.5, copActs: 2.05, copResumes: 0.8 } as const;
 /** A player on foot, who has no clip, is gone from the street through the door this long (s) into the boarding: at the door since `IN.sheIn`, and before his cop is on it. */
 export const PLAYER_IN_SECONDS = 1.4;
-/** Seconds into the getting out: she moves over from the far seat as he leaves the near one, he steps back, his clip gives way to standing, she is out and goes aside, he comes to the door and shoves it shut. */
-const OUT = { sheMoves: 0.9, copBack: 1.4, copStands: 1.5, copIsBack: 2, sheIsOut: 2.5, copComes: 2.5, sheIsAside: 2.95, copActs: 3 } as const;
+/** Seconds into the getting out: she moves over from the far seat as he leaves the near one, he is on his feet and steps back, she is out and goes aside, he comes to the door and shoves it shut, his clip taken up at `copResumes`. */
+const OUT = { sheMoves: 0.9, copStands: 1.5, copIsBack: 2.05, sheIsOut: 2.5, copComes: 2.5, sheIsAside: 2.95, copActs: 3, copResumes: 1.5 } as const;
 
 /** How long each takes the two of them (s). */
 export const PAIR_SECONDS = {
-  boarding: IN.copActs + ACTIVITY_SECONDS.carIn - IN.copStands,
-  alighting: OUT.copActs + ACTIVITY_SECONDS.carOut - OUT.copStands,
+  boarding: IN.copActs + ACTIVITY_SECONDS.carIn - IN.copResumes,
+  alighting: OUT.copActs + ACTIVITY_SECONDS.carOut - OUT.copResumes,
 } as const;
 
 /** From 0 at `from` to 1 at `to`, eased at both ends. */
@@ -51,12 +51,12 @@ function stand(out: AtDoor, activity: number, clock: number, rear: number): void
 
 /** The cop, `clock` seconds in. He stands where his clip has him aside of the door (`CAR_DOOR.behindDoor`) as it gives way and takes over again. */
 export function copAtDoor(boarding: boolean, clock: number, out: AtDoor): void {
-  const { copBack, copStands, copIsBack, copComes, copActs } = boarding ? IN : OUT;
+  const { copStands, copIsBack, copComes, copActs, copResumes } = boarding ? IN : OUT;
   out.rear = 0;
   out.turn = 0;
-  out.back = STEPS_BACK * (eased(clock, copBack, copIsBack) - eased(clock, copComes, copActs));
+  out.back = STEPS_BACK * (eased(clock, copStands, copIsBack) - eased(clock, copComes, copActs));
   if (clock >= copStands && clock < copActs) stand(out, ACTIVITY.none, clock, CAR_DOOR.behindDoor);
-  else act(out, boarding ? "carIn" : "carOut", clock < copStands ? clock : copStands + clock - copActs);
+  else act(out, boarding ? "carIn" : "carOut", clock < copStands ? clock : copResumes + clock - copActs);
 }
 
 /** His suspect, `clock` seconds in: cuffed on her feet, she faces the way she goes along the car, and the car while she waits. */
@@ -78,12 +78,22 @@ export function suspectAtDoor(boarding: boolean, clock: number, out: AtDoor): vo
   }
 }
 
+/** Seconds into either of the cop's clips at which the door stands wide open: he is done opening it and has not begun to shut it. */
+const HELD_WIDE = 1.5;
+
+/**
+ * How far the driver's door of the car a cop is at stands open (0 to 1, `carDoorOpenness`), by what he acts and for how long: a guest has no more than his pose to go by. The door is his alone: he opens it and shuts
+ * it, and from the one to the other it stands wide open, while he is on his feet by it (his clock then runs from the start) and as he takes up his clip again.
+ */
+export function copDoorOpenness(activity: number, clock: number): number {
+  if (activity === ACTIVITY.none) return clock > 0 ? carDoorOpenness(ACTIVITY.carIn, Math.min(clock, HELD_WIDE)) : 0;
+  return carDoorOpenness(activity, activity === ACTIVITY.carIn && clock >= IN.copResumes ? Math.max(clock, HELD_WIDE) : clock);
+}
+
 const asked = blankAtDoor();
 
-/** How far the door stands open (0 to 1, `carDoorOpenness`) `clock` seconds in: as far as either's clip has it. */
+/** How far the door stands open (0 to 1) `clock` seconds in. */
 export function pairDoorOpenness(boarding: boolean, clock: number): number {
   copAtDoor(boarding, clock, asked);
-  const his = carDoorOpenness(asked.activity, asked.clock);
-  suspectAtDoor(boarding, clock, asked);
-  return Math.max(his, carDoorOpenness(asked.activity, asked.clock));
+  return copDoorOpenness(asked.activity, asked.clock);
 }

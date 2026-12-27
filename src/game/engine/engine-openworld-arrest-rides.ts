@@ -5,7 +5,6 @@ import type { Arrests } from "../ai/openworld-crime/arrests.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { groundUnderCars } from "./engine-openworld-doors.ts";
 
 /** A client's law has no patrol car of its own to take an arrest in. */
@@ -47,18 +46,15 @@ export class ArrestRides {
     return live !== undefined && hypot2(live.velocity.x, live.velocity.z) < CRAWL;
   }
 
-  openDoor(car: number, radians: number): void {
-    this.cars()[car]?.setClipDoor(DRIVER_SIDE, radians);
-  }
+  /** The door is drawn by what the cop at it is seen to do, the host's or this law's (`OpenWorldClientDoors`): two who set it had it flap. */
+  openDoor(): void {}
 
   /** The host's car drives itself: there is nothing to tell it. */
   convey(): boolean {
     return true;
   }
 
-  finishRide(car: number): void {
-    this.openDoor(car, 0);
-  }
+  finishRide(): void {}
 
   /** Once a frame on a client, with the law's own crowd second `seconds`: the host's ride and alight pairs it has reached and not yet handled. A car this peer lacks, or an arrest its law is not leading (a player's by `playerSubject` included), moves nobody. */
   hear(log: Float64Array, arrests: Arrests, seconds: number): void {

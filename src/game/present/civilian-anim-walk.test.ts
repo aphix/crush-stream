@@ -385,6 +385,39 @@ describe("given a civilian who stands and then is set off east at 1.5 m/s by her
   });
 });
 
+describe("given somebody who faces north and whose spot goes straight south at a slow walk, as a cop's steps back from a car's door", () => {
+  const PACE = 1.2;
+  const SETTLED = 60;
+
+  /** Metres his standing foot slides over the ground a metre he goes, north (`way` 1) or south (-1), read while it is under him. */
+  function slideOf(way: number): number {
+    const walk = (frame: number, pose: ActivityPose): void => {
+      pose.z = way * frame * PACE * FRAME_SECONDS;
+      pose.speed = PACE;
+    };
+    let [slid, went, frames] = [0, 0, 0];
+    let last: { z: number; feet: THREE.Vector3[] } | null = null;
+    drive(FRAME_SECONDS, SETTLED + 120, walk, (pose, frame) => {
+      const body = posed(pose);
+      const feet = [ankle(body, MINUS_X), ankle(body, PLUS_X)];
+      // In the middle of its stance a foot is under him; the two change over at the ends of it.
+      const standing = feet[0]!.y < feet[1]!.y ? 0 : 1;
+      if (frame > SETTLED && last !== null && Math.abs(feet[standing]!.z - pose.z) < 0.12) {
+        slid += Math.abs(feet[standing]!.z - last.feet[standing]!.z);
+        went += Math.abs(pose.z - last.z);
+        frames++;
+      }
+      last = { z: pose.z, feet };
+    });
+    expect(frames, "control: frames read with a foot under him").toBeGreaterThan(20);
+    return slid / went;
+  }
+
+  it("when he is drawn, then his legs step backward: his standing foot slides no more than when he walks north (they walked forward as he went back, and it slid three times that)", () => {
+    expect(slideOf(-1), "going back, a metre he goes (m)").toBeCloseTo(slideOf(1), 1);
+  });
+});
+
 describe("given a civilian who walks east at 1.5 m/s and whose brain's spot is 0.7 m further north from one frame to the next, as when a neighbour's push ends", () => {
   const DT = FRAME_SECONDS;
   const PUSH_AT = 60;

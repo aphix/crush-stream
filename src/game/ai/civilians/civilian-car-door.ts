@@ -97,14 +97,10 @@ export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY:
 type DoorClock = { activity: number; clock: number };
 
 /**
- * `out[at]` = how far the driver's door stands open (0 shut, 1 at `CAR_DOOR.openRad`) `pose.clock` seconds into activity `pose.activity`; 0 for any other activity. Pure in the clock. A suspect led into a patrol car
- * or out of it has it open all through (her cop opens it before her and shuts it after). It takes the pose and an output slot, not numbers, so the drawing's frame, which asks it for every civilian at a car, allocates nothing.
+ * `out[at]` = how far the driver's door stands open (0 shut, 1 at `CAR_DOOR.openRad`) `pose.clock` seconds into activity `pose.activity`; 0 for any other activity (a suspect led into a patrol car
+ * or out of it moves no door: it is her cop's, `copDoorOpenness`). Pure in the clock. It takes the pose and an output slot, not numbers, so the drawing's frame, which asks it for every civilian at a car, allocates nothing.
  */
 export function carDoorOpennessOf(pose: DoorClock, out: Float64Array, at: number): void {
-  if (pose.activity === ACTIVITY.carInLed || pose.activity === ACTIVITY.carOutLed) {
-    out[at] = 1;
-    return;
-  }
   const times = pose.activity === ACTIVITY.carIn ? DOOR_TIMES.carIn : pose.activity === ACTIVITY.carOut ? DOOR_TIMES.carOut : null;
   if (times === null) {
     out[at] = 0;

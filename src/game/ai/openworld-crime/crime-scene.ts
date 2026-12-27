@@ -113,6 +113,7 @@ export class CrimeScene {
     this.applyDueSpared();
     this.applyDueFootEvents();
     this.drawShare = Math.min(1, Math.max(0, (crowdSeconds - this.law.seconds) * CRIME_HZ));
+    this.law.arrests.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
     if (!this.heardPoses || authority) {
       overlaySuspects(this.law, crowdPoses, this.drawShare, this.stoops);
       fillCopPoses(this.law, this.copPoses, this.drawShare, this.stoops);

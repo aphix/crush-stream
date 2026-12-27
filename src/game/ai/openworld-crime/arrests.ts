@@ -296,7 +296,17 @@ export class Arrests {
     return mode === SUBJECT_MODE.conveyed || (mode === SUBJECT_MODE.boarding && seconds - this.table.since[slot]! >= PLAYER_IN_SECONDS);
   }
 
-  /** In or out of the car: the door swings with their clips, and when both are done they are in (off the street, the car driving off) or out (led on to the station's door). */
+  /** Once a crowd step: the door of each car two are getting into or out of stands as the cop has it at crowd second `seconds`, the drawn moment (by the grid's tenth of a second it went in jumps). */
+  swingDoors(seconds: number): void {
+    const { table } = this;
+    for (let slot = 0; slot < table.mode.length; slot++) {
+      const mode = table.mode[slot]!;
+      if (mode !== SUBJECT_MODE.boarding && mode !== SUBJECT_MODE.alighting) continue;
+      this.hooks.cars()?.openDoor(table.carOf[slot]!, CAR_DOOR.openRad * pairDoorOpenness(mode === SUBJECT_MODE.boarding, seconds - table.since[slot]!));
+    }
+  }
+
+  /** In or out of the car: when both are done they are in (off the street, the car driving off) or out (led on to the station's door). */
   private stepDoor(slot: number, mode: number, seconds: number): void {
     const { table, cops, station } = this;
     const cars = this.hooks.cars();
@@ -306,7 +316,6 @@ export class Arrests {
     const clock = seconds - table.since[slot]!;
     if (cars === null || station === null) return;
     this.standAtDoor(slot, cop, seconds);
-    cars.openDoor(car, CAR_DOOR.openRad * pairDoorOpenness(boarding, clock));
     if (clock < PAIR_SECONDS[boarding ? "boarding" : "alighting"]) return;
     cars.openDoor(car, 0);
     if (boarding && cars.convey(car, station.x, station.z, seconds)) {
