@@ -243,7 +243,7 @@ const HOT = {
   "src/game/present/civilian-anim-rig.ts": ["renderRig", "renderArm", "renderLeg", "placePart", "setAboutX", "setAboutY", "setAboutZ", "setTorsoRotation", "setLimbRotation"],
   "src/game/ai/openworld-crime/fight-rules.ts": ["step", "copNearFight", "instigatorSlot"],
   "src/game/ai/openworld-crime/foot-law.ts": ["advance", "poll", "stepCase", "stepSubject", "stepAtLarge", "stepFleeing", "stepHidden", "stepSeizing", "aimCops", "refreshSpots", "offenceCleared", "callCops", "releaseHeld", "caseCopSees", "sees", "watchCrossings", "copWhoSees", "spareKnocked", "letGo", "witnessed", "raiseArrest", "carDelivered", "keepHomeCars"],
-  "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember"],
+  "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember", "hasStopped"],
   "src/game/ai/openworld-crime/foot-walkers.ts": ["advance", "plan", "moveToward", "nearestNode", "nearestSeenNode", "scanSeenNode", "straightClear", "snapshot", "drawnX", "drawnZ", "drawnYaw", "drawnStride", "carry"],
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "hideAhead", "farCorner", "corner", "copGap"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],

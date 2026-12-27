@@ -9,7 +9,7 @@ import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { type AtDoor, blankAtDoor, copAtDoor, PAIR_SECONDS, pairDoorOpenness, PLAYER_IN_SECONDS, suspectAtDoor } from "./car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
 import { roundCar } from "./round-car.ts";
-import { BOARD_REACH, CAR_BOARD_SECONDS, COPS_PER_CASE, DOOR_APPROACH, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, MAX_SUBJECTS, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { BOARD_REACH, CAR_BOARD_SECONDS, COPS_PER_CASE, DOOR_APPROACH, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, LAST_NODE_APPROACH, MAX_SUBJECTS, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { COP_MODE, type FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
@@ -213,6 +213,7 @@ export class Arrests {
       if (station !== null) this.walkToStation(slot, cop, seconds, station);
       return;
     }
+    if (cars.isStill(car) && cops.hasStopped(cop)) cops.leaveSidewalkFor(cop, LAST_NODE_APPROACH);
     const aim = roundCar(this.door.x, this.door.z, this.door.yaw, this.walkers.x[cop]!, this.walkers.z[cop]!, true, this.way) ? this.way : this.door;
     cops.aimX[cop] = aim.x;
     cops.aimZ[cop] = aim.z;
