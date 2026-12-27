@@ -2,6 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { busRuns, readTruck, TruckClock, type CityTransit, type ServiceCity } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
+import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
 import { KERB_KEEP } from "./traffic-constants.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
 import { spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
@@ -56,7 +57,7 @@ export class CityServices {
   private readonly transit: CityTransit;
   private readonly duties = [new Duty(SERVICE.bus), new Duty(SERVICE.truck)];
   private readonly truck = new TruckClock();
-  /** The stops' spaces, which nobody else's car may stand in. */
+  /** The stops' spaces and the ones kept clear ahead of them, which nobody else's car may stand in. */
   private readonly held: Int32Array;
   private last = -Infinity;
 
@@ -65,7 +66,7 @@ export class CityServices {
     this.fleet = fleet;
     this.desk = desk;
     this.transit = transit;
-    this.held = Int32Array.from([...transit.bus.spots, ...transit.rounds.flatMap(({ spots }) => spots)]);
+    this.held = Int32Array.from([...transit.bus.spots, ...transit.rounds.flatMap(({ spots }) => spots), ...serviceKerbs().ahead]);
   }
 
   /** One sim step at crowd second `seconds`, before the kerb looks for spaces. */

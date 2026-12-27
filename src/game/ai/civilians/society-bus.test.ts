@@ -71,7 +71,8 @@ describe("given three hundred people and the bus for four days", () => {
     transit = state.transit!;
     runUntil(state, DAYS * TICKS_PER_GAME_DAY, (tick) => {
       rides.push(...boarding(state, tick));
-      for (const ride of rides) if (ride.arrives === tick) landed.set(ride, intAt(state, ride.resident, RESIDENT_INT.place));
+      // One who finds it shut sets out again from there on the same tick.
+      for (const ride of rides) if (ride.arrives === tick) landed.set(ride, intAt(state, ride.resident, intAt(state, ride.resident, RESIDENT_INT.arriveTick) > tick ? RESIDENT_INT.fromPlace : RESIDENT_INT.place));
     });
   });
 
@@ -94,8 +95,9 @@ describe("given three hundred people and the bus for four days", () => {
     expect(landed.size, "rides seen to their end").toBeGreaterThan(0);
     for (const [{ resident, place, off }, at] of landed) {
       expect(at, `resident ${resident}'s place`).toBe(place);
-      const { doorX, doorZ } = map.places[place]!;
-      expect(Math.abs(doorX - transit.stops[off]!.x) + Math.abs(doorZ - transit.stops[off]!.z), `metres from stop ${off} to the door`).toBeLessThanOrEqual(190);
+      const metres = transit.stops.map((stop) => Math.abs(map.places[place]!.x - stop.x) + Math.abs(map.places[place]!.z - stop.z));
+      expect(metres[off]!, `metres from stop ${off} to her door`).toBeLessThanOrEqual(190);
+      expect(metres.filter((other) => other < metres[off]! - 150).length, `stops much nearer her door than stop ${off}`).toBeLessThanOrEqual(1);
     }
   });
 });

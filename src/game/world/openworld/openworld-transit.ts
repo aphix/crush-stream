@@ -61,15 +61,24 @@ type ServiceKerbs = {
   bus: readonly number[];
   /** Per round of the rubbish truck, its stops in order. */
   truck: readonly (readonly number[])[];
+  /** The space ahead of each stop, kept empty as at a real bus stop: with a car in it there is no room to swing out. */
+  ahead: readonly number[];
 };
 
-/** The space nearest the wish on its lane that a car would stand in for good: kept clear, no resident's own choice of space moves. */
+/** The next space of `spot`'s own lane the way its cars face, -1 at the lane's end. */
+function spaceAhead(spots: ParkingSpots, spot: number): number {
+  const next = spot + 1;
+  return next < spots.count && spots.junction[next] === spots.junction[spot] && spots.heading[next] === spots.heading[spot] ? next : -1;
+}
+
+/** The space nearest the wish on its lane that a car would stand in for good, as in the one ahead of it: with both kept clear, no resident's own choice of space moves. */
 function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish): number {
   const runsAlongX = alongX(wish.heading);
   let best = -1;
   let bestOff = Infinity;
   for (let spot = 0; spot < spots.count; spot++) {
-    if (spots.heading[spot] !== wish.heading || spots.stays[spot] === 0) continue;
+    const next = spaceAhead(spots, spot);
+    if (spots.heading[spot] !== wish.heading || spots.stays[spot] === 0 || (next >= 0 && spots.stays[next] === 0)) continue;
     const column = spots.junction[spot]! % network.junctionColumns;
     const row = Math.floor(spots.junction[spot]! / network.junctionColumns);
     if ((runsAlongX ? row : column) !== wish.street) continue;
@@ -86,10 +95,7 @@ function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish): nu
 export const serviceKerbs = once((): ServiceKerbs => {
   const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
   const spots = buildParkingSpots(network);
-  return {
-    network,
-    spots,
-    bus: BUS_WISHES.map((wish) => spaceFor(network, spots, wish)),
-    truck: TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish))),
-  };
+  const bus = BUS_WISHES.map((wish) => spaceFor(network, spots, wish));
+  const truck = TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish)));
+  return { network, spots, bus, truck, ahead: [...bus, ...truck.flat()].map((spot) => spaceAhead(spots, spot)).filter((spot) => spot >= 0) };
 });

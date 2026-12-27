@@ -283,16 +283,23 @@ export function isSweeping(state: CityState, resident: number, tick: number): bo
   return (hourOfDay(tick, state.startHour) - intAt(state, resident, RESIDENT_INT.shiftStart) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY < SWEEP_SHIFT_HOURS;
 }
 
-/** The place by the oldest litter, for a sweeper at `current`, who has swept round its door; none when the streets are clean. */
+/** The place by the oldest litter a sweeper at a door can reach, for one at `current`, who has swept round its door; none when there is no such piece. */
 export function nextToSweep(state: CityState, current: number): number {
   const { ints, pieceBase } = state.litter;
   takeAllNear(state, state.index.placeX[current]!, state.index.placeZ[current]!, DOORSTEP);
-  let oldest = -1;
+  let oldest = Infinity;
+  let door = NO_PLACE;
   for (let slot = 0; slot < LITTER_CAP; slot++) {
     const base = pieceBase + slot * PIECE_INTS;
-    if (ints[base + PIECE.kind] !== NO_PIECE && (oldest < 0 || ints[base + PIECE.tick]! < ints[oldest + PIECE.tick]!)) oldest = base;
+    if (ints[base + PIECE.kind] === NO_PIECE || ints[base + PIECE.tick]! >= oldest) continue;
+    const x = ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
+    const z = ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
+    const place = nearestPlaceTo(state.index, x, z, current);
+    if (hypot2(state.index.placeX[place]! - x, state.index.placeZ[place]! - z) > DOORSTEP) continue;
+    oldest = ints[base + PIECE.tick]!;
+    door = place;
   }
-  return oldest < 0 ? NO_PLACE : nearestPlaceTo(state.index, ints[oldest + PIECE.x]! / CENTIMETRES_PER_METRE, ints[oldest + PIECE.z]! / CENTIMETRES_PER_METRE, current);
+  return door;
 }
 
 const truck = new TruckClock();

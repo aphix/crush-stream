@@ -42,7 +42,7 @@ function reckonRide(route: TripRoute, start: number, pull: number): number {
       limit = Math.min(limit, Math.sqrt(2 * STOP_BRAKE * Math.max(0, route.barArc[signal]! - NOSE_OVERHANG - STOP_MARGIN - arc)));
     }
     speed = Math.min(limit, speed + pull * RECKON_STEP);
-    arc += Math.max(speed, 0.05) * RECKON_STEP;
+    arc += speed * RECKON_STEP;
   }
   return RECKON_LIMIT;
 }
