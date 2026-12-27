@@ -231,6 +231,7 @@ export class TrafficDriver {
     const id = self.id;
     const look = Math.max(LOOK_MINIMUM, LOOK_SECONDS * speed);
     const sample = this.sample;
+    const passes = this.pass.passes(id);
     this.sampleSegment[id] = this.segment[id]!;
     this.heldForNow[id] = 0;
     this.lead = null;
@@ -238,16 +239,21 @@ export class TrafficDriver {
     for (let ahead = PATH_SAMPLE_STEP; ahead <= look && arc + ahead <= route.length; ahead += PATH_SAMPLE_STEP) {
       this.sampleSegment[id] = pointAtArc(route, arc + ahead, this.sampleSegment[id]!, sample);
       const onStraight = Math.abs(sample.tx * sample.tz) < STRAIGHT;
-      const passLane = this.pass.offsetAt(id, arc + ahead);
-      sample.x += sample.tz * passLane;
-      sample.z -= sample.tx * passLane;
+      let passLane = 0;
+      if (passes) {
+        passLane = this.pass.offsetAt(id, arc + ahead);
+        sample.x += sample.tz * passLane;
+        sample.z -= sample.tx * passLane;
+      }
       // Every later sample lies within `look` along the route of the first (and a pass's lane beside it), so within that of it: only what stands that near is asked about again.
       if (ahead === PATH_SAMPLE_STEP) candidates = this.gatherAhead(id, sample.x, sample.z, look + Math.abs(passLane) + Math.max(TURNED_REACH, PERSON_REACH), others);
       for (let at = 0; at < candidates; at++) {
         const other = others[this.nearCars[at]!]!;
         const dx = other.x - sample.x;
         const dz = other.z - sample.z;
-        if (Math.abs(dx) > TURNED_REACH || Math.abs(dz) > TURNED_REACH || hypot2(dx, dz) > (onStraight ? sideReach(other, sample.tx, sample.tz) : PATH_REACH)) continue;
+        if (Math.abs(dx) > TURNED_REACH || Math.abs(dz) > TURNED_REACH) continue;
+        const off = hypot2(dx, dz);
+        if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
         const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
         this.heldForNow[id] = this.heldForNow[other.id]!;
         this.lead = other;

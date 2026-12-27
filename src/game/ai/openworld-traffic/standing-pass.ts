@@ -62,6 +62,8 @@ export class StandingPass {
   private readonly drivenAt = new Float64Array(MAX_CARS).fill(-Infinity);
   /** Per car on a trip, 1 when no signal holds it. */
   private readonly runsReds = new Uint8Array(MAX_CARS);
+  /** Per car: how long (s) it waits behind such a car before it looks for a way round, on no urgent trip. */
+  private readonly patience = Float64Array.from({ length: MAX_CARS }, (_, id) => PASS_WAIT.least + hash01(id, TRAFFIC_SEED) * (PASS_WAIT.most - PASS_WAIT.least));
   /** Per car: the seconds a car that stands for good has held it up. */
   private readonly heldFor = new Float64Array(MAX_CARS);
   /** Per car: where on its route (arc, m) the car it passes stands, where the pass ends (0: it passes none) and the pass's lane (m left of the route). */
@@ -86,6 +88,11 @@ export class StandingPass {
     this.turnHeld[id] = 0;
     this.waits[id] = 0;
     this.lanes.forget(id);
+  }
+
+  /** Whether car `id` is on its way round a standing car. */
+  passes(id: number): boolean {
+    return this.passTo[id]! > 0;
   }
 
   /** How far (m) left of its route car `id` drives at `arc` m along it: the pass's lane until the pass ends, else 0. */
@@ -128,13 +135,13 @@ export class StandingPass {
     this.arc[id] = arc;
     this.drivenAt[id] = seconds;
     this.runsReds[id] = urgent ? 1 : 0;
-    if (this.passTo[id]! > 0) return this.goOn(self, route, arc, others, seconds);
+    if (this.passes(id)) return this.goOn(self, route, arc, others, seconds);
     if (lead === null || !this.standsForGood(lead, seconds) || hypot2(self.vx, self.vz) >= STANDING_SPEED) {
       this.heldFor[id] = 0;
       this.waits[id] = 0;
       return Infinity;
     }
-    const wait = urgent ? PASS_WAIT.urgent : PASS_WAIT.least + hash01(id, TRAFFIC_SEED) * (PASS_WAIT.most - PASS_WAIT.least);
+    const wait = urgent ? PASS_WAIT.urgent : this.patience[id]!;
     this.heldFor[id] = this.heldFor[id]! + dt;
     if (this.heldFor[id]! < wait) return Infinity;
     this.heldFor[id] = wait - PASS_RETRY;
