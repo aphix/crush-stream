@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { workOutNeeds } from "./civilian-body.ts";
+import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -47,6 +48,16 @@ function isAt(state: CityState, resident: number, purpose: number, tick: number)
   return intAt(state, resident, RESIDENT_INT.legPurpose) === purpose && intAt(state, resident, RESIDENT_INT.arriveTick) <= tick;
 }
 
+/** The tick `resident` leaves for an evening out, running `state` until `ends`, told of each tick by `look`; -1 when she does not. */
+function leftForTheBar(state: CityState, resident: number, ends: number, look: (tick: number) => void = () => {}): number {
+  let left = -1;
+  watch(state, ends, (now) => {
+    look(now);
+    if (left < 0 && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.nightOut) left = now;
+  });
+  return left;
+}
+
 describe("given three friends who have agreed to meet", () => {
   it("when the evening is run, then all three are in the bar together, and later each is out with nobody", () => {
     const { state, friends, tick } = threeFriends(0);
@@ -59,14 +70,11 @@ describe("given three friends who have agreed to meet", () => {
   });
 
   // mutation: sed -i 's/  if (coming > 0 \&\& tick < giveUp) {/  if (coming > 0) {/' src/game/ai/civilians/society-outings.ts
-  it("when one never leaves home, then the other two wait for her no longer than they said and go without her", () => {
-    const { state, friends, tick, sets } = threeFriends(OVER_BY);
-    let wentAt = -1;
-    watch(state, tick + OVER_BY, () => {
-      if (wentAt < 0 && intAt(state, friends[0]!, RESIDENT_INT.legPurpose) === PURPOSE.nightOut) wentAt = state.nextTick - 1;
-    });
-    expect(wentAt, "the tick they left for the bar").toBeGreaterThanOrEqual(sets);
-    expect(wentAt, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
+  it.each([["is still on her way when they give up", 200], ["never leaves home", OVER_BY]])("when one %s, then the other two wait for her no longer than they said and go without her", (_, late) => {
+    const { state, friends, tick, sets } = threeFriends(late);
+    const left = leftForTheBar(state, friends[0]!, tick + OVER_BY);
+    expect(left, "the tick they left for the bar").toBeGreaterThan(sets);
+    expect(left, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
   });
 });
 
@@ -160,16 +168,20 @@ describe("given a city left to itself for six game days", () => {
   });
 });
 
-describe("given somebody in a group whose leader is taken away", () => {
+describe("given friends whose leader is knocked down at his door before the others are there", () => {
   // mutation: sed -i 's/  if (lead === resident || statusAt(state, lead, lead, place, tick) !== STATUS.gone) return lead;/  return lead;/' src/game/ai/civilians/society-outings.ts
-  it("when the evening is run, then the others go on without him and are home by the end", () => {
+  it("when the evening is run, then the other two go without him before long, and are out with nobody at the end", () => {
     const { state, friends, tick, sets } = threeFriends(0);
-    let went = 0;
-    watch(state, tick + OVER_BY, (now) => {
-      if (now === sets - 1) state.ints[friends[0]! * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.hurt;
-      if (isAt(state, friends[1]!, PURPOSE.nightOut, now) && isAt(state, friends[2]!, PURPOSE.nightOut, now)) went++;
+    const [lead, second, third] = friends as [number, number, number];
+    let together = 0;
+    const left = leftForTheBar(state, second, tick + OVER_BY, (now) => {
+      if (now === tick + 2 * EVENT_LEAD_TICKS) queueEvents(state, now + 1, [EVENT_KIND.knock, lead, (now + 1) / DECISION_HZ]);
+      if (now === sets) expect(intAt(state, lead, RESIDENT_INT.flags) & FLAG.hurt, "control: he is in hospital").not.toBe(0);
+      if (isAt(state, second, PURPOSE.nightOut, now) && isAt(state, third, PURPOSE.nightOut, now)) together++;
     });
-    expect(went, "ticks the other two were out together").toBeGreaterThan(0);
-    for (const friend of friends.slice(1)) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
+    expect(left, "the tick they left for the bar").toBeGreaterThanOrEqual(sets);
+    expect(left, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
+    expect(together, "ticks the two were out together").toBeGreaterThan(0);
+    for (const friend of [second, third]) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
   });
 });

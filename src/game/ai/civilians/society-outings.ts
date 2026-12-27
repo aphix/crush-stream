@@ -222,6 +222,12 @@ function dropTheGone(state: CityState, count: number, lead: number, place: numbe
   return coming;
 }
 
+/** Whether one of the first `count` of `members` after the first is at `place` at `tick`, whatever holds her there: she did come. */
+function isAnybodyBy(state: CityState, count: number, place: number, tick: number): boolean {
+  for (let at = 1; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.place) === place && intAt(state, members[at]!, RESIDENT_INT.arriveTick) <= tick) return true;
+  return false;
+}
+
 /** `lead` at the meeting place when they were to set out: somebody late is waited for, a while; then they go, and whoever is still on the way follows. False: nobody came. */
 function setOut(state: CityState, lead: number, tick: number): boolean {
   const meet = intAt(state, lead, RESIDENT_INT.groupMeet);
@@ -237,7 +243,7 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
   const place = there < 2 ? NO_PLACE : pickPlace(state, lead, meet, there, tick, false, draw);
   if (place === NO_PLACE) {
-    if (there < 2) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
+    if (there < 2 && !isAnybodyBy(state, count, meet, tick)) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
     for (let at = 0; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.groupLead) === lead) leaveGroup(state, members[at]!);
     return false;
   }
