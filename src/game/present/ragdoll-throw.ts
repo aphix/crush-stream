@@ -14,6 +14,7 @@ import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
 import { ARM, blendPose, MASS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { HEAD } from "./dummy-rig.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
 import { assertFloorBoxes, type FloorBox } from "./walker-floor.ts";
@@ -241,8 +242,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   strikeWalker(slot: number, point: THREE.Vector3, direction: THREE.Vector3, speed: number): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
-    strikeAt(d.bodies, point, direction, speed);
-    this.walkers[slot]!.struck();
+    this.walkers[slot]!.struck(strikeAt(d.bodies, point, direction, speed) === HEAD);
   }
 
   /** A blow that does not fell by itself: the part at `point` is struck as `strikeWalker` strikes it, and the walker keeps his feet. */

@@ -16,6 +16,22 @@
     }
   },
   {
+    "name": "activity_asleep",
+    "description": "lying asleep in bed. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_block",
     "description": "blocking a punch. Read by ai/civilians/society-activity.ts#readFight.",
     "parameters": {
@@ -128,6 +144,22 @@
     }
   },
   {
+    "name": "activity_cheers",
+    "description": "raising a glass to the others (a 2.8 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_cuffed",
     "description": "in handcuffs. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
     "parameters": {
@@ -146,6 +178,22 @@
   {
     "name": "activity_cuffing",
     "description": "a cop cuffing a suspect (a 1.5 s clip). Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_dance",
+    "description": "dancing to the music. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -208,6 +256,38 @@
     }
   },
   {
+    "name": "activity_howl",
+    "description": "howling at the moon. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_hugPost",
+    "description": "hugging a post. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_idle",
     "description": "standing about. Read by ai/civilians/society-activity.ts#readOutdoor, ai/civilians/society-activity.ts#readIndoors.",
     "parameters": {
@@ -226,6 +306,54 @@
   {
     "name": "activity_kneel",
     "description": "a medic kneeling by someone hurt. Read by engine/engine-openworld-medics.ts#placeMedics.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_leadChild",
+    "description": "leading a small child by the hand. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_ledByHand",
+    "description": "a small child led by the hand. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_mourn",
+    "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -272,8 +400,56 @@
     }
   },
   {
+    "name": "activity_pickUp",
+    "description": "bending to the ground to pick something up or set it down (a 1.6 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_pushPram",
+    "description": "pushing a pram. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_recoil",
     "description": "flinching back from danger (a 0.9 s clip). Read by ai/civilians/society-activity.ts#readFlinch, ai/civilians/society-activity.ts#readWatcher.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_sing",
+    "description": "singing out loud in the street. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -336,8 +512,40 @@
     }
   },
   {
+    "name": "activity_stagger",
+    "description": "reeling drunk. Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_standUp",
     "description": "getting up (a 1.1 s clip). Read by ai/civilians/society-activity.ts#readSitting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_sweep",
+    "description": "sweeping with a broom. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -370,6 +578,38 @@
   {
     "name": "activity_talk",
     "description": "talking with someone. Read by ai/civilians/society-activity.ts#readOutdoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_tossLitter",
+    "description": "dropping something into a bin (a 1.3 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_wearBin",
+    "description": "walking about with a bin over the head. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -699,6 +939,48 @@
     }
   },
   {
+    "name": "event_litterDown",
+    "description": "a player left something lying. Applied by ai/civilians/civilian-events.ts#applyLitter.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_litterUp",
+    "description": "a player picked something up. Applied by ai/civilians/civilian-events.ts#applyLitter.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
     "parameters": {
@@ -720,8 +1002,92 @@
     }
   },
   {
+    "name": "event_serviceCar",
+    "description": "which car is the bus or the rubbish truck.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_serviceOut",
+    "description": "the bus or the rubbish truck came to grief. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_spared",
     "description": "the hook took a suspect out of the police's hands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_spotX",
+    "description": "where the litter is, west to east. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_spotZ",
+    "description": "where the litter is, north to south. Applied by ai/civilians/civilian-events.ts#queueEvents.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1265,6 +1631,22 @@
   {
     "name": "purpose_stormOut",
     "description": "walking out of the job: walks out of a job she has had enough of (ends standing outdoors, on foot). Launched by ai/civilians/society-work.ts#walkOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_sweep",
+    "description": "sweeping the street: sweeps the streets, a job (ends standing outdoors, on foot). Launched by ai/civilians/civilian-plan.ts#sweepOn.",
     "parameters": {
       "type": "object",
       "properties": {

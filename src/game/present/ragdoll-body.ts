@@ -2,6 +2,7 @@ import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import * as THREE from "three";
 import type { ImpulseJoint, RigidBody } from "@dimforge/rapier3d-simd";
 import { readAngvel, readLinvel, readRotation, readTranslation } from "../kernel/rapier.ts";
+import type { Fall } from "./ragdoll-fall.ts";
 import type { GroundHold } from "./ragdoll-ground.ts";
 
 /**
@@ -262,8 +263,10 @@ export type Doll = {
   bodies: RigidBody[];
   /** Its joints, `JOINTS` order. */
   joints: ImpulseJoint[];
-  /** His joints give (`loosen`: a driver thrown out of a car); a stiff dummy in the slot after him gets them built afresh. */
+  /** His joints are not as built: they give (`loosen`: a driver thrown out of a car) or are a person's (`limber`); a dummy in the slot after him gets them built afresh. */
   loose: boolean;
+  /** How he goes down when he was on his feet: a walker who falls, a figure struck where it stood. */
+  readonly fall: Fall;
   /** A loose driver's joints held (`brace`) until anything first stops a part of him (`hits`), so his launch roll turns him whole. */
   braced: boolean;
   live: boolean;

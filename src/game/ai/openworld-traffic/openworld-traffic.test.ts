@@ -1694,7 +1694,7 @@ describe("given cars of the traffic held still in view for longer than they are 
 
   it("when a player's car stands at the stop bar in front of a mover that is to turn right there, then the mover goes straight on round it at the green and still parks where it was going", () => {
     const field = quietField();
-    const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 1, kerb: 0, patrol: 0, ambulance: 0 }, null);
+    const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 1, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
     const { network } = traffic["context"];
     const { laneStart } = traffic.parkingSpots;
     const junction = junctionIndex(network, 1, 1);

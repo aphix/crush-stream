@@ -12,6 +12,7 @@ import { STEP_MAX } from "../world/surfaces.ts";
 import { knocksDown } from "../scenes/figure-strike.ts";
 import { carGroups, looseSweepGroups, partGroups } from "./ragdoll-config.ts";
 import { type Doll, PARTS } from "./ragdoll-body.ts";
+import { HEAD } from "./dummy-rig.ts";
 import { partAt, strikeAt } from "./ragdoll-hit.ts";
 import { type PartHit, WANT_PARTS } from "./ragdoll-wire.ts";
 
@@ -163,12 +164,12 @@ export class LooseProxies {
   count = 0;
   moving = 0;
 
-  private readonly knock: (slot: number) => void;
+  private readonly knock: (slot: number, cold: boolean) => void;
   private readonly hits: PartHit[];
   private readonly nearProp: (x: number, y: number, z: number, r: number) => boolean;
 
-  /** `knock(slot)`: a walker struck limp; `hits`: where a part's strikes go (`CarProxies.strikes`); `nearProp(x, y, z, r)`: a knocked prop or carton within `r` of the point. */
-  constructor(knock: (slot: number) => void, hits: PartHit[], nearProp: (x: number, y: number, z: number, r: number) => boolean) {
+  /** `knock(slot, cold)`: a walker struck limp (`cold`: on the head); `hits`: where a part's strikes go (`CarProxies.strikes`); `nearProp(x, y, z, r)`: a knocked prop or carton within `r` of the point. */
+  constructor(knock: (slot: number, cold: boolean) => void, hits: PartHit[], nearProp: (x: number, y: number, z: number, r: number) => boolean) {
     this.knock = knock;
     this.hits = hits;
     this.nearProp = nearProp;
@@ -513,7 +514,7 @@ export class LooseProxies {
     const closing = (this.vel[3 * s]! - v.x) * _n.x + (this.vel[3 * s + 1]! - v.y) * _n.y + (this.vel[3 * s + 2]! - v.z) * _n.z;
     if (closing <= 0) return;
     const momentum = this.kg[s]! * closing;
-    strikeAt(doll.bodies, _point, _n, momentum / landed.mass());
-    if (doll.driven && knocksDown(this.kg[s]!, this.vel[3 * s]! * _n.x + this.vel[3 * s + 1]! * _n.y + this.vel[3 * s + 2]! * _n.z)) this.knock(k);
+    const part = strikeAt(doll.bodies, _point, _n, momentum / landed.mass());
+    if (doll.driven && knocksDown(this.kg[s]!, this.vel[3 * s]! * _n.x + this.vel[3 * s + 1]! * _n.y + this.vel[3 * s + 2]! * _n.z)) this.knock(k, part === HEAD);
   }
 }

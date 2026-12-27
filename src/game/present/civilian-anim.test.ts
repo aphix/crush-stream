@@ -550,10 +550,14 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
     expect(handTip(body, other).z, "the other hand in front of her").toBeGreaterThan(0.15);
   });
 
-  it("when she is on the phone, then she stands as she would standing still", () => {
-    const body = clipAt("phoneCall", 2);
+  it("when she is on the phone, then her feet stay where she stands while her weight goes from one leg to the other", () => {
     const standing = posed({});
-    for (const part of [...THIGH, ...SHIN, 10, 11]) expect(body.centres[part]!.distanceTo(standing.centres[part]!), `part ${part}`).toBeLessThan(TIGHT);
+    const hips = Array.from({ length: 14 }, (_, second) => {
+      const body = clipAt("phoneCall", 1 + second);
+      for (const side of [MINUS_X, PLUS_X]) expect(ankle(body, side).distanceTo(ankle(standing, side)), `ankle ${side} at ${1 + second} s (m)`).toBeLessThan(0.005);
+      return hip(body, PLUS_X).x;
+    });
+    expect(Math.max(...hips) - Math.min(...hips), "how far her hips go from side to side (m)").toBeGreaterThan(0.04);
   });
 
   it("when she looks across to what she is calling about, then her head turns toward it", () => {
@@ -580,8 +584,8 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
 });
 
 describe("given an activity that starts or ends while she walks", () => {
-  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9 };
+  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin"];
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {

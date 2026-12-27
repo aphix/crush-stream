@@ -143,6 +143,22 @@ export const ACTIVITIES = {
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
   carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
+  // PeopleMotion
+  asleep: { about: "lying asleep in bed", words: "asleep", clip: 0, launch: [`${READ}readActivity`] },
+  mourn: { about: "standing with bowed head", words: "paying respects", clip: 0, launch: [`${READ}readActivity`] },
+  leadChild: { about: "leading a small child by the hand", words: "out with a child", clip: 0, launch: [`${READ}readActivity`] },
+  ledByHand: { about: "a small child led by the hand", words: "holding a grown-up's hand", clip: 0, launch: [`${READ}readActivity`] },
+  pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readActivity`] },
+  pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
+  tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
+  stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${READ}readActivity`] },
+  dance: { about: "dancing to the music", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
+  cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${READ}readActivity`] },
+  sweep: { about: "sweeping with a broom", words: "sweeping up", clip: 0, launch: [`${READ}readActivity`] },
+  sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${READ}readActivity`] },
+  howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${READ}readActivity`] },
+  hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${READ}readActivity`] },
+  wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${READ}readActivity`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

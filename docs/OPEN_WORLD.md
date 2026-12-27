@@ -507,30 +507,32 @@ What a car or a walker meets is `facadeSolidProps(lots)`, appended to the course
 
 ## Animation (`present/civilian-anim*.ts`)
 
-A near dummy does what her brain says she does: `CrowdPoses.activity` is an `ACTIVITY` code (`ai/civilians/civilian-activity.ts`: idle, talk,
-buy, door, sitDown, sit, standUp, bump, swing, block, hit, sitSteps, cuffing, cuffed, arresting, escorting; 0 is the walk). `activityClock` is the seconds since it began (the clip's own
+A near dummy does what her brain says she does: `CrowdPoses.activity` is an `ACTIVITY` code (a row of `ACTIVITIES` in `ai/civilians/resident-spine.ts`; 0 is the walk). `activityClock` is the seconds since it began (the clip's own
 time, so a civilian who comes into view mid-activity is already in it), `activityLeft` the seconds until it ends, `partner` the civilian a
 bump, fight or talk is with (the clips turn toward or away from her), `feetY` and `surfaceY` the floor and the seat or counter top, so a
 sitter lands on any seat height (`Place.seats`, a stoop step) and a customer's hand finds the counter.
 
 `poseCivilian` fills one `ActivityPose` and `poseActivity` poses the dummy: the walk's channels (the guards' stride) first, then the clip's
-tracks (`civilian-anim-clips.ts`, keyframes per channel: pelvis, torso, head, each arm and leg) blended over them by a weight that eases in
+tracks (`civilian-anim-clips.ts` and, for what people do all day, `civilian-anim-clips-daily.ts`; built from `civilian-anim-tracks.ts`; keyframes per channel: pelvis, torso, head, each arm and leg) blended over them by a weight that eases in
 from the walk and out over the clip's last `blendOut` seconds, then two solves: a hand reaches a point (counter, door handle, a face) through the
 torso's lean, and `plant` holds the feet on the floor as the pelvis sinks. A clip is authored for its main side, mirrored toward the partner's
 side (bump, fight) or the civilian's handedness. Looping clips grow their fidgets from their rest pose over 1.5 s and start at an offset per
-civilian, so a bar of sitters does not glance together. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
+civilian, so a bar of sitters does not glance together; a clip with a `beat` starts a whole number of beats off instead, so dancers keep one time. A clip that `stands` moves the legs and hips only while she stands: she can
+walk with a child by the hand, behind a pram or reeling. A track may be there only with a partner or only on a seat (`when`): sitters who talk use a hand, a toast at a table keeps its seat. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
 
-The walk is the guards' stride rounded off: the legs swing as a sine flattened toward a triangle so a foot on the ground goes back about as fast as she goes forward (it does not slide: the stride is
-1.5 m of walk to a turn of phase, whatever the speed), the knee bends as the leg passes under her, the shoulders turn 0.1 rad against the hips with the head half turning back, the hips fall 3 cm as the legs
-spread and the head nods twice a stride. A change of her pose that no stride or key makes (a clip cut off by the brain, a start from standing, a stop) does not snap: `PoseSmoothing` (one per
+The walk (`civilian-anim-walk.ts`) is made from the feet up: each foot is put where the ground carries it (heel first, flat, up on its toes, then swung through) and the leg is solved to reach it, so a foot that is
+down does not slide and the knee gives as her weight comes on it. The hips go over the foot she stands on and fall 3 cm as the legs spread, the chest leans back over the other, the shoulders turn against the
+hips and the head turns back most of it. `FIGURES` holds every such number for a walk and for a run at twice its pace, and the stride is posed between the two. How somebody moves
+(`civilian-anim-manner.ts`) adds to them: age, build, drink and spirits, from what shows on her (`CrowdPoses.marks`), and two of her own from her look word. The old take short flat steps bent forward, the heavy
+go from side to side over feet set wide, the drunk weave off the beat of their steps, low spirits drag and high ones bounce. The same manner sets how long her stride is, for the legs and for the phase alike
+(`readStride`). A change of her pose that no stride or key makes (a clip cut off by the brain, a start from standing, a stop) does not snap: `PoseSmoothing` (one per
 `CivilianArt`, per civilian) draws the old pose at once and pays the difference back with a time constant of 0.18 s; a pose that only moves on is drawn exactly, so nothing is delayed or flattened. Bits of
 her look word give each person a pace (the clip's clock a tenth quicker or slower) and an amplitude (an eighth more or less on the lean, the head and the arms); none set is neither. A flinch (`recoil`)
 is quicker and bigger the jumpier the person (`TRAIT.neuroticism`: 0.85 to 1.25 times the pace, 0.7 to 1.3 times the size), starts with the hands flung up and the body back, and comes down while she still looks.
 
 The walk is drawn smoothed and scaled by pace; none of it reaches the brain or the wire. `PoseSmoothing.walk` draws her spot as the brain's through a low-pass (0.18 s, never over 0.3 m behind as she walks; what the brain's spot jumps, as when a neighbour's push ends, is made up at 2 m/s; a gap over 2 m taken at once),
-her speed as the metres that drawn spot moves a second, her stride phase on by those metres (a whole stride a second at most past a walk: `RUN_STRIDES_PER_SECOND`, as the foot cops; back by them when she backs away, over 120 degrees off her facing) and her facing turned at most 10 rad/s. `fillWalk` takes
-`gait` = that speed over a walk's 1.5 m/s: leg swing, hip drop and shoulder twist scale by it (0.3 to 1.6; under 0.3 m/s of drawn speed the 0.3 floor goes, `LEG_FLOOR_ABOVE`, so she settles her legs as she stops), the arms' swing 0.3 to 1.8, the knee bend 0.6 + 0.4 gait, and above a walk she leans in (0.15 rad a unit of gait over 1); she stands below 0.05 m/s.
-A far figure swings by the brain's pace over a walk's, to 1.6. On a stoop's door spur (`CrowdPoses.onSpur`, `CivilianArt.stoops`) `plantOnTreads` solves each leg again so its ankle stands on the tread under it, not on the line through the step. Going up (`readClimb`) each foot is also held level and rises before its toe reaches the riser, so no shoe is drawn inside a step. One who turns round on the steps to go up them keeps her spot until she faces her way (`PoseSmoothing.walk`), and each foot looks past its whole outline for the tread as it turns (`readTread`).
+her speed as the metres that drawn spot moves a second, her stride phase on by those metres over her stride's length (a slower walk takes shorter strides; past a walk a whole stride a second at most: `RUN_STRIDES_PER_SECOND`, as the foot cops; back by them when she backs away, over 120 degrees off her facing) and her facing turned at most 10 rad/s. Under 0.3 m/s of drawn speed her feet settle under her as she stops; she stands below 0.05 m/s.
+A far figure swings by the brain's pace over a walk's, to 1.6. On a stoop's door spur (`CrowdPoses.onSpur`, `CivilianArt.stoops`) `plantOnTreads` solves each leg again so its ankle stands on the tread under it, not on the line through the step. Past a step's edge the tread falls away from her foot at 1.5 m/s at most (`STEP_DOWN_RATE`): the leg comes down, it does not drop. Going up (`readClimb`) each foot is also held level and rises before its toe reaches the riser, so no shoe is drawn inside a step. One who turns round on the steps to go up them keeps her spot until she faces her way (`PoseSmoothing.walk`), and each foot looks past its whole outline for the tread as it turns (`readTread`).
 
 **Stoops (`world/openworld/openworld-stoops.ts`).** A walker's height is `CrowdPoses.feetY`. `Stoops` is the height field of the rowhomes' stoops (`STOOP`: five risers of 0.18 m, 0.28 m treads, a 0.5 m landing, 1.6 m wide
 about the door's `DOOR.across`; the door is the sill, 0.9 m; `hasStoop` says which places' doors are at the top of one: a rowhome's and those on its roof, not the modern infill's): pure in the place, so every peer reads the same, with each riser climbed over 0.14 m so
@@ -670,8 +672,8 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | Trees and greenery: street trees, park trees, stoop plants | `world/openworld/openworld-{greenery,park-trees}.ts`, `present/street-trees.ts`, `DrawnPose` in `present/prop-tumble.ts` |
 | Signs: shop signs, names on the buildings | `present/openworld-shop-signs.ts`, `openworld-signs.ts` (the label style from `track-debug.ts`) |
 | Rowhome facade kit | `present/facade-bays.ts`, `facade-bay-parts.ts`, `facade-kit-atlas.ts`; plan and colliders `world/openworld/openworld-facade-solids.ts` |
-| Animation | `present/civilian-anim{,-clips,-rig,-channels}.ts`, `ai/civilians/civilian-activity.ts` |
 | Litter, bins, sweepers; the bus and the rubbish truck | `ai/civilians/{society-litter,litter-table,city-transit,society-bus,society-outage}.ts`, `ai/openworld-traffic/{city-services,service-timetable}.ts`, `world/openworld/openworld-transit.ts`, `engine/engine-openworld-services.ts`, `present/{litter-art,service-shells}.ts` |
+| Animation | `present/civilian-anim{,-walk,-manner,-limbs,-clips,-clips-daily,-tracks,-rig,-channels,-smoothing}.ts`, `ai/civilians/civilian-activity.ts` |
 | Traffic, signals, parking | `ai/openworld-traffic/`, `world/openworld/openworld-{roads,parking}.ts`, `present/traffic-lights.ts` |
 | Map and course | `world/openworld/` |
 | Street fabric (crossings, manholes, hydrants, furniture) | `world/openworld/openworld-fabric.ts`, `openworld-fabric-constants.ts`, `openworld-sides.ts` |

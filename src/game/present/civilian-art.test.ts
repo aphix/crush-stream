@@ -217,12 +217,14 @@ describe("given a civilian on a stoop's door spur standing on its third tread, a
   const STEP_3 = stoopStepRange(3);
   const stoops = new Stoops([{ x: 0, z: 0, yaw: 0, depth: 10, style: "federal", storeys: 3, variant: 0 }], [0]);
   const SHIN = 7;
+  /** The stride's phase (rad) as that shin's foot is flat on the ground under her hip: 0.18 of a stride after it lands, a quarter in. */
+  const FOOT_UNDER_HIP = 0.43 * 2 * Math.PI;
   const ankleOf = (stoopsOf: Stoops | null): THREE.Vector3 => {
     const poses = emptyPoses(1);
     poses.x[0] = (STEP_3.near + STEP_3.far) / 2;
     poses.z[0] = DOOR.across;
     poses.yaw[0] = Math.PI / 2;
-    poses.stride[0] = Math.PI;
+    poses.stride[0] = FOOT_UNDER_HIP;
     poses.speed[0] = WALK_SPEED;
     poses.onSpur[0] = 1;
     const art = new CivilianArt(1, 1);
@@ -265,10 +267,14 @@ describe("given a civilian walking and a guard walking the same stride at the sa
   const LEG_EXTREMES = [Math.PI / 2, (3 * Math.PI) / 2] as const;
   const THIGHS = [6, 8] as const;
   const REST_OFFSET = new THREE.Vector3(0.03, 0.05, 0.02);
-  /** Hers is a rounder walk than the guards' (a stride's bob and counter-turn, a foot that does not slide): a part is no further than this (m) from where the guard's is. */
+  /** Hers is a rounder walk than the guards' (a stride's bob and counter-turn, a knee that gives): a part is no further than this (m) from where the guard's is. */
   const LIKE_A_GUARD = 0.2;
-  /** The stride's extremes are the guards' (her legs reach as far), over the ground: hers hang lower only as her hips drop. */
-  const SAME_REACH = 0.005;
+  /** Her feet stay on the ground till they roll off their toes and are carried through; the guard's swing on straight legs. They are up to this far (m) from his. */
+  const FEET_LIKE_A_GUARD = 0.28;
+  const FEET = [10, 11] as readonly number[];
+  /** At the stride's extremes her knees are this near (m) where the guard's are, and her feet as far apart as his or up to this much (m) further. */
+  const KNEES_LIKE_A_GUARD = 0.07;
+  const LONGER_STEP = 0.18;
 
   it("when both are posed, then every body part of the civilian's dummy lies within a short way of the guard's", () => {
     const poses = emptyPoses(1);
@@ -290,12 +296,12 @@ describe("given a civilian walking and a guard walking the same stride at the sa
         const rest = new THREE.Vector3(...PARTS[part]!.c).add(REST_OFFSET);
         art.dummies[0]!.partPoint(0, part, rest, civilianPart);
         guardMesh.partPoint(0, part, rest, guardPart);
-        expect(civilianPart.distanceTo(guardPart), `part ${part} at stride ${stride}`).toBeLessThan(LIKE_A_GUARD);
+        expect(civilianPart.distanceTo(guardPart), `part ${part} at stride ${stride}`).toBeLessThan(FEET.includes(part) ? FEET_LIKE_A_GUARD : LIKE_A_GUARD);
       }
     }
   });
 
-  it("when both are posed at the extremes of the stride, then the civilian's thighs reach as far forward and back as the guard's do", () => {
+  it("when both are posed at the extremes of the stride, then the civilian's knees reach about as far forward and back as the guard's do and her feet at least as far apart", () => {
     const poses = emptyPoses(1);
     poses.speed[0] = WALK_SPEED;
     const guards = new People(1);
@@ -312,8 +318,15 @@ describe("given a civilian walking and a guard walking the same stride at the sa
         const knee = new THREE.Vector3(...PARTS[part]!.c).add(new THREE.Vector3(0, -PARTS[part]!.h[1], 0));
         art.dummies[0]!.partPoint(0, part, knee, civilianPart);
         guardMesh.partPoint(0, part, knee, guardPart);
-        expect(Math.abs(civilianPart.z - guardPart.z), `part ${part} at stride ${stride}`).toBeLessThan(SAME_REACH);
+        expect(Math.abs(civilianPart.z - guardPart.z), `part ${part} at stride ${stride}`).toBeLessThan(KNEES_LIKE_A_GUARD);
       }
+      const apart = (mesh: DummyMesh): number => {
+        const [one, other] = FEET.map((part) => mesh.partPoint(0, part, new THREE.Vector3(...PARTS[part]!.c), new THREE.Vector3()).z);
+        return Math.abs(one! - other!);
+      };
+      const further = apart(art.dummies[0]!) - apart(guardMesh);
+      expect(further, `how much further apart her feet are at stride ${stride} (m)`).toBeGreaterThan(0);
+      expect(further, `how much further apart her feet are at stride ${stride} (m)`).toBeLessThan(LONGER_STEP);
     }
   });
 });
