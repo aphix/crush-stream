@@ -977,6 +977,7 @@ export class DeformableCar extends CarParts {
   protected override layOwedHold(): void {
     this.raiseSkin();
     const owed = this.bodyTyres?.owes === true;
+    this.noteRoundFollows(true);
     this.bodyTyres?.settle();
     if (!this.hoodOff()) this.hoodTyres?.settle();
     if (this.holdRewroteNormals() && this.nearView) this.roundHeldShells();
@@ -991,11 +992,18 @@ export class DeformableCar extends CarParts {
     if (this.panelsFollow && this.skinFollows("hood")) this.hoodTyres!.drawRound(strength, this.drawnRest("hood"));
   }
 
-  /** Whether either tyre hold rewrote normals since this was last asked. */
+  /** Whether either tyre hold moved a mesh whose normals are not drawn round since this was last asked. */
   private holdRewroteNormals(): boolean {
-    const body = this.bodyTyres?.takeNormalsRewritten() ?? false;
-    const hood = this.hoodTyres?.takeNormalsRewritten() ?? false;
+    const body = this.bodyTyres?.takeNormalsStale() ?? false;
+    const hood = this.hoodTyres?.takeNormalsStale() ?? false;
     return body || hood;
+  }
+
+  /** Tells the tyre holds whether `roundHeldShells` follows what they lay next: not under a skin just written (`alone` false), which `smoothDrawnSkin` draws round from the holds' own normals. */
+  private noteRoundFollows(alone: boolean): void {
+    const follows = alone && this.nearView && smoothingNow() > 0;
+    if (this.bodyTyres) this.bodyTyres.roundFollows = follows;
+    if (this.hoodTyres) this.hoodTyres.roundFollows = follows;
   }
 
   /** Whether a hinged panel's shell is posed on the drawn body skin each frame (`poseParts`), so on a car in view the skin it reads must be held; one no camera sees is bent again once its hold is laid (`bendOpenShells`). */
@@ -1043,6 +1051,7 @@ export class DeformableCar extends CarParts {
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
     this.bodyTyres.drift = this.holdDrift;
     this.hoodTyres.drift = this.holdDrift;
+    this.noteRoundFollows(!skinWritten);
     this.bodyTyres.hold(this.group, this.wheels, gone, lift, skinWritten, undefined, defer, seats);
     this.underHood ??= this.partSeats.filter((s) => s.kind === PART_KIND.interior || s.kind === PART_KIND.engineBay);
     if (!this.hoodOff()) this.hoodTyres.hold(this.group, this.wheels, gone, lift, skinWritten, this.underHood, defer, seats);
