@@ -197,7 +197,7 @@ export class FootLaw {
     const { table } = this;
     for (let slot = 0; slot < table.mode.length; slot++) {
       const mode = table.mode[slot]!;
-      if (table.holder[slot] === cop && (isHeldMode(mode) && mode !== SUBJECT_MODE.conveyed)) this.letGo(slot);
+      if (table.holder[slot] === cop && isHeldMode(mode)) this.letGo(slot);
     }
     for (let caseIndex = 0; caseIndex < table.phase.length; caseIndex++) {
       for (let index = 0; index < COPS_PER_CASE; index++) if (table.copAt(caseIndex, index) === cop) table.setCop(caseIndex, index, -1);
@@ -587,6 +587,7 @@ export class FootLaw {
   /** The suspect walks on: no arrest, nobody kept off the street. The player on foot is set down where his cop stood with him. */
   private letGo(slot: number): void {
     this.stats.lost++;
+    this.arrests.breakOff(slot, this.seconds);
     if (this.table.isPlayerSlot(slot)) this.players[this.table.actorOfSlot(slot)]!.deliver(slot);
     this.table.free(slot);
   }

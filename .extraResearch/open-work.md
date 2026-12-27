@@ -39,6 +39,10 @@ Each a lane of its own:
   car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
 - **Arms fold into the chest at three of the four holds of a car door** (measured 2026-12-27, the deepest the skin crosses itself at the shoulder, any body, mm: man, woman, suit, stout man): pulling it open 22, 14, 32, 35;
   pulling it shut 24, 18, 24, 22; shoving it shut 25, 17, 31, 37. Deeper than before the hands were put on the door for the suit (pulling it open 27, shoving it shut 22) and the woman (pulling it open 5), shallower for others. The push from the seat (8, 7, 13, 23) has a row; these have none.
+- **A guest sees an arrested pair jump once** (measured 2026-12-27 on the city's own map, 232 arrests with the cop's car within 30 m): its own law walks the two toward the station until the host's word that they get into the car,
+  and they are then at the car's door at once: 19 m at the median, under 6 in one of ten, over 50 in one of ten, 81 at most. The cure is the host's word of the car at the cuffs, so that every peer walks them to it.
+- **A cop and his suspect late at the patrol car** (same measure): 38 of 270 are not at the car in `CAR_BOARD_SECONDS` and walk to the station instead (80 before 2026-12-27). None of them stands still; probably the car is over the street and the way
+  by the crossings long (not looked at one by one). And 10 of 260 walks to a car and 8 from one still go through another parked car near it (103 and at least 67 before): `FootCops` knows the sidewalks' nodes and the buildings, not the parked cars.
 - **A guest who hears of a knock over 3.5 s late computes another city from then on**, and nothing puts it right but joining again: the
   society's events are due 6 s after they happen on every machine (`EVENT_LEAD_TICKS`), its plans are made 2 s ahead, and one heard later is applied when it is heard.
   A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.

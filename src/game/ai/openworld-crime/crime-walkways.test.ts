@@ -2,8 +2,17 @@ import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
 import { NEVER_TICK } from "../civilians/civilian-constants.ts";
-import { CRIME_HZ, ESCORT_ARRIVE, FOOT_COP_COUNT, MAX_SUBJECTS, PATROL_COPS, PATROL_RECENT } from "./crime-constants.ts";
+import { CAR_STYLES } from "../../vehicle/car-variants.ts";
+import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
+import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
+import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
+import { buildRoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
+import { PathFinder } from "../civilians/walk-path.ts";
+import { BOARD_REACH, CAR_BOARD_SECONDS, CRIME_HZ, DOOR_APPROACH, ESCORT_ARRIVE, FOOT_COP_COUNT, LAST_NODE_APPROACH, MAX_SUBJECTS, PATROL_COPS, PATROL_RECENT } from "./crime-constants.ts";
 import { stationOf } from "./arrests.ts";
+import { FootCops } from "./foot-cops.ts";
+import { roundCar } from "./round-car.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import { FootWalkers } from "./foot-walkers.ts";
@@ -151,6 +160,38 @@ describe("given the real open world with its police station and ten minutes of c
       for (const gap of doorGaps) expect(gap, `cop's distance from the station's door at an arrest (seed ${seed})`).toBeLessThanOrEqual(ESCORT_ARRIVE);
     }
     expect(arrests, "arrests raised in the ten minutes, three seeds").toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("given a patrol car parked in a kerb space of the real map and a cop with his suspect at the sidewalk's corner nearest it", () => {
+  /** Every this many kerb spaces one is read: 45 of the 450. */
+  const SPACE_STRIDE = 10;
+
+  it("when he leads her to it, then he is at its driver's door before the time for that is up, whichever space it is (at 8 of 45 he stood at the corner, too far off to leave the sidewalk)", () => {
+    const { nodeX, nodeZ } = real.map.graph;
+    const spots = buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT)));
+    const walkers = new FootWalkers(real.map.graph, FOOT_COP_COUNT, real.sight);
+    const cops = new FootCops(walkers, real.map.graph, new PathFinder(real.map.graph), 7);
+    const door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    const way = { x: 0, z: 0 };
+    const missed: number[] = [];
+    for (let spot = 0; spot < spots.count; spot += SPACE_STRIDE) {
+      carDoorSpot(spots.x[spot]!, spots.z[spot]!, spots.yaw[spot]!, 0, CAR_STYLES.police, door);
+      const corner = walkers.nearestSeenNode(door.x, door.z);
+      walkers.place(0, nodeX[corner]!, nodeZ[corner]!);
+      cops.escort(0, door.x, door.z);
+      cops.leaveSidewalkFor(0, DOOR_APPROACH);
+      for (let step = 0; step < CAR_BOARD_SECONDS * CRIME_HZ && cops.gapTo(0, door.x, door.z) > BOARD_REACH; step++) {
+        const aim = roundCar(door.x, door.z, door.yaw, walkers.x[0]!, walkers.z[0]!, true, way) ? way : door;
+        if (cops.hasStopped(0)) cops.leaveSidewalkFor(0, LAST_NODE_APPROACH);
+        cops.aimX[0] = aim.x;
+        cops.aimZ[0] = aim.z;
+        cops.step(0, step);
+      }
+      if (cops.gapTo(0, door.x, door.z) > BOARD_REACH) missed.push(spot);
+    }
+    expect(spots.count, "kerb spaces").toBeGreaterThan(400);
+    expect(missed.join(" "), "spaces he did not get to").toBe("");
   });
 });
 

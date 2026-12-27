@@ -302,7 +302,7 @@ function mirrorIndexOf(pose: ActivityPose, side: number): number {
 }
 
 /** Getting into or out of a car: its roof and door post leave everyone the same way, and its door swings on the clip's own clock, so she has no amplitude, no pace and no gaze of her own. */
-const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut;
+const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut || activity === ACTIVITY.carInLed || activity === ACTIVITY.carOutLed;
 
 /** `scratch` holds the pace and the amplitude her look word gives her for activity `code`: the flinch by how jumpy she is. */
 function fillPersonal(code: number, pose: ActivityPose): void {

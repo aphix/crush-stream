@@ -157,6 +157,11 @@ export class FootCops {
     this.straightReach[cop] = metres;
   }
 
+  /** Whether cop `cop` has come to the end of his way at the node nearest his aim and stands there. */
+  hasStopped(cop: number): boolean {
+    return this.walkers.speed[cop] === 0 && this.walkers.routeEnd(cop) >= 0;
+  }
+
   /** Cop `cop` runs again for its case. */
   resume(cop: number): void {
     this.mode[cop] = COP_MODE.respond;

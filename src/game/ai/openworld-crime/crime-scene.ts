@@ -12,6 +12,7 @@ import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import type { Obstacles } from "../obstacles.ts";
 import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-poses.ts";
 import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, RED_LIGHT_SIGHT } from "./crime-constants.ts";
+import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { CrossingSignals, LawPorts, LineOfSight, OffenceSource } from "./offence-source.ts";
 import { PatrolCars, type PatrolCarPorts } from "./patrol-cars.ts";
@@ -113,6 +114,7 @@ export class CrimeScene {
     this.applyDueSpared();
     this.applyDueFootEvents();
     this.drawShare = Math.min(1, Math.max(0, (crowdSeconds - this.law.seconds) * CRIME_HZ));
+    this.law.arrests.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
     if (!this.heardPoses || authority) {
       overlaySuspects(this.law, crowdPoses, this.drawShare, this.stoops);
       fillCopPoses(this.law, this.copPoses, this.drawShare, this.stoops);
@@ -289,7 +291,8 @@ export class CrimeScene {
       const due = this.copDownDue[cop]!;
       if (due < 0 || this.law.seconds < due) continue;
       this.copDownDue[cop] = -1;
-      if (!this.law.cops.onStreet(cop)) continue;
+      // One riding off with his suspect by this peer's clock was still on the street by the host's: a cop in a car cannot be hit.
+      if (!this.law.cops.onStreet(cop) && this.law.cops.mode[cop] !== COP_MODE.riding) continue;
       this.law.knockCop(cop, due);
       if (this.law.seconds - due <= HEARD_COP_DOWN_LATE_SECONDS) this.throwFromNearest(cop, cars);
     }

@@ -182,12 +182,12 @@ export class PatrolCars {
     return true;
   }
 
-  /** Car `slot`'s riders are out at the station: a cop's own car goes back to park by his beat, a case's is let go in a while. */
+  /** Car `slot`'s riders are out at the station: it stands while they walk round it, then a cop's own car goes back to park by his beat and a case's is let go. */
   finishRide(slot: number, seconds: number): void {
-    if (slot < MAX_PATROL_CARS) {
-      this.linger(slot, seconds, CAR_LINGER_SECONDS);
-      return;
-    }
+    this.linger(slot, seconds, CAR_LINGER_SECONDS);
+  }
+
+  private driveHome(slot: number): void {
     this.mode[slot] = PATROL_MODE.parked;
     if (this.ports.redirect(this.handle[slot]!, this.aimX[slot]!, this.aimZ[slot]!)) this.mode[slot] = PATROL_MODE.called;
   }
@@ -248,7 +248,9 @@ export class PatrolCars {
           this.stepToStation(slot, seconds);
           break;
         case PATROL_MODE.lingering:
-          if (seconds >= this.lingerUntil[slot]!) this.letGo(slot);
+          if (seconds < this.lingerUntil[slot]!) break;
+          if (slot < MAX_PATROL_CARS) this.letGo(slot);
+          else this.driveHome(slot);
           break;
         default:
       }

@@ -1,10 +1,10 @@
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../civilians/civilian-activity.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { COP_LOOK, FOOT_COP_COUNT, GRIP_SECONDS } from "./crime-constants.ts";
+import { COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS } from "./crime-constants.ts";
 import type { FootLaw } from "./foot-law.ts";
 
 /** The driver's door of a patrol car on the flat street the law walks: its seat's height and its floor's are what a cop and his suspect get in and out by. */
@@ -58,8 +58,9 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
     poses.stride[resident] = walkers.drawnStride(walker, share);
     poses.speed[resident] = walkers.speed[walker]!;
     poses.partner[resident] = -1;
+    if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, true, law.seconds + share * CRIME_STEP_SECONDS, poses, resident);
+    else writeArrestActivity(law, slot, suspectActivity(mode), poses, resident);
     standOnStoop(poses, resident, stoops);
-    writeArrestActivity(law, slot, suspectActivity(mode), poses, resident);
   }
 }
 
@@ -74,12 +75,15 @@ export function liftHeard(law: FootLaw, crowdPoses: CrowdPoses, copPoses: CrowdP
   }
 }
 
-/** What a suspect in `mode` acts: cuffed, being cuffed, getting into the car or out of it. */
+/** Whether a suspect in `mode` and her cop are getting into the patrol car or out of it. */
+function atCarDoor(mode: number): boolean {
+  return mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
+}
+
+/** What a suspect in `mode` acts away from the car: being cuffed, or cuffed. */
 function suspectActivity(mode: number): number {
   if (mode === SUBJECT_MODE.gripped) return ACTIVITY.cuffing;
-  if (mode === SUBJECT_MODE.escorted) return ACTIVITY.cuffed;
-  if (mode === SUBJECT_MODE.boarding) return ACTIVITY.carIn;
-  return mode === SUBJECT_MODE.alighting ? ACTIVITY.carOut : ACTIVITY.none;
+  return mode === SUBJECT_MODE.escorted ? ACTIVITY.cuffed : ACTIVITY.none;
 }
 
 /** Pose `index` acts `activity` on the clock of subject slot `slot`'s phase (the grip, or the walk away): the grip's clips end with the cuffs, the walk's loop. */
@@ -88,8 +92,7 @@ function writeArrestActivity(law: FootLaw, slot: number, activity: number, poses
   const gripping = activity === ACTIVITY.cuffing || activity === ACTIVITY.arresting;
   const clock = activity === ACTIVITY.none ? 0 : law.seconds - law.table.since[slot]!;
   poses.activityClock[index] = clock;
-  const door = activity === ACTIVITY.carIn ? ACTIVITY_SECONDS.carIn : activity === ACTIVITY.carOut ? ACTIVITY_SECONDS.carOut : 0;
-  poses.activityLeft[index] = gripping ? Math.max(0, GRIP_SECONDS - clock) : door > 0 ? Math.max(0, door - clock) : ACTIVITY_OPEN_ENDED;
+  poses.activityLeft[index] = gripping ? Math.max(0, GRIP_SECONDS - clock) : ACTIVITY_OPEN_ENDED;
 }
 
 /** The foot cops' own poses, blended as the suspects': a cop holding a suspect for the cuffs acts the arrest, one leading her away the escort. A cop stands at the height of the stoop under his drawn spot (`stoops`: none, the street's): he walks the graph, so on a door's spur he is on the steps, and past them he is on the street. */
@@ -111,6 +114,6 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     if (holder < 0 || table.tookDown[slot] === 1) continue;
     if (mode === SUBJECT_MODE.gripped) writeArrestActivity(law, slot, ACTIVITY.arresting, poses, holder);
     else if (mode === SUBJECT_MODE.escorted) writeArrestActivity(law, slot, ACTIVITY.escorting, poses, holder);
-    else if (mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting) writeArrestActivity(law, slot, suspectActivity(mode), poses, holder);
+    else if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, false, law.seconds + share * CRIME_STEP_SECONDS, poses, holder);
   }
 }

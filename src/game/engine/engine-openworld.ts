@@ -690,7 +690,7 @@ export class OpenWorldDirector {
       this.law?.throwTakedowns();
       this.hearAmbulance(crowd);
       this.law?.hearRides();
-      this.clientDoors.frame(crowd.poses, this.ports.cars());
+      this.clientDoors.frame(crowd.poses, this.law?.copPoses ?? null, this.ports.cars(), wallDt);
     }
     if (!client && this.players !== null && this.shared !== null) {
       this.players.clearRows();
