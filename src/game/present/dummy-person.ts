@@ -21,12 +21,12 @@ const BAND_YEARS = [4, 9, 15, 30, 55, 70, 80, 88] as const;
 const ADULT_YEARS = 30;
 
 /** How far (m) a feature stands off the smooth head: enough to read at arm's length, under the hair and the cap. */
-const NOSE_OUT = 0.0035;
-const SOCKET_IN = 0.003;
-const BROW_OUT = 0.0022;
-const LIP_OUT = 0.0016;
-const CHEEK_OUT = 0.0025;
-const JAW_OUT = 0.002;
+const NOSE_OUT = 0.008;
+const SOCKET_IN = 0.008;
+const BROW_OUT = 0.005;
+const LIP_OUT = 0.004;
+const CHEEK_OUT = 0.004;
+const JAW_OUT = 0.003;
 const NECK_SHARE = 0.22;
 const WAIST_SHARE = 0.5;
 const HIP_SHARE = 0.32;
@@ -42,11 +42,11 @@ const CHILD_HEAD = 0.16;
 const ELDER_DROP = 0.012;
 
 const EYE_Y = 1.62;
-const BROW_Y = 1.655;
-const NOSE_Y = 1.585;
-const LIP_Y = 1.548;
+const BROW_Y = 1.64;
+const NOSE_Y = 1.6;
+const LIP_Y = 1.54;
 const JAW_Y = 1.52;
-const CHEEK_Y = 1.59;
+const CHEEK_Y = 1.58;
 const EYE_X = 0.037;
 const NECK_LO = 1.4;
 const NECK_HI = 1.51;
@@ -160,14 +160,14 @@ export function shiftRest(
 
   if (head && skin) {
     const noseW = 0.012 + 0.01 * heritage;
-    const nose = bell(x, y - NOSE_Y, noseW, 0.028) + 0.55 * bell(x, y - (NOSE_Y + 0.02), 0.008, 0.02);
-    oz += NOSE_OUT * (0.75 + 0.5 * heritage) * nose * (woman ? 0.85 : 1);
-    oz -= 0.003 * bell(ax - noseW * 1.4, y - (NOSE_Y - 0.012), 0.008, 0.012);
-    const socket = bell(ax - EYE_X, y - EYE_Y, 0.016, 0.012);
+    const nose = bell(x, y - NOSE_Y, noseW, 0.022) + 0.55 * bell(x, y - (NOSE_Y + 0.02), 0.01, 0.018);
+    oz += NOSE_OUT * (0.55 + 0.9 * heritage) * nose * (woman ? 0.85 : 1);
+    oz -= 0.004 * bell(ax - noseW * 1.4, y - (NOSE_Y - 0.016), 0.01, 0.014);
+    const socket = bell(ax - EYE_X, y - EYE_Y, 0.02, 0.02);
     oz -= SOCKET_IN * socket;
-    oz += 0.0025 * bell(ax - EYE_X, y - EYE_Y, 0.006, 0.004);
-    oz += BROW_OUT * (woman ? 0.55 : 1) * (1 + 0.45 * elder) * bell(ax - EYE_X, y - BROW_Y, 0.028, 0.012);
-    oz += LIP_OUT * (0.65 + 0.7 * heritage) * (woman ? 1.25 : 1) * (bell(x, y - (LIP_Y + 0.008), 0.02, 0.006) + bell(x, y - (LIP_Y - 0.006), 0.018, 0.005));
+    oz += 0.003 * bell(ax - EYE_X, y - EYE_Y, 0.008, 0.006);
+    oz += BROW_OUT * (woman ? 0.55 : 1) * (1 + 0.45 * elder) * bell(ax - EYE_X, y - BROW_Y, 0.03, 0.016);
+    oz += LIP_OUT * (0.65 + 0.7 * heritage) * (woman ? 1.25 : 1) * (bell(x, y - (LIP_Y + 0.008), 0.022, 0.01) + bell(x, y - (LIP_Y - 0.006), 0.02, 0.008));
     oz -= 0.0022 * bell(x, y - LIP_Y, 0.016, 0.004);
     const jaw = bell(ax - 0.055, y - JAW_Y, 0.03, 0.018);
     ox += side * JAW_OUT * (woman ? -0.7 : 1) * (1 - 0.4 * elder) * jaw;
@@ -270,13 +270,13 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
   }
   if (head > 0.0 && skin > 0.0) {
     float noseW = 0.012 + 0.01 * heritage;
-    float nose = personBell(p.x, p.y - ${n(NOSE_Y)}, noseW, 0.028) + 0.55 * personBell(p.x, p.y - ${n(NOSE_Y + 0.02)}, 0.008, 0.02);
-    oz += ${n(NOSE_OUT)} * (0.75 + 0.5 * heritage) * nose * mix(1.0, 0.85, woman);
-    oz -= 0.003 * personBell(ax - noseW * 1.4, p.y - ${n(NOSE_Y - 0.012)}, 0.008, 0.012);
-    oz -= ${n(SOCKET_IN)} * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.016, 0.012);
-    oz += 0.0025 * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.006, 0.004);
-    oz += ${n(BROW_OUT)} * mix(1.0, 0.55, woman) * (1.0 + 0.45 * elder) * personBell(ax - ${n(EYE_X)}, p.y - ${n(BROW_Y)}, 0.028, 0.012);
-    oz += ${n(LIP_OUT)} * (0.65 + 0.7 * heritage) * mix(1.0, 1.25, woman) * (personBell(p.x, p.y - ${n(LIP_Y + 0.008)}, 0.02, 0.006) + personBell(p.x, p.y - ${n(LIP_Y - 0.006)}, 0.018, 0.005));
+    float nose = personBell(p.x, p.y - ${n(NOSE_Y)}, noseW, 0.022) + 0.55 * personBell(p.x, p.y - ${n(NOSE_Y + 0.02)}, 0.01, 0.018);
+    oz += ${n(NOSE_OUT)} * (0.55 + 0.9 * heritage) * nose * mix(1.0, 0.85, woman);
+    oz -= 0.004 * personBell(ax - noseW * 1.4, p.y - ${n(NOSE_Y - 0.016)}, 0.01, 0.014);
+    oz -= ${n(SOCKET_IN)} * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.02, 0.02);
+    oz += 0.003 * personBell(ax - ${n(EYE_X)}, p.y - ${n(EYE_Y)}, 0.008, 0.006);
+    oz += ${n(BROW_OUT)} * mix(1.0, 0.55, woman) * (1.0 + 0.45 * elder) * personBell(ax - ${n(EYE_X)}, p.y - ${n(BROW_Y)}, 0.03, 0.016);
+    oz += ${n(LIP_OUT)} * (0.65 + 0.7 * heritage) * mix(1.0, 1.25, woman) * (personBell(p.x, p.y - ${n(LIP_Y + 0.008)}, 0.022, 0.01) + personBell(p.x, p.y - ${n(LIP_Y - 0.006)}, 0.02, 0.008));
     oz -= 0.0022 * personBell(p.x, p.y - ${n(LIP_Y)}, 0.016, 0.004);
     float jaw = personBell(ax - 0.055, p.y - ${n(JAW_Y)}, 0.03, 0.018);
     ox += side * ${n(JAW_OUT)} * mix(1.0, -0.7, woman) * (1.0 - 0.4 * elder) * jaw;
