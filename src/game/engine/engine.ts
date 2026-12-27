@@ -407,7 +407,7 @@ export class CrashEngine extends EngineGarage {
       }
       lapPart(PART.matrices);
       const drawn = this.drawnCars();
-      this.wheels.sync(drawn, this.glOrNull);
+      this.wheels.sync(drawn, this.glOrNull, this.cine.post.motionFrame);
       this.lampBatch.night = this.stage.night;
       this.lampBatch.sync(drawn, this.cine.post.motionFrame);
       this.partBatch.sync(drawn, this.cine.post.motionFrame);

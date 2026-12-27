@@ -1,9 +1,10 @@
 import * as THREE from "three";
-import { cameraViewMatrix, Fn, modelViewMatrix, mrt, output, positionLocal, positionPrevious, vec4 } from "three/tsl";
+import { cameraViewMatrix, Fn, instanceIndex, int, ivec2, modelViewMatrix, mrt, output, positionLocal, positionPrevious, texture, varying, vec4 } from "three/tsl";
 import { BlendMode, VelocityNode, type Node, type NodeBuilder, type NodeFrame, type WebGPURenderer } from "three/webgpu";
 import type MRTNode from "three/src/nodes/core/MRTNode.js";
 import { asNode } from "../vehicle/car-look-stack.ts";
 import { NEEDS_PREVIOUS, readsInstanceScale, wantsLastFrame } from "../vehicle/node-parts.ts";
+import { keepsTravel, travelTexture } from "../vehicle/wheel-travel.ts";
 import { SKY_DOME_NAME } from "./sky-dome.ts";
 
 /** The scene pass output the upscaler reads as its reactive mask. */
@@ -24,12 +25,12 @@ function neverTumbles(object: THREE.InstancedMesh): boolean {
 }
 
 /**
- * Whether `object` is an instanced mesh drawn with the camera's motion alone: one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
- * (the velocity pass would pass the 16 locations a vertex stage may read). Camera motion alone is exact for instances that stand still.
+ * Whether `object` is an instanced mesh drawn without last frame's matrices: one that keeps its rows' travel itself (`keepTravel`), one that never tumbles, or one that cannot carry last frame's instance matrices as vertex attributes beside its own
+ * (the velocity pass would pass the 16 locations a vertex stage may read). The last two have the camera's motion alone, which is exact for instances that stand still.
  */
 export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   if (!(object instanceof THREE.InstancedMesh)) return false;
-  if (neverTumbles(object)) return true;
+  if (keepsTravel(object) || neverTumbles(object)) return true;
   const own = Object.keys(object.geometry.attributes).length + (object.instanceColor === null ? 0 : 1);
   // Three shares instance data between meshes (the matrices are then always attributes) while the buffers of the mesh, its matrices and its colour fit eight.
   const matricesAreAttributes = own + 2 <= MAX_VERTEX_BUFFERS || object.instanceMatrix.count * MATRIX_BYTES > UNIFORM_BINDING_BYTES;
@@ -38,7 +39,21 @@ export function dropsPreviousFrame(object: THREE.Object3D): boolean {
   return own + scale + 2 * MATRIX_LOCATIONS > MAX_VERTEX_ATTRIBUTES;
 }
 
-/** three's velocity, except that where `dropsPreviousFrame` holds the previous position is the instanced current one (the previous instance matrices are not bound). */
+/** Where last frame had the vertex of an instanced mesh whose previous matrices are not bound (`dropsPreviousFrame`): where it is now, less what its row went if the mesh keeps that. */
+function withoutLastMatrix(object: THREE.Object3D): Node<"vec3"> {
+  const rows = travelTexture(object);
+  if (rows === undefined) return positionLocal;
+  const map = texture(rows);
+  const row = map.load(ivec2(int(instanceIndex), 0));
+  // three shares one shader between the draws that agree on its key: each reads its own rows.
+  row.onObjectUpdate(({ object: drawn }) => {
+    const own = drawn === null ? undefined : travelTexture(drawn);
+    if (own !== undefined) map.value = own;
+  });
+  return positionLocal.sub(varying(row.xyz));
+}
+
+/** three's velocity, except where `dropsPreviousFrame` holds (`withoutLastMatrix`). */
 class BudgetedVelocityNode extends VelocityNode {
   static get type(): string {
     return "BudgetedVelocityNode";
@@ -47,7 +62,7 @@ class BudgetedVelocityNode extends VelocityNode {
   override setup(builder: NodeBuilder): Node {
     if (builder.object.name === SKY_DOME_NAME) return this.turnOnly();
     const previousModelView = this.previousCameraViewMatrix.mul(this.previousModelWorldMatrix);
-    const before = dropsPreviousFrame(builder.object) ? positionLocal : positionPrevious;
+    const before = dropsPreviousFrame(builder.object) ? withoutLastMatrix(builder.object) : positionPrevious;
     const current = this.currentProjectionMatrix.mul(modelViewMatrix).mul(positionLocal);
     const previous = this.previousProjectionMatrix.mul(previousModelView).mul(before);
     return current.xy.div(current.w).sub(previous.xy.div(previous.w));
