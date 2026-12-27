@@ -135,6 +135,22 @@ function seam(): Ground {
   return g;
 }
 
+/** Half the width (m) of the road below: its edges lie inside a cell, where the lateral is clamped. */
+const ROAD_HALF = 4.5;
+
+/** A road along z on its crease at every node: the lateral runs on past both edges, and its bank (the drop) changes with every node row, so it is gentle at its middle and waves at its edges. */
+function road(): Ground {
+  const random = mulberry32(9);
+  const g = new Ground();
+  const rows = Array.from({ length: NODES }, () => [0.02 * random(), 0.1 + 0.15 * random()] as const);
+  const of = (read: (i: number, j: number) => number): Float32Array => Float32Array.from({ length: NODES * NODES }, (_, k) => read(k % NODES, Math.floor(k / NODES)));
+  const centre = of((_, j) => rows[j]![0]);
+  const lat = of((i) => (i - NODES / 2) / ROAD_HALF);
+  const drop = of((_, j) => rows[j]![1]);
+  g.addGrid({ nu: NODES, nv: NODES, step: 1, stepV: 1, u0: 0, v0: 0, heights: centre, crease: [centre, lat, drop], ox: -NODES / 2, oy: 0, oz: -NODES / 2, reach: Infinity, unbounded: true });
+  return g;
+}
+
 /** The contact of a wheel at (0.3, 0.45, `z`) on `axes`, with the footprint's skips (`bake`) or with every point asked; `scale` and `across` its size (`wheelContact`). */
 function contactAt(z: number, axes: Float64Array, bake: boolean, scale = 1, across = 1): number[] {
   const out = new Float64Array(HIT_SIZE);
@@ -183,6 +199,36 @@ describe("given wheels under another car's roof, too high for any to touch, over
           if (asked[C_ARG]! >= RING_BOTTOMS) arcs++;
           expect(firstMismatch(contactAt(mm / 1000, axes, true, 0.8, 1.3), asked), `yaw ${yaw} roll ${roll} hub at z ${mm} mm`).toBeUndefined();
         }
+      }
+    }
+    expect(arcs, "control: wheels an arc of theirs sets the contact of").toBeGreaterThan(0);
+  });
+
+  it("when a wheel leaning 60 degrees rolls over a fold of 0.05 m/m, where an arc reads higher than its ring's bottom though no upright wheel's would, then it is read as with every point asked", () => {
+    armTops(roof());
+    setGround(fan(0.025));
+    const axes = new Float64Array(9);
+    let arcs = 0;
+    for (const yaw of [-0.4, 0, 0.4]) {
+      axesOf(yaw, 0, 1.05, axes);
+      for (let mm = -60; mm <= 60; mm++) {
+        const asked = contactAt(mm / 1000, axes, false);
+        if (asked[C_ARG]! >= RING_BOTTOMS) arcs++;
+        expect(firstMismatch(contactAt(mm / 1000, axes, true), asked), `yaw ${yaw} hub at z ${mm} mm`).toBeUndefined();
+      }
+    }
+    expect(arcs, "control: wheels an arc of theirs sets the contact of").toBeGreaterThan(0);
+  });
+
+  it("when the ground is a banked, waving road on its crease at every node, then every contact entry is the same bit for bit as with every point asked, and arcs set some of them", () => {
+    armTops(roof());
+    let arcs = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const skipped = readAll(seed, true, false, road());
+      const asked = readAll(seed, false, false, road());
+      for (let k = 0; k < HUBS; k++) {
+        if (asked.rows[k]![C_ARG]! >= RING_BOTTOMS) arcs++;
+        expect(firstMismatch(skipped.rows[k], asked.rows[k]), `seed ${seed} wheel ${k}`).toBeUndefined();
       }
     }
     expect(arcs, "control: wheels an arc of theirs sets the contact of").toBeGreaterThan(0);

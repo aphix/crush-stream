@@ -905,7 +905,7 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   // `EPICENTER.wreckTops`: a wreck takes no row from another wreck's top (`readPoints`, the belly's edges below drop that answer), so only the tops of cars that are not wrecks make it read every point.
   const oldAll = topsTop(car.slot, centreOfMass.x - bodyReach, centreOfMass.x + bodyReach, centreOfMass.z - bodyReach, centreOfMass.z + bodyReach) > -Infinity;
   const readAll = oldAll && !(wreck && EPICENTER.wreckTops === 1 && !(topsTopLive(car.slot, surf.cars, false, centreOfMass.x - bodyReach, centreOfMass.x + bodyReach, centreOfMass.z - bodyReach, centreOfMass.z + bodyReach) > -Infinity));
-  // `--verify`: where it flipped, every point is visited (no whole-body skip) and one it cleared that the old test would have asked is asked the old way too (`GQ.wreckTops`).
+  // `--verify`: where it flipped, a point it cleared that the old test would have asked is asked the old way too (`GQ.wreckTops`), one the whole-body gate skipped among them.
   const checkOld = GQ.check && oldAll && !readAll;
   // Every point's slice travel lies within this of the centre of mass: its reach about the body's own centre is at most the stock reach
   // plus that centre's offset from the car's (`readPoints` reads the solids over that square once, if a point needs them).
@@ -924,7 +924,7 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   const pad = (hypot2(v.x, v.z) + turn) * dt + CLEAR_ROUND;
   const descent = (Math.max(0, -v.y) + turn) * dt + SPECULATIVE_GAP + CLEAR_ROUND;
   // The points are measured about the body's own centre (`c`, a wreck's masses'), as `armOf` arms them: about the stock centre the gate cleared what the point test asks.
-  if (!readAll && !checkOld) {
+  if (!readAll) {
     // The one box about them all first, turned with the body: most bodies stand clear by it, and none of their points is read.
     const { box } = points;
     const mx = box[0]! - c.x;
@@ -966,12 +966,12 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
     const z0 = centreOfMass.z + zMin - pad;
     const z1 = centreOfMass.z + zMax + pad;
     bodyTop = Math.max(staticTop(statics, x0, x1, z0, z1, true), solidTop(x0, x1, z0, z1));
-    allClear = !checkOld && bodyTop < centreOfMass.y + low - descent;
+    allClear = bodyTop < centreOfMass.y + low - descent;
   }
-  // `--verify`: where the whole-body gate cleared every point, the points are read anyway and the rows they would have made are counted (`GQ.allClear`), then forgotten: the run is the one it was.
+  // `--verify`: where the whole-body gate cleared every point, the points are read anyway, each by its own test alone (no `bodyTop`, the bound under check), and the rows they would have made are counted (`GQ.allClear`), then forgotten: the run is the one it was.
   if (GQ.check && allClear) {
     const nearing = body.nearing;
-    const rows = readPoints(0, pointEnd, bellyFrom, n, true, bodyTop, readAll, solidReach, solidReach - shiftedReach, false);
+    const rows = readPoints(0, pointEnd, bellyFrom, n, true, Infinity, readAll, solidReach, solidReach - shiftedReach, checkOld);
     body.nearing = nearing;
     const c = GQ.allClear;
     c.slices++;
