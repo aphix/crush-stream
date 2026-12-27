@@ -8,12 +8,11 @@ import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { decideResident, sendResidentTo } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { keepsLateHours } from "./society-awake.ts";
-import { ageOf } from "./society-day.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 

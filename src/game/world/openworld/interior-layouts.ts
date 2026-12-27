@@ -329,7 +329,7 @@ const SCHOOL_FIRST_ROW = 2.75;
 const SCHOOL_ROW_PITCH = 1.2;
 const SCHOOL_ROWS = 6;
 const SCHOOL_COLUMNS = [-2.6, 0.4, 3.4] as const;
-const SCHOOL_DESK = { width: 1.3, depth: 0.45, height: 0.7 } as const;
+const SCHOOL_DESK = { width: 1.28, depth: 0.45, height: 0.7 } as const;
 const SCHOOL_CHAIR_OFF = 0.45;
 /** The teacher's desk and the blackboard's wall (m deep). */
 const TEACHER_DESK = 11.2;
@@ -345,7 +345,7 @@ export function layoutSchool(d: Draft): void {
     }
   }
   const stair = serviceStair(d, -1);
-  d.put("counter", 0, TEACHER_DESK, 0.4, toStreet, { width: 3, height: 0.8, serves: true });
+  d.put("counter", 0, TEACHER_DESK, 0.4, toStreet, { width: 3, height: 0.78, serves: true });
   d.crossWall(0, BLACKBOARD_WALL, stair.innerEdge, d.half, [doorway(4.4)]);
   d.put("blackboard", 0, BLACKBOARD_WALL - PARTITION / 2 - FURNISHING.blackboard.depth / 2, 0.4, toStreet, { lift: 0.95 });
   d.put("backShelf", 0, d.back - FURNISHING.backShelf.depth / 2, 0.5, toStreet, { width: 3 });

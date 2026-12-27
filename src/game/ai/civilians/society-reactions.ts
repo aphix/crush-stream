@@ -49,12 +49,11 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, noteEvent, residentName, type CityState } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
 import { evolveNeeds } from "./needs.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 

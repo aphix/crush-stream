@@ -45,27 +45,13 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
+import { ageOf, CityState, markDirty, noteEvent, residentName, retractResident } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { claimBed, foster, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
-
-/** A resident's age in years on a game day: a named resident's is fixed, everyone else's grows by `YEARS_PER_DAY`. */
-export function ageOf(state: CityState, resident: number, day: number): number {
-  const base = resident * RESIDENT_INT_STRIDE;
-  const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
-  return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
-}
-
-/** One event in a resident's life: a line in the log, the mood it leaves, and the row goes out in the answer. */
-export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
-  logHistory(state, resident, code, subject, tick);
-  setMoodEvent(state, resident, code, tick);
-  markDirty(state, resident);
-}
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;

@@ -97,7 +97,7 @@ class Prams {
 const STAGE = { none: 0, service: 1, fresh: 2, grown: 3 } as const;
 /** The earth of a grave is bare this many game days. */
 const FRESH_DAYS = 3;
-const STONE = { width: 0.56, height: 0.62, depth: 0.12 } as const;
+const STONE = { width: 0.56, height: 0.62, depth: 0.13 } as const;
 const STONE_GREYS = [0x9a9c98, 0x7f8280, 0xb4b0a4] as const;
 /** The grave in front of its stone (m): how far from it the mound begins, and its size. */
 const MOUND = { from: 0.25, length: 1.85, width: 0.75, height: 0.16 } as const;
@@ -106,7 +106,7 @@ const GRASS = 0x55713a;
 const COFFIN_WOOD = 0x5d3a20;
 const TRESTLE = 0x7d6a4c;
 /** The plate with the name: its size on the stone (m) and its cell in the atlas (px), eight a row. */
-const PLATE = { width: 0.46, height: 0.4 } as const;
+const PLATE = { width: 0.46, height: 0.39 } as const;
 const CELL_PX = 128;
 const CELLS_PER_ROW = 8;
 const ATLAS_ROWS = Math.ceil(GRAVE_MAX / CELLS_PER_ROW);
@@ -127,8 +127,8 @@ function stonePieces(kind: number, grey: number): { pieces: Piece[]; plateY: num
     };
   }
   const slab: Piece = [box(width, height, depth, 0, height / 2, 0), grey, MAT.STONE];
-  const top: Piece = kind === 0 ? [new THREE.CylinderGeometry(width / 2, width / 2, depth, 12, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, height, 0), grey, MAT.STONE] : [box(width + 0.06, 0.07, depth + 0.05, 0, height + 0.035, 0), grey, MAT.STONE];
-  return { pieces: [slab, top], plateY: height * 0.55, faceZ: depth / 2 };
+  const top: Piece = kind === 0 ? [new THREE.CylinderGeometry(width / 2, width / 2, depth, 12, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, height, 0), grey, MAT.STONE] : [box(width + 0.065, 0.07, depth + 0.05, 0, height + 0.035, 0), grey, MAT.STONE];
+  return { pieces: [slab, top], plateY: height * 0.54, faceZ: depth / 2 };
 }
 
 function mound(colour: number, id: typeof MAT.TERRAIN_DIRT | typeof MAT.TERRAIN_GRASS): Piece {

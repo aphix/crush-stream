@@ -1,35 +1,28 @@
 import { GRAVE_MAX, MOURNER_SPOTS, MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
-import { ALONE_AGE, birthDayFor } from "./civilian-ages.ts";
+import { ALONE_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   DECISION_HZ,
   FLAG,
-  GENDER,
   GRAVE_FIELD,
   GRAVE_FIELDS,
   NEVER_TICK,
   NO_PLACE,
-  PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   SPECIES,
-  STREAM,
   TICKS_PER_GAME_DAY,
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { residentDraws } from "./civilian-draws.ts";
-import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, packName } from "./civilian-names.ts";
-import { sendResidentTo } from "./civilian-plan.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { ageOf, markDirty, noteEvent, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
 import { walkMetres } from "./society-cars.ts";
-import { drawFamilyName, drawGender } from "./society.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
 
 /** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. */
 const FUNERAL_FROM_HOUR = 11;
@@ -38,11 +31,6 @@ const FUNERAL_MINUTES = 60;
 /** The family mourns this many game days; this many friends come to the funeral. */
 const MOURNING_DAYS = 2;
 const FRIENDS = 4;
-/** The stones that stand in the graveyard when a city begins, of people who died in the years before. */
-const OLD_STONES = 14;
-const OLD_STONE_YEARS = 40;
-const OLD_STONE_AGE = 60;
-const OLD_STONE_AGE_SPAN = 35;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -53,7 +41,8 @@ export function graveRow(serial: number): number {
   return (serial % GRAVE_MAX) * GRAVE_FIELDS;
 }
 
-function dig(state: CityState, name: number, bornDay: number, diedDay: number, funeralTick: number, home: number): number {
+/** The next grave, of someone called `name` (`packName`) who lived in `home`; its serial. */
+export function digGrave(state: CityState, name: number, bornDay: number, diedDay: number, funeralTick: number, home: number): number {
   const serial = state.graveCount++;
   const row = graveRow(serial);
   state.graves[row + GRAVE_FIELD.name] = name;
@@ -63,17 +52,6 @@ function dig(state: CityState, name: number, bornDay: number, diedDay: number, f
   state.graves[row + GRAVE_FIELD.home] = home;
   state.gravesDirty = true;
   return serial;
-}
-
-/** The old stones of a new city. */
-export function layOldStones(state: CityState): void {
-  for (let stone = 0; stone < OLD_STONES; stone++) {
-    const draw = residentDraws(state.seed, stone, STREAM.grave, 0);
-    const gender = drawGender(draw);
-    const firstName = Math.floor(draw() * (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES).length);
-    const died = birthDayFor(((OLD_STONES - stone) * OLD_STONE_YEARS) / OLD_STONES, 0);
-    dig(state, packName(gender, firstName, drawFamilyName(draw)), birthDayFor(OLD_STONE_AGE + draw() * OLD_STONE_AGE_SPAN, died), died, -1, NO_PLACE);
-  }
 }
 
 /** The tick of the next free funeral for a death at `tick`: from the next day on, an hour after the last one planned, between the first and the last hour. */
@@ -126,15 +104,9 @@ export function isFuneralDay(state: CityState, resident: number, tick: number): 
   return begins !== NEVER_TICK && dayOf(begins, state.startHour) === dayOf(tick, state.startHour);
 }
 
-/** A funeral `resident` is asked to and has to set out for now: she walks to the grave, stands there until it is over and is back at the gate as her stay ends. */
-export function attendFuneral(state: CityState, resident: number, tick: number, current: number): boolean {
-  if (tick < funeralLeaveTick(state, resident, current, tick)) return false;
-  const graveyard = state.index.placeByName.get(PLACE_NAMES.graveyard)!;
-  const over = funeralEnd(funeralOf(state, resident, tick)) + graveWalkTicks(state, resident, graveyard);
-  if (!sendResidentTo(state, resident, tick, graveyard, PURPOSE.funeral, over - tick)) return false;
-  const base = resident * RESIDENT_INT_STRIDE;
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, over);
-  return true;
+/** The tick `resident` is back at the gate of `graveyard` from the funeral she is asked to at `tick`. */
+export function funeralOverTick(state: CityState, resident: number, graveyard: number, tick: number): number {
+  return funeralEnd(funeralOf(state, resident, tick)) + graveWalkTicks(state, resident, graveyard);
 }
 
 function isFamilyOf(state: CityState, other: number, dead: number): boolean {
@@ -160,7 +132,7 @@ function invite(state: CityState, other: number, serial: number, spot: number, d
 export function holdFuneral(state: CityState, dead: number, tick: number): void {
   const day = dayOf(tick, state.startHour);
   const name = residentName(state, dead);
-  const serial = dig(state, name, intAt(state, dead, RESIDENT_INT.birthDay), day, nextFuneral(state, tick), intAt(state, dead, RESIDENT_INT.home));
+  const serial = digGrave(state, name, intAt(state, dead, RESIDENT_INT.birthDay), day, nextFuneral(state, tick), intAt(state, dead, RESIDENT_INT.home));
   let spots = 0;
   for (let other = 0; other < state.capacity; other++) {
     if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person || !isFamilyOf(state, other, dead)) continue;

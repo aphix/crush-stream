@@ -49,15 +49,14 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
-import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf } from "./civilian-names.ts";
-import { CityState, commitResident, retractResident } from "./civilian-state.ts";
+import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
+import { ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { rollNeeds } from "./needs.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { startingCrime } from "./society-crime.ts";
-import { ageOf } from "./society-day.ts";
 import { claimBed } from "./society-family.ts";
-import { layOldStones } from "./society-funerals.ts";
+import { digGrave } from "./society-funerals.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
 type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
@@ -197,6 +196,22 @@ function drawName(draw: () => number, gender: number): number {
 
 export function drawFamilyName(draw: () => number): number {
   return Math.floor(draw() * FAMILY_NAMES.length);
+}
+
+/** The stones that stand in the graveyard when a city begins, of people who died in the years before. */
+const OLD_STONES = 14;
+const OLD_STONE_YEARS = 40;
+const OLD_STONE_AGE = 60;
+const OLD_STONE_AGE_SPAN = 35;
+
+function layOldStones(state: CityState): void {
+  for (let stone = 0; stone < OLD_STONES; stone++) {
+    const draw = residentDraws(state.seed, stone, STREAM.grave, 0);
+    const gender = drawGender(draw);
+    const name = packName(gender, drawName(draw, gender), drawFamilyName(draw));
+    const died = birthDayFor(((OLD_STONES - stone) * OLD_STONE_YEARS) / OLD_STONES, 0);
+    digGrave(state, name, birthDayFor(OLD_STONE_AGE + draw() * OLD_STONE_AGE_SPAN, died), died, -1, NO_PLACE);
+  }
 }
 
 function adultSpec(draw: () => number, home: number, age: number, gender: number): ResidentSpec {

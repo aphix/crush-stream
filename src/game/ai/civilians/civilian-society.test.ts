@@ -5,10 +5,10 @@ import { EVENT_KIND, FLAG, GENDER, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, 
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { residentNameText } from "./civilian-mood.ts";
 import { runTicks, stateDigest, tickOfHour, type EventsByTick } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
-import { ageOf, runGameDay } from "./society-day.ts";
+import { runGameDay } from "./society-day.ts";
 
 const map = buildFixtureMap();
 

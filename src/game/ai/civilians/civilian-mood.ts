@@ -34,8 +34,7 @@ import {
   packedNameText,
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
-import { isRunDown, type CityState } from "./civilian-state.ts";
-import { ageOf } from "./society-day.ts";
+import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
 

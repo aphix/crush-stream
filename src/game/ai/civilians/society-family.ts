@@ -2,9 +2,8 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { FLAG, HOME_CAPACITY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
+import { ageOf, commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
 import { moveCarHome } from "./society-cars.ts";
-import { ageOf } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 /** Two sleepers this near (m) lie in one double bed. */

@@ -91,7 +91,7 @@ const bed: Maker = (piece, look, _kind, out) => {
 };
 
 const blackboard: Maker = (piece, look, _kind, out) => {
-  out.solid.push([part(0.03, piece.height, piece.width, 0, 0, 0), look.wood], [part(0.02, piece.height - 0.12, piece.width - 0.12, 0.02, 0.06, 0), SLATE], [part(0.08, 0.03, piece.width - 0.4, 0.05, -0.02, 0), look.wood]);
+  out.solid.push([part(0.03, piece.height, piece.width, 0, 0, 0), look.wood], [part(0.02, piece.height - 0.13, piece.width - 0.13, 0.02, 0.065, 0), SLATE], [part(0.08, 0.03, piece.width - 0.41, 0.05, -0.02, 0), look.wood]);
   const chalkLines = [[1.5, 0.86, 0.6], [1.1, 0.62, 0.8], [0.6, 0.4, -0.9]] as const;
   for (const [width, up, across] of chalkLines) out.solid.push([part(0.005, 0.03, width, 0.034, up, across), WHITE]);
 };

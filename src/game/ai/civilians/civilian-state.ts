@@ -1,6 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
   EVENT_KIND,
@@ -230,6 +231,20 @@ export function setMoodEvent(state: CityState, resident: number, code: number, t
   const base = resident * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.moodEvent] = code;
   state.ints[base + RESIDENT_INT.moodTick] = tick;
+}
+
+/** One event in a resident's life: a line in the log, the mood it leaves, and the row goes out in the answer. */
+export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  logHistory(state, resident, code, subject, tick);
+  setMoodEvent(state, resident, code, tick);
+  markDirty(state, resident);
+}
+
+/** A resident's age in years on a game day: a named resident's is fixed, everyone else's grows by `YEARS_PER_DAY`. */
+export function ageOf(state: CityState, resident: number, day: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
+  return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
 }
 
 /** Metres walked at each node of a resident's path from its first; returns the whole walk. */

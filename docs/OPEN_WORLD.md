@@ -607,7 +607,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 |---|---|
 | The brain, its worker and remote | `ai/civilians/civilian-{state,tick,plan,events,remote,worker,wire}.ts`, `society*.ts`, `needs.ts` |
 | Interaction table, venues, seats, crime, activity | `ai/civilians/society-{table,venues,seats,crime,reactions,activity,commuters}.ts` |
-| Ages, households, small children, school, funerals, bedtime | `ai/civilians/civilian-ages.ts`, `society-{day,family,children,school,funerals,awake}.ts` |
+| Ages, households, small children, school, funerals, bedtime | `ai/civilians/civilian-ages.ts`, `society-{day,family,children,school,funerals,awake}.ts`; who sets out for them: `society-duties.ts`, handed to `decideResident` |
 | Prams, the graveyard's stones | `present/life-art.ts`, `world/openworld/graveyard.ts` |
 | The crowd, its constants | `ai/civilians/civilian-crowd.ts`, `civilian-crowd-constants.ts` |
 | Bodies kept apart, the player on foot, a car's brush | `ai/civilians/civilian-separation.ts`, `crowd-walkers.ts`, `civilian-contact.ts` |

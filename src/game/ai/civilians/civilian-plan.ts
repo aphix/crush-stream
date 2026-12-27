@@ -50,18 +50,18 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { clearAside, drawnAt, setAside } from "./civilian-aside.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, measurePath, setMoodEvent, setVisitMood } from "./civilian-state.ts";
+import { ageOf, CityState, logHistory, markDirty, measurePath, setMoodEvent, setVisitMood } from "./civilian-state.ts";
 import { nextAppointment, weekdayOf } from "./civilian-story.ts";
-import { bringAlong, childToTake, minorDay, paceWith, takeChargeHome } from "./society-children.ts";
-import { ageOf, diesOfWounds } from "./society-day.ts";
+import { paceWith } from "./society-children.ts";
+import { diesOfWounds } from "./society-day.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awake.ts";
-import { attendFuneral, funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
-import { fetchFromSchool, fetchLeaveTick, goToSchool, schoolLeaveTick, schoolMorningTicks } from "./society-school.ts";
+import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
+import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
 import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
 import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
 import { clearWaits, planWaits } from "./society-crossing.ts";
@@ -387,7 +387,7 @@ function timeCarLeg(state: CityState, resident: number, tick: number, owner: num
  * Plans the walk from where resident `resident` dwells to `destination` and a stay there, by car when one of the household's is free and within a short walk and the trip is long (`chooseCar`): the walk to the car,
  * the drive, the walk in, all one leg of the path. False (nothing written) when no walk of the allowed length exists. The needs it keeps are `state.scratchNeeds`.
  * A `customer`'s stay ends when the place shuts; one who reaches it shut finds the door closed: no seat, no dwell, she decides again there.
- * With a child `along` (`bringAlong`, once this has said yes) they walk, no faster than the child, and set off when both are at the door.
+ * With a child `along` (`Duties.bringAlong`, once this has said yes) they walk, no faster than the child, and set off when both are at the door.
  */
 export function planLeg(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number, customer = false, along = NO_PLACE): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -492,7 +492,7 @@ function cutDwellForAppointment(state: CityState, resident: number, tick: number
 }
 
 /** Staff do not sleep through their shift: the dwell just planned is cut to end in time to walk there, each a little before the hour by their number; one that would end before they were well in the room is not, and they are late. */
-function cutDwellForShift(state: CityState, resident: number, tick: number): void {
+export function cutDwellForShift(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const work = state.ints[base + RESIDENT_INT.work]!;
   const place = state.ints[base + RESIDENT_INT.place]!;
@@ -568,7 +568,7 @@ function missesFuneral(state: CityState, resident: number, tick: number, current
 }
 
 /** A funeral, school, a child to be fetched from it or (unless she is at work, or resting at home already) bedtime is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
-function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
+export function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const place = state.ints[base + RESIDENT_INT.place]!;
   const there = Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!);
@@ -579,20 +579,6 @@ function cutDwellForDuty(state: CityState, resident: number, tick: number): void
   if (leaveBy >= until) return;
   const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(until, Math.max(least, leaveBy));
-}
-
-/** What a person does now whatever they would rather: stands at a grave, brings the child they are out with home, spends a small child's day, goes to school or fetches a child from it. True: their next leg or stay is planned. */
-function keepDuty(state: CityState, resident: number, tick: number, current: number): boolean {
-  if (attendFuneral(state, resident, tick, current)) return true;
-  if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
-  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current)) {
-    const morning = schoolMorningTicks(state, resident, tick, current);
-    if (morning <= 0) return false;
-    stayPut(state, resident, tick, current, morning, NEED.rest);
-  }
-  cutDwellForShift(state, resident, tick);
-  cutDwellForDuty(state, resident, tick);
-  return true;
 }
 
 /** Whether `resident` ends a shift as the only clerk at `place`'s counter with its doors open: they stay on until another has come in, or it shuts. */
@@ -678,8 +664,18 @@ function chooseHome(state: CityState, resident: number): void {
   state.chosenRow = -1;
 }
 
-/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment first, else the best need or table row by utility; a leg to the place, or a stay. */
-export function decideResident(state: CityState, resident: number, tick: number): void {
+/** What has a claim on a person before her own wishes, and the child a grown-up takes along (`society-duties.ts`): handed in, since they plan their legs with this file. */
+export type Duties = {
+  /** What `resident` does now whatever she would rather; true: her next leg or stay is planned. */
+  keep(state: CityState, resident: number, tick: number, current: number): boolean;
+  /** The small child she takes along to `place`, or `NO_PLACE`. */
+  childToTake(state: CityState, resident: number, place: number, purpose: number, tick: number): number;
+  /** `child` comes along on the leg `resident` has just been given, for a stay of her own until tick `until`. */
+  bringAlong(state: CityState, resident: number, child: number, tick: number, purpose: number, until: number): void;
+};
+
+/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment or anybody else's duty first, then the best need or table row by utility; a leg to the place, or a stay. */
+export function decideResident(state: CityState, resident: number, tick: number, duties: Duties | null = null): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const current = state.ints[base + RESIDENT_INT.place]!;
   const hour = hourOfDay(tick, state.startHour);
@@ -689,7 +685,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
   noteReturn(state, resident, tick, current);
   endFight(state, resident);
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
-  if (named ? keepAppointment(state, resident, tick, current) : keepDuty(state, resident, tick, current)) return;
+  if (named ? keepAppointment(state, resident, tick, current) : duties?.keep(state, resident, tick, current) === true) return;
   if (aloneAtCounter(state, resident, current, tick)) {
     // The same stay, longer: another one would begin her time at work anew, and could move her along the counter.
     state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + staffTicksLeft(state, current, tick, STAY_MINUTES * TICKS_PER_GAME_MINUTE);
@@ -743,9 +739,9 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const fitsHome = !mustLeave || !named || walkFitsBeforeAppointment(state, resident, tick, current, home);
   const shutIn = mustLeave && fitsHome;
   const shutOut = mustLeave && !fitsHome && (closedUp || shutNow);
-  const along = customer && walksAway && !named && current === home ? childToTake(state, resident, state.chosenPlace, purpose, tick) : NO_PLACE;
+  const along = duties !== null && customer && walksAway && !named && current === home ? duties.childToTake(state, resident, state.chosenPlace, purpose, tick) : NO_PLACE;
   if (place !== NO_PLACE && place !== current && planLeg(state, resident, tick, place, purpose, dwell, customer, along)) {
-    if (along !== NO_PLACE) bringAlong(state, resident, along, tick, purpose, state.ints[base + RESIDENT_INT.nextDecisionTick]!);
+    if (along !== NO_PLACE) duties?.bringAlong(state, resident, along, tick, purpose, state.ints[base + RESIDENT_INT.nextDecisionTick]!);
     if (row !== null) afterInteraction(state, resident, tick, row);
   } else if (!(shutIn && (place !== current || customer) && planLeg(state, resident, tick, home, NEED.rest, dwellTicksOf(PLACE_KIND.home, draw())))) {
     if (shutOut) stayPut(state, resident, tick, current, STAY_MINUTES * TICKS_PER_GAME_MINUTE, PURPOSE.loiter);

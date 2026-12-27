@@ -30,9 +30,8 @@ import {
 } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
-import { ageOf } from "./society-day.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 

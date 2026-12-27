@@ -38,6 +38,7 @@ function statureOf(age: number): number {
 export const OLDEST_DRAWN = 127;
 export const STATURE_OF_AGE = Float32Array.from({ length: OLDEST_DRAWN + 1 }, (_, age) => statureOf(age));
 
+/** The shares of a grown-up's pace: a baby's, what each year past `OLD_AGE` takes, and the least an old person is left with. */
 const CHILD_LEAST_PACE = 0.65;
 const OLD_LOSS_PER_YEAR = 0.015;
 const OLD_LEAST_PACE = 0.5;

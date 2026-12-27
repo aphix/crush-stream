@@ -8,13 +8,13 @@ import { ADULT_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer, buildAnswer } from "./civilian-wire.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { keepsLateHours } from "./society-awake.ts";
-import { ageOf, diesOfWounds, runGameDay } from "./society-day.ts";
+import { diesOfWounds, runGameDay } from "./society-day.ts";
 import { funeralEnd, graveRow, isFuneralDay } from "./society-funerals.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
@@ -119,7 +119,7 @@ describe("given a child of seven and one of fourteen who live together and have 
       const walk = `to ${map.places[intAt(state, small, RESIDENT_INT.place)]!.name}`;
       if (walks.at(-1) !== walk) walks.push(walk);
     }
-    expect(walks, "her walks by the older one's hand").toEqual([`to ${PLACE_NAMES.school}`, `to ${map.places[home]!.name}`]);
+    expect(walks.join(", "), "her walks by the older one's hand").toBe(`to ${PLACE_NAMES.school}, to ${map.places[home]!.name}`);
   });
 });
 
@@ -162,7 +162,8 @@ describe("given someone with a job who lives alone and dies of their wounds", ()
       readActivity(state, mourner, half / DECISION_HZ, reading);
       if (reading.code !== ACTIVITY.mourn) continue;
       const way = mournerWay(serial, intAt(state, mourner, RESIDENT_INT.funeralSpot));
-      expect([reading.x, reading.z], `mourner ${mourner}`).toEqual([ways[way + MOURNER_WAY.x], ways[way + MOURNER_WAY.z]]);
+      expect(reading.x, `mourner ${mourner}: x`).toBe(ways[way + MOURNER_WAY.x]);
+      expect(reading.z, `mourner ${mourner}: z`).toBe(ways[way + MOURNER_WAY.z]);
       spots.add(`${reading.x} ${reading.z}`);
     }
     expect(spots.size, "people at the grave").toBeGreaterThanOrEqual(Math.ceil(asked.length / 2));
