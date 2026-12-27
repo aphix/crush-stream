@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { sortByDrawClass } from "../present/draw-order.ts";
+import { sortByProgram } from "../present/draw-order.ts";
 
 /**
  * Lit shaders skip a point or spot light's BRDF where the light adds nothing: past its range, outside its cone,
@@ -23,6 +23,9 @@ function shareBufferChecksWithShadows({ shadowMap, info }: THREE.WebGLRenderer):
   };
 }
 
+/** What three keeps for a material it has drawn (`renderer.properties`). */
+type MaterialProperties = { currentProgram?: { id: number } };
+
 /**
  * The page's renderer: sRGB out, ACES at the game's exposure, PCF shadows; its pixel ratio is the Render scale (`PlayerQuality`). The
  * canvas has MSAA on a device of pixel ratio 1 or less, as it always has: the plain tiers (off, minimal), which draw straight to it,
@@ -42,6 +45,6 @@ export function makeRenderer(canvas: HTMLCanvasElement, onContext?: (gl: WebGL2R
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   shareBufferChecksWithShadows(renderer);
-  renderer.setOpaqueSort(sortByDrawClass);
+  renderer.setOpaqueSort(sortByProgram((material) => (renderer.properties.get(material) as MaterialProperties).currentProgram?.id ?? 0));
   return renderer;
 }

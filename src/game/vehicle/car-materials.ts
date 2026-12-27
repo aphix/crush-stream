@@ -154,8 +154,8 @@ export function makeWheelMaterial(): THREE.MeshStandardMaterial {
 export const PAINTED_ATTRIBUTE = "painted";
 
 /**
- * A car material's draw class: opaque draws of one class need one shader program, so `sortByDrawClass` (present/draw-order.ts)
- * draws a class together instead of switching programs once per car. 0 (unset) sorts first.
+ * A car material's draw class: opaque draws of one class need one shader program or a few near-equal ones, so `sortByProgram`
+ * (present/draw-order.ts) draws a class together, before it knows any program too. 0 (unset) sorts first.
  */
 const DRAW_CLASS = { paint: 1, parts: 2, trim: 3 } as const;
 
