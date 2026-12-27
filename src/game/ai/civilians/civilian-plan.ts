@@ -59,6 +59,7 @@ import { nextAppointment, weekdayOf } from "./civilian-story.ts";
 import { bringAlong, childToTake, minorDay, paceWith, takeChargeHome } from "./society-children.ts";
 import { ageOf, diesOfWounds } from "./society-day.ts";
 import { crimeKindOf } from "./society-crime.ts";
+import { bedTickOf, keepsLateHours, wakeTickOf } from "./society-awake.ts";
 import { attendFuneral, funeralLeaveTick } from "./society-funerals.ts";
 import { fetchFromSchool, fetchLeaveTick, goToSchool, schoolLeaveTick, schoolMorningTicks } from "./society-school.ts";
 import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
@@ -505,15 +506,63 @@ function cutDwellForShift(state: CityState, resident: number, tick: number): voi
   state.ints[base + RESIDENT_INT.nextDecisionTick] = leaveBy;
 }
 
-/** A funeral, school or a child to be fetched from it is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
+/** The streets are a grid: a walk is reckoned at this many times the straight line, more than nearly any is. */
+const STREET_DETOUR = 1.5;
+/** People are in at home this long before their bedtime; nobody sets out in the evening for less than this long somewhere. */
+const WIND_DOWN_TICKS = 20 * TICKS_PER_GAME_MINUTE;
+const LEAST_OUTING_TICKS = 20 * TICKS_PER_GAME_MINUTE;
+
+/** Decision ticks `resident` takes over `metres` at `tick`, no faster than the child she has along. */
+function ticksOver(state: CityState, resident: number, tick: number, metres: number): number {
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const child = intAt(state, resident, RESIDENT_INT.charge);
+  return Math.ceil((metres / (child === NO_PLACE ? pace : paceWith(state, child, tick, pace))) * DECISION_HZ);
+}
+
+/** The tick `resident` has to leave `from` at to be home for bed, reckoned at `tick` (her bedtime itself when she is at home); `NEVER_TICK` for one who stays out late. The way is only looked up when it could be before `until`. */
+function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (home === NO_PLACE || keepsLateHours(state, resident, tick)) return NEVER_TICK;
+  const bed = bedTickOf(state, resident, tick);
+  if (from === home) return bed;
+  const reckoned = bed - WIND_DOWN_TICKS - ticksOver(state, resident, tick, STREET_DETOUR * distanceBetween(state, from, home));
+  if (reckoned > until) return reckoned;
+  const metres = walkMetres(state, from, home);
+  return metres < 0 ? NEVER_TICK : bed - WIND_DOWN_TICKS - ticksOver(state, resident, tick, metres) - longestWalkOutTicks(state, resident, from);
+}
+
+/** Bedtime, or the time to set out home for it: she goes home and stays in bed until she gets up. */
+function turnIn(state: CityState, resident: number, tick: number, current: number): boolean {
+  if (tick < homeLeaveTick(state, resident, current, tick, tick)) return false;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const home = state.ints[base + RESIDENT_INT.home]!;
+  const wake = wakeTickOf(state, resident, tick);
+  if (current === home) stayPut(state, resident, tick, home, wake - tick, NEED.rest);
+  else if (planLeg(state, resident, tick, home, NEED.rest, 1)) state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, wake);
+  else return false;
+  return true;
+}
+
+/** Whether `resident` would set out too late for `place` to be home for bed after `LEAST_OUTING_TICKS` there. */
+function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (home === NO_PLACE || place === home || keepsLateHours(state, resident, tick)) return false;
+  const metres = STREET_DETOUR * (distanceBetween(state, current, place) + distanceBetween(state, place, home));
+  return tick + ticksOver(state, resident, tick, metres) + LEAST_OUTING_TICKS > bedTickOf(state, resident, tick) - WIND_DOWN_TICKS;
+}
+
+/** A funeral, school, a child to be fetched from it or (unless she is at work, or resting at home already) bedtime is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
 function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const place = state.ints[base + RESIDENT_INT.place]!;
   const there = Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!);
-  const leaveBy = Math.min(funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
-  if (leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
+  const until = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
+  const staysOn = state.ints[base + RESIDENT_INT.legPurpose] === (place === state.ints[base + RESIDENT_INT.home] ? NEED.rest : NEED.work);
+  const bed = staysOn ? NEVER_TICK : homeLeaveTick(state, resident, place, there, until);
+  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
+  if (leaveBy >= until) return;
   const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
-  state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(state.ints[base + RESIDENT_INT.nextDecisionTick]!, Math.max(least, leaveBy));
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(until, Math.max(least, leaveBy));
 }
 
 /** What a person does now whatever they would rather: stands at a grave, brings the child they are out with home, spends a small child's day, goes to school or fetches a child from it. True: their next leg or stay is planned. */
@@ -606,9 +655,8 @@ function afterInteraction(state: CityState, resident: number, tick: number, row:
   else if (crimeKindOf(row.purpose) !== CRIME_KIND.none) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeVictim] = partner;
 }
 
-/** A resident let out of custody away from home (the police station) goes home, whatever they would have chosen. */
-function goHomeFromCustody(state: CityState, resident: number, current: number): void {
-  if (current === intAt(state, resident, RESIDENT_INT.home)) return;
+/** Home, whatever they would have chosen: someone let out of custody, or for whom it is too late in the evening for what they chose. */
+function chooseHome(state: CityState, resident: number): void {
   state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   state.chosenPurpose = NEED.rest;
   state.chosenRow = -1;
@@ -638,8 +686,14 @@ export function decideResident(state: CityState, resident: number, tick: number)
     cutDwellForDuty(state, resident, tick);
     return;
   }
+  if (!named && !letOut && turnIn(state, resident, tick, current)) {
+    cutDwellForShift(state, resident, tick);
+    cutDwellForDuty(state, resident, tick);
+    return;
+  }
   chooseByUtility(state, resident, current, tick, hour, draw);
-  if (letOut) goHomeFromCustody(state, resident, current);
+  const goesOut = !named && state.chosenPurpose !== NEED.work && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
+  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || (goesOut && isTooLateFor(state, resident, tick, current, state.chosenPlace))) chooseHome(state, resident);
   const purpose = state.chosenPurpose;
   const row = state.chosenRow >= 0 ? INTERACTIONS[state.chosenRow]! : null;
   const walksAway = state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;

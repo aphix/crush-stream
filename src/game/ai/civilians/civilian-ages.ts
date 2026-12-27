@@ -14,7 +14,7 @@ export const TEEN_AGE = 13;
 export const ADULT_AGE = 18;
 export const SCHOOL_AGE = 5;
 /** From here a person is old: slower every year, and mortal. */
-const OLD_AGE = 65;
+export const OLD_AGE = 65;
 
 /** An adult's height is 1: a newborn is this share of it, growth is even up to the teens' end, and the old stoop a little. */
 const NEWBORN_STATURE = 0.35;
