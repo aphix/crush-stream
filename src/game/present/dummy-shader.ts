@@ -385,9 +385,10 @@ if (vPrint.w > 0.0) {
     float drunk = mod(floor(word / 256.0), 8.0) / 7.0;
     float cheek = exp(-pow((eyeSide - 0.12) / 0.06, 2.0) - pow((printUv.y - ${glslFloat(EYE_V - 0.06)}) / 0.05, 2.0));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.16, 0.12), drunk * cheek * 0.55 * vPrint.w);
-    float blackEye = mod(floor(word / ${MARK.blackEye}.0 + 0.5), 2.0);
+    float blackEye = mod(floor(word / ${MARK.blackEye}.0), 2.0);
     float struck = step(0.5, abs(sign(printUv.x - 0.5) - (fract(person.z) > 0.25 ? 1.0 : -1.0)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.1, 0.16), blackEye * struck * eye * 0.85 * vPrint.w);
+    float bruise = exp(-pow((eyeSide - ${glslFloat(EYE_U)}) / 0.09, 2.0) - pow((printUv.y - ${glslFloat(EYE_V + 0.01)}) / 0.07, 2.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.07, 0.1), blackEye * struck * bruise * 0.95 * vPrint.w);
   }
 }`;
 
@@ -475,7 +476,7 @@ transformed = dollP;`,
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
       .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
-      .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${SKIN_FRAGMENT}\nvec4 wrapPerson = dollRow(${PERSON_AT}, vDollSlot);\nfloat wrapWord = wrapPerson.x > 0.0 ? wrapPerson.w : 0.0;\nfloat wrapOn = (mod(floor(wrapWord / ${MARK.bandage}.0 + 0.5), 2.0) + mod(floor(wrapWord / ${MARK.plaster}.0 + 0.5), 2.0)) * step(0.88, vPersonAt.y) * step(vPersonAt.y, 1.16) * step(0.16, abs(vPersonAt.x)) * step(0.0, vPersonAt.x * (fract(wrapPerson.z) > 0.25 ? 1.0 : -1.0));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.78), wrapOn * 0.92);`)
+      .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${SKIN_FRAGMENT}\nvec4 wrapPerson = dollRow(${PERSON_AT}, vDollSlot);\nfloat wrapWord = wrapPerson.x > 0.0 ? wrapPerson.w : 0.0;\nfloat wrapOn = (mod(floor(wrapWord / ${MARK.bandage}.0), 2.0) + mod(floor(wrapWord / ${MARK.plaster}.0), 2.0)) * step(0.88, vPersonAt.y) * step(vPersonAt.y, 1.16) * step(0.16, abs(vPersonAt.x)) * step(0.0, vPersonAt.x * (fract(wrapPerson.z) > 0.25 ? 1.0 : -1.0));\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.78), wrapOn * 0.92);`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")

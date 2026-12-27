@@ -174,7 +174,8 @@ export function shiftRest(
   }
 
   if (head && skin) {
-    const mouth = ax < 0.037 && z > 0.08 ? 1 - ax / 0.037 : 0;
+    // A woman's painted mouth sits where today's head has it; the move that opens a man's lips cuts a line through hers.
+    const mouth = woman ? 0 : ax < 0.037 && z > 0.08 ? 1 - ax / 0.037 : 0;
     if (mouth > 0 && Math.abs(y - 1.56) < 0.008) {
       oy = 1.553;
       oz -= 0.0025 * mouth;
@@ -305,7 +306,7 @@ vec3 personOf(vec3 p, float role, float boneA, float boneB, float boneW, float f
     oz *= grow;
   }
   if (head > 0.0 && skin > 0.0) {
-    float mouth = ax < 0.037 && p.z > 0.08 ? 1.0 - ax / 0.037 : 0.0;
+    float mouth = woman > 0.5 ? 0.0 : (ax < 0.037 && p.z > 0.08 ? 1.0 - ax / 0.037 : 0.0);
     if (mouth > 0.0 && abs(p.y - 1.56) < 0.008) {
       oy = 1.553;
       oz -= 0.0025 * mouth;
