@@ -8,7 +8,8 @@ import { PACE, people, pushesIn, sendAlong, streetEdge } from "./civilian-crowd-
 import { CROWD_SEED, FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 
-const map = buildFixtureMap();
+/** Homes for all of the biggest tier. */
+const map = buildFixtureMap(8);
 const EDGE = streetEdge(map, 20);
 /** The crowd message's subject is 16 bits. */
 const WIRE_SUBJECT_MAX = 0xffff;

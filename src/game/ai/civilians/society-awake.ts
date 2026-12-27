@@ -1,7 +1,7 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, OLD_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import type { CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
@@ -74,12 +74,17 @@ export function wakeTickOf(state: CityState, resident: number, tick: number): nu
   return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, wakeHourOf(resident));
 }
 
-/** Whoever is out for the evening, at a bar or a party, is in at home by this hour of the night. */
-const NIGHT_OUT_ENDS = 2;
+/** Grown-ups are in at home by midnight, from a bar or a party (`nightOut`) by two; a child this long before bedtime. */
+const HOME_BY_HOUR = 24;
+const NIGHT_OUT_ENDS_HOUR = 26;
+const WIND_DOWN_TICKS = 20 * TICKS_PER_GAME_MINUTE;
 
-/** The tick an evening out ends that begins, or began, before the night `resident` is in at `tick` or comes to next. */
-export function nightOutEnds(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, NIGHT_OUT_ENDS);
+/** The tick `resident` has to be in at home, of the night she is in at `tick` or comes to next. */
+export function homeByTick(state: CityState, resident: number, tick: number, nightOut: boolean): number {
+  const bed = bedTickOf(state, resident, tick);
+  const day = dayOf(bed, state.startHour);
+  if (ageOf(state, resident, day) < ADULT_AGE) return bed - WIND_DOWN_TICKS;
+  return tickAtHour(state, day, nightOut ? NIGHT_OUT_ENDS_HOUR : HOME_BY_HOUR);
 }
 
 /** Whether no bedtime calls `resident` home that night: a criminal, whose work it is, and the grown-ups it is a late night for (never one with a small child along). */

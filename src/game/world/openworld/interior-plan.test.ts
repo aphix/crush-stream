@@ -57,7 +57,7 @@ describe("given every kind of interior built for a place of the map", () => {
         continue;
       }
       expect(counter!.length, `${kind} counter floats`).toBe(2 * COUNTER_STRIDE);
-      expect(counter![3], `${kind} counter top`).toBeGreaterThan(0.9);
+      expect(counter![3], `${kind} counter top (a school's is the teacher's desk)`).toBeGreaterThan(kind === "school" ? 0.7 : 0.9);
       expect(counter![3]).toBe(counter![COUNTER_STRIDE + 3]);
       const turned = Math.abs(counter![2]! - counter![COUNTER_STRIDE + 2]!);
       expect(Math.abs(turned - Math.PI) < 1e-6 || Math.abs(turned - 2 * Math.PI) < 1e-6, `${kind} spots face each other`).toBe(true);

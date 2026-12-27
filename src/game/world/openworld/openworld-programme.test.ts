@@ -112,7 +112,7 @@ describe("given the programme's businesses on the map", () => {
         styleOf.set(place.interior, (styleOf.get(place.interior) ?? new Set()).add(place.style));
       }
     }
-    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"] });
+    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"], school: ["office"] });
   });
 
   it("when the homes inside the walls are read, then each is a one-lot building of its own with a rowhome interior and two stoop seats leading its seats, however many storeys it has", () => {

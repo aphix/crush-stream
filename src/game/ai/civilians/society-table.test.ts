@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DRIVE_MIN_METRES, DRIVE_SPEED, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { DRIVE_MIN_METRES, DRIVE_SPEED, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { weekdayOf } from "./civilian-story.ts";
+import { keepsLateHours } from "./society-awake.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { INTERACTIONS } from "./society-table.ts";
 import { isHourIn } from "./society-venues.ts";
@@ -83,8 +86,10 @@ describe("given the time of day choosing between a coffee shop and a bar", () =>
     }
   });
 
-  it("when it is eleven at night, after the stoops have emptied, then they go to the bar, never for coffee", () => {
+  it("when it is eleven on a night they stay out late, after the stoops have emptied, then they go to the bar, never for coffee", () => {
     const cast = coffeeFanWantingCompany(23);
+    // Not a Friday: that has the rooftop party.
+    while (!keepsLateHours(cast.state, cast.resident, cast.tick) || weekdayOf(cast.state, dayOf(cast.tick, cast.state.startHour)) === FRIDAY) cast.tick += TICKS_PER_GAME_DAY;
     for (let count = 0; count < DECISIONS; count++) {
       decideAs(cast.state, cast.resident, cast.tick, count);
       expect(societyMap.places[intAt(cast.state, cast.resident, RESIDENT_INT.place)]!.name, `place chosen in decision ${count}`).toBe(PLACE_NAMES.bar);

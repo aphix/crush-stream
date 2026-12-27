@@ -1,4 +1,4 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { blankStrike, fell, felled, type FigureStrike } from "../../scenes/figure-strike.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { activeGround } from "../../world/ground.ts";
@@ -61,7 +61,13 @@ export class HeardKnocks {
         struck.push(felledBy(poses, resident, by, blankStrike()));
         continue;
       }
-      if (!legPose(state, resident, at, this.pose)) continue;
+      if (!legPose(state, resident, at, this.pose)) {
+        // Run down where she stood (at a grave, on a stoop): from where she was last drawn, the way she faced.
+        this.pose.x = poses.x[resident]!;
+        this.pose.z = poses.z[resident]!;
+        this.pose.dirX = detSin(poses.yaw[resident]!);
+        this.pose.dirZ = detCos(poses.yaw[resident]!);
+      }
       let nearest = -1;
       let nearestDistance = Infinity;
       for (let carIndex = 0; carIndex < cars.length; carIndex++) {

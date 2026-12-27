@@ -283,7 +283,7 @@ describe("given the worker's module loaded against a scripted scope", () => {
       if (entry.message.kind !== "answer") continue;
       const { answer } = entry.message;
       ticks.push(answer.tick);
-      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}`).toBe(6);
+      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}`).toBe(7);
       expect(firstMismatch(entry.transfer.map((buffer) => buffer.byteLength), answerBuffers(answer).map((buffer) => buffer.byteLength)), `sizes handed over with tick ${answer.tick}`).toBeUndefined();
     }
     expect(firstMismatch(ticks, [0, 1, 2, 3, 4]), "ticks answered").toBeUndefined();

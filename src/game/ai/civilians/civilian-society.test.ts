@@ -100,8 +100,9 @@ function playDay(state: CityState, day: number): DayCounts {
     if (field(before, resident, RESIDENT_INT.alive) !== 1) continue;
     const age = day - field(before, resident, RESIDENT_INT.birthDay);
     const injured = (field(before, resident, RESIDENT_INT.flags) & FLAG.injured) !== 0;
+    const ofAge = 0.1 * (Math.max(0, age - 55) / 25) ** 3;
     counts.livingDays++;
-    counts.deathHazard += (age / 5000) * (injured ? 2 : 1);
+    counts.deathHazard += Math.min(1, injured ? 0.02 + 3 * ofAge : ofAge);
     if (field(before, resident, RESIDENT_INT.work) !== NO_PLACE && age >= FIRST_WORKING_AGE && age < RETIREMENT_AGE && !(field(before, resident, RESIDENT_INT.flags) & FLAG.laidOff)) counts.employedDays++;
   }
   runGameDay(state, dayTick);
@@ -147,7 +148,7 @@ describe("given a city of 200 living through 150 game days of the reference's da
     }
   }
 
-  it("when the days have passed, then people have died at about a year-of-age in 5000 a day, doubled while hurt", () => {
+  it("when the days have passed, then people have died as the years past 55 say (one in ten a year at 80, growing with their cube), three times that and one in fifty more while ill", () => {
     expect(totals.deaths, "deaths").toBeGreaterThan(totals.deathHazard * 0.7);
     expect(totals.deaths, "deaths").toBeLessThan(totals.deathHazard * 1.4);
     expect(totals.livingDays, "resident-days lived").toBeGreaterThan(20000);
