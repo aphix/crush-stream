@@ -34,8 +34,8 @@ const SLEEP_LOSS_HALF = 0.75;
 const SLEEP_LOSS_AGE_SPAN = 0.2;
 const SLEEP_LOSS_MIDDLE_AGE = 45;
 const SLEEP_LOSS_AGE_YEARS = 25;
-/** A meal's share of the way to the heaviest build, set so that the city's mean weight stays where it starts (1.2 meals out a day against `HOUR`'s burning); a drink's; and a coffee's share of a meal. */
-const MEAL_WEIGHT = 0.023;
+/** A meal's share of the way to the heaviest build, set so that the city's mean weight stays where it starts (one meal out a day against `HOUR`'s burning); a drink's; and a coffee's share of a meal. */
+const MEAL_WEIGHT = 0.03;
 const DRINK_WEIGHT = 0.003;
 const COFFEE_MEAL = 0.2;
 /** Each hour a body goes back this share of the way to the frame it was born with: a tenth a game day (a year of a life), so a change of habits shows within ten. */

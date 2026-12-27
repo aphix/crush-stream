@@ -53,9 +53,10 @@ a tick whose answer is not back when due is computed inline by the same step.
 - **Stress**: each life log entry has its own share (`stress` in `LOG_EVENTS`); hours at work, the need that presses hardest and an empty purse
   add to it, home, company, the park and a pet take from it, the less the more nervous she is. Past `STRESS_SHOWS` her mood shows it. One at work
   whose stress is over her own limit (`snapLimitOf`) and whose last days were bad too quits on the spot (`walkOut`): she stands out at the door
-  (`stormOut`), her workmates there see it, and she looks for work as anyone let go does.
+  (`stormOut`), her workmates there see it, and she looks for work as anyone let go does. Measured over 120 game days: 0.5, 1.1 and 2.1 walkouts a
+  day in a city of 60, 150 and 300, and no more in the two days after one than in the two before it, so one does not set off the next.
 - **Marks** (`marksWord`, `poses.marks`, once a tick for those shown): all the drawing knows of it, in one word whose layout is written at
-  `MARK`: build, drink, age band, spirits, a black eye after a lost fight, a bandage after a stay in hospital, a plaster cast.
+  `MARK`: build, drink, age band, spirits, a black eye (a lost fight, one with the player or a car, a mugging), a bandage (a stay in hospital, parting two who fight), a plaster cast.
 
 ## The spine (`ai/civilians/resident-spine.ts`)
 
