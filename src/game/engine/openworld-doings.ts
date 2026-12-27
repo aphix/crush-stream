@@ -168,7 +168,8 @@ export class OpenWorldDoings {
         figure.step();
       }
     }
-    players.poses.cup[car] = this.cups[car]!.grip();
+    players.poses.held[car] = this.cups[car]!.held ? CUP_SLOT : 0;
+    players.poses.use[car] = this.cups[car]!.use();
     players.figured[car] = figure.active ? 1 : 0;
     if (!figure.active) {
       this.letGo(car);

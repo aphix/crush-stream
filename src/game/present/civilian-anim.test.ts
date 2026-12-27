@@ -8,6 +8,7 @@ import { bPillarBand } from "../vehicle/car-lines.ts";
 import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
@@ -107,12 +108,12 @@ describe("given a civilian sitting down on seats of each height the interiors pu
 
   it("when he sits at a café table with a cup, then it is held over the tabletop and a sip brings it to his face; petting, it stays in that hand and the other one pets", () => {
     const seat = { surface: 0.47 };
-    const held = handTip(clipAt("sit", 0.5, { ...seat, cup: 1 }), PLUS_X);
+    const held = handTip(clipAt("sit", 0.5, { ...seat, held: HELD.cup }), PLUS_X);
     expect(held.y, "the hand with the cup over the floor (m): the top is at 0.74").toBeGreaterThan(0.8);
     expect(held.z, "and ahead of his hips").toBeGreaterThan(0.25);
-    const sipping = handTip(clipAt("sit", 0.5, { ...seat, cup: 2 }), PLUS_X);
+    const sipping = handTip(clipAt("sit", 0.5, { ...seat, held: HELD.cup, use: 0.5 }), PLUS_X);
     expect(sipping.y - held.y, "how far a sip lifts the hand (m)").toBeGreaterThan(0.2);
-    const petting = clipAt("kneel", 2, { cup: 1 });
+    const petting = clipAt("kneel", 2, { held: HELD.cup });
     expect(handTip(petting, MINUS_X).y, "the petting hand is the lower one").toBeLessThan(handTip(petting, PLUS_X).y - 0.1);
   });
 
@@ -121,7 +122,7 @@ describe("given a civilian sitting down on seats of each height the interiors pu
     const headAt = (body: Capture, x: number, y: number, z: number): THREE.Vector3 => pointOn(body, HEAD, new THREE.Vector3(x - PARTS[HEAD].c[0], y - PARTS[HEAD].c[1], z - PARTS[HEAD].c[2]));
     const [armX, armY, armZ] = PARTS[FOREARM[PLUS_X]].c;
     const inForearm = CUP_IN_HAND.clone().sub(new THREE.Vector3(armX, armY, armZ));
-    for (const [name, body] of [["standing", posed({ cup: 2 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, cup: 2 })]] as const) {
+    for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
       const cups = new Cups();
       cups.pose(pointOn(body, FOREARM[PLUS_X], inForearm.clone()), 0, SIP.tilt);
       cups.held.updateMatrixWorld();

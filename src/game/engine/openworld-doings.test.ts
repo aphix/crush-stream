@@ -5,6 +5,7 @@ import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts"
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, CUP_SLOT, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
+import { raisedAt } from "../present/hand-grips.ts";
 import { Cups } from "../present/hand-items.ts";
 import { RemoteCups } from "./engine-remote-cups.ts";
 import { likesHand, OpenWorldDoings, PET_S } from "./openworld-doings.ts";
@@ -63,7 +64,7 @@ function watched() {
     for (let f = 0; f < Math.round(seconds / FRAME); f++) draw(says);
   };
   const { poses } = players;
-  const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, cup: poses.cup[CAR]! });
+  const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, held: poses.held[CAR]!, raised: raisedAt(poses.use[CAR]!) });
   return { players, doings, pets, veiled, body, draw, run, seen };
 }
 
@@ -183,11 +184,12 @@ describe("given another player with a coffee cup", () => {
   it("when his sip counter steps, then the cup goes to his mouth once and comes down again", () => {
     const { w, cups, run } = drinking();
     expect(cups.carried.count, "cups in the others' hands").toBe(1);
-    expect(w.seen().cup, "held, not raised").toBeCloseTo(1, 5);
+    expect(w.seen().held, "in his hand").toBe(CUP_SLOT);
+    expect(w.seen().raised, "held, not raised").toBe(0);
     run(0.6, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().cup, "at his mouth").toBeGreaterThan(1.9);
+    expect(w.seen().raised, "at his mouth").toBeGreaterThan(0.9);
     run(1.5, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().cup, "down again").toBeCloseTo(1, 5);
+    expect(w.seen().raised, "down again").toBe(0);
   });
 
   it("when he lets go of it on foot, then it falls from his hand; when he gets into a car with it, it does not", () => {
