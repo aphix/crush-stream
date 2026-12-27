@@ -53,7 +53,7 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
               </p>
             ))}
             {head.thought === null ? null : (
-              <p className="truncate italic">
+              <p className="line-clamp-2 italic">
                 <ThoughtMark by={head.thought.by} />
                 {head.thought.text}
               </p>
@@ -68,7 +68,8 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
 function DebugPanel({ title, reading, startOpen, children }: { title: string; reading?: string; startOpen: boolean; children: ReactNode }) {
   const fold = usePanelFold(startOpen);
   return (
-    <aside className={cn("hud-panel pointer-events-auto mt-1 min-h-0 w-64 max-w-full space-y-1.5 overflow-y-auto overscroll-contain p-2 text-xs", UNFOLDED_SCROLL, fold?.open === false && FOLDED)} aria-label={title}>
+    // Opaque: the labels over people's heads pass behind it.
+    <aside className={cn("hud-panel pointer-events-auto mt-1 bg-surface min-h-0 w-64 max-w-full space-y-1.5 overflow-y-auto overscroll-contain p-2 text-xs", UNFOLDED_SCROLL, fold?.open === false && FOLDED)} aria-label={title}>
       {fold ? <PanelHeader title={title} reading={reading} fold={fold} /> : <p className="font-display text-sm font-semibold leading-tight">{title}</p>}
       {children}
     </aside>
@@ -186,10 +187,13 @@ function NeedleFeed({ needle }: { needle: NeedleHud }) {
   );
 }
 
+/** The facts a folded mind panel still reads (a phone's): how she feels, why, and what she is doing. */
+const READ_FACTS = 3;
+
 /** One person's whole mind: whoever is aimed at, or stands beside the player. */
 export function MindPanel({ mind }: { mind: MindHud }) {
   return (
-    <DebugPanel title={mind.title} startOpen>
+    <DebugPanel title={mind.title} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} startOpen={false}>
       <Levels levels={mind.levels} />
       <dl className="space-y-0.5">
         {mind.facts.map(({ label, text }) => (

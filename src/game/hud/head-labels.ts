@@ -1,5 +1,5 @@
-/** Every label is drawn at the foot of a box this big (px: four lines of words), so places are found without measuring the page; two fit side by side on a phone held upright. */
-export const HEAD_BOX = { width: 172, height: 70 } as const;
+/** Every label is drawn at the foot of a box this big (px: five lines of words), so places are found without measuring the page; two fit side by side on a phone held upright. */
+export const HEAD_BOX = { width: 172, height: 86 } as const;
 /** People labelled at once: more would cover a phone. */
 export const HEADS_SHOWN = 5;
 /** Labels keep this far (px) apart. */
