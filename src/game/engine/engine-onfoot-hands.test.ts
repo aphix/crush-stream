@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { EVENT_KIND, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
@@ -285,6 +286,30 @@ describe("given him on foot with a first hook end held and a rope out", () => {
     expect(hands().held, "in his hand after G again").toBe(HELD.none);
     expect(tethers.isAlive(slot), "the rope").toBe(true);
     engine.tether.cut();
+  });
+});
+
+describe("given a cup in his hand and twelve more flying about", () => {
+  it("when 600 frames of them are moved and drawn, then they allocate under 8 KB", () => {
+    withThing(HELD.cup);
+    const { engine } = rig;
+    const { x, y, z } = rig.torso();
+    const draw = (): void => {
+      for (let frame = 0; frame < 600; frame++) engine["poseThings"](FRAME);
+    };
+    const throwAll = (): void => {
+      for (let thing = 0; thing < 12; thing++) engine["things"].fly(engine["ownCar"](), HELD.glass, new THREE.Vector3(x, y + 1, z), new THREE.Vector3(detSin(thing), 4, detCos(thing)));
+    };
+    for (let warm = 0; warm < 5; warm++) {
+      throwAll();
+      draw();
+    }
+    const bytes = untilQuiet(() => {
+      throwAll();
+      return allocatedBytes(draw);
+    }, 8192);
+    expect(engine["heldArt"].drawn(HELD.glass), "control: they are drawn").toBe(12);
+    expect(bytes, "bytes allocated by 600 frames").toBeLessThanOrEqual(8192);
   });
 });
 
