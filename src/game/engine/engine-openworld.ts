@@ -134,6 +134,8 @@ type PlaceSigns = {
 
 /** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
 type FeedSigns = {
+  /** How near the eye is to a party's music (0-1). */
+  readonly music: number;
   update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
   dispose(): void;
 };
@@ -1240,6 +1242,11 @@ export class OpenWorldDirector {
     const hour = gameHourAtMinute(this.dayMinute, crowd.state.startHour);
     this.ports.setDayHour(hour);
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
+  }
+
+  /** How near a party's music is (0-1), for the background sound. */
+  partyMusic(): number {
+    return this.feedSigns?.music ?? 0;
   }
 
   /** The game clock for the HUD, whole minutes since midnight; null until the crowd's first frame. A client reads the host's clock. */

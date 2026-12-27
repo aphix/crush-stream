@@ -133,6 +133,22 @@ describe("given speed, indoors and a cheer", () => {
   });
 });
 
+describe("given a party in a house on the street at nine in the evening", () => {
+  // mutation: sed -i 's/^const PARTY_RMS = 0.024;/const PARTY_RMS = 0.24;/' src/game/present/ambient-levels.ts
+  it("when the listener stands at its door, then the background grows by its music, by 3 to 6 dB, most of it under 250 Hz; with no party the layer is silent", () => {
+    const street = renderBed("openworld", 21, 0, false, 8);
+    const door = renderBed("openworld", 21, 0, false, 8, 0, 1);
+    const louder = 20 * Math.log10(rms(door.l) / rms(street.l));
+    expect(louder, "louder at the door (dB)").toBeGreaterThan(3);
+    expect(louder, "louder at the door (dB)").toBeLessThan(6);
+    const music = layerLoop("party", 0);
+    expect(measure(music, 8000).bands[0]! + measure(music, 8000).bands[1]!, "share of the music in the two low bands").toBeGreaterThan(0.8);
+    expect(levelsAt("openworld", 21)[LAYER.party], "no party").toBe(0);
+    expect(placeLayers("openworld"), "loaded where parties are").toContain(LAYER.party);
+    expect(placeLayers("track"), "and nowhere else").not.toContain(LAYER.party);
+  });
+});
+
 describe("given the places without a crowd or water", () => {
   const CROWD_LAYERS = [LAYER.murmur, LAYER.roar, LAYER.cheer];
 

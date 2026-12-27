@@ -106,7 +106,7 @@ const MAST_FOOT = 0.42;
 /** A three-legged lattice mast with a dish that looks up the street, a whip and a row of aerials. */
 function mast(): SignPiece[] {
   const leg = (side: number, height: number): Vec => {
-    const spread = MAST_FOOT * (1 - (0.8 * height) / MAST_TOP);
+    const spread = MAST_FOOT * (1 - height / (1.25 * MAST_TOP));
     const angle = (side * 2 * Math.PI) / 3 + Math.PI / 6;
     return [MAST_X + spread * Math.cos(angle), height, MAST_BACK + spread * Math.sin(angle)];
   };
@@ -132,6 +132,7 @@ function mast(): SignPiece[] {
 
 function coop(): SignPiece[] {
   const floor = 0.9;
+  const board = 0.08;
   const back = -1.6;
   return [
     box([2.4, 0.08, 1.3], [0, floor, back], DARK_WOOD),
@@ -144,8 +145,8 @@ function coop(): SignPiece[] {
     box([2.6, 0.06, 0.86], [0, floor + 1.36, back + 0.36], 0x9a4a35, [0.42, 0, 0]),
     box([2.6, 0.06, 0.86], [0, floor + 1.36, back - 0.36], 0x9a4a35, [-0.42, 0, 0]),
     box([2.2, 0.05, 0.3], [0, floor + 0.05, back + 0.78], WOOD),
-    ...pigeon([-0.75, floor + 0.08, back + 0.8], 0.3, 0x8d949e),
-    ...pigeon([0.1, floor + 0.08, back + 0.8], -0.9, 0xd8d5cf),
+    ...pigeon([-0.75, floor + board, back + 0.8], 0.3, 0x8d949e),
+    ...pigeon([0.1, floor + board, back + 0.8], -0.9, 0xd8d5cf),
     ...pigeon([0.7, floor + 1.55, back], 0.8, 0x777f8a),
   ];
 }
@@ -166,14 +167,14 @@ function deckLights(): SignPiece[] {
 }
 
 function laundry(): SignPiece[] {
-  const half = 1.3;
-  const at = (t: number): Vec => hang(half, 0.12, t);
+  const reach = 1.3;
+  const at = (t: number): Vec => hang(reach, 0.12, t);
   const shirt: readonly (readonly [number, number])[] = [[-0.2, 0], [-0.4, -0.16], [-0.32, -0.27], [-0.2, -0.2], [-0.21, -0.68], [0.21, -0.68], [0.2, -0.2], [0.32, -0.27], [0.4, -0.16], [0.2, 0]];
   const trousers: readonly (readonly [number, number])[] = [[-0.17, 0], [-0.2, -0.84], [-0.04, -0.84], [0, -0.32], [0.04, -0.84], [0.2, -0.84], [0.17, 0]];
   const towel: readonly (readonly [number, number])[] = [[-0.23, 0], [-0.23, -0.62], [0.23, -0.62], [0.23, 0]];
   const sock: readonly (readonly [number, number])[] = [[-0.05, 0], [-0.05, -0.24], [0.1, -0.24], [0.1, -0.16], [0.05, -0.16], [0.05, 0]];
   return [
-    ...hangingLine(half, 0.12, 5, 0xe8e4d8),
+    ...hangingLine(reach, 0.12, 5, 0xe8e4d8),
     patch(shirt, at(0.16), 0xe9eef2, [0.05, 0.12, 0]),
     patch(trousers, at(0.37), 0x42597a, [-0.04, -0.1, 0]),
     patch(towel, at(0.58), 0xd98a5b, [0.06, 0.08, 0]),
@@ -209,9 +210,10 @@ function getWell(): SignPiece[] {
 }
 
 function candles(): SignPiece[] {
+  const flame = 0.045;
   const spots: readonly (readonly [number, number, number])[] = [[-0.12, 0.12, 0.16], [0, 0.2, 0.2], [0.12, 0.09, 0.17], [-0.05, 0.14, 0.05]];
   return [
-    ...spots.flatMap(([x, height, z]) => [tube(0.035, 0.035, height, [x, height / 2, z], 0xf4ecd8, 7), ball([0.018, 0.045, 0.018], [x, height + 0.045, z], 0xffb347, 4, 1)]),
+    ...spots.flatMap(([x, height, z]) => [tube(0.035, 0.035, height, [x, height / 2, z], 0xf4ecd8, 7), ball([0.018, flame, 0.018], [x, height + flame, z], 0xffb347, 4, 1)]),
     ...range(4).flatMap((at) => flower([0.08 + 0.03 * at, 0, -0.06 + 0.04 * at], 0xfaf8f0, 0.36 + 0.04 * (at % 2))),
     box([0.26, 0.32, 0.02], [-0.02, 0.17, -0.1], BLACK, [-0.2, 0, 0]),
     box([0.18, 0.23, 0.02], [-0.02, 0.17, -0.09], 0xb9a98f, [-0.2, 0, 0]),
@@ -395,6 +397,22 @@ function toolbox(): SignPiece[] {
   ];
 }
 
+const blinds = (): SignPiece[] => [
+  ...range(15).map((at) => box([1.2, 0.075, 0.012], [0, -0.63 + at * 0.09, 0], 0xe9e2cf, [0.5, 0, 0.02 * jitter(at, 1)])),
+  box([1.24, 0.07, 0.05], [0, 0.7, 0], 0xd5ccb4),
+  ...[-0.42, 0.42].map((x) => rod([x, -0.66, 0.02], [x, 0.7, 0.02], 0.006, WHITE, 3)),
+];
+
+function tippedBin(): SignPiece[] {
+  return [
+    tube(0.24, 0.29, 0.75, [-0.25, 0.29, 0], 0x7f868c, 10, [0, 0.35, -Math.PI / 2]),
+    tube(0.262, 0.262, 0.02, [0.13, 0.29, -0.14], BLACK, 10, [0, 0.35, -Math.PI / 2]),
+    tube(0.3, 0.1, 0.09, [0.62, 0.05, 0.3], 0x7f868c, 10),
+    ball([0.17, 0.14, 0.15], [0.32, 0.13, -0.08], 0x1f2226, 7),
+    ...range(7).map((at) => box([0.12, 0.02 + 0.05 * Math.abs(jitter(at, 1)), 0.1], [0.55 + 0.32 * jitter(at, 2), 0.03, 0.3 * jitter(at, 3)], [0xe9e2cf, 0xc49a68, 0x6fae3f, 0xc7302b][at % 4]!, [0, 2 * jitter(at, 4), 0])),
+  ];
+}
+
 const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignPiece[]>> = {
   mast,
   coop,
@@ -441,6 +459,8 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   crosswalk: () => board("crosswalk", 0x14326e),
   lostCat: () => poster("lostCat"),
   toolbox,
+  blinds,
+  tippedBin,
 };
 
 /** Sign `id`'s shape, built anew: the caller keeps it. */

@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { hourOfDay } from "../../ai/civilians/civilian-clock.ts";
 import type { CityState } from "../../ai/civilians/civilian-state.ts";
+import { SIGN } from "../../ai/civilians/feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "../../ai/civilians/feed-signs.ts";
-import { SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
+import { SIGN_SPOT, SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
 import { MAT } from "../../kernel/material-ids.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { tagMaterial } from "../../vehicle/material-class.ts";
@@ -23,13 +24,18 @@ const START_SIGNS = 128;
 /** A sign the size of a hand's breadth to a chair is drawn within the first distance of the eye, one that hangs on or over a house within the second (m). */
 const NEAR_RANGE = 70;
 const FAR_RANGE = 220;
-const FAR_SPOTS: readonly (keyof typeof SIGN_SPOTS)[] = ["roof", "roofLamp", "roofEdge", "wall", "line"];
+const FAR_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_SPOT.roofEdge, SIGN_SPOT.wall, SIGN_SPOT.line];
+/** A party's music is down to half its loudness this far off (m), and past the second distance it is not heard. */
+const MUSIC_HALF = 8;
+const MUSIC_END = 60;
 /** The eye moves this far (m) before the distances are read again. */
 const RANGE_STEP = 5;
 /** How bright a glowing piece shines by day and at full night. */
 const GLOW_DAY = 0.7;
 const GLOW_NIGHT = 2.4;
 const NO_INSTANCE = -1;
+/** The mesh's name and its program's key. */
+const NAME = "feed-signs";
 
 function signMaterial(texture: THREE.Texture): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
@@ -40,7 +46,7 @@ function signMaterial(texture: THREE.Texture): THREE.MeshStandardMaterial {
       .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying float vSignGlow;")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSignGlow * mix(${GLOW_DAY.toFixed(1)}, ${GLOW_NIGHT.toFixed(1)}, facadeGlow);`);
   };
-  material.customProgramCacheKey = () => "feed-signs";
+  material.customProgramCacheKey = () => NAME;
   return tagMaterial(material, MAT.GENERIC);
 }
 
@@ -74,6 +80,8 @@ export class FeedSignArt {
   private x = new Float32Array(START_SIGNS);
   private z = new Float32Array(START_SIGNS);
   private reach = new Float32Array(START_SIGNS);
+  /** 1 for a party's lights. */
+  private loud = new Float32Array(START_SIGNS);
   private readonly matrix = new THREE.Matrix4();
   private readonly offset = new THREE.Vector3();
   private readonly flat = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
@@ -85,6 +93,8 @@ export class FeedSignArt {
   private eyeZ = Infinity;
   /** Signs up now. */
   count = 0;
+  /** How near the eye is to a party's music (0-1). */
+  music = 0;
 
   constructor(places: readonly Place[], props: readonly Placed[]) {
     this.stands = signStands(places, props);
@@ -98,7 +108,7 @@ export class FeedSignArt {
     this.material = signMaterial(this.texture);
     const shapes = [...SIGN_IDS.map(buildSignShape), buildStakeShape()];
     this.mesh = new THREE.BatchedMesh(START_SIGNS, shapes.reduce((sum, shape) => sum + shape.corners, 0), 0, this.material);
-    this.mesh.name = "feed-signs";
+    this.mesh.name = NAME;
     this.mesh.sortObjects = false;
     this.mesh.perObjectFrustumCulled = false;
     this.mesh.frustumCulled = false;
@@ -127,7 +137,13 @@ export class FeedSignArt {
     if (!changed && hypot2(eyeX - this.eyeX, eyeZ - this.eyeZ) < RANGE_STEP) return;
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
-    for (let at = 0; at < this.reach.length; at++) if (this.reach[at]! > 0) this.mesh.setVisibleAt(at, hypot2(this.x[at]! - eyeX, this.z[at]! - eyeZ) < this.reach[at]!);
+    this.music = 0;
+    for (let at = 0; at < this.reach.length; at++) {
+      if (this.reach[at]! === 0) continue;
+      const away = hypot2(this.x[at]! - eyeX, this.z[at]! - eyeZ);
+      this.mesh.setVisibleAt(at, away < this.reach[at]!);
+      if (away < MUSIC_END) this.music = Math.max(this.music, this.loud[at]! / (1 + (away / MUSIC_HALF) ** 2));
+    }
   }
 
   dispose(): void {
@@ -157,19 +173,21 @@ export class FeedSignArt {
     if (sign === 0) return;
     this.count++;
     const stand = this.stands[Math.floor(slot / SIGN_SPOT_COUNT)]!;
-    const spot = SPOT_IDS[slot % SIGN_SPOT_COUNT]!;
-    this.instance[slot] = this.stand(this.shapeOf[sign]!, stand, spot);
-    if (stand !== null && stand.bare && spot === "window") this.post[slot] = this.stand(this.stakeShape, stand, spot);
+    const spot = slot % SIGN_SPOT_COUNT;
+    const made = this.stand(this.shapeOf[sign]!, stand, spot);
+    this.instance[slot] = made;
+    if (made !== NO_INSTANCE) this.loud[made] = sign === SIGN.party || sign === SIGN.deckLights ? 1 : 0;
+    if (stand !== null && stand.bare && spot === SIGN_SPOT.window) this.post[slot] = this.stand(this.stakeShape, stand, spot);
   }
 
   /** An instance of `shape` at `spot` of `stand`; none where the place has no such spot. A tag on a lot without a wall lies on the ground. */
-  private stand(shape: number, stand: SignStand | null, spot: keyof typeof SIGN_SPOTS): number {
-    const at = stand?.spots[spot];
+  private stand(shape: number, stand: SignStand | null, spot: number): number {
+    const at = stand?.spots[SPOT_IDS[spot]!];
     if (stand === null || at === undefined) return NO_INSTANCE;
     this.matrix.makeRotationY(stand.yaw);
     this.offset.set(...at).applyMatrix4(this.matrix);
     this.matrix.setPosition(stand.x + this.offset.x, this.offset.y, stand.z + this.offset.z);
-    if (stand.bare && spot === "paint") this.matrix.multiply(this.flat);
+    if (stand.bare && spot === SIGN_SPOT.paint) this.matrix.multiply(this.flat);
     if (!this.reach.includes(0)) this.grow();
     const made = this.mesh.addInstance(shape);
     this.mesh.setMatrixAt(made, this.matrix);
@@ -196,6 +214,7 @@ export class FeedSignArt {
     this.x = grown(this.x);
     this.z = grown(this.z);
     this.reach = grown(this.reach);
+    this.loud = grown(this.loud);
     this.mesh.setInstanceCount(signs);
   }
 }

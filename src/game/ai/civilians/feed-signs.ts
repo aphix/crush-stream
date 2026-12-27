@@ -3,15 +3,12 @@ import { NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS
 import type { CityState } from "./civilian-state.ts";
 import { traitOf } from "./civilian-traits.ts";
 import { ANYONE, AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Raise, type Shown } from "./feed-shown.ts";
-import { codesOf, LOG_EVENTS, NEEDS, PURPOSES, SIGN_SPOTS, SIGNS } from "./resident-spine.ts";
+import { LOG_EVENTS, NEEDS, PURPOSES, SIGN_CALL, SIGN_SPOT, SIGN_SPOTS, SIGNS } from "./resident-spine.ts";
 import { isHourIn } from "./society-venues.ts";
 
 const SIGN_ROWS = Object.values(SIGNS);
-const SPOT = codesOf(SIGN_SPOTS);
 /** Slots a place has in `CityState.signOf`: one a spot. */
 export const SIGN_SPOT_COUNT = Object.keys(SIGN_SPOTS).length;
-/** Per sign, the spot it takes. */
-const SPOT_OF = Uint8Array.from(SIGN_ROWS, (row) => SPOT[row.spot]);
 
 const SHOWN: Readonly<Record<string, Shown | undefined>> = { ...LOG_SHOWN, ...WALK_SHOWN };
 const NOTHING: Shown = {};
@@ -48,16 +45,18 @@ function put(state: CityState, slot: number, sign: number, until: number): void 
   state.signChanges[state.signChangeCount++] = slot;
 }
 
-/** Puts `sign` up at `place` from `tick`, in place of what holds its spot; nothing at a place with no door on the walk graph. */
+/** Puts `sign` up at `place` from `tick`, in place of what holds its spot, except that one the neighbours answer to gives way to no other kind (washing does not end a party); nothing at a place with no door on the walk graph. */
 export function raiseSign(state: CityState, place: number, sign: number, tick: number): void {
   if (!isSignPlace(state, place)) return;
-  const { hours } = SIGN_ROWS[sign]!;
-  put(state, place * SIGN_SPOT_COUNT + SPOT_OF[sign]!, sign, hours === 0 ? NEVER_TICK : tick + hours * TICKS_PER_GAME_HOUR);
+  const { spot, hours, call } = SIGN_ROWS[sign]!;
+  const slot = place * SIGN_SPOT_COUNT + spot;
+  if (call === SIGN_CALL.none && SIGN_ROWS[state.signOf[slot]!]!.call !== SIGN_CALL.none && state.signUntil[slot]! > tick) return;
+  put(state, slot, sign, hours === 0 ? NEVER_TICK : tick + hours * TICKS_PER_GAME_HOUR);
 }
 
 function lowerSign(state: CityState, place: number, sign: number): void {
   if (!isSignPlace(state, place)) return;
-  const slot = place * SIGN_SPOT_COUNT + SPOT_OF[sign]!;
+  const slot = place * SIGN_SPOT_COUNT + SIGN_ROWS[sign]!.spot;
   if (state.signOf[slot] === sign) put(state, slot, SIGN.none, 0);
 }
 
@@ -104,7 +103,7 @@ export function placeCalls(state: CityState, place: number, call: number, tick: 
 /** Whether music plays at `place`: a party's lights are lit. */
 export function isLoud(state: CityState, place: number, tick: number, hour: number): boolean {
   const first = place * SIGN_SPOT_COUNT;
-  return signAt(state, first + SPOT.line, tick, hour) === SIGN.party || signAt(state, first + SPOT.roof, tick, hour) === SIGN.deckLights;
+  return signAt(state, first + SIGN_SPOT.line, tick, hour) === SIGN.party || signAt(state, first + SIGN_SPOT.roof, tick, hour) === SIGN.deckLights;
 }
 
 /** The look-at panel's lines for the signs seen at `place`. */

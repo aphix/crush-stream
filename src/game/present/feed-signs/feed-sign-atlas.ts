@@ -11,41 +11,51 @@ const GUTTER = 4;
 /** A cell's print: its lines, paper and ink. */
 type Print = { readonly lines: readonly string[]; readonly paper: string; readonly ink: string };
 
+const WHITE = "#fff";
+const INK = "#1d1d1f";
+const RED = "#b01f24";
+const BEDSHEET = "#efe6d2";
+const POLICE_YELLOW = "#f2d21f";
+const POLICE_BLUE = "#14326e";
+const TAG_NAME = "ZEKO";
+
 const PRINTS = {
   onAir: { lines: ["ON AIR"], paper: "#5a0d0d", ink: "#ffd9c8" },
-  girl: { lines: ["IT'S A", "GIRL!"], paper: "#e8779f", ink: "#ffffff" },
-  boy: { lines: ["IT'S A", "BOY!"], paper: "#4f93c9", ink: "#ffffff" },
+  girl: { lines: ["IT'S A", "GIRL!"], paper: "#e8779f", ink: WHITE },
+  boy: { lines: ["IT'S A", "BOY!"], paper: "#4f93c9", ink: WHITE },
   married: { lines: ["JUST", "MARRIED"], paper: "#fbf6ea", ink: "#b03a55" },
   welcome: { lines: ["WELCOME", "HOME"], paper: "#f2d45c", ink: "#2d4f8f" },
   getWell: { lines: ["GET WELL", "SOON"], paper: "#fdfbf5", ink: "#c0433b" },
-  helpWanted: { lines: ["HELP", "WANTED"], paper: "#1d1d1f", ink: "#ff6a2b" },
-  forRent: { lines: ["FOR", "RENT"], paper: "#b01f24", ink: "#ffffff" },
-  freeHim: { lines: ["FREE HIM"], paper: "#efe6d2", ink: "#1d1d1f" },
-  freeHer: { lines: ["FREE HER"], paper: "#efe6d2", ink: "#1d1d1f" },
-  turnItDown: { lines: ["TURN IT", "DOWN!"], paper: "#fff7d6", ink: "#b01f24" },
-  camera: { lines: ["SMILE!", "YOU'RE ON", "CAMERA"], paper: "#f2c230", ink: "#1d1d1f" },
+  helpWanted: { lines: ["HELP", "WANTED"], paper: INK, ink: "#ff6a2b" },
+  forRent: { lines: ["FOR", "RENT"], paper: RED, ink: WHITE },
+  freeHim: { lines: ["FREE HIM"], paper: BEDSHEET, ink: INK },
+  freeHer: { lines: ["FREE HER"], paper: BEDSHEET, ink: INK },
+  turnItDown: { lines: ["TURN IT", "DOWN!"], paper: "#fff7d6", ink: RED },
+  camera: { lines: ["SMILE!", "YOU'RE ON", "CAMERA"], paper: "#f2c12e", ink: INK },
   openAgain: { lines: ["OPEN", "AGAIN"], paper: "#22301f", ink: "#f4efe0" },
-  witnesses: { lines: ["POLICE", "DID YOU", "SEE IT?"], paper: "#f2d21f", ink: "#14326e" },
-  crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: "#f2d21f", ink: "#14326e" },
-  free: { lines: ["FREE"], paper: "#b98a5a", ink: "#1d1d1f" },
+  witnesses: { lines: ["POLICE", "DID YOU", "SEE IT?"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
+  crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
+  free: { lines: ["FREE"], paper: "#b98a5a", ink: INK },
   keepOut: { lines: ["KEEP CLEAR"], paper: "#f4f1ea", ink: "#c2321f" },
 } as const satisfies Readonly<Record<string, Print>>;
 
-/** The cells drawn by hand rather than lettered. */
-const PAINTED = ["tag", "wanted", "lostCat", "white"] as const;
+/** The cells drawn by hand rather than lettered; a poster stands upright in the left of its cell. */
+const PAINTED = ["tag", "white"] as const;
+const POSTERS = ["wanted", "lostCat"] as const;
+const POSTER_W = CELL_W * 0.4;
 
-export type SignCell = keyof typeof PRINTS | (typeof PAINTED)[number];
-const CELL_IDS: readonly SignCell[] = [...(Object.keys(PRINTS) as (keyof typeof PRINTS)[]), ...PAINTED];
+export type SignCell = keyof typeof PRINTS | (typeof PAINTED)[number] | (typeof POSTERS)[number];
+const CELL_IDS: readonly SignCell[] = [...(Object.keys(PRINTS) as (keyof typeof PRINTS)[]), ...PAINTED, ...POSTERS];
 
 function originOf(cell: SignCell): { x: number; y: number } {
   const at = CELL_IDS.indexOf(cell);
   return { x: (at % COLUMNS) * CELL_W, y: Math.floor(at / COLUMNS) * CELL_H };
 }
 
-/** A cell's rectangle in the atlas, [u0, v0, u1, v1] with v up. The posters fill the left half of theirs. */
+/** A cell's rectangle in the atlas, [u0, v0, u1, v1] with v up. */
 export function signCellRect(cell: SignCell): readonly [number, number, number, number] {
   const { x, y } = originOf(cell);
-  const wide = cell === "wanted" || cell === "lostCat" ? CELL_W * 0.4 : CELL_W;
+  const wide = POSTERS.some((poster) => poster === cell) ? POSTER_W : CELL_W;
   return [(x + GUTTER) / SIGN_ATLAS.width, 1 - (y + CELL_H - GUTTER) / SIGN_ATLAS.height, (x + wide - GUTTER) / SIGN_ATLAS.width, 1 - (y + GUTTER) / SIGN_ATLAS.height];
 }
 
@@ -75,23 +85,23 @@ function paintTag(g: CanvasRenderingContext2D, x: number, y: number): void {
   for (const [colour, width] of [["#16161a", 24], ["#ffd23c", 12]] as const) {
     g.strokeStyle = colour;
     g.lineWidth = width;
-    g.strokeText("ZEKO", 0, 4, CELL_W - 44);
+    g.strokeText(TAG_NAME, 0, 4, CELL_W - 44);
   }
   g.fillStyle = "#e8348c";
-  g.fillText("ZEKO", 0, 4, CELL_W - 44);
+  g.fillText(TAG_NAME, 0, 4, CELL_W - 44);
   g.restore();
 }
 
 /** A police poster: a face in shadow under its heading. */
 function paintWanted(g: CanvasRenderingContext2D, x: number, y: number): void {
-  const middle = x + CELL_W * 0.2;
+  const middle = x + POSTER_W / 2;
   g.fillStyle = "#f1e6c8";
-  g.fillRect(x, y, CELL_W * 0.4, CELL_H);
-  g.fillStyle = "#1d1d1f";
+  g.fillRect(x, y, POSTER_W, CELL_H);
+  g.fillStyle = INK;
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.font = "900 20px Arial, sans-serif";
-  g.fillText("WANTED", middle, y + 20, 88);
+  g.fillText("WANTED!", middle, y + 20, 88);
   g.fillStyle = "#8d8471";
   g.fillRect(middle - 26, y + 34, 52, 58);
   g.fillStyle = "#3a342c";
@@ -105,15 +115,15 @@ function paintWanted(g: CanvasRenderingContext2D, x: number, y: number): void {
 
 /** Jamal's poster: a black cat's face and her name. */
 function paintLostCat(g: CanvasRenderingContext2D, x: number, y: number): void {
-  const middle = x + CELL_W * 0.2;
+  const middle = x + POSTER_W / 2;
   g.fillStyle = "#fbfaf4";
-  g.fillRect(x, y, CELL_W * 0.4, CELL_H);
+  g.fillRect(x, y, POSTER_W, CELL_H);
   g.fillStyle = "#c0261f";
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.font = "900 18px Arial, sans-serif";
   g.fillText("LOST CAT", middle, y + 18, 88);
-  g.fillStyle = "#1c1b1f";
+  g.fillStyle = INK;
   g.beginPath();
   g.arc(middle, y + 64, 22, 0, Math.PI * 2);
   g.moveTo(middle - 22, y + 58);
@@ -126,7 +136,7 @@ function paintLostCat(g: CanvasRenderingContext2D, x: number, y: number): void {
   g.fillStyle = "#d8c23a";
   g.fillRect(middle - 13, y + 58, 8, 6);
   g.fillRect(middle + 5, y + 58, 8, 6);
-  g.fillStyle = "#1c1b1f";
+  g.fillStyle = INK;
   g.font = "900 16px Arial, sans-serif";
   g.fillText("PEPPER", middle, y + 108, 88);
 }
@@ -138,7 +148,7 @@ export function paintSignAtlas(g: CanvasRenderingContext2D): void {
     paintPrint(g, x, y, print);
   }
   const white = originOf("white");
-  g.fillStyle = "#ffffff";
+  g.fillStyle = WHITE;
   g.fillRect(white.x, white.y, CELL_W, CELL_H);
   const tag = originOf("tag");
   paintTag(g, tag.x, tag.y);
