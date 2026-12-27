@@ -7,7 +7,7 @@ import { ARREST } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { type AtDoor, blankAtDoor, copAtDoor, PAIR_SECONDS, pairDoorOpenness, PLAYER_IN_SECONDS, suspectAtDoor } from "./car-boarding.ts";
-import { ESCORT_TO, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
+import { ESCORT_TO, isHeldMode, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
 import { roundCar } from "./round-car.ts";
 import { BOARD_REACH, CAR_BOARD_SECONDS, COPS_PER_CASE, DOOR_APPROACH, CRIME_STEP_SECONDS, ESCORT_AHEAD_DISTANCE, ESCORT_ARRIVE, ESCORT_MIN_DISTANCE, ESCORT_SECONDS, FOOT_COP_COUNT, LAST_NODE_APPROACH, MAX_SUBJECTS, STATION_ESCORT_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { COP_MODE, type FootCops } from "./foot-cops.ts";
@@ -19,6 +19,9 @@ const SETTLE_SECONDS = 0.3;
 
 /** Aboard for less than this (s) they were not driven anywhere. */
 const SHORTEST_RIDE = 1;
+
+/** The car is gone from where the two are getting in or out once its door is this far (m) from where it was. */
+const CAR_MOVED = 0.5;
 
 /** The police station's door, where the law takes the arrested. */
 type Station = { readonly x: number; readonly z: number };
@@ -118,7 +121,7 @@ export class Arrests {
     this.cops.aimZ[cop] = walkers.z[walker]!;
   }
 
-  /** The cuffs are on: with a station, her cop leads her to a patrol car (the case's at its scene, else his own, called to them), they get in, he drives her to the station and they walk in at its door (on foot all the way when no car can be had); else he leads her to the sidewalk node at least `ESCORT_MIN_DISTANCE` m off that is nearest a point `ESCORT_AHEAD_DISTANCE` m ahead of him. */
+  /** The cuffs are on: with a station, her cop leads her to a patrol car (the case's at its scene, else his own, called to them), they get in, he drives her to the station and they walk in at its door (on foot all the way when no car can be had, or another cop has his suspect at the case's); else he leads her to the sidewalk node at least `ESCORT_MIN_DISTANCE` m off that is nearest a point `ESCORT_AHEAD_DISTANCE` m ahead of him. */
   escort(caseIndex: number, slot: number, seconds: number): void {
     const { table, walkers, cops } = this;
     const cop = table.holder[slot]!;
@@ -131,13 +134,20 @@ export class Arrests {
     this.sendOtherCopsBack(caseIndex, cop);
     const cars = this.hooks.cars();
     const car = cars === null ? -1 : cars.carForArrest(caseIndex, cop, walkers.x[cop]!, walkers.z[cop]!, seconds);
-    if (cars === null || car < 0 || !cars.doorSpot(car, this.door)) {
+    if (cars === null || car < 0 || this.hasPair(car) || !cars.doorSpot(car, this.door)) {
       this.walkToStation(slot, cop, seconds, this.station);
       return;
     }
     table.carOf[slot] = car;
     this.leadTo(slot, cop, ESCORT_TO.car, this.door.x, this.door.z);
     cops.leaveSidewalkFor(cop, DOOR_APPROACH);
+  }
+
+  /** Whether a cop and his suspect are on their way to car `car`, or at it, or in it: it takes one pair, and is let go once they are out of it. */
+  private hasPair(car: number): boolean {
+    const { table } = this;
+    for (let slot = 0; slot < table.mode.length; slot++) if (table.carOf[slot] === car && isHeldMode(table.mode[slot]!)) return true;
+    return false;
   }
 
   /** Once a grid step, after the cops moved: each led-away suspect walks at her cop's right; where he has led her she is gone from the street (or in the car, or at the station's door) and he runs on for the case. */
@@ -308,28 +318,28 @@ export class Arrests {
 
   /** In or out of the car: when both are done they are in (off the street, the car driving off) or out (led on to the station's door). */
   private stepDoor(slot: number, mode: number, seconds: number): void {
-    const { table, cops, station } = this;
+    const { table, station } = this;
     const cars = this.hooks.cars();
     const car = table.carOf[slot]!;
     const cop = table.holder[slot]!;
     const boarding = mode === SUBJECT_MODE.boarding;
-    const clock = seconds - table.since[slot]!;
     if (cars === null || station === null) return;
-    this.standAtDoor(slot, cop, seconds);
-    if (clock < PAIR_SECONDS[boarding ? "boarding" : "alighting"]) return;
-    cars.openDoor(car, 0);
-    if (boarding && cars.convey(car, station.x, station.z, seconds)) {
-      table.mode[slot] = SUBJECT_MODE.conveyed;
-      table.since[slot] = seconds;
-      cops.ride(cop);
-      this.sendOtherCopsBack(Math.floor(slot / SUBJECTS_PER_CASE), cop);
+    if (!this.isCarThere(slot, cars)) {
+      this.leaveCar(slot, cars, station, seconds);
       return;
     }
-    // The car finds no way: they get out of it again, on every peer, and walk.
-    if (boarding && this.letOut(slot, car, seconds)) return;
+    this.standAtDoor(slot, cop, seconds);
+    if (seconds - table.since[slot]! < PAIR_SECONDS[boarding ? "boarding" : "alighting"]) return;
+    cars.openDoor(car, 0);
+    if (boarding) {
+      // The car finds no way: they get out of it again, on every peer, and walk.
+      if (cars.convey(car, station.x, station.z, seconds)) this.rideOff(slot, seconds);
+      else this.letOut(slot, cars, station, seconds);
+      return;
+    }
     table.carOf[slot] = -1;
     cars.finishRide(car, seconds);
-    if (this.wasDriven[slot] === 1 && !boarding && table.isPlayerSlot(slot)) {
+    if (this.wasDriven[slot] === 1 && table.isPlayerSlot(slot)) {
       this.hooks.raise(Math.floor(slot / SUBJECTS_PER_CASE), slot);
       this.finishCustody(slot, cop, seconds);
       return;
@@ -338,25 +348,68 @@ export class Arrests {
     this.roundsCar[slot] = 1;
   }
 
+  /** The two are in the car, off the street, and it drives off. */
+  private rideOff(slot: number, seconds: number): void {
+    const cop = this.table.holder[slot]!;
+    this.table.mode[slot] = SUBJECT_MODE.conveyed;
+    this.table.since[slot] = seconds;
+    this.cops.ride(cop);
+    this.sendOtherCopsBack(Math.floor(slot / SUBJECTS_PER_CASE), cop);
+  }
+
   /** Car `carSlot` has come to the station, or a client heard it let its riders out: the suspects it carries (a client's may still be getting in) get out at its door with their cops. */
   alight(carSlot: number, seconds: number): void {
-    const { table } = this;
+    const { table, station } = this;
+    const cars = this.hooks.cars();
+    if (cars === null || station === null) return;
     for (let slot = 0; slot < table.mode.length; slot++) {
       const mode = table.mode[slot]!;
-      if ((mode === SUBJECT_MODE.conveyed || mode === SUBJECT_MODE.boarding) && table.carOf[slot] === carSlot) this.letOut(slot, carSlot, seconds);
+      if ((mode === SUBJECT_MODE.conveyed || mode === SUBJECT_MODE.boarding) && table.carOf[slot] === carSlot) this.letOut(slot, cars, station, seconds);
     }
   }
 
-  /** The suspect of subject slot `slot` and her cop start getting out of car `car`, where it stands; false when it has no door here. */
-  private letOut(slot: number, car: number, seconds: number): boolean {
+  /** The suspect of subject slot `slot` and her cop start getting out of their car, where it stands: a car that has driven them nowhere has to be where they got in. */
+  private letOut(slot: number, cars: ArrestCars, station: Station, seconds: number): void {
     const { table } = this;
-    const cars = this.hooks.cars();
-    if (cars === null || !cars.doorSpot(car, this.door)) return false;
+    const car = table.carOf[slot]!;
     // A client that has just had them driven off hears at that second that they were not.
-    this.wasDriven[slot] = table.mode[slot] === SUBJECT_MODE.conveyed && seconds - table.since[slot]! >= SHORTEST_RIDE ? 1 : 0;
+    const driven = table.mode[slot] === SUBJECT_MODE.conveyed && seconds - table.since[slot]! >= SHORTEST_RIDE;
+    if (driven ? !cars.doorSpot(car, this.door) : !this.isCarThere(slot, cars)) {
+      this.leaveCar(slot, cars, station, seconds);
+      return;
+    }
+    this.wasDriven[slot] = driven ? 1 : 0;
     this.takeToDoor(slot, table.holder[slot]!, seconds, SUBJECT_MODE.alighting, false);
     this.hooks.alighted(slot, cars.carIndexOf(car));
-    return true;
+  }
+
+  /** Whether the car the suspect of subject slot `slot` is getting into or out of still has its door where they started; `door` is where it has it. */
+  private isCarThere(slot: number, cars: ArrestCars): boolean {
+    return cars.doorSpot(this.table.carOf[slot]!, this.door) && hypot2(this.door.x - this.doorX[slot]!, this.door.z - this.doorZ[slot]!) <= CAR_MOVED;
+  }
+
+  /** Somebody drove the car off from under the two, or knocked it away: they are on foot from where they stand, and its door is his. */
+  private leaveCar(slot: number, cars: ArrestCars, station: Station, seconds: number): void {
+    const { table } = this;
+    const car = table.carOf[slot]!;
+    if (table.mode[slot] !== SUBJECT_MODE.alighting) this.hooks.alighted(slot, cars.carIndexOf(car));
+    table.carOf[slot] = -1;
+    cars.finishRide(car, seconds);
+    this.walkToStation(slot, table.holder[slot]!, seconds, station);
+  }
+
+  /** The suspect of subject slot `slot` is let go. At the car's door, getting in or out: the door is shut, the car is done with, every peer hears that nobody rides in it, and her cop, unless he is down, is free for his case. */
+  breakOff(slot: number, seconds: number): void {
+    const { table } = this;
+    const mode = table.mode[slot]!;
+    const cars = this.hooks.cars();
+    if (cars === null || (mode !== SUBJECT_MODE.boarding && mode !== SUBJECT_MODE.alighting)) return;
+    const car = table.carOf[slot]!;
+    cars.openDoor(car, 0);
+    cars.finishRide(car, seconds);
+    if (mode === SUBJECT_MODE.boarding) this.hooks.alighted(slot, cars.carIndexOf(car));
+    table.carOf[slot] = -1;
+    this.cops.resume(table.holder[slot]!);
   }
 
   private walkToStation(slot: number, cop: number, seconds: number, station: Station): void {

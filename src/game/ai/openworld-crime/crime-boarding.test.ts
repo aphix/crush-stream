@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { must } from "../../kernel/must.test-util.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
 import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
-import { SUBJECT_MODE } from "./case-table.ts";
-import { harness, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
+import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
+import { CAR_LINGER_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
+import { bustedResidents, harness, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
+import { COP_MODE } from "./foot-cops.ts";
 
 const CRIMINAL = 1;
+const [FIRST_FIGHTER, SECOND_FIGHTER] = [0, 1];
 const CRIME_X = 60;
 /** The one car of the street, by its place in the engine's list and as the law's first case car. */
 const CAR = 0;
@@ -84,5 +88,81 @@ describe("given a cop and his suspect at the driver's door of his patrol car", (
       }
       expect(furthest, "control: he steps back (m)").toBeGreaterThan(0.7);
     }
+  });
+
+  it("when the cop is shot as they get in, then the door is shut, every peer is told that nobody rides in the car, it is let go a while after, and she is free (it stood there for good with its door open)", () => {
+    const run = arrestWithCar();
+    const { table, cops } = run.scene.foot;
+    runTo(run, SUBJECT_MODE.boarding, 1.5);
+    const cop = table.holder[0]!;
+    expect(streetOf(run).doorRadians[CAR], "control: the door is open").toBeGreaterThan(0.5);
+    run.scene.shootCop(cop, 1, 0, run.now);
+    expect(table.mode[0], "she is out of the law's hands").toBe(SUBJECT_MODE.free);
+    expect(cops.mode[cop], "the cop is down").toBe(COP_MODE.down);
+    expect(streetOf(run).doorRadians[CAR], "the door (rad)").toBe(0);
+    expect(run.alighteds, "told once").toHaveLength(1);
+    expect(run.alighteds[0]!.resident, "of her").toBe(CRIMINAL);
+    expect(run.alighteds[0]!.car, "and that car").toBe(CAR);
+    runFor(run, CAR_LINGER_SECONDS + 1);
+    expect(streetOf(run).released, "the car is let go").toContain(CAR);
+    expect(streetOf(run).doorRadians[CAR], "its door still shut (rad)").toBe(0);
+  });
+
+  it("when the cop is shot as they get out at the station, then the door is shut and the car is let go a while after (it stood at the station for good with its door open)", () => {
+    const run = arrestWithCar();
+    runTo(run, SUBJECT_MODE.alighting, 1.8);
+    run.scene.shootCop(run.scene.foot.table.holder[0]!, 1, 0, run.now);
+    expect(streetOf(run).doorRadians[CAR], "the door (rad)").toBe(0);
+    expect(run.alighteds, "told as they started getting out, not again").toHaveLength(1);
+    runFor(run, CAR_LINGER_SECONDS + 1);
+    expect(streetOf(run).released, "the car is let go").toContain(CAR);
+  });
+
+  it("when somebody drives the car off as they get in, then they walk to the station from where they stand and leave its door alone, and every peer is told that nobody rides in it (they were taken along to wherever it was)", () => {
+    const run = arrestWithCar();
+    const { table, walkers } = run.scene.foot;
+    runTo(run, SUBJECT_MODE.boarding, 1.5);
+    const street = streetOf(run);
+    const from = [table.holder[0]!, FOOT_COP_COUNT].map((walker) => ({ walker, x: walkers.x[walker]!, z: walkers.z[walker]! }));
+    street.tripX[CAR] = Number.NaN;
+    street.snaps[CAR]!.vz = -10;
+    runFor(run, 0.2);
+    /** An angle the law never sets: his own hand on the door from here on. */
+    const HIS = 0.123;
+    street.doorRadians[CAR] = HIS;
+    runFor(run, PAIR_SECONDS.boarding);
+    expect(table.mode[0], "led on").toBe(SUBJECT_MODE.escorted);
+    expect(table.escortTo[0], "to the station").toBe(ESCORT_TO.station);
+    for (const { walker, x, z } of from) expect(hypot2(walkers.x[walker]! - x, walkers.z[walker]! - z), `walker ${walker}: from where it stood (m; the car is 40 off)`).toBeLessThan((PAIR_SECONDS.boarding + 0.2) * ESCORT_SPEED + 1);
+    expect(street.doorRadians[CAR], "the door is his (rad)").toBe(HIS);
+    expect(run.alighteds, "told once").toHaveLength(1);
+    runUntil(run, STAGE_LIMIT_SECONDS, () => run.busts.length > 0);
+    expect(bustedResidents(run), "she gets there").toBe(String(CRIMINAL));
+  });
+});
+
+describe("given two who have fought, each led away by a cop of his own, and the one patrol car of their case", () => {
+  it("when the first pair has got out at the station and the car is let go, then the other pair has walked: a car takes one pair (they were after it still, and the law threw at a car that was gone)", () => {
+    /** So far (m) from the car that the first pair has gone in it, and the car been let go, before the second would have come to it. */
+    const FARTHER = 30;
+    const run = harness([CRIME_X, CRIME_X - FARTHER, 0], { station: true, withCars: true });
+    const street = streetOf(run);
+    street.leaseAt = { x: CRIME_X, z: -20, yaw: 0 };
+    run.offences.x[FIRST_FIGHTER] = CRIME_X;
+    run.offences.x[SECOND_FIGHTER] = CRIME_X - FARTHER;
+    run.offences.startFight(FIRST_FIGHTER, SECOND_FIGHTER);
+    const { table } = run.scene.foot;
+    runUntil(run, STAGE_LIMIT_SECONDS, () => table.phase[0] !== CASE_PHASE.free);
+    run.offences.endFight(FIRST_FIGHTER, SECOND_FIGHTER);
+    runTo(run, SUBJECT_MODE.escorted, 0, 0);
+    runTo(run, SUBJECT_MODE.escorted, 0, 1);
+    const ways = table.escortTo.subarray(0, 2).join(" ");
+    runUntil(run, STAGE_LIMIT_SECONDS, () => street.released.length > 0);
+    // The other pair's walk went on for a while after the car was let go.
+    runFor(run, 5);
+    expect(street.released, "the car is let go").toContain(CAR);
+    expect(ways, "one pair to the car, the other to the station").toBe(`${ESCORT_TO.car} ${ESCORT_TO.station}`);
+    runUntil(run, STAGE_LIMIT_SECONDS, () => run.busts.length > 1);
+    expect(bustedResidents(run), "both are at the station").toBe(`${FIRST_FIGHTER},${SECOND_FIGHTER}`);
   });
 });

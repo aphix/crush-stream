@@ -188,6 +188,32 @@ describe("given a client whose own law is walking an arrested civilian to the st
     expect(guest.poses.shown[CRIMINAL], "seen").toBe(1);
   });
 
+  it.each([
+    ["her own cop here", true],
+    ["another cop here", false],
+  ] as const)("when the host's cop is shot as they get in and this peer hears it a second late, the two in the car by its own clock, then nobody stays hidden: the host's word is of %s", (_whose, isHers) => {
+    const run = hostArrest();
+    runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
+    runFor(run, PAIR_SECONDS.boarding - 0.4);
+    run.scene.shootCop(run.scene.foot.table.holder[0]!, 1, 0, run.now);
+    expect(run.alighteds, "the engine is told that she does not ride").toHaveLength(1);
+
+    const { guest, rides } = guestArrest(carAtStation());
+    const { table, cops } = guest.scene.foot;
+    runUntilLawSecond(guest, run.rodes[0]!.seconds);
+    hear(guest, rides, logOf(EVENT_KIND.arrestRide, run.rodes[0]!));
+    runUntilLawSecond(guest, run.alighteds[0]!.seconds + 1);
+    expect(table.mode[0], "control: in the car by this peer's clock").toBe(SUBJECT_MODE.conveyed);
+    const hers = table.holder[0]!;
+    guest.scene.hearCopDown(isHers ? hers : (hers + 1) % 3, run.copDowns[0]!.seconds);
+    runFor(guest, 1 / CRIME_HZ);
+    hear(guest, rides, Float64Array.from([...logOf(EVENT_KIND.arrestRide, run.rodes[0]!), ...logOf(EVENT_KIND.arrestAlight, run.alighteds[0]!)]));
+    runFor(guest, 0.2);
+    expect(guest.poses.shown[CRIMINAL], "she is seen").toBe(1);
+    expect(table.mode[0], isHers ? "let go, as on the host" : "they get out").toBe(isHers ? SUBJECT_MODE.free : SUBJECT_MODE.alighting);
+    expect(cops.onStreet(hers), "her cop is down with the host's, else out of the car").toBe(!isHers);
+  });
+
   it("when the log that had her get in is read again while she is led away in a later arrest, then the old ride takes her no more", () => {
     const { rode } = hostTold();
     const { guest, rides } = guestArrest(carAtStation());

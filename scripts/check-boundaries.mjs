@@ -254,7 +254,7 @@ const HOT = {
   "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses"],
   "src/game/engine/engine-openworld-arrest-rides.ts": ["hear"],
   "src/game/ai/openworld-crime/crime-poses.ts": ["overlaySuspects", "fillCopPoses", "writeArrestActivity", "drawnByLaw", "standOnStoop", "liftHeard"],
-  "src/game/ai/openworld-crime/arrests.ts": ["grip", "escort", "step", "stepEscort", "stepToCar", "stepDoor", "alight", "takeToDoor", "nodeAhead", "finishEscort", "walkToStation", "leadTo", "leadAlongStreet", "sendOtherCopsBack", "sendCopBack", "readAtDoor", "standAtDoor", "poseAtDoor", "isAboard", "stepRoundCar", "swingDoors"],
+  "src/game/ai/openworld-crime/arrests.ts": ["grip", "escort", "step", "stepEscort", "stepToCar", "stepDoor", "alight", "takeToDoor", "nodeAhead", "finishEscort", "walkToStation", "leadTo", "leadAlongStreet", "sendOtherCopsBack", "sendCopBack", "readAtDoor", "standAtDoor", "poseAtDoor", "isAboard", "stepRoundCar", "swingDoors", "hasPair", "rideOff", "letOut", "isCarThere", "leaveCar", "breakOff"],
   "src/game/ai/openworld-crime/round-car.ts": ["roundCar"],
   "src/game/ai/openworld-crime/car-boarding.ts": ["eased", "act", "stand", "copAtDoor", "suspectAtDoor", "copDoorOpenness", "pairDoorOpenness"],
   "src/game/ai/openworld-crime/patrol-cars.ts": ["step", "stepToScene", "stepToStation", "stepPursuit", "driveSlot", "followStreets", "convey", "keepHome", "carForArrest", "isStill", "finishRide", "driveHome"],
