@@ -1,13 +1,18 @@
-import { GRAVE_MAX, MOURNER_SPOTS } from "../../world/openworld/graveyard.ts";
+import { GRAVE_MAX, MOURNER_SPOTS, MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { ALONE_AGE, birthDayFor } from "./civilian-ages.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
+  DECISION_HZ,
   FLAG,
   GENDER,
   GRAVE_FIELD,
   GRAVE_FIELDS,
   NEVER_TICK,
   NO_PLACE,
+  PURPOSE,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   SPECIES,
@@ -18,7 +23,10 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, packName } from "./civilian-names.ts";
+import { sendResidentTo } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { longestWalkOutTicks } from "./society-aisle.ts";
+import { walkMetres } from "./society-cars.ts";
 import { drawFamilyName, drawGender } from "./society.ts";
 import { ageOf, noteEvent } from "./society-day.ts";
 
@@ -86,6 +94,40 @@ function funeralOf(state: CityState, resident: number, tick: number): number {
 
 function funeralEnd(begins: number): number {
   return begins + FUNERAL_MINUTES * TICKS_PER_GAME_MINUTE;
+}
+
+/** Decision ticks a mourner takes from the graveyard's gate to her spot at the grave, at her own pace. */
+function graveWalkTicks(state: CityState, resident: number, graveyard: number): number {
+  const ways = mournerWays(state.map.places[graveyard]!);
+  const way = mournerWay(intAt(state, resident, RESIDENT_INT.funeral), intAt(state, resident, RESIDENT_INT.funeralSpot));
+  return Math.ceil(((ways[way + MOURNER_WAY.pathMetres]! + ways[way + MOURNER_WAY.rowMetres]!) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
+}
+
+/** Mourners are at the grave this long before the funeral begins, and nobody sets out who would miss more than half of it. */
+const FUNERAL_LEAD_TICKS = 5 * TICKS_PER_GAME_MINUTE;
+const LATEST_ARRIVAL_TICKS = (FUNERAL_MINUTES / 2) * TICKS_PER_GAME_MINUTE;
+
+/** The tick `resident` has to leave `from` at for the funeral she is asked to, or `NEVER_TICK` when there is none she can still get to from `tick` on. */
+export function funeralLeaveTick(state: CityState, resident: number, from: number, tick: number): number {
+  const begins = funeralOf(state, resident, tick);
+  const graveyard = state.index.placeByName.get(PLACE_NAMES.graveyard);
+  if (begins === NEVER_TICK || graveyard === undefined || from === graveyard) return NEVER_TICK;
+  const metres = walkMetres(state, from, graveyard);
+  if (metres < 0) return NEVER_TICK;
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const walk = Math.ceil((metres / pace) * DECISION_HZ) + longestWalkOutTicks(state, resident, from) + graveWalkTicks(state, resident, graveyard);
+  return tick + walk > begins + LATEST_ARRIVAL_TICKS ? NEVER_TICK : begins - walk - FUNERAL_LEAD_TICKS;
+}
+
+/** A funeral `resident` is asked to and has to set out for now: she walks to the grave, stands there until it is over and is back at the gate as her stay ends. */
+export function attendFuneral(state: CityState, resident: number, tick: number, current: number): boolean {
+  if (tick < funeralLeaveTick(state, resident, current, tick)) return false;
+  const graveyard = state.index.placeByName.get(PLACE_NAMES.graveyard)!;
+  const over = funeralEnd(funeralOf(state, resident, tick)) + graveWalkTicks(state, resident, graveyard);
+  if (!sendResidentTo(state, resident, tick, graveyard, PURPOSE.funeral, over - tick)) return false;
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, over);
+  return true;
 }
 
 function isFamilyOf(state: CityState, other: number, dead: number): boolean {

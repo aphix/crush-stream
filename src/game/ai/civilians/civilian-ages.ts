@@ -8,7 +8,7 @@ const LIFE_YEARS = 80;
 export const YEARS_PER_DAY = LIFE_YEARS / LIFE_DAYS;
 
 /** Ages (years) at which a baby walks by a grown-up's hand, a child goes out alone, a child is a teenager, a teenager is grown up. */
-const WALK_AGE = 3;
+export const WALK_AGE = 3;
 export const ALONE_AGE = 10;
 const TEEN_AGE = 13;
 export const ADULT_AGE = 18;
@@ -34,7 +34,11 @@ function statureOf(age: number): number {
   return STATURES[step - 1]! + ((STATURES[step]! - STATURES[step - 1]!) * (age - from)) / (STATURE_YEARS[step]! - from);
 }
 
-const CHILD_LEAST_PACE = 0.5;
+/** `statureOf` by whole years of age, read for every person every frame. */
+export const OLDEST_DRAWN = 127;
+export const STATURE_OF_AGE = Float32Array.from({ length: OLDEST_DRAWN + 1 }, (_, age) => statureOf(age));
+
+const CHILD_LEAST_PACE = 0.65;
 const OLD_LOSS_PER_YEAR = 0.015;
 const OLD_LEAST_PACE = 0.5;
 

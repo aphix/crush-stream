@@ -51,6 +51,11 @@ export function isCounterVenue(venue: number): boolean {
   return COUNTER_BY_VENUE[venue] === 1;
 }
 
+/** Venues whose room people who do not work there are drawn in: served at a counter, or straight to a seat (a school's desks). */
+export function hasRoomFor(venue: number): boolean {
+  return COUNTER_BY_VENUE[venue] === 1 || SEATED_BY_VENUE[venue] === 1;
+}
+
 /** One byte per purpose, 1 for walks that end standing at a door in the street rather than inside (drawn there, and witnessed): the drawing asks of every civilian every frame. */
 const OUTDOOR_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.outdoor);
 

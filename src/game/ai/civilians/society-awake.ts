@@ -33,18 +33,32 @@ export function sleepsAt(restWeight: number, resident: number): boolean {
   return restWeight >= bedtimeOf(resident);
 }
 
+/** The rest weight of the tick last asked for: every resident at home asks it, every frame. */
+const night = { tick: -1, startHour: -1, weight: 0 };
+
+/** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
+export function isAsleep(state: CityState, resident: number, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]!) return false;
+  if (night.tick !== tick || night.startHour !== state.startHour) {
+    night.tick = tick;
+    night.startHour = state.startHour;
+    night.weight = restWeightAt(tick, state.startHour);
+  }
+  return sleepsAt(night.weight, resident);
+}
+
 /** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep; capped at 255. */
 export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array): void {
   out.fill(0);
-  const rest = restWeightAt(tick, state.startHour);
   const ints = state.ints;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) continue;
     const place = ints[base + RESIDENT_INT.place]!;
     if (place === NO_PLACE || tick < ints[base + RESIDENT_INT.arriveTick]! || state.index.kindOf[place] !== PLACE_KIND.home) continue;
-    const resting = ints[base + RESIDENT_INT.home] === place && ints[base + RESIDENT_INT.legPurpose] === NEED.rest;
-    if (resting && sleepsAt(rest, resident)) continue;
+    if (isAsleep(state, resident, tick)) continue;
     if (out[place]! < 255) out[place]!++;
   }
 }

@@ -41,6 +41,7 @@ import {
   ROLL_RANGE,
   SPECIES,
   STREAM,
+  WOUND_DEATH_CHANCE,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
@@ -74,6 +75,14 @@ function isLivingPerson(state: CityState, resident: number): boolean {
   return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
 }
 
+/** Whether someone whose stay in hospital ends at `tick` died there of being run down or beaten: they are dead from now. */
+export function diesOfWounds(state: CityState, resident: number, tick: number): boolean {
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;
+  if (residentDraws(state.seed, resident, STREAM.wound, intAt(state, resident, RESIDENT_INT.knockTick))() >= WOUND_DEATH_CHANCE) return false;
+  die(state, resident, tick);
+  return true;
+}
+
 /** The lowest free slot after the named residents (a dead resident's, or one never lived in), or -1. */
 function firstFreeSlot(state: CityState): number {
   for (let slot = state.cast.length; slot < state.capacity; slot++) if (intAt(state, slot, RESIDENT_INT.alive) === 0) return slot;
@@ -104,7 +113,7 @@ function rehomeOrphans(state: CityState, home: number, day: number, tick: number
 }
 
 /** `resident` dies at `tick`: a funeral is set, the family mourns, the home, the bed and the job are free, and children left alone are taken in. */
-export function die(state: CityState, resident: number, tick: number): void {
+function die(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   holdFuneral(state, resident, tick);
   releaseSeat(state, resident);

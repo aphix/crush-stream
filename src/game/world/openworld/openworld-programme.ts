@@ -81,7 +81,7 @@ const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style:
 const CHURCH: Venue = { name: "St. Brendan's Church", style: "church", kind: PLACE_KIND.hangout, sector: SECTOR.worship, lots: 3, shopGround: false, storeys: 3, hours: [7, 20] };
 const INFILL: Venue = { name: "Moore Street Lofts", style: "infill", kind: PLACE_KIND.home, sector: SECTOR.residential, lots: 2, shopGround: false, storeys: 4 };
 /** The school, across Moore St from the park, in an office's brick and glass. */
-const SCHOOL: Venue = { ...SHOP, name: PLACE_NAMES.school, style: "office", kind: PLACE_KIND.work, sector: SECTOR.education, hours: [8, 15], interior: "school" };
+const SCHOOL: Venue = { ...SHOP, name: PLACE_NAMES.school, style: "office", kind: PLACE_KIND.work, sector: SECTOR.education, hours: [9, 15], interior: "school" };
 
 /** The block rows, north to south. */
 const ROW = { A: 0, B: 1, C: 2 } as const;

@@ -1,4 +1,4 @@
-import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PREFAB } from "../constants.ts";
 import { HOOP_FENCE } from "../street-kit.ts";
 import type { Lots } from "./openworld-layout.ts";
@@ -57,6 +57,36 @@ function mournerSpot(plot: Plot, grave: number, spot: number, out: GravePoint): 
 /** The point of the graveyard's path that a mourner of stone `grave` turns off at. */
 function graveTurn(plot: Plot, grave: number, spot: number, out: GravePoint): void {
   plotPoint(plot, rowDeep(grave) - MOURNER_ROWS[Math.floor(spot / MOURNERS_A_ROW)]!, 0, out);
+}
+
+/** One mourner's way in `mournerWays`: the point she turns off the path at, the spot she stands at, her yaw up the path, along the row and at the stone, and the metres up the path and along the row. */
+export const MOURNER_WAY = { turnX: 0, turnZ: 1, x: 2, z: 3, pathYaw: 4, rowYaw: 5, stoneYaw: 6, pathMetres: 7, rowMetres: 8 } as const;
+const MOURNER_WAY_FLOATS = 9;
+const WAYS = new WeakMap<object, Float32Array>();
+
+/** Every way from the gate to a mourner's spot, worked out once a map: they are read every frame of a funeral. */
+export function mournerWays(plot: Plot): Float32Array {
+  const known = WAYS.get(plot);
+  if (known !== undefined) return known;
+  const ways = new Float32Array(GRAVE_MAX * MOURNER_SPOTS * MOURNER_WAY_FLOATS);
+  const gate = { x: 0, z: 0, yaw: 0 };
+  const turn = { x: 0, z: 0, yaw: 0 };
+  const spot = { x: 0, z: 0, yaw: 0 };
+  plotPoint(plot, 0, 0, gate);
+  for (let at = 0; at < GRAVE_MAX * MOURNER_SPOTS; at++) {
+    const grave = Math.floor(at / MOURNER_SPOTS);
+    graveTurn(plot, grave, at % MOURNER_SPOTS, turn);
+    mournerSpot(plot, grave, at % MOURNER_SPOTS, spot);
+    const rowYaw = detAtan2(spot.x - turn.x, spot.z - turn.z);
+    ways.set([turn.x, turn.z, spot.x, spot.z, gate.yaw, rowYaw, spot.yaw, hypot2(turn.x - gate.x, turn.z - gate.z), hypot2(spot.x - turn.x, spot.z - turn.z)], at * MOURNER_WAY_FLOATS);
+  }
+  WAYS.set(plot, ways);
+  return ways;
+}
+
+/** Where the way to spot `spot` at the city's grave number `serial` starts in `mournerWays`. */
+export function mournerWay(serial: number, spot: number): number {
+  return ((serial % GRAVE_MAX) * MOURNER_SPOTS + spot) * MOURNER_WAY_FLOATS;
 }
 
 type FenceProp = { prefab: typeof PREFAB.hoopFence; x: number; z: number; yaw: number };

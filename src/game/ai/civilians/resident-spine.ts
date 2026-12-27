@@ -103,7 +103,7 @@ export const PURPOSES = {
   // LifeCycle
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-school.ts#goToSchool"] },
   schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-school.ts#goToSchool"] },
-  funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#keepDuty"] },
+  funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-funerals.ts#attendFuneral"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -249,6 +249,6 @@ export const VENUES = {
   park: { about: "a park or hangout", hours: null, seated: false, counter: false },
   transit: { about: "a bus stop", hours: null, seated: false, counter: false },
   // LifeCycle
-  school: { about: "the school, its pupils at their desks", hours: [8, 15], seated: true, counter: true },
+  school: { about: "the school, its pupils at their desks", hours: [9, 15], seated: true, counter: false },
   graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;

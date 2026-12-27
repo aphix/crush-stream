@@ -3,6 +3,7 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { laneOf, roomPoints, SPOT_FLOATS, spotTable, StandSpot } from "./society-seats.ts";
+import { isCounterVenue } from "./society-venues.ts";
 
 /** Slots of `AISLE_WALK`: the walk's ends and the share of it walked (in), its point, heading, metres walked and length (out), what the steps below hand each other, and a stay's seconds for `planRoom` (in). */
 export const WALK = { fromX: 0, fromZ: 1, toX: 2, toZ: 3, share: 4, x: 5, z: 6, yaw: 7, walked: 8, length: 9, x0: 10, z0: 11, x1: 12, z1: 13, t: 14, metres: 15, stay: 16 } as const;
@@ -282,7 +283,7 @@ function copySpot(from: StandSpot, to: StandSpot): void {
   to.point = from.point;
 }
 
-/** Where a resident in a room buys and ends: staff at their clerk's spot, a customer at her standing spot by the counter (buying there), or at her seat, her spot of standing room or the lane for a short stop (buying on the lane first). False: she holds nothing to walk to. */
+/** Where a resident in a room buys and ends: staff at their clerk's spot, a customer at her standing spot by the counter (buying there), or at her seat, her spot of standing room or the lane for a short stop (buying on the lane first), a pupil at her desk with nothing bought. False: she holds nothing to walk to. */
 function roomEnds(state: CityState, resident: number, place: number, worker: boolean, spot: number): boolean {
   ROOM.buy = worker ? 0 : ACTIVITY_SECONDS.buy;
   const own = spot - state.venues.seatCount[place]!;
@@ -295,6 +296,14 @@ function roomEnds(state: CityState, resident: number, place: number, worker: boo
     return true;
   }
   if (worker) return false;
+  if (!isCounterVenue(state.venues.venueOf[place]!)) {
+    if (spot === NO_SEAT) return false;
+    leftSpotAt(state, resident, place, spot, ROOM.end);
+    copySpot(ROOM.end, ROOM.lane);
+    ROOM.buy = 0;
+    ROOM.kind = ROOM_END.seat;
+    return true;
+  }
   fromSpotTable(table, laneOf(resident), ROOM.lane);
   ROOM.kind = ROOM_END.loose;
   if (own >= 0) fromSpotTable(table, STAND_COLUMNS + own, ROOM.end);

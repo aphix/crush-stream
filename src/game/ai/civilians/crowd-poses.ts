@@ -10,6 +10,10 @@ export type CrowdPoses = {
   speed: Float32Array;
   look: Uint32Array;
   shown: Uint8Array;
+  /** 1 for someone asleep in bed: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress spot (`surfaceY` its top, `feetY` the floor), her head at the yaw's back. */
+  abed: Uint8Array;
+  /** Her age in years: her size, build and gait follow it. */
+  age: Uint8Array;
   /** What she is doing: an `ACTIVITY` code, 0 walking or standing. */
   activity: Uint8Array;
   /** Seconds since her activity began, the clip's own time. */
@@ -32,6 +36,9 @@ export type CrowdPoses = {
   lying: Uint8Array;
 };
 
+/** What a row that nobody ages (a cop, a medic, a player) is drawn as. */
+const GROWN_AGE = 30;
+
 export function createCrowdPoses(capacity: number): CrowdPoses {
   return {
     count: capacity,
@@ -42,6 +49,8 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     speed: new Float32Array(capacity),
     look: new Uint32Array(capacity),
     shown: new Uint8Array(capacity),
+    abed: new Uint8Array(capacity),
+    age: new Uint8Array(capacity).fill(GROWN_AGE),
     activity: new Uint8Array(capacity),
     activityClock: new Float32Array(capacity),
     activityLeft: new Float32Array(capacity).fill(ACTIVITY_OPEN_ENDED),

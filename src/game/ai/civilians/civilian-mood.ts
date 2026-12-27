@@ -89,8 +89,8 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const work = intAt(state, resident, RESIDENT_INT.work);
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
-  const state_ = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
-  return `${name}, ${age}${job}${state_} - ${purpose}${destination}, feeling ${mood}`;
+  const family = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
+  return `${name}, ${age}${job}${family} - ${purpose}${destination}, feeling ${mood}`;
 }
 
 function historyText(state: CityState, code: number, subject: number): string {
