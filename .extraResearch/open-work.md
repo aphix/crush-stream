@@ -16,6 +16,11 @@ reached `main` (with the planned way to bring each in). The landing itself is hi
   (one attempt timed out); the crash cam's second sight line on a sunk hit (ReelView) was timed by ReelView2 at 1.4 to 1.9
   times for a car-to-car pick; the tyre hold's re-round of the shells' normals on a near car (TiltDraw) was not timed. Plan:
   measure all three together with LooseBatch.
+- **Programs a frame, counted 2026-12-27** (node, High, 25 s into a crashed race): 42 switches in the main draw of figure-8, 41 of the city and 47 of the open
+  world by day, each opaque program drawn in one run. What is left are really different shaders (ground, roads, props, facades, paint, trims): order gives no more.
+- **Measured and NOT built: nodes that never draw, out of three's walks.** A frame visits 3,075 nodes in figure-8, 4,404 in the city and 2,509 in the open world (matrices,
+  draw walk and shadow walk together). 736, 1,104 and 571 of those visits are wheel and part seats the batches draw, 120, 149 and 104 are hull boxes and hook lines nobody sees: 27 to
+  28 % fewer visits, an estimated 0.01 to 0.02 ms on a desktop (not timed), so worth a try only if a phone's profile shows the walks.
 - **Stated costs of what is merged, for the owner:** the far clumps (SmallCuts), on a desktop at the full scenery share only:
   at most 30,000 triangles a course, no shadow, one draw a far kind on every race frame (dam-spine start: 206 to 209 draw
   calls, 250k to 280k triangles), about 58 ms more placement at a course's load.
