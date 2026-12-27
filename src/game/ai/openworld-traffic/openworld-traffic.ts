@@ -20,7 +20,7 @@ import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
 import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
-import type { CommuterFeed, PeopleField, TrafficSight, WalkerField } from "./traffic-sight.ts";
+import { clearAhead, type CommuterFeed, type PeopleField, type TrafficSight, type WalkerField } from "./traffic-sight.ts";
 
 export type { DrivenCar } from "./mover-fleet.ts";
 
@@ -132,6 +132,12 @@ export class OpenWorldTraffic {
   setWalkers(walkers: WalkerField | null): void {
     this.driver.walkers = walkers;
     this.context.walkers = walkers;
+  }
+
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    const { people, walkers } = this.driver;
+    return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
   }
 
   /** The phase and stage junction `junction` shows at crowd time `seconds` (`lightPhase`). */

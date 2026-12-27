@@ -40,6 +40,7 @@ function fakeTraffic() {
     },
     endEvade: (carIndex) => void calls.push(`endEvade ${carIndex}`),
     residentOf: (carIndex) => (carIndex === TRAFFIC_CAR_INDEX ? TRAFFIC_RESIDENT : -1),
+    clearOfPeople: (_x, _z, _yaw, look) => look,
   };
   return { traffic, calls, leased, driven, sirens, occupied };
 }

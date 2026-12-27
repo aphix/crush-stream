@@ -4,10 +4,11 @@ import { BUST, CRAWL } from "../constants.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
-import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
+import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_AVOID_SWATH, CROWD_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import { PursuitDriver } from "./pursuit-driver.ts";
+import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 
 /** A car's driver: the engine asks it each physics step and applies what it writes. */
 export type CarDriver = (self: AiCar, cars: readonly AiCar[], dt: number) => DriveInput;
@@ -43,6 +44,8 @@ export interface PatrolCarPorts {
   endEvade(index: number): void;
   /** The resident at the wheel of car `index`, -1 for none (the player). */
   driverOf(index: number): number;
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number;
 }
 
 interface PatrolHooks {
@@ -95,7 +98,7 @@ export class PatrolCars {
     this.seed = seed;
     this.ports = ports;
     this.hooks = hooks;
-    this.pursuit = new PursuitDriver(obstacles);
+    this.pursuit = new PursuitDriver(obstacles, ports);
     this.playerBustSeconds = playerBustSeconds;
     this.drivers = Array.from({ length: MAX_PATROL_CARS }, (_, slot): CarDriver => (self, cars, dt) => this.driveSlot(slot, self, cars, dt));
     this.stopDriver = () => this.brakeOut();
@@ -301,7 +304,10 @@ export class PatrolCars {
 
   private stepToScene(slot: number, seconds: number): void {
     const car = this.ports.snap(this.handle[slot]!);
-    const arrived = this.ports.arrived(this.handle[slot]!) || (hypot2(car.x - this.aimX[slot]!, car.z - this.aimZ[slot]!) <= CAR_ARRIVE_DISTANCE && hypot2(car.vx, car.vz) < CRAWL);
+    const gap = hypot2(car.x - this.aimX[slot]!, car.z - this.aimZ[slot]!);
+    // One that stops for the people round the scene has come as near as it gets: its cop walks the rest.
+    const kept = this.wheel[slot] === 1 && gap <= CROWD_ARRIVE_DISTANCE && this.ports.clearOfPeople(car.x, car.z, car.yaw, 2 * PERSON_GAP, CAR_AVOID_SWATH) < 2 * PERSON_GAP;
+    const arrived = this.ports.arrived(this.handle[slot]!) || ((gap <= CAR_ARRIVE_DISTANCE || kept) && hypot2(car.vx, car.vz) < CRAWL);
     if (arrived) {
       this.mode[slot] = PATROL_MODE.atScene;
       this.hooks.arrived(this.caseIndex[slot]!, car.x, car.z);

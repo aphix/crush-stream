@@ -30,6 +30,8 @@ export type TrafficApi = {
   /** Re-plans a leased car's trip along the streets from where it is to space `toSpot`; false (trip kept) when there is no way or the car is off the street. */
   redirect(handle: LeasedCar, toSpot: number): boolean;
   residentOf(carIndex: number): number;
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number;
 };
 
 /** The patrol cars' cars: leased from the traffic's pool as urgent trips from a space about `PATROL_START_DISTANCE` m from the scene to the space nearest it. */
@@ -124,6 +126,10 @@ export class TrafficPatrolPorts {
 
   driverOf(index: number): number {
     return this.traffic.residentOf(index);
+  }
+
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    return this.traffic.clearOfPeople(x, z, yaw, look, side);
   }
 
   /** The free space whose distance from (x, z) is nearest `PATROL_START_DISTANCE`, other than `to`; the lower number on a tie. A space a car stands in or holds is passed over: a cruiser put there would stand on it. -1 with none. */
