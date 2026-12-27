@@ -6,7 +6,8 @@ import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { CRUISE_SPEED, LOOK_MINIMUM, NOSE_OVERHANG, PASS_GREEN_STOOD, PASS_WAIT, PERSON_GAP, PERSON_REACH, THROUGH_GREEN_SECONDS } from "./traffic-constants.ts";
+import { PASS_TAIL } from "../wreck-pass.ts";
+import { CRUISE_SPEED, LOOK_MINIMUM, NOSE_OVERHANG, PARK_SWING, PASS_GREEN_STOOD, PASS_WAIT, PERSON_GAP, PERSON_REACH, THROUGH_GREEN_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { CYCLE_SECONDS, KinematicCar, STEP_SECONDS } from "./traffic-world.test-util.ts";
@@ -219,9 +220,9 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     return clear;
   }
 
-  /** A second of the cycle `into` s after the trip's own light turned green. */
-  function intoGreen(into: number): number {
-    const green = (at: number): boolean => lightState(junction, SIGNAL_PHASE.eastWestThrough, at) === LIGHT.green;
+  /** A second of the cycle `into` s after the trip's own light, or the light of `phase`, turned green. */
+  function intoGreen(into: number, phase: number = SIGNAL_PHASE.eastWestThrough): number {
+    const green = (at: number): boolean => lightState(junction, phase, at) === LIGHT.green;
     for (let at = 0; at < CYCLE_SECONDS; at += 0.5) if (!green(at) && green(at + 0.5)) return at + 0.5 + into;
     throw new Error("the light never turns green");
   }
@@ -321,6 +322,17 @@ describe("given a car on its trip held up by a car that stands in its lane and w
       expect(car.group.position.x > network.junctionX[junction]!, `it is over the junction (x ${car.group.position.x.toFixed(1)})`).toBe(testCase.goes);
     });
   }
+
+  it("when it is to turn left and the way round would end at the bar, longer than that light's green ever lasts, then it goes straight on instead of waiting (it waited for good, and held up a street)", () => {
+    const { car, stander } = heldUp(barX - PASS_TAIL - PARK_SWING + 1);
+    const route = new TripRoute();
+    expect(planner.plan(route, fromSpot, spots.laneStart[junction * HEADING_COUNT + HEADING.north]! + 3), "the planner finds a way north").toBe(true);
+    expect(route.signalPhase[0], "control: the left turn's light").toBe(SIGNAL_PHASE.eastWestLeft);
+    driver.forget(CAR_ID);
+    driveAmong(route, car, [stander], PASS_WAIT.most + 1, intoGreen(PASS_GREEN_STOOD + 1, SIGNAL_PHASE.eastWestLeft));
+    expect(driver.pass.heldByTurn(CAR_ID), "its trip is planned anew, straight on").toBe(true);
+    expect(driver.pass.waitsItsTurn(CAR_ID), "it counts as held for now, never to be towed in view").toBe(false);
+  });
 
   /** A trip west along the same street, in the oncoming lane, and that lane's line. */
   const ONCOMING_Z = network.junctionZ[junction]! - network.laneOffset;

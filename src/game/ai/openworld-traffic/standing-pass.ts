@@ -7,7 +7,7 @@ import type { AiCar } from "../derby-ai.ts";
 import { LINE_W } from "../race-ai.ts";
 import { PASS_CLEAR, PASS_TAIL, WreckPass } from "../wreck-pass.ts";
 import { BOX_MARGIN, CRUISE_SPEED, FOLLOW_GAP, NOSE_OVERHANG, PARK_SWING, PASS_GREEN_STOOD, PASS_RETRY, PASS_SPEED, PASS_START_SECONDS, PASS_WAIT, PATH_REACH, PATH_SAMPLE_STEP, PERSON_GAP, STANDING_SPEED, STOP_COMMIT, TRAFFIC_SEED } from "./traffic-constants.ts";
-import { LIGHT, lightState } from "./traffic-lights.ts";
+import { greenSeconds, LIGHT, lightState } from "./traffic-lights.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { pointAtArc, type TripRoute } from "./trip-route.ts";
 
@@ -243,8 +243,10 @@ export class StandingPass {
       if (arc <= stop + STOP_COMMIT) {
         const phase = route.signalPhase[signal]!;
         if (lightState(junction, phase, seconds - PASS_GREEN_STOOD) !== LIGHT.green || lightState(junction, phase, seconds) !== LIGHT.green) return false;
-        if (arc + back > route.boxArc[signal]! && this.offLine(route, exit)) {
-          this.turnHeld[self.id] = 1;
+        const turns = this.offLine(route, exit);
+        // A pass cannot end in a turn, nor outlast the longest green (a left turn's is short): waited for, it would never come.
+        if ((turns && arc + back > route.boxArc[signal]!) || PASS_GREEN_STOOD + time > greenSeconds(phase)) {
+          this.turnHeld[self.id] = turns ? 1 : 0;
           this.waits[self.id] = 0;
           return false;
         }
