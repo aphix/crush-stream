@@ -15,7 +15,7 @@ import { markDirty, type CityState } from "./civilian-state.ts";
 import { LEG_PURPOSES, flagsOf } from "./resident-spine.ts";
 
 /** One byte per purpose, 1 for reasons that take a car: the commute, home, errands, meals, company, a coffee or a drink. The stories, the bus, crime, a fight and hiding go on foot. */
-const DRIVE_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.drive);
+export const DRIVE_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.drive);
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -77,16 +77,21 @@ export function chooseCar(state: CityState, resident: number, current: number, p
  */
 export function planCarPath(state: CityState, resident: number, current: number, stand: number, destination: number, fearWeight: number): boolean {
   const { carNode, doorNode } = state.index;
-  if (carNode[stand] === carNode[destination]) return false;
+  return planRide(state, resident, doorNode[current]!, carNode[stand]!, carNode[destination]!, doorNode[destination]!, fearWeight);
+}
+
+/** `planCarPath` between walk-graph nodes: from `start` to where she gets in, to where she gets out, to `end`. */
+export function planRide(state: CityState, resident: number, start: number, inNode: number, outNode: number, end: number, fearWeight: number): boolean {
+  if (inNode === outNode) return false;
   const { finder, carPath, scratchPath } = state;
-  let count = finder.find(doorNode[current]!, carNode[stand]!, state.fear, fearWeight, carPath, 0, MAX_PATH_NODES);
+  let count = finder.find(start, inNode, state.fear, fearWeight, carPath, 0, MAX_PATH_NODES);
   if (count === 0) return false;
   const getIn = count - 1;
-  const drive = finder.find(carNode[stand]!, carNode[destination]!, state.noFear, 1, scratchPath, 0, MAX_PATH_NODES);
+  const drive = finder.find(inNode, outNode, state.noFear, 1, scratchPath, 0, MAX_PATH_NODES);
   if (drive === 0 || count + drive - 1 > MAX_PATH_NODES) return false;
   for (let step = 1; step < drive; step++) carPath[count++] = scratchPath[step]!;
   const getOut = count - 1;
-  const walkIn = finder.find(carNode[destination]!, doorNode[destination]!, state.fear, fearWeight, scratchPath, 0, MAX_PATH_NODES);
+  const walkIn = finder.find(outNode, end, state.fear, fearWeight, scratchPath, 0, MAX_PATH_NODES);
   if (walkIn === 0 || count + walkIn - 1 > MAX_PATH_NODES) return false;
   for (let step = 1; step < walkIn; step++) carPath[count++] = scratchPath[step]!;
   const base = resident * RESIDENT_INT_STRIDE;

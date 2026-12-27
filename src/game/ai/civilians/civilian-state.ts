@@ -17,11 +17,13 @@ import {
   RESIDENT_INT_STRIDE,
   SPECIES,
 } from "./civilian-constants.ts";
+import type { CityTransit } from "./city-transit.ts";
 import { LegPose } from "./civilian-leg.ts";
 import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { LitterTable } from "./litter-table.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
@@ -90,6 +92,9 @@ export class CityState {
   readonly carPath: Uint16Array;
   /** The city's lights for its crossings, or none: walkers wait at kerbs only with them. */
   signals: PedestrianSignals | null = null;
+  /** The bus and the rubbish truck, or none. */
+  transit: CityTransit | null = null;
+  readonly litter: LitterTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -110,6 +115,7 @@ export class CityState {
     this.map = map;
     this.index = index;
     this.venues = buildVenueIndex(map);
+    this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);

@@ -49,6 +49,7 @@ import {
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
@@ -64,21 +65,6 @@ import { isOutdoorPurpose } from "./society-venues.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
-}
-
-/** The place with a door nearest to (x, z), or none. */
-export function nearestPlaceTo(state: CityState, x: number, z: number, except: number): number {
-  const { placeX, placeZ, doorNode } = state.index;
-  let best = NO_PLACE;
-  let bestDistance = Infinity;
-  for (let place = 0; place < state.index.placeCount; place++) {
-    if (doorNode[place]! < 0 || place === except) continue;
-    const distance = hypot2(placeX[place]! - x, placeZ[place]! - z);
-    if (distance >= bestDistance) continue;
-    bestDistance = distance;
-    best = place;
-  }
-  return best;
 }
 
 /** Fear of the corners within `FEAR_RADIUS` of (x, z), falling off linearly to the edge. */
@@ -395,7 +381,7 @@ export function startFight(state: CityState, victim: number, other: number, seco
   // Two civilians square up along the lane she was walking, so a passer goes by beside them, never between.
   const alongX = second >= 0 ? pose.dirX * FIGHT_HALF_GAP : 0;
   const alongZ = second >= 0 ? pose.dirZ * FIGHT_HALF_GAP : 0;
-  const anchor = nearestPlaceTo(state, x, z, NO_PLACE);
+  const anchor = nearestPlaceTo(state.index, x, z, NO_PLACE);
   if (anchor === NO_PLACE) return;
   const secondBack = second >= 0 ? ticksBack(state, second, met, tick) : 0;
   if (second >= 0) {

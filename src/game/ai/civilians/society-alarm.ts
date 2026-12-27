@@ -30,7 +30,8 @@ import { standOutside } from "./civilian-plan.ts";
 import { isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { addStress } from "./civilian-body.ts";
-import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo, walkFromHere } from "./society-reactions.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { fleeHome, isDwelling, isFreePerson, isInFight, walkFromHere } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a resident can see a hazard from: nowhere (indoors, hurt, held, a named resident, in a car), the street they are walking (their spot is in `state.pose`), or the door they stand out at. */
@@ -81,7 +82,7 @@ function takeFreeStep(state: CityState, step: number): number {
  * longer); a walker walks on. Each who reacts has a step of their own to start on.
  */
 export function alarmAt(state: CityState, x: number, z: number, tick: number, victim: number, lookOnMinutes: number, attention: number): void {
-  const near = nearestPlaceTo(state, x, z, NO_PLACE);
+  const near = nearestPlaceTo(state.index, x, z, NO_PLACE);
   state.alarmSlots.fill(0);
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === victim) continue;

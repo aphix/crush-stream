@@ -9,9 +9,10 @@ type Key = readonly [time: number, value: number];
 export type TrackSpec = { channel: number; keys: readonly Key[]; period?: number; aboveSurface?: true; ofFloor?: true };
 /**
  * A clip blends in over `blendIn` and out over `blendOut` seconds from the walk or stand it runs on, tracks authored for a main
- * side: the side the partner is on (`side: "partner"`), her right (-x) always (`"right"`), else her dominant one. Channels no track names keep the walk.
+ * side: the side the partner is on (`side: "partner"`), her right (-x) always (`"right"`), the hand that holds things (+x) while something is in it (`"held"`: the clip itself moves what she holds), else her
+ * dominant one. Channels no track names keep the walk.
  */
-type ClipSpec = { blendIn: number; blendOut: number; side?: "partner" | "right"; tracks: readonly TrackSpec[] };
+type ClipSpec = { blendIn: number; blendOut: number; side?: "partner" | "right" | "held"; tracks: readonly TrackSpec[] };
 
 const keys = (...pairs: number[]): Key[] => {
   const out: Key[] = [];
@@ -47,9 +48,11 @@ const seated = (): TrackSpec[] => [
 
 const lapArms = (): TrackSpec[] => [hold(CHANNEL.lap, 1), ...bothArms("swing", (channel) => hold(channel, LAP_SWING)), ...bothArms("elbow", (channel) => hold(channel, LAP_ELBOW))];
 
+/** She pays with one hand and takes what she bought with the one that holds things. */
 const BUY: ClipSpec = {
   blendIn: 0.3,
   blendOut: 0.35,
+  side: "right",
   tracks: [
     track(arm(MAIN, "hand"), 0, 0, 0.35, 0, 0.85, 1, 1.4, 1, 1.85, 0),
     hold(arm(MAIN, "handZ"), 0.5),
@@ -485,13 +488,14 @@ const CAR_OUT_LED: ClipSpec = {
 };
 
 /** The phone held at her ear: the fingertip beside the temple (m, her frame: out from the middle line, up, ahead), the other hand held across her waist (m). */
-const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
+export const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
 const WAIST_HAND = { out: -0.05, up: 1, ahead: 0.3 } as const;
 
 /** Standing on the phone: the main hand to her ear, the other arm across her waist, a glance at what she is calling about now and then. */
 const PHONE_CALL: ClipSpec = {
   blendIn: 0.5,
   blendOut: 0.4,
+  side: "held",
   tracks: [
     hold(arm(MAIN, "hand"), 1),
     hold(arm(MAIN, "handOut"), EAR.out),

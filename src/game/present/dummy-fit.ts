@@ -72,6 +72,8 @@ export const hairShare = (y: number, out: number): number => smooth(HAIR_FROM, H
 /** The fingers (m above the fitted fingertip) curl toward the palm, `FINGER_CURL` rad at the tip: the reference's relaxed hands. */
 const FINGERS = 0.09;
 const FINGER_CURL = 0.9;
+/** The radius (m) of the arc they lie on at rest. */
+export const FINGER_REST_BEND = FINGERS / FINGER_CURL;
 /** The knuckles' line is read off the hand's vertices this close (m) to its height. */
 const KNUCKLE_BAND = 0.004;
 
@@ -265,7 +267,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
     neckWeight[i] = neckShare(y, out);
     if (shoulder >= 1) fingertipY = Math.min(fingertipY, point.y);
   }
-  return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY };
+  return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY, knuckle: [0, 0] };
 }
 
 /**
@@ -273,7 +275,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
  * vertex keeps its distance along it; `fingertipY`, and so the wrist, stays the straight hand's.
  */
 function curlFingers(fit: Fit): Fit {
-  const [rest, knuckle, radius] = [fit.rest, fit.fingertipY + FINGERS, FINGERS / FINGER_CURL];
+  const [rest, knuckle, radius] = [fit.rest, fit.fingertipY + FINGERS, FINGER_REST_BEND];
   const [sum, count] = [[0, 0], [0, 0]];
   for (let i = 0; i < fit.shoulderWeight.length; i++) {
     if (fit.shoulderWeight[i]! < 1 || Math.abs(rest[i * 3 + 1]! - knuckle) > KNUCKLE_BAND) continue;
@@ -289,6 +291,7 @@ function curlFingers(fit: Fit): Fit {
     rest[i * 3] = pivot + side * (arc * Math.cos(angle) - radius);
     rest[i * 3 + 1] = knuckle - arc * Math.sin(angle);
   }
+  fit.knuckle = [sum[1]! / count[1]!, knuckle];
   return fit;
 }
 

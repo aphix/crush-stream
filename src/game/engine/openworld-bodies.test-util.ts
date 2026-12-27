@@ -158,9 +158,10 @@ export class FakeBodyHost {
     else this.veiled.delete(slot);
   }
 
-  readonly grips = new Map<number, number>();
-  holdCup(slot: number, grip: number): void {
-    this.grips.set(slot, grip);
+  /** What each body holds, by its slot (`HELD`). */
+  readonly holding = new Map<number, number>();
+  hold(slot: number, id: number): void {
+    this.holding.set(slot, id);
   }
 
   groundAt(): number {

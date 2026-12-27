@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
-import { betweenPalms, LEFT_PALM, RIGHT_PALM } from "../present/hand-items.ts";
+import { palmOf } from "../present/hand-grips.ts";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { smoothstep } from "../present/walker-math.ts";
 import type { Placed } from "../world/placements.ts";
-import { LET_GO, LIFT_S, loadsAmong, loadText, throwOf } from "./openworld-loads.ts";
+import { LET_GO, LIFT_S, loadId, loadsAmong, loadText, throwOf } from "./openworld-loads.ts";
 
 /** It goes down from his hands to the ground over this long (s). Tuned by feel. */
-const LOWER_S = 0.3;
+export const LOWER_S = 0.3;
 /** He sets it down upright this far (m) ahead of him, clear of his feet, and this far (m) over the ground, to settle on it. */
 const SET_AHEAD = 0.7;
 const SET_OVER = 0.02;
@@ -20,7 +20,6 @@ const ROOM_AHEAD = SET_AHEAD + 0.05;
 const UP = new THREE.Vector3(0, 1, 0);
 const _at = new THREE.Vector3();
 const _left = new THREE.Vector3();
-const _right = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _still = new THREE.Vector3();
 const _held: HeldPose = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), share: 1 };
@@ -50,6 +49,11 @@ export class OnFootCarry {
 
   constructor(host: CarryHost) {
     this.host = host;
+  }
+
+  /** What it is (`HELD`). */
+  get id(): number {
+    return loadId(this.host.props()[this.index]!.prefab);
   }
 
   /** The placements two hands can lift. */
@@ -92,10 +96,7 @@ export class OnFootCarry {
     const { ragdolls } = this.host;
     this.heldFor += dt;
     const { facing } = ragdolls.walker;
-    const hands = ragdolls.pickMesh;
-    hands.partPoint(WALKER_SLOT, 3, LEFT_PALM, _left);
-    hands.partPoint(WALKER_SLOT, 5, RIGHT_PALM, _right);
-    betweenPalms(_left, _right, facing, _held.at);
+    palmOf(ragdolls.pickMesh, WALKER_SLOT, this.id, facing, _held.at);
     if (this.lowering) {
       this.lowerFor += dt;
       _held.at.lerp(this.ground, smoothstep(this.lowerFor / LOWER_S));

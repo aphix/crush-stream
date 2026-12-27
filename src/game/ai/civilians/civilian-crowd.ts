@@ -28,6 +28,8 @@ import {
   WRECK_LOCKOUT_SECONDS,
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
+import { spotSubject } from "./civilian-events.ts";
+import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -93,6 +95,7 @@ export class CivilianCrowd {
   private readonly knockoutAt: Uint8Array;
   /** The crowd second of the step before this one: where the blows `findPunches` looks for begin. */
   private blowsFrom = 0;
+  private heldTick = -1;
   private readonly blow = new CivilianBlow();
   /** The flying bodies of the car `findHits` is at. */
   private readonly flying = new Float64Array(FLYING_NOTES);
@@ -196,6 +199,15 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
+  /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
+  raiseLitter(kind: number, what: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(kind, what, this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
+    this.log.postBatch();
+  }
+
   /** The host's event log (kind, subject, crowd seconds triples), a view of the live one. */
   eventLog(): Float64Array {
     return this.log.view();
@@ -295,6 +307,19 @@ export class CivilianCrowd {
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);
+    this.writeHeld(seconds);
+  }
+
+  /** What each one has in the hand, read from the rows once a tick, and how far through a sip or a bite of it. */
+  private writeHeld(seconds: number): void {
+    const { held, use } = this.poses;
+    const tick = tickAt(seconds);
+    const ticked = tick !== this.heldTick;
+    this.heldTick = tick;
+    for (let resident = 0; resident < this.separation.capacity; resident++) {
+      if (ticked) held[resident] = heldOf(this.state, resident, tick);
+      use[resident] = held[resident] === 0 ? 0 : tastingOf(held[resident]!, resident, seconds);
+    }
   }
 
   /** Pairs whose brain spots touch bump (every peer draws it); on the host, a hard collision or a player's shove is a push event. */

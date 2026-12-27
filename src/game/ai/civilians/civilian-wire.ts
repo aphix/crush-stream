@@ -20,13 +20,15 @@ export type TickAnswer = {
   paths: Uint16Array;
   closures: Int32Array;
   fear: Float32Array;
+  /** The whole litter table (`LitterTable.ints`) when it changed, else empty. */
+  litter: Int32Array;
 };
 
 export type FromCivilianWorker = { kind: "answer"; answer: TickAnswer } | { kind: "failed"; message: string };
 
 /** The buffers of an answer, for the transfer list. */
 export function answerBuffers(answer: TickAnswer): ArrayBuffer[] {
-  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.fear.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.fear.buffer, answer.litter.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
 /** Packs what the step changed (the dirty rows, closings, fear) into an answer and clears the change marks. */
@@ -42,6 +44,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     paths: new Uint16Array(pathNodes),
     closures: state.closureChanges.slice(0, state.closureCount * 2),
     fear: state.fearDirty ? state.fear.slice() : new Float32Array(0),
+    litter: state.litter.dirty ? state.litter.ints.slice() : new Int32Array(0),
   };
   let pathAt = 0;
   for (let at = 0; at < count; at++) {
@@ -57,6 +60,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
   state.dirtyCount = 0;
   state.closureCount = 0;
   state.fearDirty = false;
+  state.litter.dirty = false;
   return answer;
 }
 
@@ -94,6 +98,7 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
   }
   for (let at = 0; at < answer.closures.length; at += 2) state.closedUntilTick[answer.closures[at]!] = answer.closures[at + 1]!;
   if (answer.fear.length > 0) state.fear.set(answer.fear);
+  if (answer.litter.length > 0) state.litter.ints.set(answer.litter);
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;
 }

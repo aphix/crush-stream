@@ -53,6 +53,7 @@ import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { rollNeeds } from "./needs.ts";
 import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
@@ -167,6 +168,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.driveLeaveTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.driveParkTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
+  ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
   if (person) giveTraits(state, id, spec, tick);
   if (person) giveBody(state, id, tick);
@@ -277,7 +279,7 @@ function giveStartingCriminals(state: CityState, firstGenerated: number, end: nu
  * The people of the neighbourhood from a seed and the map, at crowd time 0: the named cast (animals too), then `playableResidents` people in all (the cast counts among them) spread
  * over the homes, adults in work at the start in the proportion `EMPLOYMENT_RATE`. Nobody lives, works or goes beyond the walls.
  */
-export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null): CityState {
+export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null, transit: CityTransit | null = null): CityState {
   const index = buildMapIndex(map);
   const cast = resolveCast(index);
   const castHomes = castHomesOf(cast);
@@ -288,6 +290,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   const startWeekday = Math.floor(residentDraws(seed, 0, STREAM.week, 0)() * DAYS_PER_WEEK);
   const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity);
   state.signals = signals;
+  state.transit = transit;
   state.targetPopulation = castPeople + generated;
   createCastMembers(state);
   let id = cast.length;
