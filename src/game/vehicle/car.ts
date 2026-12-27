@@ -764,10 +764,10 @@ export class DeformableCar extends CarParts {
     }
     // A load crushes the roof's skin with the masses at rest: the headliner follows it too. Before the panels: the bonnet's hold reads the shell and the bay.
     if (this.deform.massActive || this.deform.skinnedThisFrame) this.fitInterior();
-    let laidLate = false;
+    let lifted = false;
     if (this.panelsFollow) {
       if (this.deform.skinnedThisFrame) this.skinPanels();
-      laidLate = this.holdSkinOffTyres(this.deform.skinnedThisFrame);
+      lifted = this.holdSkinOffTyres(this.deform.skinnedThisFrame);
     }
     // A hold that re-lifted the skin on a frame it was not written rewrote the normals round the tyres flat: those shells are drawn round again
     // from their raw normals (`HeldRound`), on a near car only (a far one is drawn at strength 0 and is skinned and rounded when it comes near: `setNearView`).
@@ -777,7 +777,7 @@ export class DeformableCar extends CarParts {
       if (this.panelsFollow) this.poseOpenShells();
     } else {
       if (heldRewrote && this.nearView) this.roundHeldShells();
-      if (laidLate) this.bendOpenShells();
+      if (lifted) this.bendOpenShells();
     }
     if (this.panelsFollow) this.followParts();
     this.finishSkin();
@@ -1037,7 +1037,7 @@ export class DeformableCar extends CarParts {
     return true;
   }
 
-  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. Returns whether an owed lift of the body was laid with this: a hinged panel's shell is bent on that skin (`bendOpenShells`). */
+  /** A crushed skin drawn over a standing tyre stands on it (`TyreSkin`); a thrown wheel is the world's. Returns whether it moved the body's skin, on which a hinged panel's shell is bent (`bendOpenShells`). */
   private holdSkinOffTyres(skinWritten: boolean): boolean {
     if (!tyresUnderSkin(carClass(this))) return false;
     this.bodyTyres ??= new TyreSkin(this.frame, this.body, this.deform.restSkin, true);
@@ -1047,7 +1047,7 @@ export class DeformableCar extends CarParts {
     const lift = CLASSES[carClass(this)].lift;
     // In view, laid only with its skin, a pickup's fender over the tyre went 5.3 mm up and down (1 mm held every frame).
     const defer = !skinWritten && this.holdDeferred && (this.unseen || !this.shellsReadSkin());
-    const owed = this.bodyTyres.owes;
+    const { relifts } = this.bodyTyres;
     const seats = this.deform.massActive ? this.suspension.hubPlace : null;
     this.bodyTyres.drift = this.holdDrift;
     this.hoodTyres.drift = this.holdDrift;
@@ -1055,7 +1055,7 @@ export class DeformableCar extends CarParts {
     this.bodyTyres.hold(this.group, this.wheels, gone, lift, skinWritten, undefined, defer, seats);
     this.underHood ??= this.partSeats.filter((s) => s.kind === PART_KIND.interior || s.kind === PART_KIND.engineBay);
     if (!this.hoodOff()) this.hoodTyres.hold(this.group, this.wheels, gone, lift, skinWritten, this.underHood, defer, seats);
-    return owed && !this.bodyTyres.owes;
+    return this.bodyTyres.relifts !== relifts;
   }
 
   /** The skins were rewritten outside `updateSkin` (a reset, a net or replay state): the tyre holds start their next hold from them. */
