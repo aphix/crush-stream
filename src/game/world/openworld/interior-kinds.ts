@@ -65,6 +65,7 @@ export const FURNISHING = {
   table: { ...BARE, ...size(0.9, 0.9, 0.75) },
   desk: { ...BARE, ...size(1.4, 0.7, 0.75) },
   bed: { ...BARE, ...size(1.5, 2, 0.55) },
+  singleBed: { ...BARE, ...size(0.95, 2, 0.55) },
   dresser: { ...BARE, ...size(1, 0.5, 0.9) },
   bathtub: { ...BARE, ...size(1.7, 0.75, 0.55) },
   toilet: { ...BARE, ...size(0.4, 0.7, 0.7) },
@@ -82,8 +83,13 @@ export const FURNISHING = {
   plant: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
   screen: { ...LIGHT, ...size(1, 0.05, 0.6) },
+  blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
+
+/** How many lie in each kind of bed, side by side across its width, and its mattress's top over the floor (m), as the kit draws it. */
+export const SLEEPERS: Partial<Record<FurnishingKind, number>> = { bed: 2, singleBed: 1 };
+export const MATTRESS_TOP = 0.52;
 
 export type Furnishing = {
   kind: FurnishingKind;
@@ -230,6 +236,7 @@ export const SHOPFRONT = {
   bar: [doorway(0, 1, 2.25)],
   office: [doorway(0, 1.5, 2.4)],
   store: [doorway(0.9, 0.9, 2.1)],
+  school: [doorway(0, 1.5, 2.4)],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
 /** The back door of a rowhome, into the yard. */
@@ -250,4 +257,5 @@ export const ROOM_LOOK = {
   bar: { floor: 0x3a2b25, wall: 0x4a2a2e, ceiling: 0x1f1a1b, trim: 0x2b1f1e, wood: 0x4a2e1e, accent: 0xa3303c, fabric: 0x7a2432 },
   office: { floor: 0x6c7077, wall: 0xe6e9ec, ceiling: 0xf2f4f6, trim: 0xd0d5da, wood: 0x8a735a, accent: 0x2e5f8a, fabric: 0x3b4650 },
   store: { floor: 0xb9b4a8, wall: 0xeae3cf, ceiling: 0xf1eee2, trim: 0xd9d2bf, wood: 0x7a5a3a, accent: 0xc0392b, fabric: 0x2b5ea8 },
+  school: { floor: 0xa88f63, wall: 0xf0e6c4, ceiling: 0xf6f3e8, trim: 0x7fa39a, wood: 0x9c7443, accent: 0xd98b2b, fabric: 0x3f7f8f },
 } as const satisfies Record<InteriorKind, Record<string, number>>;

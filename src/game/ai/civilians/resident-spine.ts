@@ -100,6 +100,10 @@ export const PURPOSES = {
   fight: { about: "gets into a fight in the street", label: "a fight", log: "got into a fight outside", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#enterFight"] },
   lookOn: { about: "stands at the door looking at trouble", label: "looking on", log: "stood looking at the trouble outside", mood: M.afraid, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#alarmAt"] },
   callAmbulance: { about: "calls an ambulance for someone down", label: "calling an ambulance", log: "called an ambulance from", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#callAmbulanceFor"] },
+  // LifeCycle
+  school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-school.ts#goToSchool"] },
+  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-school.ts#goToSchool"] },
+  funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#keepDuty"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -138,6 +142,12 @@ export const ACTIVITIES = {
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
   carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
+  // LifeCycle
+  asleep: { about: "asleep in bed at home", words: "asleep", clip: 0, launch: [`${READ}readAsleep`] },
+  mourn: { about: "standing at a grave", words: "standing at a grave", clip: 0, launch: [`${READ}readGraveside`] },
+  leadChild: { about: "walking with a child by the hand", words: "walking with a child", clip: 0, launch: [`${READ}readHand`] },
+  ledByHand: { about: "a child walking by a grown-up's hand", words: "walking by the hand", clip: 0, launch: [`${READ}readHand`] },
+  pushPram: { about: "pushing a baby in a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readHand`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -216,6 +226,12 @@ export const LOG_EVENTS = {
   jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed },
   sawDanger: { about: "saw trouble outside", mood: M.afraid },
   calledAmbulance: { about: "called an ambulance", mood: M.worried },
+  // LifeCycle
+  expecting: { about: "is expecting a baby", mood: M.happy },
+  startedSchool: { about: "started school", mood: M.proud },
+  leftSchool: { about: "finished school", mood: M.proud },
+  leftHome: { about: "moved out of the parents' home", mood: M.proud },
+  takenIn: { about: "an orphan taken in by another household", mood: M.sad },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open). */
@@ -232,4 +248,7 @@ export const VENUES = {
   supermarket: { about: "a supermarket", hours: [8, 21], seated: false, counter: true },
   park: { about: "a park or hangout", hours: null, seated: false, counter: false },
   transit: { about: "a bus stop", hours: null, seated: false, counter: false },
+  // LifeCycle
+  school: { about: "the school, its pupils at their desks", hours: [8, 15], seated: true, counter: true },
+  graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;

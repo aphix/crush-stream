@@ -27,13 +27,17 @@ export const SECTOR = {
   residential: "residential",
   worship: "worship",
   police: "police",
+  education: "education",
+  burial: "burial",
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school";
 
 /** Floats per seat in `Place.seats`: x, z (world m, the seat's centre), yaw (the way a sitter faces, as a walking civilian's yaw: atan2(dirX, dirZ)), height (world y of the seat's top). */
 export const SEAT_STRIDE = 4;
+/** Floats per sleeper's place in `Place.beds`: x, z (world m, the middle of where the sleeper lies), yaw (from the pillow to the foot), the mattress's top and the floor under the bed (world y). */
+export const BED_STRIDE = 5;
 /** Floats per spot in `Place.counter`: x, z, yaw (as a seat's), counter-top height (world y). */
 export const COUNTER_STRIDE = 4;
 /** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first). */
@@ -69,6 +73,8 @@ export type Place = {
   seats?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
+  /** Every sleeper's place in the interior's beds: `BED_STRIDE` floats each, a double bed's two side by side, in a stable order that is a place's identity. */
+  beds?: Float32Array;
   /** It is on a rowhome's roof: its door is the house's own, at the top of the house's stoop. */
   onRowhomeRoof?: boolean;
   /** Two spots, `COUNTER_STRIDE` floats each: where a customer stands to buy, then where the clerk stands. */
@@ -107,6 +113,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     interior: place.interior,
     seats: place.seats,
     stoopSeats: place.stoopSeats,
+    beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
     aisle: place.aisle,

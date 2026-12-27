@@ -14,6 +14,7 @@ const WHITE = 0xe8ebee;
 const STEEL = 0x8a9298;
 const GLASS = 0x7fb4c9;
 const FOLIAGE = 0x2f6b3a;
+const SLATE = 0x24382f;
 const SCREEN_LIGHT = 0x9fd0ff;
 const LAMP_LIGHT = 0xffe0a3;
 /** A board or plate's thickness and the margin it keeps from an edge, and a larger inset (m). */
@@ -86,7 +87,13 @@ const desk: Maker = (piece, look, _kind, out) => {
 
 const bed: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, 0.3, piece.width, 0, 0, 0), look.wood], [part(piece.depth - INSET, 0.22, piece.width - INSET, 0, 0.3, 0), look.fabric], [part(0.06, 0.9, piece.width, -piece.depth / 2, 0, 0), look.wood]);
-  for (const side of [-1, 1]) out.solid.push([part(0.4, 0.1, 0.55, -piece.depth / 2 + 0.35, 0.52, side * piece.width * 0.22), WHITE]);
+  for (const side of piece.kind === "singleBed" ? [0] : [-1, 1]) out.solid.push([part(0.4, 0.1, 0.55, -piece.depth / 2 + 0.35, 0.52, side * piece.width * 0.22), WHITE]);
+};
+
+const blackboard: Maker = (piece, look, _kind, out) => {
+  out.solid.push([part(0.03, piece.height, piece.width, 0, 0, 0), look.wood], [part(0.02, piece.height - 0.12, piece.width - 0.12, 0.02, 0.06, 0), SLATE], [part(0.08, 0.03, piece.width - 0.4, 0.05, -0.02, 0), look.wood]);
+  const chalkLines = [[1.5, 0.86, 0.6], [1.1, 0.62, 0.8], [0.6, 0.4, -0.9]] as const;
+  for (const [width, up, across] of chalkLines) out.solid.push([part(0.005, 0.03, width, 0.034, up, across), WHITE]);
 };
 
 const dresser: Maker = (piece, look, _kind, out) => {
@@ -186,6 +193,7 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   table,
   desk,
   bed,
+  singleBed: bed,
   dresser,
   bathtub,
   toilet,
@@ -203,6 +211,7 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   plant,
   lamp,
   screen,
+  blackboard,
 };
 
 /** One furnishing's pieces in its own frame. */

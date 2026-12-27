@@ -19,6 +19,8 @@ export type MapIndex = {
   placesOfBlock: readonly Int32Array[];
   /** Places of each kind with a door on the walk graph. */
   byKind: readonly Int32Array[];
+  /** The homes people live in: those with beds; every home on a map whose homes have none (a map with no interiors). */
+  homes: Int32Array;
   workplaces: Int32Array;
   jobCapacity: Uint16Array;
   /** Bus stops at a portal of the map: a visitor who goes there leaves the neighbourhood. */
@@ -70,6 +72,8 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     jobCapacity[place] = employs ? Math.min(MAX_JOBS, Math.max(MIN_JOBS, Math.round((entry.width * entry.depth * entry.storeys) / AREA_PER_JOB))) : 0;
   }
   const portalNodes = new Set(map.portals);
+  const isHome = (place: number): boolean => kindOf[place] === PLACE_KIND.home && doorNode[place]! >= 0 && publicPlace[place] === 1;
+  const withBeds = listWhere(placeCount, (place) => isHome(place) && map.places[place]!.beds !== undefined);
   return {
     placeCount,
     nodeCount: map.graph.nodeX.length,
@@ -81,6 +85,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     blockOf,
     placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block)),
     byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1)),
+    homes: withBeds.length > 0 ? withBeds : listWhere(placeCount, isHome),
     workplaces: listWhere(placeCount, (place) => jobCapacity[place]! > 0),
     jobCapacity,
     exitStops: listWhere(placeCount, (place) => kindOf[place] === PLACE_KIND.transit && portalNodes.has(doorNode[place]!)),

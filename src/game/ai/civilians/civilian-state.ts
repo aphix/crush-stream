@@ -1,9 +1,11 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import {
   ALARM_DELAY_STEPS,
   EVENT_KIND,
   FLAG,
+  GRAVE_FIELDS,
   HISTORY_FIELD,
   HISTORY_FIELDS,
   LEG_BEND_STRIDE,
@@ -67,6 +69,10 @@ export class CityState {
   readonly occupants: Uint16Array;
   readonly headcount: Uint16Array;
   readonly fear: Float32Array;
+  /** The newest graves (`GRAVE_FIELD` rows, `graveRow` finds one) and how many the city has dug in all; dirty when this step dug one. */
+  readonly graves = new Int32Array(GRAVE_MAX * GRAVE_FIELDS);
+  graveCount = 0;
+  gravesDirty = false;
   /** People alive (animals are not counted). */
   alive = 0;
   readonly events: PendingEvent[] = [];
