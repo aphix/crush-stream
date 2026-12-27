@@ -18,7 +18,6 @@ import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame } from "./post-nodes.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { StreetMirror } from "./street-mirror.ts";
-import { SunShafts } from "./sun-shafts.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { splitSlotNodes } from "./slot-nodes.ts";
 import { endUntoned, renderUntoned, skipToneMapping } from "./untoned-nodes.ts";
@@ -75,11 +74,11 @@ function postChain(renderer: WebGPURenderer, chain: { output: Node<"vec4">; disp
 /**
  * One frame pipeline: the scene pass alone or, when `upscaled`, the scene drawn at `fraction` of the canvas per side and reconstructed to the canvas by the upscaler (the velocity it writes is
  * `budgetedVelocity`), then the post chain `kind` (`setPost`). The post chain takes bloom and the boost's taps from the render-resolution scene and everything else from the upscaled colour.
- * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing but the `effects` reads the scene's depth after a native pass.
+ * With `samples` the pass resolves its colour as it ends and keeps neither multisampled texture: nothing but the motion blur (`effects`) reads the scene's depth after a native pass.
  * The scene pass, and so every material's pipeline compiled for it, outlives a change of post chain.
  */
 export function makeFramePipeline({ renderer, looks, environment, mirror, turn, effects }: FrameRenderer, scene: THREE.Scene, camera: THREE.Camera, upscaled: boolean, fraction: number, samples: number, kind: PostKind, drive: PostDrive): FramePipeline {
-  const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: effects.blur || effects.shafts });
+  const scenePass = pass(scene, camera, { samples, storeMultisampledColorBuffer: false, storeMultisampledDepthBuffer: effects.blur });
   const sceneColour = scenePass.getTextureNode("output");
   const disposers: (() => void)[] = [() => scenePass.dispose()];
   let colour: Node<"vec4"> = scenePass;
@@ -95,13 +94,10 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
   } else if (effects.blur) {
     scenePass.setMRT(motionOutputs(budgetedVelocity()));
   }
-  const shafts = effects.shafts ? new SunShafts(scene, camera, scenePass.getTextureNode("depth"), drive) : null;
-  if (shafts !== null) disposers.push(() => shafts.dispose());
-  const motion: SceneMotion | null = effects.blur ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null;
-  // The low chain is the weak cards': it has none of the effects.
-  const effectsOf = (next: PostKind) => (next === "high" ? { motion, shafts } : {});
+  // The low chain is the weak cards': it is never smeared.
+  const motionFor = (next: PostKind): SceneMotion | null => (effects.blur && next === "high" ? { velocity: scenePass.getTextureNode("velocity"), depth: scenePass.getTextureNode("depth"), camera } : null);
   const chains = new PostChains((next) =>
-    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, ...effectsOf(next) }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
+    postChain(renderer, next === "none" ? { output: colour, dispose: () => {} } : composeFrame({ colour, scene: sceneColour, kind: next, drive, motion: motionFor(next) }, renderer.toneMapping, renderer.outputColorSpace), next === "none"),
   );
   let pipeline = chains.of(kind);
   const reset = (): void => {
@@ -112,7 +108,6 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
   const draw = (chain: RenderPipeline): void => {
     reset();
     environment.follow(scene);
-    shafts?.follow();
     endUntoned();
     mirror.draw(renderer, scene);
     reset();

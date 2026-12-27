@@ -18,9 +18,7 @@ const HAZE = 0xadc3c9;
 
 /** A scene with `wall` in it, in the day's haze. */
 function hazyScene(wall: THREE.Mesh): THREE.Scene {
-  const sun = new THREE.DirectionalLight();
-  sun.castShadow = true;
-  const scene = new THREE.Scene().add(wall, sun);
+  const scene = new THREE.Scene().add(wall);
   scene.background = new THREE.Color(HAZE);
   scene.fog = new THREE.FogExp2(HAZE, 0.002);
   return scene;
@@ -175,12 +173,6 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
     expect(blended.length, "blended outputs, two a pipeline").toBeGreaterThanOrEqual(2 * 10);
     const refused = blended.filter(({ format, blend }) => !format.startsWith("rgba") && `${blend!.color.srcFactor} ${blend!.color.dstFactor}`.includes("src-alpha"));
     expect(refused.map(({ format }) => format).join(), "outputs with no alpha to blend by").toBe("");
-  });
-
-  it("when the address asks for the sun's shafts alone, then the pass keeps its depth and writes no motion", async () => {
-    const { textures, kept } = await targetsOf(4, "?gpu=webgpu&shafts=1");
-    expect(textures).toBe("output 1, output-msaa 4, depth 4");
-    expect(kept).toBe("colour false, depth true, resolved colour true");
   });
 
   it("when it has none, then three makes a one-sample colour and depth alone (guard)", async () => {

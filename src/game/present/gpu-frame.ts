@@ -63,8 +63,6 @@ export class PostChains<Output> {
 
 /** How long the motion blur's shutter stands open (s): in seconds and not in frames, so 60 and 240 frames a second smear alike. */
 const SHUTTER_SECONDS = 0.011;
-/** The share of the sun's light its shafts send to the eye through haze lit all the way: a wall in full sun stays brighter. */
-const SHAFT_LIGHT = 0.25;
 
 /** The composite's strengths for this frame, written by `PostFX.render` and read by the pipeline's uniform nodes: plain numbers, so a frame writes without allocating. */
 export class PostDrive {
@@ -84,7 +82,6 @@ export class PostDrive {
   frameSeconds = 0;
   pace = 0;
   shutter = SHUTTER_SECONDS;
-  shafts = SHAFT_LIGHT;
   readonly center = new THREE.Vector2(0.5, 0.5);
 }
 

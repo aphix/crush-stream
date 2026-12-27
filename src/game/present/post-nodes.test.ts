@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { texture } from "three/tsl";
 import { NodeFrame, NodeMaterial, QuadMesh } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { POST_LOOK } from "./engine-post.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame, postStrengths } from "./post-nodes.ts";
-import { buildShader, halfFloats, sceneDepth, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
+import { buildShader, halfFloats, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -16,8 +17,12 @@ const UNIFORM_BUFFER_LIMIT = 12;
 const ACES_CONSTANT = "0.59719";
 const SRGB_BREAK = "0.0031308";
 
-/** What the motion blur reads of a scene. */
-const sceneMotion = (): SceneMotion => ({ velocity: halfFloats(), depth: sceneDepth(), camera: new THREE.PerspectiveCamera() });
+/** What the motion blur reads of a scene drawn with 4 samples. */
+function sceneMotion(): SceneMotion {
+  const depth = new THREE.DepthTexture(1, 1);
+  new THREE.RenderTarget(1, 1, { samples: 4 }).depthTexture = depth;
+  return { velocity: halfFloats(), depth: texture(depth), camera: new THREE.PerspectiveCamera() };
+}
 
 /** The composite for `kind` built as a full-screen material over one stand-in scene texture, its fragment WGSL. */
 function compositeFragment(kind: Exclude<PostKind, "none">, toneMapping: THREE.ToneMapping = THREE.ACESFilmicToneMapping, motion: SceneMotion | null = null): { fragment: string; vertex: string } {
