@@ -69,6 +69,7 @@ describe("given a near car and a far car, at two distances from the camera", () 
   test("when the wheels are drawn, then every wheel design uses the one shared tread texture", () => {
     const { batch } = stage();
     for (const mesh of batch.meshes.slice(0, -1)) expect((mesh.material as THREE.MeshStandardMaterial).normalMap).toBe(treadNormalMap());
+    expect(new Set(batch.meshes.slice(0, -1).map((mesh) => mesh.material)).size, "materials the near and far wheels switch between").toBe(1);
   });
 });
 

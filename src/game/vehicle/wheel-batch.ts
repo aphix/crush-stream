@@ -49,11 +49,7 @@ class WheelLane {
   private squashMoved = false;
   private tintsMoved = false;
 
-  constructor(geo: THREE.BufferGeometry, capacity: number) {
-    // Its own copy of the parts material (and shadow depth material): on the material the plain part meshes use,
-    // three re-ran program selection (`getProgram`, an allocation) on every instanced ↔ plain switch, twice a frame.
-    const mat = makeWheelMaterial();
-    mat.normalMap = treadNormalMap();
+  constructor(geo: THREE.BufferGeometry, material: THREE.Material, capacity: number) {
     this.capacity = capacity;
     this.blur = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     this.blur.setUsage(THREE.DynamicDrawUsage);
@@ -61,7 +57,7 @@ class WheelLane {
     this.squash = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
     this.squash.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute("tyreLoad", this.squash);
-    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
+    this.mesh = new THREE.InstancedMesh(geo, material, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Instances span the pad and move every frame; a stale bound would cull live wheels.
     this.mesh.frustumCulled = false;
@@ -155,8 +151,12 @@ export class WheelBatch {
   /** `isFar`: whether the distance detail has cut a car to its body (`CarDetail.isFar`): its wheels are drawn far wheels. */
   constructor(capacity: number, isFar: (car: DeformableCar) => boolean) {
     this.isFar = isFar;
-    this.near = WHEEL_DESIGNS.map((d) => new WheelLane(makeWheelGeometry(d), capacity));
-    this.far = new WheelLane(makeWheelGeometryFar(), capacity);
+    // Every lane's one copy of the parts material: on the material the plain part meshes use, three re-ran program
+    // selection (`getProgram`, an allocation) on every instanced ↔ plain switch; one a lane sent the same uniforms seven times.
+    const material = makeWheelMaterial();
+    material.normalMap = treadNormalMap();
+    this.near = WHEEL_DESIGNS.map((d) => new WheelLane(makeWheelGeometry(d), material, capacity));
+    this.far = new WheelLane(makeWheelGeometryFar(), material, capacity);
     const prism = new THREE.CylinderGeometry(SHADOW_RADIUS, SHADOW_RADIUS, SHADOW_WIDTH, SHADOW_SIDES).rotateZ(Math.PI / 2);
     prism.deleteAttribute("normal");
     prism.deleteAttribute("uv");
