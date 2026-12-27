@@ -16,6 +16,7 @@ import { makePaintMaterial, trimMaterial } from "./car-materials.ts";
 import { assertSameNumbers, paint } from "./test-support.ts";
 import { GARAGE } from "../present/garage-art.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { compileHooks } from "./car-detail-map.test-util.ts";
 
 /** What a car material's program key is with the finish off: the strings these tests prove an OFF material still has (the trim's names its fittings hook). */
 const PAINT_KEY_TODAY = "car-paint-primer";
@@ -456,21 +457,49 @@ describe("given the real engine with its cars on the screen", () => {
     for (const material of [...paints, ...trims]) expect(material.customProgramCacheKey().includes(FINISH_KEY_MARK), `key ${material.customProgramCacheKey()}`).toBe(false);
   });
 
-  it("when the traffic stands a car in a resident's colour on the high tier, then its hood, boot and doors are finished as its body is, in that colour, and stay so when it is stood again in another", () => {
+  it("when the traffic stands a car in a resident's colour on the high tier, then its hood, boot, doors and body-coloured bumpers are finished as its body is, in that colour, and stay so when it is stood again in another", () => {
     engine.setFxTier("high");
-    const car = engine["live"]()[1]!;
+    const car = engine["live"]().find(({ style }) => style.bumpers.front.trim === "body" && !style.livery);
+    must(car, "a car with a bumper in its body's colour");
     for (const colour of [0x2244cc, 0x22cc44]) {
       engine["standTrafficCar"](car, 4, 4, 0, colour);
-      const { paints } = finishMaterialsUnder(car.group);
-      expect(paints.length, "paints under the car").toBeGreaterThan(1);
-      for (const paint of paints) expect(paint.customProgramCacheKey(), "a paint's program").toContain(FINISH_KEY_MARK);
       const meshes = car.lookMeshes();
-      for (const panel of [meshes.hood, meshes.trunk, meshes.doors[0]!]) expect((panel.material as THREE.MeshPhysicalMaterial).color.getHex(), "a panel's colour").toBe(meshes.bodyPaint.color.getHex());
+      expect(meshes.bodyPaint.color.getHex(), "the body's colour").toBe(colour);
+      for (const panel of [meshes.body, meshes.hood, meshes.trunk, ...meshes.doors, meshes.bumpers[0]!]) {
+        const worn = panel.material as THREE.MeshStandardMaterial;
+        expect(worn.customProgramCacheKey(), "a panel's program").toContain(FINISH_KEY_MARK);
+        expect(worn.color.getHex(), "a panel's colour").toBe(colour);
+      }
+    }
+  });
+
+  it("when a player's car of one colour goes through a tier switch and his hood is then painted apart, then the hood's own paint, put by till then, is finished as the body is", () => {
+    engine.setFxTier("low");
+    const { mine } = engine["looks"];
+    const own = engine["cars"][engine["ownCar"]()]!;
+    const { hood, bodyPaint } = own.lookMeshes();
+    const dressIn = (pick: Partial<typeof NO_CAR_PICK>): void => {
+      mine.car = { ...NO_CAR_PICK, ...pick };
+      engine["dressCar"](own);
+    };
+    try {
+      dressIn({ body: 0x2244cc });
+      engine.setFxTier("high");
+      expect(hood.material, "one colour: the hood draws in the body's paint").toBe(bodyPaint);
+      dressIn({ body: 0x2244cc, hood: 0xcc2222 });
+      expect(hood.material, "painted apart: a paint of its own").not.toBe(bodyPaint);
+      expect((hood.material as THREE.Material).customProgramCacheKey(), "the hood's program").toBe(bodyPaint.customProgramCacheKey());
+      expect(bodyPaint.customProgramCacheKey(), "the body's program").toContain(FINISH_KEY_MARK);
+      expect(compileHooks(hood.material as THREE.Material).uniforms.wearMap, "the scratches the hood draws: the car's own").toBe(compileHooks(bodyPaint).uniforms.wearMap);
+    } finally {
+      dressIn({});
     }
   });
 
   it("when a car that wore a colour is scuffed and then reset, then its doors' roughness equals its body's both times", () => {
     const car = engine["live"]()[1]!;
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, doors: 0xcc2222 }, null);
+    expect(car.lookMeshes().doors[0]!.material, "doors of another colour have a paint of their own").not.toBe(car.lookMeshes().bodyPaint);
     const door = (): number => (car.lookMeshes().doors[0]!.material as THREE.MeshPhysicalMaterial).roughness;
     car.setPaintRoughness(0.8);
     expect([car.lookMeshes().bodyPaint.roughness, door()], "scuffed").toEqual([0.8, 0.8]);

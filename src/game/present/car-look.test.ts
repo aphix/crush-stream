@@ -4,6 +4,7 @@ import { DEPTH_STEPS, NO_CAR_PICK, SPRAY_FINE_STEPS, SPRAY_PART_RANGE } from "..
 import { CAR_SPRAY, sprayFace, sprayPlace, SPRAY_FACE } from "../vehicle/spray-box.ts";
 import { ensureRestFrame, REST_POSITION } from "../vehicle/car-detail-map.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
+import { applyCarFinish, finishOn } from "../vehicle/car-finish.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { PRIMER_ATTRIBUTE } from "../vehicle/constants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
@@ -122,6 +123,14 @@ describe("given a police car sprayed all over", () => {
     expect(firstMismatch(torn, [0, 0, 0, 0]), "torn flags of a whole car").toBeUndefined();
   });
 
+  it("when its boot lid is torn off and its hood draws before its body, as seen from ahead, then the paint they share has the lid's flag already (it had last frame's: livery in the boot for a frame)", () => {
+    const { car, m } = sprayedPolice();
+    const torn = (compileHooks(m.bodyPaint).uniforms.sprayTorn!.value as THREE.Vector4).set(0, 0, 0, 0);
+    car["detachPart"](car["parts"].find((p) => p.name === "trunk")!, 0);
+    Reflect.apply(m.hood.onBeforeRender, m.hood, []);
+    expect(firstMismatch(torn.toArray(), [0, 1, 0, 0]), "torn flags the hood's draw hands over").toBeUndefined();
+  });
+
   it("when its left door is torn off, then the frame it, its glass and its card covered (jambs, sill, the skin under the door) reads no livery, where the box projection alone smeared it over them", () => {
     police.car["detachPart"](police.car["parts"].find((p) => p.name === "doorL")!, 0);
     const torn = tornNow();
@@ -178,6 +187,47 @@ describe("given a car painted a colour, as traffic stands one", () => {
     expect(dented, "sprayed: its style's map").not.toBe(BARE_SPRAY);
     hood.array.set(whole);
     expect(firstMismatch(dented.image.data as Uint8Array, carSprayDepthTexture(sprayCovers(car)).image.data as Uint8Array), "first byte that is not the undented car's").toBeUndefined();
+  });
+
+  it("when it is one colour all over, then its hood, boot and doors draw in the body's one paint; when its hood is picked in another, then the hood alone has a paint of its own, and gives it up when it matches again", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
+    const ownPaints = (): string => {
+      const m = car.lookMeshes();
+      return Object.entries({ hood: m.hood, trunk: m.trunk, doorL: m.doors[0]!, doorR: m.doors[1]! }).filter(([, mesh]) => mesh.material !== m.bodyPaint).map(([name]) => name).join();
+    };
+    const hoodColour = (): number => (car.lookMeshes().hood.material as THREE.MeshPhysicalMaterial).color.getHex();
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc }, null);
+    expect(ownPaints(), "panels in a paint of their own, one colour all over").toBe("");
+    expect(hoodColour(), "the hood's colour with the body's").toBe(0x2244cc);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, hood: 0xcc2222 }, null);
+    expect(ownPaints(), "panels in a paint of their own, the hood picked red").toBe("hood");
+    expect(hoodColour(), "the red hood").toBe(0xcc2222);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, hood: 0x2244cc }, null);
+    expect(ownPaints(), "panels in a paint of their own, the hood back in the body's colour").toBe("");
+  });
+
+  it("when its hood is torn off and then picked in another colour, then the loose hood's own paint draws the finish the body draws", () => {
+    const scene = new THREE.Scene();
+    const car = new DeformableCar(paint(), scene, null, "hatchback");
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc }, null);
+    applyCarFinish(car.group, true);
+    const { hood, bodyPaint } = car.lookMeshes();
+    expect(finishOn(bodyPaint), "control: the body draws the finish").toBe(true);
+    car["detachPart"](car["parts"].find((p) => p.name === "hood")!, 0);
+    wearCarLook(car, { ...NO_CAR_PICK, body: 0x2244cc, hood: 0xcc2222 }, null);
+    expect(hood.material, "control: the hood has a paint of its own").not.toBe(bodyPaint);
+    expect(finishOn(hood.material as THREE.Material), "the loose hood draws the finish").toBe(true);
+  });
+
+  it("when it is freed, then the paints its panels had put by are freed with it", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "hatchback");
+    wearCarLook(car, { ...NO_CAR_PICK, hood: 0xcc2222 }, null);
+    let freed = 0;
+    (car.lookMeshes().hood.material as THREE.Material).addEventListener("dispose", () => freed++);
+    wearCarLook(car, NO_CAR_PICK, null);
+    expect(freed, "freed while the car lives").toBe(0);
+    car.dispose();
+    expect(freed, "times the hood's own paint was freed").toBeGreaterThan(0);
   });
 
   it("when the first car of its style to be sprayed has a dented door, then the door's card stays where the dent put it", () => {

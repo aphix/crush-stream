@@ -30,6 +30,18 @@ function stage() {
 const triangles = (mesh: THREE.Mesh): number => mesh.geometry.index!.count / 3;
 const passRuns = (renderer: { shadowMap: { render: THREE.WebGLShadowMap["render"] } }) => renderer.shadowMap.render([], new THREE.Scene(), new THREE.PerspectiveCamera());
 
+describe("given a car on the road", () => {
+  test("when the page's graphics context came back with a new shadow pass, then the wheels are shown to that one (they cast no shadow from then on)", () => {
+    const { car, draw, renderer, seen, shadow } = stage();
+    const cars = [car(10)];
+    draw(cars);
+    renderer.shadowMap = { render: () => void seen.push(shadow.visible) };
+    draw(cars);
+    passRuns(renderer);
+    expect(seen, "wheels visible to the new pass").toEqual([true]);
+  });
+});
+
 describe("given a near car and a far car, at two distances from the camera", () => {
   test("when a car is inside the far distance and another beyond it, then the near car's four wheels take its design's full wheel and the far car's four the far wheel", () => {
     const { batch, car, draw } = stage();
@@ -69,6 +81,7 @@ describe("given a near car and a far car, at two distances from the camera", () 
   test("when the wheels are drawn, then every wheel design uses the one shared tread texture", () => {
     const { batch } = stage();
     for (const mesh of batch.meshes.slice(0, -1)) expect((mesh.material as THREE.MeshStandardMaterial).normalMap).toBe(treadNormalMap());
+    expect(new Set(batch.meshes.slice(0, -1).map((mesh) => mesh.material)).size, "materials the near and far wheels switch between").toBe(1);
   });
 });
 
