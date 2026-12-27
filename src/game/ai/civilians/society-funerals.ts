@@ -31,7 +31,7 @@ import { drawFamilyName, drawGender } from "./society.ts";
 import { ageOf, noteEvent } from "./society-day.ts";
 
 /** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. */
-const FUNERAL_FROM_HOUR = 10;
+const FUNERAL_FROM_HOUR = 11;
 const FUNERAL_LAST_HOUR = 16;
 const FUNERAL_MINUTES = 60;
 /** The family mourns this many game days; this many friends come to the funeral. */
@@ -117,6 +117,12 @@ export function funeralLeaveTick(state: CityState, resident: number, from: numbe
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   const walk = Math.ceil((metres / pace) * DECISION_HZ) + longestWalkOutTicks(state, resident, from) + graveWalkTicks(state, resident, graveyard);
   return tick + walk > begins + LATEST_ARRIVAL_TICKS ? NEVER_TICK : begins - walk - FUNERAL_LEAD_TICKS;
+}
+
+/** Whether `resident` has a funeral to go to today: she does not go to work first. */
+export function isFuneralDay(state: CityState, resident: number, tick: number): boolean {
+  const begins = funeralOf(state, resident, tick);
+  return begins !== NEVER_TICK && dayOf(begins, state.startHour) === dayOf(tick, state.startHour);
 }
 
 /** A funeral `resident` is asked to and has to set out for now: she walks to the grave, stands there until it is over and is back at the gate as her stay ends. */

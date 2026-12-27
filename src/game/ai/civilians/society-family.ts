@@ -82,17 +82,34 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
   markDirty(state, resident);
 }
 
-/** Whether `child` is one of `parent`'s children who still lives with her. */
-function isMinorOf(state: CityState, child: number, parent: number, day: number): boolean {
-  return intAt(state, child, RESIDENT_INT.alive) === 1 && intAt(state, child, RESIDENT_INT.parent) === parent && intAt(state, child, RESIDENT_INT.home) === intAt(state, parent, RESIDENT_INT.home) && ageOf(state, child, day) < ADULT_AGE;
+/** The others who live with `resident` and are of age (`grownUp`), or under it. */
+function housemates(state: CityState, resident: number, grownUp: boolean, day: number): number {
+  let count = 0;
+  for (let other = 0; other < state.capacity; other++) if (livesWith(state, other, resident) && ageOf(state, other, day) >= ADULT_AGE === grownUp) count++;
+  return count;
 }
 
-/** `parent` moves to `home` with her under-age children; false, and nobody moves, when it has no room for them all. */
+function livesWith(state: CityState, other: number, resident: number): boolean {
+  return other !== resident && intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.species) === SPECIES.person && intAt(state, other, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home);
+}
+
+/** Whether children would be left alone at home if `resident` moved out of it. */
+export function isNeededAtHome(state: CityState, resident: number, day: number): boolean {
+  return housemates(state, resident, false, day) > 0 && housemates(state, resident, true, day) === 0;
+}
+
+/** `parent` moves to `home` with her under-age children, and with any others who have nobody else there (they are hers from now on); false, and nobody moves, when it has no room for them all. */
 export function moveFamily(state: CityState, parent: number, home: number, day: number, tick: number): boolean {
+  const alone = isNeededAtHome(state, parent, day);
+  const comesAlong = (child: number): boolean => livesWith(state, child, parent) && ageOf(state, child, day) < ADULT_AGE && (alone || intAt(state, child, RESIDENT_INT.parent) === parent);
   let people = 1;
-  for (let child = 0; child < state.capacity; child++) if (isMinorOf(state, child, parent, day)) people++;
+  for (let child = 0; child < state.capacity; child++) if (comesAlong(child)) people++;
   if (state.occupants[home]! + people > HOME_CAPACITY) return false;
-  for (let child = 0; child < state.capacity; child++) if (isMinorOf(state, child, parent, day)) moveHome(state, child, home, tick);
+  for (let child = 0; child < state.capacity; child++) {
+    if (!comesAlong(child)) continue;
+    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
+    moveHome(state, child, home, tick);
+  }
   moveHome(state, parent, home, tick);
   return true;
 }

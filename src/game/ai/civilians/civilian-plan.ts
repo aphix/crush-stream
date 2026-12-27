@@ -60,7 +60,7 @@ import { bringAlong, childToTake, minorDay, paceWith, takeChargeHome } from "./s
 import { ageOf, diesOfWounds } from "./society-day.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { bedTickOf, keepsLateHours, wakeTickOf } from "./society-awake.ts";
-import { attendFuneral, funeralLeaveTick } from "./society-funerals.ts";
+import { attendFuneral, funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchFromSchool, fetchLeaveTick, goToSchool, schoolLeaveTick, schoolMorningTicks } from "./society-school.ts";
 import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
 import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
@@ -551,6 +551,15 @@ function isTooLateFor(state: CityState, resident: number, tick: number, current:
   return tick + ticksOver(state, resident, tick, metres) + LEAST_OUTING_TICKS > bedTickOf(state, resident, tick) - WIND_DOWN_TICKS;
 }
 
+/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral she can still get to from here. */
+function missesFuneral(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
+  if (funeralLeaveTick(state, resident, current, tick) === NEVER_TICK) return false;
+  if (work) return isFuneralDay(state, resident, tick);
+  const there = tick + ticksOver(state, resident, tick, STREET_DETOUR * distanceBetween(state, current, place));
+  const leaveBy = funeralLeaveTick(state, resident, place, there);
+  return leaveBy === NEVER_TICK || leaveBy < there + LEAST_OUTING_TICKS;
+}
+
 /** A funeral, school, a child to be fetched from it or (unless she is at work, or resting at home already) bedtime is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
 function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -682,7 +691,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   const draw = residentDraws(state.seed, resident, STREAM.decision, state.ints[base + RESIDENT_INT.decisionCount]!);
-  if (!named && !letOut && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) {
+  if (!named && !letOut && !isFuneralDay(state, resident, tick) && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) {
     cutDwellForDuty(state, resident, tick);
     return;
   }
@@ -692,8 +701,14 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   chooseByUtility(state, resident, current, tick, hour, draw);
-  const goesOut = !named && state.chosenPurpose !== NEED.work && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
-  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || (goesOut && isTooLateFor(state, resident, tick, current, state.chosenPlace))) chooseHome(state, resident);
+  const goesOut = !named && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
+  const toWork = state.chosenPurpose === NEED.work;
+  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || (goesOut && !toWork && isTooLateFor(state, resident, tick, current, state.chosenPlace))) chooseHome(state, resident);
+  else if (goesOut && missesFuneral(state, resident, tick, current, state.chosenPlace, toWork)) {
+    // She waits where she is until it is time.
+    state.chosenPlace = NO_PLACE;
+    state.chosenRow = -1;
+  }
   const purpose = state.chosenPurpose;
   const row = state.chosenRow >= 0 ? INTERACTIONS[state.chosenRow]! : null;
   const walksAway = state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;

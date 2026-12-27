@@ -74,6 +74,32 @@ export function minderAtHome(state: CityState, child: number, tick: number, hour
   return first;
 }
 
+/** A brother or sister of `child`, or another pupil of the household, who is at home and old enough to lead her to school; none when there is none, or each leads one already. */
+export function olderPupilAtHome(state: CityState, child: number, tick: number): number {
+  const home = intAt(state, child, RESIDENT_INT.home);
+  const day = dayOf(tick, state.startHour);
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (other !== child && isInAt(state, other, home, tick) && intAt(state, other, RESIDENT_INT.charge) === NO_PLACE && isOlderPupil(state, other, day)) return other;
+  }
+  return NO_PLACE;
+}
+
+function isOlderPupil(state: CityState, person: number, day: number): boolean {
+  const age = ageOf(state, person, day);
+  return age >= ALONE_AGE && age < ADULT_AGE;
+}
+
+/** The small child of `older`'s household whose school day at `school` is over at `tick` too, for `older` to lead home; none when there is none, or someone leads her already. */
+function smallOneOut(state: CityState, older: number, school: number, tick: number): number {
+  const home = intAt(state, older, RESIDENT_INT.home);
+  const day = dayOf(tick, state.startHour);
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== school || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
+    if (intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.school && intAt(state, other, RESIDENT_INT.nextDecisionTick) <= tick && intAt(state, other, RESIDENT_INT.guardian) === NO_PLACE && ageOf(state, other, day) < ALONE_AGE) return other;
+  }
+  return NO_PLACE;
+}
+
 /** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, or she goes alone. */
 export function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
@@ -129,21 +155,26 @@ export function bringAlong(state: CityState, grownUp: number, child: number, tic
   markDirty(state, grownUp);
 }
 
-/** Whether `grownUp` still has `child` along, out somewhere at the same place. */
-function isAlong(state: CityState, grownUp: number, child: number): boolean {
+/** Whether `grownUp` still has `child` along at `tick`, out somewhere at the same place; one at school is there without her until it is out. */
+function isAlong(state: CityState, grownUp: number, child: number, tick: number): boolean {
   if (intAt(state, child, RESIDENT_INT.guardian) !== grownUp || intAt(state, grownUp, RESIDENT_INT.charge) !== child) return false;
   if (intAt(state, grownUp, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.alive) === 0) return false;
   if (((intAt(state, grownUp, RESIDENT_INT.flags) | intAt(state, child, RESIDENT_INT.flags)) & (FLAG.hurt | FLAG.custody)) !== 0) return false;
-  return intAt(state, grownUp, RESIDENT_INT.place) === intAt(state, child, RESIDENT_INT.place) && intAt(state, child, RESIDENT_INT.legPurpose) !== PURPOSE.school;
+  return intAt(state, grownUp, RESIDENT_INT.place) === intAt(state, child, RESIDENT_INT.place) && (intAt(state, child, RESIDENT_INT.legPurpose) !== PURPOSE.school || intAt(state, child, RESIDENT_INT.nextDecisionTick) <= tick);
 }
 
-/** `grownUp`, done where she is, takes the child she has along home; false when she has none (left at school, or lost sight of): what she does then is her own. */
+/** `grownUp`, done where she is, takes the child she has along home, a pupil whose school is out a small one of the household; false when she has none (left at school, or lost sight of): what she does then is her own. */
 export function takeChargeHome(state: CityState, grownUp: number, tick: number, current: number): boolean {
   const base = grownUp * RESIDENT_INT_STRIDE;
+  if (state.ints[base + RESIDENT_INT.charge] === NO_PLACE && state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.school) {
+    const small = smallOneOut(state, grownUp, current, tick);
+    state.ints[base + RESIDENT_INT.charge] = small;
+    if (small !== NO_PLACE) state.ints[small * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = grownUp;
+  }
   const child = state.ints[base + RESIDENT_INT.charge]!;
   if (child === NO_PLACE) return false;
   const home = state.ints[base + RESIDENT_INT.home]!;
-  if (current !== home && isAlong(state, grownUp, child) && planLeg(state, grownUp, tick, home, NEED.rest, HOME_TICKS, false, child)) {
+  if (current !== home && isAlong(state, grownUp, child, tick) && planLeg(state, grownUp, tick, home, NEED.rest, HOME_TICKS, false, child)) {
     bringAlong(state, grownUp, child, tick, NEED.rest, state.ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS);
     return true;
   }
@@ -154,12 +185,15 @@ export function takeChargeHome(state: CityState, grownUp: number, tick: number, 
   return false;
 }
 
-/** Someone of `child`'s household who waits at the door of `place` to take her home; none when nobody came. */
+/** Someone of `child`'s household who waits at the door of `place` to take her home, or whose own school day there is over with hers; none when nobody came. */
 function fetcherAt(state: CityState, child: number, place: number, tick: number): number {
   const home = intAt(state, child, RESIDENT_INT.home);
   for (let other = state.cast.length; other < state.capacity; other++) {
     if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== place || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
-    if (intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.schoolRun && intAt(state, other, RESIDENT_INT.arriveTick) <= tick && intAt(state, other, RESIDENT_INT.charge) === NO_PLACE && (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) === 0) return other;
+    const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
+    const free = purpose === PURPOSE.schoolRun || (purpose === PURPOSE.school && intAt(state, other, RESIDENT_INT.nextDecisionTick) <= tick && isOlderPupil(state, other, dayOf(tick, state.startHour)));
+    const charge = intAt(state, other, RESIDENT_INT.charge);
+    if (free && intAt(state, other, RESIDENT_INT.arriveTick) <= tick && (charge === NO_PLACE || charge === child) && (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) === 0) return other;
   }
   return NO_PLACE;
 }
@@ -169,7 +203,7 @@ export function minorDay(state: CityState, child: number, tick: number, current:
   const base = child * RESIDENT_INT_STRIDE;
   const home = state.ints[base + RESIDENT_INT.home]!;
   const grownUp = state.ints[base + RESIDENT_INT.guardian]!;
-  if (grownUp !== NO_PLACE && current !== home && isAlong(state, grownUp, child)) {
+  if (grownUp !== NO_PLACE && current !== home && state.ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.school && isAlong(state, grownUp, child, tick)) {
     // The grown-up's own decision, this tick or later, takes her along.
     state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(tick + 1, intAt(state, grownUp, RESIDENT_INT.nextDecisionTick));
     markDirty(state, child);

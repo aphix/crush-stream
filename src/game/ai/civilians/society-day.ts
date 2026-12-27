@@ -48,7 +48,7 @@ import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-na
 import { CityState, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
-import { claimBed, foster, moveFamily, moveHome } from "./society-family.ts";
+import { claimBed, foster, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
@@ -272,8 +272,8 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
   }
 }
 
-function rollMove(state: CityState, resident: number, pick: number, event: number, tick: number): void {
-  if (intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0) return;
+function rollMove(state: CityState, resident: number, pick: number, event: number, day: number, tick: number): void {
+  if (intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0 || isNeededAtHome(state, resident, day)) return;
   const home = emptiestHome(state, pick);
   if (home === NO_PLACE || home === intAt(state, resident, RESIDENT_INT.home)) return;
   moveHome(state, resident, home, tick);
@@ -316,8 +316,8 @@ function rollDay(state: CityState, resident: number, mayConceive: boolean, day: 
   rollCrimeDay(state, resident, age, rolls.crime, tick);
   if (age >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === GENDER.female) rollCourtship(state, resident, age, rolls, mayConceive, day, tick);
   rollHealth(state, resident, age, rolls.health, tick);
-  if (age >= JOB_AGE && rolls.move < MOVE_CHANCE) rollMove(state, resident, rolls.pick, EVENT_CODE.moved, tick);
-  else if (age >= LEAVE_HOME_AGE && rolls.move < LEAVE_HOME_CHANCE && livesWithParent(state, resident)) rollMove(state, resident, rolls.pick, EVENT_CODE.leftHome, tick);
+  if (age >= JOB_AGE && rolls.move < MOVE_CHANCE) rollMove(state, resident, rolls.pick, EVENT_CODE.moved, day, tick);
+  else if (age >= LEAVE_HOME_AGE && rolls.move < LEAVE_HOME_CHANCE && livesWithParent(state, resident)) rollMove(state, resident, rolls.pick, EVENT_CODE.leftHome, day, tick);
 }
 
 /** Someone new moves into a free slot to keep the city near its target population: into a home a death left empty, else into the emptiest. */

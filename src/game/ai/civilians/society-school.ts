@@ -19,7 +19,7 @@ import {
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
-import { bringAlong, hasTimeBeforeShift, minderAtHome } from "./society-children.ts";
+import { bringAlong, hasTimeBeforeShift, minderAtHome, olderPupilAtHome } from "./society-children.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { walkMetres } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
@@ -107,18 +107,30 @@ export function fetchFromSchool(state: CityState, grownUp: number, tick: number,
   return sendResidentTo(state, grownUp, tick, state.venues.byVenue[VENUE.school]![0]!, PURPOSE.schoolRun, 2 * FETCH_LEAD_TICKS + DROP_OFF_TICKS);
 }
 
-/** School is due for `pupil`, at `current`: she goes and stays until it is out, a small child by the hand of a grown-up who is free at home, else on her own. False when it is not due. */
+/** School is due for `pupil`, at `current`: she goes and stays until it is out, a small child by the hand of a grown-up who is free at home or of an older pupil of the household, else on her own. False when it is not due. */
 export function goToSchool(state: CityState, pupil: number, tick: number, current: number): boolean {
   if (tick < schoolLeaveTick(state, pupil, current, tick)) return false;
   const school = state.venues.byVenue[VENUE.school]![0]!;
-  const day = dayOf(tick, state.startHour);
-  const out = schoolStart(state, school, day) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + (pupil % LEAVING_SPREAD_TICKS);
-  const minder = ageOf(state, pupil, day) < ALONE_AGE ? minderAtHome(state, pupil, tick, SCHOOL_RUN_HOURS) : NO_PLACE;
-  if (minder !== NO_PLACE && sendResidentTo(state, minder, tick, school, PURPOSE.schoolRun, DROP_OFF_TICKS, pupil)) {
-    bringAlong(state, minder, pupil, tick, PURPOSE.school, out);
-    return true;
+  // A household's pupils come out together.
+  const out = schoolStart(state, school, dayOf(tick, state.startHour)) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + (intAt(state, pupil, RESIDENT_INT.home) % LEAVING_SPREAD_TICKS);
+  if (ageOf(state, pupil, dayOf(tick, state.startHour)) < ALONE_AGE) {
+    const minder = minderAtHome(state, pupil, tick, SCHOOL_RUN_HOURS);
+    if (minder !== NO_PLACE && sendResidentTo(state, minder, tick, school, PURPOSE.schoolRun, DROP_OFF_TICKS, pupil)) {
+      bringAlong(state, minder, pupil, tick, PURPOSE.school, out);
+      return true;
+    }
+    const older = olderPupilAtHome(state, pupil, tick);
+    if (older !== NO_PLACE && startSchoolDay(state, older, tick, school, out, pupil)) {
+      bringAlong(state, older, pupil, tick, PURPOSE.school, out);
+      return true;
+    }
   }
-  if (!sendResidentTo(state, pupil, tick, school, PURPOSE.school, out - tick)) return false;
+  return startSchoolDay(state, pupil, tick, school, out, NO_PLACE);
+}
+
+/** `pupil` sets off for school and stays until it is `out`, with a small child `along` or none. */
+function startSchoolDay(state: CityState, pupil: number, tick: number, school: number, out: number, along: number): boolean {
+  if (!sendResidentTo(state, pupil, tick, school, PURPOSE.school, out - tick, along)) return false;
   const base = pupil * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, out);
   return true;
