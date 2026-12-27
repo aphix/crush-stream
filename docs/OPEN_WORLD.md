@@ -290,7 +290,7 @@ pupil of the household, else walks alone; a grown-up at home sets out to fetch h
 job and digs one grave (`CityState.graves`, sent to the mirror in `TickAnswer.graves`). The family mourns two game days (`isMourning`); the funeral is on the hour from the next day on, one at a time between 11 and 16 o'clock. Family, and up to four friends (from work, or the same
 favourite place), take the day off, walk to their own spots at the grave and stand there with bowed heads round the coffin (`ACTIVITY.mourn`). Then the stone stands, with the name and the years, over earth that is green after three days. The graveyard holds 40; the oldest makes room for the next.
 
-**Bedtime** (`society-awake.ts`): a walk across the city takes hours of game time, so whoever is out sets off home early enough to be in 20 minutes before their own bedtime (`homeLeaveTick`), and starts no outing they could not be back from (`isTooLateFor`). Exempt (`keepsLateHours`) are criminals and, drawn for each night, 8 in 100
+**Bedtime** (`society-awake.ts`): a walk across the city takes hours of game time, so whoever is out sets off home early enough to be in 20 minutes before their own bedtime (`homeLeaveTick`), and starts no outing they could not be back from (`isTooLateFor`). A grown-up at a bar or a party stays longer, to be in by two at night (`nightOutEnds`). Exempt (`keepsLateHours`) are criminals and, drawn for each night, 8 in 100
 grown-ups under 65, 30 in 100 on Fridays and Saturdays; whoever works late comes home after work.
 
 **Venues and hours** (`society-venues.ts`): a place is a coffee shop, bar, diner, shop, supermarket, office, home, park or stop, from its

@@ -26,6 +26,7 @@ import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, packName } from "./civilian-names
 import { sendResidentTo } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
+import { isMourning } from "./society-family.ts";
 import { walkMetres } from "./society-cars.ts";
 import { drawFamilyName, drawGender } from "./society.ts";
 import { ageOf, noteEvent } from "./society-day.ts";
@@ -119,7 +120,7 @@ export function funeralLeaveTick(state: CityState, resident: number, from: numbe
   return tick + walk > begins + LATEST_ARRIVAL_TICKS ? NEVER_TICK : begins - walk - FUNERAL_LEAD_TICKS;
 }
 
-/** Whether `resident` has a funeral to go to today: she does not go to work first. */
+/** Whether `resident` has a funeral to go to today: she does not go to work or school first, nor bring a child there. */
 export function isFuneralDay(state: CityState, resident: number, tick: number): boolean {
   const begins = funeralOf(state, resident, tick);
   return begins !== NEVER_TICK && dayOf(begins, state.startHour) === dayOf(tick, state.startHour);
@@ -146,9 +147,9 @@ function isFriendOf(state: CityState, other: number, dead: number): boolean {
   return (work !== NO_PLACE && intAt(state, other, RESIDENT_INT.work) === work) || intAt(state, other, RESIDENT_INT.favouriteHangout) === intAt(state, dead, RESIDENT_INT.favouriteHangout);
 }
 
-/** `other` is to stand at grave `serial` at spot `spot`; false when another funeral is still to come for them, or they are a named resident (who keep to their stories) or a small child. */
-function invite(state: CityState, other: number, serial: number, spot: number, day: number, tick: number): boolean {
-  if (spot >= MOURNER_SPOTS || (intAt(state, other, RESIDENT_INT.flags) & FLAG.cast) !== 0 || ageOf(state, other, day) < ALONE_AGE || funeralOf(state, other, tick) !== NEVER_TICK) return false;
+/** `other` is to stand at grave `serial` at spot `spot`; false when they are `promised` to a funeral still to come, or are a named resident (who keep to their stories) or a small child. */
+function invite(state: CityState, other: number, serial: number, spot: number, day: number, promised: boolean): boolean {
+  if (promised || spot >= MOURNER_SPOTS || (intAt(state, other, RESIDENT_INT.flags) & FLAG.cast) !== 0 || ageOf(state, other, day) < ALONE_AGE) return false;
   state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.funeral] = serial;
   state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.funeralSpot] = spot;
   markDirty(state, other);
@@ -166,14 +167,16 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
     const row = other * RESIDENT_INT_STRIDE;
     if (state.ints[row + RESIDENT_INT.partner] === dead) state.ints[row + RESIDENT_INT.partner] = NO_PLACE;
     if (state.ints[row + RESIDENT_INT.parent] === dead) state.ints[row + RESIDENT_INT.parent] = NO_PLACE;
+    // One of the family's own dead goes before a friend's.
+    const promised = isMourning(state, other, tick) && funeralOf(state, other, tick) !== NEVER_TICK;
     state.ints[row + RESIDENT_INT.mournUntil] = tick + MOURNING_DAYS * TICKS_PER_GAME_DAY;
     noteEvent(state, other, EVENT_CODE.lostSomeone, name, tick);
-    if (invite(state, other, serial, spots, day, tick)) spots++;
+    if (invite(state, other, serial, spots, day, promised)) spots++;
   }
   const family = spots;
   for (let other = state.cast.length; other < state.capacity && spots < family + FRIENDS; other++) {
     if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || !isFriendOf(state, other, dead)) continue;
-    if (invite(state, other, serial, spots, day, tick)) spots++;
+    if (invite(state, other, serial, spots, day, funeralOf(state, other, tick) !== NEVER_TICK)) spots++;
   }
 }
 

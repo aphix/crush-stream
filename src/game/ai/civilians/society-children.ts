@@ -1,4 +1,4 @@
-import { ADULT_AGE, ALONE_AGE, WALK_AGE } from "./civilian-ages.ts";
+import { ADULT_AGE, ALONE_AGE, SCHOOL_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   FLAG,
@@ -27,6 +27,7 @@ import { evolveNeeds } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
 import { clearDriveLeg } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
+import { isFuneralDay } from "./society-funerals.ts";
 import { shiftStartOf } from "./society-hours.ts";
 import { goToSchool, schoolLeaveTick } from "./society-school.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -67,7 +68,7 @@ export function minderAtHome(state: CityState, child: number, tick: number, hour
   const day = dayOf(tick, state.startHour);
   let first = NO_PLACE;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick, hours)) continue;
+    if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick, hours) || isFuneralDay(state, other, tick)) continue;
     if (other === intAt(state, child, RESIDENT_INT.parent)) return other;
     if (first === NO_PLACE) first = other;
   }
@@ -80,6 +81,17 @@ export function olderPupilAtHome(state: CityState, child: number, tick: number):
   const day = dayOf(tick, state.startHour);
   for (let other = state.cast.length; other < state.capacity; other++) {
     if (other !== child && isInAt(state, other, home, tick) && intAt(state, other, RESIDENT_INT.charge) === NO_PLACE && isOlderPupil(state, other, day)) return other;
+  }
+  return NO_PLACE;
+}
+
+/** A child of `older`'s household who is at home and too small to walk to school alone; none when there is none. */
+export function smallPupilAtHome(state: CityState, older: number, tick: number): number {
+  const home = intAt(state, older, RESIDENT_INT.home);
+  const day = dayOf(tick, state.startHour);
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    const age = other === older || !isInAt(state, other, home, tick) ? ADULT_AGE : ageOf(state, other, day);
+    if (age >= SCHOOL_AGE && age < ALONE_AGE) return other;
   }
   return NO_PLACE;
 }

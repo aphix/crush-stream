@@ -19,10 +19,11 @@ import {
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
-import { bringAlong, hasTimeBeforeShift, minderAtHome, olderPupilAtHome } from "./society-children.ts";
+import { bringAlong, hasTimeBeforeShift, minderAtHome, olderPupilAtHome, smallPupilAtHome } from "./society-children.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { walkMetres } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
+import { isFuneralDay } from "./society-funerals.ts";
 import { VENUE } from "./society-venues.ts";
 
 /** Pupils are at the door this long before school starts, and a household up to this much earlier by its number, so they do not all come at once. Whoever would miss all but this many hours of the day stays at home. */
@@ -50,7 +51,7 @@ export function schoolLeaveTick(state: CityState, pupil: number, from: number, t
   const age = ageOf(state, pupil, day);
   const school = state.venues.byVenue[VENUE.school]![0];
   if (age < SCHOOL_AGE || age >= ADULT_AGE || school === undefined || from === school) return NEVER_TICK;
-  if ((intAt(state, pupil, RESIDENT_INT.flags) & (FLAG.cast | FLAG.injured)) !== 0 || state.closedUntilTick[school]! > tick) return NEVER_TICK;
+  if ((intAt(state, pupil, RESIDENT_INT.flags) & (FLAG.cast | FLAG.injured)) !== 0 || state.closedUntilTick[school]! > tick || isFuneralDay(state, pupil, tick)) return NEVER_TICK;
   const metres = walkMetres(state, from, school);
   if (metres < 0) return NEVER_TICK;
   const walk = Math.ceil((metres / state.floats[pupil * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) + longestWalkOutTicks(state, pupil, from);
@@ -120,12 +121,19 @@ export function goToSchool(state: CityState, pupil: number, tick: number, curren
       return true;
     }
     const older = olderPupilAtHome(state, pupil, tick);
-    if (older !== NO_PLACE && startSchoolDay(state, older, tick, school, out, pupil)) {
-      bringAlong(state, older, pupil, tick, PURPOSE.school, out);
-      return true;
-    }
+    if (older !== NO_PLACE && leadToSchool(state, older, pupil, tick, school, out)) return true;
+  } else {
+    const small = smallPupilAtHome(state, pupil, tick);
+    if (small !== NO_PLACE && minderAtHome(state, small, tick, SCHOOL_RUN_HOURS) === NO_PLACE && leadToSchool(state, pupil, small, tick, school, out)) return true;
   }
   return startSchoolDay(state, pupil, tick, school, out, NO_PLACE);
+}
+
+/** The two set off for school together, `small` by the hand of `older`. */
+function leadToSchool(state: CityState, older: number, small: number, tick: number, school: number, out: number): boolean {
+  if (!startSchoolDay(state, older, tick, school, out, small)) return false;
+  bringAlong(state, older, small, tick, PURPOSE.school, out);
+  return true;
 }
 
 /** `pupil` sets off for school and stays until it is `out`, with a small child `along` or none. */

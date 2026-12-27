@@ -74,6 +74,14 @@ export function wakeTickOf(state: CityState, resident: number, tick: number): nu
   return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, wakeHourOf(resident));
 }
 
+/** Whoever is out for the evening, at a bar or a party, is in at home by this hour of the night. */
+const NIGHT_OUT_ENDS = 2;
+
+/** The tick an evening out ends that begins, or began, before the night `resident` is in at `tick` or comes to next. */
+export function nightOutEnds(state: CityState, resident: number, tick: number): number {
+  return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, NIGHT_OUT_ENDS);
+}
+
 /** Whether no bedtime calls `resident` home that night: a criminal, whose work it is, and the grown-ups it is a late night for (never one with a small child along). */
 export function keepsLateHours(state: CityState, resident: number, tick: number): boolean {
   const { ints } = state;

@@ -15,7 +15,7 @@ import { applyAnswer, buildAnswer } from "./civilian-wire.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { keepsLateHours } from "./society-awake.ts";
 import { ageOf, diesOfWounds, runGameDay } from "./society-day.ts";
-import { funeralEnd, graveRow } from "./society-funerals.ts";
+import { funeralEnd, graveRow, isFuneralDay } from "./society-funerals.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -78,10 +78,10 @@ describe("given a city on a school day", () => {
   const noon = state.nextTick - 1;
   const pupils = peopleOf(state).filter((resident) => {
     const age = ageOf(state, resident, day);
-    return age >= SCHOOL_AGE && age < ADULT_AGE && (intAt(state, resident, RESIDENT_INT.flags) & (FLAG.injured | FLAG.hurt)) === 0;
+    return age >= SCHOOL_AGE && age < ADULT_AGE && (intAt(state, resident, RESIDENT_INT.flags) & (FLAG.injured | FLAG.hurt)) === 0 && !isFuneralDay(state, resident, noon);
   });
 
-  it("when it is noon, then every child of school age who is well is in school, and on Sunday at noon none is", () => {
+  it("when it is noon, then every child of school age who is well and has nobody to bury is in school, and on Sunday at noon none is", () => {
     expect(pupils.length, "pupils").toBeGreaterThan(5);
     expect(pupils.filter((pupil) => !isThere(state, pupil, SCHOOL, noon)).map((pupil) => `${pupil} aged ${ageOf(state, pupil, day)}, purpose ${intAt(state, pupil, RESIDENT_INT.legPurpose)}`), "not in school").toHaveLength(0);
     const weekend = createCityState(1, map, PEOPLE);
