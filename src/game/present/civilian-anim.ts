@@ -4,7 +4,7 @@ import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor 
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, EAR, type TrackSpec } from "./civilian-anim-clips.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
-import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH, HIP_X, HIP_Y, renderRig, setTorsoRotation, SHIN_LENGTH, SHOULDER_X, SIP, SIP_SHORT, THIGH_LENGTH, UPPER_ARM_LENGTH, type PoseSink } from "./civilian-anim-rig.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { type Carry, HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
 import { STOOP } from "../world/openworld/openworld-facade-solids.ts";
@@ -756,9 +756,11 @@ const HELD_SIDE = 1;
 const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || CLIP_SIDES[pose.activity] !== CLIP_SIDE.held);
 
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. */
-function holdItem(pose: ActivityPose): void {
+function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
+  scratch[HOLD_SHORT] = 0;
   if (!armHolds(pose)) return;
   const { carry, hands } = heldItem(pose.held);
+  if (hands === 1 && !isWeapon(pose.held) && sink.armShort !== undefined) scratch[HOLD_SHORT] = sink.armShort(slot);
   const at = HOLD_HAND[carry];
   if (at === null) return;
   for (let side = HELD_SIDE; side > HELD_SIDE - hands; side--) {
@@ -776,10 +778,11 @@ function sip(pose: ActivityPose): void {
   const raised = armHolds(pose) && isTasted(pose.held) ? raisedAt(pose.use) : 0;
   if (raised <= 0) return;
   const arm = armChannel(HELD_SIDE, 0);
-  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep - channels[arm + ARM.sweep]!);
-  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing - channels[arm + ARM.swing]!);
-  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist - channels[arm + ARM.twist]!);
-  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow - channels[arm + ARM.elbow]!);
+  const short = scratch[HOLD_SHORT]!;
+  channels[arm + ARM.sweep] = channels[arm + ARM.sweep]! + raised * (SIP.sweep + short * SIP_SHORT.sweep - channels[arm + ARM.sweep]!);
+  channels[arm + ARM.swing] = channels[arm + ARM.swing]! + raised * (SIP.swing + short * SIP_SHORT.swing - channels[arm + ARM.swing]!);
+  channels[arm + ARM.twist] = channels[arm + ARM.twist]! + raised * (SIP.twist + short * SIP_SHORT.twist - channels[arm + ARM.twist]!);
+  channels[arm + ARM.elbow] = channels[arm + ARM.elbow]! + raised * (SIP.elbow + short * SIP_SHORT.elbow - channels[arm + ARM.elbow]!);
   channels[arm + ARM.out] = channels[arm + ARM.out]! * (1 - raised);
 }
 
@@ -831,8 +834,7 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
   }
   reachForDoor(pose);
   restHands();
-  scratch[HOLD_SHORT] = isWeapon(pose.held) || heldItem(pose.held).hands === 2 ? 0 : (sink.armShort?.(slot) ?? 0);
-  holdItem(pose);
+  holdItem(pose, sink, slot);
   solveHands();
   sip(pose);
   if (!pose.gazed) lookAtPartner(pose);

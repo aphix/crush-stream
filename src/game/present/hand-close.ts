@@ -155,13 +155,13 @@ void dollCloseThumb(inout vec3 p, inout vec3 n, vec2 palm, float up, float grip,
   vec3 turned = vec3(n.y * outward + (n.z * sin(turn) - n.x * cos(turn)) * onward, n.z * cos(turn) + n.x * sin(turn));
   n = normalize(mix(n, turned, share));
 }
-void dollCloseHand(inout vec3 p, inout vec3 n, int flags, float round, vec2 lean) {
+void dollCloseHand(inout vec3 p, inout vec3 n, int flags, float radius, vec2 lean) {
   vec2 knuckle = ${byBuild((hand) => point(hand.knuckle))};
   vec2 palm = ${byBuild((hand) => point(hand.palm))};
-  float grip = max(round, ${float(LEAST_FIST)});
+  float grip = max(radius, ${float(LEAST_FIST)});
   if (p.z > ${float(THUMB_FROM)} && p.y > knuckle.y + ${float(OVER_KNUCKLES)}) dollCloseThumb(p, n, palm, ${byBuild((hand) => float(hand.thumbUp))}, grip, lean);
   else dollCloseFinger(p, n, knuckle, palm, grip, lean);
   vec2 from = p.xy - (vec2(palm.x - grip, palm.y) + lean * p.z);
   float gap = length(from);
-  if (gap < round && gap > 0.0) p.xy += from * (round / gap - 1.0);
+  if (gap < radius && gap > 0.0) p.xy += from * (radius / gap - 1.0);
 }`;

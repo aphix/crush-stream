@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { HELD, HELD_COUNT, heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
 import { palmOf, poseHeld } from "./hand-grips.ts";
 import { HOLDING } from "./hand-close.ts";
 import { heldGeometry } from "./held-art.ts";
+import { WALKER_SLOT } from "./ragdoll-pool.ts";
+import { flatSystem } from "./ragdoll-throws.test-util.ts";
 
 const HIM: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false };
 const PEOPLE = { "a man": HIM, "a woman": { ...HIM, woman: true } } as const;
@@ -104,6 +107,25 @@ describe("given the table of what hands hold", () => {
       for (const palm of palms) expect(Math.abs(palm.x - middle.x) - box.max.x, `${heldItem(id).name}: a palm from its side (m)`).toBeLessThan(0.08);
       expect(middle.x, "between them (m)").toBeCloseTo((palms[0]!.x + palms[1]!.x) / 2, 6);
     }
+  });
+});
+
+describe("given people on foot in the dummies' world, each with a cup", () => {
+  it.each(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[])("when %s sips, then the rim comes within 6 cm of the lips", async (who) => {
+    const world = await flatSystem();
+    world.startWalker(new THREE.Vector3(), 0, { cop: false, look: PEOPLE[who] });
+    const { walker, pickMesh } = world;
+    const cup = new THREE.Matrix4();
+    let gap = Infinity;
+    for (let frame = 0; frame < 3 * FRAME_HZ; frame++) {
+      const use = frame < FRAME_HZ ? 0 : Math.min(0.5, (frame - FRAME_HZ) / FRAME_HZ);
+      walker.holds(HELD.cup, use);
+      world.update(1 / FRAME_HZ, [], true, true, null);
+      poseHeld(pickMesh, WALKER_SLOT, HELD.cup, { yaw: walker.facing, use }, cup);
+      gap = RIM.clone().applyMatrix4(cup).distanceTo(pickMesh.partPoint(WALKER_SLOT, HEAD, LIPS, new THREE.Vector3()));
+    }
+    world.dispose();
+    expect(gap, "the rim from the lips once it is there (m)").toBeLessThan(0.06);
   });
 });
 

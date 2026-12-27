@@ -4,6 +4,7 @@ import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
+import { SIP_SHORT } from "./civilian-anim-rig.ts";
 import { raisedAt } from "./hand-grips.ts";
 import { type Doll, PARTS, TOTAL_MASS } from "./ragdoll-body.ts";
 import { joinUp } from "./ragdoll-joints.ts";
@@ -146,6 +147,8 @@ export class Walker {
   private framesOnFoot = 0;
   /** Seconds since his punch began; at or past `PUNCH_SECONDS` he is not punching. */
   private punchFor = PUNCH_SECONDS;
+  /** How much shorter (m) his arms are than the rig's (`DummyMesh.armShort`): the pool says so when he is stood up. */
+  armShort = 0;
   /** What is in his hands (`HELD`), and how near his mouth it is (0 to 1). Set each frame by whoever decides it (`holds`). */
   private held: number = HELD.none;
   private raised = 0;
@@ -439,8 +442,8 @@ export class Walker {
     targets[GAIT.ARM_TURN_R] = targets[GAIT.ARM_ROLL_L] = targets[GAIT.ARM_ROLL_R] = 0;
     const { hold, raised } = this;
     if (hold === null) return;
-    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM - hold[0]);
-    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW - hold[1]);
+    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.armShort * SIP_SHORT.swing - hold[0]);
+    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
     targets[GAIT.ARM_TURN_R] = raised * SIP_TURN;
     targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     if (heldItem(this.held).hands === 2) {
