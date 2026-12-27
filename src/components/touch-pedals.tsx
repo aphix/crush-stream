@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Zap } from "lucide-react";
+import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Undo2, Zap } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { PedalStrip } from "@/components/touch-strip";

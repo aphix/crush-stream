@@ -28,7 +28,8 @@ import { detAtan2, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
-import { BODY_KIND, BODY_POSTURE, CUP_SLOT, DOING, SHOT_COUNT_MASK } from "../net/body-codec.ts";
+import { BODY_KIND, BODY_POSTURE, DOING, SHOT_COUNT_MASK } from "../net/body-codec.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { launch } from "../contact/crash-scenarios.test-util.ts";
 import { personOf } from "./people-index.ts";
 import { FakeBodyHost } from "./openworld-bodies.test-util.ts";
@@ -852,7 +853,7 @@ const WARM_LOOPS = 200;
 /** The guns `side` draws for the players on foot, as the engine wires them (figures only: no dummies' world), and the shots it heard. `draw` is one frame of them from an eye `awayX` m east of the side's own. */
 function gunsOf(side: Side) {
   const heard: string[] = [];
-  const guns = new RemoteGuns(new THREE.MeshBasicMaterial(), () => false, () => {}, (weapon) => void heard.push(weapon));
+  const guns = new RemoteGuns(new THREE.MeshBasicMaterial(), () => false, (weapon) => void heard.push(weapon));
   const draw = (awayX = 0): void => {
     guns.dt = SIM_STEP;
     guns.eyeX = side.eye.x + awayX;
@@ -941,16 +942,16 @@ describe("given a host and two guests in an open-world room, the first guest bef
     const r = footRoom();
     startWalking(r, 0);
     r.step(15);
-    r.guest.director.armsHeld(CUP_SLOT);
+    r.guest.director.armsHeld(HELD.cup);
     r.step(FOOT_HEARD_FRAMES);
-    const cups = [r.host, r.second!].map((side) => side.director.playerDoings!.cupOf(GUEST_CAR));
-    for (const cup of cups) expect([cup.held, cup.sipping], "held; drinking").toEqual([true, false]);
+    const seen = [r.host, r.second!].map((side) => side.director.playerArms!.poses);
+    for (const poses of seen) expect([poses.held[GUEST_CAR], poses.use[GUEST_CAR]], "in his hand; not used").toEqual([HELD.cup, 0]);
     r.guest.director.sipMade();
     r.step(FOOT_HEARD_FRAMES);
-    for (const cup of cups) expect(cup.sipping, "drinking").toBe(true);
-    r.guest.director.armsHeld(0);
+    for (const poses of seen) expect(poses.use[GUEST_CAR], "how far through a sip").toBeGreaterThan(0);
+    r.guest.director.armsHeld(HELD.none);
     r.step(FOOT_HEARD_FRAMES);
-    for (const cup of cups) expect(cup.held, "held").toBe(false);
+    for (const poses of seen) expect(poses.held[GUEST_CAR], "in his hand").toBe(HELD.none);
   });
 });
 
@@ -1031,7 +1032,7 @@ describe("given a host and two guests in an open-world room, all on foot, each d
     const r = footRoom();
     r.host.walk.path = { x0: FOOT_AT.x, z0: FOOT_AT.z, vx: 0, vz: 0, t0: r.host.director.crowdTime(), posture: BODY_POSTURE.stand };
     let drawn = 0;
-    const guns = new RemoteGuns(new THREE.MeshBasicMaterial(), () => false, () => {}, () => void drawn++);
+    const guns = new RemoteGuns(new THREE.MeshBasicMaterial(), () => false, () => void drawn++);
     guns.dt = FIRE_STEP_S;
     guns.eyeX = r.guest.eye.x;
     guns.eyeZ = r.guest.eye.z;

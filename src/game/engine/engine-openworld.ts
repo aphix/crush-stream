@@ -476,7 +476,7 @@ export class OpenWorldDirector {
     return true;
   }
 
-  /** The point `rest` of part `part` of this machine's own player as his figure is drawn, into `out`; false while none is. */
+  /** The players drawn as figures (this machine's own too), by their car, for a hand's place. */
   readonly playerFigures: Bodies = { partPoint: (car, part, rest, out) => this.playersArt?.partPoint?.(car, part, rest, out) === true };
 
   /** The crowd's figures, for a hand's place. */

@@ -312,7 +312,7 @@ export function slotOfGun(gun: Gun): number {
 }
 
 /** The weapon slot of `weapon` in `WEAPON_ORDER`: what a player's record carries. */
-export function slotOfWeapon(weapon: WeaponId): number {
+function slotOfWeapon(weapon: WeaponId): number {
   return WEAPON_ORDER.indexOf(weapon);
 }
 

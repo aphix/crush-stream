@@ -126,7 +126,7 @@ const CAMERA_KEYS: [string, string][] = [
 function seatHint(state: CrashHudState): { title: string; keys: string } {
   // A pad that is not the standard mapping reads only its sticks: its buttons have no hints, the keyboard's do.
   const buttons = state.pad !== null && state.padMapped;
-  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.race !== null) };
+  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.race !== null, state.foot.thing) };
   if (state.race && state.seat === "drive") {
     const keys = buttons
       ? "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · D-pad ↓ respawn · hold D-pad ↓ back on the road, damage kept · Start pause"

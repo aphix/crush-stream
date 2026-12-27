@@ -17,18 +17,15 @@ import type { Sight } from "../present/spectate-cam.ts";
 import { doorBlocked, doorInReach, doorSpot, inPlay } from "./onfoot-doors.ts";
 import { entrySeat, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OnFootRide, type OnFootDesk } from "./engine-onfoot-ride.ts";
-import { SEAT_KEYS } from "./engine-keys.ts";
+import { SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
 import { OnFootHands } from "./engine-onfoot-hands.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
-import { TETHER_KEYS } from "./engine-keys.ts";
 import { HELD } from "../world/openworld/held-items.ts";
-import type { PeopleHere } from "./engine-onfoot-talk.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
-import type { Placed } from "../world/placements.ts";
 import { dragOwnWalker, knockOwnWalker, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 
 /** What the director needs from the engine: the objects it acts on, and the questions only the engine can answer. */
