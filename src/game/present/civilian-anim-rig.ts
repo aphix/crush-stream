@@ -190,7 +190,7 @@ function renderLeg(sink: PoseSink, slot: number, channels: Float64Array, side: n
   // A planted sole stays flat under a knee turned out.
   computed[0] = unplanted * channels[first + LEG.out]!;
   setAboutZ(footRotation, computed, 0);
-  computed[0] = channels[first + LEG.turnedOver]! + unplanted * POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!);
+  computed[0] = channels[first + LEG.turnedOver]! + unplanted * (channels[first + LEG.rolled]! + POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!));
   setAboutX(step, computed, 0);
   footRotation.multiply(step);
   centre.copy(limb.footFromAnkle).applyQuaternion(footRotation).add(ankle);

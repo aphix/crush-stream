@@ -10,9 +10,9 @@ const BODY_CHANNELS = 18;
 /** An arm's channels: angles (rad), the elbow's bend, `hand` (0..1) to reach `handZ` ahead, `handY` high and `handOut` away from the middle line instead, and the forearm's `roll` about its own length. */
 export const ARM = { swing: 0, out: 1, twist: 2, sweep: 3, elbow: 4, hand: 5, handZ: 6, handY: 7, handOut: 8, roll: 9 } as const;
 const ARM_FIELDS = 10;
-/** A leg's channels: angles (rad), the knee's bend, where `plant` puts the ankle ahead of the hip (m), how far a planted foot is turned over its toes (0 flat, a quarter turn on its toes, near a half turn on its instep, toes back), and how high (m) the floor it is planted on is. */
-export const LEG = { swing: 0, out: 1, knee: 2, footZ: 3, turnedOver: 4, raise: 5 } as const;
-const LEG_FIELDS = 6;
+/** A leg's channels: angles (rad), the knee's bend, where `plant` puts the ankle ahead of the hip (m), how far a planted foot is turned over its toes (0 flat, a quarter turn on its toes, near a half turn on its instep, toes back), how high (m) the floor it is planted on is, and how far a foot that is not planted is turned over its toes past what its shin gives it. */
+export const LEG = { swing: 0, out: 1, knee: 2, footZ: 3, turnedOver: 4, raise: 5, rolled: 6 } as const;
+const LEG_FIELDS = 7;
 export const CHANNELS = BODY_CHANNELS + 2 * ARM_FIELDS + 2 * LEG_FIELDS;
 
 export const armChannel = (side: number, field: number): number => BODY_CHANNELS + side * ARM_FIELDS + field;
