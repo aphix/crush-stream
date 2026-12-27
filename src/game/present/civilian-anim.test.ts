@@ -5,7 +5,7 @@ import { CAR_DOOR, carDoorOpenness, carDoorSpot } from "../ai/civilians/civilian
 import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { bPillarBand } from "../vehicle/car-lines.ts";
-import { cantX, cantY, glassX, roofAt } from "../vehicle/car-mesh.ts";
+import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -319,9 +319,9 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   /** Door-spot frame (x left, z toward the car, y up): where the seat's hips are, and the pinned reach points at the instants below. */
   const SEAT_HIPS = new THREE.Vector3(0.4, 0.47, 1.05);
   const OUTER_HANDLE_SHUT = new THREE.Vector3(0, 0.98, 0.48);
-  const INNER_HANDLE_SHUT = new THREE.Vector3(0.5, SEAT_TOP + 0.3, 0.63);
-  const INNER_HANDLE_PULLING = new THREE.Vector3(0.4878, SEAT_TOP + 0.3, 0.5854);
-  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.4828, SEAT_TOP + 0.3, 0.4642);
+  const INNER_HANDLE_SHUT = new THREE.Vector3(0.5, SEAT_TOP + 0.3, 0.67);
+  const INNER_HANDLE_PULLING = new THREE.Vector3(0.4828, SEAT_TOP + 0.3, 0.6251);
+  const INNER_HANDLE_PUSHING = new THREE.Vector3(0.4653, SEAT_TOP + 0.3, 0.5001);
   const OUTER_PANEL_SHOVING = new THREE.Vector3(0.4785, 0.9, 0.313);
   const HAND_ON_IT = 0.04;
   const FIT = 0.03;
@@ -375,7 +375,7 @@ describe("given a civilian getting into and out of a car by its driver's door, s
 
   /** The bodies residents drive and cops ride in. */
   const BODIES = [...EVERYDAY_BODIES, "police"] as const;
-  const BOTH_WAYS = ["carIn", "carOut"] as const;
+  const EVERY_WAY = BODIES.flatMap((id) => (["carIn", "carOut"] as const).map((name) => [id, name] as const));
   /** The amplitude bits of the look word that make a person move the least. */
   const LEAST_AMPLITUDE = 64 << 19;
   const HEAD_BOX = new THREE.Vector3(...PARTS[HEAD]!.h);
@@ -408,7 +408,7 @@ describe("given a civilian getting into and out of a car by its driver's door, s
   const DEEP = 0.5;
   const MOST_DEEP_SECONDS = 0.25;
 
-  it.each(BODIES.flatMap((id) => BOTH_WAYS.map((name) => [id, name] as const)))("when anybody gets into or out of a %s (%s), then on its seat the head is clear of the roof, and in passing it is 5 cm into the edge for under a quarter of a second (0.9 s in and out of a sedan)", (id, name) => {
+  it.each(EVERY_WAY)("when anybody gets into or out of a %s (%s), then on its seat the head is clear of the roof, and in passing it is 5 cm into the edge for under a quarter of a second (0.9 s in and out of a sedan)", (id, name) => {
     const style = CAR_STYLES[id];
     const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
     carDoorSpot(0, 0, 0, 0, style, door);
@@ -432,14 +432,21 @@ describe("given a civilian getting into and out of a car by its driver's door, s
     expect(Math.max(Math.abs(inChest.x) / across, Math.abs(inChest.z) / ahead), "from the chest's middle, in half-chests (1: at its side)").toBeGreaterThan(1);
   });
 
-  it.each(BOTH_WAYS)("when the door is shut or on its way (%s), then the hand on its inner side does not come out through its skin", (name) => {
+  it.each(EVERY_WAY)("when the door of a %s is shut or on its way (%s), then the hand on its inner side does not come out through its skin (2 cm of finger did through a pickup's)", (id, name) => {
+    const style = CAR_STYLES[id];
+    const { door: hung, seats } = style;
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
     const [from, to] = name === "carOut" ? [0, 0.75] : [2.2, ACTIVITY_SECONDS.carIn];
     for (let clock = from; clock <= to; clock += FRAME_SECONDS) {
-      const tip = handTip(clipAt(name, clock, CAR), PLUS_X);
+      const tip = handTip(clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY }), PLUS_X);
       const swing = carDoorOpenness(ACTIVITY[name], clock) * CAR_DOOR.openRad;
-      const across = CAR_DOOR.outFromSeat - tip.z - CAR_DOOR.hinge.across;
-      const along = tip.x - CAR_DOOR.behindSeat - CAR_DOOR.hinge.along;
-      expect(across * Math.cos(swing) + along * Math.sin(swing), `${clock.toFixed(2)} s: fingertip past the door's skin (m)`).toBeLessThan(0);
+      const out = seats.front[0] + CAR_DOOR.outFromSeat - tip.z - hung.hingeX;
+      const along = seats.front[2] - CAR_DOOR.behindSeat + tip.x - hung.hingeZ;
+      // The fingertip as the shut door would have it.
+      const x = hung.hingeX + out * Math.cos(swing) + along * Math.sin(swing);
+      const z = hung.hingeZ + along * Math.cos(swing) - out * Math.sin(swing);
+      expect(x - drawnSideX(z, tip.y, style), `${clock.toFixed(2)} s: fingertip past the door's skin (m)`).toBeLessThan(0);
     }
   });
 
