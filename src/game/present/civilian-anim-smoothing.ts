@@ -30,7 +30,7 @@ const STILL_SPEED = 1e-9;
 const NEVER_POSED = -(2 ** 30);
 
 /**
- * What keeps a drawn civilian's pose from snapping: her last drawn channels, and what is left of the jump the last change of her activity or of her walk made. A change gives her the
+ * What keeps a drawn civilian's pose from snapping: her last drawn channels, and what is left of the jump the last change of her activity, of her walk or of what she holds made. A change gives her the
  * old pose at once (her drawn pose is where it was) and the new one grows back over `SNAP_SECONDS`, so a clip cut off by its owner, a walk that starts or a stop crossfades, while a pose that
  * only moves on (a stride, a clip's own keys) is not touched: it is not delayed or flattened. Typed arrays sized at construction; nothing allocates after.
  */
@@ -39,6 +39,7 @@ export class PoseSmoothing {
   private readonly leftOver: Float64Array;
   private readonly lastActivity: Uint8Array;
   private readonly lastMoving: Uint8Array;
+  private readonly lastHeld: Uint8Array;
   private readonly lastStamp: Int32Array;
   /** Each civilian's jumpiness (`neuroticismOf` the look word she was last read with), kept so the hash is made again only when her look changes. */
   readonly nerve: Float64Array;
@@ -65,6 +66,7 @@ export class PoseSmoothing {
     this.leftOver = new Float64Array(capacity * CHANNELS);
     this.lastActivity = new Uint8Array(capacity);
     this.lastMoving = new Uint8Array(capacity);
+    this.lastHeld = new Uint8Array(capacity);
     this.lastStamp = new Int32Array(capacity).fill(NEVER_POSED);
     this.nerve = new Float64Array(capacity);
     this.nerveLook = new Uint32Array(capacity);
@@ -149,11 +151,11 @@ export class PoseSmoothing {
     pose.stride = this.drawnPhase[civilian]!;
   }
 
-  /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks. */
-  apply(civilian: number, activity: number, moving: number, channels: Float64Array): void {
+  /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks; `held`: what is in her hand. */
+  apply(civilian: number, activity: number, moving: number, channels: Float64Array, held = 0): void {
     const base = civilian * CHANNELS;
     const continuous = ((this.stamp - this.lastStamp[civilian]!) | 0) === 1;
-    const snapped = continuous && (activity !== this.lastActivity[civilian] || moving !== this.lastMoving[civilian]);
+    const snapped = continuous && (activity !== this.lastActivity[civilian] || moving !== this.lastMoving[civilian] || held !== this.lastHeld[civilian]);
     for (let channel = 0; channel < CHANNELS; channel++) {
       const left = !continuous ? 0 : snapped ? this.lastDrawn[base + channel]! - channels[channel]! : this.leftOver[base + channel]! * this.decay;
       this.leftOver[base + channel] = left;
@@ -163,6 +165,7 @@ export class PoseSmoothing {
     }
     this.lastActivity[civilian] = activity;
     this.lastMoving[civilian] = moving;
+    this.lastHeld[civilian] = held;
     this.lastStamp[civilian] = this.stamp;
   }
 }

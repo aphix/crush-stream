@@ -22,8 +22,10 @@ export type CrowdPoses = {
   surfaceY: Float32Array;
   /** World y of her soles in the car she gets into or out of (m): `DoorSpot.floorY`. */
   floorY: Float32Array;
-  /** How a player's figure holds a cup (`OnFootCoffee.grip`): 0 none, 1 in the hand, 2 at the mouth. No resident holds one. */
-  cup: Float32Array;
+  /** What is in her hand (`HELD`). */
+  held: Uint8Array;
+  /** How far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
+  use: Float32Array;
   /** The civilian (an index into these rows) a bump, fight or talk is with, -1 for none. */
   partner: Int32Array;
   /** World y her feet stand on (m): the floor, a stoop step. */
@@ -54,6 +56,7 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     lying: new Uint8Array(capacity),
     surfaceY: new Float32Array(capacity),
     floorY: new Float32Array(capacity),
-    cup: new Float32Array(capacity),
+    held: new Uint8Array(capacity),
+    use: new Float32Array(capacity),
   };
 }
