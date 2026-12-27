@@ -10,7 +10,7 @@ import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { WalkFloor } from "./walker-floor.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
-import { ANG, FORCE_BASED, GETUP_GIMBAL, HIP_BACK, HIP_FORWARD, HIP_L, HIP_R, HOLD, LIN, MOTOR_FLOOR, MOTORS, ROLL_IN, ROLL_OUT, STAND_GIMBAL } from "./walker-motors.ts";
+import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL } from "./walker-motors.ts";
 import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
 
 /**
@@ -24,7 +24,7 @@ import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } 
  * he stands and he walks on.
  */
 
-/** A limp limb keeps this share of its stiffness, so a fallen body is not a puddle. */
+/** At no strength a limb keeps this share of its stiffness: a stumble weakens him, it does not unstring him. */
 const LIMP_LIMB_SHARE = 0.08;
 
 /** A frame's change in his speed (m/s) beyond what walking and gravity make is a hit; the strength it costs grows over this span. */
@@ -197,15 +197,13 @@ export class Walker {
     this.doll = doll;
     doll.driven = true;
     const raw = world.impulseJoints.raw;
-    for (const hip of [HIP_L, HIP_R]) raw.jointSetLimits(doll.joints[hip]!.handle, ANG[0], HIP_FORWARD, HIP_BACK);
-    raw.jointSetLimits(doll.joints[HIP_L]!.handle, ANG[2], -ROLL_OUT, ROLL_IN);
-    raw.jointSetLimits(doll.joints[HIP_R]!.handle, ANG[2], -ROLL_IN, ROLL_OUT);
+    doll.fall.end();
+    limber(world, doll.joints);
     this.anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
     this.gimbal = world.createImpulseJoint(rapier.JointData.generic(ZERO, ZERO, GIMBAL_AXIS, NO_LOCKED_AXES), this.anchor, doll.bodies[0]!, true);
     for (const axis of [...ANG, ...LIN]) raw.jointConfigureMotorModel(this.gimbal.handle, axis, FORCE_BASED);
     this.feet.attach(rapier, world, doll.bodies);
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-    for (const row of MOTORS) raw.jointConfigureMotorModel(doll.joints[row.joint]!.handle, row.axis, FORCE_BASED);
     this.heading = yaw;
     pitchedQuaternion(this.reference, yaw, 0);
     this.setAnchor(this.reference);
@@ -230,6 +228,7 @@ export class Walker {
     doll.joints = joinUp(this.rapier!, this.world!, doll.bodies);
     doll.driven = false;
     doll.loose = false;
+    doll.fall.end();
     this.forcing = false;
     this.doll = this.world = this.rapier = this.anchor = this.gimbal = null;
   }
@@ -239,8 +238,9 @@ export class Walker {
     this.asking = ASK_HOLD;
   }
 
-  /** Go limp, a ragdoll: a fall, or a blow. */
+  /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow. Struck again as he lies, he only flops. */
   drop(): void {
+    if (this.state !== "down") this.doll?.fall.begin();
     this.state = "down";
     this.strength = 0;
     this.downFor = 0;
@@ -370,6 +370,7 @@ export class Walker {
 
   /** Funnel into a route by how he lies, facing the way his head points: the frame starts from his torso as it is. */
   private beginGetUp(doll: Doll): void {
+    doll.fall.end();
     this.state = "getUp";
     this.route = chooseRoute(doll.cur, 3);
     this.stage = 0;
@@ -650,14 +651,21 @@ export class Walker {
     for (let i = 0; i < LIN.length; i++) raw.jointConfigureMotorPosition(handle, LIN[i]!, 0, Math.max(MOTOR_FLOOR, HOLD.stiffness * hold), Math.max(MOTOR_FLOOR, HOLD.damping * hold));
   }
 
-  /** Every limb motor: the gait's targets on his feet, the stage's pose in the get-up, each at the strength he has. */
+  /** Every limb motor: the gait's targets on his feet, the stage's pose in the get-up, each at the strength he has; going down, `Fall`'s. */
   private driveMotors(dt: number): void {
+    const doll = this.doll!;
+    if (this.state === "down") {
+      if (!doll.fall.active) return;
+      const under = this.floor.under(doll.cur[0]!, doll.cur[2]!);
+      doll.fall.drive(this.world!, doll, dt, doll.cur[1]! - (under === NO_FLOOR ? this.floor.level : under));
+      return;
+    }
     const raw = this.world!.impulseJoints.raw;
-    const joints = this.doll!.joints;
+    const joints = doll.joints;
     const walking = this.state === "stand";
     if (this.state === "getUp") this.poseFromStage();
     const targets = this.state === "getUp" ? this.stagePose : this.gait.targets;
-    const limb = this.state === "down" ? LIMP_LIMB_SHARE : LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
+    const limb = LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
     const grip = this.state === "getUp" ? this.stageValues[STAGE.GRIP]! : 1;
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
