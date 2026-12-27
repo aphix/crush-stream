@@ -73,7 +73,8 @@ export function composeFrame({ colour, scene, kind, drive, motion = null, shafts
   const position = uv();
   const noise = screenNoise(strengths.phase);
 
-  const taps = POST_LOOK.zoomTaps[kind];
+  // A smeared picture has its boost in the smear (`shutterShare`): the zoom would smear the followed car too.
+  const taps = motion === null ? POST_LOOK.zoomTaps[kind] : 0;
   const frame = Fn(() => {
     const hdr = (motion === null ? colour.rgb : motionBlurred({ sharp: colour.rgb, scene, position, noise, motion, drive })).toVar("hdr");
     if (taps > 0) {
@@ -88,8 +89,17 @@ export function composeFrame({ colour, scene, kind, drive, motion = null, shafts
     }
     If(strengths.punch.greaterThan(0.001), () => {
       const shift = position.sub(0.5).mul(strengths.punch).mul(PUNCH_SHIFT);
-      hdr.r.assign(scene.sample(position.add(shift)).r);
-      hdr.b.assign(scene.sample(position.sub(shift)).b);
+      const red = scene.sample(position.add(shift)).r;
+      const blue = scene.sample(position.sub(shift)).b;
+      if (motion === null) {
+        hdr.r.assign(red);
+        hdr.b.assign(blue);
+        return;
+      }
+      // The scene's own red and blue are sharp: beside a smeared green they would fringe all that moves.
+      const still = scene.sample(position);
+      hdr.r.assign(max(hdr.r.add(red).sub(still.r), 0));
+      hdr.b.assign(max(hdr.b.add(blue).sub(still.b), 0));
     });
     if (shafts !== null) hdr.addAssign(shafts.over(position));
     const lit = hdr.add(bloomNode.rgb.mul(strengths.bloom)).mul(strengths.flash.add(1));

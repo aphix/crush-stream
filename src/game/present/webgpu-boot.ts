@@ -94,8 +94,6 @@ export function makeFramePipeline({ renderer, looks, environment, mirror, turn, 
     colour = reconstructed;
   } else if (effects.blur) {
     scenePass.setMRT(motionOutputs(budgetedVelocity()));
-    // The pass would give it the colour's four channels, at every sample.
-    scenePass.getTexture("velocity").format = THREE.RGFormat;
   }
   const shafts = effects.shafts ? new SunShafts(scene, camera, scenePass.getTextureNode("depth"), drive) : null;
   if (shafts !== null) disposers.push(() => shafts.dispose());

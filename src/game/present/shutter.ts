@@ -1,11 +1,14 @@
 import type * as THREE from "three";
 import { uniform } from "three/tsl";
 import type { UniformNode } from "three/webgpu";
+import { BOOST_ZOOM_CAP } from "./boost-zoom.ts";
 import type { PostDrive } from "./gpu-frame.ts";
 
 /** Under the first speed (m/s) nothing is smeared, from the second on all of it: a parked car, a walk or a turn of the camera round one stays sharp. */
 const PACE_FROM = 7;
 const PACE_FULL = 22;
+/** A full boost opens the shutter this much longer again: the world rushes, the car stays sharp. */
+const BOOST_OPENS = 1;
 /** A camera that moved further than this (m), and faster than this (m/s), in one frame was cut to another place: the motion target holds the jump. */
 const CUT_METRES = 2.5;
 const CUT_SPEED = 160;
@@ -30,9 +33,9 @@ class CutWatch {
 export function shutterShare(camera: THREE.Camera, drive: PostDrive): UniformNode<"float"> {
   const watch = new CutWatch();
   return uniform(0).onRenderUpdate(() => {
-    const { frameSeconds, pace, shutter } = drive;
+    const { frameSeconds, pace, shutter, radial } = drive;
     if (watch.jumped(camera, frameSeconds) || frameSeconds <= 0) return 0;
     const speed = Math.min(1, Math.max(0, (pace - PACE_FROM) / (PACE_FULL - PACE_FROM)));
-    return (shutter / frameSeconds) * speed * speed * (3 - 2 * speed);
+    return (shutter / frameSeconds) * speed * speed * (3 - 2 * speed) * (1 + (BOOST_OPENS * radial) / BOOST_ZOOM_CAP);
   });
 }

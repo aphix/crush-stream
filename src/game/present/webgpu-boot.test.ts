@@ -154,6 +154,29 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
     expect(kept).toBe("colour false, depth true, resolved colour true");
   });
 
+  it("when the address asks for the motion blur, then no see-through material of any blending asks for the alpha of an output that has none: the browser refuses its pipeline, and it is not drawn", async () => {
+    const { renderer, gpu } = await standInRenderer();
+    const targets: { format: string; blend?: { color: { srcFactor: string; dstFactor: string } } }[] = [];
+    const make = gpu.createRenderPipelineAsync.bind(gpu);
+    vi.spyOn(gpu, "createRenderPipelineAsync").mockImplementation((...asked: unknown[]) => {
+      const fragment: unknown = Reflect.get(Object(asked[0]), "fragment");
+      targets.push(...Reflect.get(Object(fragment), "targets"));
+      return make();
+    });
+    const seeThrough = { transparent: true, opacity: 0.5 };
+    const scene = hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshPhysicalMaterial(seeThrough)));
+    for (const blending of [THREE.NormalBlending, THREE.AdditiveBlending, THREE.MultiplyBlending] as const) {
+      const material = { ...seeThrough, blending, premultipliedAlpha: blending === THREE.MultiplyBlending };
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial(material)), new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial(material)));
+      scene.add(new THREE.Line(new THREE.PlaneGeometry(), new THREE.LineBasicMaterial(material)), new THREE.Points(new THREE.PlaneGeometry(), new THREE.PointsMaterial(material)));
+    }
+    await nativePipeline(renderer, scene, 4, "?gpu=webgpu&blur=1").compile();
+    const blended = targets.filter(({ blend }) => blend !== undefined);
+    expect(blended.length, "blended outputs, two a pipeline").toBeGreaterThanOrEqual(2 * 10);
+    const refused = blended.filter(({ format, blend }) => !format.startsWith("rgba") && `${blend!.color.srcFactor} ${blend!.color.dstFactor}`.includes("src-alpha"));
+    expect(refused.map(({ format }) => format).join(), "outputs with no alpha to blend by").toBe("");
+  });
+
   it("when the address asks for the sun's shafts alone, then the pass keeps its depth and writes no motion", async () => {
     const { textures, kept } = await targetsOf(4, "?gpu=webgpu&shafts=1");
     expect(textures).toBe("output 1, output-msaa 4, depth 4");

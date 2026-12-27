@@ -82,6 +82,10 @@ describe("given the composite built for each post tier", () => {
     expect(/smear|ownMove|texture_depth/.exec(without), "the smear without it").toBeNull();
   });
 
+  it("when the scene's motion is handed to it, then the boost's zoom is not drawn over the smear, which has the boost in it", () => {
+    expect(zoomTapsIn(compositeFragment("high", THREE.ACESFilmicToneMapping, sceneMotion()).fragment)).toBe(0);
+  });
+
   it("when its uniform buffers are counted, then each stage stays within what WebGPU allows by default, on both tiers", () => {
     for (const kind of ["low", "high"] as const) {
       const built = compositeFragment(kind, THREE.ACESFilmicToneMapping, sceneMotion());
