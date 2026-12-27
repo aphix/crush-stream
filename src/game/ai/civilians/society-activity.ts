@@ -142,7 +142,7 @@ function outAtDoor(doorNode: number, out: ActivityReading): void {
 /** The person they talk with if they are still out at a door in chatting distance at `scratch.tick`, else -1. */
 function companionIsHere(state: CityState, resident: number): number {
   const companion = intAt(state, resident, RESIDENT_INT.companion);
-  if (companion < 0 || intAt(state, companion, RESIDENT_INT.alive) === 0 || !isOutdoorPurpose(intAt(state, companion, RESIDENT_INT.legPurpose))) return -1;
+  if (companion < 0 || intAt(state, companion, RESIDENT_INT.alive) === 0 || !isOutdoorPurpose(intAt(state, companion, RESIDENT_INT.legPurpose)) || isOffStreet(state, companion, scratch.tick)) return -1;
   if (intAt(state, companion, RESIDENT_INT.arriveTick) > scratch.tick || scratch.tick >= intAt(state, companion, RESIDENT_INT.nextDecisionTick)) return -1;
   const { placeX, placeZ } = state.index;
   const here = intAt(state, resident, RESIDENT_INT.place);

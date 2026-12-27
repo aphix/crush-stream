@@ -25,7 +25,8 @@ Web Worker both import.
   feared), a `wreck` (a building hit hard: its place closes for two game days, its staff are laid off, and everyone in it, or on the way to it, decides again at once: they go home or on, as at closing time), and the street's own `crime`,
   `bust`, `push` and `fight` (see "Interactions, crime and seats"). An event at time `t` changes the civilian it names and everyone
   drawn into it (witnesses, a fight's two, a crime's victims) `EVENT_LEAD_TICKS` (6 s) after it, and the rest of the society at the first hour
-  tick after that, so a peer that hears it up to that late applies it on the same tick as the host. Nothing of it may change a row sooner:
+  tick after that, so a peer that hears it up to that late applies it on the same tick as the host. Of the events due at one tick, those they name change first, then the ones drawn in, so nobody lying in the street is a
+  witness or phones (`applyReactionEvents`). Nothing of it may change a row sooner:
   a decision that fell between the ticks two peers heard of a knock used to part their cities for good, once a game day. Until then her row is
   the one she had; what a player sees goes by the event itself: she is off the street (`isOffStreet`), run down for the law (`isRunDown`), the
   car she was walking to stays parked (`driverStopped`), and who fought her stands still.

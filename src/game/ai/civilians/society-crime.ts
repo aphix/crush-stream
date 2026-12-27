@@ -4,6 +4,7 @@ import {
   CRIME_LAG_TICKS,
   CRIME_LEAN,
   EMPLOYED_REFORM_FACTOR,
+  EVENT_KIND,
   EVENT_LEAD_TICKS,
   FLAG,
   JOB_AGE,
@@ -18,7 +19,7 @@ import {
 } from "./civilian-constants.ts";
 import { EVENT_CODE, MOOD, moodHold, moodOfCode } from "./civilian-names.ts";
 import { placeNow } from "./civilian-leg.ts";
-import { isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
+import { isOffStreet, isPending, markDirty, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 import { LEG_PURPOSES } from "./resident-spine.ts";
@@ -118,6 +119,8 @@ export class CrimeDesk {
       if ((ints[base + RESIDENT_INT.flags]! & (FLAG.wanted | FLAG.custody | FLAG.hurt)) !== 0 || isOffStreet(state, resident, tick)) continue;
       if (tick < ints[base + RESIDENT_INT.arriveTick]! + CRIME_LAG_TICKS || tick + EVENT_LEAD_TICKS >= ints[base + RESIDENT_INT.nextDecisionTick]!) continue;
       if (this.posted[resident] === ints[base + RESIDENT_INT.departTick] || !targetIsThere(state, resident, purpose, tick)) continue;
+      // Raised already by the host whose city this machine has taken over.
+      if (isPending(state, EVENT_KIND.crime, resident)) continue;
       this.posted[resident] = ints[base + RESIDENT_INT.departTick]!;
       out[count++] = resident;
     }

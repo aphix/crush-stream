@@ -78,6 +78,15 @@ describe("given a criminal at a shop and the host's desk", () => {
     expect(new CrimeDesk(state.capacity).collect(state, due, new Int32Array(state.capacity)), "due crimes").toBe(0);
   });
 
+  // mutation: sed -i '/^      if (isPending(state, EVENT_KIND.crime, resident)) continue;$/d' src/game/ai/civilians/society-crime.ts
+  it("when a guest takes the city over between the host raising the crime and the society hearing of it, then his own desk does not raise it again", () => {
+    const cast = crimeScene();
+    const takenOver = sinceCrimeDue(cast) + 2;
+    raiseCrime(cast, takenOver);
+    expect(new CrimeDesk(cast.state.capacity).collect(cast.state, takenOver, new Int32Array(cast.state.capacity)), "due crimes").toBe(0);
+    expect(new CrimeDesk(cast.state.capacity).collect(crimeScene().state, takenOver, new Int32Array(cast.state.capacity)), "control: due with none raised").toBe(1);
+  });
+
   // mutation: sed -i 's/tick + EVENT_LEAD_TICKS >= ints\[base + RESIDENT_INT.nextDecisionTick\]!) continue;/tick >= ints[base + RESIDENT_INT.nextDecisionTick]!) continue;/' src/game/ai/civilians/society-crime.ts
   it("when she leaves before the crime would reach the society, then there is nothing due, and with a tick more of her stay there is", () => {
     for (const [left, count] of [[EVENT_LEAD_TICKS, 0], [EVENT_LEAD_TICKS + 1, 1]] as const) {
