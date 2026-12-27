@@ -6,6 +6,7 @@ import { BLUE_NOISE, BLUE_NOISE_SIZE } from "./blue-noise.ts";
 import { BOOST_ZOOM_FULL_RADIUS } from "./boost-zoom.ts";
 import { POST_LOOK } from "./engine-post.ts";
 import type { PostDrive, PostKind } from "./gpu-frame.ts";
+import { motionBlurred, type SceneMotion } from "./motion-blur.ts";
 
 /** The luminance weights of the GLSL composite (Rec. 709). */
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
@@ -40,8 +41,8 @@ const prefilter = Fn(({ input, threshold }: { input: Node<"vec4">; threshold: No
   return vec4(tap.mul(max(smooth, brightest.sub(threshold)).div(max(brightest, 1e-4))), 1);
 });
 
-/** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, and the strengths. */
-type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive };
+/** What the chain is built from: the frame's colour (upscaled or not), the render-resolution scene to take bloom and the boost's taps from, the strengths, and the scene's motion where the picture is smeared by it. */
+type PostInputs = { colour: Node<"vec4">; scene: TextureNode; kind: Exclude<PostKind, "none">; drive: PostDrive; motion?: SceneMotion | null };
 
 /** The composite's strengths as float nodes, one for each number `PostFX.render` writes into `drive`. */
 type PostStrengths = Record<"bloom" | "vignette" | "saturation" | "contrast" | "grade" | "grain" | "flash" | "punch" | "radial" | "letterbox" | "phase", UniformNode<"float">>;
@@ -64,7 +65,7 @@ export function postStrengths(drive: PostDrive): PostStrengths {
 }
 
 /** The composite as TSL: radial blur (high), chromatic punch, bloom, flash, the renderer's tone mapping and sRGB, the grade, the vignette, letterbox and blue-noise grain. Returns the display-space frame. */
-export function composeFrame({ colour, scene, kind, drive }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
+export function composeFrame({ colour, scene, kind, drive, motion = null }: PostInputs, toneMapping: THREE.ToneMapping, outputColorSpace: string): { output: Node<"vec4">; dispose(): void } {
   const bloomNode = bloom(scene, 1, 0, POST_LOOK.threshold);
   bloomNode.highPassFn = prefilter;
   bloomNode.setResolutionScale(POST_LOOK.firstMipShare[kind]);
@@ -77,7 +78,7 @@ export function composeFrame({ colour, scene, kind, drive }: PostInputs, toneMap
 
   const taps = POST_LOOK.zoomTaps[kind];
   const frame = Fn(() => {
-    const hdr = colour.rgb.toVar("hdr");
+    const hdr = (motion === null ? colour.rgb : motionBlurred({ sharp: colour.rgb, scene, position, noise, motion, drive })).toVar("hdr");
     if (taps > 0) {
       If(strengths.radial.greaterThan(0), () => {
         const away = position.sub(center);

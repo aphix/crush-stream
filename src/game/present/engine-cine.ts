@@ -544,6 +544,14 @@ export class CrashCam {
   }
 }
 
+/** How fast the shot goes (m/s): the car it follows, else the fastest of `cars`. */
+function paceOf(cars: readonly DeformableCar[], followed: DeformableCar | null): number {
+  if (followed !== null) return hypot2(followed.velocity.x, followed.velocity.z);
+  let fastest = 0;
+  for (let i = 0; i < cars.length; i++) fastest = Math.max(fastest, hypot2(cars[i]!.velocity.x, cars[i]!.velocity.z));
+  return fastest;
+}
+
 type FxRefs = { sparks: SparkSystem; fountains: FountainSystem; glass: GlassDotSystem; witness: Witness };
 
 /**
@@ -717,6 +725,7 @@ export class Cinematics {
     this.zoomProgress = stepBoostZoom(this.zoomProgress, boosting, wallDt);
     if (zoomCar !== null) this.zoomSpeed = easeBoostZoomSpeed(this.zoomSpeed, zoomCar.speed, wallDt);
     this.post.radial = boostZoomStrength(this.zoomProgress, this.zoomSpeed);
+    this.post.pace = calm ? 0 : paceOf(cars, followed);
   }
 
   /**
@@ -761,6 +770,8 @@ export class Cinematics {
     this.marks.flush(this.renderer, wallDt, markFocus.x, markFocus.z);
     lapPart(PART.marks);
     this.post.render(scene, camera, wallDt);
+    // Only a frame the game moved on in has a pace (`update`): turning round a paused game smears nothing.
+    this.post.pace = 0;
     this.gpu?.end();
   }
 

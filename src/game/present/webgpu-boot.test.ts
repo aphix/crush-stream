@@ -4,6 +4,7 @@ import { RenderPipeline, type WebGPURenderer } from "three/webgpu";
 import { inTurn } from "../kernel/scalar.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { standInRenderer } from "./gpu-device.test-util.ts";
+import { effectsAsked } from "./frame-effects.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
@@ -23,9 +24,9 @@ function hazyScene(wall: THREE.Mesh): THREE.Scene {
   return scene;
 }
 
-/** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA. */
-function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0) {
-  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(), turn: inTurn() }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
+/** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA, on a page whose address asks for `asked`. */
+function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0, asked = "?gpu=webgpu") {
+  return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(), turn: inTurn(), effects: effectsAsked(asked) }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
 }
 
 /** The native pipeline of a hazy scene with one wall, whose draws are noted and not made: which render pipeline each used, whether that one had to build its shader first, and the clear and fog colours it drew with. */
@@ -124,7 +125,7 @@ describe("given the WebGPU frame's pipeline once its scene is compiled", () => {
 
 describe("given the WebGPU frame's native scene pass, whose targets three makes at its compile", () => {
   /** The textures three made on the GPU for a pass of `samples`, each its name and the samples of its texels, and what the pass keeps of its multisampled ones when it ends. */
-  async function targetsOf(samples: number) {
+  async function targetsOf(samples: number, asked?: string) {
     const { renderer, gpu } = await standInRenderer();
     const made = vi.spyOn(gpu, "createTexture");
     const kept: string[] = [];
@@ -134,8 +135,8 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
       kept.push(`colour ${target.storeMultisampledColorBuffer}, depth ${target.storeMultisampledDepthBuffer}, resolved colour ${target.resolveColorBuffer}`);
       return compileAsync(...asked);
     });
-    await nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())), samples).compile();
-    const textures = made.mock.calls.map(([descriptor]) => `${Reflect.get(descriptor, "label")} ${Reflect.get(descriptor, "sampleCount")}`).filter((name) => /^(output|depth)/.test(name));
+    await nativePipeline(renderer, hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial())), samples, asked).compile();
+    const textures = made.mock.calls.map(([descriptor]) => `${Reflect.get(descriptor, "label")} ${Reflect.get(descriptor, "sampleCount")}`).filter((name) => /^(output|depth|velocity)/.test(name));
     return { textures: textures.join(", "), kept: kept.join() };
   }
 
@@ -143,6 +144,12 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
     const { textures, kept } = await targetsOf(4);
     expect(textures).toBe("output 1, output-msaa 4, depth 4");
     expect(kept).toBe("colour false, depth false, resolved colour true");
+  });
+
+  it("when the address asks for the motion blur, then the pass writes the motion beside the colour, both resolved, and keeps its depth for the blur to read", async () => {
+    const { textures, kept } = await targetsOf(4, "?gpu=webgpu&blur=1");
+    expect(textures).toBe("output 1, output-msaa 4, velocity 1, velocity-msaa 4, depth 4");
+    expect(kept).toBe("colour false, depth true, resolved colour true");
   });
 
   it("when it has none, then three makes a one-sample colour and depth alone (guard)", async () => {

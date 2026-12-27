@@ -87,14 +87,23 @@ const motionOf = (velocity: Node<"vec2">): Node<"vec4"> =>
 /** What a material writes to the reactive mask: a surface seen through flags its pixels by its alpha, which the upscaler reads as "favour this frame over history"; an opaque one clears them. */
 const reactiveFlag = (): Node<"vec4"> => Fn((builder) => (builder.material?.transparent === true ? vec4(1, 0, 0, output.a) : vec4(0, 0, 0, 1)))();
 
-/** The scene pass's outputs for the upscaler: the colour, the velocity and the reactive mask, the last two blended by the material's own blending and cleared to nothing. */
-export function sceneOutputs(velocity: VelocityNode): MRTNode {
-  const outputs = mrt({ output, velocity: motionOf(asNode(velocity, "vec2")), [REACTIVE_OUTPUT]: reactiveFlag() });
-  for (const name of ["velocity", REACTIVE_OUTPUT]) {
+/** `outputs` with those beside the colour blended by the material's own blending and cleared to nothing. */
+function besideColour(outputs: MRTNode, names: readonly string[]): MRTNode {
+  for (const name of names) {
     outputs.setBlendMode(name, new BlendMode(THREE.MaterialBlending));
     outputs.setClearColor(name, 0x000000, 0);
   }
   return outputs;
+}
+
+/** The scene pass's outputs for the upscaler: the colour, the velocity and the reactive mask. */
+export function sceneOutputs(velocity: VelocityNode): MRTNode {
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2")), [REACTIVE_OUTPUT]: reactiveFlag() }), ["velocity", REACTIVE_OUTPUT]);
+}
+
+/** The scene pass's outputs for the motion blur at native size: the colour and the velocity. */
+export function motionOutputs(velocity: VelocityNode): MRTNode {
+  return besideColour(mrt({ output, velocity: motionOf(asNode(velocity, "vec2")) }), ["velocity"]);
 }
 
 /** What three's after-draw event nodes hold that is ours to guard: the node's kind and its callback. */

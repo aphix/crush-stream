@@ -5,8 +5,9 @@ import { NodeFrame, NodeMaterial, QuadMesh } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { POST_LOOK } from "./engine-post.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
+import type { SceneMotion } from "./motion-blur.ts";
 import { composeFrame, postStrengths } from "./post-nodes.ts";
-import { buildShader, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
+import { buildShader, halfFloats, shaderRenderer, uniformBuffers } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -16,10 +17,17 @@ const UNIFORM_BUFFER_LIMIT = 12;
 const ACES_CONSTANT = "0.59719";
 const SRGB_BREAK = "0.0031308";
 
+/** What the motion blur reads of a scene drawn with 4 samples. */
+function sceneMotion(): SceneMotion {
+  const depth = new THREE.DepthTexture(1, 1);
+  new THREE.RenderTarget(1, 1, { samples: 4 }).depthTexture = depth;
+  return { velocity: halfFloats(), depth: texture(depth), camera: new THREE.PerspectiveCamera() };
+}
+
 /** The composite for `kind` built as a full-screen material over one stand-in scene texture, its fragment WGSL. */
-function compositeFragment(kind: Exclude<PostKind, "none">, toneMapping: THREE.ToneMapping = THREE.ACESFilmicToneMapping): { fragment: string; vertex: string } {
-  const scene = texture(new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType));
-  const post = composeFrame({ colour: scene, scene, kind, drive: new PostDrive() }, toneMapping, THREE.SRGBColorSpace);
+function compositeFragment(kind: Exclude<PostKind, "none">, toneMapping: THREE.ToneMapping = THREE.ACESFilmicToneMapping, motion: SceneMotion | null = null): { fragment: string; vertex: string } {
+  const scene = halfFloats();
+  const post = composeFrame({ colour: scene, scene, kind, drive: new PostDrive(), motion }, toneMapping, THREE.SRGBColorSpace);
   const material = new NodeMaterial();
   material.fragmentNode = post.output;
   const built = buildShader(shaderRenderer(element()), new QuadMesh(material), material);
@@ -72,9 +80,16 @@ describe("given the composite built for each post tier", () => {
     expect(compositeFragment("low").fragment).toContain(SRGB_BREAK);
   });
 
+  it("when the scene's motion is handed to it, then it is smeared along it, and without it nothing of the smear is in the shader", () => {
+    const smearTaps = (fragment: string): number => fragment.match(/smearSum = \( smearSum \+/g)?.length ?? 0;
+    expect(smearTaps(compositeFragment("high", THREE.ACESFilmicToneMapping, sceneMotion()).fragment), "taps along the motion").toBe(10);
+    const without = compositeFragment("high").fragment;
+    expect(/smear|ownMove|texture_depth/.exec(without), "the smear without it").toBeNull();
+  });
+
   it("when its uniform buffers are counted, then each stage stays within what WebGPU allows by default, on both tiers", () => {
     for (const kind of ["low", "high"] as const) {
-      const built = compositeFragment(kind);
+      const built = compositeFragment(kind, THREE.ACESFilmicToneMapping, sceneMotion());
       expect(uniformBuffers(built.fragment), `${kind}: fragment`).toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
       expect(uniformBuffers(built.vertex), `${kind}: vertex`).toBeLessThanOrEqual(UNIFORM_BUFFER_LIMIT);
     }

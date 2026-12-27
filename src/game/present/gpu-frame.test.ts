@@ -116,6 +116,14 @@ describe("given the WebGPU frame drawing a scene every frame", () => {
     expect(numbers.filter((number) => number !== NO_MOTION).join(), "the upscaled ones").toBe("1,2,4");
   });
 
+  it("when every pipeline writes the scene's motion, as the motion blur has it, then a native frame has a number of its own too", () => {
+    const frame = new GpuFrame(countingMaker().maker, true);
+    frame.setRender(false, 1);
+    frame.draw(scene, camera);
+    frame.draw(scene, camera);
+    expect(frame.motionFrame).toBe(2);
+  });
+
   it("when the fraction is asked past either end, then it is held to 0.1 and to 1", () => {
     const { built } = drawAt(true, [5, 0.01]);
     expect(`${built[1]!.fraction} ${built[1]!.fractions.join(",")}`).toBe("1 0.1");

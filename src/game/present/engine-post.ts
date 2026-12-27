@@ -298,6 +298,8 @@ export class PostFX {
   /** 0–1: the boost zoom's strength (`boostZoomStrength`); the composite's blur is this × `BOOST_ZOOM_CAP` at the screen corner (tiers with `zoomTaps` only). */
   radial = 0;
   readonly center = new THREE.Vector2(0.5, 0.5);
+  /** How fast what the picture follows goes (m/s); 0 while the game stands. WebGPU's motion blur alone reads it. */
+  pace = 0;
   /** 0–1: 2.39:1 letterbox bars for the crash cam. */
   letterbox = 0;
   /** 0–1: scene-switch cel look (posterized bands, Sobel outlines), low / high tiers only (`scene-fade.ts`). */
@@ -606,6 +608,8 @@ export class PostFX {
       drive.punch = this.punch;
       drive.radial = Math.min(1, Math.max(0, this.radial)) * k * BOOST_ZOOM_CAP;
       drive.letterbox = this.letterbox;
+      drive.frameSeconds = dt;
+      drive.pace = this.pace;
       drive.center.copy(this.center);
       drive.phase = (drive.phase + GOLDEN) % 1;
       if (this.cel > 0.001 || this.dots > 0.001 || this.hatch > 0.001) notYetOnWebGpu("the cel, halftone and hatch looks");

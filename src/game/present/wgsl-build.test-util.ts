@@ -1,8 +1,11 @@
 import * as THREE from "three";
-import { color, densityFogFactor, fog, rangeFogFactor } from "three/tsl";
+import { color, densityFogFactor, fog, rangeFogFactor, texture } from "three/tsl";
 import { NodeBuilder, RenderTarget, WebGPURenderer, type NodeFrame, type NodeMaterial } from "three/webgpu";
 import { element } from "../engine/engine-headless.test-util.ts";
 import { budgetedVelocity, budgetVelocityAttributes, sceneOutputs } from "./velocity-nodes.ts";
+
+/** A stand-in for what the scene pass drew: one texel of half floats. */
+export const halfFloats = () => texture(new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType));
 
 /** A device that has no features and the default limits: enough for the node builder to write WGSL. */
 const STUB_DEVICE = { features: new Set<string>(), limits: { maxUniformBufferBindingSize: 65536, maxVertexAttributes: 16, maxVertexBuffers: 8 } };
