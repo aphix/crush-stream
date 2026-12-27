@@ -348,7 +348,7 @@ export class CrashEngine extends EngineGarage {
   /** What the other players hold, throw and put down. */
   private readonly remoteHands = new RemoteHands({
     pose: (car, id, out) => {
-      _holder.yaw = this.openWorld.playerDoings?.yawOf(car) ?? 0;
+      this.openWorld.playerDoings?.facesInto(car, _holder);
       _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
       return poseHeld(this.bodiesOf(car), this.rowOf(car), id, _holder, out);
     },
@@ -1554,10 +1554,14 @@ export class CrashEngine extends EngineGarage {
     const { hands, interact } = this.onFoot;
     if (!hands.full || !this.onFoot.armed()) return false;
     const figure = interact.figure();
-    _holder.yaw = figure === null ? this.ragdolls.walker.facing : figure.yaw;
     _holder.use = hands.use;
-    if (figure === null) return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, _holder, out);
-    return this.onFoot.footView !== "first" && poseHeld(this.openWorld.playerFigures, this.ownCar(), hands.held, _holder, out);
+    if (figure === null) {
+      this.ragdolls.walker.facesInto(_holder);
+      return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, _holder, out);
+    }
+    if (this.onFoot.footView === "first") return false;
+    _holder.yaw = figure.yaw;
+    return poseHeld(this.openWorld.playerFigures, this.ownCar(), hands.held, _holder, out);
   }
 
   /** Where load `id` between player `car`'s hands has its middle: his body's hands, his figure's, else ahead of where his record has him; and it is turned as he is. */

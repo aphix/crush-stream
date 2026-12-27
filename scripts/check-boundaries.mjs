@@ -49,7 +49,7 @@ const HOT = {
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "heldOfArms", "shotsOfArms"],
   "src/game/net/body-wire.ts": ["send", "take", "sendFoot", "takeFoot"],
   "src/game/engine/openworld-players.ts": ["clearRows", "standIn", "hearFoot", "step", "strike", "stagger", "writeRecords", "feed", "away", "obey", "footOut", "sightOf", "refreshLooks", "lookHash", "placeOf", "setOwnWeapon", "noteShot", "noteSip", "harm", "says", "seatFree", "readArms", "holdAt", "seenSpeedOf"],
-  "src/game/engine/openworld-doings.ts": ["frame", "forget", "hold", "act", "begin", "letGo", "spotOf", "veil", "unveil", "fits", "takes", "handOn", "yawOf", "likesHand"],
+  "src/game/engine/openworld-doings.ts": ["frame", "forget", "hold", "act", "begin", "letGo", "spotOf", "veil", "unveil", "fits", "takes", "handOn", "yawOf", "facesInto", "likesHand"],
   "src/game/engine/onfoot-figure.ts": ["stand", "sit", "settle", "kneel", "buy", "leave", "holds", "end", "drop", "step", "stepSeat", "takeSeat", "stepTo", "turnTo", "sinkTo"],
   "src/game/engine/engine-remote-hands.ts": ["frame", "change", "isThing"],
   "src/game/engine/engine-onfoot-hands.ts": ["frame", "sheathe", "feetUnder"],
@@ -300,7 +300,7 @@ const HOT = {
   "src/game/engine/ragdoll-body-host.ts": ["roped", "torso", "path", "steer", "look", "standing", "steady", "holds", "getUp", "groundAt", "motion", "drag", "shift", "veil", "hold"],
   "src/game/engine/openworld-bodies.ts": ["step", "tend", "noteWay", "wayLeft", "eligible", "aimNecks", "hookedSpots", "canStand", "farthestToRelease", "follow", "takeFor", "giveUpFor", "aim", "unfollow", "has", "torsoOf", "standing", "personOfSlot", "followedCount", "followedPerson", "writeHooked", "forget", "ropedPerson", "knockPerson", "playerOfSlot", "motionOf", "writeUnfree", "putRecord", "releasePerson", "seat", "copyLook", "copyMotion"],
   "src/game/world/openworld/place-footprints.ts": ["inside"],
-  "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "holds", "heldArm"],
+  "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "facesInto", "holds", "heldArm"],
   "src/game/present/ragdoll-loose.ts": ["topUnder"],
   "src/game/contact/tether.ts": ["solveTethers", "prepare", "holds", "wanted", "pull", "tensionAfter", "wear", "push", "pointVelocity", "inverseMassAt", "placeEnd", "anchor", "setDrawn"],
 };

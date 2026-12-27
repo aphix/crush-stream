@@ -81,7 +81,14 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
   if (!palmOf(bodies, body, id, 0, _at)) return false;
   const { carry, round } = heldItem(id);
   if (carry === "ear") turnWithHand(bodies, body, id);
-  else _turn.setFromEuler(_euler.set(carry === "upright" ? -SIP.tilt * raisedAt(holder.use) ** 2 : carry === "pole" ? -POLE_LEAN : 0, holder.yaw, 0, "YXZ"));
+  else {
+    // Written by branches: a lean chosen among them would be boxed for everybody who holds something, every frame.
+    _euler.x = 0;
+    _euler.y = holder.yaw;
+    if (carry === "upright") _euler.x = -SIP.tilt * raisedAt(holder.use) ** 2;
+    else if (carry === "pole") _euler.x = -POLE_LEAN;
+    _turn.setFromEuler(_euler);
+  }
   // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
   if (round > 0) bodies.closeHand(body, id, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
   out.compose(_at, _turn, ONE);

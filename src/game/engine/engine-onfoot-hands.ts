@@ -76,6 +76,8 @@ export class OnFootHands {
   private putId: number = HELD.none;
   private putLeft = 0;
   private readonly putAt = new THREE.Vector3();
+  /** How far through a sip or a bite he is (`CrowdPoses.use`), written once a frame: worked out by each reader, the seconds would be boxed on their way to it. */
+  use = 0;
 
   constructor(host: HandsHost, figure: () => FigurePose | null) {
     this.host = host;
@@ -86,11 +88,6 @@ export class OnFootHands {
   /** What is in his hands (`HELD`). */
   get held(): number {
     return this.load.index >= 0 ? this.load.id : this.thing;
-  }
-
-  /** How far through a sip or a bite he is (`CrowdPoses.use`). */
-  get use(): number {
-    return isTasted(this.thing) ? throughUse(this.thing, this.usedFor) : 0;
   }
 
   /** Something that is no weapon is in one of his hands. */
@@ -105,6 +102,7 @@ export class OnFootHands {
 
   frame(dt: number): void {
     this.usedFor += dt;
+    this.use = isTasted(this.thing) ? throughUse(this.thing, this.usedFor) : 0;
     if (this.throwIn < 0) return;
     this.throwIn -= dt;
     if (this.throwIn < 0) this.throwIt();
@@ -129,6 +127,7 @@ export class OnFootHands {
     this.thing = id;
     this.left = left;
     this.usedFor = Infinity;
+    this.use = 0;
     this.throwIn = -1;
     this.host.changed();
   }

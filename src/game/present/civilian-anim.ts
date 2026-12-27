@@ -653,7 +653,9 @@ function solveHands(): void {
     const lateral = target.x - sideSign(side) * SHOULDER_X;
     const horizontal = Math.sqrt(lateral * lateral + target.z * target.z);
     scratch[SOLVE_UPPER] = UPPER_ARM_LENGTH;
-    scratch[SOLVE_LOWER] = side === HELD_SIDE ? FOREARM_LENGTH - scratch[HOLD_SHORT]! : FOREARM_LENGTH;
+    scratch[SOLVE_LOWER] = FOREARM_LENGTH;
+    // Taken off after, not chosen between two lengths: that choice boxes a double for every hand solved.
+    if (side === HELD_SIDE) scratch[SOLVE_LOWER] = scratch[SOLVE_LOWER]! - scratch[HOLD_SHORT]!;
     scratch[SOLVE_FORWARD] = horizontal;
     scratch[SOLVE_DOWN] = SHOULDER_Y - HIP_Y - target.y;
     solveTwoBone();

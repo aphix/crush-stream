@@ -41,11 +41,11 @@ const PUNCH_SECONDS = 0.45;
 const PUNCH_STRENGTH = 4;
 /** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
 const HOLD_ARM = { aimed: [-1.45, -0.1], upright: [-0.25, -1.4], front: [-0.5, -1], ear: [-0.75, -2.35], pole: [-0.45, -0.95], hanging: null } as const satisfies Record<Carry, readonly [number, number] | null>;
-/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, by twice the arcsine of each part of their turn, and aimed past it by the arm's own weight on its motors and by what they are still behind when a sip ends. */
-const SIP_ARM = -0.93;
-const SIP_TURN = -0.73;
-const SIP_ROLL = 0.11;
-const SIP_ELBOW = -2.18;
+/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, aimed past it by the arm's own weight on its motors: solved on the standing body, the elbow clear of its limit. */
+const SIP_ARM = -1.1;
+const SIP_TURN = -0.88;
+const SIP_ROLL = 0.31;
+const SIP_ELBOW = -1.98;
 /** Both arms spread by this much (rad) to take the palms to a load's sides. Tuned by eye. */
 const LOAD_SPREAD = 0.12;
 /** The balance fades as he tips: full up to this tilt cosine (18°) and gone at the other (50°). */
@@ -184,6 +184,12 @@ export class Walker {
   /** The way he faces (rad about the vertical, 0 along +z). */
   get facing(): number {
     return this.state === "stand" ? this.loco.yaw : this.yaw;
+  }
+
+  /** `facing` into `out`, for who asks every frame: handed back by a call it is boxed. */
+  facesInto(out: { yaw: number }): void {
+    if (this.state === "stand") out.yaw = this.loco.yaw;
+    else out.yaw = this.yaw;
   }
 
   /** Take over `doll` (standing, facing `yaw`) in `world`: hang its torso off a frame, widen its hips for a stride and set every motor. */
@@ -444,7 +450,7 @@ export class Walker {
     if (hold === null) return;
     targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.armShort * SIP_SHORT.swing - hold[0]);
     targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
-    targets[GAIT.ARM_TURN_R] = raised * SIP_TURN;
+    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.armShort * SIP_SHORT.sweep);
     targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     if (heldItem(this.held).hands === 2) {
       targets[GAIT.ARM_ROLL_L] = -LOAD_SPREAD;

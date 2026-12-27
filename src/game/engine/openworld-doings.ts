@@ -94,6 +94,13 @@ export class OpenWorldDoings {
     return figure.active ? figure.pose.yaw : this.world.players.armsPlace[car]!.heading;
   }
 
+  /** `yawOf` into `out`, for who asks every frame: handed back by a call it is boxed. */
+  facesInto(car: number, out: { yaw: number }): void {
+    const figure = this.figures[car]!;
+    if (figure.active) out.yaw = figure.pose.yaw;
+    else out.yaw = this.world.players.armsPlace[car]!.heading;
+  }
+
   /** Once a frame, after the records are read (`readArms`) and before the players' art is posed. */
   frame(dt: number): void {
     this.dt = dt;

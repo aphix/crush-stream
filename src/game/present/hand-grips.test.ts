@@ -111,7 +111,7 @@ describe("given the table of what hands hold", () => {
 });
 
 describe("given people on foot in the dummies' world, each with a cup", () => {
-  it.each(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[])("when %s sips, then the rim comes within 6 cm of the lips", async (who) => {
+  it.each(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[])("when %s sips, then the rim comes within 3 cm of the lips", async (who) => {
     const world = await flatSystem();
     world.startWalker(new THREE.Vector3(), 0, { cop: false, look: PEOPLE[who] });
     const { walker, pickMesh } = world;
@@ -125,7 +125,7 @@ describe("given people on foot in the dummies' world, each with a cup", () => {
       gap = RIM.clone().applyMatrix4(cup).distanceTo(pickMesh.partPoint(WALKER_SLOT, HEAD, LIPS, new THREE.Vector3()));
     }
     world.dispose();
-    expect(gap, "the rim from the lips once it is there (m)").toBeLessThan(0.06);
+    expect(gap, "the rim from the lips once it is there (m)").toBeLessThan(0.03);
   });
 });
 
