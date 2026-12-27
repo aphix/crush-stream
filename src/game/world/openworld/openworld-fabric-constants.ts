@@ -122,6 +122,8 @@ export const STOP_KIT: readonly KitItem[] = [
 ];
 export const STOP_SLIDE = 8;
 export const STOP_SHELTER_REACH = 12;
+/** A stop's own curb is nearer the standing bus's middle than this (m). */
+export const STOP_CURB_REACH = 4;
 
 /** The hydrant at a face: its outlets angled to the street and the sidewalk. */
 export const HYDRANT_ITEM: KitItem = { piece: PIECE.hydrant, offset: 0, turn: ANGLED, stripShare: NEAR_CURB };

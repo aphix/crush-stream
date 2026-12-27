@@ -28,6 +28,7 @@ import {
   QUARTER_TURN,
   SHELTER_WALL,
   SLIDE_STEP,
+  STOP_CURB_REACH,
   STOP_KIT,
   STOP_SHELTER_REACH,
   STOP_SLIDE,
@@ -213,7 +214,8 @@ function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: Fabr
     const z = spots.z[spot]!;
     if (lots.places.some((place) => place.kind === PLACE_KIND.transit && hypot2(place.doorX - x, place.doorZ - z) < STOP_SHELTER_REACH)) continue;
     let nearest: Lane | null = null;
-    let nearestGap = Infinity;
+    // A stop belongs to the shipped streets: on another layout no curb may lie beside it.
+    let nearestGap = STOP_CURB_REACH;
     for (const lane of lanes.flat()) {
       const along = lane.side.alongX ? x : z;
       if (along < lane.side.start || along > lane.side.start + lane.side.length) continue;
@@ -223,9 +225,10 @@ function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: Fabr
       nearest = lane;
       nearestGap = gap;
     }
+    if (nearest === null) continue;
     const heading = spots.heading[spot]!;
     const ahead = HEADING_DX[heading]! + HEADING_DZ[heading]!;
-    for (const item of STOP_KIT) standItem(nearest!, item, (nearest!.side.alongX ? x : z) + ahead * item.offset, STOP_SLIDE, lots.geometry, props);
+    for (const item of STOP_KIT) standItem(nearest, item, (nearest.side.alongX ? x : z) + ahead * item.offset, STOP_SLIDE, lots.geometry, props);
   }
 }
 
