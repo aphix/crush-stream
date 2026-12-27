@@ -140,7 +140,7 @@ export class WheelBatch {
   private readonly far: WheelLane;
   private readonly shadow: THREE.InstancedMesh;
   private readonly isFar: (car: DeformableCar) => boolean;
-  private attached: ShadowPass | null = null;
+  private attached: ShadowPass["shadowMap"] | null = null;
   private detach: (() => void) | null = null;
   /**
    * Each wheel's angle at its last change and the turn that change made: the turn between two drawn frames is what the
@@ -171,11 +171,10 @@ export class WheelBatch {
     this.group.add(...this.meshes);
   }
 
-  /** Show the shadow prisms to `renderer`'s shadow pass and to nothing else. */
-  private attach(renderer: ShadowPass): void {
+  /** Show the shadow prisms to shadow pass `map` and to nothing else. */
+  private attach(map: ShadowPass["shadowMap"]): void {
     this.detach?.();
-    this.attached = renderer;
-    const map = renderer.shadowMap;
+    this.attached = map;
     const render = map.render;
     map.render = (lights, scene, camera) => {
       this.shadow.visible = true;
@@ -195,7 +194,7 @@ export class WheelBatch {
    * A wheel on its hub and down (`wheelsDown`) carries its class's rest load as a flattened foot at its hub-frame bottom.
    */
   sync(cars: readonly DeformableCar[], renderer: ShadowPass): void {
-    if (this.attached !== renderer) this.attach(renderer);
+    if (this.attached !== renderer.shadowMap) this.attach(renderer.shadowMap);
     for (const lane of this.near) lane.begin();
     this.far.begin();
     let shadows = 0;

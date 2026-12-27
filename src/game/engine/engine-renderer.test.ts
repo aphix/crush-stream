@@ -63,6 +63,20 @@ describe("given the page's renderer and a sunlit scene with one box that casts a
     }
   });
 
+  it("when the page has lost its context and got it back, then the box's vertices are still looked at once a frame, not once a pass", () => {
+    const restored: (() => void)[] = [];
+    const canvas = Object.assign(element(), { addEventListener: (name: string, heard: () => void) => void (name === "webglcontextrestored" && restored.push(heard)) });
+    const page = makeRenderer(canvas);
+    for (const heard of restored) heard();
+    const { box, looks } = watchedCaster();
+    scene.add(box);
+    page.render(scene, camera);
+    page.render(new THREE.Scene(), camera);
+    const before = looks();
+    page.render(scene, camera);
+    expect(looks() - before, "looks at the box's vertices in a frame").toBe(LOOKED_AT_EACH_FRAME);
+  });
+
   const cases = [
     { it: "when a frame draws the box and its shadow, then its vertices are looked at for new data once, not once a pass", offCamera: false },
     { it: "when the box stands behind the camera and only its shadow is drawn, then its vertices are still looked at every frame", offCamera: true },

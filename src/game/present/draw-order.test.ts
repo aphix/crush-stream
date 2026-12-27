@@ -11,9 +11,11 @@ import { sortByProgram } from "./draw-order.ts";
 const KEYS = ["groupOrder", "renderOrder", "drawClass", "program", "materialId", "materialVariant", "z", "objectId"] as const;
 type Key = (typeof KEYS)[number];
 
-/** The program each material of these rows draws with, as three would name it: none before its first draw. */
-const programs = new WeakMap<THREE.Material, number>();
-const byProgram = sortByProgram((material) => programs.get(material) ?? 0);
+/** What three would keep for each material of these rows: nothing before its first draw. */
+const drawn = new WeakMap<THREE.Material, { __version: number; currentProgram: { id: number } }>();
+const byProgram = sortByProgram((material) => drawn.get(material) ?? {});
+/** three draws `material`, as it is now, with program `id`. */
+const drawWith = (material: THREE.Material, id: number) => drawn.set(material, { __version: material.version, currentProgram: { id } });
 
 /** A material numbered `id`: three numbers its own and lets nobody change it. */
 function materialNumbered(id: number, userData: Record<string, unknown>): THREE.Material {
@@ -24,7 +26,7 @@ function materialNumbered(id: number, userData: Record<string, unknown>): THREE.
 function draw(keys: Partial<Record<Key, number>>): RenderItem {
   const k = { groupOrder: 5, renderOrder: 5, drawClass: 5, program: 5, materialId: 5, materialVariant: 5, z: 5, objectId: 5, ...keys };
   const material = materialNumbered(k.materialId, { drawClass: k.drawClass });
-  programs.set(material, k.program);
+  drawWith(material, k.program);
   return { id: k.objectId, object: new THREE.Object3D(), geometry: null, material, materialVariant: k.materialVariant, groupOrder: k.groupOrder, renderOrder: k.renderOrder, z: k.z, group: null };
 }
 
@@ -65,16 +67,17 @@ describe("given two opaque draws in one frame", () => {
     expect(byProgram(unset, draw({ drawClass: 1 }))).toBeLessThan(0);
   });
 
-  it("when a material is drawn for the first time, or is given another program, then the next sort ranks it by the program it has then", () => {
+  it("when a material is drawn for the first time, or rebuilt on another program, then the first sort after that draw ranks it by the program it has then (the sort before the draw kept the old one for good)", () => {
     const other = draw({ program: 5, materialId: 1 });
     const fresh = draw({ materialId: 9 });
-    programs.delete(fresh.material);
+    drawn.delete(fresh.material);
     expect(byProgram(fresh, other), "before its first draw it has no program: first").toBeLessThan(0);
-    programs.set(fresh.material, 7);
-    expect(byProgram(fresh, other), "drawn with a later program: after").toBeGreaterThan(0);
-    programs.set(fresh.material, 3);
+    drawWith(fresh.material, 3);
+    expect(byProgram(fresh, other), "drawn with an earlier program: first").toBeLessThan(0);
     fresh.material.needsUpdate = true;
-    expect(byProgram(fresh, other), "rebuilt on an earlier program: first").toBeLessThan(0);
+    byProgram(fresh, other);
+    drawWith(fresh.material, 7);
+    expect(byProgram(fresh, other), "rebuilt on a later program: after").toBeGreaterThan(0);
   });
 });
 

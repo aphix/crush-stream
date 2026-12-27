@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { bumperMaterial, makePaintMaterial, trimMaterial } from "../vehicle/car-materials.ts";
 import { applyDetailMap, ensureRestFrame, REST_FRAME_ATTRIBUTES, REST_POSITION, restPositions } from "../vehicle/car-detail-map.ts";
+import { applyCarFinish, finishOn } from "../vehicle/car-finish.ts";
 import { makeSideGlass } from "../vehicle/car-glass.ts";
 import { drawnStyle } from "../vehicle/car-variants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
@@ -54,6 +55,8 @@ export function wearCarLook(car: DeformableCar, pick: CarPick, spray: SprayBitma
   m.hood.material = panelPaint(m.bodyPaint, w.hood);
   m.trunk.material = panelPaint(m.bodyPaint, w.trunk);
   for (const door of m.doors) door.material = panelPaint(m.bodyPaint, w.doors);
+  // A paint put by missed the tier's finish, and a loose panel is not in the car's group when the car is dressed.
+  for (const mesh of [m.hood, m.trunk, ...m.doors]) applyCarFinish(mesh, finishOn(m.bodyPaint));
   car.setPartPaint(c.body, c.doors);
   const ends = [car.style.bumpers.front, car.style.bumpers.rear];
   for (let i = 0; i < w.bumpers.length; i++) {
@@ -127,8 +130,9 @@ function firstWear(car: DeformableCar): Worn {
   const base = baseOf(car);
   for (const mesh of [m.body, m.hood, m.trunk, ...m.doors]) ensureRestFrame(mesh, car.group);
   const torn = new THREE.Vector4();
-  // Every paint the spray patches shares these uniforms, and the body draws whenever any of them does.
-  m.body.onBeforeRender = () => torn.set(+car.hoodOff(), +car.lidOff(), +car.partOff("doorL"), +car.partOff("doorR"));
+  // Every paint the spray patches shares these uniforms, and a panel in the body's paint can draw before the body: whichever draws first hands them over.
+  const handTorn = (): THREE.Vector4 => torn.set(+car.hoodOff(), +car.lidOff(), +car.partOff("doorL"), +car.partOff("doorR"));
+  for (const mesh of [m.body, m.hood, m.trunk, ...m.doors]) mesh.onBeforeRender = handTorn;
   const w: Worn = {
     uniforms: sprayUniforms(CAR_SPRAY, BARE_SPRAY, 1, { map: BARE_SPRAY, band: CAR_SPRAY_DEPTH_BAND, torn }),
     hood: makePaintMaterial(base.body, car.style.paintFinish),
