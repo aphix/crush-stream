@@ -176,6 +176,8 @@ export class PlayerLaw {
       this.close();
       return;
     }
+    // The car that had him found no way and let him out: he is led on foot again.
+    if (mode === SUBJECT_MODE.escorted) this.taken = false;
     if (!this.taken && !this.law.arrests.isAboard(slot, this.law.seconds)) {
       const walker = this.law.walkerOf(slot);
       this.engine?.led(walkers.x[walker]!, walkers.z[walker]!);

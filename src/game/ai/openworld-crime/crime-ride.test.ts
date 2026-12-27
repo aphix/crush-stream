@@ -5,7 +5,7 @@ import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { BESIDE_COP, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
-import { harness, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
+import { harness, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -126,6 +126,47 @@ describe("given the player on foot and his cop who have just got into the cop's 
     expect(cops.onStreet(table.holder[0]!), "his cop rides with him").toBe(false);
     expect(table.phase[0], "the case is open until he is set down").not.toBe(CASE_PHASE.free);
     expect(run.footDelivered, "not set down yet").toHaveLength(0);
+  });
+});
+
+describe("given the player on foot in the cop's patrol car, which finds no way to the station", () => {
+  it("when he has been let out of it again, then he is led on foot and set down at the station's door after a walk's time, not where the car stood", () => {
+    const run = standingBeforeCop({ station: true, homeCars: 3 });
+    untilBusted(run);
+    untilMode(run, SUBJECT_MODE.boarding);
+    streetOf(run).redirect = () => false;
+    runUntil(run, PAIR_SECONDS.boarding, () => run.footTaken.length > 0);
+    const ledBefore = run.footLed.length;
+    runFor(run, PAIR_SECONDS.boarding);
+    expect(run.scene.foot.table.mode[0], "getting out again").toBe(SUBJECT_MODE.alighting);
+    expect(run.footLed, "aboard till then: led nowhere").toHaveLength(ledBefore);
+    const outAt = run.now;
+    untilDelivered(run, 2 * walkSeconds(PLAYER_X));
+    expect(run.footLed.length, "led on foot again").toBeGreaterThan(ledBefore);
+    expect(run.now - outAt, "after a walk's time").toBeGreaterThan(walkSeconds(PLAYER_X + FOOT_HOLD_REACH));
+    expect(run.footDelivered[0]!.x, "at the station's door").toBeGreaterThanOrEqual(STATION_X - ESCORT_ARRIVE - BESIDE_COP);
+  });
+});
+
+describe("given a peer that hears the player on foot let out of a patrol car", () => {
+  /** The player taken into a car that says it drives off, let out of it `rideSeconds` later; run until the two are out. */
+  function letOutAfter(rideSeconds: number): Harness {
+    const run = harness([40, 0, 0], { station: true, rides: kerbCar({ x: 52 }) });
+    run.signals.against = true;
+    run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
+    untilBusted(run);
+    untilMode(run, SUBJECT_MODE.conveyed);
+    runFor(run, rideSeconds);
+    run.scene.foot.arrests.alight(0, run.scene.foot.seconds);
+    runFor(run, PAIR_SECONDS.alighting + 0.5);
+    return run;
+  }
+
+  it("when that is the second it drove off, the car having found no way, then he is led on; after a ride he is set down", () => {
+    const notDriven = letOutAfter(0);
+    expect(notDriven.scene.foot.table.mode[0], "no ride: led on").toBe(SUBJECT_MODE.escorted);
+    expect(notDriven.footDelivered, "no ride: not set down").toHaveLength(0);
+    expect(letOutAfter(5).footDelivered, "after a ride: set down").toHaveLength(1);
   });
 });
 

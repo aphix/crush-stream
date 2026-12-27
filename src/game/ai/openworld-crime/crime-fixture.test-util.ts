@@ -4,6 +4,8 @@ import { NEVER_TICK } from "../civilians/civilian-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { CRIME_HZ, FOOT_COP_COUNT } from "./crime-constants.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
+import { CAR_STYLES } from "../../vehicle/car-variants.ts";
+import { carDoorSpot } from "../civilians/civilian-car-door.ts";
 import type { ArrestCars } from "./arrests.ts";
 import { CrimeScene, type CrimePorts } from "./crime-scene.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
@@ -264,6 +266,25 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
   return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, street, now: 0, authority: options.authority ?? true };
+}
+
+/** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */
+export const KERB_CAR_OFFSET = 3.2;
+
+/** The one car of a law with no patrol cars (`HarnessOptions.rides`): number 0, parked at the kerb at `parked.x` along the sidewalk, its driver's door to the street. It says it drives off when asked and stays where `parked` has it. */
+export function kerbCar(parked: { x: number }): ArrestCars {
+  return {
+    carForArrest: () => 0,
+    carIndexOf: () => 0,
+    isStill: () => true,
+    openDoor: () => {},
+    convey: () => true,
+    finishRide: () => {},
+    doorSpot: (_car, out) => {
+      carDoorSpot(parked.x, -KERB_CAR_OFFSET, Math.PI / 2, 0, CAR_STYLES.police, out);
+      return true;
+    },
+  };
 }
 
 /** The player's arrest ports for a harness that does not look at them. */

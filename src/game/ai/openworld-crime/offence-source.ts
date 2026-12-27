@@ -61,9 +61,9 @@ export interface LawPorts {
   jaywalked(resident: number, seconds: number): void;
   /** Foot cop `cop` run down by a car. */
   copDown(cop: number, seconds: number): void;
-  /** The arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop got into patrol car `carIndex` of the engine's list at crowd second `seconds`, and it drives off. */
+  /** The arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop start getting into patrol car `carIndex` of the engine's list at crowd second `seconds`. */
   rode(resident: number, carIndex: number, seconds: number): void;
-  /** The patrol car `carIndex` is at the station and the arrested `resident` gets out of it at crowd second `seconds`. */
+  /** The arrested `resident` and her cop start getting out of patrol car `carIndex` at crowd second `seconds`: it is at the station, or it found no way there. */
   alighted(resident: number, carIndex: number, seconds: number): void;
   /** The cops were sent after player `actor` (a car index) on foot at crowd second `seconds`, foot cop `cop` first (-1: none free yet): the host's event, which every other peer's law opens the same chase from. */
   footChased(actor: number, cop: number, seconds: number): void;

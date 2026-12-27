@@ -294,9 +294,21 @@ export class OnFootDirector {
     if (desk !== null && desk.myCar() >= 0) desk.askOut();
   }
 
-  /** His cop leads him to (x, z): his walker walks there until a patrol car takes him. */
+  /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
+    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) this.standOut(x, z, 0, this.flow.car);
     this.steer.lead(x, z);
+  }
+
+  /** He stands on foot at (x, z) facing `yaw`, the seat on `car`; false when no walker can be started. */
+  private standOut(x: number, z: number, yaw: number, car: number): boolean {
+    const { ragdolls, seat } = this.host;
+    this.endView();
+    ragdolls.stopWalker();
+    const ground = activeGround().heightAt(x, z);
+    _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
+    seat.focus(car);
+    return ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0;
   }
 
   /** Patrol car `carIndex` has him aboard: his walker is gone from the street and the camera follows the car. */
@@ -309,24 +321,18 @@ export class OnFootDirector {
 
   /** The law sets him down at (x, z) facing `yaw`: he stands there, his own car brought to the road nearest (it stays where it is while another player drives it), and the controls are his again. */
   deliver(x: number, z: number, yaw: number): void {
-    const { ragdolls, seat } = this.host;
     if (this.flow.phase !== "arrested") return;
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
-    this.endView();
-    ragdolls.stopWalker();
-    const ground = activeGround().heightAt(x, z);
-    _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
-    seat.focus(car);
     this.flow.car = car;
     this.ride.rode = false;
-    if (ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0) {
+    if (this.standOut(x, z, yaw, car)) {
       this.flow.released();
       return;
     }
     this.reset();
-    seat.mode = "drive";
+    this.host.seat.mode = "drive";
   }
 
   /** The car that is his when he leaves a room he was a guest in: the one he is climbing out of or into, else the one he sits in (as a passenger too), else the one he last drove. */

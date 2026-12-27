@@ -8,10 +8,12 @@ import { queueEvents } from "../ai/civilians/civilian-events.ts";
 import { createCityState } from "../ai/civilians/society.ts";
 import { PAIR_SECONDS } from "../ai/openworld-crime/car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
+import { CRIME_HZ } from "../ai/openworld-crime/crime-constants.ts";
 import { harness, IDLE_FOOT_ARREST, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness, type Ride } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import type { FakeStreet } from "../ai/openworld-crime/crime-street.test-util.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { ArrestRides } from "./engine-openworld-arrest-rides.ts";
@@ -59,7 +61,7 @@ function logOf(kind: number, ...told: readonly Ride[]): Float64Array {
   return Float64Array.from(told.flatMap((ride) => [kind, ride.resident, ride.seconds, kind, ride.car, ride.seconds]));
 }
 
-/** The host's arrest run until the pair has boarded, and then until it has got out at the station. */
+/** The host's arrest run until the pair gets into the car, and then until it gets out at the station. */
 function hostTold(): { rode: Ride; alighted: Ride } {
   const run = hostArrest();
   runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
@@ -85,13 +87,15 @@ function carAtStation(): DeformableCar {
 }
 
 describe("given the host's arrest of a civilian by a patrol car that has come, on a map with a police station", () => {
-  it("when the pair has got into the car, then the engine is told once of the resident and the car's place in its list", () => {
+  it("when the pair starts getting into the car, then the engine is told once of the resident and the car's place in its list", () => {
     const run = hostArrest();
     runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
-    expect(run.rodes, "told once").toHaveLength(1);
+    expect(run.scene.foot.table.mode[0], "she is getting in as it is told").toBe(SUBJECT_MODE.boarding);
     expect(run.rodes[0]?.resident, "who").toBe(CRIMINAL);
     expect(run.rodes[0]?.car, "which car").toBe(CAR);
-    expect(run.scene.foot.table.mode[0], "she is in the car as it is told").toBe(SUBJECT_MODE.conveyed);
+    runFor(run, PAIR_SECONDS.boarding + 1);
+    expect(run.scene.foot.table.mode[0], "she is in the car").toBe(SUBJECT_MODE.conveyed);
+    expect(run.rodes, "told once").toHaveLength(1);
     expect(run.alighteds, "nobody has got out").toHaveLength(0);
   });
 
@@ -104,7 +108,7 @@ describe("given the host's arrest of a civilian by a patrol car that has come, o
 });
 
 describe("given the player on foot held by a cop and taken to the station in the cop's own patrol car", () => {
-  it("when the pair has got into the car, then the engine is told of the player's own arrest by the resident no one is", () => {
+  it("when the pair gets into the car, then the engine is told of the player's own arrest by the resident no one is", () => {
     const run = harness([40, 0, 0], { station: true, withCars: true });
     const street = streetOf(run);
     street.homeCars = 3;
@@ -117,21 +121,30 @@ describe("given the player on foot held by a cop and taken to the station in the
 });
 
 describe("given a client whose own law is walking an arrested civilian to the station on foot while the host drives her there", () => {
-  it("when it reads the host's ride, then she is conveyed in that car, off the street, with her cop riding", () => {
+  it("when it reads the host's ride, then she and her cop get into that car at its door, one after the other, its door open, and are then off the street", () => {
     const { rode } = hostTold();
-    const { guest, rides } = guestArrest(carAtStation());
+    const car = carAtStation();
+    const { guest, rides } = guestArrest(car);
     const { table, cops } = guest.scene.foot;
     runUntilLawSecond(guest, rode.seconds);
     expect(table.mode[0], "on her way on foot until the ride is heard").toBe(SUBJECT_MODE.escorted);
     hear(guest, rides, logOf(EVENT_KIND.arrestRide, rode));
-    runFor(guest, 0.2);
-    expect(table.mode[0], "in the car").toBe(SUBJECT_MODE.conveyed);
+    runFor(guest, 0.5);
+    expect(guest.scene.copPoses.activity[table.holder[0]!], "he is at the handle").toBe(ACTIVITY.carIn);
+    runFor(guest, 1);
+    expect(table.mode[0], "getting in").toBe(SUBJECT_MODE.boarding);
     expect(table.carOf[0], "that car").toBe(CAR);
+    expect(guest.poses.shown[CRIMINAL], "seen").toBe(1);
+    expect(guest.poses.activity[CRIMINAL], "her clip").toBe(ACTIVITY.carInLed);
+    expect(hypot2(guest.poses.x[CRIMINAL]! - car.group.position.x, guest.poses.z[CRIMINAL]! - car.group.position.z), "at that car (m from its middle)").toBeLessThan(2);
+    expect(car.doorHinge(DRIVER_SIDE).theta, "its door is open (rad)").toBeGreaterThan(0.5);
+    runFor(guest, PAIR_SECONDS.boarding);
+    expect(table.mode[0], "in the car").toBe(SUBJECT_MODE.conveyed);
     expect(guest.poses.shown[CRIMINAL], "off the street").toBe(0);
     expect(cops.onStreet(table.holder[0]!), "her cop with her").toBe(false);
   });
 
-  it("when the ride is in the log before this peer's law has reached its second, then she is seated only once it has", () => {
+  it("when the ride is in the log before this peer's law has reached its second, then she gets in only once it has", () => {
     const { rode } = hostTold();
     const { guest, rides } = guestArrest(carAtStation());
     const { table } = guest.scene.foot;
@@ -140,17 +153,42 @@ describe("given a client whose own law is walking an arrested civilian to the st
     expect(table.mode[0], "not yet").toBe(SUBJECT_MODE.escorted);
     runUntilLawSecond(guest, rode.seconds);
     hear(guest, rides, logOf(EVENT_KIND.arrestRide, rode));
-    expect(table.mode[0], "now").toBe(SUBJECT_MODE.conveyed);
+    expect(table.mode[0], "now").toBe(SUBJECT_MODE.boarding);
   });
 
-  it("when the log that seated her is read again while she is led away in a later arrest, then the old ride seats her no more", () => {
+  it("when the host's car finds no way with the two in it, then on the host they get out of it again and walk to the station, and on this peer too: nobody stays hidden", () => {
+    const run = hostArrest();
+    runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
+    streetOf(run).redirect = () => false;
+    runFor(run, PAIR_SECONDS.boarding + 0.2);
+    expect(run.alighteds, "the engine is told").toHaveLength(1);
+    expect(run.scene.foot.table.mode[0], "the host's pair gets out").toBe(SUBJECT_MODE.alighting);
+    runFor(run, PAIR_SECONDS.alighting);
+    expect(run.scene.foot.table.escortTo[0], "and walks to the station").toBe(ESCORT_TO.station);
+    expect(run.poses.shown[CRIMINAL], "seen").toBe(1);
+
+    const { guest, rides } = guestArrest(carAtStation());
+    const { table } = guest.scene.foot;
+    const log = Float64Array.from([...logOf(EVENT_KIND.arrestRide, run.rodes[0]!), ...logOf(EVENT_KIND.arrestAlight, run.alighteds[0]!)]);
+    runUntilLawSecond(guest, run.rodes[0]!.seconds);
+    for (let step = 0; step < Math.round((PAIR_SECONDS.boarding + 0.5) * CRIME_HZ); step++) {
+      hear(guest, rides, log);
+      runFor(guest, 1 / CRIME_HZ);
+    }
+    expect(table.mode[0], "this peer's pair gets out").toBe(SUBJECT_MODE.alighting);
+    runFor(guest, PAIR_SECONDS.alighting);
+    expect(table.mode[0], "and walks").toBe(SUBJECT_MODE.escorted);
+    expect(guest.poses.shown[CRIMINAL], "seen").toBe(1);
+  });
+
+  it("when the log that had her get in is read again while she is led away in a later arrest, then the old ride takes her no more", () => {
     const { rode } = hostTold();
     const { guest, rides } = guestArrest(carAtStation());
     const { table } = guest.scene.foot;
     const log = logOf(EVENT_KIND.arrestRide, rode);
     runUntilLawSecond(guest, rode.seconds);
     hear(guest, rides, log);
-    expect(table.mode[0], "seated by the ride").toBe(SUBJECT_MODE.conveyed);
+    expect(table.mode[0], "taken by the ride").toBe(SUBJECT_MODE.boarding);
     table.mode[0] = SUBJECT_MODE.escorted;
     hear(guest, rides, log);
     expect(table.mode[0], "the heard ride is not heard again").toBe(SUBJECT_MODE.escorted);

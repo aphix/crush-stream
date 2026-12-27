@@ -45,6 +45,8 @@ Each a lane of its own:
   be over an hour late, and is then not sent.
 - **Arms fold into the chest at three of the four holds of a car door** (measured 2026-12-27, the deepest the skin crosses itself at the shoulder, any body, mm: man, woman, suit, stout man): pulling it open 22, 14, 32, 35;
   pulling it shut 24, 18, 24, 22; shoving it shut 25, 17, 31, 37. Deeper than before the hands were put on the door for the suit (pulling it open 27, shoving it shut 22) and the woman (pulling it open 5), shallower for others. The push from the seat (8, 7, 13, 23) has a row; these have none.
+- **A guest sees an arrested pair jump once** (measured 2026-12-27 on the city's own map, 185 arrests with the cop's car within 30 m): its own law walks the two toward the station until the host's word that they get into the car,
+  and they are then at the car's door at once: 16 m at the median, under 6 in one of ten, over 45 in one of ten, 62 at most. The cure is the host's word of the car at the cuffs, so that every peer walks them to it.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room
