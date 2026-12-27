@@ -136,6 +136,8 @@ export class FakeField {
   readonly seats = new Set<number>([0]);
   /** Another player is in the room. */
   guest = false;
+  /** The cars a cable is on. */
+  readonly roped = new Set<number>();
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
     ensureCars: (count, bodyOf) => {
@@ -152,6 +154,7 @@ export class FakeField {
     },
     seated: (id) => this.seats.has(id),
     hasGuest: () => this.guest,
+    roped: (id) => this.roped.has(id),
     place: (id, x, z, yaw, colour) => {
       this.colours[id] = colour;
       const car = this.cars[id]!;

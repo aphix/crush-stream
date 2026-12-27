@@ -475,7 +475,7 @@ export abstract class EngineCore {
     // Cars that are only hidden (the podium's) keep no room in the cover draws either.
     this.coverBatch.clear();
     this.onFoot?.reset();
-    this.tether?.cut();
+    this.tether?.clear();
   }
 
   /** A scene change, loop, reset or race start: the scene is emptied, the ejection watch forgets its history and netplay clients are told (their snapshots carry `clearGen`). */

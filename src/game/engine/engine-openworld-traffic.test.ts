@@ -57,6 +57,7 @@ function openWorldLobby(movers: number, patrol = 0): { w: World; traffic: OpenWo
       car.spawnFacing(4000 + id * 12, 4000, 0, 0);
     },
     hasGuest: () => false,
+    roped: () => false,
     markPolice: () => {},
     sirens: () => {},
     openDoor: () => {},

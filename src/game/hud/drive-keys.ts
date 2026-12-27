@@ -40,6 +40,14 @@ export function driveKeys(pad: boolean, boostable: boolean): string {
   return parts.join(" · ");
 }
 
+/** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, and `prompt`, the way out of the car. */
+export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null): string {
+  const parts = [keys];
+  if (cables > 0) parts.push(pad ? "D-pad → (hold) reel the cable in · D-pad ← cut it" : "] (hold) reel the cable in · Del cut it");
+  if (prompt !== null) parts.push(prompt);
+  return parts.join(" · ");
+}
+
 /** The showcase's number keys (`Showcase.key`: `THROWN_KINDS` in key order, then a man and a woman, then 0 to clear): each throws at the point under the cursor. */
 export const SHOWCASE_THROW_KEYS = "1 cone · 2 crate · 3 tyres · 4 hay bale · 5 bumper · 6 monster wheel · 7 wheel · 8 man · 9 woman: thrown at the cursor · 0 clears them";
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
+import { applyDrive, COAST, DRIVE, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { stepGridRev } from "../vehicle/vehicle-classes.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
@@ -620,11 +620,13 @@ export class RaceDirector extends RaceHudLayer {
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
         const peer = this.peerDriving(i);
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
-        if (driven !== null) {
+        // One the hook has a cable on holds nobody back, or no car could tow it: with nobody in it it rolls, and somebody of the city at its wheel gives gas only to go faster than it does.
+        const rolls = this.host.roped(i) && (driven === null || driven.throttle * DRIVE.maxFwd <= car.velocity.length());
+        if (driven !== null && !rolls) {
           applyAiDrive(car, driven, dt);
           continue;
         }
-        const input = car.driverOut !== null ? COAST : own ? this.host.seat.input(car, dt) : peer >= 0 ? this.remote[peer]! : this.hold;
+        const input = car.driverOut !== null ? COAST : own ? this.host.seat.input(car, dt) : peer >= 0 ? this.remote[peer]! : rolls ? COAST : this.hold;
         applyDrive(car, input, dt);
       }
       return;

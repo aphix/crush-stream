@@ -9,15 +9,25 @@ import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 const LINK = "#scene=openworld&seed=beef";
 /** Seconds the traffic needs to stand its first kerb cars (its first passes show every space in reach). */
 const SETTLE_S = 3;
+/** A towed car: how far (m) behind his it is set, how long (s) he tows it with his foot down, and the least (m) it must come along. */
+const BEHIND_M = 7.5;
+const TOW_S = 4;
+const TOWED_M = 15;
+/** Off the map (m, each way), out of the next row's street. */
+const FAR_M = 4000;
 /** The pool slot the man he hooks stands in: a base slot no civilian's body takes. */
 const MAN = 0;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
+/** Where his car starts, the street ahead of it clear. */
+let start: { x: number; z: number; yaw: number };
 
 beforeAll(async () => {
   rig = await OnFootRig.boot(LINK);
   rig.run(SETTLE_S);
+  const own = rig.cars()[0]!;
+  start = { x: own.group.position.x, z: own.group.position.z, yaw: own.yaw };
 });
 beforeEach(() => {
   rig.engine.pace.reset();
@@ -56,7 +66,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     fired.mockRestore();
   });
 
-  it("when he gets back into his car with a cable out, then no cable is left", () => {
+  it("when he gets into his car and out again with a cable out, then the cable stays, and at the wheel he can still cut it (it was gone as soon as he sat in a car)", () => {
     rig.getOut();
     const tethers = rig.engine["world"].tethers;
     const slot = tethers.open(rig.engine["seat"].carIndex);
@@ -69,7 +79,45 @@ describe("given the real engine in the open world, its player on foot", () => {
     expect(tethers.count, "on foot: the cable stays").toBe(1);
     rig.getIn();
     rig.run(FRAME);
-    expect(tethers.count, "at the wheel").toBe(0);
+    expect(tethers.count, "at the wheel").toBe(1);
+    rig.getOut();
+    expect(tethers.count, "out again").toBe(1);
+    rig.getIn();
+    rig.press("Delete");
+    rig.run(FRAME);
+    expect(tethers.count, "cut at the wheel").toBe(0);
+  });
+
+  it.each([
+    ["an empty parked car", true],
+    ["a car of the city with its driver in it", false],
+  ])("when his car is tied to %s behind it and he drives off, then it comes along until he cuts it loose, and then it stops (it stood on its brakes and held him)", (_what, empty) => {
+    const { engine } = rig;
+    const own = rig.cars()[0]!;
+    const towed = rig.cars().findIndex((car, index) => index > 0 && !car.stored && engine["openWorld"].canEnter(index) === empty);
+    expect(towed, "control: there is one").toBeGreaterThan(0);
+    const car = rig.cars()[towed]!;
+    const { x, z, yaw } = start;
+    own.spawnFacing(x, z, yaw, 0);
+    rig.run(0.5);
+    rig.getOut();
+    car.spawnFacing(x - BEHIND_M * detSin(yaw), z - BEHIND_M * detCos(yaw), yaw, 0);
+    const tethers = engine["world"].tethers;
+    const slot = tethers.open(0);
+    tethers.setEnd(slot, 0, 0, 0, 0.5, -2);
+    tethers.setEnd(slot, 1, towed, 0, 0.5, 2);
+    tethers.fit(slot, rig.cars());
+    rig.getIn();
+    const from = car.group.position.clone();
+    engine["keys"].add("KeyW");
+    rig.run(TOW_S);
+    engine["keys"].clear();
+    expect(tethers.isAlive(slot), "the cable holds").toBe(true);
+    expect(car.group.position.distanceTo(from), "how far the parked car came along (m)").toBeGreaterThan(TOWED_M);
+    rig.press("Delete");
+    rig.run(TOW_S);
+    if (empty) expect(car.velocity.length(), "cut loose, it stands on its brakes again (m/s)").toBeLessThan(0.1);
+    car.spawnFacing(FAR_M, FAR_M, 0, 0);
   });
 
   it("when a cable is tied between a standing bin and the ground, then the bin is off its spot for the rules and the host's guests are told; the other bins stand", () => {

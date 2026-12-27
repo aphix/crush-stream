@@ -335,6 +335,11 @@ export class MoverFleet {
     }
     const state = this.state[slot];
     if (state !== MOVER.free) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS, this.seconds);
+    if (state !== MOVER.free && ports.roped(id)) {
+      this.wreckedFor[slot] = 0;
+      this.stillFor[slot] = 0;
+      if (state === MOVER.parked) return;
+    }
     if (state === MOVER.free) this.fill(slot, car, id);
     else if (state === MOVER.parked) this.tendParked(slot, car, passDt);
     else this.tendDriving(slot, car, passDt);
@@ -518,7 +523,7 @@ export class MoverFleet {
     let ambient = -1;
     let ambientMatch = -1;
     for (let slot = 0; slot < this.size; slot++) {
-      if (heldByHuman(this.context, this.first + slot) || this.kindOf(slot) !== kind) continue;
+      if (heldByHuman(this.context, this.first + slot) || this.context.ports.roped(this.first + slot) || this.kindOf(slot) !== kind) continue;
       const matches = body !== null && this.context.ports.cars()[this.first + slot]!.style.id === body;
       if (this.state[slot] === MOVER.free) {
         if (free < 0) free = slot;

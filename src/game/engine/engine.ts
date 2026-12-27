@@ -486,6 +486,7 @@ export class CrashEngine extends EngineGarage {
       actor: () => this.ownCar(),
       actorSlot: (actor) => this.openWorld.playerSlot(actor),
       actorAfoot: (actor) => this.openWorld.playerPlace(actor, _actorSpot),
+      actorHere: (actor) => this.netSeats.has(actor),
       guest: () => this.net.client,
       hostHolds: () => this.openWorld.hookHeld(),
       hostHoldAt: (out) => this.openWorld.hookHeldAt(out),
@@ -824,6 +825,7 @@ export class CrashEngine extends EngineGarage {
         ensureCars: (count, bodyOf) => this.ensureCars(count, bodyOf),
         seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.takenMask(id) !== 0,
         hasGuest: () => this.netSeats.size > 0,
+        roped: (id) => this.world.tethers.holdsCar(id),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
         markPolice: (from, count) => this.setPolice(from, count),
@@ -1008,6 +1010,7 @@ export class CrashEngine extends EngineGarage {
       clear: () => this.clearScene(),
       heardMeter: (i) => this.net.heard(i),
       afoot: (i) => this.awayCar() === i,
+      roped: (i) => this.world.tethers.holdsCar(i),
       runsCars: () => !this.net.client,
     });
   }
@@ -1334,7 +1337,7 @@ export class CrashEngine extends EngineGarage {
     const mine = kept < this.carCount && cars[kept] !== undefined ? kept : 0;
     this.openWorld.leaveRoom();
     this.loads.leaveRoom();
-    this.tether.cut();
+    this.tether.clear();
     // Both before the swap: a car is dressed by the slot it is in.
     this.dropLooks();
     this.race.takeOver(mine);

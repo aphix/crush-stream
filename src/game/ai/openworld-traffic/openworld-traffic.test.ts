@@ -8,7 +8,7 @@ import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
-import { PERSON_GAP } from "./traffic-constants.ts";
+import { DWELL_SECONDS, PERSON_GAP, TOW_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
 import { kerbSpotsNear, residentSpotAt } from "../../world/openworld/openworld-parking.ts";
@@ -1372,6 +1372,35 @@ describe("given kerb cars standing near the local player", () => {
     expect(carAtSpace(field, traffic, spot), "the next farthest").toBe(ids[ids.length - 2]);
   });
 
+  it("when the farthest spare has a cable on it, then it is never taken: the next farthest is moved (it was gone from the hook)", () => {
+    const { field, traffic, spot, ids, bring } = fullPool();
+    field.roped.add(ids[ids.length - 1]!);
+    expect(bring(), "a car stands for her").toBe(true);
+    expect(carAtSpace(field, traffic, spot), "the next farthest").toBe(ids[ids.length - 2]);
+  });
+
+  it("when a parked car is wrecked while it is dragged by a cable, then it stays, and is cleared away a while after the cable is off it", () => {
+    const { field, traffic, clock } = kerbWorld();
+    runSeconds(field, traffic, clock, 4);
+    const { first } = traffic["kerb"];
+    const car = field.cars[first]!;
+    let cleared = false;
+    const putAway = field.ports.putAway;
+    field.ports.putAway = (id) => {
+      cleared ||= id === first;
+      putAway(id);
+    };
+    field.roped.add(first);
+    car.deform.drivetrainAlive = false;
+    runSeconds(field, traffic, clock, 3 * TOW_SECONDS);
+    expect(cleared, "cleared away off the cable").toBe(false);
+    field.roped.clear();
+    runSeconds(field, traffic, clock, TOW_SECONDS - 2);
+    expect(cleared, "as soon as it was cut loose").toBe(false);
+    runSeconds(field, traffic, clock, 4);
+    expect(cleared, "control: cleared away in the end").toBe(true);
+  });
+
   it("when the farthest spare is a human's, then it is never taken: the next farthest is moved", () => {
     const { field, traffic, spot, ids, bring } = fullPool();
     traffic["context"].humans[ids[ids.length - 1]!] = 1;
@@ -1609,6 +1638,32 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(movedWhile(run, [run.first], 1)[0], "control: it stands behind the parked car").toBeLessThan(0.5);
     const [moved] = movedWhile(run, [run.first], HELD_S);
     expect(moved, "metres it moved while held: gone from where it stood").toBeGreaterThan(AHEAD_M / 2);
+  });
+
+  it("when such a mover has a cable on it, then it is not towed away from the hook", () => {
+    const run = lane();
+    const body = run.field.cars[run.first]!;
+    run.field.cars[0]!.stand(body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M, body.yaw);
+    run.field.roped.add(run.first);
+    runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
+    expect(movedWhile(run, [run.first], HELD_S)[0], "metres it moved while held").toBeLessThan(1);
+  });
+
+  it("when a parked mover has a cable on it, then it neither sets off nor is sent on a trip; with the cable off it is", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 2);
+    const id = traffic["first"];
+    expect(field.cars[id]!.stored, "control: it stands at a kerb").toBe(false);
+    field.roped.add(id);
+    const { x, z } = field.cars[id]!.group.position;
+    const send = () => traffic.spawnDrivenCar(5, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z));
+    expect(send(), "sent on a trip").toBe(null);
+    runSeconds(field, traffic, clock, 2 * DWELL_SECONDS.most);
+    expect(hypot2(field.cars[id]!.group.position.x - x, field.cars[id]!.group.position.z - z), "metres it went by itself").toBe(0);
+    field.roped.clear();
+    expect(send(), "control: with the cable off").not.toBe(null);
   });
 
   it("when a mover is queued behind a mover a walker holds, then neither is towed in view in 100 s", () => {

@@ -13,7 +13,7 @@ const HINT_BELOW_RETICLE = 0.06;
 /** The tether's keys under the reticle while it is on offer, a desktop's or a pad's; a touch screen has its buttons (`TetherTouch`). */
 export function TetherHint({ state }: Pick<HudProps, "state">) {
   const tether = state.tether;
-  if (tether === null) return null;
+  if (tether === null || state.foot?.out !== true) return null;
   return (
     <p role="note" data-tether-hint style={{ top: `${(tether.sight + HINT_BELOW_RETICLE) * 100}%` }} className="pointer-events-none absolute inset-x-0 z-10 text-center text-xs text-fg/70 [text-shadow:0_1px_3px_rgb(0_0_0/0.7)]">
       {hintText(tether.count, tether.pending, state.pad !== null)}

@@ -77,7 +77,7 @@ function room(poolFull = false) {
   const dollsOut: number[] = [];
   const ropes = fakeRopes(dollsOut);
   const tethers = new TetherSet();
-  const state = { onFoot: new Set([HOST, GUEST]), guest: false, offered: true, sent: [] as Sent[], lit: [] as number[], cars: [] as DeformableCar[], hostHold: null as THREE.Vector3 | null };
+  const state = { onFoot: new Set([HOST, GUEST]), here: new Set([GUEST]), cables: 0, guest: false, offered: true, sent: [] as Sent[], lit: [] as number[], cars: [] as DeformableCar[], hostHold: null as THREE.Vector3 | null };
   const personMet = (ray: LookRay, reach: number, out: Meeting): Meeting => {
     const there = !poolFull && Math.abs(ray.dirX) < 0.01 && reach > AHEAD;
     return Object.assign(out, { index: there ? PERSON : -1, along: there ? AHEAD : reach });
@@ -102,6 +102,7 @@ function room(poolFull = false) {
     actor: () => HOST,
     actorSlot: (actor) => (state.onFoot.has(actor) ? GUEST_SLOT : -1),
     actorAfoot: (actor) => state.onFoot.has(actor),
+    actorHere: (actor) => state.here.has(actor),
     guest: () => state.guest,
     hostHolds: () => state.hostHold !== null,
     hostHoldAt: (out) => {
@@ -111,7 +112,7 @@ function room(poolFull = false) {
       out.z = state.hostHold.z;
       return true;
     },
-    hostCables: () => 0,
+    hostCables: () => state.cables,
     sendAct: (kind, arg, eye, dir) => void state.sent.push({ kind, arg, eye: [eye.x, eye.y, eye.z], dir: [dir.x, dir.y, dir.z] }),
     personMet,
     standPerson,
@@ -252,12 +253,35 @@ describe("given the host and a second actor, each on a cable between the two box
     expect(tethers.isAlive(guestSlot), "the second actor's cable").toBe(true);
   });
 
-  it("when the second actor stops being on foot, then his cable is cut at the next frame and the host's stays", () => {
+  it("when each of them gets into a car, then both cables stay; when the second actor has left the room, then only his is cut", () => {
     const { director, tethers, state, hostSlot, guestSlot } = twoCables();
-    state.onFoot.delete(GUEST);
+    state.onFoot.clear();
+    state.offered = false;
     director.frame(FRAME);
-    expect(tethers.isAlive(guestSlot), "his cable").toBe(false);
-    expect(tethers.isAlive(hostSlot), "the host's cable").toBe(true);
+    expect([tethers.isAlive(hostSlot), tethers.isAlive(guestSlot)], "both in cars: the host's, the second actor's").toEqual([true, true]);
+    state.here.delete(GUEST);
+    director.frame(FRAME);
+    expect([tethers.isAlive(hostSlot), tethers.isAlive(guestSlot)], "the second actor gone").toEqual([true, false]);
+  });
+
+  it("when the host is at the wheel, then his winch reels and his cut key cuts, and the HUD counts his cables until none is out", () => {
+    const { director, tethers, state, hostSlot, guestSlot } = twoCables();
+    state.onFoot.delete(HOST);
+    state.offered = false;
+    director.holdReel(true);
+    director.frame(FRAME);
+    expect([tethers.reels(hostSlot), tethers.reels(guestSlot)], "reels: his, the other's").toEqual([true, false]);
+    expect(director.hud()?.count, "his cables on the HUD").toBe(1);
+    director.cut();
+    expect([tethers.isAlive(hostSlot), tethers.isAlive(guestSlot)], "after the cut: his, the other's").toEqual([false, true]);
+    expect(director.hud(), "the HUD with none out").toBe(null);
+  });
+
+  it("when the scene is emptied, then every cable goes and the ropes in the dummies' world with them", () => {
+    const { director, tethers, ropes } = twoCables();
+    director.clear();
+    expect(tethers.count, "cables").toBe(0);
+    expect(ropes.cut, "ropes").toHaveLength(2);
   });
 
   it("when the second actor's winch is on and he fires a new cable, then the new cable reels too", () => {
@@ -323,6 +347,24 @@ describe("given a guest's machine, the hook in hand and a civilian 10 m ahead", 
     const h = room();
     h.director.cut();
     expect(h.state.sent, "the host's cut").toHaveLength(0);
+  });
+
+  it("when he is at the wheel, then the winch and the cut go to the host while a cable of his is out, and not without one", () => {
+    const { director, state } = guestRoom();
+    state.onFoot.delete(HOST);
+    state.offered = false;
+    const press = (): number[] => {
+      state.sent.length = 0;
+      director.holdReel(true);
+      director.frame(FRAME);
+      director.cut();
+      director.holdReel(false);
+      director.frame(FRAME);
+      return state.sent.map((act) => act.kind);
+    };
+    expect(press(), "no cable out").toEqual([]);
+    state.cables = 1;
+    expect(press(), "one out: reel, cut, reel let go").toEqual([4, 3, 5]);
   });
 
   it("when he asks the host's functions to carry out a fire for an actor, then nothing is held here", () => {

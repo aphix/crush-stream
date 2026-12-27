@@ -151,6 +151,13 @@ export class TetherSet {
     return this.rows[slot * ROW + R_CAR + end]!;
   }
 
+  /** Whether a cable has an end on car `car`. */
+  holdsCar(car: number): boolean {
+    if (this.count === 0) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) if (this.isAlive(slot) && (this.endCar(slot, 0) === car || this.endCar(slot, 1) === car)) return true;
+    return false;
+  }
+
   /** The thing (`thingCode` of its `THING` kind and index) on cable `slot`'s `RAPIER` end `end`. */
   thing(slot: number, end: number): number {
     return this.rows[slot * ROW + R_THING + end]!;

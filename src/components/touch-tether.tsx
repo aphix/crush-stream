@@ -8,7 +8,7 @@ const BUTTON = "size-12";
 
 /**
  * The hook's cables on a touch screen (the touch Fire button fires the hook): while a cable is out or a first end is held, Reel (hold, D-pad right) and Cut (tap, D-pad left).
- * A row beside the on-foot column's Weapon button (`OnFootTap`, its parent): that column or the pedal strip fills the screen's edge. Each writes the pad, so the pad bindings run it.
+ * A row beside the on-foot column's Weapon button (`OnFootTap`, its parent), at the wheel beside Out: that column or the pedal strip fills the screen's edge. Each writes the pad, so the pad bindings run it.
  */
 export function TetherTouch({ state, engine, mirror }: Pick<HudProps, "state" | "engine"> & { mirror: boolean }) {
   const tether = state.tether;

@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import type { CrashEngine } from "@/game/engine/engine";
 import { SCENE_KEY_BINDINGS } from "@/game/engine/engine-keys";
 import { audioLevels } from "@/game/hud/audio-levels";
-import { driveKeys, footKeys, withShowcaseKeys } from "@/game/hud/drive-keys";
+import { driveKeys, footKeys, withShowcaseKeys, withWheelExtras } from "@/game/hud/drive-keys";
 import { showsPrevNext } from "@/game/hud/watch-cycle";
 import { freeHelp } from "@/game/hud/free-help";
 import { watchCalm, type CalmWatch } from "@/game/hud/hud-collapse";
@@ -131,11 +131,11 @@ function seatHint(state: CrashHudState): { title: string; keys: string } {
     const keys = buttons
       ? "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · D-pad ↓ respawn · hold D-pad ↓ back on the road, damage kept · Start pause"
       : "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · V view · ` look back · R respawn · hold R back on the road, damage kept · Esc pause";
-    return { title: `Racing · ${CAM_LABEL[state.cam ?? state.view]}`, keys: state.foot?.prompt ? `${keys} · ${state.foot.prompt}` : keys };
+    return { title: `Racing · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
   }
   if (state.seat === "drive") {
     const keys = driveKeys(buttons, state.minigame?.bail == null);
-    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: state.foot?.prompt ? `${keys} · ${state.foot.prompt}` : keys };
+    return { title: `Driving · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
   }
   if (state.cam === "free") return { title: `${state.seat === "global" ? "Whole field" : "Watching"} · ${CAM_LABEL.free}`, keys: freeHelp(state.pad !== null, false) };
   if (state.seat === "follow") {
