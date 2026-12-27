@@ -158,6 +158,16 @@ export class TetherSet {
     return false;
   }
 
+  /** Whether a cable can pull on car `car`: one whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it. */
+  pullsCar(car: number): boolean {
+    if (this.count === 0) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!this.isAlive(slot)) continue;
+      for (let end = 0; end < 2; end++) if (this.endCar(slot, end) === car && this.endCar(slot, 1 - end) !== RAPIER) return true;
+    }
+    return false;
+  }
+
   /** The thing (`thingCode` of its `THING` kind and index) on cable `slot`'s `RAPIER` end `end`. */
   thing(slot: number, end: number): number {
     return this.rows[slot * ROW + R_THING + end]!;

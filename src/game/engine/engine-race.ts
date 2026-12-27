@@ -620,7 +620,7 @@ export class RaceDirector extends RaceHudLayer {
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
         const peer = this.peerDriving(i);
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
-        // One the hook has a cable on holds nobody back, or no car could tow it: with nobody in it it rolls, and somebody of the city at its wheel gives gas only to go faster than it does.
+        // One the hook has a cable on holds nobody back, or no car could tow it: with nobody in it it rolls, and somebody of the city at its wheel drives only while he wants to go faster than it does (his own steering would hold the tow back).
         const rolls = this.host.roped(i) && (driven === null || driven.throttle * DRIVE.maxFwd <= car.velocity.length());
         if (driven !== null && !rolls) {
           applyAiDrive(car, driven, dt);
