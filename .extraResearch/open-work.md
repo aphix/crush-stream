@@ -40,6 +40,8 @@ Each a lane of its own:
 - **A guest who hears of a knock over 3.5 s late computes another city from then on**, and nothing puts it right but joining again: the
   society's events are due 6 s after they happen on every machine (`EVENT_LEAD_TICKS`), its plans are made 2 s ahead, and one heard later is applied when it is heard.
   A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.
+- **Who is late for work** (measured 2026-12-27, 150 people, 32 game days, nobody disturbed): of 88 shifts a day 21 begin over 15 game minutes late (72 on average) and to 19 nobody goes. A neighbour held by a talk (`pullOut`) is
+  2 of them in all 32 days (16 and 62 minutes), so that hold was left as it is; what holds the others was not looked at.
 - **A resident's hand is 18 to 30 cm off the car door it pushes or pulls once that swings** (measured 2026-12-26). `CAR_DOOR.hinge` (0.54 across, 0.45 along) is an old car's; the bodies residents drive have
   theirs 0.38 to 0.46 across and 0.65 to 0.82 along, so 0.42 and 0.7 for all would leave 3 to 9 cm. Tried: the reach is then further out, and at `car-out-push` the man's armpit crosses his torso by 22 mm (row: 18) and a
   fingertip is 0.7 mm through the pickup's door; the inner handle 10 to 15 cm back or forward cures neither. Left: let go of the handle sooner (0.4 s, the door swinging on by the shove), or lean after it.
