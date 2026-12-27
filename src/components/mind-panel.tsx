@@ -146,7 +146,7 @@ function NeedleMind({ needle }: { needle: MindNeedleHud }) {
           {needle.thought.text}
         </p>
       )}
-      {needle.asks.length === 0 ? <p className="text-muted">Not asked about her lately</p> : null}
+      {needle.asks.length === 0 ? <p className="text-muted">Not asked lately</p> : null}
       {needle.asks.map((ask) => (
         <div key={ask.kind} className="space-y-0.5">
           <p>
@@ -201,7 +201,7 @@ export function MindPanel({ mind }: { mind: MindHud }) {
       </dl>
       <Lines title="Today" lines={mind.plan} />
       <section>
-        <p className="hud-label">Weighed at her last decision</p>
+        <p className="hud-label">Weighed at the last decision</p>
         {mind.verdict === null ? null : <p>{mind.verdict}</p>}
         <ul>
           {mind.options.map((option, row) => (

@@ -28,11 +28,11 @@ function hourlyReports(): { report: SocietyHud; alive: number }[] {
 
 describe("given the society panel's numbers", () => {
   // mutation: sed -i 's/{ label: "out", holds: () => true }/{ label: "out", holds: (state, resident, tick) => !isInside(state, resident, RESIDENT_INT.place, tick) }/' src/game/hud/society-report.ts
-  it("when they are read every hour for three days, then where people are adds up to the people alive, and some are asleep, at home, at work and out in turn", () => {
+  it("when they are read every hour for three days, then where people are adds up to the people alive, and some are asleep, at home, at work, on the way and out in turn", () => {
     const reports = hourlyReports();
     const wrong = reports.filter(({ report, alive }) => report.alive !== alive || total(report) !== alive);
     expect(wrong.length, "hours whose counts do not add up").toBe(0);
-    for (const label of ["asleep", "at home", "at work", "out"]) expect(Math.max(...reports.map(({ report }) => countOf(report, label))), `most people ${label}`).toBeGreaterThan(0);
+    for (const label of ["asleep", "at home", "at work", "on the way", "out"]) expect(Math.max(...reports.map(({ report }) => countOf(report, label))), `most people ${label}`).toBeGreaterThan(0);
   });
 
   it("when one person is in hospital and one in custody, then each is counted there and nowhere else", () => {

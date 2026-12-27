@@ -46,6 +46,7 @@ const WHEREABOUTS: readonly Whereabouts[] = [
   { label: "asleep", holds: (state, resident, tick, restWeight) => isInside(state, resident, RESIDENT_INT.home, tick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.rest && sleepsAt(restWeight, resident) },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },
+  { label: "on the way", holds: (state, resident, tick) => tick < intAt(state, resident, RESIDENT_INT.arriveTick) },
   { label: "out", holds: () => true },
 ];
 

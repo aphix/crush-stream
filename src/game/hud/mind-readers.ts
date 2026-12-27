@@ -50,7 +50,7 @@ export type MindHud = {
   facts: { label: string; text: string }[];
   plan: string[];
   feed: string[];
-  /** Why she does what she does when no option below won. */
+  /** Why she does what she does when that is not the first option below; null when it is. */
   verdict: string | null;
   options: { text: string; score: number; chosen: boolean }[];
   needle: MindNeedleHud | null;
@@ -240,12 +240,22 @@ const FACTS: readonly { label: string; read(subject: Subject): string | null }[]
 
 const PLANS: readonly ((subject: Subject) => string | null)[] = [stayText, shiftText, appointmentText];
 
-/** Why her leg is none of the options she weighed. */
-function verdictOf({ state, resident }: Subject): string {
+/** Why what she does is not the option that scored best (`taken`: which of `options` it is, -1 for none); null when it is. */
+function verdictOf({ state, resident }: Subject, options: readonly WeighedOption[], taken: number): string | null {
+  if (taken === 0) return null;
   const purpose = purposeNow(state, resident);
-  if (purpose === NEED.work) return "Her shift was due";
-  if (purpose >= NEED_COUNT) return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 ? "She had an appointment" : "Something happened";
+  const isSentHome = purpose === NEED.rest && intAt(state, resident, RESIDENT_INT.pathCount) > 0;
+  // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
+  if (isSentHome && options[0]?.place === intAt(state, resident, RESIDENT_INT.fromPlace)) return `${optionName(options[0])} won, but ${state.map.places[options[0].place]!.name} had shut or was full: home`;
+  // A shift that is due is not weighed against anything, though work may be among the options.
+  if (purpose === NEED.work) return "The shift was due";
+  if (taken > 0) return "Weighed again now the first line wins: things have moved on, or there was no way there";
+  if (purpose >= NEED_COUNT) return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 ? "An appointment was due" : "Something happened";
   return "Nothing was worth leaving for";
+}
+
+function optionName(option: WeighedOption): string {
+  return option.row < 0 ? PURPOSE_LABELS[option.purpose]! : INTERACTIONS[option.row]!.name;
 }
 
 /** Everything the panel says of `subject`; `options` is `weighLastDecision`'s answer for her last decision. */
@@ -263,9 +273,9 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
     }),
     plan: PLANS.flatMap((read) => read(subject) ?? []),
     feed: historyLines(state, resident).slice(0, FEED_SHOWN),
-    verdict: taken < 0 ? verdictOf(subject) : null,
+    verdict: verdictOf(subject, options, taken),
     options: options.slice(0, OPTIONS_SHOWN).map((option, at) => ({
-      text: `${option.row < 0 ? PURPOSE_LABELS[option.purpose]! : INTERACTIONS[option.row]!.name} -> ${state.map.places[option.place]!.name}`,
+      text: `${optionName(option)} -> ${state.map.places[option.place]!.name}`,
       score: Math.round(option.score * 100),
       chosen: at === taken,
     })),
