@@ -97,6 +97,7 @@ import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
+import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
 import { OpenWorldSigns } from "../present/openworld-signs.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/civilian-constants.ts";
@@ -834,6 +835,12 @@ export class CrashEngine extends EngineGarage {
       makeSigns: (places) => {
         const signs = new OpenWorldSigns(places);
         this.scene.add(signs.group, signs.spillGroup);
+        return signs;
+      },
+      makeFeedSigns: (places) => {
+        const signs = new FeedSignArt(places, this.race.props);
+        this.scene.add(signs.mesh);
+        this.queueWarm();
         return signs;
       },
       cull: {
@@ -2054,7 +2061,7 @@ export class CrashEngine extends EngineGarage {
     if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
-  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false };
+  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0 };
   /** Footsteps from the walkers' gaits: read each frame with audio on. */
   private readonly footsteps = new FootstepFeed(SLOTS);
   private uiCues!: UiCues;
@@ -2064,6 +2071,7 @@ export class CrashEngine extends EngineGarage {
     const s = this.ambientNow;
     const followed = this.followedCar();
     s.indoors = false;
+    s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
     if (this.showOpenWorld) {
       s.place = "openworld";
       s.hour = hourOfDay(this.openWorld.gameMinute());

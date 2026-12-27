@@ -9,6 +9,7 @@ import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
+import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -159,6 +160,14 @@ type PlaceSigns = {
   dispose(): void;
 };
 
+/** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
+type FeedSigns = {
+  /** How near the eye is to a party's music (0-1). */
+  readonly music: number;
+  update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
+  dispose(): void;
+};
+
 /** The rowhomes' bays, stoops, railings and cornices: made with the open world's course, gone when it is left. */
 type FacadeArt = { dispose(): void };
 /** The traffic lights drawn: `update` once a frame with the crowd's clock. */
@@ -232,6 +241,8 @@ export type OpenWorldPorts = {
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
   makeSigns(places: readonly Place[]): PlaceSigns;
+  /** The signs people's feeds leave, in the scene; absent: they stand unseen (a harness without art). */
+  makeFeedSigns?(places: readonly Place[]): FeedSigns;
   /** What the police need of the engine (the course's solids, a busted player, the light bars, sight lines past the buildings); absent: no police. */
   law?: Pick<LawEnginePorts, "solids" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest">;
   /** What culling reads of the engine. */
@@ -305,6 +316,7 @@ export class OpenWorldDirector {
   private art: CrowdArt | null = null;
   private animals: AnimalDrawing | null = null;
   private signs: PlaceSigns | null = null;
+  private feedSigns: FeedSigns | null = null;
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
   private medics: OpenWorldMedics | null = null;
@@ -880,6 +892,8 @@ export class OpenWorldDirector {
     this.stopCrowd();
     this.signs?.dispose();
     this.signs = null;
+    this.feedSigns?.dispose();
+    this.feedSigns = null;
     this.interiors?.dispose();
     this.interiors = null;
   }
@@ -1369,6 +1383,11 @@ export class OpenWorldDirector {
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 
+  /** How near a party's music is (0-1), for the background sound. */
+  partyMusic(): number {
+    return this.feedSigns?.music ?? 0;
+  }
+
   /** The game clock for the HUD, whole minutes since midnight; null until the crowd's first frame. A client reads the host's clock. */
   gameMinute(): number | null {
     const crowd = this.crowd;
@@ -1471,6 +1490,8 @@ export class OpenWorldDirector {
   private frameSigns(map: OpenWorldMap): void {
     this.signs ??= this.ports.makeSigns(map.places);
     this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.closedPlaces);
+    this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
+    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
 
   private start(map: OpenWorldMap, key: number, client: boolean): void {

@@ -4,6 +4,7 @@ import { applyReactionEvents, applySocietyEvents, broadcastStatic, completeEvent
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
+import { keepNeighboursUp } from "./society-awake.ts";
 import { runGameDay } from "./society-day.ts";
 import { tipBins, handsDue } from "./society-litter.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
@@ -29,6 +30,7 @@ function stepTick(state: CityState, tick: number): void {
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
     broadcastStatic(state, tick);
+    keepNeighboursUp(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
   tipBins(state, tick);

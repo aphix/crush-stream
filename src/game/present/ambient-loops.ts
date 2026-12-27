@@ -1,12 +1,12 @@
 import { Biquad, filtered, rngOf, scaledToRms, seamlessLoop, whiteNoise } from "./ambient-dsp.ts";
 
 /** The ambient bed's looping layers, in the order `bedLevels` fills its output. */
-export const LAYER = { rumble: 0, hum: 1, wind: 2, murmur: 3, roar: 4, cheer: 5, insects: 6 } as const;
+export const LAYER = { rumble: 0, hum: 1, wind: 2, murmur: 3, roar: 4, cheer: 5, insects: 6, party: 7 } as const;
 export type Layer = keyof typeof LAYER;
 export const LAYERS = Object.keys(LAYER) as Layer[];
 
 /** Each layer's own sample rate (Hz): enough for each layer's band; the loops are rendered in a worker. */
-export const LAYER_RATE: Record<Layer, number> = { rumble: 8000, hum: 8000, wind: 16000, murmur: 11025, roar: 11025, cheer: 11025, insects: 16000 };
+export const LAYER_RATE: Record<Layer, number> = { rumble: 8000, hum: 8000, wind: 16000, murmur: 11025, roar: 11025, cheer: 11025, insects: 16000, party: 8000 };
 /** Loop lengths (s) of a layer's left and right copies: unequal, so the pair repeats only every 26 x 31 s. */
 const LOOP_SECONDS = [26, 31] as const;
 /** Every loop is scaled to this RMS, so the layer gains in `bedLevels` are comparable. */
@@ -123,6 +123,25 @@ function insects(rate: number, seconds: number, rng: Rng): Float32Array {
   return scaledToRms(out, LOOP_RMS);
 }
 
+/** A beat of the party's music: both loops are whole beats long, so the two ears stay in step. */
+const BEAT_S = 0.5;
+const BASS_HZ = [55, 65.4] as const;
+
+/** A party heard from the street: a kick on the beat and a bass note off it, which is what a brick wall lets through, and voices. */
+function party(rate: number, seconds: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.round(seconds * rate));
+  const perBeat = BEAT_S * rate;
+  for (let i = 0; i < out.length; i++) {
+    const beat = Math.floor(i / perBeat);
+    const t = (i - beat * perBeat) / rate;
+    const kick = Math.sin(2 * Math.PI * (52 * t + 1.6 * (1 - Math.exp(-t / 0.025)))) * Math.exp(-t / 0.09);
+    const since = t - BEAT_S / 2;
+    const bass = since < 0 ? 0 : Math.sin(2 * Math.PI * BASS_HZ[beat % 2]! * since) * Math.min(1, since / 0.01) * Math.exp(-since / 0.13) * Math.min(1, (BEAT_S / 2 - since) / 0.02);
+    out[i] = kick * Math.min(1, (BEAT_S - t) / 0.02) + 0.7 * bass;
+  }
+  return scaledToRms(addInto(scaledToRms(out, 1), scaledToRms(crowd("murmur", rate, seconds, rng), 0.3)), LOOP_RMS);
+}
+
 const RENDER: Record<Layer, (rate: number, seconds: number, rng: Rng) => Float32Array> = {
   rumble,
   hum,
@@ -131,6 +150,7 @@ const RENDER: Record<Layer, (rate: number, seconds: number, rng: Rng) => Float32
   roar: (rate, seconds, rng) => crowd("roar", rate, seconds, rng),
   cheer: (rate, seconds, rng) => crowd("cheer", rate, seconds, rng),
   insects,
+  party,
 };
 
 /** The loop of `layer` for one ear (0 left, 1 right): mono, seamless, `LOOP_RMS`, at `LAYER_RATE`. Each call renders anew; the caller keeps the result. */

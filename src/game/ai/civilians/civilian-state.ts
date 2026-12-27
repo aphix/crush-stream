@@ -23,6 +23,7 @@ import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
@@ -84,6 +85,15 @@ export class CityState {
   readonly closureChanges: Int32Array;
   closureCount = 0;
   fearDirty = false;
+  /** The feed signs: per place and spot (`signSlot`), the sign (`SIGN`, 0 none) and the tick it is taken down. */
+  readonly signOf: Uint8Array;
+  readonly signUntil: Int32Array;
+  /** Counts the changes to the signs, so a reader looks at them only when it moved. */
+  signVersion = 0;
+  /** The slots changed in this step, each once. */
+  readonly signChanges: Int32Array;
+  readonly signMark: Uint8Array;
+  signChangeCount = 0;
   /** Search scratch: no fear (for walking-time estimates), a path, and the needs of the resident being decided. */
   readonly finder: PathFinder;
   readonly noFear: Float32Array;
@@ -142,6 +152,11 @@ export class CityState {
     this.dirty = new Int32Array(capacity);
     this.dirtyMark = new Uint8Array(capacity);
     this.closureChanges = new Int32Array(this.index.placeCount * 2);
+    const signSlots = this.index.placeCount * SIGN_SPOT_COUNT;
+    this.signOf = new Uint8Array(signSlots);
+    this.signUntil = new Int32Array(signSlots);
+    this.signChanges = new Int32Array(signSlots);
+    this.signMark = new Uint8Array(signSlots);
     this.finder = new PathFinder(map.graph);
     this.noFear = new Float32Array(this.index.nodeCount);
     this.scratchPath = new Uint16Array(MAX_PATH_NODES);
@@ -212,7 +227,7 @@ export function setClosedUntil(state: CityState, place: number, tick: number): v
   state.closureCount++;
 }
 
-/** Adds a line to a resident's life log ring (the newest overwrites the oldest after `LOG_LINES`). */
+/** Adds a line to a resident's life log ring (the newest overwrites the oldest after `LOG_LINES`) and puts up what it leaves in the street. */
 export function logHistory(state: CityState, resident: number, code: number, subject: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
@@ -222,6 +237,7 @@ export function logHistory(state: CityState, resident: number, code: number, sub
   ints[line + HISTORY_FIELD.subject] = subject;
   ints[line + HISTORY_FIELD.tick] = tick;
   ints[base + RESIDENT_INT.historyHead] = head + 1;
+  raiseFeedSigns(state, resident, code, subject, tick);
 }
 
 /**
