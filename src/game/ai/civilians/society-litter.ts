@@ -1,0 +1,311 @@
+import { hypot2 } from "../../kernel/physics-core.js";
+import { clamp } from "../../kernel/scalar.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { drunkOf } from "./civilian-body.ts";
+import { hourOfDay } from "./civilian-clock.ts";
+import {
+  CAR_OUT_TICKS,
+  CENTIMETRES_PER_METRE,
+  DECISION_HZ,
+  FLAG,
+  HOURS_PER_GAME_DAY,
+  MAX_PATH_NODES,
+  NEVER_TICK,
+  NO_PLACE,
+  PURPOSE,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
+  RESIDENT_INT,
+  RESIDENT_INT_STRIDE,
+  SPECIES,
+  STREAM,
+} from "./civilian-constants.ts";
+import { residentDraws } from "./civilian-draws.ts";
+import { legPose } from "./civilian-leg.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { markDirty, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { readTruck, TruckClock } from "./city-transit.ts";
+import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
+import { VENUE } from "./society-venues.ts";
+
+/** How far (m) from her walk a bin and a bench are still in reach, and a piece she bends for: the bins stand by the curb, 1.5 to 2 m from the path, and she walks up to 1 m off it. */
+const BIN_ARM = 3.6;
+const BENCH_ARM = 3;
+const PICK_ARM = 2.6;
+/** A bench's seat (m up), and the share of those who pass one with their hands full that leave it there. */
+const BENCH_SEAT = 0.46;
+const BENCH_SHARE = 0.6;
+/** What misses a bin that is full, or falls at her feet, lies within this far (m) of it. */
+const SCATTER = 0.45;
+/** The chance she takes it to a bin: a base, what discipline adds, and what drink takes away. */
+const TIDY = { base: 0.15, discipline: 1.1, drunk: 0.7, least: 0.02, most: 0.97 } as const;
+/** A person this disciplined carries it indoors when her way has no bin; one this disciplined picks up after others now and then. */
+const TAKES_IT_IN = 0.6;
+const PICKS_UP = 0.58;
+const PICKS_UP_SHARE = 0.35;
+/** She is done with what she bought between these many seconds after setting out. */
+const FINISH_SECONDS = { least: 20, most: 110 } as const;
+/** A sweeper clears this far (m) round the door he stands at, and the truck's collector this far round a bin. */
+const DOORSTEP = 10;
+const BIN_FOOT = 5;
+const SWEEP_SHIFT_HOURS = 8;
+
+/** What people carry out of a place: the share of customers who do, then each kind's share of it. */
+const CARRIED_OUT: Readonly<Record<number, { readonly share: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
+  [VENUE.coffee]: { share: 0.75, kinds: [[LITTER.cup, 1]] },
+  [VENUE.diner]: { share: 0.45, kinds: [[LITTER.takeaway, 0.55], [LITTER.can, 1]] },
+  [VENUE.bar]: { share: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
+  [VENUE.shop]: { share: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
+  [VENUE.supermarket]: { share: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
+};
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** What lies in slot `slot` (`LITTER`), `NO_PIECE` when nothing does. */
+export function litterKindAt(state: CityState, slot: number): number {
+  return state.litter.ints[state.litter.pieceBase + slot * PIECE_INTS + PIECE.kind]!;
+}
+
+/** Puts a piece of `kind` down at (x, z), `y` m up (a bench, a table), in a free slot or the oldest piece's; its slot. */
+export function dropLitter(state: CityState, kind: number, x: number, z: number, tick: number, y = 0): number {
+  const { litter } = state;
+  let slot = 0;
+  let oldest = Infinity;
+  for (let candidate = 0; candidate < LITTER_CAP; candidate++) {
+    const base = litter.pieceBase + candidate * PIECE_INTS;
+    const since = litter.ints[base + PIECE.kind] === NO_PIECE ? -Infinity : litter.ints[base + PIECE.tick]!;
+    if (since >= oldest) continue;
+    oldest = since;
+    slot = candidate;
+  }
+  const base = litter.pieceBase + slot * PIECE_INTS;
+  litter.ints[base + PIECE.kind] = kind;
+  litter.ints[base + PIECE.x] = Math.round(x * CENTIMETRES_PER_METRE);
+  litter.ints[base + PIECE.z] = Math.round(z * CENTIMETRES_PER_METRE);
+  litter.ints[base + PIECE.y] = Math.round(y * CENTIMETRES_PER_METRE);
+  litter.ints[base + PIECE.tick] = tick;
+  litter.dirty = true;
+  return slot;
+}
+
+/** The piece in slot `slot` is picked up. */
+export function takeLitter(state: CityState, slot: number): void {
+  state.litter.ints[state.litter.pieceBase + slot * PIECE_INTS + PIECE.kind] = NO_PIECE;
+  state.litter.dirty = true;
+}
+
+/** The slot of the piece nearest (x, z) within `reach` m, -1 for none. */
+export function litterNear(state: CityState, x: number, z: number, reach: number): number {
+  const { ints, pieceBase } = state.litter;
+  let best = -1;
+  let bestGap = reach;
+  for (let slot = 0; slot < LITTER_CAP; slot++) {
+    const base = pieceBase + slot * PIECE_INTS;
+    if (ints[base + PIECE.kind] === NO_PIECE) continue;
+    const gap = hypot2(ints[base + PIECE.x]! / CENTIMETRES_PER_METRE - x, ints[base + PIECE.z]! / CENTIMETRES_PER_METRE - z);
+    if (gap > bestGap) continue;
+    bestGap = gap;
+    best = slot;
+  }
+  return best;
+}
+
+function takeAllNear(state: CityState, x: number, z: number, reach: number): void {
+  for (let slot = litterNear(state, x, z, reach); slot >= 0; slot = litterNear(state, x, z, reach)) takeLitter(state, slot);
+}
+
+/** The point of `points` (x, z pairs) nearest (x, z) within `reach` m, -1 for none. */
+function pointNear(points: Float32Array, x: number, z: number, reach: number): number {
+  let best = -1;
+  let bestGap = reach;
+  for (let point = 0; point * 2 < points.length; point++) {
+    const gap = hypot2(points[point * 2]! - x, points[point * 2 + 1]! - z);
+    if (gap > bestGap) continue;
+    bestGap = gap;
+    best = point;
+  }
+  return best;
+}
+
+/** The tick she is `metres` along her leg, NEVER_TICK where she rides past it. */
+function tickAtMetres(state: CityState, resident: number, metres: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const first = resident * MAX_PATH_NODES;
+  const ticksPerMetre = DECISION_HZ / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
+  const depart = state.ints[base + RESIDENT_INT.departTick]!;
+  if (state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK) {
+    if (metres <= state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!) return Math.ceil(depart + metres * ticksPerMetre);
+    const off = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
+    return metres < off ? NEVER_TICK : Math.ceil(state.ints[base + RESIDENT_INT.driveParkTick]! + CAR_OUT_TICKS + (metres - off) * ticksPerMetre);
+  }
+  let ticks = depart + metres * ticksPerMetre;
+  for (let wait = 0; wait < state.ints[base + RESIDENT_INT.waitCount]!; wait++) {
+    if (state.pathDistance[first + state.ints[base + RESIDENT_INT.waitIndex0 + wait]!]! < metres) ticks += state.ints[base + RESIDENT_INT.waitTicks0 + wait]!;
+  }
+  return Math.ceil(ticks);
+}
+
+/** Which of `points` her leg passes first after `tick` within `reach` m (index -1: none), and the tick it does. */
+const pass = { index: -1, tick: NEVER_TICK };
+
+/** Tries (x, z) as the next thing on her way: `pass` takes it when she comes by sooner than by what it holds. */
+function tryPass(state: CityState, resident: number, tick: number, index: number, x: number, z: number, reach: number): void {
+  const { nodeX, nodeZ } = state.map.graph;
+  const first = resident * MAX_PATH_NODES;
+  const count = intAt(state, resident, RESIDENT_INT.pathCount);
+  const last = Math.min(pass.tick, intAt(state, resident, RESIDENT_INT.arriveTick));
+  for (let step = 0; step + 1 < count; step++) {
+    const fromX = nodeX[state.pathNodes[first + step]!]!;
+    const fromZ = nodeZ[state.pathNodes[first + step]!]!;
+    const spanX = nodeX[state.pathNodes[first + step + 1]!]! - fromX;
+    const spanZ = nodeZ[state.pathNodes[first + step + 1]!]! - fromZ;
+    const span = spanX * spanX + spanZ * spanZ;
+    if (span === 0) continue;
+    const along = clamp(((x - fromX) * spanX + (z - fromZ) * spanZ) / span, 0, 1);
+    if (hypot2(fromX + spanX * along - x, fromZ + spanZ * along - z) > reach) continue;
+    const at = tickAtMetres(state, resident, state.pathDistance[first + step]! + Math.sqrt(span) * along);
+    if (at <= tick || at >= last) continue;
+    pass.index = index;
+    pass.tick = at;
+    return;
+  }
+}
+
+function nextBin(state: CityState, resident: number, tick: number): number {
+  const { bins } = state.litter;
+  pass.index = -1;
+  pass.tick = NEVER_TICK;
+  for (let bin = 0; bin * 2 < bins.length; bin++) tryPass(state, resident, tick, bin, bins[bin * 2]!, bins[bin * 2 + 1]!, BIN_ARM - 1);
+  return pass.index;
+}
+
+/** Her hands are busy with the next piece on her way, if there is one. */
+function reachForNextPiece(state: CityState, resident: number, tick: number): void {
+  const { ints, pieceBase } = state.litter;
+  pass.index = -1;
+  pass.tick = NEVER_TICK;
+  for (let slot = 0; slot < LITTER_CAP; slot++) {
+    const base = pieceBase + slot * PIECE_INTS;
+    if (ints[base + PIECE.kind] !== NO_PIECE) tryPass(state, resident, tick, slot, ints[base + PIECE.x]! / CENTIMETRES_PER_METRE, ints[base + PIECE.z]! / CENTIMETRES_PER_METRE, PICK_ARM - 1);
+  }
+  if (pass.index >= 0) setHands(state, resident, pass.tick, -1 - pass.index);
+}
+
+/** At tick `tick` she is done with what she has (`what` over 0: its kind plus one) or bends for a piece (under 0: -1 less its slot). */
+function setHands(state: CityState, resident: number, tick: number, what: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.handTick] = tick;
+  state.ints[base + RESIDENT_INT.handWhat] = what;
+  markDirty(state, resident);
+}
+
+/** Who she is and how much she has drunk decide whether it goes in a bin, is left on a bench or falls; her way decides which bin. She keeps it while a bin is still to come. */
+function discard(state: CityState, resident: number, kind: number, x: number, z: number, tick: number): void {
+  const { litter } = state;
+  const draw = residentDraws(state.seed, resident, STREAM.litter, 2 * intAt(state, resident, RESIDENT_INT.decisionCount) + 1);
+  const discipline = traitOf(state, resident, TRAIT.discipline);
+  const tidy = draw() < clamp(TIDY.base + TIDY.discipline * discipline - TIDY.drunk * drunkOf(state, resident, tick), TIDY.least, TIDY.most);
+  const besideX = (draw() * 2 - 1) * SCATTER;
+  const besideZ = (draw() * 2 - 1) * SCATTER;
+  if (tidy) {
+    const bin = pointNear(litter.bins, x, z, BIN_ARM);
+    if (bin >= 0) {
+      if (litter.ints[litter.binBase + bin]! >= BIN_ROOM) dropLitter(state, kind, litter.bins[bin * 2]! + besideX, litter.bins[bin * 2 + 1]! + besideZ, tick);
+      else {
+        litter.ints[litter.binBase + bin]!++;
+        litter.dirty = true;
+      }
+      return;
+    }
+    if (intAt(state, resident, RESIDENT_INT.pathCount) > 0 && nextBin(state, resident, tick) >= 0) {
+      setHands(state, resident, pass.tick, kind + 1);
+      return;
+    }
+    if (discipline >= TAKES_IT_IN) return;
+  }
+  const bench = pointNear(litter.benches, x, z, BENCH_ARM);
+  if (bench >= 0 && draw() < BENCH_SHARE) dropLitter(state, kind, litter.benches[bench * 2]! + besideX / 2, litter.benches[bench * 2 + 1]!, tick, BENCH_SEAT);
+  else dropLitter(state, kind, x + besideX, z + besideZ, tick);
+}
+
+/** The tick her hands were set to (`RESIDENT_INT.handTick`) has come. */
+export function useHands(state: CityState, resident: number, tick: number): void {
+  if (!legPose(state, resident, tick / DECISION_HZ, state.pose)) return;
+  const { x, z } = state.pose;
+  const what = intAt(state, resident, RESIDENT_INT.handWhat);
+  if (what > 0) {
+    discard(state, resident, what - 1, x, z, tick);
+    return;
+  }
+  const slot = -1 - what;
+  const kind = litterKindAt(state, slot);
+  if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.sweep) {
+    takeAllNear(state, x, z, PICK_ARM);
+    reachForNextPiece(state, resident, tick);
+  } else if (kind !== NO_PIECE && litterNear(state, x, z, PICK_ARM) >= 0) {
+    takeLitter(state, litterNear(state, x, z, PICK_ARM));
+    if (nextBin(state, resident, tick) >= 0) setHands(state, resident, pass.tick, kind + 1);
+  }
+}
+
+/** On a leg just planned: what she carries out of the place she leaves and when she is done with it, or, a tidy person with free hands, the piece she will pick up on her way. */
+export function packHands(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints, litter } = state;
+  ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
+  if (litter.bins.length === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
+  if (ints[base + RESIDENT_INT.legPurpose] === PURPOSE.sweep) {
+    reachForNextPiece(state, resident, tick);
+    return;
+  }
+  const from = ints[base + RESIDENT_INT.fromPlace]!;
+  const customer = ints[base + RESIDENT_INT.work] !== from && (ints[base + RESIDENT_INT.flags]! & FLAG.fromOutside) === 0;
+  const bought = customer ? CARRIED_OUT[state.venues.venueOf[from]!] : undefined;
+  const draw = residentDraws(state.seed, resident, STREAM.litter, 2 * ints[base + RESIDENT_INT.decisionCount]!);
+  if (bought !== undefined && draw() < bought.share) {
+    const which = draw();
+    const kind = bought.kinds.find((entry) => which < entry[1])![0];
+    const done = ints[base + RESIDENT_INT.departTick]! + Math.round((FINISH_SECONDS.least + (FINISH_SECONDS.most - FINISH_SECONDS.least) * draw()) * DECISION_HZ);
+    // Before she rides off or goes in: nobody is seen with it then.
+    const boards = ints[base + RESIDENT_INT.driveLeaveTick]! === NEVER_TICK ? NEVER_TICK : tickAtMetres(state, resident, state.pathDistance[resident * MAX_PATH_NODES + ints[base + RESIDENT_INT.driveFirst]!]!);
+    const at = Math.min(done, boards - 1, ints[base + RESIDENT_INT.arriveTick]! - 1);
+    if (at > ints[base + RESIDENT_INT.departTick]!) setHands(state, resident, at, kind + 1);
+  } else if (traitOf(state, resident, TRAIT.discipline) >= PICKS_UP && draw() < PICKS_UP_SHARE) reachForNextPiece(state, resident, tick);
+}
+
+/** Whether `resident` sweeps the streets now: the staff of the city's bus stop do, for the hours of their shift. */
+export function isSweeping(state: CityState, resident: number, tick: number): boolean {
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (work === NO_PLACE || state.litter.bins.length === 0 || state.index.kindOf[work] !== PLACE_KIND.transit || (intAt(state, resident, RESIDENT_INT.flags) & (FLAG.laidOff | FLAG.cast)) !== 0) return false;
+  return (hourOfDay(tick, state.startHour) - intAt(state, resident, RESIDENT_INT.shiftStart) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY < SWEEP_SHIFT_HOURS;
+}
+
+/** The place by the oldest litter, for a sweeper at `current`, who has swept round its door; none when the streets are clean. */
+export function nextToSweep(state: CityState, current: number): number {
+  const { ints, pieceBase } = state.litter;
+  takeAllNear(state, state.index.placeX[current]!, state.index.placeZ[current]!, DOORSTEP);
+  let oldest = -1;
+  for (let slot = 0; slot < LITTER_CAP; slot++) {
+    const base = pieceBase + slot * PIECE_INTS;
+    if (ints[base + PIECE.kind] !== NO_PIECE && (oldest < 0 || ints[base + PIECE.tick]! < ints[oldest + PIECE.tick]!)) oldest = base;
+  }
+  return oldest < 0 ? NO_PLACE : nearestPlaceTo(state.index, ints[oldest + PIECE.x]! / CENTIMETRES_PER_METRE, ints[oldest + PIECE.z]! / CENTIMETRES_PER_METRE, current);
+}
+
+const truck = new TruckClock();
+
+/** The bins the truck's collector tips at `tick` are empty, and what lay round them is gone. */
+export function tipBins(state: CityState, tick: number): void {
+  const { transit, litter } = state;
+  if (transit === null || tick < litter.ints[SERVICE.truck]! || !readTruck(transit, state.startHour, state.startWeekday, tick / DECISION_HZ, truck)) return;
+  const { tipped } = transit.rounds[truck.round]!;
+  for (let bin = 0; bin < tipped.length; bin++) {
+    if (tipped[bin]! < 0 || tipped[bin]! > truck.since || tipped[bin]! <= truck.since - 1 / DECISION_HZ) continue;
+    litter.ints[litter.binBase + bin] = 0;
+    litter.dirty = true;
+    takeAllNear(state, litter.bins[bin * 2]!, litter.bins[bin * 2 + 1]!, BIN_FOOT);
+  }
+}

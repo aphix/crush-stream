@@ -135,7 +135,10 @@ export const RESIDENT_INT = {
   dueTick: 78,
   /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
   fightPartedTick: 79,
-  history: 80,
+  // CityServices: the tick of her walk she is done with what she carries (NEVER_TICK: nothing) or bends for litter, and what: its `LITTER` kind plus one, or -1 less the piece's slot.
+  handTick: 80,
+  handWhat: 81,
+  history: 82,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
@@ -393,7 +396,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, litter: 40 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

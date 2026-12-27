@@ -1,5 +1,6 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, MAX_JOBS, MIN_JOBS, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
+import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, MAX_JOBS, MIN_JOBS, NO_PLACE, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
 import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
 import { KIND_COUNT } from "./civilian-names.ts";
 
@@ -42,6 +43,21 @@ function listWhere(count: number, keep: (place: number) => boolean): Int32Array 
   const found: number[] = [];
   for (let place = 0; place < count; place++) if (keep(place)) found.push(place);
   return Int32Array.from(found);
+}
+
+/** The place inside the walls nearest (x, z) but `except`, the lower number on a tie; none when there is no other. */
+export function nearestPlaceTo(index: MapIndex, x: number, z: number, except: number): number {
+  const { placeX, placeZ, doorNode } = index;
+  let best = NO_PLACE;
+  let bestDistance = Infinity;
+  for (let place = 0; place < index.placeCount; place++) {
+    if (doorNode[place]! < 0 || place === except) continue;
+    const distance = hypot2(placeX[place]! - x, placeZ[place]! - z);
+    if (distance >= bestDistance) continue;
+    bestDistance = distance;
+    best = place;
+  }
+  return best;
 }
 
 export function buildMapIndex(map: OpenWorldMap): MapIndex {

@@ -37,7 +37,7 @@ import { watchCalm, type CalmWatch } from "@/game/hud/hud-collapse";
 import { resetGlow, resetInput, type ResetInput } from "@/game/hud/reset-prompt";
 import { netDeepLink } from "@/game/hud/share-url";
 import { KPH_PER_MS } from "@/game/kernel/constants";
-import { PAD_BUTTON } from "@/game/vehicle/gamepad";
+import { PAD_BUTTON, padButtonName } from "@/game/vehicle/gamepad";
 import type { CrashHudState, HudStore } from "@/game/hud/hud-store";
 import { formatSpeed } from "@/game/hud/speed-units";
 import type { RaceCommand } from "@/game/match/types";
@@ -118,7 +118,7 @@ const CAMERA_KEYS: [string, string][] = [
   ["V", "Camera view (also C, T): chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · on foot", "F or Y get in / out · Space or left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or D-pad → interact · V or Back view"],
+  ["Open world · on foot", "F or Y get in / out · Space or left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or D-pad → interact · G let go, set down · V or Back view"],
   ["Open world · Auto camera · Q / E", "Previous or next person, foot cop or driver; drag or mouse look turns the view round them; Auto cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tyre stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
@@ -126,7 +126,7 @@ const CAMERA_KEYS: [string, string][] = [
 function seatHint(state: CrashHudState): { title: string; keys: string } {
   // A pad that is not the standard mapping reads only its sticks: its buttons have no hints, the keyboard's do.
   const buttons = state.pad !== null && state.padMapped;
-  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.race !== null) };
+  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.race !== null, state.foot.thing) };
   if (state.race && state.seat === "drive") {
     const keys = buttons
       ? "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · D-pad ↓ respawn · hold D-pad ↓ back on the road, damage kept · Start pause"
@@ -170,11 +170,13 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   // Solo view: one clip alone, full screen; the HUD is nothing but its exit.
   if (state.race?.solo != null) return <SoloExit title={state.race.solo} shown={state.race.shown} onCommand={raceCommand} />;
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
+  const pad = state.pad !== null && state.padMapped;
+  const [interact, letGo] = touch ? [null, null] : pad ? ["D-pad →", padButtonName(state.padFamily ?? "generic", PAD_BUTTON.east)] : ["E", "G"];
   return (
     <>
-      <Crosshair arms={state.foot?.arms ?? null} mouseLook={state.mouseLook} />
+      <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={touch ? null : state.pad !== null && state.padMapped ? "D-pad →" : "E"} pad={state.pad !== null && state.padMapped} />
+      <FootPrompt foot={state.foot} button={interact} letGo={letGo} pad={pad} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );

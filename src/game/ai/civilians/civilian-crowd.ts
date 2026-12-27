@@ -28,7 +28,8 @@ import {
   WRECK_LOCKOUT_SECONDS,
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
-import { heldOf, useOf } from "./civilian-held.ts";
+import { spotSubject } from "./civilian-events.ts";
+import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -198,6 +199,15 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
+  /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
+  raiseLitter(kind: number, what: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(kind, what, this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
+    this.log.postBatch();
+  }
+
   /** The host's event log (kind, subject, crowd seconds triples), a view of the live one. */
   eventLog(): Float64Array {
     return this.log.view();
@@ -308,7 +318,7 @@ export class CivilianCrowd {
     this.heldTick = tick;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (ticked) held[resident] = heldOf(this.state, resident, tick);
-      use[resident] = held[resident] === 0 ? 0 : useOf(held[resident]!, resident, seconds);
+      use[resident] = held[resident] === 0 ? 0 : tastingOf(held[resident]!, resident, seconds);
     }
   }
 

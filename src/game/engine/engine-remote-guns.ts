@@ -1,11 +1,10 @@
 import * as THREE from "three";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { detCos, detSin } from "../kernel/physics-core.js";
 import { BODY_POSTURE, SHOT_COUNT_MASK, type BodyMotion } from "../net/body-codec.ts";
+import { unseenPalm } from "../present/hand-grips.ts";
 import { ShotFx } from "../present/shot-fx.ts";
 import { gunModel } from "../present/weapon-models.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { HandGuns } from "./engine-hand-gun.ts";
 import { WEAPONS, weaponAt } from "./engine-onfoot-arms.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
@@ -15,20 +14,13 @@ const SHOT_HEARD_M = WEAPONS.pistol.range;
 /** A shot of a player's is drawn only when this share of his weapon's interval (`Gun.every`) has passed since his last drawn one: a modified guest cannot make a machine flash and sound every frame. Shots his counter shows that come sooner wait their turn (`pending`), up to `SHOT_BACKLOG_S` of his gun's rate (the allowance bunched acts get, `ACT_BACKLOG_S`), so two honest shots that reach a machine one 15 Hz frame apart (67 ms against the rifle's 120 ms) are both drawn. */
 const SHOT_SPACING = 0.9;
 const SHOT_BACKLOG_S = 0.5;
-/** A figure's right hand from its torso: the rig's right-arm rest point (0.24 m out, 0.79 m up), the gun held 0.3 m ahead of it (tuned by feel). */
-const HAND_SIDE_M = 0.24;
-const HAND_UP_M = 0.79 - TORSO_ABOVE_FEET;
-const HAND_AHEAD_M = 0.3;
 
 const _hand = new THREE.Vector3();
 const _forearm = new THREE.Vector3();
 const _aim = new LookRay();
 
-/** Where player `car`'s right hand is drawn when a dummy body carries it, into `hand`, and the unit way its forearm points (elbow to hand) into `forearm`; false when he is drawn as a figure. */
-type HandOf = (car: number, hand: THREE.Vector3, forearm: THREE.Vector3) => boolean;
-
-/** Whether the body that carries player `car` holds his right arm out as the local walker's is (`Walker.holdGun`); a player no body carries has nothing to raise. */
-type RaiseArm = (car: number, held: boolean) => void;
+/** Where weapon `id` (`HELD`) is in player `car`'s hand when a dummy body carries it, into `hand`, and the unit way its forearm points (elbow to hand) into `forearm`; false when he is drawn as a figure. */
+type HandOf = (car: number, id: number, hand: THREE.Vector3, forearm: THREE.Vector3) => boolean;
 
 /** The gun in each other player's hand, and the flash and tracer of his shots: drawn from his record's arms (weapon slot, shot counter, far end), the same on every machine. */
 export class RemoteGuns {
@@ -47,14 +39,12 @@ export class RemoteGuns {
   eyeX = 0;
   eyeZ = 0;
   private readonly handOf: HandOf;
-  private readonly raise: RaiseArm;
   private readonly heard: (weapon: "pistol" | "shotgun" | "rifle") => void;
 
-  /** `handOf`: the hand of a body; `raise`: holds a body's right arm out or lets it hang; `heard`: plays the shot of a gun the listener is near enough to hear. */
-  constructor(material: THREE.Mesh["material"], handOf: HandOf, raise: RaiseArm, heard: (weapon: "pistol" | "shotgun" | "rifle") => void) {
+  /** `handOf`: the hand of a body; `heard`: plays the shot of a gun the listener is near enough to hear. */
+  constructor(material: THREE.Mesh["material"], handOf: HandOf, heard: (weapon: "pistol" | "shotgun" | "rifle") => void) {
     this.material = material;
     this.handOf = handOf;
-    this.raise = raise;
     this.heard = heard;
     this.group.add(this.shots.group);
   }
@@ -80,16 +70,12 @@ export class RemoteGuns {
         this.counted[car] = -1;
         this.since[car] = Infinity;
         this.pending[car] = 0;
-        if (mesh !== null && mesh.visible) {
-          mesh.visible = false;
-          this.raise(car, false);
-        }
+        if (mesh !== null) mesh.visible = false;
         continue;
       }
       const place = arms.armsPlace[car]!;
       const weapon = weaponAt(arms.armsWeapon[car]!);
       const held = weapon !== "fists" && place.posture === BODY_POSTURE.stand && arms.figured[car] === 0;
-      this.raise(car, held);
       this.since[car] = this.since[car]! + this.dt;
       const shown = this.counted[car] === -1 ? 0 : (arms.armsShots[car]! - this.counted[car]!) & SHOT_COUNT_MASK;
       this.counted[car] = arms.armsShots[car]!;
@@ -102,7 +88,7 @@ export class RemoteGuns {
       } else this.pending[car] = Math.min(Math.ceil(SHOT_BACKLOG_S / WEAPONS[weapon].every), this.pending[car]! + shown);
       const guns = this.gunOf(car);
       this.meshes[car]!.visible = true;
-      this.placeHand(car, place);
+      this.placeHand(car, arms.armsWeapon[car]!, place);
       _aim.eyeX = _hand.x;
       _aim.eyeY = _hand.y;
       _aim.eyeZ = _hand.z;
@@ -125,16 +111,8 @@ export class RemoteGuns {
   }
 
   /** `_hand` is player `car`'s right hand at `place`: his body's (and `_forearm` the way his forearm points, elbow to hand), else a figure's at its torso facing `place.heading` (`_forearm` level along it). */
-  private placeHand(car: number, place: BodyMotion): void {
-    if (this.handOf(car, _hand, _forearm)) return;
-    const sin = detSin(place.heading);
-    const cos = detCos(place.heading);
-    _hand.x = place.x + cos * HAND_SIDE_M + sin * HAND_AHEAD_M;
-    _hand.y = place.y + HAND_UP_M;
-    _hand.z = place.z - sin * HAND_SIDE_M + cos * HAND_AHEAD_M;
-    _forearm.x = sin;
-    _forearm.y = 0;
-    _forearm.z = cos;
+  private placeHand(car: number, id: number, place: BodyMotion): void {
+    if (!this.handOf(car, id, _hand, _forearm)) unseenPalm(id, place, _hand, _forearm);
   }
 
   dispose(): void {

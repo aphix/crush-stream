@@ -118,7 +118,9 @@ interface RaceHost {
   heardMeter(i: number): number | null;
   /** This browser's player left car `i` on foot (`OnFootDirector.away`): the car stands on its brakes, as a human at the wheel with his foot down, and no rule sees an empty seat. */
   afoot(i: number): boolean;
-  /** The hook has a cable on car `i`. */
+  /** `car` was stood somewhere else. */
+  carStood(car: DeformableCar): void;
+  /** The hook has a cable on car `i` that can pull it. */
   roped(i: number): boolean;
   /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
   runsCars(): boolean;
@@ -1099,6 +1101,7 @@ export abstract class RaceField {
     car.spawnFacing(x, z, yaw, speed, keepTorn);
     car.group.position.y = this.track ? this.track.ground().heightAt(x, z, y + 0.5) : 0;
     if (this.track) layOnGround(car);
+    this.host.carStood(car);
     this.host.dress(car);
   }
 

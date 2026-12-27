@@ -9,11 +9,11 @@ import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { HELD } from "../world/openworld/held-items.ts";
-import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
+import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
-import { CUP_IN_HAND, Cups } from "./hand-items.ts";
+import { type Bodies, poseHeld } from "./hand-grips.ts";
 import { PARTS } from "./ragdoll-body.ts";
 
 const FRAME_SECONDS = 1 / FRAME_HZ;
@@ -26,16 +26,16 @@ describe("given a customer at a counter", () => {
   const TAKE_AT = 2.6;
   const REACH = 0.03;
 
-  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then her main hand is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then the hand that holds nothing is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
     const body = clipAt("buy", HAND_OVER_AT, { surface: counter });
-    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
-    expect(handTip(body, MINUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
+    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
+    expect(handTip(body, PLUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
   });
 
-  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then her other hand is out over it for the goods", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then the hand that will hold the goods is out over it for them", (counter) => {
     const body = clipAt("buy", TAKE_AT, { surface: counter });
-    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
-    expect(handTip(body, PLUS_X).y, "her main hand is back").toBeLessThan(counter - 0.1);
+    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
+    expect(handTip(body, MINUS_X).y, "the hand she paid with is back").toBeLessThan(counter - 0.1);
   });
 });
 
@@ -120,19 +120,16 @@ describe("given a civilian sitting down on seats of each height the interiors pu
   it("when he sips, standing or at a café table, then the cup's rim is at his lips and his fingers are farther from his eyes than it is", () => {
     const rim = new THREE.Vector3(0, 0.067, -0.042);
     const headAt = (body: Capture, x: number, y: number, z: number): THREE.Vector3 => pointOn(body, HEAD, new THREE.Vector3(x - PARTS[HEAD].c[0], y - PARTS[HEAD].c[1], z - PARTS[HEAD].c[2]));
-    const [armX, armY, armZ] = PARTS[FOREARM[PLUS_X]].c;
-    const inForearm = CUP_IN_HAND.clone().sub(new THREE.Vector3(armX, armY, armZ));
     for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
-      const cups = new Cups();
-      cups.pose(pointOn(body, FOREARM[PLUS_X], inForearm.clone()), 0, SIP.tilt);
-      cups.held.updateMatrixWorld();
-      const edge = cups.held.localToWorld(rim.clone());
+      const cup = new THREE.Matrix4();
+      const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))) };
+      expect(poseHeld(drawn, 0, HELD.cup, 0, 0.5, cup), "control: it is in his hand").toBe(true);
+      const edge = rim.clone().applyMatrix4(cup);
       expect(edge.distanceTo(headAt(body, 0, 1.51, 0.12)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {
         const eye = headAt(body, side * 0.037, 1.61, 0.115);
         expect(handTip(body, PLUS_X).distanceTo(eye), `${name}: his fingertips from the eye at ${side} (m), against the rim's`).toBeGreaterThan(edge.distanceTo(eye));
       }
-      cups.dispose();
     }
   });
 

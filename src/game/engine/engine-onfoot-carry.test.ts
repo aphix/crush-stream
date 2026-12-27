@@ -32,6 +32,7 @@ const MAN = 0;
 let rig: OnFootRig;
 
 const interact = () => rig.engine["onFoot"].interact;
+const hands = () => rig.engine["onFoot"].hands;
 const hud = () => rig.engine["onFoot"].hud()!;
 
 function prompt(): string | undefined {
@@ -75,9 +76,9 @@ function standByBin(): number {
 /** A `load` still on its spot comes into his hands: its placement. */
 function takeLoad(load: PrefabId): number {
   const index = rig.engine["onFoot"]["host"].props().findIndex(({ prefab }, at) => prefab === load && !rig.engine["race"].propKnocked(at));
-  interact().carry.take(index);
+  hands().load.take(index);
   rig.run(LIFT_S);
-  expect(interact().carry.index, "in his hands").toBe(index);
+  expect(hands().load.index, "in his hands").toBe(index);
   return index;
 }
 
@@ -125,7 +126,7 @@ beforeAll(async () => {
   rig.run(1);
 });
 beforeEach(() => {
-  interact().carry.drop();
+  hands().load.drop();
   // The bins of the rows before stand where he let go of them, on the road before his car: the next one would land on them.
   rig.engine["race"].resetProps();
   rig.engine["ragdolls"].clearProps();
@@ -134,7 +135,7 @@ beforeEach(() => {
 afterAll(() => rig.dispose());
 
 describe("given him on foot before a litter bin", () => {
-  it("when E is pressed, then he holds it before his chest and is offered to put it down; pressed again, it stands on the ground before him and stays", () => {
+  it("when E is pressed, then he holds it before his chest and E has nothing more to do; when G is pressed, it stands on the ground before him and stays", () => {
     const index = standByBin();
     rig.press("KeyE");
     rig.run(LIFT_S);
@@ -143,11 +144,15 @@ describe("given him on foot before a litter bin", () => {
     expect(held.ahead, "ahead of him (m)").toBeGreaterThan(0.25);
     expect(held.ahead, "ahead of him (m)").toBeLessThan(0.7);
     expect(Math.abs(held.aside), "off to a side (m)").toBeLessThan(0.15);
-    expect(hud().act?.text, "the prompt").toBe("Put it down");
+    expect(hud().act, "what E does").toBeNull();
+    expect(hud().thing?.name, "what the HUD says he holds").toBe("Bin");
     rig.press("KeyE");
+    rig.run(LIFT_S);
+    expect(hands().load.index, "in his hands after E").toBe(index);
+    rig.press("KeyG");
     rig.run(2);
     const down = propFromHim(index);
-    expect(interact().carry.index, "in his hands").toBe(-1);
+    expect(hands().load.index, "in his hands").toBe(-1);
     expect(down.up, "its middle over the ground, upright (m)").toBeCloseTo(BIN_MIDDLE, 1);
     expect(down.ahead, "ahead of him (m)").toBeGreaterThan(0.45);
     expect(down.ahead, "ahead of him (m)").toBeLessThan(0.95);
@@ -155,7 +160,7 @@ describe("given him on foot before a litter bin", () => {
     expect(prompt(), "the prompt at one that was moved").toBe("Pick up the bin");
   });
 
-  it("when he is a guest in a room, then E asks the host for it, his hands lift once the host's table has it in them, and E again says he puts it down", () => {
+  it("when he is a guest in a room, then E asks the host for it, his hands lift once the host's table has it in them, and G says he puts it down", () => {
     const index = standByBin();
     const net = rig.engine["net"];
     const race = rig.engine["race"];
@@ -167,17 +172,17 @@ describe("given him on foot before a litter bin", () => {
       rig.run(2 * FRAME);
       const [asked, , , , named] = sent.mock.calls[0]!;
       expect(fieldOff({ act: asked, prop: named?.id }, { act: ACT.grab, prop: index }), "what he asked, and for which").toBeUndefined();
-      expect(interact().carry.index, "in his hands before the answer").toBe(-1);
+      expect(hands().load.index, "in his hands before the answer").toBe(-1);
       race.takeProp(index);
       moved.who[moved.add(index)] = rig.engine["ownCar"]();
       rig.run(LIFT_S);
-      expect(interact().carry.index, "in his hands").toBe(index);
+      expect(hands().load.index, "in his hands").toBe(index);
       expect(propFromHim(index).up, "its middle over the ground (m)").toBeGreaterThan(0.8);
-      rig.press("KeyE");
+      rig.press("KeyG");
       rig.run(LIFT_S);
       const [act, how] = sent.mock.calls[1] ?? [];
       expect(fieldOff({ acts: sent.mock.calls.length, act, how }, { acts: 2, act: ACT.letGo, how: LET_GO.stand }), "what he told the host").toBeUndefined();
-      expect(interact().carry.index, "in his hands").toBe(-1);
+      expect(hands().load.index, "in his hands").toBe(-1);
     } finally {
       beHost();
       sent.mockRestore();
@@ -197,7 +202,7 @@ describe("given him on foot before a litter bin", () => {
 
   it("when what he can lift is listed, then it is bins and news boxes only", () => {
     const placed = rig.engine["onFoot"]["host"].props();
-    const kinds = new Set(interact().carry.liftable().map((index) => placed[index]!.prefab));
+    const kinds = new Set(hands().load.liftable().map((index) => placed[index]!.prefab));
     expect(kinds.has(PREFAB.litterBin), "litter bins").toBe(true);
     expect(kinds.has(PREFAB.newsBox), "news boxes").toBe(true);
     expect(kinds.size, "kinds of thing in all").toBe(2);
@@ -225,7 +230,7 @@ describe("given a guest in a room who reached for a bin and is arrested before t
       const [, how, at] = said[0]!;
       expect(how, "how").toBe(LET_GO.drop);
       expect(hypot2(at.x - x, at.z - z), "from him (m)").toBeLessThan(1);
-      expect(interact().carry.index, "in his hands").toBe(-1);
+      expect(hands().load.index, "in his hands").toBe(-1);
     } finally {
       beHost();
       sent.mockRestore();
@@ -252,7 +257,7 @@ describe("given him on foot with a litter bin in his hands", () => {
       const at = new THREE.Vector3();
       expect(rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3()), "it is off its spot").toBe(true);
       expect(at.y - activeGround().heightAt(at.x, at.z), "its middle over the ground (m)").toBeLessThan(0.6);
-      expect(interact().carry.index, "in his hands").toBe(-1);
+      expect(hands().load.index, "in his hands").toBe(-1);
       const { moved } = rig.engine["race"];
       expect(moved.who[moved.find(index)], "who has it, by the host's table").toBe(MOVED.rest);
     });
@@ -278,7 +283,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     const from = rig.torso();
     const { facing } = rig.walker();
     fire();
-    expect(interact().carry.index, "in his hands").toBe(-1);
+    expect(hands().load.index, "in his hands").toBe(-1);
     expect(rig.walker()["punchFor"], "no punch began").toBeGreaterThanOrEqual(0.45);
     rig.run(2.5);
     const at = new THREE.Vector3();
@@ -311,7 +316,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     const index = carrying();
     rig.walker().struck();
     rig.run(2 * FRAME);
-    expect(interact().carry.index, "in his hands").toBe(-1);
+    expect(hands().load.index, "in his hands").toBe(-1);
     rig.run(2);
     const at = new THREE.Vector3();
     rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
@@ -322,18 +327,18 @@ describe("given him on foot with a litter bin in his hands", () => {
     { what: "a lamp post", prefab: PREFAB.acornLamp, sides: [0, Math.PI / 2, Math.PI, -Math.PI / 2] },
     { what: "a bench", prefab: PREFAB.bench, sides: [Math.PI / 2] },
   ]) {
-    it(`when he presses E before ${what}, then it falls between them and is never put inside it`, () => {
+    it(`when he presses G before ${what}, then it falls between them and is never put inside it`, () => {
       const { x, z, yaw } = standBefore(prefab, sides);
       const index = takeLoad(PREFAB.litterBin);
       const at = new THREE.Vector3();
       let nearest = Infinity;
-      rig.press("KeyE");
+      rig.press("KeyG");
       for (let frame = 0; frame < 0.5 / FRAME; frame++) {
         rig.run(FRAME);
         rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
         nearest = Math.min(nearest, (at.x - x) * detSin(yaw) + (at.z - z) * detCos(yaw));
       }
-      expect(interact().carry.index, "in his hands").toBe(-1);
+      expect(hands().load.index, "in his hands").toBe(-1);
       expect(nearest, `its middle's nearest to the middle of ${what}, on his side (m)`).toBeGreaterThan(0.36);
     });
   }
@@ -355,7 +360,7 @@ describe("given him on foot with a litter bin in his hands", () => {
       rig.engine["ragdolls"].propAt(index, at, new THREE.Vector3());
       nearest = Math.min(nearest, Math.abs(car.group.worldToLocal(inCar.copy(at)).x));
     }
-    expect(interact().carry.index, "in his hands").toBe(-1);
+    expect(hands().load.index, "in his hands").toBe(-1);
     expect(nearest, "its middle's nearest to the car's middle line (m), against the body's side and half the bin").toBeGreaterThan(body + BIN_HALF - 0.01);
     expect(rig.phase(), "him").toBe("inCar");
     expect(Math.abs(car.doorAngle(DRIVER_SIDE)), "his door, shut again (rad)").toBeLessThan(0.02);
@@ -367,7 +372,7 @@ describe("given him on foot with a litter bin in his hands", () => {
     const index = carrying();
     rig.press("Digit2");
     rig.run(LIFT_S);
-    expect(interact().carry.index, "in his hands").toBe(-1);
+    expect(hands().load.index, "in his hands").toBe(-1);
     expect(propFromHim(index).up, "its middle over the ground (m)").toBeLessThan(0.6);
     expect(rig.engine["onFoot"].arms.weapon, "his weapon").toBe("pistol");
   });

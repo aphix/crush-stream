@@ -451,7 +451,7 @@ const CAR_OUT_LED: ClipSpec = {
 };
 
 /** The phone held at her ear: the fingertip beside the temple (m, her frame: out from the middle line, up, ahead), the other hand held across her waist (m). */
-const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
+export const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
 const WAIST_HAND = { out: -0.05, up: 1, ahead: 0.3 } as const;
 
 /** Standing on the phone: the main hand to her ear, the other arm across her waist, a glance at what she is calling about now and then. */

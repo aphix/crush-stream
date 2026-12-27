@@ -6,6 +6,7 @@ import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
+import { CLOSED_AT, closeHand, HOLDING } from "./hand-close.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
@@ -356,6 +357,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at)).applyMatrix4(this.matrixWorld);
   }
 
+  /** The hand that holds things of slot `s` is closed round something `round` m in radius (0: loose), until it is told otherwise. */
+  closeHand(s: number, round: number): void {
+    const at = (s * ROW_TEXELS + CLOSED_AT) * 4 + 3;
+    if (this.rows[at] === round) return;
+    this.rows[at] = round;
+    this.dolls.needsUpdate = true;
+  }
+
   /** Vertex `i` of slot `s` as posed now (her bust's lag too) into `out`; false when the slot's build does not draw it. */
   posed(s: number, i: number, out: THREE.Vector3): boolean {
     const flags = this.flagsOf(s);
@@ -368,6 +377,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (!isDrawn(kinds[i * VEC4 + 1]!, flags)) return false;
     const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
     _o.set(shape[i * size]!, shape[i * size + 1]!, shape[i * size + 2]!);
+    const closed = this.rows[(s * ROW_TEXELS + CLOSED_AT) * 4 + 3]!;
+    if (closed > 0 && (bones[i * VEC4 + 2]! < 0.5 ? bones[i * VEC4]! : bones[i * VEC4 + 1]!) === HOLDING) closeHand(_o, flags, closed);
     _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     return true;
