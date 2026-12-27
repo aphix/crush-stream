@@ -71,14 +71,14 @@ function spaceAhead(spots: ParkingSpots, spot: number): number {
   return next < spots.count && spots.junction[next] === spots.junction[spot] && spots.heading[next] === spots.heading[spot] ? next : -1;
 }
 
-/** The space nearest the wish on its lane that a car would stand in for good, as in the one ahead of it: with both kept clear, no resident's own choice of space moves. */
-function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish): number {
+/** The space nearest the wish on its lane that a car would stand in for good, as in the one ahead of it: with both kept clear, no resident's own choice of space moves. Neither may be one of `others`' spaces: a truck and a bus at one stop would each wait for the other to leave. */
+function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish, others: ReadonlySet<number>): number {
   const runsAlongX = alongX(wish.heading);
   let best = -1;
   let bestOff = Infinity;
   for (let spot = 0; spot < spots.count; spot++) {
     const next = spaceAhead(spots, spot);
-    if (spots.heading[spot] !== wish.heading || spots.stays[spot] === 0 || (next >= 0 && spots.stays[next] === 0)) continue;
+    if (spots.heading[spot] !== wish.heading || spots.stays[spot] === 0 || (next >= 0 && spots.stays[next] === 0) || others.has(spot) || others.has(next)) continue;
     const column = spots.junction[spot]! % network.junctionColumns;
     const row = Math.floor(spots.junction[spot]! / network.junctionColumns);
     if ((runsAlongX ? row : column) !== wish.street) continue;
@@ -95,7 +95,9 @@ function spaceFor(network: RoadNetwork, spots: ParkingSpots, wish: KerbWish): nu
 export const serviceKerbs = once((): ServiceKerbs => {
   const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
   const spots = buildParkingSpots(network);
-  const bus = BUS_WISHES.map((wish) => spaceFor(network, spots, wish));
-  const truck = TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish)));
-  return { network, spots, bus, truck, ahead: [...bus, ...truck.flat()].map((spot) => spaceAhead(spots, spot)).filter((spot) => spot >= 0) };
+  const aheadOf = (stops: readonly number[]): number[] => stops.map((spot) => spaceAhead(spots, spot)).filter((spot) => spot >= 0);
+  const bus = BUS_WISHES.map((wish) => spaceFor(network, spots, wish, new Set()));
+  const buses = new Set([...bus, ...aheadOf(bus)]);
+  const truck = TRUCK_WISHES.map((round) => round.map((wish) => spaceFor(network, spots, wish, buses)));
+  return { network, spots, bus, truck, ahead: aheadOf([...bus, ...truck.flat()]) };
 });

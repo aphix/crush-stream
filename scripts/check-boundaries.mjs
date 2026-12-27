@@ -274,7 +274,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/traffic-ports.ts": ["inSpace", "spotBlocked", "spotUnseen"],
   "src/game/ai/openworld-traffic/red-light-watch.ts": ["observe", "nearestJunction"],
   "src/game/ai/openworld-traffic/ambulance.ts": ["step"],
-  "src/game/ai/openworld-traffic/city-services.ts": ["step", "tend", "isDue", "aim", "advance", "goOn", "bringOut", "retire", "spot", "leavesAt", "unseen", "hasDriver"],
+  "src/game/ai/openworld-traffic/city-services.ts": ["step", "tend", "isDue", "aim", "advance", "goOn", "truckRound", "bringOut", "retire", "spot", "leavesAt", "unseen", "hasDriver"],
   "src/game/ai/civilians/city-transit.ts": ["readTruck", "busRuns", "readCrew", "crewWalks", "truckTail"],
   "src/game/ai/civilians/society-bus.ts": ["goesByBus", "readBusStop", "stroll"],
   "src/game/ai/civilians/society-litter.ts": ["tipBins", "litterNear", "takeAllNear"],

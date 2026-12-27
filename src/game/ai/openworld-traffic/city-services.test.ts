@@ -105,7 +105,16 @@ describe("given the bus on a desktop's streets", () => {
   });
 });
 
-/** The stops of the truck's round under way, or -1. */
+describe("given the kerb spaces of the bus and of the rubbish truck", () => {
+  // mutation: sed -i 's/ || others.has(spot) || others.has(next)) continue;/) continue;/' src/game/world/openworld/openworld-transit.ts
+  it("when they are read, then the two share none and neither stops ahead of the other: each would wait for the other to leave", () => {
+    const { bus, truck } = serviceKerbs();
+    const near = truck.flat().filter((spot) => bus.some((stop) => Math.abs(stop - spot) <= 1));
+    expect(near).toEqual([]);
+  });
+});
+
+/** The truck's round under way, or -1. */
 function truckRoundNow(world: ServiceWorld, clock: TruckClock): number {
   return readTruck(world.transit, START_HOUR, 0, world.clock.seconds, clock) ? clock.round : -1;
 }
@@ -116,7 +125,7 @@ describe("given the rubbish truck on a Monday morning", () => {
     const world = new ServiceWorld("desktop");
     const clock = new TruckClock();
     const stood = new Set<string>();
-    world.run(700, () => {
+    world.run(880, () => {
       const now = truckRoundNow(world, clock);
       if (now < 0) return;
       const { spots: stops, due, leaves } = world.transit.rounds[now]!;

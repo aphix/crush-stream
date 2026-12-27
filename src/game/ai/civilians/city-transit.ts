@@ -27,10 +27,12 @@ type TruckRound = ServiceRound & { readonly stops: readonly ServiceStop[]; reado
 /** The bus and the rubbish truck as the brain knows them: a pure function of the layout, the same in the worker and on every peer. */
 export type CityTransit = { readonly bus: BusLine; readonly stops: readonly ServiceStop[]; readonly rounds: readonly TruckRound[]; readonly shared: boolean };
 
-/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday), with this long (s) between two. */
+/** The truck sets out at this game hour, before the shops open, for the rounds of the weekday (Monday first; none on a Sunday), with at least this long (s) between two to drive to the next one's first stop. */
 const TRUCK_HOUR = 5;
 const ROUNDS_OF_WEEKDAY: readonly (readonly number[])[] = [[0, 1], [2, 3], [0, 1], [2, 3], [0, 1], [2, 3], []];
-const TURNROUND_SECONDS = 20;
+const TURNROUND_SECONDS = 60;
+/** Two rounds of a day are at most this far (s) apart: the next begins on a whole light cycle. */
+export const BETWEEN_ROUNDS_SECONDS = TURNROUND_SECONDS + CYCLE_SECONDS;
 
 /** Which round the truck is on and how far into it (s): what `readTruck` fills. */
 export class TruckClock {
@@ -153,6 +155,16 @@ function walkBins(at: Float32Array, stop: ServiceStop, bins: number[]): { order:
   return { order, tipped, seconds: Math.ceil(metres / CREW_PACE + order.length * EMPTY_SECONDS) };
 }
 
+/** A bin across the road counts as this much farther (m): the collector works his own side of the street. */
+const ACROSS_ROAD = 20;
+
+/** How far (m) bin `bin` is from `stop` for its collector. */
+function binReach(at: Float32Array, bin: number, stop: ServiceStop): number {
+  const dx = at[bin * 2]! - stop.x;
+  const dz = at[bin * 2 + 1]! - stop.z;
+  return hypot2(dx, dz) + (dx * stop.kerbX + dz * stop.kerbZ < 0 ? ACROSS_ROAD : 0);
+}
+
 /** The services of a city of `residents` people. */
 export function buildCityTransit(map: OpenWorldMap, residents: number): CityTransit {
   const kerbs = serviceKerbs();
@@ -161,7 +173,7 @@ export function buildCityTransit(map: OpenWorldMap, residents: number): CityTran
   const every = rounds.flat();
   for (let bin = 0; bin * 2 < at.length; bin++) {
     let nearest = every[0]!;
-    for (const candidate of every) if (hypot2(candidate.stop.x - at[bin * 2]!, candidate.stop.z - at[bin * 2 + 1]!) < hypot2(nearest.stop.x - at[bin * 2]!, nearest.stop.z - at[bin * 2 + 1]!)) nearest = candidate;
+    for (const candidate of every) if (binReach(at, bin, candidate.stop) < binReach(at, bin, nearest.stop)) nearest = candidate;
     nearest.bins.push(bin);
   }
   return {

@@ -1,5 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { busRuns, readTruck, TruckClock, type CityTransit, type ServiceCity } from "../civilians/city-transit.ts";
+import { BETWEEN_ROUNDS_SECONDS, busRuns, readTruck, TruckClock, type CityTransit, type ServiceCity } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
@@ -116,8 +116,7 @@ export class CityServices {
     }
     if (duty.done) {
       // Still in somebody's sight when its next duty begins: it goes on from where it is.
-      this.aim(duty, seconds + RESUME_SECONDS);
-      duty.done = !this.fleet.redirect(handle, this.spot(duty));
+      duty.done = !this.aim(duty, seconds + RESUME_SECONDS) || !this.fleet.redirect(handle, this.spot(duty));
       return;
     }
     const late = seconds - this.leavesAt(duty);
@@ -130,27 +129,35 @@ export class CityServices {
     }
   }
 
-  private isDue({ service }: Duty, seconds: number): boolean {
+  private isDue(duty: Duty, seconds: number): boolean {
     const { city } = this.desk;
-    if (service === SERVICE.bus) return busRuns(city, this.transit, seconds) || busRuns(city, this.transit, seconds + LEAD_SECONDS);
+    if (duty.service === SERVICE.bus) return busRuns(city, this.transit, seconds) || busRuns(city, this.transit, seconds + LEAD_SECONDS);
     if ((seconds + LEAD_SECONDS) * DECISION_HZ < city.litter.ints[SERVICE.truck]!) return false;
-    return readTruck(this.transit, city.startHour, city.startWeekday, seconds, this.truck) || readTruck(this.transit, city.startHour, city.startWeekday, seconds + LEAD_SECONDS, this.truck);
+    return this.truckRound(duty, seconds) >= 0;
   }
 
-  /** `duty` at the first stop its car is yet to leave at crowd second `seconds`. */
-  private aim(duty: Duty, seconds: number): void {
+  /** The crowd second `this.truck` is read at: `seconds` while the truck is on a round, else ahead of it, in the round it is to begin (a truck out between two of a day's rounds goes on to the next); -1 when none is to come. */
+  private truckRound(duty: Duty, seconds: number): number {
     const { city } = this.desk;
+    if (readTruck(this.transit, city.startHour, city.startWeekday, seconds, this.truck)) return seconds;
+    const ahead = seconds + (duty.handle === null || duty.done ? LEAD_SECONDS : BETWEEN_ROUNDS_SECONDS);
+    return readTruck(this.transit, city.startHour, city.startWeekday, ahead, this.truck) ? ahead : -1;
+  }
+
+  /** `duty` at the first stop its car is yet to leave at crowd second `seconds`; false when the truck has no round then. */
+  private aim(duty: Duty, seconds: number): boolean {
     duty.stop = 0;
     if (duty.service === SERVICE.bus) {
       const { phase, seconds: round } = this.transit.bus;
       duty.start = phase + Math.floor((seconds - phase) / round) * round;
     } else {
-      const at = readTruck(this.transit, city.startHour, city.startWeekday, seconds, this.truck) ? seconds : seconds + LEAD_SECONDS;
-      if (at !== seconds) readTruck(this.transit, city.startHour, city.startWeekday, at, this.truck);
+      const at = this.truckRound(duty, seconds);
+      if (at < 0) return false;
       duty.round = this.truck.round;
       duty.start = at - this.truck.since;
     }
     while (this.leavesAt(duty) < seconds && this.advance(duty));
+    return true;
   }
 
   /** On to the next stop of the timetable; false at the end of a truck's round. */
@@ -169,9 +176,8 @@ export class CityServices {
   /** The car leaves its stop for the next one, or, a round done, for the first of the round to come; with none to come it is done. */
   private goOn(duty: Duty, handle: DrivenCar, seconds: number): void {
     if (!this.advance(duty)) {
-      const { city } = this.desk;
-      if (!readTruck(this.transit, city.startHour, city.startWeekday, seconds + LEAD_SECONDS, this.truck) || this.truck.round === duty.round) return;
-      this.aim(duty, seconds + LEAD_SECONDS);
+      if (this.truckRound(duty, seconds) < 0 || this.truck.round === duty.round) return;
+      this.aim(duty, seconds);
     }
     if (!this.fleet.redirect(handle, this.spot(duty))) this.fail(duty, seconds);
   }
