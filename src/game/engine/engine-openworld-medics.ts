@@ -54,7 +54,7 @@ export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulan
 }
 
 /** The rubbish truck's man for a frame, where `crew` has him; null: he rides. */
-export function placeCollector(poses: CrowdPoses, crew: CrewPose | null): void {
+function placeCollector(poses: CrowdPoses, crew: CrewPose | null): void {
   const at = MEDICS.collector;
   poses.shown[at] = crew === null ? 0 : 1;
   if (crew === null) return;
