@@ -29,17 +29,17 @@ export function sideReach(other: AiCar, tx: number, tz: number): number {
   return PATH_REACH + Math.max(0, reachAcross(Math.abs(noseX * tz - noseZ * tx), Math.abs(noseX * tx + noseZ * tz)) - LINE_W - TURNED_LEAST);
 }
 
-/** Whether a car other than `self`, slower than `slowerThan` m/s, is in junction `junction`'s box. */
-export function carInBox(network: RoadNetwork, self: AiCar, junction: number, others: readonly AiCar[], slowerThan: number): boolean {
+/** A car other than `self`, slower than `slowerThan` m/s, in junction `junction`'s box; null when there is none. */
+export function carInBox(network: RoadNetwork, self: AiCar, junction: number, others: readonly AiCar[], slowerThan: number): AiCar | null {
   const half = network.boxHalf + BOX_MARGIN;
   const centreX = network.junctionX[junction]!;
   const centreZ = network.junctionZ[junction]!;
   for (let index = 0; index < others.length; index++) {
     const other = others[index]!;
     if (other.id === self.id) continue;
-    if (Math.abs(other.x - centreX) < half && Math.abs(other.z - centreZ) < half && hypot2(other.vx, other.vz) < slowerThan) return true;
+    if (Math.abs(other.x - centreX) < half && Math.abs(other.z - centreZ) < half && hypot2(other.vx, other.vz) < slowerThan) return other;
   }
-  return false;
+  return null;
 }
 
 /**
@@ -179,6 +179,11 @@ export class StandingPass {
     return hypot2(other.vx, other.vz) < STANDING_SPEED && !(seconds - this.drivenAt[other.id]! < DRIVEN_SECONDS);
   }
 
+  /** Whether `other` will not go by itself: it stands for good, or waits its own turn to go round a standing car (two that stand in each other's way would wait for ever). */
+  private staysPut(other: AiCar, seconds: number): boolean {
+    return this.waits[other.id] === 1 || this.standsForGood(other, seconds);
+  }
+
   /** Whether the way round the car standing `ahead` m on is open now, `delay` s of getting under way counted; then its lane and its end are the car's. */
   private wayRound(self: AiCar, route: TripRoute, arc: number, ahead: number, others: readonly AiCar[], seconds: number, delay: number): boolean {
     const id = self.id;
@@ -191,9 +196,15 @@ export class StandingPass {
     const back = end + PARK_SWING;
     const time = back / PASS_SPEED + delay;
     if (!this.junctionsAllow(self, route, arc, back, time, others, seconds)) return false;
-    const lane = this.laneRound(self, back, others);
-    if (this.lanes.blockaded || end < free - PASS_TAIL + CLEAR_AHEAD || this.offLine(route, arc + end)) {
+    if (end < free - PASS_TAIL + CLEAR_AHEAD || this.offLine(route, arc + end)) {
       this.waits[id] = 0;
+      return false;
+    }
+    const lane = this.laneRound(self, back, others, seconds, false);
+    if (this.lanes.blockaded) {
+      // A queue at a light drives off: only what stays put shuts the way for good.
+      this.laneRound(self, back, others, seconds, true);
+      if (this.lanes.blockaded) this.waits[id] = 0;
       return false;
     }
     if (this.personOnRoad(back) || this.someoneComes(self, lane, back, time, others, seconds)) return false;
@@ -237,8 +248,9 @@ export class StandingPass {
         }
         if (lightState(junction, phase, seconds + time) !== LIGHT.green) return false;
       }
-      if (arc + back > route.boxArc[signal]! && carInBox(this.network, self, junction, others, Infinity)) {
-        this.waits[self.id] = 0;
+      const inBox = arc + back > route.boxArc[signal]! ? carInBox(this.network, self, junction, others, Infinity) : null;
+      if (inBox !== null) {
+        if (this.staysPut(inBox, seconds)) this.waits[self.id] = 0;
         return false;
       }
     }
@@ -252,13 +264,13 @@ export class StandingPass {
     return Math.abs(this.left) > OFF_LINE;
   }
 
-  /** The lane (m left of the route) `WreckPass` takes past what stands on the next `back` m: each car noted so that the room the racers keep from it (`PASS_CLEAR`) is what a car turned as it is needs. */
-  private laneRound(self: AiCar, back: number, others: readonly AiCar[]): number {
+  /** The lane (m left of the route) `WreckPass` takes past what stands on the next `back` m: each car noted so that the room the racers keep from it (`PASS_CLEAR`) is what a car turned as it is needs. `stayingOnly`: only the cars that stay put are noted. */
+  private laneRound(self: AiCar, back: number, others: readonly AiCar[], seconds: number, stayingOnly: boolean): number {
     const { line, lanes, network } = this;
     lanes.begin(self.id, 0);
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
-      if (other.id === self.id || hypot2(other.vx, other.vz) >= STANDING_SPEED) continue;
+      if (other.id === self.id || hypot2(other.vx, other.vz) >= STANDING_SPEED || (stayingOnly && !this.staysPut(other, seconds))) continue;
       this.place(other.x, other.z);
       const lateral = this.left - network.laneOffset;
       if (this.along > back || Math.abs(lateral) > network.boxHalf) continue;
@@ -282,14 +294,14 @@ export class StandingPass {
     return this.along > -NOSE_OVERHANG && this.along < back + PERSON_GAP && Math.abs(this.left - this.network.laneOffset) < this.network.boxHalf;
   }
 
-  /** Whether a car that moves or is on its trip is in the pass's lane, or comes into it within `time` s: along its own route at the cruise or faster, a car traffic does not drive straight on as it goes. */
+  /** Whether a car that moves or is on its trip is in the pass's lane, or comes into it within `time` s: along its own route at the cruise or faster, a car traffic does not drive straight on as it goes. One that waits its own turn to go round a standing car is only looked for where it stands: whichever of two such asks first goes first. */
   private someoneComes(self: AiCar, lane: number, back: number, time: number, others: readonly AiCar[], seconds: number): boolean {
     const { sample } = this;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
       if (other.id === self.id || this.standsForGood(other, seconds)) continue;
       const speed = hypot2(other.vx, other.vz);
-      const route = seconds - this.drivenAt[other.id]! < DRIVEN_SECONDS ? this.routes[other.id]! : null;
+      const route = this.waits[other.id] === 0 && seconds - this.drivenAt[other.id]! < DRIVEN_SECONDS ? this.routes[other.id]! : null;
       const reach = route === null ? time * speed : Math.min(time * Math.max(CRUISE_SPEED, speed), this.runsReds[other.id] === 1 ? Infinity : this.metresToRed(route, this.arc[other.id]!, time, seconds));
       if (hypot2(other.x - self.x, other.z - self.z) > reach + back + FOLLOW_GAP) continue;
       this.place(other.x, other.z);
