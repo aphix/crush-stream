@@ -37,18 +37,17 @@ Each a lane of its own:
   tipping (measured 2026-12-25, `runWall` with `after` 10 s; the sedan, wagon, coupe, pickup and police car had no hub inside
   1.5 s after the hit at 16 to 90 km/h, the hatchback was not read); the derby lift-off judged by how far the escape moved the
   car, not by its top speed; `LooseBatch`'s rows were never seen red (before it merges).
-- **Two rare ones in the open world's people** (found by reading, 2026-12-26, not measured). What a knock frees is free from the
-  tick each peer's brain hears it (the host five ticks after it, somebody who joins later four), and others' decisions read it: her
-  seat (`knockResident`), an arrested person's (`takeIntoCustody`), the car of someone run down (`dropCarLeg`). A decision about the
-  same place within that half second can go another way on a guest; the cure would free all three on the shared reaction tick.
-  And a neighbour picked for a talk is held from then through the visitor's whole walk (`pullOut`): with a shift to go to she can
-  be over an hour late, and is then not sent.
 - **Arms fold into the chest at three of the four holds of a car door** (measured 2026-12-27, the deepest the skin crosses itself at the shoulder, any body, mm: man, woman, suit, stout man): pulling it open 22, 14, 32, 35;
   pulling it shut 24, 18, 24, 22; shoving it shut 25, 17, 31, 37. Deeper than before the hands were put on the door for the suit (pulling it open 27, shoving it shut 22) and the woman (pulling it open 5), shallower for others. The push from the seat (8, 7, 13, 23) has a row; these have none.
 - **A guest sees an arrested pair jump once** (measured 2026-12-27 on the city's own map, 232 arrests with the cop's car within 30 m): its own law walks the two toward the station until the host's word that they get into the car,
   and they are then at the car's door at once: 19 m at the median, under 6 in one of ten, over 50 in one of ten, 81 at most. The cure is the host's word of the car at the cuffs, so that every peer walks them to it.
 - **A cop and his suspect late at the patrol car** (same measure): 38 of 270 are not at the car in `CAR_BOARD_SECONDS` and walk to the station instead (80 before 2026-12-27). None of them stands still; probably the car is over the street and the way
   by the crossings long (not looked at one by one). And 10 of 260 walks to a car and 8 from one still go through another parked car near it (103 and at least 67 before): `FootCops` knows the sidewalks' nodes and the buildings, not the parked cars.
+- **A guest who hears of a knock over 3.5 s late computes another city from then on**, and nothing puts it right but joining again: the
+  society's events are due 6 s after they happen on every machine (`EVENT_LEAD_TICKS`), its plans are made 2 s ahead, and one heard later is applied when it is heard.
+  A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.
+- **Who is late for work** (measured 2026-12-27, 150 people, 32 game days, nobody disturbed): of 88 shifts a day 21 begin over 15 game minutes late (72 on average) and to 19 nobody goes. A neighbour held by a talk (`pullOut`) is
+  2 of them in all 32 days (16 and 62 minutes), so that hold was left as it is; what holds the others was not looked at.
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

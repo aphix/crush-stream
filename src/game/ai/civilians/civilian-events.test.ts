@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
-import { applyIndividualEvents, applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { buildFixtureMap, costOfWalk, placeNamed } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
@@ -10,7 +10,7 @@ import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { newCast, societyMap } from "./society-scenes.test-util.ts";
+import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { createCityState } from "./society.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
 import { PathFinder } from "./walk-path.ts";
@@ -71,13 +71,13 @@ describe("given a civilian partway along a walk when a car runs them down", () =
 
   it("when the hospital days pass, then they are home and well again at the tick half a game day after the hit and not before", () => {
     const home = intAt(state, walker, RESIDENT_INT.home);
-    computeTick(state, hitTick);
-    expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag after the hit").toBe(FLAG.hurt);
+    runTicks(state, EVENT_LEAD_TICKS + 1);
+    expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag once the knock reaches the society").toBe(FLAG.hurt);
     expect(intAt(state, walker, RESIDENT_INT.place), "where they lie").toBe(home);
     expect(intAt(state, walker, RESIDENT_INT.nextDecisionTick), "tick they are back (half a game day, 1440 ticks)").toBe(hitTick + 1440);
     expect(historyLines(state, walker)[0], "the log's newest line").toContain("was knocked down outside");
     expect(moodOf(state, walker, hitTick + 1), "mood in hospital").toBe(MOOD.hurt);
-    runTicks(state, 1439 - 1);
+    runTicks(state, 1439 - 1 - EVENT_LEAD_TICKS);
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag the tick before").toBe(FLAG.hurt);
     runTicks(state, 2);
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag at their return").toBe(0);
@@ -100,6 +100,58 @@ describe("given a knock and a wreck three ticks before an hour and a peer who he
     runTicks(peer, 130);
     expect(stateDigest(peer), "state of the late peer past the hour").toBe(stateDigest(host));
     expect(EVENT_LEAD_TICKS, "lead that makes the two agree is over the lateness").toBeGreaterThan(10);
+  });
+});
+
+describe("given someone whose next decision falls four ticks after a car or the police have her", () => {
+  const cases = [
+    ["is run down", EVENT_KIND.knock, 0],
+    ["is arrested for crossing against the light", EVENT_KIND.jaywalk, 0],
+    ["is arrested for a crime", EVENT_KIND.bust, FLAG.wanted],
+  ] as const;
+
+  for (const [what, kind, flags] of cases) {
+    // mutation: sed -i 's/const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);/const reactionTick = Math.max(happened, postTick);/' src/game/ai/civilians/civilian-events.ts
+    it(`when she ${what} and one peer's brain hears of it four ticks on, another's five, then she has made as many decisions on both and their cities are the same`, () => {
+      const hearing = (heard: number): { cast: Cast; decisions: number } => {
+        const cast = newCast(12);
+        const { state, resident, tick } = cast;
+        stageResident(state, resident, { place: placeIn(societyMap, "Rowhome A1-1"), tick, nextDecision: tick + 4, flags });
+        state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.wantedUntilTick] = tick + TICKS_PER_GAME_DAY;
+        state.nextTick = tick;
+        runTicks(state, 40, new Map([[tick + heard, [kind, resident, tick / 2]]]));
+        return { cast, decisions: intAt(state, resident, RESIDENT_INT.decisionCount) };
+      };
+      const [early, late] = [hearing(4), hearing(5)];
+      expect(intAt(early.cast.state, early.cast.resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody), "control: she is held or in hospital").not.toBe(0);
+      expect(early.decisions, "her decisions on the peer that heard first").toBe(late.decisions);
+      expect(stateDigest(early.cast.state), "state of the peer that heard first").toBe(stateDigest(late.cast.state));
+    });
+  }
+});
+
+describe("given a game day of a hundred people in which one of them on her walk is run down or arrested every half hour", () => {
+  // mutation: sed -i 's/const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);/const reactionTick = Math.max(happened, postTick);/' src/game/ai/civilians/civilian-events.ts
+  it("when the host's brain hears of each five ticks on, one peer's four and another's ten, then after the day all three have the same city", () => {
+    const HEARD = [5, 4, 10] as const;
+    const peers = HEARD.map(() => createCityState(21, societyMap, 100));
+    const host = peers[0]!;
+    const told: { tick: number; event: readonly number[] }[] = [];
+    for (let tick = 0; tick < TICKS_PER_GAME_DAY; tick++) {
+      for (const [at, state] of peers.entries()) {
+        for (const { tick: struck, event } of told) if (struck + HEARD[at]! === tick) queueEvents(state, tick, event);
+        computeTick(state, tick);
+      }
+      if (tick % 60 !== 30) continue;
+      const kind = tick % 120 === 30 ? EVENT_KIND.knock : EVENT_KIND.jaywalk;
+      for (let resident = host.cast.length; resident < host.capacity; resident++) {
+        if (!legPositionAt(host, resident, tick / 2, pose)) continue;
+        told.push({ tick, event: [kind, resident, tick / 2] });
+        break;
+      }
+    }
+    expect(told.length, "control: people run down or arrested").toBeGreaterThan(20);
+    for (const [at, state] of peers.entries()) expect(stateDigest(state), `city of the peer that hears ${HEARD[at]} ticks on`).toBe(stateDigest(host));
   });
 });
 
@@ -215,13 +267,13 @@ describe("given a car wrecked outside the garage while the mechanic is at work",
   const neighbour = placeNamed(map, "Rowhome C2-1");
   const state = freshCity();
   const hector = state.cast.findIndex((resolved) => resolved.member.key === "hector");
-  stepUntil(state, 3 * TICKS_PER_GAME_DAY, () => intAt(state, hector, RESIDENT_INT.place) === garage && intAt(state, hector, RESIDENT_INT.arriveTick) <= state.nextTick - 1 && intAt(state, hector, RESIDENT_INT.nextDecisionTick) > state.nextTick + 10);
+  stepUntil(state, 3 * TICKS_PER_GAME_DAY, () => intAt(state, hector, RESIDENT_INT.place) === garage && intAt(state, hector, RESIDENT_INT.arriveTick) <= state.nextTick - 1 && intAt(state, hector, RESIDENT_INT.nextDecisionTick) > state.nextTick + EVENT_LEAD_TICKS + 10);
 
-  it("when the crash is reported, then the mechanic comes out of the garage to the wreck", () => {
+  it("when the crash reaches the society, then the mechanic comes out of the garage to the wreck", () => {
     const tick = state.nextTick;
     expect(intAt(state, hector, RESIDENT_INT.legPurpose), "what he was doing before").not.toBe(PURPOSE.mechanicOut);
     queueEvents(state, tick, [EVENT_KIND.wreck, neighbour, tick / 2]);
-    computeTick(state, tick);
+    runTicks(state, EVENT_LEAD_TICKS + 1);
     expect(intAt(state, hector, RESIDENT_INT.fromPlace), "where he came from").toBe(garage);
     expect(intAt(state, hector, RESIDENT_INT.place), "where he is going").toBe(neighbour);
     expect(intAt(state, hector, RESIDENT_INT.legPurpose), "what he is going for").toBe(PURPOSE.mechanicOut);
@@ -292,7 +344,7 @@ describe("given two civilians in a fight", () => {
     applyReactionEvents(state, fought);
     expect(intAt(state, resident, RESIDENT_INT.fightTick), "control: he is in the fight").not.toBe(NEVER_TICK);
     queueEvents(state, fought, [EVENT_KIND.knock, neighbour, fought / 2]);
-    applyIndividualEvents(state, fought + EVENT_LEAD_TICKS);
+    applyReactionEvents(state, fought + EVENT_LEAD_TICKS);
     expect(intAt(state, neighbour, RESIDENT_INT.fightTick), "the one knocked").toBe(NEVER_TICK);
     expect(intAt(state, resident, RESIDENT_INT.fightTick), "her partner").toBe(NEVER_TICK);
   });

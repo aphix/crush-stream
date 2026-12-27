@@ -23,9 +23,13 @@ Web Worker both import.
   and the start hour comes from the seed.
 - **Feedback.** Host events change the society: a `knock` (a civilian run down: hospital for half a game day, hurt, the corner
   feared), a `wreck` (a building hit hard: its place closes for two game days, its staff are laid off, and everyone in it, or on the way to it, decides again at once: they go home or on, as at closing time), and the street's own `crime`,
-  `bust`, `push` and `fight` (see "Interactions, crime and seats"). An event at time `t` changes the civilian it names at once, everyone
-  drawn into it (witnesses, a fight's two, a crime's victims) `EVENT_LEAD_TICKS` after it, and the rest of the society at the first hour
-  tick after that, so a peer that hears it up to that late applies it on the same tick as the host.
+  `bust`, `push` and `fight` (see "Interactions, crime and seats"). An event at time `t` changes the civilian it names and everyone
+  drawn into it (witnesses, a fight's two, a crime's victims) `EVENT_LEAD_TICKS` (6 s) after it, and the rest of the society at the first hour
+  tick after that, so a peer that hears it up to that late applies it on the same tick as the host. Of the events due at one tick, those they name change first, then the ones drawn in, so nobody lying in the street is a
+  witness or phones (`applyReactionEvents`). Nothing of it may change a row sooner:
+  a decision that fell between the ticks two peers heard of a knock used to part their cities for good, once a game day. Until then her row is
+  the one she had; what a player sees goes by the event itself: she is off the street (`isOffStreet`), run down for the law (`isRunDown`), the
+  car she was walking to stays parked (`driverStopped`), and who fought her stands still.
 
 `CivilianRemote` is the main thread's end: it posts one plan per tick `PLAN_LEAD_TICKS` ahead to the worker and mirrors the city;
 a tick whose answer is not back when due is computed inline by the same step.
@@ -154,7 +158,8 @@ in an `alongside` triple of the same seconds right after it (none: a player's wa
 A client has no crowd until it hears a message. It runs the host's crowd time on its own clock the way the snapshot clock does (the
 least local-minus-host gap seen, a 1 ms creep up per message), `INTERP_DELAY` behind, where the cars it draws are. A client that
 joins late replays the log's events at the ticks they happened in, so its society equals the host's; an event ahead of its clock waits
-for it. The brain is told of a heard event by posting it with the next plan tick not yet asked of the worker.
+for it. The brain is told of an event ahead of the next tick it has not planned (`CivilianRemote.tell`), and is asked for no tick with it: a burst of
+events would run the plans on past the tick its last ones are due.
 
 ## Look-at
 

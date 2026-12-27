@@ -10,8 +10,8 @@ import { droop, FLANK_UP_Y, SPRINGS, UPRIGHT_UP_Y } from "./car-suspension.ts";
 import { carClass } from "./vehicle-classes.ts";
 import { EPICENTER } from "../deform/epicenter.ts";
 import { REST_SPEED } from "../kernel/constants.ts";
-import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_POINT_REACH, S_LIFTING, N, DIR, TYRE, GRIP, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, carrier, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
-import { readBelly, bodyContact, crossedPlanFromSide, readPoints, loadPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
+import { G, POINT_X, POINT_Y, POINT_Z, BELLY_ABSENT, SEGS, CONTACTS, TOUCH, RESTITUTION, BOUNCE_V, WALL_CRUSH, CLIMB_NY, centreOfMass, _dq, _eul, UP, _up, _fd, YAW_HOLD, _x, _z, _vp, _tn, R, _lift, _s, S_J, S_JD, S_REACH, S_WEIGHT, S_PEN, S_LIFTING, N, DIR, TYRE, GRIP, SOFT, HUB, SLOT, OWN, FOLLOW, SINK, PRESS, SHARE, ASK, ACC, FIRST, ROOM, DEMAND, SUMF, CLOSING, CUT, GAPV, SPECULATIVE_GAP, CLEAR_ROUND, PASSES, REST_PASSES, pushes, SOLVE_MOVE_G, GROUND_LIFT_V, LEFT, UNDER, HELD, RATIO, FRA, REST, DYN, RIMP, _lv, _lw, _vMove, _dvSolve, BX, BY, BZ, BRISE, BPATCH, UNREAD, MU, NOTED, CLOSE_FIRST, CRUSH_POINT, _crushPoint, _crushNormal, _crushBack, GIVEN, GIVEN_STRIDE, body, bindBody, moveBody, standAtCentre, placeBody, carrier, pointVel, give, reach, weightClosing, springPushes } from "./car-air-body.ts";
+import { readBelly, bodyContact, crossedPlanFromSide, readPoints, pointsOf, layPoints, beginContacts, _e, wheelsAt, worldWheels, hardContactNear, landing, onWreckTop, readTyreSides, wreckShares, ROW_WHEEL } from "./car-air-points.ts";
 import { centreLift, centreY, massCentroid } from "./car-cage-rig.ts";
 import { store3d } from "../kernel/store.ts";
 import { rigidPress, SCRATCH_MIN_SLIP } from "./paint-scrapes.ts";
@@ -734,39 +734,6 @@ export function wreckCentre(car: Pick<DeformableCar, "deform" | "frame" | "group
 }
 
 /**
- * The static surface's highest over a box holding every loaded point's slice travel, the points armed about the body's own centre as
- * `armOf` arms them (a wreck's: its masses'), each moving at most the body's plan speed plus its turn at the farthest point. The raster's
- * answer (`staticTop` cells only) never falls as the box grows, so a point above it by its descent is clear by its own read too.
- */
-function centredTop(statics: Surface, turnRate: number, dt: number, pointEnd: number): number {
-  const { v } = body;
-  const c = body.centre;
-  let xMin = Infinity;
-  let xMax = -Infinity;
-  let zMin = Infinity;
-  let zMax = -Infinity;
-  let reach2 = 0;
-  for (let i = 0; i < pointEnd; i++) {
-    const x = POINT_X[i]! - c.x;
-    const y = POINT_Y[i]! - c.y;
-    const z = POINT_Z[i]! - c.z;
-    const rx = _e[0]! * x + _e[3]! * y + _e[6]! * z;
-    const rz = _e[2]! * x + _e[5]! * y + _e[8]! * z;
-    xMin = Math.min(xMin, rx);
-    xMax = Math.max(xMax, rx);
-    zMin = Math.min(zMin, rz);
-    zMax = Math.max(zMax, rz);
-    reach2 = Math.max(reach2, x * x + y * y + z * z);
-  }
-  const pad = (hypot2(v.x, v.z) + turnRate * Math.sqrt(reach2)) * dt + CLEAR_ROUND;
-  const x0 = centreOfMass.x + xMin - pad;
-  const x1 = centreOfMass.x + xMax + pad;
-  const z0 = centreOfMass.z + zMin - pad;
-  const z1 = centreOfMass.z + zMax + pad;
-  return Math.max(staticTop(statics, x0, x1, z0, z1, true), solidTop(x0, x1, z0, z1));
-}
-
-/**
  * Of the wheels in `mask` (`wheelsAt`), those whose tread meets the surface under it: that surface's normal at least `minUp` along the
  * body's up (`q`). With `UPRIGHT_UP_Y`, a car lying on its side has its tyres' flanks on the ground and one up a kicker's steep face has
  * its treads on it; with `FLANK_UP_Y`, only a tyre lying flat on its side is off its tread.
@@ -930,15 +897,16 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   const statics = activeGround();
   const speed = v.length();
   const turnRate = w.length();
-  const bellyFrom = loadPoints(car);
+  const points = pointsOf(car);
+  const bellyFrom = points.bellyFrom;
   const pointEnd = bellyFrom + frame.belly.length;
-  const pointReach = _s[S_POINT_REACH]!;
+  const pointReach = points.reach;
   const bodyReach = pointReach + (speed + turnRate * pointReach) * dt;
   // `EPICENTER.wreckTops`: a wreck takes no row from another wreck's top (`readPoints`, the belly's edges below drop that answer), so only the tops of cars that are not wrecks make it read every point.
   const oldAll = topsTop(car.slot, centreOfMass.x - bodyReach, centreOfMass.x + bodyReach, centreOfMass.z - bodyReach, centreOfMass.z + bodyReach) > -Infinity;
   const readAll = oldAll && !(wreck && EPICENTER.wreckTops === 1 && !(topsTopLive(car.slot, surf.cars, false, centreOfMass.x - bodyReach, centreOfMass.x + bodyReach, centreOfMass.z - bodyReach, centreOfMass.z + bodyReach) > -Infinity));
-  // Where it flipped, every point goes through its own test (no whole-body skip), and `--verify` asks the old way too.
-  const flipped = oldAll && !readAll;
+  // `--verify`: where it flipped, a point it cleared that the old test would have asked is asked the old way too (`GQ.wreckTops`), one the whole-body gate skipped among them.
+  const checkOld = GQ.check && oldAll && !readAll;
   // Every point's slice travel lies within this of the centre of mass: its reach about the body's own centre is at most the stock reach
   // plus that centre's offset from the car's (`readPoints` reads the solids over that square once, if a point needs them).
   const c = body.centre;
@@ -951,12 +919,27 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
   // most the body's plan speed (fall) plus its turn at the farthest point, and `CLEAR_ROUND` covers these axes' rounding against
   // `armOf`'s: a bound on every point's own test, so it clears only what that would.
   let allClear = false;
-  // Each point's own read is bounded by `centredTop`: the box above for a car, about its masses' centre for a wreck.
   let bodyTop = Infinity;
+  const turn = turnRate * shiftedReach;
+  const pad = (hypot2(v.x, v.z) + turn) * dt + CLEAR_ROUND;
+  const descent = (Math.max(0, -v.y) + turn) * dt + SPECULATIVE_GAP + CLEAR_ROUND;
   // The points are measured about the body's own centre (`c`, a wreck's masses'), as `armOf` arms them: about the stock centre the gate cleared what the point test asks.
   if (!readAll) {
-    const turn = turnRate * shiftedReach;
-    const pad = (hypot2(v.x, v.z) + turn) * dt + CLEAR_ROUND;
+    // The one box about them all first, turned with the body: most bodies stand clear by it, and none of their points is read.
+    const { box } = points;
+    const mx = box[0]! - c.x;
+    const my = box[1]! - c.y;
+    const mz = box[2]! - c.z;
+    const midX = centreOfMass.x + _e[0]! * mx + _e[3]! * my + _e[6]! * mz;
+    const midZ = centreOfMass.z + _e[2]! * mx + _e[5]! * my + _e[8]! * mz;
+    const halfX = Math.abs(_e[0]!) * box[3]! + Math.abs(_e[3]!) * box[4]! + Math.abs(_e[6]!) * box[5]! + pad;
+    const halfZ = Math.abs(_e[2]!) * box[3]! + Math.abs(_e[5]!) * box[4]! + Math.abs(_e[8]!) * box[5]! + pad;
+    const low = _e[1]! * mx + _e[4]! * my + _e[7]! * mz - (Math.abs(_e[1]!) * box[3]! + Math.abs(_e[4]!) * box[4]! + Math.abs(_e[7]!) * box[5]!);
+    bodyTop = Math.max(staticTop(statics, midX - halfX, midX + halfX, midZ - halfZ, midZ + halfZ, true), solidTop(midX - halfX, midX + halfX, midZ - halfZ, midZ + halfZ));
+    allClear = bodyTop < centreOfMass.y + low - descent;
+  }
+  if (!allClear || GQ.check) layPoints(points);
+  if (!readAll && !allClear) {
     let xMin = Infinity;
     let xMax = -Infinity;
     let zMin = Infinity;
@@ -978,21 +961,17 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
       if (rz > zMax) zMax = rz;
       if (ry < low) low = ry;
     }
-    const descent = (Math.max(0, -v.y) + turn) * dt + SPECULATIVE_GAP + CLEAR_ROUND;
     const x0 = centreOfMass.x + xMin - pad;
     const x1 = centreOfMass.x + xMax + pad;
     const z0 = centreOfMass.z + zMin - pad;
     const z1 = centreOfMass.z + zMax + pad;
-    const top = Math.max(staticTop(statics, x0, x1, z0, z1, true), solidTop(x0, x1, z0, z1));
-    allClear = !flipped && top < centreOfMass.y + low - descent;
-    bodyTop = allClear || !wreck ? top : centredTop(statics, turnRate, dt, pointEnd);
+    bodyTop = Math.max(staticTop(statics, x0, x1, z0, z1, true), solidTop(x0, x1, z0, z1));
+    allClear = bodyTop < centreOfMass.y + low - descent;
   }
-  // `--verify`: with `wreckTops` a point it cleared that the old test would have asked is asked the old way too (`GQ.wreckTops`), every point is visited for it (no whole-body skip).
-  const checkOld = GQ.check && flipped;
-  // `--verify`: where the whole-body gate cleared every point, the points are read anyway and the rows they would have made are counted (`GQ.allClear`), then forgotten: the run is the one it was.
+  // `--verify`: where the whole-body gate cleared every point, the points are read anyway, each by its own test alone (no `bodyTop`, the bound under check), and the rows they would have made are counted (`GQ.allClear`), then forgotten: the run is the one it was.
   if (GQ.check && allClear) {
     const nearing = body.nearing;
-    const rows = readPoints(0, pointEnd, bellyFrom, n, true, bodyTop, readAll, solidReach, solidReach - shiftedReach, false);
+    const rows = readPoints(0, pointEnd, bellyFrom, n, true, Infinity, readAll, solidReach, solidReach - shiftedReach, checkOld);
     body.nearing = nearing;
     const c = GQ.allClear;
     c.slices++;
@@ -1003,7 +982,7 @@ function stepFreeBody(car: DeformableCar, dt: number): boolean {
       if (wreck) c.wreckRowSlices++;
     }
   }
-  n = readPoints(allClear ? pointEnd : 0, pointEnd, bellyFrom, n, true, bodyTop, readAll, solidReach, solidReach - shiftedReach, checkOld);
+  if (!allClear) n = readPoints(0, pointEnd, bellyFrom, n, true, bodyTop, readAll, solidReach, solidReach - shiftedReach, checkOld);
   // Between two belly points on different patches the belly meets that edge where it crosses (`edgeCross`, the tyres' rule): a car
   // dropped level across a ramp's crest balanced on the row in front of it, the crest 17 cm inside the belly half a metre behind.
   // Over one car's top (one patch) the pan's lines rest on the top's ridge between their points where that stands above both

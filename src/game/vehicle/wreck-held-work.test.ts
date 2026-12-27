@@ -79,13 +79,17 @@ function pictureOf(car: DeformableCar): string {
   return digestOf([...skins, Float64Array.from(stands)]);
 }
 
-/** Has the covers, the hinges, the panes, the sinking and the rounding find their answers afresh when next asked, as if none had been kept. */
+/** Has the covers, the hinges, the panes, the sinking, the rounding and the lists of triangles near the tyres find their answers afresh when next asked, as if none had been kept. */
 function forget(car: DeformableCar): void {
   for (const reads of car["coverReads"]) reads[0] = NaN;
   car["hingesRested"] = false;
   car["glassReadAt"] = -1;
   for (const depths of car["sink"]["depths"]) depths.mesh = -1;
-  for (const tyres of [car["bodyTyres"], car["hoodTyres"]]) if (tyres) tyres["round"]["version"] = -1;
+  for (const tyres of [car["bodyTyres"], car["hoodTyres"]]) {
+    if (!tyres) continue;
+    tyres["round"]["version"] = -1;
+    for (const near of tyres["sagNear"]) near.forget();
+  }
 }
 
 /** `car`'s end that `way` (its own frame) faces is struck. */

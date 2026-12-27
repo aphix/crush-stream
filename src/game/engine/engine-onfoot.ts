@@ -252,11 +252,17 @@ export class OnFootDirector {
     if (!placed) this.host.respawn();
   }
 
+  /** A guest's R at the wheel is on its way to the host, which seats him. */
+  resetSent(): void {
+    this.ride.dropOut();
+  }
+
   /** The trip on foot is over: he is at the wheel of car `car`, with no walker on the street. */
   private sitAtWheel(car: number): void {
     const { ragdolls, seat } = this.host;
     ragdolls.stopWalker();
     this.reset();
+    this.ride.atWheel();
     seat.focus(car);
     seat.mode = "drive";
   }
@@ -270,6 +276,7 @@ export class OnFootDirector {
     if (this.flow.active || !this.host.openWorld() || !this.host.available() || seat.mode !== "drive" || seat.carIndex !== e.car) return false;
     if (ragdolls.ejectWalker(e, this.host.cars()) < 0) return false;
     this.flow.thrownOut(e.car);
+    this.ride.dropOut();
     seat.esc();
     this.cam.unframe();
     this.refusal = null;
@@ -577,6 +584,8 @@ export class OnFootDirector {
     this.settle(wallDt);
     if (!flow.active) {
       this.ride.follow();
+      const { carIndex } = this.host.seat;
+      if (this.host.guest() && this.host.cars()[carIndex] !== undefined && this.ride.unseated(wallDt)) this.begin("exitStarted", carIndex);
       return;
     }
     const { ragdolls } = this.host;
@@ -623,11 +632,20 @@ export class OnFootDirector {
   /** In the seat: he leaves the pool and the wheel of car `index`, the one he left, is in his hands. */
   private seated(index: number): void {
     const { ragdolls, seat } = this.host;
+    const desk = this.host.desk();
+    // The seat was taken from him as he climbed (the car's driver was thrown out): he stands at its door.
+    if (desk !== null && desk.myCar() < 0) {
+      this.flow.thrownOut(index);
+      seat.focus(index);
+      this.ride.gotOut();
+      this.cam.unframe();
+      return;
+    }
     this.endView();
     ragdolls.stopWalker();
     // Back in a car his driver was thrown out of: he is its driver again. In the open world the seat table has seated him (`OpenWorldSeats.getIn` made it driven again); a client's car elsewhere is the host's to say, so for him it is the reset a driver has.
     const car = this.host.cars()[index];
-    if (!this.ride.passenger && car && car.driverOut !== null && this.host.desk() === null) {
+    if (!this.ride.passenger && car && car.driverOut !== null && desk === null) {
       if (this.host.runsCars()) car.driverOut = null;
       else this.host.respawn();
     }
@@ -649,6 +667,7 @@ export class OnFootDirector {
 
   /** A guest waits for the host: begins what its answer allows, or shows why it was refused. In custody he begins nothing and gives up a seat the answer gave him. */
   private settle(wallDt: number): void {
+    if (this.host.guest() && this.flow.phase === "onFoot") this.ride.shedSeat(wallDt);
     if (this.ride.wheelGiven()) {
       this.takeGivenWheel();
       return;

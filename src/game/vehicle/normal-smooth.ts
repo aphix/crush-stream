@@ -203,9 +203,9 @@ export function bakeRestNormals(template: THREE.BufferGeometry, strength: number
  * neighbours' (never across a step sharper than `creaseFor(passes)`, and never across a split crease copy, which shares no edge); the others
  * take their baked `restNormals` (null: the sim's own, as just computed), so an uncrushed panel stays as smooth as the car was built.
  * Reads and writes only the drawn `normal` attribute; a mesh the pass cannot index or whose normals are not floats is left alone.
- * Allocation-free once a mesh's graph is built.
+ * Allocation-free once a mesh's graph is built. `flat` takes the normals the relax starts from: what `smoothNormalsNear` draws a part of the mesh again from.
  */
-export function smoothNormals(geometry: THREE.BufferGeometry, rest: ArrayLike<number>, strength: number, restNormals: Float32Array | null = null): void {
+export function smoothNormals(geometry: THREE.BufferGeometry, rest: ArrayLike<number>, strength: number, restNormals: Float32Array | null = null, flat: Float32Array | null = null): void {
   if (strength <= 0 && !restNormals) return;
   const index = geometry.index;
   const attr = geometry.getAttribute("normal");
@@ -213,12 +213,8 @@ export function smoothNormals(geometry: THREE.BufferGeometry, rest: ArrayLike<nu
   if (!index || !attr || !(attr.array instanceof Float32Array)) return;
   const nor = attr.array;
   const graph = neighboursOf(index.array, rest, attr.count);
-  roundRaw(pos, rest, graph, nor, strength, restNormals, null, attr.count);
-}
-
-/** The raw normals of the first `n` vertices of `among` (null: of the mesh) drawn round: the moved ones relaxed, the others at rest. */
-function roundRaw(pos: ArrayLike<number>, rest: ArrayLike<number>, graph: Neighbours, nor: Float32Array, strength: number, restNormals: Float32Array | null, among: Int32Array | null, n: number): void {
-  const count = gatherMoved(pos, rest, graph.moved, nor, restNormals, among, n);
+  const count = gatherMoved(pos, rest, graph.moved, nor, restNormals, null, attr.count);
+  flat?.set(nor);
   if (count === 0 || strength <= 0) return;
   // Run only on the tiers that smooth (`SMOOTHING_TIER`): the governors read it as render, which a tier changes, not as sim.
   const t0 = tierWorkStart();
@@ -229,20 +225,22 @@ function roundRaw(pos: ArrayLike<number>, rest: ArrayLike<number>, graph: Neighb
 
 /** Past this share of the mesh in reach of the change, the whole mesh is drawn round instead: listing the reach stops paying. */
 const NEAR_SHARE = 0.4;
-/** The vertices in reach of a change, a mark per vertex and the drawn normals of the outermost ones: scratch every mesh shares, grown to the largest. */
-const _near = { region: new Int32Array(0), marked: new Uint8Array(0), kept: new Float32Array(0), drawn: 0 };
+/** The slider's end: the most edges a change reaches are counted for it. */
+const STRONGEST = 2;
+/** The vertices in reach of a change, a mark per vertex, how many of them lie within so many edges of it, and the normals between two passes: scratch every mesh shares, grown to the largest. */
+const _near = { region: new Int32Array(0), marked: new Uint8Array(0), ends: new Int32Array(2 * passesFor(STRONGEST) + 1), between: new Float32Array(0) };
 
 function growNear(vertexCount: number): void {
   if (_near.region.length >= vertexCount) return;
   _near.region = new Int32Array(vertexCount);
   _near.marked = new Uint8Array(vertexCount);
-  _near.kept = new Float32Array(vertexCount * 3);
+  _near.between = new Float32Array(vertexCount * 3);
 }
 
-/** Lists in `_near.region` the `n` `changed` vertices, then those within `rings` edges of them, ring by ring; how many, or -1 past `most`. `_near.drawn`: how many of them lie within `drawnRings`. */
-function listAround(graph: Neighbours, changed: ArrayLike<number>, n: number, drawnRings: number, rings: number, most: number): number {
+/** Lists in `_near.region` the `n` `changed` vertices, then those within `rings` edges of them, ring by ring (`_near.ends`); false past `most` of them. */
+function listAround(graph: Neighbours, changed: ArrayLike<number>, n: number, rings: number, most: number): boolean {
   const { start, to } = graph;
-  const { region, marked } = _near;
+  const { region, marked, ends } = _near;
   let count = 0;
   for (let k = 0; k < n; k++) {
     const v = changed[k]!;
@@ -263,17 +261,17 @@ function listAround(graph: Neighbours, changed: ArrayLike<number>, n: number, dr
       }
     }
     from = end;
-    if (ring === drawnRings) _near.drawn = count;
+    ends[ring] = count;
   }
   for (let k = 0; k < count; k++) marked[region[k]!] = 0;
-  return count <= most ? count : -1;
+  return count <= most;
 }
 
 /**
- * A mesh drawn round whole before the `n` `changed` vertices moved, drawn round again only where that shows: every normal is the whole pass's (`computeNormalsFast`, `smoothNormals`) to the bit.
- * A move turns raw normals one edge away and each relax pass carries that one edge further; those read raw normals as many edges further out again, whose drawn ones are put back. False, nothing written: draw it whole.
+ * A mesh drawn round from `flat` before the `n` `changed` vertices moved, drawn round again only where that shows: every normal, and `flat`'s, is the whole pass's (`computeNormalsFast`, `smoothNormals`) to the bit.
+ * A move turns the flat normals one edge away and shows one edge further for each relax pass; a pass is run as far out as those after it read. False, nothing written: draw it whole.
  */
-export function smoothNormalsNear(geometry: THREE.BufferGeometry, rest: ArrayLike<number>, strength: number, restNormals: Float32Array | null, changed: ArrayLike<number>, n: number): boolean {
+export function smoothNormalsNear(geometry: THREE.BufferGeometry, rest: ArrayLike<number>, strength: number, restNormals: Float32Array | null, flat: Float32Array, changed: ArrayLike<number>, n: number): boolean {
   const index = geometry.index;
   const attr = geometry.getAttribute("normal");
   if (!index || !attr || !(attr.array instanceof Float32Array)) return false;
@@ -281,12 +279,21 @@ export function smoothNormalsNear(geometry: THREE.BufferGeometry, rest: ArrayLik
   const passes = passesFor(strength);
   const graph = neighboursOf(index.array, rest, attr.count);
   growNear(attr.count);
-  const count = listAround(graph, changed, n, 1 + passes, 1 + 2 * passes, attr.count * NEAR_SHARE);
-  if (count < 0) return false;
-  const { region, kept, drawn } = _near;
-  for (let k = drawn; k < count; k++) for (let c = 0; c < 3; c++) kept[k * 3 + c] = nor[region[k]! * 3 + c]!;
-  computeNormalsOf(geometry, region, count);
-  roundRaw(geometry.getAttribute("position").array, rest, graph, nor, strength, restNormals, region, count);
-  for (let k = drawn; k < count; k++) for (let c = 0; c < 3; c++) nor[region[k]! * 3 + c] = kept[k * 3 + c]!;
+  if (!listAround(graph, changed, n, 2 * passes, attr.count * NEAR_SHARE)) return false;
+  const { region, ends, between } = _near;
+  const pos = geometry.getAttribute("position").array;
+  computeNormalsOf(geometry, flat, region, ends[1]!);
+  const t0 = tierWorkStart();
+  let from = flat;
+  for (let pass = 1; pass <= passes; pass++) {
+    const reach = ends[2 * passes + 1 - pass]!;
+    const into = pass === passes ? nor : from === graph.scratch ? between : graph.scratch;
+    const moved = gatherMoved(pos, rest, graph.moved, from, restNormals, region, reach);
+    for (let k = 0; k < reach; k++) for (let c = region[k]! * 3, end = c + 3; c < end; c++) into[c] = from[c]!;
+    smoothPass(from, graph, moved, into, creaseFor(passes));
+    from = into;
+  }
+  attr.needsUpdate = true;
+  bookTierWork(t0);
   return true;
 }

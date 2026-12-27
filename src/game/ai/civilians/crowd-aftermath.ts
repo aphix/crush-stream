@@ -79,7 +79,7 @@ export class CrowdAftermath {
       if (!(this.ambulanceDue[resident]! <= seconds)) continue;
       let due = this.ambulanceDue[resident]!;
       while (due <= seconds) {
-        if (ambulanceCaller(state, resident, tickAt(due)) !== NO_PLACE) {
+        if (ambulanceCaller(state, resident, tickAt(due), true) !== NO_PLACE) {
           events.logHostEvent(EVENT_KIND.ambulance, resident, due);
           this.onAmbulanceCall?.(this.ambulanceX[resident]!, this.ambulanceZ[resident]!, due, resident);
           due = Infinity;

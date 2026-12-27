@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAT_GROUND } from "../world/ground.ts";
+import { FLAT_GROUND, Ground } from "../world/ground.ts";
 import { CarCover } from "./car-cover.ts";
 import { hidingSight, occluder, type Occluder, type Sight } from "./spectate-cam.ts";
 
@@ -17,6 +17,19 @@ const EYE_MOVED_M = 0.3;
 const CUT_BACK_M = 30;
 /** More cars than a frame's test budget, all behind the building. */
 const CROWD = 12;
+/** The eye rides from this far (m) on one side to as far on the other, so far a frame. */
+const RIDE_M = 24;
+const RIDE_STEP_M = 0.5;
+
+/** Flat ground with two blocks 30 m high standing in it 20 m ahead, 8 m apart. */
+class TwoHills extends Ground {
+  constructor() {
+    super();
+    this.addPlane(0, -1e4, 1e4, -1e4, 1e4, Infinity);
+    this.addPlane(30, -24, -4, 15, 25, Infinity);
+    this.addPlane(30, 4, 24, 15, 25, Infinity);
+  }
+}
 
 function sightOf(...occ: Occluder[]): Sight {
   return { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ };
@@ -55,6 +68,15 @@ describe("given a car 60 m down the road behind a building, and a camera at the 
     expect(ask(cover, sight, BESIDE), "beside the building").toBe(false);
   });
 
+  // mutation: sed -i '/^      this.metAt.fill(0);$/d' src/game/present/car-cover.ts
+  it("when the course's solids are then others, the building not among them, and the eye moves past the bound, then the car is visible: the building is not asked again", () => {
+    const cover = new CarCover();
+    aimed(cover, 0);
+    expect(ask(cover, sight), "the control: behind the building").toBe(true);
+    aimed(cover, EYE_MOVED_M);
+    expect(ask(cover, hidingSight(sightOf())), "on open ground").toBe(false);
+  });
+
   it("when the camera cuts to another view of the same hidden car, then every car counts visible that frame and the verdict is found again the next", () => {
     const cover = new CarCover();
     aimed(cover, 0);
@@ -76,6 +98,45 @@ describe("given a car 60 m down the road behind a building, and a camera at the 
     for (let i = 0; i < CROWD; i++) ask(cover, sight, BEHIND, i);
     expect(cover.tests, "the next frame tests the rest").toBe(CROWD);
   });
+
+  // mutation: sed -i 's/const again = state === HIDDEN \&\& this.behind(i, sight, cx, cy, cz, radius, false);/const again = false;/' src/game/present/car-cover.ts
+  it("when the eye moves past the bound with more cars hidden than a frame tests, then the building that hid them is asked first: all are hidden that frame, and no sight line is looked along", () => {
+    const cover = new CarCover();
+    for (let frame = 0; frame < 2; frame++) {
+      aimed(cover, 0);
+      for (let i = 0; i < CROWD; i++) ask(cover, sight, BEHIND, i);
+    }
+    const looked = cover.samples;
+    aimed(cover, EYE_MOVED_M);
+    let hidden = 0;
+    for (let i = 0; i < CROWD; i++) hidden += Number(ask(cover, sight, BEHIND, i));
+    expect(hidden).toBe(CROWD);
+    expect(cover.samples - looked, "samples along whole lines").toBe(0);
+  });
+
+  // mutation: sed -i 's/if (o === null ? solid(s, x, y, z, step \/ 2, NO_OCCLUDERS) : inside(o, x, y, z, step \/ 2)) return k;/return k;/' src/game/present/spectate-cam.ts
+  const buildings = sightOf(occluder(-14, 20, 0, 10, 5, false, 0, 30), occluder(14, 20, 0, 10, 5, false, 0, 30));
+  for (const [solids, street] of [["buildings", buildings], ["hills", { ...sightOf(), ground: new TwoHills() }]] as const) {
+    it(`when the eye rides across the street before two ${solids} with a gap between them, then it never takes the car for hidden where a cover asked for the first time sees it, and does take it so behind each`, () => {
+      const cover = new CarCover();
+      const at = (x: number, asked: CarCover): boolean => {
+        asked.aim(x, EYE_Y, 0, 0, 0, 1, true);
+        return ask(asked, hidingSight(street));
+      };
+      const hiddenAt: number[] = [];
+      let seen = 0;
+      for (let x = -RIDE_M; x <= RIDE_M; x += RIDE_STEP_M) {
+        const inView = !at(x, new CarCover());
+        if (at(x, cover)) {
+          hiddenAt.push(x);
+          expect(inView, `the eye at x ${x}: taken for hidden in full view`).toBe(false);
+        }
+        if (inView) seen++;
+      }
+      expect(seen, "the control: places the car is in view from").toBeGreaterThan(0);
+      expect([Math.min(...hiddenAt) < 0, Math.max(...hiddenAt) > 0], "hidden behind the left one and the right one").toEqual([true, true]);
+    });
+  }
 
   it("when a car in view is asked again the next frame with the eye moved, then it is taken for visible without a test", () => {
     const cover = new CarCover();
