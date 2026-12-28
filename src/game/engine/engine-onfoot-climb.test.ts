@@ -37,6 +37,27 @@ describe("given every way up a roof in four seeds of the city", () => {
     expect(wrong.slice(0, 4)).toEqual([]);
   });
 
+  // mutation: sed -i 's/^    if (at.feet > skip.from \&\& at.feet < skip.to) at.feet = .*;$/    void before;/' src/game/engine/engine-onfoot-climb.ts
+  it("when he goes up and down a hatch, then in no frame is he in the closed dark between the top room's ceiling and the roof, where he could let go and be shut in", () => {
+    const wrong: string[] = [];
+    const hatches = ways.filter((way) => way.skip !== undefined);
+    expect(hatches.length, "hatches").toBeGreaterThan(20);
+    for (const way of hatches) {
+      const climb = new OnFootClimb();
+      const foot = wayPoint(way, 0, LADDER.climber);
+      const { from, to } = way.skip!;
+      const inTheDark = (up: number): boolean => {
+        for (let at = 0; at < PATIENCE_S && climb.step(FRAME, up, 0, false); at += FRAME) if (climb.at.feet > from && climb.at.feet < to) return true;
+        return false;
+      };
+      climb.begin(way, foot.x, way.foot, foot.z, 0);
+      if (inTheDark(1)) wrong.push(`${nameOf(way)}: on the way up`);
+      climb.begin(way, way.topX, way.top, way.topZ, 0);
+      if (inTheDark(-1)) wrong.push(`${nameOf(way)}: on the way down`);
+    }
+    expect(wrong.slice(0, 4)).toEqual([]);
+  });
+
   // mutation: sed -i 's/^    if (Math.abs(aside) > ASIDE/    if (Math.abs(aside) > 9/' src/game/engine/engine-onfoot-climb.ts
   it("when he is level with a landing and pushes aside, then he stands on it, and from there he can take hold again", () => {
     const wrong: string[] = [];

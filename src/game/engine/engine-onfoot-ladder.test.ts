@@ -59,7 +59,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   beforeEach(() => rig.freshAtWheel());
   afterAll(() => rig.dispose());
 
-  // mutation: sed -i 's/^      this.touch(doll, 0);/      void 0;/' src/game/present/ragdoll-walker.ts
+  // mutation: sed -i 's/^  return own - ground < OFF_THE_GROUND ? ground : own;/  return ground;/' src/game/engine/engine-onfoot-hands.ts
   it("when he climbs a wall ladder and two fire escapes from the street, then he stands on each roof, walks about on it, and climbs down to the street again", () => {
     for (const way of [...waysOf(WAY.ladder, 1), ...waysOf(WAY.escape, 2)]) {
       const name = lots.places[way.place]!.name;
@@ -78,7 +78,7 @@ describe("given the real engine in the open world, its player on foot at the lad
     }
   });
 
-  // mutation: sed -i 's/^    if (at.feet > skip.from && at.feet < skip.to) at.feet = .*;$/    void before;/' src/game/engine/engine-onfoot-climb.ts
+  // mutation: sed -i 's/^  return own - ground < OFF_THE_GROUND ? ground : own;/  return ground;/' src/game/engine/engine-onfoot-hands.ts
   it("when he goes down a hatch from a roof, then he stands in the top room, and up again on the roof", () => {
     const way = waysOf(WAY.hatch, 1)[0]!;
     standAt(way.topX, way.top, way.topZ, detAtan2(-way.outX, -way.outZ));
@@ -90,7 +90,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   });
 
   // mutation: sed -i 's/^      this.host.ragdolls.walker.fall(0, 0);/      this.host.ragdolls.walker.stepOff();/' src/game/engine/engine-onfoot-interact.ts
-  it("when he lets go half way up, then he falls: off the ladder at once, and down on the street in the end", () => {
+  it("when he lets go half way up, then he drops as a thing does, upright and no faster, and is down on the street in the end", () => {
     const way = waysOf(WAY.ladder, 1)[0]!;
     atFoot(way);
     rig.press("KeyE");
@@ -101,8 +101,9 @@ describe("given the real engine in the open world, its player on foot at the lad
     expect(from, "well up it").toBeGreaterThan(2.5);
     rig.press("KeyE");
     rig.run(0.3);
-    expect(["leap", "down"], "falling").toContain(rig.walker().state);
-    expect(feet(), "lower already").toBeLessThan(from - 0.2);
+    expect(rig.walker().state, "in the air, not flung down").toBe("leap");
+    expect(from - feet(), "how far he has dropped in 0.3 s (m): half of g t squared").toBeGreaterThan(0.2);
+    expect(from - feet(), "and not yanked to the street").toBeLessThan(0.9);
     rig.run(3);
     expect(rig.torso().y, "on the street").toBeLessThan(1.2);
   });
