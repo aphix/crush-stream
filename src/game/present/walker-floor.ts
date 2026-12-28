@@ -28,7 +28,7 @@ const PACE_BRAKE_SHARE = 0.85;
 /** The step's edge is found to within `PACE_LOOK` / 2^this m, so the pace ramps smoothly as it nears. */
 const EDGE_BISECTIONS = 5;
 /** The torso's centre stands this high (m) over the floor. */
-const TORSO_HEIGHT = PARTS[0].c[1];
+export const TORSO_HEIGHT = PARTS[0].c[1];
 /** His shoulders' half width (m, to an arm's outer face) and their top over his floor: a wall up to his chest (`TORSO_HEIGHT`) within them is in his way, one whose foot is over them is overhead. */
 const SHOULDER_HALF = PARTS[4].c[0] + PARTS[4].h[0];
 const SHOULDER_TOP = PARTS[4].c[1] + PARTS[4].h[1];

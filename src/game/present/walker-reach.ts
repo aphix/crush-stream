@@ -53,10 +53,10 @@ export class Reach {
     return hit.timeOfImpact === 0 ? Infinity : from - hit.timeOfImpact;
   }
 
-  /** The highest top (m) under a man's feet at (x, z), facing `yaw`, between heights `from` and `to`: under his middle, a heel or a toe, so a gap no foot falls into (a car's between its shoulder and its cabin) is none; `NO_FLOOR` where there is none. */
+  /** The higher top (m) under a man's heel and his toe at (x, z), facing `yaw`, between heights `from` and `to`: over a gap no foot falls into (a car's between its shoulder and its cabin) they still stand; `NO_FLOOR` where there is none. */
   footing(x: number, z: number, yaw: number, from: number, to: number): number {
     let best = NO_FLOOR;
-    for (let foot = -1; foot <= 1; foot++) {
+    for (let foot = -1; foot <= 1; foot += 2) {
       const top = this.top(x + detSin(yaw) * foot * HEEL, z + detCos(yaw) * foot * HEEL, from, to);
       if (top !== Infinity) best = Math.max(best, top);
     }

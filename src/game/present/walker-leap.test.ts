@@ -25,6 +25,18 @@ afterEach(() => {
   course = null;
 });
 
+describe("given a man who is stood up with his toes at a bench or a wall", () => {
+  for (const top of [0.45, 0.8])
+    // mutation: sed -i 's/this.reach.footing(x, z, yaw, soles + WALK_STEP, to)/this.reach.footing(x, z, yaw, from, to)/' src/game/present/ragdoll-walker.ts
+    it(`when it is ${top} m high, then he stands before it on the ground, not on it, and stays on his feet`, async () => {
+      const c = await onCourse([across(0.1, 0.5, top)]);
+      c.restand();
+      expect(c.walker.floor.level, "his floor (m)").toBeCloseTo(0, 2);
+      c.run(1);
+      expect(c.walker.state).toBe("stand");
+    });
+});
+
 describe("given a walker with nothing before him", () => {
   // mutation: sed -i 's/^export const JUMP = 3.1;/export const JUMP = 6;/' src/game/present/walker-leap-moves.ts
   it("when he jumps standing, then his feet go half a metre up and he is back where he stood inside 1.2 s", async () => {
