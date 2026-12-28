@@ -60,9 +60,14 @@ export async function openWebGpu(canvas: HTMLCanvasElement): Promise<WebGpuBoot 
   if (!hasWebGpu()) return WEBGPU_REFUSED.absent;
   const gpu = await requestGpuDevice();
   if (gpu === null) return WEBGPU_REFUSED.noDevice;
-  // A static import would put three/webgpu, the node materials and the upscaler in every page's chunks.
-  const lazy: { bootWebGpu: typeof bootWebGpu } = await import("../present/webgpu-boot.ts");
-  return lazy.bootWebGpu(canvas, gpu);
+  try {
+    // A static import would put three/webgpu, the node materials and the upscaler in every page's chunks.
+    const lazy: { bootWebGpu: typeof bootWebGpu } = await import("../present/webgpu-boot.ts");
+    return await lazy.bootWebGpu(canvas, gpu);
+  } catch (err) {
+    gpu.device.destroy();
+    throw err;
+  }
 }
 
 /** The studio environment prefiltered by the WebGPU renderer's PMREM generator (`loadHdrEnvGpu`), loaded with the WebGPU code only for a page that asked for it. */

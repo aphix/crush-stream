@@ -1,13 +1,54 @@
 import { describe, expect, it, vi } from "vitest";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { standInDevice } from "./gpu-device.test-util.ts";
 import type { DeviceLoss } from "./gpu-frame.ts";
-import { watchDeviceLoss } from "./webgpu-boot.ts";
+import { bootWebGpu, watchDeviceLoss } from "./webgpu-boot.ts";
 import { shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
 /** What three hands its renderer when the browser reports a lost device. */
 const lost = (message: string, reason: string | null) => ({ api: "WebGPU" as const, message, reason, originalEvent: undefined });
+
+describe("given the game's own boot on a device it asked for", () => {
+  it("when the device is lost before the WebGPU code is loaded, then the page, which can only ask once its engine stands, is told as soon as it asks", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const device = Object.assign(standInDevice(), { lost: Promise.resolve({ message: "the tab slept", reason: "unknown" }) });
+    const boot = await bootWebGpu(element(), { name: "stand-in", device });
+    const heard: DeviceLoss[] = [];
+    boot.onLost((loss) => heard.push(loss));
+    expect(heard.map((loss) => `${loss.reason}: ${loss.message}`), "heard").toEqual(["unknown: the tab slept"]);
+    await boot.dispose();
+    warned.mockRestore();
+  });
+
+  it("when it is disposed, twice, then three's renderer is freed first, the device is destroyed once, and the window holds its cost reader no more", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const device = standInDevice();
+    const boot = await bootWebGpu(element(), { name: "stand-in", device });
+    expect(Reflect.has(window, "__crushGpuCost"), "control: the reader is up").toBe(true);
+    let destroyedAtFree = -1;
+    const free = boot.renderer.dispose.bind(boot.renderer);
+    vi.spyOn(boot.renderer, "dispose").mockImplementation(async () => {
+      destroyedAtFree = device.destroyed;
+      await free();
+    });
+    await Promise.all([boot.dispose(), boot.dispose()]);
+    expect([destroyedAtFree, device.destroyed], "destroyed as three frees, and after").toEqual([0, 1]);
+    expect(Reflect.has(window, "__crushGpuCost"), "the reader").toBe(false);
+    warned.mockRestore();
+  });
+
+  it("when a second boot has put its own cost reader up, then disposing the first leaves it there", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [first, second] = [await bootWebGpu(element(), { name: "one", device: standInDevice() }), await bootWebGpu(element(), { name: "two", device: standInDevice() })];
+    const reader: unknown = Reflect.get(window, "__crushGpuCost");
+    await first.dispose();
+    expect(Reflect.get(window, "__crushGpuCost") === reader, "the second's reader").toBe(true);
+    await second.dispose();
+    warned.mockRestore();
+  });
+});
 
 describe("given the WebGPU renderer whose device is lost (the counterpart of the WebGL context lost and restored)", () => {
   it("when the browser reports it, then the reason and message are warned, the renderer is marked lost so it draws nothing, and every listener hears it once", () => {

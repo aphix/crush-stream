@@ -19,6 +19,15 @@ describe("given a page that asks for WebGPU on a browser that cannot give a devi
     warn.mockRestore();
   });
 
+  it("when it gives a device three cannot start on, then the boot fails and the device is destroyed", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let destroyed = 0;
+    stubGpu(async () => ({ destroy: () => void destroyed++ }));
+    await expect(openWebGpu(element())).rejects.toThrow();
+    expect(destroyed, "destroyed").toBe(1);
+  });
+
   it("when it has no WebGPU at all, then the answer says that", async () => {
     vi.stubGlobal("navigator", {});
     expect(await openWebGpu(element()), "the answer").toBe(WEBGPU_REFUSED.absent);

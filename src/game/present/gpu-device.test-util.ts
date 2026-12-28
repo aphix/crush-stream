@@ -130,6 +130,12 @@ export class GpuStandIn {
     return texture?.texels ?? "";
   }
 
+  /** How often it was destroyed. */
+  destroyed = 0;
+  destroy(): void {
+    this.destroyed++;
+  }
+
   createBuffer(descriptor: BufferDescriptor): GpuBuffer {
     return new GpuBuffer(descriptor);
   }
@@ -200,10 +206,15 @@ export class GpuStandIn {
   }
 }
 
+/** A stand-in device, on a page with the WebGPU globals. */
+export function standInDevice(): GpuStandIn {
+  Object.assign(globalThis, PAGE_GLOBALS);
+  return new GpuStandIn();
+}
+
 /** three's own WebGPU renderer on a `GpuStandIn`, drawing into a small target. */
 export async function standInRenderer(): Promise<{ renderer: WebGPURenderer; gpu: GpuStandIn }> {
-  Object.assign(globalThis, PAGE_GLOBALS);
-  const gpu = new GpuStandIn();
+  const gpu = standInDevice();
   const renderer = new WebGPURenderer({ canvas: element(), device: gpu });
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three fell back from the stand-in device");

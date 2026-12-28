@@ -1,0 +1,65 @@
+import type { CrashEngine } from "@/game/engine/engine";
+import { buildAfterFailure, buildAfterLoss, buildOn, RENDERER, type RendererAsked, type RendererBuild } from "../game/kernel/renderer-kind.ts";
+import { markWebGpuStart } from "./webgpu-start.ts";
+
+/** What a build asks of its engine. */
+type BuiltEngine = Pick<CrashEngine, "dispose" | "onDeviceLost" | "onRendererPick" | "ready" | "start">;
+
+/** The page an engine is built for: how it makes one, and what it is told of it until it cancels the build. */
+type EnginePage<E extends BuiltEngine> = {
+  /** The engine on the page's canvas; null when `wanted` says no before it is made. */
+  open(build: RendererAsked, wanted: () => boolean): Promise<E | null>;
+  /** The engine runs, and the page's controls may reach it; it draws nothing yet (its warm-up). */
+  runs(engine: E): void;
+  /** Its warm-up is over: the canvas shows the game. */
+  draws(): void;
+  /** Another build takes this one's place. */
+  rebuild(next: RendererBuild): void;
+  /** Why the renderer the player asked for in the page cannot be had. */
+  refuse(reason: string): void;
+  /** No renderer starts. */
+  fails(message: string): void;
+};
+
+/** Builds the page's engine as `build` says; returns how to cancel it, at any point, and dispose of what it made. */
+export function buildEngine<E extends BuiltEngine>(build: RendererAsked, page: EnginePage<E>): () => void {
+  let cancelled = false;
+  let engine: E | null = null;
+  const unmark = build.asked === RENDERER.webgpu && build.refused === null ? markWebGpuStart() : () => {};
+  const rebuild = (next: RendererBuild): void => {
+    if (!cancelled) page.rebuild(next);
+  };
+  const start = async (): Promise<void> => {
+    try {
+      const opened = await page.open(build, () => !cancelled);
+      if (cancelled || opened === null) {
+        opened?.dispose();
+        return;
+      }
+      engine = opened;
+      opened.onDeviceLost(() => rebuild(buildAfterLoss(build)));
+      opened.onRendererPick({ build: (kind) => rebuild(buildOn(build, kind)), refuse: page.refuse });
+      opened.start();
+      page.runs(opened);
+      void opened.ready.finally(() => {
+        // A cancelled build's mark is off already, and what stands now is the next one's.
+        if (cancelled) return;
+        unmark();
+        page.draws();
+      });
+    } catch (err) {
+      console.error("Crush Stream failed to start", err);
+      if (cancelled) return;
+      unmark();
+      const retry = buildAfterFailure(build);
+      if (retry !== null) page.rebuild(retry);
+      else page.fails(err instanceof Error ? err.stack ?? err.message : String(err));
+    }
+  };
+  void start();
+  return () => {
+    if (!cancelled) unmark();
+    cancelled = true;
+    engine?.dispose();
+  };
+}

@@ -21,19 +21,7 @@ function notify(): void {
  */
 export function useStoredString(key: string, phone: string, wide: string): [string, (next: string) => void] {
   const value = useSyncExternalStore(subscribe, () => remembered(key) ?? (wideScreen() ? wide : phone), () => "");
-  return [
-    value,
-    (next) => {
-      memory.set(key, next);
-      try {
-        window.localStorage.setItem(key, next);
-      } catch (err) {
-        if (!(err instanceof DOMException)) throw err;
-        // Storage blocked or full: `memory` keeps it for this page.
-      }
-      notify();
-    },
-  ];
+  return [value, (next) => remember(key, next)];
 }
 
 /** Each key's value as this page knows it: read from storage once (null: none stored), then as last set. */
@@ -46,6 +34,19 @@ export function remembered(key: string): string | null {
   const value = stored(key);
   memory.set(key, value);
   return value;
+}
+
+/** Keeps `value` for `key` in this browser, or forgets the key (null); every reader follows. */
+export function remember(key: string, value: string | null): void {
+  memory.set(key, value);
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch (err) {
+    if (!(err instanceof DOMException)) throw err;
+    // Storage blocked or full: `memory` keeps it for this page.
+  }
+  notify();
 }
 
 function stored(key: string): string | null {

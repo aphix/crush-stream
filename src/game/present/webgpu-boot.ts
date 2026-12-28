@@ -3,7 +3,7 @@ import { bool, pass, vec4 } from "three/tsl";
 import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
-import { inTurn, type Turn } from "../kernel/scalar.ts";
+import { inTurn, once, type Turn } from "../kernel/scalar.ts";
 import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
@@ -184,17 +184,27 @@ export function installNodePatches(library: MaterialLibrary): void {
 
 /**
  * three's default for a lost device only logs and marks the renderer lost, leaving the page frozen. This warns of it as the game's own message (the reason and message the browser gave), marks the renderer lost
- * as three does (it then draws nothing), and tells whoever asked through the returned function, which the page answers by building the renderer again.
+ * as three does (it then draws nothing), and tells whoever asked through the returned function, which the page answers by building the renderer again. Whoever asks after the loss is told at once:
+ * the page can ask only when its engine stands, and a device may go while the WebGPU code is still loading.
  */
 export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: DeviceLoss) => void) => void {
   const listeners: ((loss: DeviceLoss) => void)[] = [];
+  const losses: DeviceLoss[] = [];
   renderer.onDeviceLost = (info) => {
     console.warn(`WebGPU device lost (${info.reason ?? "no reason given"}): ${info.message}`);
     Reflect.set(renderer, "_isDeviceLost", true);
-    for (const listener of listeners) listener({ message: info.message, reason: info.reason ?? null });
+    const loss = { message: info.message, reason: info.reason ?? null };
+    losses.push(loss);
+    for (const listener of listeners) listener(loss);
   };
-  return (listener) => void listeners.push(listener);
+  return (listener) => {
+    listeners.push(listener);
+    for (const loss of losses) listener(loss);
+  };
 }
+
+/** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
+const COST_READER = "__crushGpuCost";
 
 /**
  * Makes three's WebGPU renderer on the game's canvas, on the device `openWebGpu` requested, and waits for it to be ready. The device is passed so
@@ -203,6 +213,8 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
 export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Promise<WebGpuBoot> {
   // `antialias` is the canvas's, which takes one full-screen triangle; the scene's edges are its pass's (`makeFramePipeline`).
   const renderer = new WebGPURenderer({ canvas, antialias: false, alpha: false, trackTimestamp: true, device: gpu.device });
+  // Before three is ready: the device was asked for before this code was loaded, and three only logs a loss nobody took over.
+  const onLost = watchDeviceLoss(renderer);
   await renderer.init();
   if (!(renderer.backend instanceof WebGPUBackend)) throw new Error("three chose a backend other than WebGPU's on a WebGPU device");
   renderer.setClearColor(CLEAR_COLOR, 1);
@@ -221,9 +233,17 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn, effects };
   const frame = new GpuFrame((scene, camera, upscaled, fraction, samples, kind, drive) => makeFramePipeline(drawing, scene, camera, upscaled, fraction, samples, kind, drive), effects.blur);
   // `await window.__crushGpuCost(240)` reads the per-pass GPU and CPU table at the page's current Scale.
-  Reflect.set(window, "__crushGpuCost", (frames = 120) => measureGpuCost(renderer, frame, frames));
+  const readCost = (frames = 120): ReturnType<typeof measureGpuCost> => measureGpuCost(renderer, frame, frames);
+  Reflect.set(window, COST_READER, readCost);
+  const dispose = once(async () => {
+    if (Reflect.get(window, COST_READER) === readCost) Reflect.deleteProperty(window, COST_READER);
+    frame.dispose();
+    await renderer.dispose();
+    // three destroys only a device it asked for itself.
+    gpu.device.destroy();
+  });
   // three drops its timestamp queries when the device lacks `timestamp-query`, and every resolve then answers nothing.
   const timed = Reflect.get(renderer.backend, "trackTimestamp") === true;
   if (!timed) console.warn(`WebGPU: ${gpu.name} has no timestamp-query, so a frame's GPU time is not measured and Auto Scale judges the GPU from the frame interval`);
-  return { renderer, frame, mirror: drawing.mirror, adapterName: gpu.name, timed, onLost: watchDeviceLoss(renderer), prefilter: environmentPrefilter(renderer) };
+  return { renderer, frame, mirror: drawing.mirror, adapterName: gpu.name, timed, onLost, prefilter: environmentPrefilter(renderer), dispose };
 }

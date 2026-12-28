@@ -23,6 +23,7 @@ export const WEBGPU_REFUSED = {
   absent: "No WebGPU here (it takes a new browser and an https page)",
   noDevice: "The browser gave no WebGPU device",
   failed: "WebGPU did not start",
+  died: "WebGPU did not finish starting last time",
   lost: "The WebGPU device was lost twice",
 } as const;
 
@@ -30,7 +31,9 @@ export const WEBGPU_REFUSED = {
 export const RENDERER_IN_ROOM = "Leave the room to change it";
 
 /** What the page builds its engine on. `asked` null: not read yet; `refused`: why WebGPU is out for the rest of the visit; `turn`: a new one is a new canvas, since a canvas keeps its first context. */
-type RendererBuild = { readonly asked: RendererKind | null; readonly refused: string | null; readonly losses: number; readonly turn: number };
+export type RendererBuild = { readonly asked: RendererKind | null; readonly refused: string | null; readonly losses: number; readonly turn: number };
+/** A build whose renderer is known. */
+export type RendererAsked = RendererBuild & { readonly asked: RendererKind };
 
 export const FIRST_BUILD: RendererBuild = { asked: null, refused: null, losses: 0, turn: 0 };
 

@@ -392,7 +392,13 @@ export class CrashEngine extends EngineGarage {
   /** The engine on the renderer `asked`, or on WebGL where the browser cannot (`openWebGpu`) or `refused` already says why not. */
   static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, asked: RendererKind, refused: string | null): Promise<CrashEngine> {
     const opened = asked === RENDERER.webgpu && refused === null ? await openWebGpu(canvas) : refused;
-    return opened === null || typeof opened === "string" ? new CrashEngine(canvas, hudStore, veil, null, opened) : new CrashEngine(canvas, hudStore, veil, opened);
+    if (opened === null || typeof opened === "string") return new CrashEngine(canvas, hudStore, veil, null, opened);
+    try {
+      return new CrashEngine(canvas, hudStore, veil, opened);
+    } catch (err) {
+      void opened.dispose();
+      throw err;
+    }
   }
 
   /** `listener` is told when the WebGPU device is lost; the page then builds the engine again on a new canvas (a WebGL context comes back by itself: `onContextRestored`). */
@@ -747,6 +753,8 @@ export class CrashEngine extends EngineGarage {
     this.ready = this.warmPrograms(env)
       .catch((err: unknown) => console.error("Crush Stream program warm-up failed", err))
       .then(() => {
+        // Another renderer picked during the warm-up: a worker opened now would have nobody to stop it.
+        if (this.disposed) return;
         this.warming = false;
         if (fxParam === "ultra") this.setFxTier("ultra");
         // Only a throw needs Rapier, so boot never waits for it: it loads in the background from here, and a car disabled before
@@ -1268,6 +1276,9 @@ export class CrashEngine extends EngineGarage {
     this.mouseLook.exit();
     this.disposed = true;
     this.releaseFrameWaiters();
+    // The veil and the panel are the page's, and an engine built in this one's place knows nothing of them.
+    this.dropVeil();
+    this.stats?.dom.remove();
     this.renderer.setAnimationLoop(null);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -1321,8 +1332,8 @@ export class CrashEngine extends EngineGarage {
     if (g.__crush === this) delete g.__crush;
     const gl = glRendererOf(this.renderer)?.getContext();
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.onContextRestored);
-    this.webgpu?.frame.dispose();
-    this.renderer.dispose();
+    if (this.webgpu !== null) void this.webgpu.dispose();
+    else this.renderer.dispose();
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 

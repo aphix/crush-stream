@@ -45,7 +45,7 @@ function heldEngine(): HeldEngine {
   };
   return {
     seen,
-    boot: () => new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect }),
+    boot: () => new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} }),
     begun: () => once(gate, "begun"),
     hold: () => void (holding = true),
     release: () => {

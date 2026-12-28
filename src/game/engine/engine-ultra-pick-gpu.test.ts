@@ -69,7 +69,7 @@ describe("given a page drawing with WebGPU, and Ultra's images stood in for by t
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect) });
+    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => (prefiltered++, equirect), dispose: async () => {} });
     await engine.ready;
     await engine.warmsIdle();
     engine["scene"].add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), asphalt));

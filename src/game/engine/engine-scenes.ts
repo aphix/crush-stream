@@ -156,11 +156,19 @@ export abstract class EngineScenes extends EngineMinigames {
     // and a pedal press then drive it, each taking the view off the shot and onto the car. Here, after the input and the switch, before the step and the camera.
     if (this.showLab || this.showGarage || this.showShowcase) this.seat.clear();
     this.cine.post.cel = celStrength(this.celLook, fade.cel);
-    // Black is a DOM veil over the canvas and the HUD at every tier; written only while it changes.
-    if (fade.black !== this.veilBlack) {
-      this.veilBlack = fade.black;
-      this.veil.style.opacity = fade.black > 0 ? String(fade.black) : "";
-    }
+    this.showVeil(fade.black);
+  }
+
+  /** Black is a DOM veil over the canvas and the HUD at every tier; written only while it changes. */
+  private showVeil(black: number): void {
+    if (black === this.veilBlack) return;
+    this.veilBlack = black;
+    this.veil.style.opacity = black > 0 ? String(black) : "";
+  }
+
+  /** Lifts what black this engine has on the veil. */
+  protected dropVeil(): void {
+    this.showVeil(0);
   }
 
   /** What a scene leaves behind when `next` is entered: the workshop's lights go with the Lab, the garage and the showcase (before a race lights its course), and the showcase's thrown props, which stand on the fleet's disc other sandbox scenes share. */

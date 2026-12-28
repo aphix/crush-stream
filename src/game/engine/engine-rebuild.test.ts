@@ -1,0 +1,46 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import "../kernel/rapier-node.test-util.ts";
+import { HudStore } from "../hud/hud-store.ts";
+import { GpuFrame } from "../present/gpu-frame.ts";
+import { StreetMirror } from "../present/street-mirror.ts";
+import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
+import { setGround } from "../world/ground.ts";
+import { CrashEngine } from "./engine.ts";
+import { element, stubBrowser } from "./engine-headless.test-util.ts";
+
+stubBrowser();
+
+describe("given an engine on WebGPU that is disposed in its warm-up, its scene fade at black and the FPS panel up, as another renderer is picked", () => {
+  const veil = element();
+  const freed = { boots: 0, panels: 0, ragdolls: 0 };
+  let engine: CrashEngine;
+
+  beforeAll(async () => {
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime() {}, compileLooks: () => Promise.resolve() };
+    const renderer = Object.assign(shaderRenderer(element()), { setSize() {}, setPixelRatio() {}, getPixelRatio: () => 1, render() {}, setAnimationLoop() {} });
+    engine = new CrashEngine(element(), new HudStore(), veil, {
+      renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect,
+      dispose: async () => void freed.boots++,
+    });
+    vi.spyOn(engine["ragdolls"], "preload").mockImplementation(async () => void freed.ragdolls++);
+    Object.assign(engine, { stats: { begin() {}, end() {}, dom: { remove: () => void freed.panels++, children: [] } } });
+    engine["showVeil"](1);
+    expect(veil.style.opacity, "control: the page is black").toBe("1");
+    engine.dispose();
+    await engine.ready;
+  });
+  afterAll(() => setGround(null));
+
+  it("when it is gone, then the page's veil is clear again and the panel is off the page", () => {
+    expect(veil.style.opacity, "the veil").toBe("");
+    expect(freed.panels, "panels taken off").toBe(1);
+  });
+
+  it("when it is gone, then its renderer is freed with its device, by the boot that made both", () => {
+    expect(freed.boots).toBe(1);
+  });
+
+  it("when its warm-up has then ended, then no ragdoll worker is started for it", () => {
+    expect(freed.ragdolls).toBe(0);
+  });
+});

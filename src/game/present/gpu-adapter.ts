@@ -1,7 +1,7 @@
 import { GPU_POWER_PREFERENCE } from "../kernel/renderer-kind.ts";
 
 /** The part of `navigator.gpu` the page asks: an adapter, whose `info` names it and which gives the device. */
-type GpuAdapter = { info?: { description?: string; vendor?: string; architecture?: string }; features: Iterable<string>; requestDevice(descriptor: object): Promise<object> };
+type GpuAdapter = { info?: { description?: string; vendor?: string; architecture?: string }; features: Iterable<string>; requestDevice(descriptor: object): Promise<{ destroy(): void }> };
 type GpuApi = { requestAdapter(options: object): Promise<GpuAdapter | null> };
 
 function isGpuApi(value: unknown): value is GpuApi {

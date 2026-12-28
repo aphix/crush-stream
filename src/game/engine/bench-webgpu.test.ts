@@ -81,7 +81,7 @@ function stubBenchPage(): void {
 async function bootStubEngine(hud: HudStore): Promise<CrashEngine> {
   const renderer = silentRenderer();
   const pipeline = pipelineOn(renderer);
-  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect });
+  const engine = new CrashEngine(element(), hud, element(), { renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: ADAPTER, timed: true, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
   await engine.ready;
   engine.fadeScenes = false;
   stubBenchPage();

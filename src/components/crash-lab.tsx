@@ -2,19 +2,21 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { dismissBootLoader } from "@/lib/boot-loader";
 import { Hud } from "@/components/hud";
 import { useDriver } from "@/components/use-driver";
-import { savedRenderer, useQualityPrefs } from "@/components/use-quality";
+import { buildEngine } from "@/components/engine-build";
+import { useQualityPrefs } from "@/components/use-quality";
 import { RendererNotice } from "@/components/renderer-notice";
 import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
+import { firstBuild } from "@/components/webgpu-start";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
-import { buildAfterFailure, buildAfterLoss, buildOn, FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
+import { FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
 import { RoomNotice } from "@/components/room-notice";
 import { SubmissionToast } from "@/components/submission-toast";
 import { BuildLabel, UpdateNotice } from "@/components/update-notice";
-import { autoReloadAsked, isBenchPage, rendererAsked } from "@/game/engine/bench-loop";
+import { autoReloadAsked, isBenchPage } from "@/game/engine/bench-loop";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { settleOnLoad, reloadOntoUpdate } from "@/lib/deploy/update-check";
 import { updateNoticeShown } from "@/game/hud/submit-rules";
@@ -32,6 +34,8 @@ export function CrashLab() {
   const [hudStore] = useState(() => new HudStore());
   const [bootError, setBootError] = useState<string | null>(null);
   const [booted, setBooted] = useState(false);
+  /** The engine's warm-up is over; until then the canvas is black. */
+  const [drawn, setDrawn] = useState(false);
   /** The engine's build: another renderer picked, a lost device or a failed boot replaces it, on a new canvas. */
   const [build, setBuild] = useState(FIRST_BUILD);
   /** Why the renderer asked for is not the one that draws, until the player dismisses it. */
@@ -48,62 +52,45 @@ export function CrashLab() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const veil = veilRef.current;
+    if (!canvas || !veil) return;
     setBooted(false);
+    setDrawn(false);
     setBootError(null);
-    let cancelled = false;
-    let engine: CrashEngine | null = null;
     // If `ready` never comes, let the page (and the error UI) show.
     const bootTimeout = window.setTimeout(dismissBootLoader, 20_000);
-
-    const asked = build.asked ?? rendererAsked(window.location.search, window.location.hash, savedRenderer());
-    const current = { ...build, asked };
     // Not in the `#`, so a build that replaces another takes it from what the last one published.
     const { audioOn } = hudStore.get();
-
-    const boot = async (): Promise<void> => {
-      try {
+    const current = build.asked === null ? firstBuild(window.location.search, window.location.hash) : { ...build, asked: build.asked };
+    const cancel = buildEngine(current, {
+      open: async ({ asked, refused: why }, wanted) => {
         const { CrashEngine } = await import("@/game/engine/engine");
-        const canvasNow = canvasRef.current;
-        const veilNow = veilRef.current;
-        if (cancelled || !canvasNow || !veilNow) return;
         // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.
-        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow, asked, build.refused);
-        if (cancelled) {
-          opened.dispose();
-          return;
-        }
-        engine = opened;
+        return wanted() ? CrashEngine.open(canvas, hudStore, veil, asked, why) : null;
+      },
+      runs: (engine) => {
         engineRef.current = engine;
-        engine.onDeviceLost(() => {
-          if (!cancelled) setBuild(buildAfterLoss(current));
-        });
-        engine.onRendererPick({ build: (kind) => setBuild(buildOn(current, kind)), refuse: setRefused });
-        setRefused(asked === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
+        setRefused(current.asked === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
         if (audioOn) engine.toggleAudio();
-        engine.start();
         setBooted(true);
-        void engine.ready.finally(dismissBootLoader);
         // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for; on either renderer (`&gpu=webgpu` stays on every page of the loop).
         if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
-      } catch (err) {
-        const message = err instanceof Error ? err.stack ?? err.message : String(err);
-        console.error("Crush Stream failed to start", err);
-        const retry = buildAfterFailure(current);
-        if (!cancelled && retry !== null) {
-          setBuild(retry);
-          return;
-        }
+      },
+      draws: () => {
+        setDrawn(true);
         dismissBootLoader();
-        if (!cancelled) setBootError(message);
-      }
-    };
-    void boot();
+      },
+      rebuild: setBuild,
+      refuse: setRefused,
+      fails: (message) => {
+        dismissBootLoader();
+        setBootError(message);
+      },
+    });
 
     return () => {
-      cancelled = true;
       window.clearTimeout(bootTimeout);
-      engine?.dispose();
+      cancel();
       engineRef.current = null;
     };
   }, [hudStore, build]);
@@ -150,7 +137,7 @@ export function CrashLab() {
         <div ref={veilRef} aria-hidden className="pointer-events-none fixed inset-0 z-[100] bg-black opacity-0" />
         <BuildLabel />
         <UpdateNotice newer={deployed} />
-        <RendererNotice starting={build.turn > 0 && !booted && bootError === null} refused={refused} onDismiss={() => setRefused(null)} />
+        <RendererNotice starting={build.turn > 0 && !drawn && bootError === null} refused={refused} onDismiss={() => setRefused(null)} />
         <SubmissionToast />
         {benchPage ? null : <RoomNotice engine={engineRef} />}
         <NowPlaying store={hudStore} />
