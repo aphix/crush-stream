@@ -13,10 +13,11 @@ import type { CityState } from "./civilian-state.ts";
 import { createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { createCityState } from "./society.ts";
-import { COFFEE_SHOP, placeIn, stageResident } from "./society.test-util.ts";
+import { placeIn, stageResident } from "./society.test-util.ts";
 
 const map = once(() => buildOpenWorldMap(layOutLots()));
 const FAMILY = 4;
+const COFFEE_SHOP = "Daily Grind Coffee";
 
 type Family = { state: CityState; tick: number; home: number; family: number[]; poses: CrowdPoses };
 

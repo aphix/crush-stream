@@ -25,7 +25,7 @@ function handsAt({ place, purpose, age }: Stay): { now: number[]; later: number[
 }
 
 describe("given the guests of a bar and of a coffee shop in their seats", () => {
-  // mutation: sed -i 's/^  if (venue === VENUE.bar) return .*/  if (venue === VENUE.bar) return HELD.cup;/' src/game/ai/civilians/civilian-held.ts
+  // mutation: sed -i 's/^  return drinkOf(state, resident, venue, tick);/  return HELD.cup;/' src/game/ai/civilians/civilian-held.ts
   it("when each at the bar is looked at, then everybody has a beer, a bottle, a cocktail, a whiskey or a shot, each of them is seen, and he has the same a minute later", () => {
     const { now, later } = handsAt({ place: PLACE_NAMES.bar, purpose: PURPOSE.drink });
     expect(now.length, "guests").toBeGreaterThan(40);
@@ -34,14 +34,14 @@ describe("given the guests of a bar and of a coffee shop in their seats", () => 
     expect(now.filter((held, at) => held !== later[at]), "guests whose drink became another").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/^  if (venue === VENUE.coffee) return HELD.cup;/  if (venue === VENUE.coffee) return HELD.glass;/' src/game/ai/civilians/civilian-held.ts
+  // mutation: sed -i 's/^  if (venue === VENUE.coffee) return HELD.cup;/  if (venue === VENUE.coffee) return HELD.glass;/' src/game/ai/civilians/civilian-meal.ts
   it("when each at the coffee shop is looked at, then everybody has a coffee and nobody a drink from a bar", () => {
     const { now } = handsAt({ place: COFFEE_SHOP, purpose: PURPOSE.coffee });
     expect(now.length, "guests").toBeGreaterThan(40);
     expect(now.filter((held) => held !== HELD.cup), "hands with anything else in them").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/ < DRINKING_AGE) return HELD.soda;/ < 0) return HELD.soda;/' src/game/ai/civilians/civilian-held.ts
+  // mutation: sed -i 's/ < DRINKING_AGE) return HELD.soda;/ < 0) return HELD.soda;/' src/game/ai/civilians/civilian-meal.ts
   it("when the guests of the bar are nineteen, then they have sodas", () => {
     const { now } = handsAt({ place: PLACE_NAMES.bar, purpose: PURPOSE.nightOut, age: 19 });
     expect(now.length, "guests").toBeGreaterThan(40);
@@ -77,8 +77,8 @@ describe("given somebody who has bought a soda at the pizza place and walks home
 
 describe("given everything that is eaten or drunk", () => {
   // mutation: sed -i 's/throwSpeed: 9, litter: "soda" }/throwSpeed: 9, litter: null }/' src/game/world/openworld/held-items.ts
-  it("when what is left of each is asked for, then it is a kind of litter, but for the glasses, which are the house's", () => {
-    const house = new Set<number>([HELD.glass, HELD.cocktail, HELD.tumbler, HELD.shot]);
+  it("when what is left of each is asked for, then it is a kind of litter, but for the glasses and the forks, which are the house's", () => {
+    const house = new Set<number>([HELD.glass, HELD.cocktail, HELD.tumbler, HELD.shot, HELD.fork]);
     const tasted = Object.entries(HELD).filter(([, id]) => isTasted(id));
     expect(tasted.length, "things to eat or drink").toBeGreaterThan(house.size);
     for (const [name, id] of tasted) {
