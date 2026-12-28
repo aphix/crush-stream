@@ -1,7 +1,7 @@
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { carAtWalker, shownResident } from "../ai/civilians/civilian-crowd.test-util.ts";
-import { actorOfCopSubject, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { actorOfCopSubject, DECISION_HZ, EVENT_KIND, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
 import { historyLines } from "../ai/civilians/civilian-mood.ts";
@@ -44,7 +44,7 @@ import { MEDICS } from "./engine-openworld-medics.ts";
 import * as THREE from "three";
 import { RAPIER, THING, thingCode, TetherSet, WORLD } from "../contact/tether.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type CrowdPoses, isSmall } from "../ai/civilians/crowd-poses.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { DRAWN } from "./openworld-shared.ts";
@@ -335,11 +335,11 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
   return { gap, shown };
 }
 
-/** The first person `crowd` shows with nobody else within `ALONE_M`, or -1: a car can be driven at them and meet nobody first. */
-function personAlone(crowd: CivilianCrowd): number {
-  const { count, shown, x, z } = crowd.poses;
+/** The first person `crowd` shows with nobody else within `ALONE_M`, or -1: a car can be driven at them and meet nobody first. With `walks` one who walks (true) or stands about (false), old enough and idle enough to be given a body. */
+function personAlone(crowd: CivilianCrowd, walks: boolean | null = null): number {
+  const { count, shown, x, z, speed, activity } = crowd.poses;
   const out = Array.from({ length: count }, (_, resident) => resident).filter((resident) => shown[resident] === 1);
-  return out.find((resident) => !crowd.isAnimal(resident) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
+  return out.find((resident) => !crowd.isAnimal(resident) && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && !isSmall(crowd.poses, resident))) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
 }
 
 describe("given a host and a guest in a room of the open world, each with the engine's crowd director as its crowd link", () => {
@@ -706,17 +706,27 @@ describe("given a guest, and a civilian the host's hook ties to a point on the g
 });
 
 describe("given a civilian whom the host's car runs down", () => {
+  // The host's log and its bodies go out on alternate frames: `later` frames on, the other of the two reaches the guest first.
   const guests = [
-    { it: "when she comes to rest with a guest who has stood 15 m from her all along, then her own body lies on his machine, and no second ragdoll, within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 0, thrown: 0 },
-    { it: "when she comes to rest and a guest comes within 15 m half a second after the car struck her, then he has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 15, thrown: 1 },
+    // mutation (one of each two): sed -i 's/ \&\& hasLeftStreet(state, resident, seconds)) return false;/) return false;/' src/game/ai/civilians/civilian-leg.ts
+    ...[true, false].flatMap((walks) =>
+      [0, 1].map((later) => ({
+        it: `when she ${walks ? "walks" : "stands about"}, the car sets out ${later} frames into a tick and she comes to rest with a guest who has stood 15 m from her all along, then her own body lies on his machine, and no second ragdoll, within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone`,
+        comesAfter: 0,
+        thrown: 0,
+        walks,
+        later,
+      })),
+    ),
+    { it: "when she comes to rest and a guest comes within 15 m half a second after the car struck her, then he has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 15, thrown: 1, walks: null, later: 0 },
   ];
   for (const guest of guests) it(guest.it, () => {
     const r = room({ bodies: true });
     open.push(r.hostNet, r.guestNet);
     r.step(60 + MORNING_FRAMES);
     const hostCrowd = r.host.director["crowd"]!;
-    while (personAlone(hostCrowd) < 0) r.step(1);
-    const resident = personAlone(hostCrowd);
+    while (personAlone(hostCrowd, guest.walks) < 0) r.step(1);
+    const resident = personAlone(hostCrowd, guest.walks);
     const at = { x: hostCrowd.poses.x[resident]!, z: hostCrowd.poses.z[resident]! };
     r.host.eye.x = at.x + HOST_EYE_AWAY_M;
     r.host.eye.z = at.z;
@@ -730,11 +740,16 @@ describe("given a civilian whom the host's car runs down", () => {
       r.step(GIVEN_FRAMES);
       expect(r.guest.director["bodies"]!.slotOf(resident), "control: her body on his machine before the car comes").toBeGreaterThanOrEqual(0);
     }
+    // The car sets out as a tick begins and is at her well inside it: the guest, his clock behind, hears of the blow in the same tick.
+    const intoTick = (seconds: number): number => (seconds * DECISION_HZ - Math.floor(seconds * DECISION_HZ)) / DECISION_HZ;
+    while (intoTick(hostCrowd.crowdSeconds) > 1 / 30) r.step(1);
+    r.step(guest.later);
     const { place } = carAtWalker(hostCrowd, resident, 6, 14, HOST_CAR_SLOT);
     for (let travelled = 1 / 30; travelled < 1.5 && r.host.thrown.length === 0; travelled += 1 / 30) {
       place(travelled);
       r.step(1);
     }
+    expect(intoTick(hostCrowd.crowdSeconds), "control: the blow's seconds into its tick").toBeGreaterThan(INTERP_DELAY);
     r.step(guest.comesAfter);
     comes();
     r.step(AFTERMATH_FRAMES);

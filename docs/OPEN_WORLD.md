@@ -29,7 +29,7 @@ Web Worker both import.
   tick after that, so a peer that hears it up to that late applies it on the same tick as the host. Of the events due at one tick, those they name change first, then the ones drawn in, so nobody lying in the street is a
   witness or phones (`applyReactionEvents`). Nothing of it may change a row sooner:
   a decision that fell between the ticks two peers heard of a knock used to part their cities for good, once a game day. Until then her row is
-  the one she had; what a player sees goes by the event itself: she is off the street (`isOffStreet`), run down for the law (`isRunDown`), the
+  the one she had; what a player sees goes by the event itself: she is off the street (`isOffStreet`; drawn until the very second of it, `hasLeftStreet`: a guest hears of it before his clock is there), run down for the law (`isRunDown`), the
   car she was walking to stays parked (`driverStopped`), and who fought her stands still.
 
 `CivilianRemote` is the main thread's end: it posts one plan per tick `PLAN_LEAD_TICKS` ahead to the worker and mirrors the city;

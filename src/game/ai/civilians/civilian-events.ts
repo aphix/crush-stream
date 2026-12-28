@@ -11,8 +11,6 @@ import {
   HOSPITAL_NEEDS,
   HOSPITAL_TICKS,
   IDEA_TICKS,
-  JAIL_TICKS,
-  JAYWALK_CUSTODY_TICKS,
   KNOCK_FEAR,
   ATTENTION_CRASH,
   LOOK_ON_CRASH_MINUTES,
@@ -23,6 +21,7 @@ import {
   NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
+  OFF_STREET_TICKS,
   PURPOSE,
   RADIO_BLOCKS,
   RADIO_HOUR,
@@ -169,7 +168,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
     }
     if (!subjectInRange(state, kind, subject)) continue;
     state.events.push(pendingEvent({ kind, subject, seconds, bearing, byCar, reactionTick }, false));
-    const hiddenTicks = kind === EVENT_KIND.knock ? HOSPITAL_TICKS : kind === EVENT_KIND.bust ? JAIL_TICKS : kind === EVENT_KIND.jaywalk ? JAYWALK_CUSTODY_TICKS : 0;
+    const hiddenTicks = OFF_STREET_TICKS[kind] ?? 0;
     if (hiddenTicks === 0) continue;
     state.hiddenFromTick[subject] = happened;
     state.hiddenUntilTick[subject] = happened + hiddenTicks;
