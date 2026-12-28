@@ -61,7 +61,7 @@ describe("given the club, the card room and the house with the red lamp", () => 
     const state = city();
     const tick = tickOfHour(state, 1, 12);
     const [father, child] = stageAtHome(state, 2, tick, 35);
-    stageResident(state, child!, { place: HOME, tick, age: 5 });
+    stageResident(state, child!, { place: HOME, tick, age: 3 });
     for (let other = 0; other < state.capacity; other++) if (other !== father && other !== child && intAt(state, other, RESIDENT_INT.home) === HOME) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
     expect(DUTIES.childToTake(state, father!, placeIn(map, PLACE_NAMES.bodega), PURPOSE.coffee, tick), "to the shop").toBe(child);
     for (const place of ADULT_PLACES) expect(DUTIES.childToTake(state, father!, place, PURPOSE.nightOut, tick), `to ${map.places[place]!.name}`).toBe(NO_PLACE);
@@ -134,7 +134,7 @@ describe("given somebody at a door of the night", () => {
     expect(let_in, "let in of 60").toBeLessThan(60);
   });
 
-  // mutation: sed -i 's/(won ? stake : -stake)/0/' src/game/ai/civilians/society-tenants.ts
+  // mutation: sed -i 's/Math.max(-PURSE_MOST, purse - stake)/purse/' src/game/ai/civilians/society-tenants.ts
   it("when he gets up from the card table, then he has won or lost, and loses the more often", () => {
     const got = endStays(ADULT_PLACES[1]!, PURPOSE.cards, 200, (state, resident) => intAt(state, resident, RESIDENT_INT.purse));
     expect(got.every((purse) => purse !== 0), "never neither").toBe(true);

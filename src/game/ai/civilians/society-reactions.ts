@@ -114,6 +114,8 @@ function backsDown(state: CityState, resident: number, tick: number): boolean {
 
 /** A bystander this near (m) may step into a fight: farther off it would be over before they got there. */
 const STEP_IN_METRES = 6;
+/** Whoever parts the two stands at their door after it, so she comes from a door this near (m) at most: from the next house she would come through both front steps. */
+const PART_METRES = 4;
 /** The chance an average bystander joins in, how many times that when a friend or one of the household is in it, and the chance one parts the two. */
 const JOIN_SHARE = 0.08;
 const FRIEND_JOIN_FACTOR = 4;
@@ -152,8 +154,8 @@ function partFight(state: CityState, resident: number, anchor: number, tick: num
   noteEvent(state, resident, EVENT_CODE.partedFight, anchor, tick);
 }
 
-/** What `resident`, standing by a fight that begins at `anchor`, does about it by the unit draw `unit`: the hot-headed join in, against a stranger to them; the kind and steady part the two; most (false) neither. */
-function stepIn(state: CityState, resident: number, anchor: number, tick: number, partyA: number, partyB: number, unit: number): boolean {
+/** What `resident`, standing `distance` m from a fight that begins at `anchor`, does about it by the unit draw `unit`: the hot-headed join in, against a stranger to them; the kind and steady part the two; most (false) neither. */
+function stepIn(state: CityState, resident: number, anchor: number, distance: number, tick: number, partyA: number, partyB: number, unit: number): boolean {
   if (!isFighter(state, resident, tick)) return false;
   const friendA = isFriendOf(state, resident, partyA);
   const friendB = isFriendOf(state, resident, partyB);
@@ -161,7 +163,7 @@ function stepIn(state: CityState, resident: number, anchor: number, tick: number
     joinFight(state, resident, friendA && !friendB ? partyB : partyA, anchor, tick);
     return true;
   }
-  if (unit < 1 - PART_SHARE * 2 * traitOf(state, resident, TRAIT.generosity) * (1.5 - traitOf(state, resident, TRAIT.neuroticism))) return false;
+  if (distance > PART_METRES || unit < 1 - PART_SHARE * 2 * traitOf(state, resident, TRAIT.generosity) * (1.5 - traitOf(state, resident, TRAIT.neuroticism))) return false;
   partFight(state, resident, anchor, tick, partyA, partyB);
   return true;
 }
@@ -177,7 +179,7 @@ function witnessAll(state: CityState, place: number, tick: number, partyA: numbe
     const distance = hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!);
     if (distance > WITNESS_RADIUS) continue;
     const draw = residentDraws(state.seed, resident, STREAM.crime, tick);
-    if (!settled && distance <= STEP_IN_METRES && stepIn(state, resident, place, tick, partyA, partyB, draw())) {
+    if (!settled && distance <= STEP_IN_METRES && stepIn(state, resident, place, distance, tick, partyA, partyB, draw())) {
       settled = true;
       continue;
     }

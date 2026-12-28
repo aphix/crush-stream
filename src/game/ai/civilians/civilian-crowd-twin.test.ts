@@ -68,7 +68,7 @@ function placeOf(state: CityState, resident: number): number {
 }
 
 /** The first city in which every event below meets somebody: one inside the bodega at the wreck, two who come to blows, and one who stands out within sight of the one run down when the ambulance is called. */
-const SEED = 157;
+const SEED = 71;
 
 /** Frames of a sixteenth of a crowd second (a power of two: the clock sums exactly), five minutes of them; the host's knock and wreck land at these. */
 const FRAME_SECONDS = 1 / 16;

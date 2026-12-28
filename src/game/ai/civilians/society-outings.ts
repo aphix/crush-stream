@@ -353,8 +353,17 @@ function wildest(state: CityState, count: number, tick: number): number {
   return first + second;
 }
 
-/** They part: an evening made them better friends, whoever came by car takes home who has the farthest to go or can hardly stand (`offerLift`), and each household goes home together. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
+/** The first `count` of `household`, who have had the others in at `home`, are where they live: they sit down for a while. */
+function stayHome(state: CityState, count: number, tick: number, home: number): void {
+  for (let at = 0; at < count; at++) {
+    stayOn(state, household[at]!, tick, home, NEED.rest, HOMEWARD.dwell);
+    leaveGroup(state, household[at]!);
+  }
+}
+
+/** They part: an evening made them better friends, whoever came by car takes home who has the farthest to go or can hardly stand (`offerLift`), and each household goes home together, or stays where it had them in. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
 function breakUp(state: CityState, count: number, tick: number, family: boolean): void {
+  const from = intAt(state, present[0]!, RESIDENT_INT.place);
   for (let one = 0; one < count && !family; one++) for (let two = 0; two < count; two++) if (one !== two) befriend(state, present[one]!, present[two]!, EVENING_BOND, tick);
   const parted = count;
   if (!family) count = offerLift(state, present, count, tick);
@@ -362,15 +371,11 @@ function breakUp(state: CityState, count: number, tick: number, family: boolean)
     const home = intAt(state, present[at]!, RESIDENT_INT.home);
     let first = at;
     for (let earlier = at - 1; earlier >= 0; earlier--) if (intAt(state, present[earlier]!, RESIDENT_INT.home) === home) first = earlier;
-    if (intAt(state, present[at]!, RESIDENT_INT.place) === home) {
-      stayOn(state, present[at]!, tick, home, NEED.rest, HOMEWARD.dwell);
-      leaveGroup(state, present[at]!);
-      continue;
-    }
     if (first !== at) continue;
     let together = 0;
     for (let other = at; other < count; other++) if (intAt(state, present[other]!, RESIDENT_INT.home) === home) household[together++] = present[other]!;
-    travelTogether(state, household, together, tick, home, () => HOMEWARD);
+    if (home === from) stayHome(state, together, tick, home);
+    else travelTogether(state, household, together, tick, home, () => HOMEWARD);
   }
   if (!family) cueWayHome(state, present, parted, tick);
 }

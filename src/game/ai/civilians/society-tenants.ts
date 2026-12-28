@@ -1,5 +1,4 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { clamp } from "../../kernel/scalar.ts";
 import { drunkOf, noteEvent, noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay, isHourTick } from "./civilian-clock.ts";
 import { CRIME_KIND, NEED, NO_PLACE, PURPOSE, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
@@ -72,7 +71,9 @@ function settleCards(state: CityState, resident: number, tick: number): void {
   const won = residentDraws(state.seed, resident, STREAM.tenants, tick)() < WINS;
   const stake = traitOf(state, resident, TRAIT.thrill) >= RECKLESS ? 2 : 1;
   const row = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
-  state.ints[row] = clamp(state.ints[row]! + (won ? stake : -stake), -PURSE_MOST, PURSE_MOST);
+  const purse = state.ints[row]!;
+  // Whoever has put by more than the table pays out keeps it.
+  state.ints[row] = won ? Math.max(purse, Math.min(PURSE_MOST, purse + stake)) : Math.max(-PURSE_MOST, purse - stake);
   noteEvent(state, resident, won ? EVENT_CODE.wonCards : EVENT_CODE.lostCards, intAt(state, resident, RESIDENT_INT.place), tick);
 }
 
