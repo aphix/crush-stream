@@ -119,6 +119,11 @@ export const CAP_WINDOW = 60;
 export const BOX_MARGIN = 1;
 /** A car in the box slower than this (m/s) is blocking it. */
 export const BOX_BLOCKING_SPEED = 2;
+/**
+ * Among the cars no light holds, one gives way to another at a crossing `look` m on at most, if that one is there `within` s; one slower than `moving` m/s stands. Past stopping `shortOf` m before the box (its middle) with
+ * `brake` m/s² a car goes first. Two that face within `inLine` (the cosine) of one way, or of each other's, do not cross; one that has not been driven for `asked` s is on no trip.
+ */
+export const CROSS_FIRST = { look: 60, within: 5, moving: 1, shortOf: NOSE_OVERHANG + 0.5, brake: 6, inLine: 0.7, asked: 0.1 } as const;
 /** A car this close (m) to the end of its route, and slower than `ARRIVED_SPEED` (m/s), has arrived. */
 export const ARRIVED_DISTANCE = 0.8;
 export const ARRIVED_SPEED = 0.5;

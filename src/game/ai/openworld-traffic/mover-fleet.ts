@@ -251,7 +251,10 @@ export class MoverFleet {
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
     // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
     if (handle.driver !== null) this.driver.back.forget(id);
+    const { order } = this.driver;
+    if (this.urgent[slot] === 1) order.ask(snaps[id]!, handle.driver !== null ? null : this.routes[slot]!, handle.onCall, snaps, this.seconds, dt);
     const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
+    if (handle.driver !== null && this.urgent[slot] === 1) order.brake(snaps[id]!, input);
     if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
     if (manner === MANNER.fought) {
       input.steer = Math.max(-1, Math.min(1, input.steer + FOUGHT_STEER * detSin(FOUGHT_RATE * this.seconds)));
