@@ -12,7 +12,7 @@ import { interiorSolids, planInterior, vestibuleSolids, type InteriorSolid } fro
 import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
 import { FACADE_BACK_AT, FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
 import { HIDE_GRACE, SIGHT_ID_CAPACITY, SightField, type SightPlayer } from "../openworld-sight.ts";
-import { PLACE_KIND, type Place } from "../../world/openworld/walk-graph.ts";
+import type { Place } from "../../world/openworld/walk-graph.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
 import { InteriorSet } from "./interior-art.ts";
 import type { DoorOpeners } from "./interior-doors.ts";
@@ -716,25 +716,6 @@ describe("given a coffee shop that is shut (wrecked, or outside its hours)", () 
     settle(set, coffee.doorX, coffee.doorZ, who, 3);
     set.dispose();
     expect(darkened(), "the course left: nothing listed").toBe(false);
-  });
-
-  it("when a shop with no interior (the supermarket) is shut, then the facade's list of shut shops holds it, and not while it is open", () => {
-    const plain = map.places.find((place) => place.kind === PLACE_KIND.shop && place.storeys > 0 && place.interior === undefined)!;
-    const closed = new Uint8Array(map.places.length);
-    const listedDark = (): boolean => {
-      const slots = FACADE_DARK_AT.value;
-      for (let slot = 0; slot < FACADE_DARK_MAX; slot++) if (Math.abs(slots[2 * slot]! - plain.x) < 1e-3 && Math.abs(slots[2 * slot + 1]! - plain.z) < 1e-3) return true;
-      return false;
-    };
-    const set = new InteriorSet(map);
-    const who = openers();
-    who.closed = closed;
-    settle(set, AWAY, AWAY, who, 2);
-    expect(listedDark(), "open: not listed").toBe(false);
-    closed[map.places.indexOf(plain)] = 1;
-    settle(set, AWAY, AWAY, who, 2);
-    expect(listedDark(), "shut: listed").toBe(true);
-    set.dispose();
   });
 
   it("when its room is built, then its lamps and screens glow a faint share of their light while it is shut, whether it shut after the room was built or before, and as they were when it opens", () => {

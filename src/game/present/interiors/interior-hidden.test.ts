@@ -10,7 +10,7 @@ import { buildDetail } from "./interior-fights.test-util.ts";
 import { hiddenFaces, solidBoxes, withoutHidden } from "./interior-hidden.ts";
 
 const PAINT = 0xcccccc;
-const KINDS = ["rowhome", "coffee", "store", "office", "bar", "laundry", "barber", "pizza", "garage"] as const;
+const KINDS = ["rowhome", "coffee", "store", "office", "bar", "laundry", "barber", "pizza", "garage", "market"] as const;
 /** A triangle faces down when its normal's y is under this. */
 const DOWN = -0.9;
 const FLOOR_M = 1e-4;

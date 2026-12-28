@@ -145,7 +145,7 @@ function layEll(layout: Layout, plan: BlockPlan, lot: LotPlan, storeys: number, 
   });
 }
 
-/** A venue with an interior stands as tall as the tallest lot it spans; one without (the supermarket), or with a height of its own, as its programme says. */
+/** A venue with an interior stands as tall as the tallest lot it spans; one without, or with a height of its own (the supermarket), as its programme says. */
 function venueStoreys(venue: Venue, spanned: readonly number[]): number {
   return venue.interior === undefined || venue.ownHeight === true ? venue.storeys : Math.min(MAX_STOREYS, Math.max(venue.storeys, ...spanned));
 }

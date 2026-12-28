@@ -10,7 +10,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
 const furnished = lots.places.filter((place) => place.interior !== undefined);
 const firstOf = (kind: InteriorKind): Place => furnished.find((place) => place.interior === kind)!;
-const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school", "station", "laundry", "barber", "pizza", "garage"];
+const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school", "station", "laundry", "barber", "pizza", "garage", "market"];
 
 const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, at) => MIN_STOREYS + at);
 
@@ -22,10 +22,11 @@ const variants = KINDS.flatMap((kind) =>
   }),
 );
 
-/** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0 };
+/** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it, or the four chairs and two desk chairs of a market's staff floor. */
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, market: 0 };
 const SOFA_SEATS = 2;
-const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
+const STAFF_FLOOR_SEATS = 6;
+const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + (kind === "market" ? STAFF_FLOOR_SEATS : SOFA_SEATS) * (storeys - 1));
 
 function overlap(a: { deep0: number; deep1: number; across0: number; across1: number }, b: { deep0: number; deep1: number; across0: number; across1: number }): number {
   return Math.max(0, Math.min(a.deep1, b.deep1) - Math.max(a.deep0, b.deep0)) * Math.max(0, Math.min(a.across1, b.across1) - Math.max(a.across0, b.across0));
@@ -146,12 +147,12 @@ describe("given an interior of any storey count", () => {
     }
   });
 
-  it("when a shop's floors above its own are read, then each is a flat with a bed and a kitchen, a rowhome's each have bedrooms, and the ground floors have none", () => {
+  it("when a shop's floors above its own are read, then each is a flat with a bed and a kitchen (a market's its staff's, with a kitchen only), a rowhome's each have bedrooms, and the ground floors have none", () => {
     for (const { label, kind, storeys, plan } of variants) {
       for (let level = 0; level < storeys; level++) {
         const kinds = plan.furnishings.filter((piece) => piece.level === level).map((piece) => piece.kind);
         if (level === 0) expect(kinds.includes("bed"), `${label} ground floor has a bed`).toBe(false);
-        else expect(kinds.includes("bed"), `${label} floor ${level} has a bed`).toBe(true);
+        else expect(kinds.includes("bed"), `${label} floor ${level} has a bed`).toBe(kind !== "market");
         if (level > 0 && kind !== "rowhome") expect(kinds.includes("stove"), `${label} flat ${level} has a stove`).toBe(true);
       }
     }
@@ -314,7 +315,7 @@ describe("given any interior's furniture and walls at any storey count", () => {
   });
 });
 
-describe("given the laundry, the barber's, the pizza place and the garage", () => {
+describe("given the laundry, the barber's, the pizza place, the garage and the market", () => {
   /** The farthest a sitter's place is from where she can walk to: the wall seat of a booth, slid into along its bench. */
   const SEAT_REACH = 1.6;
   /** Of a lone sitter on a chair: a step. */
@@ -322,7 +323,7 @@ describe("given the laundry, the barber's, the pizza place and the garage", () =
 
   // mutation: sed -i 's/^const BOOTH_ACROSS = 4.5;/const BOOTH_ACROSS = 3.2;/' src/game/world/openworld/interior-shop-layouts.ts
   it("when the way from the door is read, then it leads within reach of every seat of the shop floor, to both sides of the counter, and leaves standing room for a dozen", () => {
-    for (const kind of ["laundry", "barber", "pizza", "garage"] as const) {
+    for (const kind of ["laundry", "barber", "pizza", "garage", "market"] as const) {
       const place = firstOf(kind);
       const aisle = place.aisle!;
       const toAisle = (x: number, z: number): number => {

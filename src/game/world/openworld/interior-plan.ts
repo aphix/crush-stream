@@ -2,6 +2,7 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
+import { layoutMarket } from "./interior-market.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
@@ -9,7 +10,7 @@ import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, market: layoutMarket } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
 type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp">;

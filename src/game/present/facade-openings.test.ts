@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MAT } from "../kernel/material-ids.ts";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import windowTable from "../world/openworld/facade-windows.json" with { type: "json" };
-import { BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, DOOR_SURROUND, FACADE_ALPHA, MAX_STOREYS, MIN_STOREYS, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SHOPFRONT } from "../world/openworld/interior-kinds.ts";
+import { BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, DOOR_SURROUND, FACADE_ALPHA, frontBayWidth, MAX_STOREYS, MIN_STOREYS, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SHOPFRONT } from "../world/openworld/interior-kinds.ts";
 import { drawnHalf } from "../world/openworld/openworld-facade-solids.ts";
 import type { InteriorKind } from "../world/openworld/walk-graph.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -21,6 +21,7 @@ const OPEN_STYLES: Record<string, { kind: InteriorKind; floorY: number; ground: 
   cornerstore: { kind: "store", floorY: SHOP_FLOOR_Y, ground: 4 },
   storefront: { kind: "laundry", floorY: SHOP_FLOOR_Y, ground: 4 },
   garage: { kind: "garage", floorY: SHOP_FLOOR_Y, ground: 4 },
+  supermarket: { kind: "market", floorY: SHOP_FLOOR_Y, ground: 4 },
 };
 const LAYER_TEXELS = 256;
 /** What the shader takes a texel's alpha to be: a doorway under the first, a window under the second, else wall (halfway between the classes the packer writes). */
@@ -48,13 +49,13 @@ async function alphaOf(style: string): Promise<{ at: (layer: number, u: number, 
 describe("given the facade styles of the places that have interiors", () => {
   it("when the layer data is read, then every style an interior stands behind is open in its ground band and no other new style is", () => {
     for (const style of Object.keys(OPEN_STYLES)) expect(FACADE_LAYERS[style as FacadeStyle].open, `${style} open`).toBe(true);
-    expect(FACADE_LAYERS.supermarket.open, "the supermarket has no interior").toBeUndefined();
+    expect(FACADE_LAYERS.church.open, "the church has no interior").toBeUndefined();
     expect(FACADE_LAYERS.rowhouse.open, "a style that was there before").toBeUndefined();
   });
 
   it("when the packed albedo is read at each doorway of the plan, then it is a doorway at body height, wall at the bay's edge, and no doorway stands in the other layers", async () => {
-    const half = drawnHalf(BAY_WIDTH);
     for (const [style, open] of Object.entries(OPEN_STYLES)) {
+      const half = drawnHalf(frontBayWidth(open.kind));
       const alpha = await alphaOf(style);
       for (const opening of SHOPFRONT[open.kind]) {
         const u = (half - opening.centre) / (2 * half);
@@ -67,8 +68,8 @@ describe("given the facade styles of the places that have interiors", () => {
   });
 
   it("when the packed albedo is read in each window the picture's table lists, then it is a window the shader cuts once its room is built: on every layer, but for a door's transom and its glass, which stay wall or doorway", async () => {
-    const half = drawnHalf(BAY_WIDTH);
     for (const [style, open] of Object.entries(OPEN_STYLES)) {
+      const half = drawnHalf(frontBayWidth(open.kind));
       const alpha = await alphaOf(style);
       const table = windowTable[style as keyof typeof windowTable].windows;
       const doors = SHOPFRONT[open.kind].map((opening) => ({ from: (half - opening.centre - opening.width / 2) / (2 * half), to: (half - opening.centre + opening.width / 2) / (2 * half), head: open.floorY + opening.top }));

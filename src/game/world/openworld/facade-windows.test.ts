@@ -21,7 +21,7 @@ const NOMINAL_STOREY = 3;
 /** How far (m) an opening's edge may stand from its facade window's. */
 const TOLERANCE = 0.03;
 /** The lowest a window's sill may stand over its storey's floor (m): knee height for a room's, lower for the tall sashes over a drawn storefront, none for an office's curtain wall. */
-const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0, laundry: 0.3, barber: 0.3, pizza: 0.3, garage: 0.5 };
+const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0, laundry: 0.3, barber: 0.3, pizza: 0.3, garage: 0.5, market: 0.45 };
 const FACES = [FACADE_FACE.plusAcross, FACADE_FACE.street, FACADE_FACE.minusAcross, FACADE_FACE.back] as const;
 
 /** The wall of `plan` on `face` at `level`: the street and back walls run across, the two party walls along the depth. */
@@ -148,7 +148,7 @@ describe("given the places at the ends of a block's faces", () => {
 });
 
 describe("given the window table's bands and the drawn building", () => {
-  const styles = ["rowbrick", "rowpainted", "coffee", "bar", "office", "cornerstore", "storefront", "garage"] as const;
+  const styles = ["rowbrick", "rowpainted", "coffee", "bar", "office", "cornerstore", "storefront", "garage", "supermarket"] as const;
   const BLOCK_HEIGHT = PREFABS[PREFAB.building].size[1];
 
   /** The y ranges (block metres) a face of the drawn building is cut into above the ground. */
@@ -175,7 +175,8 @@ describe("given the window table's bands and the drawn building", () => {
             expect(drawn.some(([y0, y1]) => Math.abs(y0 - band.y0) < 1e-4 && Math.abs(y1 - band.y1) < 1e-4), `${style} x${storeys} face ${face}: band ${band.y0.toFixed(2)}..${band.y1.toFixed(2)} drawn`).toBe(true);
           }
         }
-        expect(faceBands(style, FACADE_FACE.plusAcross, storeys).bays, `${style} x${storeys} side bays`).toBeGreaterThan(faceBands(style, FACADE_FACE.street, storeys).bays);
+        // A supermarket is wider than it is deep.
+        if (style !== "supermarket") expect(faceBands(style, FACADE_FACE.plusAcross, storeys).bays, `${style} x${storeys} side bays`).toBeGreaterThan(faceBands(style, FACADE_FACE.street, storeys).bays);
         const bands = faceBands(style, FACADE_FACE.minusAcross, storeys).bands;
         expect(bands[bands.length - 1]!.y1, `${style} x${storeys} roofline`).toBeCloseTo(ROOFLINE, 6);
       }

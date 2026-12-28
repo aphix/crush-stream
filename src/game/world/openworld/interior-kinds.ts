@@ -107,6 +107,12 @@ export const FURNISHING = {
   tireRack: { ...BARE, ...size(2.2, 0.65, 2.2) },
   pegboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3, 0.06, 1.1) },
   oilDrum: { ...BARE, ...size(0.6, 0.6, 0.9) },
+  checkout: { ...BARE, ...size(4.8, 0.8, 0.96) },
+  cooler: { ...BARE, ...size(2.4, 0.8, 2.2) },
+  produceStand: { ...BARE, ...size(2.2, 1.2, 0.95) },
+  cartRow: { ...BARE, ...size(0.6, 2.4, 1.02) },
+  aisleSign: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(1.2, 0.04, 0.4) },
+  shopCat: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.42, 0.24, 0.24) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
 
@@ -270,12 +276,17 @@ export const SHOPFRONT = {
   barber: [doorway(0.55, 1, 2.2)],
   pizza: [doorway(0.55, 1, 2.2)],
   garage: [doorway(0.55, 1, 2.2)],
+  market: [doorway(0, 1.6, 2.4)],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
+
+/** How wide (m) one picture of an interior's front is: each has the doorways of `SHOPFRONT` once. A supermarket's spans two lots. */
+export const frontBayWidth = (kind: InteriorKind): number => (kind === "market" ? 2 * BAY_WIDTH : BAY_WIDTH);
 
 /** Every street doorway of a front `width` m wide, `centre` across from the building's middle. */
 export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
-  const bays = Math.max(1, Math.round(width / BAY_WIDTH));
-  return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat();
+  const bayWidth = frontBayWidth(kind);
+  const bays = Math.max(1, Math.round(width / bayWidth));
+  return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * bayWidth }))).flat();
 }
 
 /** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */
@@ -301,5 +312,6 @@ export const ROOM_LOOK = {
   laundry: { floor: 0xcfd6d4, wall: 0xe4efec, ceiling: 0xf4f7f6, trim: 0xf6f8f7, wood: 0xb9c2c4, accent: 0x1f8a8c, fabric: 0xe08a3c },
   barber: { floor: 0xd8d2c6, wall: 0xe9e2d3, ceiling: 0xf3efe6, trim: 0x2c2a2b, wood: 0x5b3523, accent: 0x8e2430, fabric: 0x7b1f2a },
   pizza: { floor: 0xd9c9ae, wall: 0xf2e6cd, ceiling: 0xf5efe2, trim: 0xf1ead9, wood: 0x6d4326, accent: 0xb3261e, fabric: 0xa8231c },
+  market: { floor: 0xd9dcd8, wall: 0xf0f1ea, ceiling: 0xf6f7f3, trim: 0xe4e6e0, wood: 0x9a7448, accent: 0x2f9a45, fabric: 0x2f9a45 },
   garage: { floor: 0x8b8d8c, wall: 0xc9cbc6, ceiling: 0x9da19f, trim: 0x3c4348, wood: 0x77604a, accent: 0x1f4f8f, fabric: 0x2c3238 },
 } as const satisfies Record<InteriorKind, Record<string, number>>;

@@ -9,7 +9,7 @@ export const VENUE = codesOf(VENUES);
 const VENUE_ROWS = Object.values(VENUES);
 const VENUE_COUNT = VENUE_ROWS.length;
 
-const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school, station: VENUE.office, laundry: VENUE.laundry, barber: VENUE.barber, pizza: VENUE.diner, garage: VENUE.office };
+const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school, station: VENUE.office, laundry: VENUE.laundry, barber: VENUE.barber, pizza: VENUE.diner, garage: VENUE.office, market: VENUE.supermarket };
 /** A trade in another's building, or a lot with none, by what it does. */
 const VENUE_OF_SECTOR: Readonly<Record<string, number | undefined>> = { [SECTOR.burial]: VENUE.graveyard, [SECTOR.art]: VENUE.studio, [SECTOR.club]: VENUE.club, [SECTOR.cards]: VENUE.cardRoom, [SECTOR.redLamp]: VENUE.redLamp };
 /** Exteriors with no interior name their venue by their facade style. */
