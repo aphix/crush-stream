@@ -231,8 +231,8 @@ export function readAway(state: CityState, resident: number, place: number, spot
     walkAtStop(aisle, busDoor, from, seconds - away.back, out);
     return true;
   }
-  if (seconds >= away.leaves) {
-    if (isStillToCome(state, away.stop, away.leaves, seconds, away.back)) return false;
+  const isLate = seconds >= away.leaves && isStillToCome(state, away.stop, away.leaves, seconds, away.back);
+  if (seconds >= away.leaves && !isLate) {
     out.hidden = true;
     return true;
   }
@@ -240,6 +240,11 @@ export function readAway(state: CityState, resident: number, place: number, spot
   const boards = away.leaves - wayMetres(aisle, from, busDoor) / STOP_PACE;
   if (seconds >= boards) {
     walkAtStop(aisle, from, busDoor, seconds - boards, out);
+    if (isLate) {
+      // By the curb where its door will be, until it comes.
+      out.code = ACTIVITY.idle;
+      out.speed = 0;
+    }
     return true;
   }
   if (!sits || seconds < boards - ACTIVITY_SECONDS.standUp) return false;

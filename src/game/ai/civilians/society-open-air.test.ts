@@ -12,6 +12,9 @@ import { planLeg } from "./civilian-plan.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf } from "./civilian-state.ts";
 import { LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { buildCityTransit } from "./city-transit.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
+import { settleAway } from "./society-bus.ts";
 import { claimSpot, isFull, releaseSeat } from "./society-seats.ts";
 import { createCityState } from "./society.ts";
 import { stageResident } from "./society.test-util.ts";
@@ -148,6 +151,41 @@ describe("given a day of three hundred people in four cities, the lights and the
   // mutation: sed -i 's/(isOnSpot(state, resident) ? ints\[base + RESIDENT_INT.nextDecisionTick\]! : ints\[base + RESIDENT_INT.arriveTick\]!)/ints[base + RESIDENT_INT.arriveTick]!/' src/game/ai/civilians/society-litter.ts
   it("when a day's litter is looked at, then by the spots no more than four pieces lie within two meters of each other", () => {
     for (const [at, day] of days.entries()) expect(day.pile, `city ${CITIES[at]}: the biggest pile by a spot`).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("given somebody at the bus stop to leave by the bus, which is twenty seconds late", () => {
+  // mutation: sed -i 's/^  const isLate = seconds >= away.leaves .*/  const isLate = false;/' src/game/ai/civilians/society-bus.ts
+  it("when it is due, then she walks to the curb and waits there, and is not drawn from when it has come", () => {
+    const state = createCityState(3, map, 60, null, buildCityTransit(map, 60));
+    const stop = map.places.findIndex((place) => place.name === "Moore Bus Stop");
+    const resident = state.cast.length;
+    const reading = new ActivityReading();
+    const read = (seconds: number): ActivityReading => {
+      readActivity(state, resident, seconds, reading);
+      return reading;
+    };
+    // Any minute of the round: the first from which a bus is near enough to wait for.
+    let tick = 0;
+    let leaves = -1;
+    for (; leaves < 0; tick += 40) {
+      stageResident(state, resident, { place: stop, tick, nextDecision: tick + TICKS_PER_GAME_DAY, purpose: PURPOSE.busAway });
+      claimSpot(state, resident, stop, PURPOSE.busAway);
+      settleAway(state, resident);
+      for (let ahead = 0; ahead < 200 && leaves < 0; ahead += 0.5) if (read(tick / DECISION_HZ + ahead).hidden) leaves = tick / DECISION_HZ + ahead;
+    }
+    const door = { x: read(leaves - 0.25).x, z: reading.z };
+    const comes = leaves + 20;
+    state.busSeen = new Float64Array(state.transit!.stops.length).fill(-Infinity);
+    let last = { x: read(leaves - 15).x, z: reading.z };
+    for (let seconds = leaves - 14.5; seconds < comes; seconds += 0.5) {
+      expect(read(seconds).hidden, `drawn ${seconds - leaves} s after it is due`).toBe(false);
+      expect(hypot2(reading.x - last.x, reading.z - last.z), `metres in half a second, ${seconds - leaves} s after it is due`).toBeLessThan(1);
+      last = { x: reading.x, z: reading.z };
+    }
+    expect(hypot2(last.x - door.x, last.z - door.z), "metres from where its door will be").toBeLessThan(0.6);
+    state.busSeen.fill(comes);
+    expect(read(comes).hidden, "it has come").toBe(true);
   });
 });
 
