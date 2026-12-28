@@ -3,13 +3,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
+import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { JOINTS } from "../present/ragdoll-body.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { HEAD } from "../vehicle/interior.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { doorSpot } from "./onfoot-doors.ts";
 import { freshCity, somebodies, tripCar } from "./openworld-street.test-util.ts";
+import { CALM } from "./openworld-wheel.test-util.ts";
 
 /** How far (m) ahead of the player's own car, in its lane, the driven one is stood. */
 const AHEAD_M = 14;
@@ -29,7 +33,10 @@ beforeAll(async () => {
   // A long Draw distance, which the quality governor leaves alone: a car cut for its distance is drawn with nobody in it.
   rig.engine["detail"].setReach(100);
 });
-beforeEach(() => freshCity(rig));
+beforeEach(() => {
+  Reflect.deleteProperty(world(), "driverNerve");
+  freshCity(rig);
+});
 afterAll(() => rig.dispose());
 
 /** A free grown-up nobody sees at the wheel of a traffic car on a trip, stood ahead of the player's own. */
@@ -96,6 +103,32 @@ describe("given a driver at the wheel of a car on the road near the player", () 
     expect(knocksOf(driver), "once").toBe(1);
     expect(stateOf(id), "his seat, for the next one in it").toBe(SHOT.well);
     expect(world().canEnter(id), "the car is free to take").toBe(true);
+  });
+
+  // mutation: sed -i 's/^    const how = this.shotSeats.stateOf(carIndex, seat) === SHOT.slumped ? OUT_HOW.fell : asked;/    const how = asked;/' src/game/engine/engine-openworld.ts
+  it.each([
+    ["empty hands", null],
+    ["a pistol in his hand", "Digit2"],
+  ])("when he has slumped and the player, with %s, has him out at the first press, then he falls out a casualty and does not walk away", (_what, key) => {
+    const { id, driver } = drivenCar();
+    world()["traffic"]!.behave(id, MANNER.stands, 60);
+    // Calm while the player comes up, or he would lock his door.
+    world().driverNerve = (_car, out) => void Object.assign(out, CALM);
+    rig.getOut();
+    const door = doorSpot(rig.cars()[id]!, new THREE.Vector3(), DRIVER_SIDE);
+    rig.standAt(door.x, door.z, 0, door.y);
+    rig.run(0.2);
+    Reflect.deleteProperty(world(), "driverNerve");
+    const head = drawnHead(id);
+    for (let shot = 0; shot < 2; shot++) shootAt(id, head, LEFT);
+    expect(stateOf(id), "control: he has slumped").toBe(SHOT.slumped);
+    if (key !== null) rig.press(key);
+    rig.press("Enter");
+    rig.run(0.3);
+    expect(world().people.occupantAt(id, SEAT_DRIVER), "who is at the wheel").toBe(-1);
+    expect(knocksOf(driver), "knocked down, for the ambulance").toBe(1);
+    rig.run(5);
+    expect(crowd().poses.shown[driver], "drawn on his feet").toBe(0);
   });
 
   // mutation: sed -i 's/ ? BARRIER.sheet : BARRIER.solid;/ ? BARRIER.sheet : BARRIER.sheet;/' src/game/engine/engine-openworld-shot-seats.ts

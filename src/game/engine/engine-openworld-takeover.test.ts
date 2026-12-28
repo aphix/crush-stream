@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { afterEach, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
-import type { Nerve } from "../ai/civilians/driver-nerve.ts";
+import { LIMP, type Nerve } from "../ai/civilians/driver-nerve.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { gripTold, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { DeformableCar } from "../vehicle/car.ts";
@@ -134,6 +134,20 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     s.stand(ME, THEIRS, DRIVER_SIDE);
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
     expect(s.city.outs[0]).toBe("car 2 seat 0 fled");
+  });
+
+  // mutation: sed -i 's/^export const LIMP: Readonly<Nerve> = { aggression: 0, neuroticism: 0.5,/export const LIMP: Readonly<Nerve> = { aggression: 0.8, neuroticism: 0.1,/' src/game/ai/civilians/driver-nerve.ts
+  it("when the driver hangs shot over the wheel, then he is out at the first press, a gun in the player's hand or not, his door never locked, and he calls nobody", () => {
+    for (const hasGun of [false, true]) {
+      const s = street(LIMP);
+      if (hasGun) s.city.threats.add(ME);
+      s.stand(ME, THEIRS, DRIVER_SIDE, SEAT_DRIVER, -2, 0);
+      s.run(1);
+      expect(s.seats.getIn(ME, THEIRS), hasGun ? "with a gun" : "with empty hands").toBe(SEATS_NOTICE.none);
+      expect(s.city.outs.join("; ")).toBe("car 2 seat 0 fled");
+      expect(s.city.crimes.length, "calls to the police").toBe(0);
+      setGround(null);
+    }
   });
 
   // mutation: sed -i '/^    this.takeovers.follow(from, to);/d' src/game/engine/engine-openworld-seats.ts

@@ -89,6 +89,7 @@ function goWith(state: CityState, grownUp: number, child: number, tick: number, 
   rideAlong(state, child, grownUp, seat);
   logHistory(state, child, VISIT_BASE + purpose, ints[base + RESIDENT_INT.place]!, tick);
   takeSeat(state, child, ints[base + RESIDENT_INT.place]!, purpose);
+  markDirty(state, child);
 }
 
 /** The household's children due at school this soon after the first (ticks) go in the same car, and all who come out of it with her. */

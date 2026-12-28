@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { DECISION_HZ, LATERAL_MAX, MAX_PATH_NODES, MAX_WAITS, NEED, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { DECISION_HZ, FLAG, LATERAL_MAX, MAX_PATH_NODES, MAX_WAITS, NEED, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
-import { stateDigest } from "./civilian-run.test-util.ts";
+import { stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { openWorldSignals, type PedestrianSignals } from "./civilian-signals.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
@@ -29,8 +30,8 @@ const RECKLESS_GAP = 0.05;
 const redForAWhile: PedestrianSignals = { waitSeconds: (_fx, _fz, _tx, _tz, seconds) => Math.max(0, RED_UNTIL - seconds) };
 const alwaysWalk: PedestrianSignals = { waitSeconds: () => 0 };
 
-/** A pair of places (door to door) whose shortest walk crosses a road, found from the map: where a walker comes to a kerb. */
-function placesAcrossARoad(graphMap: OpenWorldMap): { from: number; to: number } {
+/** The pairs of places (door to door) whose shortest walk crosses a road, with its metres, found from the map: where a walker comes to a kerb. */
+function* placesAcrossARoad(graphMap: OpenWorldMap): Generator<{ from: number; to: number; metres: number }> {
   const state = createCityState(SEED, graphMap, 60);
   const resident = state.cast.length;
   const first = resident * MAX_PATH_NODES;
@@ -38,13 +39,23 @@ function placesAcrossARoad(graphMap: OpenWorldMap): { from: number; to: number }
     for (let to = 0; to < state.index.placeCount; to++) {
       if (from === to || state.index.doorNode[from]! < 0 || state.index.doorNode[to]! < 0) continue;
       const count = state.finder.find(state.index.doorNode[from]!, state.index.doorNode[to]!, state.noFear, 1, state.pathNodes, first, MAX_PATH_NODES);
-      for (let step = 0; step + 1 < count; step++) if (isCrossingBetween(state, state.pathNodes[first + step]!, state.pathNodes[first + step + 1]!)) return { from, to };
+      const { nodeX, nodeZ } = graphMap.graph;
+      let metres = 0;
+      let crossings = 0;
+      for (let step = 0; step + 1 < count; step++) {
+        const [here, next] = [state.pathNodes[first + step]!, state.pathNodes[first + step + 1]!];
+        metres += hypot2(nodeX[next]! - nodeX[here]!, nodeZ[next]! - nodeZ[here]!);
+        if (isCrossingBetween(state, here, next)) crossings++;
+      }
+      if (crossings > 0) yield { from, to, metres };
     }
   }
-  throw new Error("no walk in the fixture crosses a road");
 }
 
-const ACROSS = placesAcrossARoad(map);
+const PAIRS = [...placesAcrossARoad(map)];
+const ACROSS = PAIRS[0]!;
+/** The nearest two: a way that leaves time for a phone. */
+const NEAR = PAIRS.reduce((best, pair) => (pair.metres < best.metres ? pair : best));
 
 /** A city with \`signals\`, one resident staged at \`ACROSS.from\` and sent to \`ACROSS.to\` now. */
 function planned(signals: PedestrianSignals | null, resident?: number): { state: CityState; resident: number } {
@@ -117,18 +128,30 @@ describe("given lights that always give the walk", () => {
   });
 });
 
+const recklessnessOf = (state: CityState, resident: number): number => (traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2;
+const isReading = (state: CityState, resident: number): boolean => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.reading) !== 0;
+
+/** Every walker of `state` planned across the road of `way` at `tick`, from its door, aged `age`, on the decision numbered `count`. */
+function sendAllAcross(state: CityState, way: { from: number; to: number }, tick: number, age: number, count: number, each: (resident: number, waits: number) => void): void {
+  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] !== 1) continue;
+    stageResident(state, resident, { place: way.from, home: way.from, age, tick, nextDecision: tick + DWELL_TICKS });
+    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.decisionCount] = count;
+    state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
+    sendResidentTo(state, resident, tick, way.to, NEED.errand, DWELL_TICKS);
+    each(resident, intAt(state, resident, RESIDENT_INT.waitCount));
+  }
+}
+
 describe("given the walkers of eight cities planned across the same road against lights that hold them", () => {
   const waiters: number[] = [];
   const darters: number[] = [];
   for (let seed = 1; seed <= SEEDS; seed++) {
     const state = createCityState(seed, map, 60, redForAWhile);
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
-      if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] !== 1) continue;
-      stageResident(state, resident, { place: ACROSS.from, home: ACROSS.from, tick: START_TICK, nextDecision: START_TICK + DWELL_TICKS });
-      state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
-      sendResidentTo(state, resident, START_TICK, ACROSS.to, NEED.errand, DWELL_TICKS);
-      (intAt(state, resident, RESIDENT_INT.waitCount) > 0 ? waiters : darters).push((traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2);
-    }
+    // Whoever reads her phone does not choose: her row is the next one.
+    sendAllAcross(state, ACROSS, START_TICK, 30, 0, (resident, waits) => {
+      if (!isReading(state, resident)) (waits > 0 ? waiters : darters).push(recklessnessOf(state, resident));
+    });
   }
   const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / list.length;
 
@@ -138,6 +161,39 @@ describe("given the walkers of eight cities planned across the same road against
     expect(share, "share who go against the light").toBeGreaterThan(0.08);
     expect(share, "share who go against the light").toBeLessThan(0.25);
     expect(mean(darters) - mean(waiters), "mean recklessness of those who go against it over those who wait").toBeGreaterThan(RECKLESS_GAP);
+  });
+});
+
+describe("given the people of three cities sent across a road at noon a hundred times each against a red light, some of them reading their phones", () => {
+  const alwaysRed: PedestrianSignals = { waitSeconds: () => 20 };
+  const went = { readers: 0, readersAcross: 0, others: 0, othersAcross: 0, young: 0, youngAcross: 0 };
+  for (const seed of [1, 2, 3]) {
+    const state = createCityState(seed, map, 60, alwaysRed);
+    const noon = tickOfHour(state, 2, 12);
+    for (let count = 0; count < 200; count++) {
+      const age = count % 2 === 0 ? 30 : ADULT_AGE - 3;
+      sendAllAcross(state, NEAR, noon, age, count, (resident, waits) => {
+        const who = !isReading(state, resident) ? "others" : age < ADULT_AGE ? "young" : "readers";
+        went[who]++;
+        if (waits === 0) went[`${who}Across`]++;
+      });
+    }
+  }
+  /** Those who go against the light by choice, reading or not. */
+  const byChoice = went.othersAcross / went.others;
+
+  // mutation: sed -i 's/^const HEAD_DOWN = 0.15;/const HEAD_DOWN = 0;/' src/game/ai/civilians/society-phone.ts
+  it("when grown-ups read as they walk, then about 15 in 100 go on across without a stop, over those who go against the light as others do", () => {
+    expect(went.readers, "walks with a phone").toBeGreaterThan(1000);
+    const headDown = (went.readersAcross / went.readers - byChoice) / (1 - byChoice);
+    expect(headDown, "share of them who do not look up").toBeGreaterThan(0.12);
+    expect(headDown, "share of them who do not look up").toBeLessThan(0.18);
+  });
+
+  // mutation: sed -i 's/ < HEAD_DOWN \&\& ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE;/ < HEAD_DOWN;/' src/game/ai/civilians/society-phone.ts
+  it("when the young read, then they look up at the kerb like anybody else", () => {
+    expect(went.young, "their walks with a phone").toBeGreaterThan(1000);
+    expect(Math.abs(went.youngAcross / went.young - byChoice), "their share straight on across, from the others'").toBeLessThan(0.03);
   });
 });
 
