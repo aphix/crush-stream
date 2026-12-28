@@ -103,6 +103,11 @@ const KNEE_EASE = 30;
 const TWIST_EASE = 20;
 const WEIGHT_EASE = 12;
 
+/** The share of a landing's speed his knees take up: the pelvis goes on down at it and rises again. */
+const LANDING_GIVE = 0.7;
+/** He comes down at a run with a foot this far (m per m/s) ahead. */
+const LANDING_AHEAD = 0.07;
+
 const LIFT_AT_STANDING = STANCE[0];
 const SIDES = [-1, 1] as const;
 const CYCLE_OFFSET = [0, 0.5] as const;
@@ -224,6 +229,29 @@ export class Gait {
       this.ankleAt(f);
     }
     this.needsBaseline = true;
+  }
+
+  /** He comes down (`seed` has set his feet) at `fall` m/s, leaning `pitch`, going on at `speed` with foot `lead` ahead: his knees take it up, and at a run the other foot is already on its way. */
+  touchDown(fall: number, pitch: number, speed: number, lead: number): void {
+    // Leaning, his hips are behind his torso's centre, where the seed has them.
+    const back = -HIP_DROP * detSin(pitch);
+    this.shift(this.dirX * back, this.dirZ * back);
+    this.hipY += HIP_DROP * (1 - detCos(pitch));
+    this.hipRise = -LANDING_GIVE * fall;
+    this.touchdowns[0]!++;
+    this.touchdowns[1]!++;
+    if (speed < PIVOT_FREE_SPEED) return;
+    this.standing = this.still = false;
+    this.phase = CYCLE_OFFSET[lead]!;
+    this.cadence = atSpeed(speed, CADENCE);
+    const ahead = Math.min(MAX_AHEAD, LANDING_AHEAD * speed);
+    this.plant[lead * 3]! += this.dirX * ahead;
+    this.plant[lead * 3 + 2]! += this.dirZ * ahead;
+    for (let f = 0; f < 2; f++) {
+      this.liftAt[f] = atSpeed(speed, STANCE);
+      this.cycle[f] = (this.phase + CYCLE_OFFSET[f]!) % 1;
+      this.ankleAt(f);
+    }
   }
 
   /** The floor a foot with its heel at (`x`, `z`) rests on: the higher of what is under its heel and under its toe, so its sole never lies in a riser. */

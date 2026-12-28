@@ -11,7 +11,11 @@ import { joinUp } from "./ragdoll-joints.ts";
 import { chooseRoute, GETUP_ROUTES, type GetUpRoute, smooth, STAGE, stageAt, standingBearing } from "./walker-getup.ts";
 import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
-import { WalkFloor } from "./walker-floor.ts";
+import { EDGE_DROP, WALK_STEP, WalkFloor } from "./walker-floor.ts";
+import { Leap } from "./walker-leap.ts";
+import { HANDS, HIPS, LEAP_END } from "./walker-leap-moves.ts";
+import { LeapPose } from "./walker-leap-pose.ts";
+import { Reach } from "./walker-reach.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
 import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL } from "./walker-motors.ts";
 import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
@@ -85,6 +89,15 @@ const CARRY_EXPLAINS = 3;
 const HOLD_RATE = Math.sqrt(HOLD.stiffness / TOTAL_MASS);
 /** A hop out goes on at most this far (m, a stride) past the way out to find ground clear of everything to come down on. */
 const HOP_ON = 0.5;
+/** A floor the walk knows and one the dummies' world has are the same within this (m). */
+const SAME_FLOOR = 0.15;
+/** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
+const LEAP_STRENGTH = 0.5;
+const LANDING_S = 0.15;
+/** Something he stands on that moves carries him up to this speed (m/s); faster, he loses his footing. */
+const RIDE_MOST = 3;
+/** In a leap his torso turns to its lean at this rate (1/s). */
+const LEAP_TURN = 14;
 /** His feet's parts (`PARTS`), and a foot's half extents. */
 const FEET = [10, 11] as const;
 const FOOT_HALF = PARTS[10].h;
@@ -134,6 +147,17 @@ export class Walker {
   readonly gait = new Gait();
   /** What his feet stand on: steps up to `WALK_STEP` are floor, and a building streams its boxes in through `floor.boxes`. */
   readonly floor = new WalkFloor();
+  /** What stands round him, for what he can leap, get up on or stand on. */
+  readonly reach = new Reach();
+  /** What he does off the ground, and how he holds himself there. */
+  readonly leap = new Leap(this.reach);
+  private readonly leapPose = new LeapPose();
+  /** A leap is asked for: the next frame starts it. */
+  private leaping = false;
+  /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
+  private gripping = false;
+  private landing = 0;
+  private readonly ride = new Float64Array(2);
   private readonly feet = new FootLocks();
   private doll: Doll | null = null;
   private world: World | null = null;
@@ -175,7 +199,8 @@ export class Walker {
   /** The floor under (x, z) for a foot; inside a wall, or across one from his root (a banister's far side), the floor his feet stand on. */
   private readonly groundAt = (x: number, z: number): number => {
     const height = this.floor.walled(this.anchorPos[0]!, this.anchorPos[2]!, x, z) ? NO_FLOOR : this.floor.under(x, z);
-    return height !== NO_FLOOR ? height : this.floor.level;
+    // Over an edge a foot is held at his own floor's height: he goes over it with his hips (`leavesGround`), not a leg at a time.
+    return height > this.floor.level - EDGE_DROP ? height : this.floor.level;
   };
 
   get active(): boolean {
@@ -212,6 +237,8 @@ export class Walker {
     for (const axis of [...ANG, ...LIN]) raw.jointConfigureMotorModel(this.gimbal.handle, axis, FORCE_BASED);
     this.feet.attach(rapier, world, doll.bodies);
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+    this.reach.load(rapier, world);
+    this.leaping = false;
     this.heading = yaw;
     pitchedQuaternion(this.reference, yaw, 0);
     this.setAnchor(this.reference);
@@ -262,6 +289,34 @@ export class Walker {
     return true;
   }
 
+  /** He leaps from the next frame on, by what is ahead of him (`Leap`): false when he cannot (not on his feet, too weak from a blow, a punch under way). */
+  jump(): boolean {
+    if (this.doll === null || this.state !== "stand" || this.strength < LEAP_STRENGTH || this.punchFor < PUNCH_SECONDS) return false;
+    this.leaping = true;
+    return true;
+  }
+
+  /** What holds him up is gone or let go of: he falls from where his torso is, going (vx, vz) m/s over the ground. */
+  fall(vx: number, vz: number): void {
+    if (this.doll === null || !this.up) return;
+    const at = this.anchorPos;
+    this.leap.drop(at[0]!, at[1]!, at[2]!, this.loco.yaw, vx, vz, this.freeHands);
+    this.leaves();
+  }
+
+  /** What his hands are free to do (`HANDS`). */
+  private get freeHands(): number {
+    if (this.held === HELD.none) return HANDS.both;
+    return heldItem(this.held).hands === 2 ? HANDS.full : HANDS.one;
+  }
+
+  /** Off the ground: `leap` has him from here. */
+  private leaves(): void {
+    this.state = "leap";
+    this.leaping = this.gripping = false;
+    this.leapPose.begin(this.loco.pitch);
+  }
+
   /** What is in his hands this frame (`HELD`), and how far through a use of it he is (`CrowdPoses.use`): his arms hold it. */
   holds(id: number, use: number): void {
     this.held = id;
@@ -290,12 +345,93 @@ export class Walker {
     doll.bodies[0]!.wakeUp();
     this.feelHits(doll, step);
     this.decideState(doll, upright, doll.cur[1]!, step);
-    if (this.state === "stand") this.walk(doll, step, out, at);
+    if (this.state === "stand") this.leavesGround();
+    if (this.state === "leap") this.fly(doll, step);
+    // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
+    if (this.up && this.state === "stand") this.walk(doll, step, out, at);
     this.steer(step);
     this.driveGimbal(upright);
     this.driveMotors(step);
     this.feet.update(step, this.gait, this.state === "stand", this.strength);
     this.holdUp(doll);
+  }
+
+  /** On his feet: a leap that was asked for starts, or he goes over the edge of what he stands on (`EDGE_DROP`). */
+  private leavesGround(): void {
+    const { yaw, speed } = this.loco;
+    if (this.leaping) {
+      const at = this.anchorPos;
+      this.leap.lead = this.gait.planted[0] === 1 ? 1 : 0;
+      this.leap.begin(at[0]!, at[1]!, at[2]!, yaw, this.floor.level, speed, this.command, this.freeHands);
+      this.leaves();
+      return;
+    }
+    const x = this.gait.pathX;
+    const z = this.gait.pathZ;
+    const under = this.floor.under(x, z);
+    if (under === NO_FLOOR || under > this.floor.level - EDGE_DROP) return;
+    // A car or a crate stands where the floor he knows ends: he walks on onto it.
+    if (this.perches(x, z, this.floor.level + WALK_STEP)) return;
+    this.fall(detSin(yaw) * speed, detCos(yaw) * speed);
+  }
+
+  /** Whether something the walk does not know (a car, a crate) holds him at (x, z) under height `from`: its tops are his floor from here. */
+  private perches(x: number, z: number, from: number): boolean {
+    this.floor.perch = null;
+    const top = this.reach.top(x, z, from, Math.max(this.floor.level - EDGE_DROP, this.floor.under(x, z) + SAME_FLOOR));
+    if (!Number.isFinite(top)) return false;
+    this.floor.perch = this.reach;
+    return true;
+  }
+
+  /** What he stands on moves (a car): it takes him along, or, faster than `RIDE_MOST`, its going throws him off his feet. Off it, the floors he knows are enough again. */
+  private rides(dt: number): void {
+    const { floor, ride } = this;
+    if (floor.perch === null) return;
+    const x = this.gait.pathX;
+    const z = this.gait.pathZ;
+    floor.perch = null;
+    if (Math.abs(floor.under(x, z) - floor.level) < SAME_FLOOR) return;
+    floor.perch = this.reach;
+    this.reach.drift(x, floor.level, z, ride);
+    if (hypot2(ride[0]!, ride[1]!) > RIDE_MOST) {
+      this.drop();
+      return;
+    }
+    this.gait.shift(ride[0]! * dt, ride[1]! * dt);
+    this.feet.shift(ride[0]! * dt, 0, ride[1]! * dt, dt);
+  }
+
+  /** Off the ground: the frame follows the leap, his limbs its pose, until he has a floor under his feet or his legs give. */
+  private fly(doll: Doll, dt: number): void {
+    const { leap } = this;
+    const end = leap.step(dt, doll.cur, this.heading, this.command);
+    if (end === LEAP_END.felled) {
+      this.drop();
+      return;
+    }
+    if (end === LEAP_END.landed) {
+      this.land(doll);
+      return;
+    }
+    this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets);
+    this.gait.rates.fill(0);
+    if (this.hold !== null) this.heldArm();
+    this.moveAnchor(dt, leap.at);
+  }
+
+  /** His feet are on something: he stands or runs on, his knees taking it up, weaker for as hard as it was. */
+  private land(doll: Doll): void {
+    const { leap, loco } = this;
+    const pitch = this.leapPose.pitch;
+    const left = leap.left;
+    this.enterStand(doll, loco.yaw);
+    loco.speed = leap.level;
+    loco.pitch = pitch;
+    this.gait.touchDown(-leap.speed[1]!, pitch, loco.speed, leap.lead);
+    this.anchorVel.set(leap.speed);
+    this.landing = LANDING_S;
+    this.stagger(left);
   }
 
   /**
@@ -305,7 +441,8 @@ export class Walker {
    */
   private feelHits(doll: Doll, dt: number): void {
     if (this.state !== "stand") return;
-    if (this.framesOnFoot++ > 0) {
+    this.landing = Math.max(0, this.landing - dt);
+    if (this.framesOnFoot++ > 0 && this.landing === 0) {
       const own = hypot3(this.anchorVel[0]!, this.anchorVel[1]!, this.anchorVel[2]!);
       let hit = Math.max(0, this.blowSpeed(doll, own * dt) - HIT_SPEED * Math.max(1, dt * 60));
       if (this.beside) hit = Math.min(hit, 0.8 * HIT_SPAN);
@@ -354,6 +491,10 @@ export class Walker {
     if (this.state === "stand") {
       // On his feet his height is read over the floor under them (`WalkFloor.level`), so a fall on an upper floor is seen as one on the street is; a foot planted a tread up raises that floor before his torso follows (`rise`).
       if (upright < FALL_UPRIGHT || height - this.floor.level < FALL_HEIGHT - this.floor.rise) this.drop();
+      return;
+    }
+    if (this.state === "leap") {
+      if (upright < FALL_UPRIGHT) this.drop();
       return;
     }
     if (this.state === "down") {
@@ -405,7 +546,9 @@ export class Walker {
     this.loco.reset(yaw);
     this.framesOnFoot = 0;
     this.hopUp = 0;
+    this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
+    if (this.perches(at.x, at.z, at.y - HIPS)) this.floor.reset(at.x, at.y, at.z);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;
     this.anchorPos[1] = at.y;
@@ -425,13 +568,14 @@ export class Walker {
   /** On his feet: the root's speed and facing follow the controls, the gait follows the root, and the frame moves to where the gait puts his torso. `out` at `at`: `control`'s. */
   private walk(doll: Doll, dt: number, out: ArrayLike<number>, at: number): void {
     this.holdRootToBody(doll, dt);
+    this.rides(dt);
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
     this.floor.stand(this.gait.planted, this.gait.plant, this.anchorPos[0]!, this.anchorPos[2]!);
-    this.moveAnchor(dt);
+    this.moveAnchor(dt, this.gait.anchor);
   }
 
   /** The punch's arm and elbow targets over the gait's: cocked for 0.12 s, thrown until 0.22 s, then eased back to the gait's by `PUNCH_SECONDS`; their rates are zeroed so the motors do not lead a target that jumps. */
@@ -585,9 +729,8 @@ export class Walker {
     this.loco.speed = Math.min(this.loco.speed, Math.max(0, along) + BLOCKED_MARGIN);
   }
 
-  /** The frame's velocity that takes it to the gait's torso centre over `dt`, and the push (m/s²) that velocity changes by, which `holdUp` feeds forward. */
-  private moveAnchor(dt: number): void {
-    const target = this.gait.anchor;
+  /** The frame's velocity that takes it to `target`, where his torso's centre is to be, over `dt`, and the push (m/s²) that velocity changes by, which `holdUp` feeds forward. */
+  private moveAnchor(dt: number, target: ArrayLike<number>): void {
     for (let i = 0; i < 3; i++) {
       const velocity = (target[i]! - this.anchorPos[i]!) / dt;
       this.push[i] = (velocity - this.anchorVel[i]!) / dt;
@@ -607,6 +750,9 @@ export class Walker {
       for (let i = 0; i < 4; i++) this.next[i] = doll.cur[3 + i]!;
     } else if (this.state === "stand") {
       leanedQuaternion(this.next, this.loco.yaw + this.gait.twist, this.loco.pitch, this.loco.roll);
+    } else if (this.state === "leap") {
+      pitchedQuaternion(this.target, this.loco.yaw, this.leapPose.pitch);
+      nlerp(this.next, this.reference, this.target, Math.min(1, LEAP_TURN * dt));
     } else {
       this.stageValuesNow();
       pitchedQuaternion(this.target, this.yaw, this.stageValues[STAGE.PITCH]!);
@@ -640,7 +786,7 @@ export class Walker {
   private driveGimbal(upright: number): void {
     const raw = this.world!.impulseJoints.raw;
     const handle = this.gimbal!.handle;
-    const standing = this.state === "stand";
+    const standing = this.up;
     const gimbal = standing ? STAND_GIMBAL : GETUP_GIMBAL;
     const tipped = this.state === "getUp" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
     const k = Math.max(MOTOR_FLOOR, gimbal.stiffness * this.strength * tipped);
@@ -661,7 +807,7 @@ export class Walker {
     }
     const raw = this.world!.impulseJoints.raw;
     const joints = doll.joints;
-    const walking = this.state === "stand";
+    const walking = this.up;
     if (this.state === "getUp") this.poseFromStage();
     const targets = this.state === "getUp" ? this.stagePose : this.gait.targets;
     const limb = LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
@@ -673,7 +819,7 @@ export class Walker {
       const target = row.target < 0 ? 0 : targets[row.target]!;
       const rightDriven = (this.punchFor < PUNCH_SECONDS || holding) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
       const bothDriven = holding && carry !== "aimed" && row.target >= GAIT.ARM_TURN_R;
-      const armDriven = walking && (rightDriven || bothDriven || (hands === 2 && (row.target === GAIT.ARM_L || row.target === GAIT.ELBOW_L)));
+      const armDriven = walking && (rightDriven || bothDriven || (this.state === "leap" && this.gripping) || (hands === 2 && (row.target === GAIT.ARM_L || row.target === GAIT.ELBOW_L)));
       const share = (row.arm ? limb * grip : limb) * (armDriven ? PUNCH_STRENGTH : 1);
       const stiffness = walking ? row.walkStiffness : row.stiffness;
       const damping = walking ? row.walkDamping : row.damping;
@@ -705,7 +851,7 @@ export class Walker {
       this.forcing = false;
       return;
     }
-    if (this.state === "stand") {
+    if (this.up) {
       const share = TOTAL_MASS * this.strength;
       _force.x = share * this.push[0]!;
       _force.y = share * (GRAVITY + this.push[1]!);
