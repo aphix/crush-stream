@@ -28,6 +28,8 @@ export type MapIndex = {
   homeRoom: Uint8Array;
   workplaces: Int32Array;
   jobCapacity: Uint16Array;
+  /** Where those with no home are taken in, or none. */
+  shelter: number;
   /** Bus stops at a portal of the map: a visitor who goes there leaves the neighbourhood. */
   exitStops: Int32Array;
   placeByName: ReadonlyMap<string, number>;
@@ -117,6 +119,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     homes,
     homesByRank: homes.slice().sort((first, second) => away(first) - away(second) || first - second),
     homeRoom,
+    shelter: map.places.findIndex((place) => place.sector === SECTOR.shelter),
     workplaces: listWhere(placeCount, (place) => jobCapacity[place]! > 0),
     jobCapacity,
     exitStops: listWhere(placeCount, (place) => kindOf[place] === PLACE_KIND.transit && portalNodes.has(doorNode[place]!)),

@@ -1,8 +1,8 @@
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 
-/** What people are out together for, in `RESIDENT_INT.groupKind`; `sentHome`: with nobody any more, on the way home by order of the police. */
-export const GROUP = { none: 0, friends: 1, family: 2, sentHome: 3 } as const;
+/** What people are out together for, in `RESIDENT_INT.groupKind`; `sentHome`: with nobody any more, on the way home by order of the police; `gamers`: they play games at the home of the one who asked. */
+export const GROUP = { none: 0, friends: 1, family: 2, sentHome: 3, gamers: 4 } as const;
 
 /** Friends out together, or a family at a meal: who leads, the place they meet at, the one they are off to or at, and the tick they set out together. */
 export type Group = { lead: number; kind: number; meet: number; place: number; tick: number };

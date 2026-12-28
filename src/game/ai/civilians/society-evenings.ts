@@ -4,13 +4,18 @@ import { cueWayHome, morningAfter } from "./society-antics.ts";
 import { callFriendsOut, takeHouseholdOut } from "./society-invitations.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { keepCompany } from "./society-outings.ts";
+import { endStreetStay } from "./society-street.ts";
+import { keepNight } from "./society-tenants.ts";
 import { VENUE } from "./society-venues.ts";
 
 const alone = new Int32Array(1);
 
 /** Evenings and meals out as `decideResident` asks about them. */
 export const EVENINGS: Evenings = {
-  keepCompany,
+  keepCompany: (state, resident, tick) => {
+    endStreetStay(state, resident, tick);
+    return keepNight(state, resident, tick) || keepCompany(state, resident, tick);
+  },
   goOut: (state, resident, current, tick) => takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick),
   morningAfter,
   afterwards: (state, resident, current, tick) => {

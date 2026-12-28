@@ -9,13 +9,15 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { doorTick, planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks, type Company } from "./civilian-plan.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { SIGN } from "./feed-shown.ts";
+import { raiseSign } from "./feed-signs.ts";
 import { cueWayHome } from "./society-antics.ts";
 import { joinHands, paceWith } from "./society-children.ts";
 import { isAngry } from "./society-crime.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
 import { befriend } from "./society-day.ts";
 import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } from "./society-groups.ts";
-import { eatOnNightOut, servesMeals, settleBill } from "./society-meals.ts";
+import { eatOnNightOut, eatThere, servesMeals, settleBill } from "./society-meals.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { freeSeats, freeStands } from "./society-seats.ts";
@@ -52,6 +54,8 @@ const EVENING_BOND = 9;
 const WORTH_FOLLOWING = 45;
 /** A place nobody can be seen in counts this many times as far. */
 const UNSEEN_DISTANCE = 2.5;
+/** A night of games goes on this long (game minutes). */
+const GAMES = [240, 420] as const;
 /** Once home from an evening they sit down this long (game minutes) before they think of anything else. */
 const HOME_MINUTES = 20;
 
@@ -71,7 +75,7 @@ function setInt(state: CityState, resident: number, field: number, value: number
 
 /** A purpose that has them out together somewhere. */
 function isOutTogether(purpose: number): boolean {
-  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.race;
+  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.race || purpose === PURPOSE.gamerNight;
 }
 
 const STATUS = { gone: 0, coming: 1, here: 2 } as const;
@@ -132,7 +136,7 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
   const ticks = (meal ? MEAL[0] : ROUND[0]) * TICKS_PER_GAME_MINUTE;
   let best = NO_PLACE;
   let bestScore = 0;
-  for (const venue of meal ? [VENUE.bar!, VENUE.coffee!, VENUE.diner!] : [VENUE.bar!]) {
+  for (const venue of meal ? [VENUE.bar!, VENUE.coffee!, VENUE.diner!] : [VENUE.bar!, VENUE.club!]) {
     const list = byVenue[venue]!;
     for (let at = 0; at < list.length; at++) {
       const place = list[at]!;
@@ -163,6 +167,27 @@ export function eatOut(state: CityState, party: Int32Array, count: number, tick:
 /** The first `count` of `present` (who leads first) go to `place` together for `purpose` and stay `dwell` ticks: everyone in the group knows where they went. */
 function goTogether(state: CityState, count: number, tick: number, place: number, purpose: number, dwell: number): void {
   walkTogether(state, present, count, tick, place, purpose, dwell);
+  tellOthers(state, count, place);
+}
+
+/** The first `count` of `present` sit down to a night of games at `home`, where they have met. */
+function playGames(state: CityState, count: number, tick: number, home: number, dwell: number): void {
+  for (let at = 0; at < count; at++) stayOn(state, present[at]!, tick, home, PURPOSE.gamerNight, dwell);
+  tellOthers(state, count, home);
+  raiseSign(state, home, SIGN.blueFlicker, tick);
+}
+
+/** The pizza is eaten, and it has got late. */
+function endGames(state: CityState, count: number, tick: number, home: number): void {
+  for (let at = 0; at < count; at++) {
+    eatThere(state, present[at]!, tick);
+    noteMoment(state, present[at]!, EVENT_CODE.upAllNight, home, tick);
+  }
+  breakUp(state, count, tick, false);
+}
+
+/** Everyone in the group knows the first `count` of `present` are at `place`, who settle in there. */
+function tellOthers(state: CityState, count: number, place: number): void {
   const known = gatherMembers(state, present[0]!, members);
   for (let at = 0; at < known; at++) setInt(state, members[at]!, RESIDENT_INT.groupPlace, place);
   settleIn(state, count);
@@ -260,7 +285,8 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
     return true;
   }
   const draw = residentDraws(state.seed, lead, STREAM.group, tick);
-  const place = there < 2 ? NO_PLACE : pickPlace(state, lead, meet, there, tick, false, draw);
+  const games = intAt(state, lead, RESIDENT_INT.groupKind) === GROUP.gamers;
+  const place = there < 2 ? NO_PLACE : games ? meet : pickPlace(state, lead, meet, there, tick, false, draw);
   if (place === NO_PLACE) {
     if (there < 2 && !isAnybodyBy(state, count, meet, tick)) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
     for (let at = 0; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.groupLead) === lead) leaveGroup(state, members[at]!);
@@ -271,7 +297,8 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
     noteMoment(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
     break;
   }
-  goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
+  if (games) playGames(state, there, tick, place, spanTicks(GAMES, draw()));
+  else goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
   return true;
 }
 
@@ -321,6 +348,11 @@ function breakUp(state: CityState, count: number, tick: number, family: boolean)
     const home = intAt(state, present[at]!, RESIDENT_INT.home);
     let first = at;
     for (let earlier = at - 1; earlier >= 0; earlier--) if (intAt(state, present[earlier]!, RESIDENT_INT.home) === home) first = earlier;
+    if (intAt(state, present[at]!, RESIDENT_INT.place) === home) {
+      stayOn(state, present[at]!, tick, home, NEED.rest, HOME_MINUTES * TICKS_PER_GAME_MINUTE);
+      leaveGroup(state, present[at]!);
+      continue;
+    }
     if (first !== at) continue;
     let together = 0;
     for (let other = at; other < count; other++) if (intAt(state, present[other]!, RESIDENT_INT.home) === home) household[together++] = present[other]!;
@@ -388,6 +420,10 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
   if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {
     if (family) settleBill(state, present, count, place, true, tick);
     breakUp(state, count, tick, family);
+    return true;
+  }
+  if (intAt(state, lead, RESIDENT_INT.groupKind) === GROUP.gamers) {
+    endGames(state, count, tick, place);
     return true;
   }
   for (let at = 0; at < count; at++) eatOnNightOut(state, present[at]!, place, tick);

@@ -19,6 +19,7 @@ import { HUNGRY, moneyOf, payerOf } from "./society-meals.ts";
 import { eatOut, pickPlace } from "./society-outings.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { isSpokenFor } from "./society-school.ts";
+import { isHomeless } from "./society-street.ts";
 import { DRINKING_AGE } from "./society-table.ts";
 
 /** Friends ask each other out between these hours (their walks take game hours), on this share of evenings for someone average: more the sociable, twice as many before a day off, half as many the evening after, and three times as many to cheer up a friend who is low. */
@@ -26,6 +27,8 @@ const ASK = { from: 14, to: 20, evenings: 0.4, weekend: 2, dayAfter: 0.5, cheerU
 /** Fridays and Saturdays, as days from Monday. */
 const BEFORE_A_DAY_OFF = [4, 5] as const;
 const DAYS_A_WEEK = 7;
+/** Under this age (years) and no more disciplined than this people with a home ask their friends in to play games on this share of the evenings they ask them at all. */
+const GAMER = { age: 50, discipline: 0.6, share: 0.8 } as const;
 /** Whoever has to be at work within this many hours stays in; for a meal, within `MEAL_CLEAR_HOURS`. */
 const CLEAR_HOURS = 8;
 const MEAL_CLEAR_HOURS = 4;
@@ -148,7 +151,6 @@ function agreeToMeet(state: CityState, count: number, tick: number, place: numbe
   let sets = tick;
   for (let at = 0; at < count; at++) sets = Math.max(sets, tick + walkTicks(state, party[at]!, intAt(state, party[at]!, RESIDENT_INT.place), group.meet, tick));
   group.lead = lead;
-  group.kind = GROUP.friends;
   group.place = place;
   group.tick = sets + GET_READY * TICKS_PER_GAME_MINUTE;
   for (let at = 0; at < count; at++) {
@@ -177,8 +179,10 @@ export function callFriendsOut(state: CityState, resident: number, current: numb
   setInt(state, resident, RESIDENT_INT.groupTick, tick);
   const count = draw() < chance ? askFriends(state, resident, tick, draw) : 1;
   if (count < 2) return false;
-  group.meet = meetingPlace(state, count);
-  const place = pickPlace(state, resident, group.meet, count, tick, false, draw);
+  const games = ageOf(state, resident, day) < GAMER.age && traitOf(state, resident, TRAIT.discipline) < GAMER.discipline && !isHomeless(state, resident) && draw() < GAMER.share;
+  group.kind = games ? GROUP.gamers : GROUP.friends;
+  group.meet = games ? current : meetingPlace(state, count);
+  const place = games ? current : pickPlace(state, resident, group.meet, count, tick, false, draw);
   if (place === NO_PLACE) return false;
   agreeToMeet(state, count, tick, place, draw);
   return true;

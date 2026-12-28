@@ -56,7 +56,7 @@ import { clearAside, drawnAt, setAside } from "./civilian-aside.ts";
 import { fitnessOf, keepNeeds, noteEvent, noteSleep, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
-import { ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood } from "./civilian-state.ts";
+import { admits, ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood } from "./civilian-state.ts";
 import { nextAppointment, weekdayOf } from "./civilian-story.ts";
 import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
@@ -78,7 +78,7 @@ import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, 
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
-import { hasRoomFor, isCounterVenue, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
+import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
 
@@ -459,6 +459,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const base = resident * RESIDENT_INT_STRIDE;
   const floatBase = resident * RESIDENT_FLOAT_STRIDE;
   const current = placeNow(state, resident, tick);
+  if (!admits(state, resident, destination, dayOf(tick, state.startHour))) return false;
   const hour = hourOfDay(tick, state.startHour);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
   const count = state.finder.find(state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
@@ -601,13 +602,14 @@ function ticksOver(state: CityState, resident: number, tick: number, metres: num
 
 /** Whether a stay at `place` for `purpose` is an evening out, which goes on after others are home. */
 function isNightOut(state: CityState, place: number, purpose: number): boolean {
-  return purpose === PURPOSE.partyGuest || state.venues.venueOf[place] === VENUE.bar;
+  const venue = state.venues.venueOf[place]!;
+  return purpose === PURPOSE.partyGuest || purpose === PURPOSE.sleepRough || venue === VENUE.bar || isForAdults(venue);
 }
 
 /** The tick `resident` has to leave `from`, where her row has her, at to be home in time (`homeByTick`), reckoned at `tick`; her bedtime itself when that is home, `NEVER_TICK` for one who stays out late. The way is only looked up when it could be before `until`. */
 export function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
   const home = intAt(state, resident, RESIDENT_INT.home);
-  if (home === NO_PLACE || keepsLateHours(state, resident, tick)) return NEVER_TICK;
+  if (home === NO_PLACE || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.sleepRough || keepsLateHours(state, resident, tick)) return NEVER_TICK;
   if (from === home) return bedTickOf(state, resident, tick);
   const homeBy = homeByTick(state, resident, tick, isNightOut(state, from, intAt(state, resident, RESIDENT_INT.legPurpose)));
   const atLeast = homeBy - ticksOver(state, resident, tick, WAY_AT_MOST * distanceBetween(state, from, home));

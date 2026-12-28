@@ -68,7 +68,11 @@ export function servesMeals(state: CityState, place: number, tick: number): bool
 
 /** `resident`, out for the evening at `place`, has eaten by `tick` when she came hungry while its kitchen was open. */
 export function eatOnNightOut(state: CityState, resident: number, place: number, tick: number): void {
-  if (!servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) return;
+  if (servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) eatThere(state, resident, tick);
+}
+
+/** `resident`, who was hungry enough, has had something to eat where she is by `tick`. */
+export function eatThere(state: CityState, resident: number, tick: number): void {
   workOutNeeds(state, resident, tick);
   const hunger = state.scratchNeeds[NEED.food]!;
   if (hunger < HUNGRY) return;

@@ -1,3 +1,4 @@
+import { PLACE_KIND, SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -78,10 +79,27 @@ export function raiseFeedSigns(state: CityState, resident: number, code: number,
   }
 }
 
-/** The signs that stand for good: the pirate radio's mast and Sal's coop. */
+/** What always hangs at a trade in another's building, by its sector. */
+const TRADE_SIGNS: Readonly<Record<string, readonly number[] | undefined>> = {
+  [SECTOR.art]: [SIGN.flatDoor, SIGN.studioDark],
+  [SECTOR.club]: [SIGN.steelDoor, SIGN.clubSign, SIGN.rope],
+  [SECTOR.cards]: [SIGN.steelDoor],
+  [SECTOR.redLamp]: [SIGN.steelDoor, SIGN.redLamp],
+  [SECTOR.shelter]: [SIGN.flatDoor, SIGN.shelterBoard],
+};
+const FLAT_SIGNS = [SIGN.flatDoor] as const;
+
+/** The signs that stand for good: the pirate radio's mast, Sal's coop, and the doors of the flats and trades in the shops' buildings. */
 export function raiseStandingSigns(state: CityState): void {
   raiseSign(state, radioHome(state), SIGN.mast, 0);
   raiseSign(state, state.index.placeByName.get(PLACE_NAMES.salCoop) ?? NO_PLACE, SIGN.coop, 0);
+  const flats = new Set<number>();
+  for (const [place, { host, kind, sector }] of state.map.places.entries()) {
+    // The flats of a building share its door.
+    if (host === undefined || (sector === SECTOR.residential && flats.has(host))) continue;
+    if (kind === PLACE_KIND.home) flats.add(host);
+    for (const sign of TRADE_SIGNS[sector] ?? FLAT_SIGNS) raiseSign(state, place, sign, 0);
+  }
 }
 
 /** The sign seen in `slot` (a place's spots in a row, `SIGN_SPOT_COUNT` a place) at `tick`, in hour `hour` of the day; 0 for none. */

@@ -13,6 +13,7 @@ import { EVENINGS } from "./society-evenings.ts";
 import { tipBins, handsDue } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
+import { tendDoors } from "./society-tenants.ts";
 
 /** What `resident` had in mind for `tick` happens. */
 function runCue(state: CityState, resident: number, tick: number): void {
@@ -49,6 +50,7 @@ function stepTick(state: CityState, tick: number): void {
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
   tipBins(state, tick);
+  tendDoors(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

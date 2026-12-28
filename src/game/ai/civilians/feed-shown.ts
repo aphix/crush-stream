@@ -109,6 +109,15 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   leftSchool: { signs: [raise("balloons")] },
   leftHome: { signs: [raise("movingBoxes")], lowers: raise("forRent") },
   takenIn: { signs: [raise("movingBoxes")] },
+  turnedAway: act("idle"),
+  wonCards: act("cheers"),
+  lostCards: { signs: [raise("blinds")] },
+  raided: { signs: [raise("blinds")] },
+  lostHome: act("asleep"),
+  foundHome: { signs: [raise("movingBoxes")], lowers: raise("forRent") },
+  gotChange: act("sit"),
+  gaveChange: act("idle"),
+  upAllNight: { signs: [raise("pizzaBoxes", "there")] },
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -156,4 +165,15 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   school: act("sit"),
   schoolRun: act("leadChild"),
   funeral: act("mourn"),
+  clubQueue: act("idle"),
+  clubNight: act("door"),
+  knock: act("idle"),
+  cards: act("door"),
+  redLamp: act("door"),
+  keepDoor: act("idle"),
+  artShow: act("door"),
+  gamerNight: act("door"),
+  sleepRough: { ...act("asleep"), signs: [raise("bedroll", "there")] },
+  bottles: act("pickUp"),
+  askChange: { ...act("sit"), signs: [raise("crate", "there")] },
 };

@@ -60,6 +60,10 @@ const CARRIED_OUT: Readonly<Record<number, { readonly carried: number; readonly 
   [VENUE.supermarket]: { carried: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
 };
 
+/** What a hand reaches for, as bits by kind: a sweeper everything, somebody who lives on the deposit cans and bottles. */
+const ANYTHING = -1;
+const DEPOSIT = (1 << LITTER.can) | (1 << LITTER.bottle);
+
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
@@ -97,14 +101,14 @@ export function takeLitter(state: CityState, slot: number): void {
   state.litter.dirty = true;
 }
 
-/** The slot of the piece nearest (x, z) within `reach` m, -1 for none. */
-export function litterNear(state: CityState, x: number, z: number, reach: number): number {
+/** The slot of the piece nearest (x, z) within `reach` m of the `kinds` asked for, -1 for none. */
+export function litterNear(state: CityState, x: number, z: number, reach: number, kinds = ANYTHING): number {
   const { ints, pieceBase } = state.litter;
   let best = -1;
   let bestGap = reach;
   for (let slot = 0; slot < LITTER_CAP; slot++) {
     const base = pieceBase + slot * PIECE_INTS;
-    if (ints[base + PIECE.kind] === NO_PIECE) continue;
+    if (ints[base + PIECE.kind] === NO_PIECE || ((kinds >> ints[base + PIECE.kind]!) & 1) === 0) continue;
     const gap = hypot2(ints[base + PIECE.x]! / CENTIMETRES_PER_METRE - x, ints[base + PIECE.z]! / CENTIMETRES_PER_METRE - z);
     if (gap > bestGap) continue;
     bestGap = gap;
@@ -113,8 +117,19 @@ export function litterNear(state: CityState, x: number, z: number, reach: number
   return best;
 }
 
-function takeAllNear(state: CityState, x: number, z: number, reach: number): void {
-  for (let slot = litterNear(state, x, z, reach); slot >= 0; slot = litterNear(state, x, z, reach)) takeLitter(state, slot);
+/** Takes up every such piece: how many. */
+function takeAllNear(state: CityState, x: number, z: number, reach: number, kinds = ANYTHING): number {
+  let taken = 0;
+  for (let slot = litterNear(state, x, z, reach, kinds); slot >= 0; slot = litterNear(state, x, z, reach, kinds)) {
+    takeLitter(state, slot);
+    taken++;
+  }
+  return taken;
+}
+
+/** The cans and bottles by the door of `place` are picked up: how many. */
+export function takeBottles(state: CityState, place: number): number {
+  return takeAllNear(state, state.index.placeX[place]!, state.index.placeZ[place]!, DOORSTEP, DEPOSIT);
 }
 
 /** The point of `points` (x, z pairs) nearest (x, z) within `reach` m, -1 for none. */
@@ -285,13 +300,22 @@ export function isSweeping(state: CityState, resident: number, tick: number): bo
 
 /** The place by the oldest litter a sweeper at a door can reach, for one at `current`, who has swept round its door; none when there is no such piece. */
 export function nextToSweep(state: CityState, current: number): number {
-  const { ints, pieceBase } = state.litter;
   takeAllNear(state, state.index.placeX[current]!, state.index.placeZ[current]!, DOORSTEP);
+  return doorOfOldest(state, current, ANYTHING);
+}
+
+/** The place by the oldest can or bottle somebody at `current` can reach, none when there is no such piece. */
+export function nextBottle(state: CityState, current: number): number {
+  return doorOfOldest(state, current, DEPOSIT);
+}
+
+function doorOfOldest(state: CityState, current: number, kinds: number): number {
+  const { ints, pieceBase } = state.litter;
   let oldest = Infinity;
   let door = NO_PLACE;
   for (let slot = 0; slot < LITTER_CAP; slot++) {
     const base = pieceBase + slot * PIECE_INTS;
-    if (ints[base + PIECE.kind] === NO_PIECE || ints[base + PIECE.tick]! >= oldest) continue;
+    if (ints[base + PIECE.kind] === NO_PIECE || ((kinds >> ints[base + PIECE.kind]!) & 1) === 0 || ints[base + PIECE.tick]! >= oldest) continue;
     const x = ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
     const z = ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
     const place = nearestPlaceTo(state.index, x, z, current);

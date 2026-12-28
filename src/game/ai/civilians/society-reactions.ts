@@ -191,6 +191,18 @@ function witnessAll(state: CityState, place: number, tick: number, partyA: numbe
   }
 }
 
+/** `resident` has a crime of `kind` open, done at `place` at tick `happened`: wanted for a game day from then. */
+export function openCrime(state: CityState, resident: number, kind: number, place: number, happened: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  ints[base + RESIDENT_INT.crimeTick] = happened;
+  ints[base + RESIDENT_INT.crimeKind] = kind;
+  ints[base + RESIDENT_INT.crimePlace] = place;
+  ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
+  ints[base + RESIDENT_INT.wantedUntilTick] = happened + WANTED_TICKS;
+  ints[base + RESIDENT_INT.crimeNotBefore] = happened + CRIME_COOLDOWN_TICKS;
+}
+
 /** The criminal at the crime place, when the host's crime event lands: wanted for a game day from the tick it happened (so a peer that hears late writes the same row), a line in their log. Nothing happens unless they are there with a crime purpose and no crime open. */
 export function applyCrime(state: CityState, criminal: number, seconds: number, tick: number): void {
   const base = criminal * RESIDENT_INT_STRIDE;
@@ -200,12 +212,7 @@ export function applyCrime(state: CityState, criminal: number, seconds: number, 
   if ((ints[base + RESIDENT_INT.flags]! & (FLAG.wanted | FLAG.custody | FLAG.hurt)) !== 0 || !isDwelling(state, criminal, tick)) return;
   const place = ints[base + RESIDENT_INT.place]!;
   const happened = tickAt(seconds);
-  ints[base + RESIDENT_INT.crimeTick] = happened;
-  ints[base + RESIDENT_INT.crimeKind] = kind;
-  ints[base + RESIDENT_INT.crimePlace] = place;
-  ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
-  ints[base + RESIDENT_INT.wantedUntilTick] = happened + WANTED_TICKS;
-  ints[base + RESIDENT_INT.crimeNotBefore] = happened + CRIME_COOLDOWN_TICKS;
+  openCrime(state, criminal, kind, place, happened);
   const victim = ints[base + RESIDENT_INT.crimeVictim]!;
   if (kind === CRIME_KIND.theft) noteEvent(state, criminal, EVENT_CODE.shoplifted, place, happened);
   else if (kind === CRIME_KIND.breakIn) noteEvent(state, criminal, EVENT_CODE.brokeIntoCar, place, happened);

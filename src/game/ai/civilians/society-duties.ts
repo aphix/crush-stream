@@ -16,7 +16,7 @@ import { clearCues } from "./society-cues.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolOutTick } from "./society-school.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { isOutdoorPurpose, VENUE } from "./society-venues.ts";
+import { isForAdults, isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
 /** A small child at home is asked again this often what comes next. */
 const HOME_TICKS = 2 * TICKS_PER_GAME_HOUR;
@@ -34,7 +34,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
-  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
+  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar || isForAdults(state.venues.venueOf[place]!) || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
   if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS)) return NO_PLACE;
   const home = intAt(state, grownUp, RESIDENT_INT.home);
   let child = NO_PLACE;

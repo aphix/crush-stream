@@ -50,7 +50,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
 import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
-import { ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
+import { admits, ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
@@ -61,6 +61,7 @@ import { startingCrime } from "./society-crime.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { digGrave } from "./society-funerals.ts";
+import { isHomeless } from "./society-street.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
 type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
@@ -75,17 +76,24 @@ export function setWork(state: CityState, resident: number, place: number, title
   commitResident(state, resident);
 }
 
-/** The workplace with a free job that has the fewest staff, of equals the first from a drawn start, or none: drawn alone, a shop could be left without anybody to open it. */
-export function findWorkplace(state: CityState, draw: () => number): number {
+/** A trade in another's building counts as having this many more staff than it has: the shops in the street are staffed before it. */
+const SIDE_TRADE_STAFF = 2;
+
+/** The workplace with a free job for `resident` on game day `day` that has the fewest staff, of equals the first from a drawn start, or none: drawn alone, a shop could be left without anybody to open it. */
+export function findWorkplace(state: CityState, resident: number, day: number, draw: () => number): number {
   const list = state.index.workplaces;
   const { headcount } = state;
   const start = Math.floor(draw() * list.length);
-  let fewest = NO_PLACE;
+  let best = NO_PLACE;
+  let fewest = Infinity;
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
-    if (headcount[place]! < state.index.jobCapacity[place]! && (fewest === NO_PLACE || headcount[place]! < headcount[fewest]!)) fewest = place;
+    const staff = headcount[place]! + (state.map.places[place]!.host === undefined ? 0 : SIDE_TRADE_STAFF);
+    if (staff >= fewest || headcount[place]! >= state.index.jobCapacity[place]! || !admits(state, resident, place, day)) continue;
+    fewest = staff;
+    best = place;
   }
-  return fewest;
+  return best;
 }
 
 /** A starting job title rank at a place: low ranks are common (a squared draw). */
@@ -305,7 +313,7 @@ function giveStartingJobs(state: CityState, firstGenerated: number, end: number)
     const age = ageOf(state, id, 0);
     if (age < JOB_AGE || age >= RETIRE_AGE) continue;
     const draw = residentDraws(state.seed, id, STREAM.create, 3);
-    const place = draw() < EMPLOYMENT_RATE ? findWorkplace(state, draw) : NO_PLACE;
+    const place = draw() < EMPLOYMENT_RATE && !isHomeless(state, id) ? findWorkplace(state, id, 0, draw) : NO_PLACE;
     if (place === NO_PLACE) state.ints[base + RESIDENT_INT.flags] |= FLAG.jobless;
     else setWork(state, id, place, startingTitle(state, place, draw));
   }
@@ -315,21 +323,32 @@ function giveStartingCriminals(state: CityState, firstGenerated: number, end: nu
   for (let id = firstGenerated; id < end; id++) startingCrime(state, id, ageOf(state, id, 0), residentDraws(state.seed, id, STREAM.crime, 0)());
 }
 
-/** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative; a flat's has no more than it takes, so most who live alone or as two are there and the houses keep the families. */
-const START_HOUSEHOLD = [0.15, 0.4, 0.65, 0.85, 1] as const;
+/** The share of the people who have no home but the shelter when a city begins. */
+const HOMELESS_SHARE = 0.02;
+
+function createHomeless(state: CityState, firstId: number, people: number): number {
+  for (let id = firstId; id < firstId + people; id++) {
+    const draw = residentDraws(state.seed, id, STREAM.street, 0);
+    createResident(state, id, adultSpec(draw, state.index.shelter, ADULT_AGE_MIN + Math.floor(draw() * ADULT_AGE_RANGE), drawGender(draw)), 0);
+  }
+  return firstId + people;
+}
+
+/** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative: most who live alone or as two are in the flats, the families in the houses. */
+const START_HOUSEHOLD = { flat: [0.45, 1], house: [0.03, 0.12, 0.37, 0.7, 1] } as const;
 
 /** The seed moves a home's turn by up to this many turns either way. */
-const RANK_SHUFFLE = 25;
+const RANK_SHUFFLE = 10;
 
 /** The homes the city's first households take, near one another (`MapIndex.homesByRank`, stirred a little by the seed), and how many people each has: drawn sizes, larger only where the homes would run out. */
-function startingHouseholds(seed: number, homes: Int32Array, homeRoom: Uint8Array, people: number): { home: number; size: number }[] {
+function startingHouseholds(seed: number, map: OpenWorldMap, homes: Int32Array, homeRoom: Uint8Array, people: number): { home: number; size: number }[] {
   const ranked = Array.from(homes, (home, turn) => ({ home, rank: turn + residentDraws(seed, home, STREAM.create, 4)() * RANK_SHUFFLE })).sort((first, second) => first.rank - second.rank || first.home - second.home);
   const out: { home: number; size: number }[] = [];
   let left = people;
   for (let at = 0; at < ranked.length && left > 0; at++) {
     const { home } = ranked[at]!;
     const sizeDraw = residentDraws(seed, home, STREAM.create, 5)();
-    const drawn = 1 + START_HOUSEHOLD.findIndex((chance) => sizeDraw < chance);
+    const drawn = 1 + (map.places[home]!.host === undefined ? START_HOUSEHOLD.house : START_HOUSEHOLD.flat).findIndex((chance) => sizeDraw < chance);
     const size = Math.min(left, homeRoom[home]!, Math.max(drawn, Math.ceil(left / (ranked.length - at))));
     out.push({ home, size });
     left -= size;
@@ -356,7 +375,9 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   state.targetPopulation = castPeople + generated;
   createCastMembers(state);
   let id = cast.length;
-  for (const { home, size } of startingHouseholds(seed, homes, index.homeRoom, generated)) id = composeHousehold(state, id, home, size);
+  const homeless = index.shelter === NO_PLACE ? 0 : Math.round(HOMELESS_SHARE * generated);
+  for (const { home, size } of startingHouseholds(seed, map, homes, index.homeRoom, generated - homeless)) id = composeHousehold(state, id, home, size);
+  id = createHomeless(state, id, homeless);
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
   layOldStones(state);
