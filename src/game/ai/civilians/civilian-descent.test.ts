@@ -139,7 +139,7 @@ describe("given eight cities as they begin", () => {
     }
   });
 
-  // mutation: sed -i 's/^    share: 0.36,/    share: 0.05,/' src/game/ai/civilians/civilian-backgrounds.ts
+  // mutation: sed -i 's/^    ofCity: 0.36,/    ofCity: 0.05,/' src/game/ai/civilians/civilian-backgrounds.ts
   it("when their skins are counted, then each quarter of the scale has about a quarter of the people, as when every tone was drawn alike", () => {
     const quarters = [0, 0, 0, 0];
     for (const state of cities) for (const resident of generatedPeople(state)) quarters[Math.floor(toneOf(descentAt(state, resident)) / 4)]!++;

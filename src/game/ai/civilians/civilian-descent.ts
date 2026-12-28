@@ -56,7 +56,7 @@ function stepWithin(first: number, last: number, draw: () => number): number {
 function drawBackground(draw: () => number): number {
   let left = draw();
   for (let at = 0; at < BACKGROUND_ROWS.length - 1; at++) {
-    left -= BACKGROUND_ROWS[at]!.share;
+    left -= BACKGROUND_ROWS[at]!.ofCity;
     if (left < 0) return at;
   }
   return BACKGROUND_ROWS.length - 1;

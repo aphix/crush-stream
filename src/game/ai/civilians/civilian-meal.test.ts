@@ -63,7 +63,7 @@ describe("given a family of four at home", () => {
         const seat = Array.from({ length: seats!.length / SEAT_STRIDE }, (_, at) => at).find((at) => seats![at * SEAT_STRIDE] === reading.x && seats![at * SEAT_STRIDE + 1] === reading.z)!;
         expect(tables![seat * TABLE_STRIDE + TABLE.ahead], "a table before the chair").toBeGreaterThan(0);
         expect(reading.surfaceY - reading.floorY, "the chair over the floor (m)").toBeCloseTo(0.46, 2);
-        expect([poses.held[one], poses.plate[one]], "a fork and a plate").toEqual([HELD.fork, 1]);
+        expect(`${poses.held[one]}, ${poses.plate[one]}`, "a fork and a plate").toBe(`${HELD.fork}, 1`);
         chairs.add(`${reading.x} ${reading.z}`);
         left.at(-1)!.push(poses.left[one]!);
       }

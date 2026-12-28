@@ -4,10 +4,10 @@ import { codesOf } from "./resident-spine.ts";
 const ANY_WOMAN = ["Chloe", "Dana", "Emma", "Grace", "June", "Maya", "Naomi", "Olivia", "Zoe"] as const;
 const ANY_MAN = ["Ben", "Daniel", "Eli", "Gabriel", "Leo", "Marcus", "Sam", "Theo", "Zane"] as const;
 
-/** `share`: of the city's families; `tones` and `hairs`: the first and last step usual in it on the scales of skin (0 fair to 15 dark) and natural hair (0 black to 13 platinum). */
+/** `families`' part of the city: `ofCity`; `tones` and `hairs`: the first and last step usual in it on the scales of skin (0 fair to 15 dark) and natural hair (0 black to 13 platinum). */
 type Background = {
   readonly about: string;
-  readonly share: number;
+  readonly ofCity: number;
   readonly tones: readonly [number, number];
   readonly hairs: readonly [number, number];
   readonly women: readonly string[];
@@ -19,7 +19,7 @@ type Background = {
 const BACKGROUNDS = {
   africanAmerican: {
     about: "African American",
-    share: 0.36,
+    ofCity: 0.36,
     tones: [6, 15],
     hairs: [0, 5],
     women: [...ANY_WOMAN, "Aaliyah", "Amara", "Angela", "Bianca", "Carmen", "Danielle", "Deja", "Imani", "Jada", "Jasmine", "Keisha", "Michelle", "Nia", "Sade", "Simone", "Tamika", "Tasha"],
@@ -28,7 +28,7 @@ const BACKGROUNDS = {
   },
   westAfrican: {
     about: "West African",
-    share: 0.06,
+    ofCity: 0.06,
     tones: [12, 15],
     hairs: [0, 2],
     women: [...ANY_WOMAN, "Abena", "Adaeze", "Amara", "Esther", "Fatou", "Ngozi", "Nia", "Sade", "Zainab"],
@@ -37,7 +37,7 @@ const BACKGROUNDS = {
   },
   latino: {
     about: "Latino",
-    share: 0.18,
+    ofCity: 0.18,
     tones: [2, 10],
     hairs: [0, 8],
     women: [...ANY_WOMAN, "Alma", "Ana", "Angela", "Bianca", "Camila", "Carmen", "Elena", "Gabriela", "Ines", "Isabel", "Jasmine", "Lucia", "Rosa", "Sofia", "Valentina"],
@@ -46,7 +46,7 @@ const BACKGROUNDS = {
   },
   eastAsian: {
     about: "East and Southeast Asian",
-    share: 0.08,
+    ofCity: 0.08,
     tones: [0, 4],
     hairs: [0, 3],
     women: [...ANY_WOMAN, "Angela", "Hana", "Ling", "Linh", "Mei", "Michelle", "Mina", "Yuna"],
@@ -55,7 +55,7 @@ const BACKGROUNDS = {
   },
   southAsian: {
     about: "South Asian",
-    share: 0.06,
+    ofCity: 0.06,
     tones: [4, 12],
     hairs: [0, 3],
     women: [...ANY_WOMAN, "Anika", "Asha", "Divya", "Farah", "Leela", "Meera", "Nadia", "Priya", "Sana"],
@@ -64,7 +64,7 @@ const BACKGROUNDS = {
   },
   european: {
     about: "European",
-    share: 0.2,
+    ofCity: 0.2,
     tones: [0, 4],
     hairs: [0, 13],
     women: [...ANY_WOMAN, "Angela", "Anna", "Claire", "Danielle", "Elena", "Hannah", "Julia", "Kate", "Lena", "Megan", "Michelle", "Molly", "Nadia", "Sofia", "Theresa"],
@@ -73,7 +73,7 @@ const BACKGROUNDS = {
   },
   middleEastern: {
     about: "Middle Eastern",
-    share: 0.06,
+    ofCity: 0.06,
     tones: [1, 7],
     hairs: [0, 7],
     women: [...ANY_WOMAN, "Amira", "Farah", "Hana", "Leila", "Maryam", "Nadia", "Rania", "Samira", "Yara", "Zainab"],
