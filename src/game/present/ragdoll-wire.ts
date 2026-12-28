@@ -65,6 +65,8 @@ interface ThrowMessage {
   loose: boolean;
   /** He leaves seated (`Throw.seated`). */
   seated: boolean;
+  /** How big he is to a grown-up (`Throw.size`). */
+  size: number;
   lookSeed: number;
   /** Sim seconds he lies about, when the throw names its own (`Throw.life`). */
   life?: number;

@@ -40,7 +40,7 @@ function headOnEjections() {
 function systemWithWorker() {
   const sent: { t: Throw; purse: boolean }[] = [];
   const worker = {
-    throwDummy: (t: Throw, purse: boolean) => {
+    throwDummy: (t: Throw, _size: number, purse: boolean) => {
       sent.push({ t: { ...t, p: t.p.clone(), v: t.v.clone() }, purse });
       return FIRST_WORKER_ID + sent.length - 1;
     },

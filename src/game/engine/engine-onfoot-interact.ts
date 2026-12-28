@@ -3,6 +3,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
@@ -639,7 +640,7 @@ export class OnFootInteract {
       const dx = _spot.x - _torso.x;
       const dz = _spot.z - _torso.z;
       const gap = hypot2(dx, dz);
-      const chest = poses.feetY[civilian]! + CHEST_HEIGHT;
+      const chest = poses.feetY[civilian]! + CHEST_HEIGHT * (animal ? 1 : sizeOf(poses, civilian));
       const kept = (this.kind === "person" || this.kind === "animal") && this.index === civilian;
       const arc = animal ? (kept ? KEPT_ANIMAL_ARC : ANIMAL_ARC) : kept ? KEPT_ARC : PERSON_ARC;
       if (gap > far || Math.abs(chest - _torso.y) > SAME_FLOOR || dx * aside + dz * ahead < arc * gap) continue;

@@ -149,6 +149,8 @@ const CLEAR_LOOKS = Math.ceil((FOOT_LENGTH + WALK_STEP / CLEAR_RISE) / CLEAR_STE
  * Nothing allocates.
  */
 export class Gait {
+  /** How big he is to a grown-up (`Doll.size`): every length of the gait is this much of its constant, and he walks, runs and sprints at this share of their speeds. */
+  size = 1;
   /** The joint targets (`GAIT` order) and the torso's centre (x, y, z) the root is to be at. */
   readonly targets = new Float64Array(GAIT.COUNT);
   /** How fast each target is moving (rad/s, `GAIT` order): the motors lead their targets by it, so a limb does not trail its pose. */
@@ -212,20 +214,20 @@ export class Gait {
     this.pathZ = z;
     this.twist = this.sway = this.hipRise = this.hop = 0;
     this.cadence = SEED_CADENCE;
-    this.hipY = y - HIP_DROP;
+    this.hipY = y - HIP_DROP * this.size;
     this.dirX = detSin(yaw);
     this.dirZ = detCos(yaw);
     this.park();
     this.pivot.fill(HEEL);
     this.pitch.fill(0);
     this.liftPitch.fill(0);
-    ankleFromPivot(this.rock, HEEL, 0);
+    this.rockOn(HEEL, 0);
     for (let f = 0; f < 2; f++) {
       this.weight[f] = 1;
       this.homeSpot(f, yaw, x, z);
       this.plant[f * 3] = this.spot[0]! - this.dirX * this.rock[0]!;
       this.plant[f * 3 + 2] = this.spot[1]! - this.dirZ * this.rock[0]!;
-      this.plant[f * 3 + 1] = this.restHeight(this.plant[f * 3]!, this.plant[f * 3 + 2]!, ground) + HOVER;
+      this.plant[f * 3 + 1] = this.restHeight(this.plant[f * 3]!, this.plant[f * 3 + 2]!, ground) + HOVER * this.size;
       this.ankleAt(f);
     }
     this.needsBaseline = true;
@@ -234,21 +236,23 @@ export class Gait {
   /** He comes down (`seed` has set his feet) at `fall` m/s, leaning `pitch`, going on at `speed` with foot `lead` ahead: his knees take it up, and at a run the other foot is already on its way. */
   touchDown(fall: number, pitch: number, speed: number, lead: number): void {
     // Leaning, his hips are behind his torso's centre, where the seed has them.
-    const back = -HIP_DROP * detSin(pitch);
+    const drop = HIP_DROP * this.size;
+    const pace = speed / this.size;
+    const back = -drop * detSin(pitch);
     this.shift(this.dirX * back, this.dirZ * back);
-    this.hipY += HIP_DROP * (1 - detCos(pitch));
+    this.hipY += drop * (1 - detCos(pitch));
     this.hipRise = -LANDING_GIVE * fall;
     this.touchdowns[0]!++;
     this.touchdowns[1]!++;
-    if (speed < PIVOT_FREE_SPEED) return;
+    if (pace < PIVOT_FREE_SPEED) return;
     this.standing = this.still = false;
     this.phase = CYCLE_OFFSET[lead]!;
-    this.cadence = atSpeed(speed, CADENCE);
-    const ahead = Math.min(MAX_AHEAD, LANDING_AHEAD * speed);
+    this.cadence = atSpeed(pace, CADENCE);
+    const ahead = Math.min(MAX_AHEAD * this.size, LANDING_AHEAD * speed);
     this.plant[lead * 3]! += this.dirX * ahead;
     this.plant[lead * 3 + 2]! += this.dirZ * ahead;
     for (let f = 0; f < 2; f++) {
-      this.liftAt[f] = atSpeed(speed, STANCE);
+      this.liftAt[f] = atSpeed(pace, STANCE);
       this.cycle[f] = (this.phase + CYCLE_OFFSET[f]!) % 1;
       this.ankleAt(f);
     }
@@ -256,7 +260,8 @@ export class Gait {
 
   /** The floor a foot with its heel at (`x`, `z`) rests on: the higher of what is under its heel and under its toe, so its sole never lies in a riser. */
   private restHeight(x: number, z: number, ground: GroundAt): number {
-    return Math.max(ground(x, z), ground(x + this.dirX * FOOT_LENGTH, z + this.dirZ * FOOT_LENGTH));
+    const toe = FOOT_LENGTH * this.size;
+    return Math.max(ground(x, z), ground(x + this.dirX * toe, z + this.dirZ * toe));
   }
 
   /** The lowest a swinging foot's sole may pass (`x`, `z`) at: the floor under it, or what its toe will meet ahead of it, less `CLEAR_RISE` per metre beyond the toe. */
@@ -264,19 +269,26 @@ export class Gait {
     let needed = ground(x, z);
     for (let k = 1; k <= CLEAR_LOOKS; k++) {
       const ahead = k * CLEAR_STEP;
-      needed = Math.max(needed, ground(x + this.dirX * ahead, z + this.dirZ * ahead) - Math.max(0, ahead - FOOT_LENGTH) * CLEAR_RISE);
+      needed = Math.max(needed, ground(x + this.dirX * ahead, z + this.dirZ * ahead) - Math.max(0, ahead - FOOT_LENGTH * this.size) * CLEAR_RISE);
     }
     return needed;
+  }
+
+  /** The ankle's offset from the foot's `pivot` (`ankleFromPivot`) into `rock`, for a foot his size. */
+  private rockOn(pivot: number, pitch: number): void {
+    ankleFromPivot(this.rock, pivot, pitch);
+    this.rock[0]! *= this.size;
+    this.rock[1]! *= this.size;
   }
 
   /** Foot `f`'s ankle from the point it turns on and how it is tipped, and how far that lifts it over a flat sole. */
   private ankleAt(f: number): void {
     const o = f * 3;
-    ankleFromPivot(this.rock, this.pivot[f]!, this.pitch[f]!);
+    this.rockOn(this.pivot[f]!, this.pitch[f]!);
     this.foot[o] = this.plant[o]! + this.dirX * this.rock[0]!;
     this.foot[o + 1] = this.plant[o + 1]! + this.hop + this.rock[1]!;
     this.foot[o + 2] = this.plant[o + 2]! + this.dirZ * this.rock[0]!;
-    this.rise[f] = this.rock[1]! - ANKLE_Y;
+    this.rise[f] = this.rock[1]! - ANKLE_Y * this.size;
   }
 
   /** Move the gait by (`dx`, `dz`) m: the root was held back by the world and the feet go with it. */
@@ -292,7 +304,8 @@ export class Gait {
   /** One step of `dt` s with the root at `loc`'s speed and facing, over `ground`; `observed` (rotation x, y, z, w at `at`) is the torso as it really lies, null: as the root asks. */
   update(dt: number, loc: Locomotion, ground: GroundAt, observed: ArrayLike<number> | null = null, at = 0): void {
     const speed = loc.speed;
-    this.still = speed <= MOVING_SPEED && Math.abs(loc.turnRate) <= MOVING_TURN;
+    const pace = speed / this.size;
+    this.still = pace <= MOVING_SPEED && Math.abs(loc.turnRate) <= MOVING_TURN;
     const moving = !this.still || !this.standing;
     this.pathX += detSin(loc.yaw) * speed * dt;
     this.pathZ += detCos(loc.yaw) * speed * dt;
@@ -300,12 +313,12 @@ export class Gait {
     this.heading(loc.yaw);
     const hipX = this.pathX + this.sway * detCos(loc.yaw);
     const hipZ = this.pathZ - this.sway * detSin(loc.yaw);
-    const target = speed > MOVING_SPEED ? Math.min(CADENCE_MAX, atSpeed(speed, CADENCE) + CADENCE_PER_PUSH * Math.max(0, loc.accel)) : SETTLE_CADENCE;
+    const target = pace > MOVING_SPEED ? Math.min(CADENCE_MAX, atSpeed(pace, CADENCE) + (CADENCE_PER_PUSH * Math.max(0, loc.accel)) / this.size) : SETTLE_CADENCE;
     this.cadence += (target - this.cadence) * Math.min(1, dt * CADENCE_EASE);
     if (moving) this.phase = (this.phase + this.cadence * dt) % 1;
-    for (let f = 0; f < 2; f++) this.stepFoot(f, loc, hipX, hipZ, ground, dt);
-    this.rideHeight(dt, speed, hipX, hipZ);
-    this.pose(dt, loc, speed, hipX, hipZ);
+    for (let f = 0; f < 2; f++) this.stepFoot(f, loc, pace, hipX, hipZ, ground, dt);
+    this.rideHeight(dt, pace, hipX, hipZ);
+    this.pose(dt, loc, pace, hipX, hipZ);
     this.checkStanding(loc, hipX, hipZ);
   }
 
@@ -340,14 +353,14 @@ export class Gait {
 
   /** Where foot `f` stands when he does, into `spot` (x, z): beside the pelvis at (`px`, `pz`) facing `yaw`. */
   private homeSpot(f: number, yaw: number, px: number, pz: number): void {
-    const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH;
+    const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH * this.size;
     this.spot[0] = px + across * detCos(yaw);
     this.spot[1] = pz - across * detSin(yaw);
   }
 
   /** Foot `f`'s hip joint (world x, z) into `spot` and its height into the return value. */
   private hipOf(f: number, hipX: number, hipZ: number): number {
-    const half = SIDES[f]! * HIP_HALF;
+    const half = SIDES[f]! * HIP_HALF * this.size;
     this.spot[0] = hipX + this.rot[0]! * half;
     this.spot[1] = hipZ + this.rot[6]! * half;
     return this.hipY + this.rot[3]! * half;
@@ -366,7 +379,7 @@ export class Gait {
   }
 
   /** The foot's cycle moves on: it lifts when its stance is up or it is out of reach (standing still: when it is not home), swings to where the pelvis will pass over, lands, and rolls over the ground while it is down. */
-  private stepFoot(f: number, loc: Locomotion, hipX: number, hipZ: number, ground: GroundAt, dt: number): void {
+  private stepFoot(f: number, loc: Locomotion, pace: number, hipX: number, hipZ: number, ground: GroundAt, dt: number): void {
     const mustStep = this.still && this.planted[f]! === 1 && this.planted[1 - f]! === 1 && this.awayFromHome(f, loc.yaw, hipX, hipZ);
     if (mustStep) this.phase = (SETTLE_LIFT_AT - CYCLE_OFFSET[f]! + 1) % 1;
     const before = this.cycle[f]!;
@@ -374,12 +387,12 @@ export class Gait {
     this.cycle[f] = now;
     const wrapped = now < before;
     const due = this.still ? mustStep : now >= this.liftAt[f]!;
-    if (this.planted[f]! === 1 && (due || ((this.planted[1 - f]! === 1 || loc.speed < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
+    if (this.planted[f]! === 1 && (due || ((this.planted[1 - f]! === 1 || pace < PIVOT_FREE_SPEED) && this.outOfReach(f, hipX, hipZ)))) this.liftOff(f, now);
     if (this.planted[f]! === 0) {
-      this.swingFoot(f, wrapped ? 1 : Math.min(1, (now - this.liftAt[f]!) / (1 - this.liftAt[f]!)), now, loc, hipX, hipZ, ground);
-      if (wrapped) this.land(f, loc.speed, ground);
+      this.swingFoot(f, wrapped ? 1 : Math.min(1, (now - this.liftAt[f]!) / (1 - this.liftAt[f]!)), now, loc, pace, hipX, hipZ, ground);
+      if (wrapped) this.land(f, pace, ground);
     } else {
-      this.rollFoot(f, now, loc.speed, dt, ground);
+      this.rollFoot(f, now, pace, dt, ground);
     }
   }
 
@@ -393,8 +406,8 @@ export class Gait {
   }
 
   /** A planted foot `now` of the way through its cycle rolls: heel down onto its sole, flat, then up onto its toe, the point it turns on held still. Standing still it lies flat on its heel instead. */
-  private rollFoot(f: number, now: number, speed: number, dt: number, ground: GroundAt): void {
-    const roll = rollAt(speed);
+  private rollFoot(f: number, now: number, pace: number, dt: number, ground: GroundAt): void {
+    const roll = rollAt(pace);
     const flat = this.standing || this.still;
     const u = flat ? 0 : Math.min(1, now / this.liftAt[f]!);
     const aim = flat ? 0 : stancePitch(u, roll);
@@ -413,17 +426,17 @@ export class Gait {
   /** The foot's weight moves from its heel to its toe: it turns on the toe, the ankle where it was. */
   private toToe(f: number, ground: GroundAt): void {
     const o = f * 3;
-    ankleFromPivot(this.rock, TOE, this.pitch[f]!);
+    this.rockOn(TOE, this.pitch[f]!);
     this.plant[o] = this.foot[o]! - this.dirX * this.rock[0]!;
     this.plant[o + 2] = this.foot[o + 2]! - this.dirZ * this.rock[0]!;
-    this.plant[o + 1] = ground(this.plant[o]!, this.plant[o + 2]!) + HOVER;
+    this.plant[o + 1] = ground(this.plant[o]!, this.plant[o + 2]!) + HOVER * this.size;
     this.pivot[f] = TOE;
   }
 
   private outOfReach(f: number, hipX: number, hipZ: number): boolean {
     this.offsetFromHip(f, hipX, hipZ, this.foot[f * 3]!, this.foot[f * 3 + 1]!, this.foot[f * 3 + 2]!);
     const outward = this.local[0]! * SIDES[f]!;
-    return Math.abs(this.local[2]!) > REACH_ALONG || outward < -REACH_ACROSS || outward > REACH_OUT;
+    return Math.abs(this.local[2]!) > REACH_ALONG * this.size || outward < -REACH_ACROSS * this.size || outward > REACH_OUT * this.size;
   }
 
   private liftOff(f: number, now: number): void {
@@ -434,11 +447,11 @@ export class Gait {
   }
 
   /** The swing foot touches down heel first at `strike` pitch: the ankle where the swing put it, the heel's point on the ground behind it. */
-  private land(f: number, speed: number, ground: GroundAt): void {
+  private land(f: number, pace: number, ground: GroundAt): void {
     this.planted[f] = 1;
     this.touchdowns[f]!++;
-    this.liftAt[f] = atSpeed(speed, STANCE);
-    this.pitch[f] = this.still ? 0 : rollAt(speed).strike;
+    this.liftAt[f] = atSpeed(pace, STANCE);
+    this.pitch[f] = this.still ? 0 : rollAt(pace).strike;
     this.plantOnHeel(f, ground);
   }
 
@@ -446,34 +459,34 @@ export class Gait {
   private plantOnHeel(f: number, ground: GroundAt): void {
     const o = f * 3;
     this.pivot[f] = HEEL;
-    ankleFromPivot(this.rock, HEEL, this.pitch[f]!);
+    this.rockOn(HEEL, this.pitch[f]!);
     this.plant[o] = this.foot[o]! - this.dirX * this.rock[0]!;
     this.plant[o + 2] = this.foot[o + 2]! - this.dirZ * this.rock[0]!;
-    this.plant[o + 1] = this.restHeight(this.plant[o]!, this.plant[o + 2]!, ground) + HOVER;
+    this.plant[o + 1] = this.restHeight(this.plant[o]!, this.plant[o + 2]!, ground) + HOVER * this.size;
   }
 
   /** How far (m) a stance carries the ankle forward over the ground as the foot rolls, touchdown to toe-off. */
   private rollTravel(roll: FootRoll): number {
-    ankleFromPivot(this.rock, HEEL, roll.strike);
+    this.rockOn(HEEL, roll.strike);
     const down = this.rock[0]!;
-    ankleFromPivot(this.rock, TOE, -roll.toeOff);
-    return FOOT_LENGTH + this.rock[0]! - down;
+    this.rockOn(TOE, -roll.toeOff);
+    return FOOT_LENGTH * this.size + this.rock[0]! - down;
   }
 
   /** Foot `f` `s` (0 to 1) of the way through its swing, from where it lifted to where the pelvis will pass over it when it lands, lifted between. */
-  private swingFoot(f: number, s: number, now: number, loc: Locomotion, hipX: number, hipZ: number, ground: GroundAt): void {
+  private swingFoot(f: number, s: number, now: number, loc: Locomotion, pace: number, hipX: number, hipZ: number, ground: GroundAt): void {
     const speed = loc.speed;
-    const roll = rollAt(speed);
+    const roll = rollAt(pace);
     const remaining = s >= 1 ? 0 : (1 - now) / Math.max(this.cadence, 0.5);
     const yawThen = loc.yaw + loc.turnRate * remaining;
-    const ahead = Math.min(MAX_AHEAD, Math.max(0, (speed * atSpeed(speed, STANCE)) / Math.max(this.cadence, 0.5) - this.rollTravel(roll)) / 2 + BRAKE_REACH * Math.max(0, -loc.accel));
-    const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH;
+    const ahead = Math.min(MAX_AHEAD * this.size, Math.max(0, (speed * atSpeed(pace, STANCE)) / Math.max(this.cadence, 0.5) - this.rollTravel(roll)) / 2 + BRAKE_REACH * Math.max(0, -loc.accel));
+    const across = SIDES[f]! * HIP_HALF * FOOT_WIDTH * this.size;
     const sinThen = detSin(yawThen);
     const cosThen = detCos(yawThen);
     const targetX = hipX + detSin(loc.yaw) * speed * remaining + sinThen * ahead + cosThen * across;
     const targetZ = hipZ + detCos(loc.yaw) * speed * remaining + cosThen * ahead - sinThen * across;
-    ankleFromPivot(this.rock, HEEL, roll.strike);
-    const targetY = this.restHeight(targetX, targetZ, ground) + HOVER + this.rock[1]!;
+    this.rockOn(HEEL, roll.strike);
+    const targetY = this.restHeight(targetX, targetZ, ground) + HOVER * this.size + this.rock[1]!;
     const pitch = swingPitch(s, this.liftPitch[f]!, roll.strike);
     const e = smoothstep(s);
     const o = f * 3;
@@ -481,8 +494,8 @@ export class Gait {
     this.rise[f] = 0;
     this.foot[o] = this.start[o]! + (targetX - this.start[o]!) * e;
     this.foot[o + 2] = this.start[o + 2]! + (targetZ - this.start[o + 2]!) * e;
-    const lifted = this.start[o + 1]! + (targetY - this.start[o + 1]!) * e + atSpeed(speed, CLEARANCE) * detSin(Math.PI * (1 - (1 - s) ** LIFT_EARLINESS));
-    this.foot[o + 1] = Math.max(lifted, this.clearHeight(this.foot[o]!, this.foot[o + 2]!, ground) + HOVER - soleBelowAnkle(pitch));
+    const lifted = this.start[o + 1]! + (targetY - this.start[o + 1]!) * e + atSpeed(pace, CLEARANCE) * this.size * detSin(Math.PI * (1 - (1 - s) ** LIFT_EARLINESS));
+    this.foot[o + 1] = Math.max(lifted, this.clearHeight(this.foot[o]!, this.foot[o + 2]!, ground) + HOVER * this.size - soleBelowAnkle(pitch) * this.size);
     this.aboveLanding[f] = this.foot[o + 1]! - targetY;
     this.landY[f] = targetY;
     this.landSpan[f] = Math.sqrt(ahead * ahead + across * across);
@@ -497,9 +510,11 @@ export class Gait {
    * The height the pelvis may stand at: as high as the legs on the ground (or about to land) let it. In a flight, with no foot down, the foot that lands first
    * does: the pelvis eases toward the height it will have there, so it neither falls free nor jumps at the landing.
    */
-  private allowedHeight(speed: number, hipX: number, hipZ: number): number {
-    const length = atSpeed(speed, STANCE_LEG) * LEG_MAX;
-    const vaulting = (f: number) => (this.planted[f]! === 1 ? 0 : Math.min(1, Math.max(0, (this.aboveLanding[f]! - NEAR_GROUND) / VAULT_FADE))) * PUSH_OFF_LIFT;
+  private allowedHeight(pace: number, hipX: number, hipZ: number): number {
+    const { size } = this;
+    const length = atSpeed(pace, STANCE_LEG) * LEG_MAX * size;
+    const reach = LANDING_REACH * size;
+    const vaulting = (f: number) => (this.planted[f]! === 1 ? 0 : Math.min(1, Math.max(0, (this.aboveLanding[f]! - NEAR_GROUND * size) / (VAULT_FADE * size)))) * PUSH_OFF_LIFT;
     let supported = Infinity;
     let landing = Infinity;
     for (let f = 0; f < 2; f++) {
@@ -507,7 +522,7 @@ export class Gait {
       const dx = this.foot[f * 3]! - this.spot[0]!;
       const dz = this.foot[f * 3 + 2]! - this.spot[1]!;
       const span2 = dx * dx + dz * dz;
-      if (this.planted[f]! === 1 || (this.aboveLanding[f]! <= NEAR_GROUND && span2 <= LANDING_REACH * LANDING_REACH)) {
+      if (this.planted[f]! === 1 || (this.aboveLanding[f]! <= NEAR_GROUND * size && span2 <= reach * reach)) {
         supported = Math.min(supported, this.foot[f * 3 + 1]! - (1 - vaulting(1 - f)) * this.rise[f]! + this.dropFor(length, span2) + this.hipY - hipHeight);
       } else {
         landing = Math.min(landing, this.landY[f]! + this.dropFor(length, this.landSpan[f]! ** 2) + this.hipY - hipHeight);
@@ -517,10 +532,10 @@ export class Gait {
   }
 
   /** The pelvis's height follows what the legs allow with a damped spring. */
-  private rideHeight(dt: number, speed: number, hipX: number, hipZ: number): void {
-    const allowed = this.allowedHeight(speed, hipX, hipZ);
+  private rideHeight(dt: number, pace: number, hipX: number, hipZ: number): void {
+    const allowed = this.allowedHeight(pace, hipX, hipZ);
     const step = dt / HEIGHT_SUBSTEPS;
-    const w = atSpeed(speed, HEIGHT_FREQUENCY);
+    const w = atSpeed(pace, HEIGHT_FREQUENCY);
     for (let i = 0; i < HEIGHT_SUBSTEPS; i++) {
       this.hipRise += (w * w * (allowed - this.hipY) - 2 * w * this.hipRise) * step;
       this.hipY += this.hipRise * step;
@@ -528,11 +543,11 @@ export class Gait {
   }
 
   /** Legs from the feet, then the arms, neck and torso turn from the legs, and the torso's centre from the pelvis. */
-  private pose(dt: number, loc: Locomotion, speed: number, hipX: number, hipZ: number): void {
+  private pose(dt: number, loc: Locomotion, pace: number, hipX: number, hipZ: number): void {
     const t = this.targets;
     for (let f = 0; f < 2; f++) {
       this.offsetFromHip(f, hipX, hipZ, this.foot[f * 3]!, this.foot[f * 3 + 1]!, this.foot[f * 3 + 2]!);
-      solveLeg(this.legs, f * 3, this.local[0]!, this.local[1]!, this.local[2]!, SIDES[f]!);
+      solveLeg(this.legs, f * 3, this.local[0]! / this.size, this.local[1]! / this.size, this.local[2]! / this.size, SIDES[f]!);
     }
     t[GAIT.HIP_L] = this.legs[LEG.SWING]!;
     t[GAIT.HIP_R] = this.legs[3 + LEG.SWING]!;
@@ -542,12 +557,12 @@ export class Gait {
     t[GAIT.KNEE_L]! += (this.legs[LEG.KNEE]! - t[GAIT.KNEE_L]!) * kneeEase;
     t[GAIT.KNEE_R]! += (this.legs[3 + LEG.KNEE]! - t[GAIT.KNEE_R]!) * kneeEase;
     this.pointFeet();
-    const elbow = atSpeed(speed, ELBOW_BASE);
+    const elbow = atSpeed(pace, ELBOW_BASE);
     const mean = this.hipMean;
     const meanEase = this.needsBaseline ? 1 : Math.min(1, dt * ARM_MEAN_EASE);
     mean[0]! += (t[GAIT.HIP_L]! - mean[0]!) * meanEase;
     mean[1]! += (t[GAIT.HIP_R]! - mean[1]!) * meanEase;
-    const rest = ARM_REST_PER_LEAN * loc.pitch + atSpeed(speed, ARM_BACK_BIAS);
+    const rest = ARM_REST_PER_LEAN * loc.pitch + atSpeed(pace, ARM_BACK_BIAS);
     t[GAIT.ARM_L] = rest + ARM_SHARE * (t[GAIT.HIP_R]! - mean[1]!);
     t[GAIT.ARM_R] = rest + ARM_SHARE * (t[GAIT.HIP_L]! - mean[0]!);
     t[GAIT.ELBOW_L] = Math.max(ELBOW_MOST, elbow + ELBOW_PER_SWING * t[GAIT.ARM_L]!);
@@ -559,9 +574,10 @@ export class Gait {
     this.swayToStance(dt);
     this.writeRates(dt);
     const r = this.rot;
-    this.anchor[0] = hipX + r[1]! * HIP_DROP;
-    this.anchor[1] = this.hipY + r[4]! * HIP_DROP;
-    this.anchor[2] = hipZ + r[7]! * HIP_DROP;
+    const drop = HIP_DROP * this.size;
+    this.anchor[0] = hipX + r[1]! * drop;
+    this.anchor[1] = this.hipY + r[4]! * drop;
+    this.anchor[2] = hipZ + r[7]! * drop;
   }
 
   /** The ankle targets: each foot's world pitch (toes down: minus its `pitch`) less the torso's lean, the thigh's swing and the knee's bend, within the joint's range. */
@@ -588,7 +604,7 @@ export class Gait {
   private swayToStance(dt: number): void {
     const ease = Math.min(1, dt * WEIGHT_EASE);
     for (let f = 0; f < 2; f++) this.weight[f]! += (this.planted[f]! - this.weight[f]!) * ease;
-    this.sway += (SWAY * (this.weight[1]! - this.weight[0]!) - this.sway) * ease;
+    this.sway += (SWAY * this.size * (this.weight[1]! - this.weight[0]!) - this.sway) * ease;
   }
 
   /** Foot `f`'s ankle is more than `HOME_RADIUS` from where it stands when he does, beside the pelvis at (`hipX`, `hipZ`) facing `yaw`. */
@@ -596,7 +612,8 @@ export class Gait {
     this.homeSpot(f, yaw, hipX, hipZ);
     const dx = this.foot[f * 3]! - this.spot[0]!;
     const dz = this.foot[f * 3 + 2]! - this.spot[1]!;
-    return dx * dx + dz * dz >= HOME_RADIUS * HOME_RADIUS;
+    const near = HOME_RADIUS * this.size;
+    return dx * dx + dz * dz >= near * near;
   }
 
   /** Both feet home (planted on their heels) and he is not moving: the cycle is parked at its start. */

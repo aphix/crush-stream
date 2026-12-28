@@ -39,7 +39,7 @@ function tether(guest: boolean, nameHook: (civilian: number, slot: number, x: nu
   camera.position.set(0, EYE_Y, 0);
   const stood: number[] = [];
   const sent: { kind: number; arg: number; name: Named | null | undefined }[] = [];
-  const ropes = { ropeAttach: () => 0, ropeCut: () => {}, ropeReel: () => {}, ropeDrawnAt: (_slot: number, p: THREE.Vector3) => p, dollOut: () => false, torso: () => false, ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) } };
+  const ropes = { ropeAttach: () => 0, ropeCut: () => {}, ropeReel: () => {}, dollOut: () => false, torso: () => false, ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) } };
   const director = new TetherDirector({
     tethers: new TetherSet(),
     camera,

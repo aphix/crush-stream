@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, addHidden, BODY_FLAG, BODY_KIND, BODY_POSTURE, clearBodyFrame, makeBodyFrame, readBodyFrame, writeBodyFrame, type BodyFrame } from "../net/body-codec.ts";
@@ -24,8 +25,8 @@ const CIVILIAN_KINDS = 1 << BODY_KIND.civilian;
 const PLAIN_LOOK = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
 const CLOSE_M = 0.5;
 
-/** A host the record is written from by hand: where one more civilian the host's hook holds stands and how. */
-type HandRecord = { civilian: number; x: number; z: number; posture: number };
+/** A host the record is written from by hand: where one more civilian the host's hook holds stands and how, her torso `torso` m over the street (a grown-up's on her feet). */
+type HandRecord = { civilian: number; x: number; z: number; posture: number; torso?: number };
 /** Ports of a world that throws no dummies. */
 const NO_DUMMIES = { lookOf: () => {}, throwFigure: () => -1, removeFigure: () => false, spawnOf: () => 0 };
 
@@ -77,7 +78,7 @@ class Rig {
 
   private writeByHand(record: HandRecord): void {
     const at = addBodyRecord(this.frame, BODY_KIND.civilian, record.civilian, record.posture | BODY_FLAG.roped);
-    this.frame.pos.set([record.x, TORSO_ABOVE_FEET, record.z], 3 * at);
+    this.frame.pos.set([record.x, record.torso ?? TORSO_ABOVE_FEET, record.z], 3 * at);
   }
 }
 
@@ -182,6 +183,24 @@ describe("given a phone guest whose three bodies are its own civilians, the near
     rig.run(0.2);
     expect(rig.poses.lying[4], "laid flat while the host has her down").toBe(1);
     expect(rig.poses.z[4]! + 4 + TORSO_ABOVE_FEET, "her feet stand behind her torso, her head along the heading (m)").toBeCloseTo(0, 2);
+  });
+});
+
+describe("given a child of 7 the host's hook holds, 60 m from a guest's eye", () => {
+  // mutation: sed -i 's/^    const over = TORSO_ABOVE_FEET \* this.sizeOf(kind, id);/    const over = TORSO_ABOVE_FEET;/' src/game/engine/openworld-shared.ts
+  it("when the host's record has her on her feet and then lying, then the guest draws her feet on the street, and her torso where the host has it as she lies", () => {
+    const rig = new Rig(PHONE_BODIES, FAR_EYE_AWAY_M);
+    const over = TORSO_ABOVE_FEET * STATURE_OF_AGE[7]!;
+    standing(rig, 5, 3, 0);
+    rig.poses.age[5] = 7;
+    rig.handWritten.push({ civilian: 5, x: 6, z: -4, posture: BODY_POSTURE.stand, torso: over });
+    rig.run(0.2);
+    expect(rig.shared.drawnAt(5, { x: 0, z: 0 }), "control: she is drawn as a figure").toBe(DRAWN.figure);
+    expect(rig.poses.feetY[5], "her feet over the street (m)").toBeCloseTo(0, 3);
+    rig.handWritten[0]!.posture = BODY_POSTURE.down;
+    rig.run(0.2);
+    expect(rig.poses.lying[5], "control: laid flat").toBe(1);
+    expect(rig.poses.z[5]! + 4, "her feet behind her torso (m)").toBeCloseTo(-over, 2);
   });
 });
 

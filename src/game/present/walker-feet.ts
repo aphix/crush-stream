@@ -1,5 +1,6 @@
 import type { ImpulseJoint, RigidBody, World } from "@dimforge/rapier3d-simd";
 import type { Rapier } from "../kernel/rapier.ts";
+import { weightShare } from "../scenes/figure-strike.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import type { Gait } from "./walker-gait.ts";
 import { FORCE_BASED, FOOT_LOCK, LIN, MOTOR_FLOOR } from "./walker-motors.ts";
@@ -13,6 +14,7 @@ const AXIS = { x: 0, y: 0, z: 1 };
 const NO_LOCKED_AXES: number = 0;
 const _spot = { x: 0, y: 0, z: 0 };
 const _drift = { x: 0, y: 0, z: 0 };
+const _pivot = { x: 0, y: 0, z: 0 };
 
 /** The foot's two pivots on its box (the sole's back and front edges, in the part's own frame): heel, then toe. */
 const FOOT_HALF = PARTS[10].h;
@@ -39,13 +41,16 @@ export class FootLocks {
   private readonly drift = new Float64Array(3);
   private readonly pivots = new Uint8Array(2);
   private world: World | null = null;
+  /** How big the body is to a grown-up's (`Doll.size`). */
+  private size = 1;
 
-  attach(rapier: Rapier, world: World, bodies: readonly RigidBody[]): void {
+  attach(rapier: Rapier, world: World, bodies: readonly RigidBody[], size: number): void {
     this.world = world;
+    this.size = size;
     const raw = world.impulseJoints.raw;
     for (let f = 0; f < 2; f++) {
       const anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
-      const joint = world.createImpulseJoint(rapier.JointData.generic(ZERO, PIVOTS[HEEL], AXIS, NO_LOCKED_AXES), anchor, bodies[FOOT_PARTS[f]!]!, true);
+      const joint = world.createImpulseJoint(rapier.JointData.generic(ZERO, this.pivotAt(HEEL), AXIS, NO_LOCKED_AXES), anchor, bodies[FOOT_PARTS[f]!]!, true);
       this.feet.push(bodies[FOOT_PARTS[f]!]!);
       for (const axis of LIN) raw.jointConfigureMotorModel(joint.handle, axis, FORCE_BASED);
       this.anchors.push(anchor);
@@ -54,6 +59,15 @@ export class FootLocks {
     this.grip.fill(0);
     this.pivots.fill(HEEL);
     this.release();
+  }
+
+  /** The point of the sole a foot his size turns on, in the part's own frame. */
+  private pivotAt(pivot: number): typeof _pivot {
+    const p = PIVOTS[pivot]!;
+    _pivot.x = p.x * this.size;
+    _pivot.y = p.y * this.size;
+    _pivot.z = p.z * this.size;
+    return _pivot;
   }
 
   /** Remove the anchors (and with them the locks). */
@@ -68,6 +82,7 @@ export class FootLocks {
   /** One frame of `dt` s: the feet the gait holds down are locked to their points with `strength` (0-1) of the lock; `holding` false (down, the get-up) lets every foot go. */
   update(dt: number, gait: Gait, holding: boolean, strength: number): void {
     const raw = this.world!.impulseJoints.raw;
+    const weight = weightShare(this.size);
     for (let f = 0; f < 2; f++) {
       const down = holding && gait.planted[f]! === 1;
       const touchdown = this.grip[f] === 0;
@@ -86,7 +101,7 @@ export class FootLocks {
       this.anchors[f]!.setLinvel(_drift, false);
       const share = this.grip[f]! * strength;
       const handle = this.joints[f]!.handle;
-      for (const axis of LIN) raw.jointConfigureMotorPosition(handle, axis, 0, Math.max(MOTOR_FLOOR, FOOT_LOCK.stiffness * share), Math.max(MOTOR_FLOOR, FOOT_LOCK.damping * share));
+      for (const axis of LIN) raw.jointConfigureMotorPosition(handle, axis, 0, Math.max(MOTOR_FLOOR, FOOT_LOCK.stiffness * share) * weight, Math.max(MOTOR_FLOOR, FOOT_LOCK.damping * share) * weight);
     }
     this.drift.fill(0);
   }
@@ -105,11 +120,11 @@ export class FootLocks {
   /** Foot `f` turns on `pivot` from now: the lock moves to that point of its sole and holds it where it is now (x and z), not where the gait meant it to be. */
   private rollOnto(f: number, pivot: number): void {
     this.pivots[f] = pivot;
-    this.joints[f]!.setAnchor2(PIVOTS[pivot]!);
+    const p = this.pivotAt(pivot);
+    this.joints[f]!.setAnchor2(p);
     const foot = this.feet[f]!;
     const at = foot.translation();
     const q = foot.rotation();
-    const p = PIVOTS[pivot]!;
     const tx = 2 * (q.y * p.z - q.z * p.y);
     const ty = 2 * (q.z * p.x - q.x * p.z);
     const tz = 2 * (q.x * p.y - q.y * p.x);
@@ -119,6 +134,7 @@ export class FootLocks {
 
   private release(): void {
     const raw = this.world!.impulseJoints.raw;
-    for (const joint of this.joints) for (const axis of LIN) raw.jointConfigureMotorPosition(joint.handle, axis, 0, MOTOR_FLOOR, MOTOR_FLOOR);
+    const least = MOTOR_FLOOR * weightShare(this.size);
+    for (const joint of this.joints) for (const axis of LIN) raw.jointConfigureMotorPosition(joint.handle, axis, 0, least, least);
   }
 }

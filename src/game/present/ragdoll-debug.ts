@@ -107,8 +107,8 @@ export class RagdollDebug {
     }
   }
 
-  /** Part `k` of dummy `s` is drawn at `p`, `q` (call in part order, after `set` turned a view on). */
-  pose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
+  /** Part `k` of dummy `s`, `size` times a grown-up, is drawn at `p`, `q` (call in part order, after `set` turned a view on). */
+  pose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion, size: number): void {
     const slot = this.slots![s]!;
     slot.group.visible = true;
     const pose = slot.pose;
@@ -120,13 +120,13 @@ export class RagdollDebug {
     pose[k * 7 + 5] = q.z;
     pose[k * 7 + 6] = q.w;
     if (this.rig) {
-      this.writeBox(slot.linePos, k * EDGE_ENDS.length * 3, k, pose);
-      for (const j of this.at[k]!) this.writeJoint(slot.linePos, this.boxVerts * 3 + j * 18, j, pose);
+      this.writeBox(slot.linePos, k * EDGE_ENDS.length * 3, k, pose, size);
+      for (const j of this.at[k]!) this.writeJoint(slot.linePos, this.boxVerts * 3 + j * 18, j, pose, size);
       (slot.lines.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
     }
     if (this.particles) {
       const m = slot.sphereM;
-      const r = this.radius[k]!;
+      const r = this.radius[k]! * size;
       m[k * 16] = r;
       m[k * 16 + 5] = r;
       m[k * 16 + 10] = r;
@@ -183,7 +183,7 @@ export class RagdollDebug {
   }
 
   /** Part `k`'s box edges at `o` (EDGE_ENDS.length × 3 floats). */
-  private writeBox(out: Float32Array, o: number, k: number, pose: Float32Array): void {
+  private writeBox(out: Float32Array, o: number, k: number, pose: Float32Array, size: number): void {
     const c = this.corners[k]!;
     const b = k * 7;
     const x = pose[b + 3]!;
@@ -201,9 +201,9 @@ export class RagdollDebug {
     const r22 = 1 - 2 * (x * x + y * y);
     for (let v = 0; v < EDGE_ENDS.length; v++) {
       const i = EDGE_ENDS[v]!;
-      const lx = c[i * 3]!;
-      const ly = c[i * 3 + 1]!;
-      const lz = c[i * 3 + 2]!;
+      const lx = c[i * 3]! * size;
+      const ly = c[i * 3 + 1]! * size;
+      const lz = c[i * 3 + 2]! * size;
       out[o++] = pose[b]! + r00 * lx + r01 * ly + r02 * lz;
       out[o++] = pose[b + 1]! + r10 * lx + r11 * ly + r12 * lz;
       out[o++] = pose[b + 2]! + r20 * lx + r21 * ly + r22 * lz;
@@ -211,15 +211,15 @@ export class RagdollDebug {
   }
 
   /** Joint `j` at `o` (18 floats): parent centre → its joint point → child's joint point → child centre. */
-  private writeJoint(out: Float32Array, o: number, j: number, pose: Float32Array): void {
+  private writeJoint(out: Float32Array, o: number, j: number, pose: Float32Array, size: number): void {
     const joint = this.joints[j]!;
     const pa = joint[0] * 7;
     const pb = joint[1] * 7;
     // Anchors in world: the part's own position + its rotation applied to the local joint point.
     const wa = o + 3;
     const wb = o + 6;
-    this.anchorWorld(out, wa, pose, pa, j * 6);
-    this.anchorWorld(out, wb, pose, pb, j * 6 + 3);
+    this.anchorWorld(out, wa, pose, pa, j * 6, size);
+    this.anchorWorld(out, wb, pose, pb, j * 6 + 3, size);
     out[o] = pose[pa]!;
     out[o + 1] = pose[pa + 1]!;
     out[o + 2] = pose[pa + 2]!;
@@ -234,14 +234,14 @@ export class RagdollDebug {
     out[o + 17] = pose[pb + 2]!;
   }
 
-  private anchorWorld(out: Float32Array, o: number, pose: Float32Array, b: number, ai: number): void {
+  private anchorWorld(out: Float32Array, o: number, pose: Float32Array, b: number, ai: number, size: number): void {
     const x = pose[b + 3]!;
     const y = pose[b + 4]!;
     const z = pose[b + 5]!;
     const w = pose[b + 6]!;
-    const lx = this.anchors[ai]!;
-    const ly = this.anchors[ai + 1]!;
-    const lz = this.anchors[ai + 2]!;
+    const lx = this.anchors[ai]! * size;
+    const ly = this.anchors[ai + 1]! * size;
+    const lz = this.anchors[ai + 2]! * size;
     out[o] = pose[b]! + (1 - 2 * (y * y + z * z)) * lx + 2 * (x * y - z * w) * ly + 2 * (x * z + y * w) * lz;
     out[o + 1] = pose[b + 1]! + 2 * (x * y + z * w) * lx + (1 - 2 * (x * x + z * z)) * ly + 2 * (y * z - x * w) * lz;
     out[o + 2] = pose[b + 2]! + 2 * (x * z - y * w) * lx + 2 * (y * z + x * w) * ly + (1 - 2 * (x * x + y * y)) * lz;

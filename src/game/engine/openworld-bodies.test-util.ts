@@ -1,5 +1,5 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
-import type { DriverLook } from "../present/driver-look.ts";
+import { type DriverLook, statureOf } from "../present/driver-look.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
@@ -98,6 +98,10 @@ export class FakeBodyHost {
     return this.ropedSlots.has(slot);
   }
 
+  size(slot: number): number {
+    return statureOf(this.bodies.get(slot)!.look);
+  }
+
   holds(slot: number): boolean {
     const body = this.bodies.get(slot);
     return body?.out === true && body.held;
@@ -122,7 +126,7 @@ export class FakeBodyHost {
     const body = this.bodies.get(slot);
     if (!body?.out) return false;
     out.x = body.x;
-    out.y = this.ground + TORSO_ABOVE_FEET;
+    out.y = this.ground + TORSO_ABOVE_FEET * this.size(slot);
     out.z = body.z;
     out.vx = (body.standing ? detSin(body.heading) * body.speed : body.dragX) + body.haulX;
     out.vy = 0;

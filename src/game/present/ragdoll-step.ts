@@ -65,7 +65,7 @@ export const HIT_DV = 4;
 /** Dolls whose body hits a frame the audio can take (one each, the hardest), and the floats of a hit: x, y, z, speed change, doll slot. */
 export const BODY_HIT_LOG = 8;
 export const BODY_HIT_FLOATS = 5;
-/** His torso centre this near (m) the ground: he has touched down (lying, it rests at 0.1–0.3 m; thrown, it is over 0.5 m). */
+/** A grown-up's torso centre this near (m) the ground (anybody smaller's: as much nearer): he has touched down (lying, it rests at 0.1–0.3 m; thrown, it is over 0.5 m). */
 export const GROUND_REACH = 0.45;
 
 /** The stepping layer: one frame's physics and draw (`stepWorld`), its sleep test, which cars need a proxy, and the skin and settling that run after each step. */
@@ -243,12 +243,7 @@ export abstract class RagdollStepper extends RagdollPool {
       d.still = d.speed < REST_SPEED ? d.still + dt : 0;
       if (!d.driven) this.calm(d, dt, this.untangle.pushed[s] === 1);
       if (this.hosted) continue;
-      for (let k = 0; k < PARTS.length; k++) {
-        this.blend(d, k, _p, _q);
-        this.mesh.pose(s, k, _p, _q);
-        if (this.debug.on) this.debug.pose(s, k, _p, _q);
-      }
-      this.drawSized(s, d);
+      this.draw(s, d);
     }
     if (!this.hosted) this.purses?.pose(this.alpha);
     this.props.advance(dt, this.step);
@@ -287,7 +282,7 @@ export abstract class RagdollStepper extends RagdollPool {
   /** Whether his lowest point has fallen off the active ground's rim (`fellOffRim`): he is put away at once, not 30 m down. */
   private fellOff(d: Doll): boolean {
     if (!activeGround().rimmed) return false;
-    lowestPoint(d.cur, _c);
+    lowestPoint(d.cur, _c, d.size);
     return fellOffRim(_c.x, _c.y, _c.z);
   }
 
@@ -398,7 +393,7 @@ export abstract class RagdollStepper extends RagdollPool {
     readTranslation(d.bodies[0]!, _pos, 0);
     // At his own height: under a bridge the road is his ground, not the deck over him.
     const g = activeGround().heightAt(_pos[0]!, _pos[2]!, _pos[1]!);
-    if (_pos[1]! - (Number.isFinite(g) ? g : 0) >= GROUND_REACH) return;
+    if (_pos[1]! - (Number.isFinite(g) ? g : 0) >= GROUND_REACH * d.size) return;
     // Flung from lying, his torso starts under GROUND_REACH: ground damping waits until he comes down.
     readLinvel(d.bodies[0]!, _lin, 0);
     if (_lin[1]! > 0) return;
@@ -421,7 +416,7 @@ export abstract class RagdollStepper extends RagdollPool {
         b.setAngularDamping(SETTLE_ANGULAR);
       }
     }
-    d.calm = d.ground && !pushed && isCalm(d.bodies) ? d.calm + dt : 0;
+    d.calm = d.ground && !pushed && isCalm(d.bodies, d.size) ? d.calm + dt : 0;
     if (d.calm >= CALM_FOR && !d.bodies[0]!.isSleeping()) for (const b of d.bodies) b.sleep();
   }
 }

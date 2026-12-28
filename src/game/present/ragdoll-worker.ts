@@ -92,6 +92,7 @@ function throwDummy(world: RagdollSystem, m: Extract<ToWorker, { type: "throw" }
     loose: m.loose,
     seated: m.seated,
     life: m.life,
+    size: m.size,
   };
   world.lookSeed = m.lookSeed;
   spawned.push({ id: m.id, slot: world.spawn(throwing) });
