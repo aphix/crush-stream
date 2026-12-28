@@ -1229,6 +1229,7 @@ describe("given kerb cars standing near the local player", () => {
     for (let at = 1; at < reach.length; at++) expect(reach[at]!, "each standing one is nearer him than the last").toBeLessThanOrEqual(reach[at - 1]!);
   });
 
+  // mutation: sed -i 's/ || ports.ridden(id) || kept(id)) continue;/ || kept(id)) continue;/' src/game/ai/openworld-traffic/openworld-traffic.ts
   it("when players have taken every kerb car, then a player with no car is given the farthest of those left with nobody in them, not one somebody sits in nor one a player last drove, and none when all are such", () => {
     const { field, traffic, clock } = kerbWorld();
     runSeconds(field, traffic, clock, 4);
@@ -1241,6 +1242,8 @@ describe("given kerb cars standing near the local player", () => {
     field.seats.add(sat);
     expect(traffic.spareCar(0, 0, (id) => id === last), "the car he is given").toBe(far);
     expect(traffic.spareCar(0, 0, (id) => id === last || id === far), "that one kept too: the car he is given").toBe(near);
+    field.ridden.add(far);
+    expect(traffic.spareCar(0, 0, (id) => id === last), "a player sits beside its empty wheel: the car he is given").toBe(near);
     expect(traffic.spareCar(0, 0, () => true), "all kept").toBe(-1);
   });
 

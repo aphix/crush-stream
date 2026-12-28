@@ -339,6 +339,7 @@ describe("given a man standing 3 m ahead of him", () => {
   function placeAt(resident: number, x: number, z: number): void {
     const { poses } = rig.engine["openWorld"].city!;
     poses.shown[resident] = 1;
+    poses.activity[resident] = ACTIVITY.none;
     poses.x[resident] = x;
     poses.z[resident] = z;
     poses.feetY[resident] = groundUnder({ x, z });
