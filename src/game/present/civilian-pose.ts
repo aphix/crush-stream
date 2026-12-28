@@ -35,7 +35,8 @@ const pose: ActivityPose = {
   farDoor: false,
 };
 
-const carried = { x: 0, z: 0, seated: 0 };
+/** What her size is taken about: x and z, and how far (0 to 1) it is up on what she sits or lies on. */
+const sizedAbout = new Float64Array(3);
 
 const liftX = new Float32Array(1);
 const liftZ = new Float32Array(1);
@@ -92,11 +93,15 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     pose.bearing = Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
   }
   poseActivity(mesh, slot, pose, smoothing, civilian);
-  if (isAtCarDoor(pose.activity)) {
-    // A child ends on the car's seat, not beside it: her size is taken about where the clip has brought her.
-    readCarried(pose, carried);
-    mesh.sizeAbout(slot, carried.x, pose.y + pose.surface * carried.seated, carried.z);
-  } else mesh.sizeAbout(slot, pose.x, pose.y + pose.surface * offFeet(), pose.z);
+  // A child ends on the car's seat, not beside it: her size is taken about where the clip has brought her.
+  if (isAtCarDoor(pose.activity)) readCarried(pose, sizedAbout);
+  else {
+    sizedAbout[0] = pose.x;
+    sizedAbout[1] = pose.z;
+    sizedAbout[2] = offFeet();
+  }
+  // One call for both: V8 inlines the one that everybody takes, and boxes the numbers of a rarer one.
+  mesh.sizeAbout(slot, sizedAbout[0]!, pose.y + pose.surface * sizedAbout[2]!, sizedAbout[1]!);
 }
 
 /** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
