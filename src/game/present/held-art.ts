@@ -19,9 +19,17 @@ const SODA_RED = 0xb3202a;
 const GLASS_GREEN = 0x1f4a2c;
 const LABEL = 0xe6dcc0;
 const CAP = 0xc9a23a;
-const BEER = 0xc9862a;
+/** The beer at the foot of a pint, and nearer the light. */
+const BEER_DEEP = 0xb8741e;
+const BEER = 0xdc9b34;
 const FOAM = 0xf4ecd8;
-const RIM = 0xdfe8ea;
+/** What is seen of clear glass: its edges, where it catches the light. */
+const CLEAR = 0xdfe8ea;
+const COSMOPOLITAN = 0xe25a80;
+const WHISKEY = 0xb5631a;
+const ICE = 0xe9f3f6;
+const LIME = 0x8cc04a;
+const TEQUILA = 0xe3b95c;
 const BOX_PRINT = 0xc23a2e;
 /** A light case, so a phone in a hand is seen from a passing car. */
 const PHONE_BODY = 0xdfe3e8;
@@ -63,13 +71,65 @@ function bottle(): Piece[] {
   ];
 }
 
-/** A pint: the glass shows as a clear foot and rim round the beer. */
+/** The empty upper part of a glass, from radius `low` at `y0` to `high` at `y1`: its rim and four lines of light down its side, and nothing between them, so it is seen through and costs no blending. */
+function clearWall(low: number, high: number, y0: number, y1: number): Piece[] {
+  const lean = Math.atan2(high - low, y1 - y0);
+  const pieces: Piece[] = [[cyl(high + 0.0006, high, y1 - 0.004, y1, ROUND, true), CLEAR, MAT.GLASS]];
+  for (let side = 0; side < 4; side++) {
+    const line = box(0.0015, y1 - y0, 0.005, 0, 0, 0).rotateZ(-lean).translate((low + high) / 2, (y0 + y1) / 2, 0);
+    pieces.push([line.rotateY(((side + 0.5) * Math.PI) / 2), CLEAR, MAT.GLASS]);
+  }
+  return pieces;
+}
+
+/** A pint: a thick clear foot, the beer, its head, and the clear glass over it. */
 function glass(): Piece[] {
   return [
-    [cyl(0.032, 0.03, -0.07, -0.06, ROUND), RIM, MAT.GLASS],
-    [cyl(0.04, 0.032, -0.06, 0.05, ROUND), BEER, MAT.GLASS],
-    [cyl(0.0415, 0.04, 0.05, 0.066, ROUND), FOAM, MAT.GENERIC],
-    [cyl(0.0425, 0.042, 0.066, 0.076, ROUND, true), RIM, MAT.GLASS],
+    [cyl(0.032, 0.03, -0.07, -0.058, ROUND), CLEAR, MAT.GLASS],
+    [cyl(0.036, 0.032, -0.058, -0.004, ROUND, true), BEER_DEEP, MAT.GLASS],
+    [cyl(0.0395, 0.036, -0.004, 0.044, ROUND, true), BEER, MAT.GLASS],
+    [cyl(0.041, 0.0395, 0.044, 0.058, ROUND), FOAM, MAT.GENERIC],
+    ...clearWall(0.041, 0.0425, 0.058, 0.076),
+  ];
+}
+
+/** A cocktail glass: the hand has its stem, the bowl stands over the fist, a wheel of lime on its rim. */
+function cocktail(): Piece[] {
+  return [
+    [cyl(0.0165, 0.034, -0.078, -0.067, ROUND), CLEAR, MAT.GLASS],
+    [cyl(0.0165, 0.0165, -0.067, 0.064, 8, true), CLEAR, MAT.GLASS],
+    [cyl(0.046, 0.0165, 0.064, 0.094, ROUND), COSMOPOLITAN, MAT.GLASS],
+    ...clearWall(0.046, 0.053, 0.094, 0.104),
+    [cyl(0.016, 0.016, -0.0025, 0.0025, 8).rotateX(Math.PI / 2).translate(0.045, 0.109, 0), LIME, MAT.GENERIC],
+  ];
+}
+
+/** A tumbler of whiskey over ice: a thick clear foot, two fingers of it, and mostly clear glass. */
+function tumbler(): Piece[] {
+  return [
+    [cyl(0.038, 0.037, -0.044, -0.034, ROUND), CLEAR, MAT.GLASS],
+    [cyl(0.039, 0.038, -0.034, 0, ROUND), WHISKEY, MAT.GLASS],
+    [box(0.026, 0.026, 0.026, 0, 0, 0).rotateY(0.5).rotateZ(0.35).translate(0.006, 0.004, -0.004), ICE, MAT.GLASS],
+    ...clearWall(0.039, 0.04, 0, 0.046),
+  ];
+}
+
+/** A shot of tequila, a fifth larger than a real one to be seen. */
+function shot(): Piece[] {
+  return [
+    [cyl(0.023, 0.021, -0.037, -0.026, ROUND), CLEAR, MAT.GLASS],
+    [cyl(0.0265, 0.023, -0.026, 0.022, ROUND), TEQUILA, MAT.GLASS],
+    ...clearWall(0.0265, 0.0285, 0.022, 0.037),
+  ];
+}
+
+/** A large paper cup of soda: red with a white band, a clear lid and a straw. */
+function soda(): Piece[] {
+  return [
+    [cyl(0.0425, 0.036, -0.075, 0.06, ROUND), SODA_RED, MAT.CARDBOARD],
+    [cyl(0.0412, 0.0402, -0.008, 0.024, ROUND, true), PAPER, MAT.CARDBOARD],
+    [cyl(0.041, 0.0445, 0.06, 0.07, ROUND), PAPER, MAT.PLASTIC],
+    [cyl(0.004, 0.004, 0, 0.055, 6).rotateX(-0.35).translate(0, 0.066, -0.004), SODA_RED, MAT.PLASTIC],
   ];
 }
 
@@ -132,6 +192,10 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.litterBag, () => painted(litterBag())],
   [HELD.litterBin, () => kit("litterBin")],
   [HELD.newsBox, () => kit("newsBox")],
+  [HELD.cocktail, () => painted(cocktail())],
+  [HELD.tumbler, () => painted(tumbler())],
+  [HELD.shot, () => painted(shot())],
+  [HELD.soda, () => painted(soda())],
 ]);
 
 const made = new Map<number, THREE.BufferGeometry>();

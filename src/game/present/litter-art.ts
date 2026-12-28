@@ -27,6 +27,7 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.takeaway]: { roll: 0, low: 0.05, standing: 0.05 },
   [LITTER.paper]: { roll: 0, low: 0.004, standing: 0.004 },
   [LITTER.mess]: { roll: 0, low: 0.012, standing: 0.012 },
+  [LITTER.soda]: { roll: Math.PI / 2 - 0.04, low: 0.04, standing: 0.075 },
 };
 
 /** A newspaper lying half open: two leaves, one lifted. */
@@ -51,6 +52,7 @@ function litterGeometry(kind: number): THREE.BufferGeometry {
   if (kind === LITTER.can) return heldGeometry(HELD.can);
   if (kind === LITTER.bottle) return heldGeometry(HELD.bottle);
   if (kind === LITTER.takeaway) return heldGeometry(HELD.takeaway);
+  if (kind === LITTER.soda) return heldGeometry(HELD.soda);
   if (kind === LITTER.mess) return messGeometry();
   return paperGeometry();
 }

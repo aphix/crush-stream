@@ -24,7 +24,7 @@ const READS_ROUND = 1 << 24;
 const CALLS_ROUND = 1 << 25;
 const HEAD_DOWN_ROUND = 1 << 26;
 /** The phone is put away this long (ticks) before a door and taken out as long after one. */
-const DOOR_TICKS = 5;
+export const DOOR_TICKS = 5;
 /** Up and down on the phone: this far (m) each way from where she stood, there and back in this long (s): a call is a whole number of times. */
 const UP_AND_DOWN_M = 1.2;
 const UP_AND_DOWN_S = 8;
@@ -37,7 +37,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 /** Whether `resident` walks by herself, with nobody by the hand, no friends about her and nothing to hurry for. */
-function walksAlone(state: CityState, resident: number, purpose: number): boolean {
+export function walksAlone(state: CityState, resident: number, purpose: number): boolean {
   return !HURRIED.has(purpose) && intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && intAt(state, resident, RESIDENT_INT.charge) === NO_PLACE && intAt(state, resident, RESIDENT_INT.guardian) === NO_PLACE;
 }
 

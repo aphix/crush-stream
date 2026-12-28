@@ -113,7 +113,7 @@ const HOT = {
   "src/game/present/hand-grips.ts": ["palmOf", "forearmOf", "unseenPalm", "poseHeld", "turnWithHand", "raisedAt", "throughUse"],
   "src/game/present/held-art.ts": ["begin", "add", "end"],
   "src/game/present/hand-close.ts": ["closeHand", "closeFinger", "closeThumb", "palmRest", "armShort"],
-  "src/game/ai/civilians/civilian-held.ts": ["heldOf", "writeTasting"],
+  "src/game/ai/civilians/civilian-held.ts": ["heldOf", "carriedAlong", "servedTo", "drinkOf", "writeTasting"],
   "src/game/engine/onfoot-camera.ts": ["aim", "drawBack"],
   "src/game/engine/engine-onfoot-ride.ts": ["reach", "settle", "shedSeat", "unseated", "wheelGiven", "lateOut", "follow"],
   "src/game/engine/engine-openworld-seats.ts": ["frame", "seatRoster", "pick", "mayEnter", "exitSideOf", "myExitSide", "grip", "isRidden", "ridesAlong", "nearerRear", "pullsAt", "rideSeat"],

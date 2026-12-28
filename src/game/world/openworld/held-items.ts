@@ -9,7 +9,7 @@ export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" |
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
-export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper";
+export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda";
 
 type HeldItem = {
   /** What the HUD calls it. */
@@ -43,8 +43,8 @@ const UP_THE_ARM = [0, 1, 0] as const;
 const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
-/** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on. */
-const against = (round: number) => ({ grip: [round, 0, 0.015], round }) as const;
+/** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on; a low one stands higher in the hand, its rim over the thumb. */
+const against = (round: number, up = 0.015) => ({ grip: [round, 0, up], round }) as const;
 /** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
 const PHONE = { ...WEAPON, name: "Phone", grip: [0.03, 0, 0.015], round: 0.046, up: [0, -0.8, 0.6], throwSpeed: 11, setDown: true } as const;
 /** What fills both hands. */
@@ -59,7 +59,8 @@ const HELD_ITEMS = {
   cup: { ...DRINK, name: "Cup", ...against(0.039), uses: 5, throwSpeed: 9, litter: "cup" },
   can: { ...DRINK, name: "Can", ...against(0.034), uses: 5, throwSpeed: 11, litter: "can" },
   bottle: { ...DRINK, name: "Bottle", ...against(0.031), uses: 6, throwSpeed: 12, litter: "bottle" },
-  glass: { ...DRINK, name: "Glass", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
+  // A glass is the house's, not litter: it lies where it is left until it is one of too many.
+  glass: { ...DRINK, name: "Beer", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
   takeaway: { ...DRINK, name: "Takeaway", ...against(0.046), use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
   phone: { ...PHONE, carry: "ear", use: "call" },
   broom: { ...WEAPON, name: "Broom", carry: "pole", ...against(0.0175), up: TO_THUMB, use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
@@ -67,6 +68,10 @@ const HELD_ITEMS = {
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },
   newsBox: { ...LOAD, name: "News box", throwSpeed: 5.5 },
   screen: { ...PHONE, carry: "read", use: "none" },
+  cocktail: { ...DRINK, name: "Cocktail", ...against(0.0175, 0.005), uses: 4, throwSpeed: 9, litter: null },
+  tumbler: { ...DRINK, name: "Whiskey", ...against(0.039, 0.03), uses: 4, throwSpeed: 11, litter: null },
+  shot: { ...DRINK, name: "Shot", ...against(0.026, 0.045), uses: 1, throwSpeed: 11, litter: null },
+  soda: { ...DRINK, name: "Soda", ...against(0.04), uses: 6, throwSpeed: 9, litter: "soda" },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;
@@ -95,7 +100,7 @@ export function isTasted(id: number): boolean {
   return use === "sip" || use === "eat";
 }
 
-/** The thing a piece of litter `kind` is in the hand of whoever picks it up; `HELD.none` for one nobody picks up. */
+/** The thing a piece of litter `kind` is in the hand of whoever has it; `HELD.none` for one nobody picks up. */
 export function itemOfLitter(kind: LitterName): number {
   return Math.max(HELD.none, ROWS.findIndex((item) => item.litter === kind));
 }

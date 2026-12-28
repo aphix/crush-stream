@@ -50,7 +50,7 @@ import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { LITTER } from "./litter-table.ts";
+import { LITTER, LITTER_COUNT } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
@@ -63,7 +63,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 /** An event's subject is a u16 on the wire: a spot's axis goes in centimetres from the map's middle, and a piece's kind and height (cm) share one. */
 const WORD = 65536;
-const LITTER_KINDS = 8;
+const LITTER_KINDS = 32;
 /** The host's piece and a peer's lie within this far (m) of each other. */
 const PICKED_WITHIN = 0.3;
 
@@ -183,7 +183,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
-  if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
+  if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
