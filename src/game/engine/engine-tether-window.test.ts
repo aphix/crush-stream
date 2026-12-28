@@ -70,7 +70,7 @@ function bodiesStoodFor(across: number, y: number): number {
   scene.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
   const stood: number[] = [];
-  const ropes = { ropeAttach: () => 0, ropeCut: () => {}, ropeReel: () => {}, ropeDrawnAt: (_slot: number, p: THREE.Vector3) => p, dollOut: () => false, torso: () => false, ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) } };
+  const ropes = { ropeAttach: () => 0, ropeCut: () => {}, ropeReel: () => {}, dollOut: () => false, torso: () => false, ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) } };
   const personMet = (ray: LookRay, reach: number, out: Meeting): Meeting => {
     chestMet(people, 1, null, ray, 0.35, reach, out, true);
     if (out.index >= 0) out.index = PERSON;

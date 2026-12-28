@@ -10,7 +10,7 @@ import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
-import { type DriverLook, driverLook, ownLook } from "./driver-look.ts";
+import { type DriverLook, driverLook, ownLook, statureOf } from "./driver-look.ts";
 import type { PersonPick } from "../match/look-data.ts";
 import type { SprayBitmap } from "./spray.ts";
 import { Purses } from "./ragdoll-purse.ts";
@@ -25,7 +25,7 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, lowestPoint, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, readPose, resize, SHOULDER_Y } from "./ragdoll-body.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Fall } from "./ragdoll-fall.ts";
 import { Walker } from "./ragdoll-walker.ts";
@@ -106,7 +106,7 @@ export const ITERATIONS = 4;
 /** Rapier's internal solver passes per iteration (default 1): at the first touch of a 29 m/s throw one pass rose energy 75–325 J in a frame at 1/120 and 26–30 J (1 of 5 runs) at 1/480 and 1/960; two at most 0.6 J over 60 runs (60/144/240 Hz). */
 export const INTERNAL_PASSES = 2;
 /** A throw, placed: car (-1: none, `place`; else the one he ignores for `GRACE` s), torso point and orientation, linear and angular velocity (world), sim seconds waiting, a police driver, whether the ride-along may frame him, whether his purse flies too (unset: when his look is a woman's), arms hanging (a figure thrown standing) instead of raised, a look of his own (unset: his car's driver's), and whether his limbs leave loose (`limp`: a driver thrown out of a car). */
-export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number };
+export type Throw = { car: number; p: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; w: THREE.Vector3; age: number; cop: boolean; rides: boolean; purse?: boolean; armsDown?: boolean; look?: DriverLook; loose?: boolean; seated?: boolean; life?: number; /** How big he is to a grown-up, said by who sent him to the worker (unset: his look's `statureOf`). */ size?: number };
 
 /** What a dummy sent to the worker looks like, applied (`mesh.dress`, `spray`, `Purses.paint`) once the worker says which slot he took. */
 type Dressing = { cop: boolean; look: DriverLook; spray: SprayBitmap | null; purse: boolean; car: number; seed: number };
@@ -358,8 +358,8 @@ export abstract class RagdollPool {
       );
       return body;
     });
-    const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    const joints = joinUp(R, world, bodies, 1);
+    this.dolls.push({ size: 1, bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -467,11 +467,16 @@ export abstract class RagdollPool {
     this.place(_p.set(d.cur[0]!, d.cur[1]!, d.cur[2]!), _q.set(d.cur[3]!, d.cur[4]!, d.cur[5]!, d.cur[6]!), v, _w.set(0, 0, 0), Infinity, s);
   }
 
-  /** Slot `s`'s dummy `d` is drawn as tall as whoever he is, about the point under his torso at the height of his lowest: he stands or lies on what holds him. His colliders stay a grown-up's. */
-  protected drawSized(s: number, d: Doll): void {
-    if (!this.mesh.isSized(s)) return;
-    lowestPoint(d.cur, _s);
-    this.mesh.sizeAbout(s, d.cur[0]!, _s.y, d.cur[2]!);
+  /** Slot `s`'s dummy `d` is drawn where his body is. The mesh draws a grown-up's parts, so whoever is smaller has them posed as far apart as a grown-up's about his torso, and the slot drawn as small as he is about that same point. */
+  protected draw(s: number, d: Doll): void {
+    const { cur, size } = d;
+    for (let k = 0; k < PARTS.length; k++) {
+      this.blend(d, k, _p, _q);
+      if (this.debug.on) this.debug.pose(s, k, _p, _q, size);
+      if (size !== 1) _p.set(cur[0]! + (_p.x - cur[0]!) / size, cur[1]! + (_p.y - cur[1]!) / size, cur[2]! + (_p.z - cur[2]!) / size);
+      this.mesh.pose(s, k, _p, _q);
+    }
+    this.mesh.sizeAbout(s, cur[0]!, cur[1]!, cur[2]!);
   }
 
   /** The dummies' instanced mesh: what a press picks a dummy from (its instance is his pool slot). */
@@ -525,6 +530,9 @@ export abstract class RagdollPool {
     while (this.dolls.length <= slot) this.buildDoll();
     this.despawn(slot);
     const d = this.dolls[slot]!;
+    const { look, spray } = this.dressingOf(t, dressed);
+    const size = t.size ?? statureOf(look);
+    if (d.size !== size) resize(d, size);
     const t0 = PARTS[0]!.c;
     const groups = thrownGroups(slot, t.car);
     for (let k = 0; k < PARTS.length; k++) {
@@ -534,7 +542,7 @@ export abstract class RagdollPool {
       const y = ARM(k) && !t.armsDown ? 2 * SHOULDER_Y - c[1] : c[1];
       if (t.seated) seatedOffset(k, _r);
       else _r.set(c[0] - t0[0], y - t0[1], c[2] - t0[2]);
-      _r.applyQuaternion(t.q);
+      _r.multiplyScalar(size).applyQuaternion(t.q);
       _v.x = t.p.x + _r.x;
       _v.y = t.p.y + _r.y;
       _v.z = t.p.z + _r.z;
@@ -559,12 +567,12 @@ export abstract class RagdollPool {
     }
     if (t.loose) {
       // A seated driver leaves with his arms and legs already bent; the joints' give (`loosen`) lets them flop, and no spin that bends them would move his centre of mass off the throw's line.
-      if (!t.seated) limp(d.bodies, _w.set(1, 0, 0).applyQuaternion(t.q));
+      if (!t.seated) limp(d.bodies, _w.set(1, 0, 0).applyQuaternion(t.q), size);
       loosen(this.world!, d.joints);
       brace(this.world!, d.joints, true);
     } else if (d.loose) {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
-      d.joints = joinUp(this.R!, this.world!, d.bodies);
+      d.joints = joinUp(this.R!, this.world!, d.bodies, size);
     }
     const onFeet = t.armsDown === true && t.loose !== true;
     if (onFeet) {
@@ -618,9 +626,7 @@ export abstract class RagdollPool {
       d.prev[o + 5] = _qb.z;
       d.prev[o + 6] = _qb.w;
     }
-    const { look, spray } = this.dressingOf(t, dressed);
     this.mesh.dress(slot, t.cop, look);
-    this.drawSized(slot, d);
     this.mesh.spray(slot, spray);
     if (t.purse ?? (look.woman && !t.cop && !isUnderAge(look))) this.purses?.launch(slot, t.car, t.p, t.v, this.lookSeed);
     this.wake();

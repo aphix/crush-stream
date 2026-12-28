@@ -59,6 +59,8 @@ export class Leap extends LeapPlan {
   along = 0;
   /** How far (m) his feet are over what is under him in the air: Infinity over nothing. */
   above = Infinity;
+  /** How big he is to a grown-up (`Doll.size`): how high his torso and his hips are over the floor he comes down on. */
+  size = 1;
   private clock = 0;
   /** Whether he has been over the top he crosses yet. */
   private wasOver = false;
@@ -98,7 +100,7 @@ export class Leap extends LeapPlan {
       at[axis] = at[axis]! + speed[axis]! * dt + (to[axis]! - at[axis]!) * ease;
     }
     from[0] = at[0]! - this.sin * this.along;
-    from[1] = floor + STANDING;
+    from[1] = floor + STANDING * this.size;
     from[2] = at[2]! - this.cos * this.along;
     this.overWhat();
   }
@@ -269,19 +271,19 @@ export class Leap extends LeapPlan {
     this.overWhat();
     if (speed[1]! > 0) return LEAP_END.none;
     if (this.above < BRACE_FROM && Math.sqrt(speed[1]! * speed[1]! + 2 * GRAVITY * Math.max(0, this.above)) > HARD) return LEAP_END.felled;
-    return this.above <= 0 && this.above > LAND_LEAST - LAND && this.stands(false) ? LEAP_END.landed : LEAP_END.none;
+    return this.above <= 0 && this.above > (LAND_LEAST - LAND) * this.size && this.stands(false) ? LEAP_END.landed : LEAP_END.none;
   }
 
   private overWhat(): void {
     const { at } = this;
-    const under = this.reach.top(at[0]!, at[2]!, at[1]! - HIPS, at[1]! - DEEPEST);
-    this.above = Number.isFinite(under) ? at[1]! - under - LAND : Infinity;
+    const under = this.reach.top(at[0]!, at[2]!, at[1]! - HIPS * this.size, at[1]! - DEEPEST);
+    this.above = Number.isFinite(under) ? at[1]! - under - LAND * this.size : Infinity;
   }
 
   /** Whether there is a floor for his feet under him now (`climbed`: he has got up onto it, whatever its breadth). */
   private stands(climbed: boolean): boolean {
     const { at } = this;
-    const top = this.reach.top(at[0]!, at[2]!, at[1]! - HIPS, at[1]! - LAND - ENDS);
+    const top = this.reach.top(at[0]!, at[2]!, at[1]! - HIPS * this.size, at[1]! - LAND * this.size - ENDS);
     return Number.isFinite(top) && (climbed || this.holds(top, 1) || this.holds(top, -1));
   }
 

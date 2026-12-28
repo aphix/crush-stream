@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
-import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ, WINCH_SPEED } from "../kernel/constants.ts";
 import { blankStrike, felled, stood } from "../scenes/figure-strike.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { emptyPoses } from "./civilian-art.test-util.ts";
@@ -10,6 +10,7 @@ import { type DriverLook, driverLook } from "./driver-look.ts";
 import { BUILD, EVERY_BUILD } from "./dummy-rig.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
 import { JOINTS } from "./ragdoll-body.ts";
+import { STEP } from "./ragdoll-config.ts";
 import { partAt } from "./ragdoll-hit.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
@@ -78,8 +79,8 @@ function figure(age: number, activity: number = ACTIVITY.none, clock = 0): Dummy
 }
 
 describe("given somebody drawn as a figure of the crowd, as the body near a player and as a ragdoll", () => {
-  // mutation: sed -i 's/^    this.mesh.sizeAbout(s, d.cur\[0\]!, _s.y, d.cur\[2\]!);/    void d;/' src/game/present/ragdoll-pool.ts
-  it.each([13, 14, 16, 30, 90])("when she is %i, then she is as tall in all three", (age) => {
+  // mutation: sed -i 's/^    this.mesh.sizeAbout(s, cur\[0\]!, cur\[1\]!, cur\[2\]!);/    void d;/' src/game/present/ragdoll-pool.ts
+  it.each([3, 7, 13, 14, 16, 30, 90])("when she is %i, then she is as tall in all three", (age) => {
     const drawn = span(figure(age), 0);
     standBody(age);
     const body = span(sys.pickMesh, WALKER_SLOT);
@@ -109,7 +110,7 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     expect(span(figure(13), 0).crown / span(figure(30), 0).crown).toBeLessThan(0.9);
   });
 
-  // mutation: sed -i '/^      this.drawSized(s, d);/d' src/game/present/ragdoll-step.ts
+  // mutation: sed -i '/^      this.draw(s, d);/d' src/game/present/ragdoll-step.ts
   it("when a 13-year-old's body walks for three seconds, then she is drawn where it is, her soles as high over the street as a grown-up's", () => {
     const walk = (age: number): { torso: number; drawn: number; soles: number } => {
       sys.stopWalker();
@@ -130,7 +131,7 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     expect(Math.abs(teen.soles - grown.soles), "her soles off a grown-up's height over the street (m)").toBeLessThan(CLOSE_M);
   });
 
-  // mutation: sed -i 's/^    lowestPoint(d.cur, _s);/    _s.set(0, d.cur[1]!, 0);/' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    d.size = size;/' src/game/present/ragdoll-pool.ts
   it("when a 13-year-old is felled, then she lies on the street, neither over it nor in it", () => {
     const slot = sys.throwFigure(felled(-1, 0, 0, 0, 0, 1, blankStrike()), [], look(13), 60);
     run(4);
@@ -165,27 +166,35 @@ describe("given the body of a 13-year-old and a grown-up's", () => {
     }
   });
 
-  // mutation: sed -i 's/^    if (this.sized\[at\] !== 1) p.sub(/    if (this.sized[at] === 0) p.sub(/' src/game/present/ragdoll-mesh.ts
-  it("when a shot meets a 13-year-old in the face, then moved back by her size it lands on the head of the grown-up body under her, which as drawn it does not", () => {
-    standBody(13);
-    const { at } = pick(span(sys.pickMesh, WALKER_SLOT).crown - 0.2);
-    const { bodies } = sys["dolls"][WALKER_SLOT]!;
-    expect(partAt(bodies, at), "control: the part at the drawn point").not.toBe(HEAD);
-    expect(partAt(bodies, sys.pickMesh.posedAt(WALKER_SLOT, at)), "the part it strikes").toBe(HEAD);
+  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    void size;/' src/game/present/ragdoll-pool.ts
+  it.each([3, 7, 13])("when a shot meets somebody of %i in the face, then it lands on the head of her body, where a grown-up's body has none", (age) => {
+    standBody(age);
+    const { soles, crown } = span(sys.pickMesh, WALKER_SLOT);
+    const { at } = pick(crown - 0.12 * (crown - soles));
+    expect(partAt(sys["dolls"][WALKER_SLOT]!.bodies, at), "the part it strikes").toBe(HEAD);
+    sys.stopWalker();
+    standBody(30);
+    expect(partAt(sys["dolls"][WALKER_SLOT]!.bodies, at), "control: the grown-up's part at that point").not.toBe(HEAD);
   });
 
-  // mutation: sed -i '/^    for (const end of \[a, b\]) if (end.kind === "doll")/d' src/game/present/ragdoll-throw.ts
-  it("when a cable is hooked to a 13-year-old's drawn chest, then its end is drawn on her chest", () => {
-    standBody(13);
+  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    void size;/' src/game/present/ragdoll-pool.ts
+  it.each([3, 7, 14, 30, 95])("when a cable is hooked to the drawn chest of somebody of %i, then its end is on her chest, on the street and towed along it", (age) => {
+    standBody(age);
     const chest = (): THREE.Vector3 => sys.pickMesh.partPoint(WALKER_SLOT, 0, CHEST, new THREE.Vector3());
     const { x, y, z } = chest();
-    sys.ropeAttach(0, { kind: "doll", id: WALKER_SLOT, at: [x, y, z] }, { kind: "world", at: [0, 1.2, 3] });
+    sys.ropeAttach(0, { kind: "doll", id: WALKER_SLOT, at: [x, y, z] }, { kind: "world", at: [0, 1.2, 14] });
     run(0.1);
     const { floats } = sys.ropeReport;
+    const held = (): number => new THREE.Vector3().fromArray(floats, ROPE_A).distanceTo(chest());
     expect(floats[ROPE_STATE], "control: the rope holds her").toBe(ROPE_JOINED);
-    const held = new THREE.Vector3().fromArray(floats, ROPE_A);
-    expect(held.distanceTo(chest()), "control: the body is held higher up (m)").toBeGreaterThan(0.1);
-    expect(sys.ropeDrawnAt(WALKER_SLOT, held).distanceTo(chest()), "the drawn end off her chest (m)").toBeLessThan(CLOSE_M);
+    expect(held(), "the end off her chest (m)").toBeLessThan(CLOSE_M);
+    sys.strikeWalker(WALKER_SLOT, chest(), new THREE.Vector3(0, 0, 1), 1);
+    sys.ropeReel(true);
+    run(0.3);
+    expect(chest().z, "how far it has towed her (m)").toBeGreaterThan(3);
+    // She is drawn up to one step of the world behind it.
+    expect(held(), "the end off her chest as she is towed (m)").toBeLessThan(CLOSE_M + WINCH_SPEED * STEP);
+    sys.ropeReel(false);
     sys.ropeCut(-1);
   });
 });

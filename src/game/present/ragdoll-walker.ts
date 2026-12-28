@@ -2,6 +2,7 @@ import type { ImpulseJoint, Ray, RigidBody, World } from "@dimforge/rapier3d-sim
 import type { Rapier } from "../kernel/rapier.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
+import { weightShare } from "../scenes/figure-strike.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { SIP_SHORT } from "./civilian-anim-rig.ts";
@@ -17,7 +18,7 @@ import { HANDS, HIPS, LEAP_END } from "./walker-leap-moves.ts";
 import { LeapPose } from "./walker-leap-pose.ts";
 import { Reach } from "./walker-reach.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
-import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL } from "./walker-motors.ts";
+import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL, turnDampingShare, turnShare } from "./walker-motors.ts";
 import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
 
 /**
@@ -55,7 +56,7 @@ const LOAD_SPREAD = 0.12;
 /** The balance fades as he tips: full up to this tilt cosine (18°) and gone at the other (50°). */
 const BALANCE_FULL = 0.95;
 const BALANCE_GONE = 0.64;
-/** Past this tilt cosine (60°), or this torso height (m), he has fallen. */
+/** Past this tilt cosine (60°), or this torso height (m, a grown-up's, as every length of a standing body here is), he has fallen. */
 const FALL_UPRIGHT = 0.5;
 const FALL_HEIGHT = 0.75;
 /** The player's control is read as held this many seconds after the last ask (the walk reads it each frame). */
@@ -135,6 +136,8 @@ export class Walker {
   state: WalkState = "stand";
   /** 0 limp to 1 at full strength. */
   strength = 1;
+  /** How big he is to a grown-up (`Doll.size`). */
+  private size = 1;
   /** How much of his torso's lag behind the root (m) his own travel explains: it grows as far as the root moves and is never more than the lag itself. */
   private slack = 0;
   /** Set each frame by the pool: another body stands within reach of him, so a lean can stagger but not fell him (`meetWalkers` decides). */
@@ -258,6 +261,7 @@ export class Walker {
     this.rapier = rapier;
     this.world = world;
     this.doll = doll;
+    this.size = this.gait.size = this.floor.size = this.leap.size = doll.size;
     doll.driven = true;
     const raw = world.impulseJoints.raw;
     doll.fall.end();
@@ -265,7 +269,7 @@ export class Walker {
     this.anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
     this.gimbal = world.createImpulseJoint(rapier.JointData.generic(ZERO, ZERO, GIMBAL_AXIS, NO_LOCKED_AXES), this.anchor, doll.bodies[0]!, true);
     for (const axis of [...ANG, ...LIN]) raw.jointConfigureMotorModel(this.gimbal.handle, axis, FORCE_BASED);
-    this.feet.attach(rapier, world, doll.bodies);
+    this.feet.attach(rapier, world, doll.bodies, doll.size);
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     this.reach.load(rapier, world);
     this.leaping = false;
@@ -291,7 +295,7 @@ export class Walker {
     this.world!.removeRigidBody(this.anchor!);
     this.feet.detach();
     for (const joint of doll.joints) this.world!.removeImpulseJoint(joint, false);
-    doll.joints = joinUp(this.rapier!, this.world!, doll.bodies);
+    doll.joints = joinUp(this.rapier!, this.world!, doll.bodies, doll.size);
     doll.driven = false;
     doll.loose = false;
     doll.fall.end();
@@ -680,7 +684,7 @@ export class Walker {
   private decideState(doll: Doll, upright: number, height: number, dt: number): void {
     if (this.state === "stand") {
       // On his feet his height is read over the floor under them (`WalkFloor.level`), so a fall on an upper floor is seen as one on the street is; a foot planted a tread up raises that floor before his torso follows (`rise`).
-      if (upright < FALL_UPRIGHT || height - this.floor.level < FALL_HEIGHT - this.floor.rise) this.drop();
+      if (upright < FALL_UPRIGHT || height - this.floor.level < FALL_HEIGHT * this.size - this.floor.rise) this.drop();
       return;
     }
     if (this.state === "climb") return;
@@ -718,7 +722,7 @@ export class Walker {
 
   /** The last stage has run: standing means he walks on from where he stands, anything else is a fall to try again. */
   private finishGetUp(doll: Doll, upright: number, height: number): void {
-    if (upright > STANDING_UPRIGHT && height > STANDING_HEIGHT) {
+    if (upright > STANDING_UPRIGHT && height > STANDING_HEIGHT * this.size) {
       this.state = "stand";
       this.heading = this.yaw;
       this.enterStand(doll, this.yaw);
@@ -729,7 +733,7 @@ export class Walker {
     this.yaw = standingBearing(doll.cur, 3, this.yaw);
   }
 
-  /** The root starts from where the torso is, standing still on both feet, facing `yaw`. A top less than `under` m under his torso's centre is no floor of his but something he was stood up in (a bench, a car's bonnet), which `getOut` has him out of. */
+  /** The root starts from where the torso is, standing still on both feet, facing `yaw`. A top less than `under` m (a grown-up's) under his torso's centre is no floor of his but something he was stood up in (a bench, a car's bonnet), which `getOut` has him out of. */
   private enterStand(doll: Doll, yaw: number, under = FALL_HEIGHT): void {
     const at = doll.bodies[0]!.translation();
     this.yaw = yaw;
@@ -739,7 +743,7 @@ export class Walker {
     this.hopUp = 0;
     this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
-    const held = this.perches(at.x, at.z, yaw, at.y - under, at.y - TORSO_HEIGHT);
+    const held = this.perches(at.x, at.z, yaw, at.y - under * this.size, at.y - TORSO_HEIGHT * this.size);
     if (held !== NO_FLOOR) this.floor.reset(at.x, at.y, at.z, held);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;
@@ -879,6 +883,8 @@ export class Walker {
     const groups = this.doll!.bodies[FEET[0]]!.collider(0).collisionGroups();
     // Everything his feet hit but him: the filter half without his own bit.
     const query = groups & ~(groups >>> 16);
+    const long = FOOT_HALF[2] * this.size;
+    const sole = FOOT_HALF[1] * this.size;
     for (const k of FEET) {
       const foot = this.doll!.bodies[k]!;
       const p = foot.translation();
@@ -888,11 +894,11 @@ export class Walker {
       const ay = 2 * (q.y * q.z - q.w * q.x);
       const az = 1 - 2 * (q.x * q.x + q.y * q.y);
       for (let s = -1; s <= 1; s += 0.5) {
-        ray.origin.x = p.x + ax * s * FOOT_HALF[2];
-        ray.origin.y = p.y + ay * s * FOOT_HALF[2] - FOOT_HALF[1];
-        ray.origin.z = p.z + az * s * FOOT_HALF[2];
+        ray.origin.x = p.x + ax * s * long;
+        ray.origin.y = p.y + ay * s * long - sole;
+        ray.origin.z = p.z + az * s * long;
         // Down to a sole's thickness over where it lands: lower than that is the ground's own bumps.
-        if (this.world!.castRay(ray, this.gait.hop - FOOT_HALF[1], true, flags, query) !== null) return true;
+        if (this.world!.castRay(ray, this.gait.hop - sole, true, flags, query) !== null) return true;
       }
     }
     return false;
@@ -903,8 +909,9 @@ export class Walker {
     const dx = this.anchorPos[0]! - doll.cur[0]!;
     const dz = this.anchorPos[2]! - doll.cur[2]!;
     const slip = hypot2(dx, dz);
-    if (slip < LEASH) return;
-    const back = (slip - LEASH) / slip;
+    const leash = LEASH * this.size;
+    if (slip < leash) return;
+    const back = (slip - leash) / slip;
     const sin = detSin(this.loco.yaw);
     const cos = detCos(this.loco.yaw);
     const edge = this.floor.edgeAhead(doll.cur[0]!, doll.cur[2]!, sin, cos);
@@ -984,11 +991,12 @@ export class Walker {
     const standing = this.up;
     const gimbal = standing ? STAND_GIMBAL : GETUP_GIMBAL;
     const tipped = this.state === "getUp" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
-    const k = Math.max(MOTOR_FLOOR, gimbal.stiffness * this.strength * tipped);
-    const d = Math.max(MOTOR_FLOOR, gimbal.damping * this.strength * tipped);
+    const k = Math.max(MOTOR_FLOOR, gimbal.stiffness * this.strength * tipped) * turnShare(this.size);
+    const d = Math.max(MOTOR_FLOOR, gimbal.damping * this.strength * tipped) * turnDampingShare(this.size);
     for (let i = 0; i < ANG.length; i++) raw.jointConfigureMotorPosition(handle, ANG[i]!, 0, k, d);
     const hold = standing ? this.strength : 0;
-    for (let i = 0; i < LIN.length; i++) raw.jointConfigureMotorPosition(handle, LIN[i]!, 0, Math.max(MOTOR_FLOOR, HOLD.stiffness * hold), Math.max(MOTOR_FLOOR, HOLD.damping * hold));
+    const weight = weightShare(this.size);
+    for (let i = 0; i < LIN.length; i++) raw.jointConfigureMotorPosition(handle, LIN[i]!, 0, Math.max(MOTOR_FLOOR, HOLD.stiffness * hold) * weight, Math.max(MOTOR_FLOOR, HOLD.damping * hold) * weight);
   }
 
   /** Every limb motor: the gait's targets on his feet, the stage's pose in the get-up, each at the strength he has; going down, `Fall`'s. */
@@ -1008,6 +1016,8 @@ export class Walker {
     const limb = LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
     const grip = this.state === "getUp" ? this.stageValues[STAGE.GRIP]! : 1;
     const holding = this.hold !== null;
+    const turn = turnShare(this.size);
+    const ease = turnDampingShare(this.size);
     const { carry, hands } = heldItem(this.held);
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
@@ -1019,7 +1029,7 @@ export class Walker {
       const stiffness = walking ? row.walkStiffness : row.stiffness;
       const damping = walking ? row.walkDamping : row.damping;
       const lead = walking && row.target >= 0 ? this.gait.rates[row.target]! : 0;
-      raw.jointConfigureMotor(joints[row.joint]!.handle, row.axis, target - lead * dt * 0.6, lead, Math.max(MOTOR_FLOOR, stiffness * share), Math.max(MOTOR_FLOOR, damping * share));
+      raw.jointConfigureMotor(joints[row.joint]!.handle, row.axis, target - lead * dt * 0.6, lead, Math.max(MOTOR_FLOOR, stiffness * share) * turn, Math.max(MOTOR_FLOOR, damping * share) * ease);
     }
   }
 
@@ -1046,15 +1056,18 @@ export class Walker {
       this.forcing = false;
       return;
     }
+    const { size } = this;
     if (this.up) {
-      const share = TOTAL_MASS * this.strength;
+      const share = TOTAL_MASS * weightShare(size) * this.strength;
       _force.x = share * this.push[0]!;
       _force.y = share * (GRAVITY + this.push[1]!);
       _force.z = share * this.push[2]!;
     } else {
-      const pull = LIFT_WEIGHT_SHARE * WEIGHT + LIFT_STIFFNESS * (this.stageValues[STAGE.HEIGHT]! - doll.cur[1]!) - LIFT_DAMPING * doll.vel[1]!;
+      // The lift's height is his own, and what pulls him to it by his weight: as far under it, in heights of his, as a grown-up, he is pulled by the same share of it.
+      const weight = WEIGHT * weightShare(size);
+      const pull = LIFT_WEIGHT_SHARE * weight + LIFT_STIFFNESS * size * size * (this.stageValues[STAGE.HEIGHT]! * size - doll.cur[1]!) - LIFT_DAMPING * size * size * Math.sqrt(size) * doll.vel[1]!;
       _force.x = _force.z = 0;
-      _force.y = Math.max(0, Math.min(LIFT_MAX_WEIGHTS * WEIGHT, pull));
+      _force.y = Math.max(0, Math.min(LIFT_MAX_WEIGHTS * weight, pull));
     }
     torso.resetForces(false);
     torso.addForce(_force, true);

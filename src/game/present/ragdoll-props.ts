@@ -759,7 +759,7 @@ export class PropBodies {
         const closing = this.closingOn(i, d, step);
         if (Number.isNaN(closing)) continue;
         this.met[i] = this.met[i]! | bit;
-        if (knocksDown(this.bodies[i]!.mass(), closing)) knock(s);
+        if (knocksDown(this.bodies[i]!.mass(), closing, d.size)) knock(s);
       }
     }
   }

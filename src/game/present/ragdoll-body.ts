@@ -128,14 +128,14 @@ export function limit(bodies: readonly RigidBody[]): void {
 /** `isCalm`'s part velocities: linear xyz, angular xyz. */
 const MOTION = new Float64Array(6);
 
-/** Is the whole dummy's kinetic energy under `CALM_ENERGY`? */
-export function isCalm(bodies: readonly RigidBody[]): boolean {
+/** Is the whole dummy's kinetic energy under `CALM_ENERGY`? A body `size` times a grown-up's: under its own mass's share of it (both sides here are over that share, `size` cubed). */
+export function isCalm(bodies: readonly RigidBody[], size: number): boolean {
   let energy = 0;
   for (let k = 0; energy < CALM_ENERGY && k < PARTS.length; k++) {
     readLinvel(bodies[k]!, MOTION, 0);
     readAngvel(bodies[k]!, MOTION, 3);
     const m = MOTION;
-    energy += 0.5 * MASS[k]! * (m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!) + 0.5 * INERTIA[k]! * (m[3]! * m[3]! + m[4]! * m[4]! + m[5]! * m[5]!);
+    energy += 0.5 * MASS[k]! * (m[0]! * m[0]! + m[1]! * m[1]! + m[2]! * m[2]!) + 0.5 * INERTIA[k]! * size * size * (m[3]! * m[3]! + m[4]! * m[4]! + m[5]! * m[5]!);
   }
   return energy < CALM_ENERGY;
 }
@@ -204,16 +204,16 @@ const _lost = new THREE.Vector3();
 const _qr = new THREE.Quaternion();
 
 /**
- * Give each joint of the dummy `bodies` its `LIMP` spin about world axis `axis`, its child and all below it turning about the joint's point (a
+ * Give each joint of the dummy `bodies`, `size` times a grown-up's, its `LIMP` spin about world axis `axis`, its child and all below it turning about the joint's point (a
  * joint pulled apart has the solver cancel the spin), then every part the same shift so the whole dummy's linear momentum is what it was.
  */
-export function limp(bodies: readonly RigidBody[], axis: THREE.Vector3): void {
+export function limp(bodies: readonly RigidBody[], axis: THREE.Vector3, size: number): void {
   _lost.set(0, 0, 0);
   for (const [j, rate] of LIMP.entries()) {
     if (rate === 0) continue;
     const [a, , x, y, z] = JOINTS[j]!;
     const q = bodies[a]!.rotation();
-    _pivot.set(x - PARTS[a]!.c[0], y - PARTS[a]!.c[1], z - PARTS[a]!.c[2]).applyQuaternion(_qr.set(q.x, q.y, q.z, q.w)).add(bodies[a]!.translation());
+    _pivot.set(x - PARTS[a]!.c[0], y - PARTS[a]!.c[1], z - PARTS[a]!.c[2]).multiplyScalar(size).applyQuaternion(_qr.set(q.x, q.y, q.z, q.w)).add(bodies[a]!.translation());
     _dw.copy(axis).multiplyScalar(rate);
     for (const k of SUBTREE[j]!) {
       const body = bodies[k]!;
@@ -225,6 +225,32 @@ export function limp(bodies: readonly RigidBody[], axis: THREE.Vector3): void {
   }
   _lost.divideScalar(-TOTAL_MASS);
   for (const body of bodies) body.setLinvel(_r.copy(body.linvel()).add(_lost), false);
+}
+
+const _joint = { x: 0, y: 0, z: 0 };
+
+/** Dummy `d` made `size` times a grown-up: each part's box, and with it its mass (`size` cubed) and inertia, and each joint's points. At 1 every number is the one the slot was built with. */
+export function resize(d: Doll, size: number): void {
+  d.size = size;
+  for (let k = 0; k < PARTS.length; k++) {
+    const half = PARTS[k]!.h;
+    d.bodies[k]!.collider(0).setHalfExtents({ x: half[0] * size, y: half[1] * size, z: half[2] * size });
+    d.bodies[k]!.recomputeMassPropertiesFromColliders();
+  }
+  for (const [j, [a, b]] of JOINTS.entries()) {
+    d.joints[j]!.setAnchor1(jointIn(j, a, size, _joint));
+    d.joints[j]!.setAnchor2(jointIn(j, b, size, _joint));
+  }
+}
+
+/** Joint `j`'s point in part `k`'s own frame, of a body `size` times a grown-up's, into `out`. */
+export function jointIn(j: number, k: number, size: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const [, , x, y, z] = JOINTS[j]!;
+  const c = PARTS[k]!.c;
+  out.x = (x - c[0]) * size;
+  out.y = (y - c[1]) * size;
+  out.z = (z - c[2]) * size;
+  return out;
 }
 
 const _qb = new THREE.Quaternion();
@@ -246,20 +272,22 @@ const _poseInverse = new THREE.Quaternion();
 const _localUp = new THREE.Vector3();
 const _corner = new THREE.Vector3();
 
-/** The lowest point of any part's box in `pose` (`PARTS` order, 7 floats each: position xyz, rotation xyzw) into `out`. */
-export function lowestPoint(pose: Float32Array, out: THREE.Vector3): void {
+/** The lowest point of any part's box in `pose` (`PARTS` order, 7 floats each: position xyz, rotation xyzw), of a body `size` times a grown-up's, into `out`. */
+export function lowestPoint(pose: Float32Array, out: THREE.Vector3, size: number): void {
   out.y = Infinity;
   for (let k = 0; k < PARTS.length; k++) {
     const o = 7 * k;
     const half = PARTS[k]!.h;
     _poseQuat.set(pose[o + 3]!, pose[o + 4]!, pose[o + 5]!, pose[o + 6]!);
     _localUp.set(0, 1, 0).applyQuaternion(_poseInverse.copy(_poseQuat).invert());
-    _corner.set(_localUp.x > 0 ? -half[0] : half[0], _localUp.y > 0 ? -half[1] : half[1], _localUp.z > 0 ? -half[2] : half[2]).applyQuaternion(_poseQuat);
+    _corner.set(_localUp.x > 0 ? -half[0] : half[0], _localUp.y > 0 ? -half[1] : half[1], _localUp.z > 0 ? -half[2] : half[2]).multiplyScalar(size).applyQuaternion(_poseQuat);
     if (pose[o + 1]! + _corner.y < out.y) out.set(pose[o]! + _corner.x, pose[o + 1]! + _corner.y, pose[o + 2]! + _corner.z);
   }
 }
 
 export type Doll = {
+  /** How big he is to a grown-up (`statureOf` whoever is in the slot): his boxes, joint points, mass and inertia (`resize`). */
+  size: number;
   bodies: RigidBody[];
   /** Its joints, `JOINTS` order. */
   joints: ImpulseJoint[];

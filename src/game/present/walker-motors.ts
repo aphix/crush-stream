@@ -41,6 +41,13 @@ export const HOLD = { stiffness: 150000, damping: 7500 } as const;
 /** A planted foot's lock to its spot (N/m, N·s/m), critically damped for a leg's ~20 kg and softer than `HOLD`: a stiffer lock (1 MN/m) took up every mismatch between the gait and the legs in the torso, which sagged 5-8 cm off its root and read as a blow. It comes on over this many seconds after a touchdown. */
 export const FOOT_LOCK = { stiffness: 100000, damping: 2800, rampSeconds: 0.034 } as const;
 
+/**
+ * A body `size` times a grown-up's (`Doll.size`) weighs `size` cubed as much, and its limbs' weight turns its joints with `size` to the fourth: a joint's motor of these times his stiffness and damping holds them as his
+ * does (their inertia is `size` to the fifth, so the damping ratio is his), and a straight pull is his weight's share, `weightShare`. Without it a small child's limbs are locked by motors made for 100 kg.
+ */
+export const turnShare = (size: number): number => size * size * size * size;
+export const turnDampingShare = (size: number): number => size * size * size * size * Math.sqrt(size);
+
 /** One motor row: joint, angular axis, the target it chases (a `GAIT` index, -1: upright, 0), its stiffness and damping in the get-up and on his feet at full strength, and whether the get-up's grip multiplies it. */
 type MotorRow = { joint: number; axis: number; target: number; stiffness: number; damping: number; walkStiffness: number; walkDamping: number; arm: boolean };
 

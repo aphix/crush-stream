@@ -1,7 +1,7 @@
 import type { World } from "@dimforge/rapier3d-simd";
 import type { Doll } from "./ragdoll-body.ts";
 import { GAIT } from "./walker-gait.ts";
-import { HIP_L, MOTOR_FLOOR, MOTORS } from "./walker-motors.ts";
+import { HIP_L, MOTOR_FLOOR, MOTORS, turnDampingShare, turnShare } from "./walker-motors.ts";
 
 /** A limb motor's stiffness and damping as shares of the get-up's (`MOTORS`): while he braces, and once he has let go. */
 type Muscle = { brace: readonly [stiffness: number, damping: number]; limp: readonly [stiffness: number, damping: number] };
@@ -83,17 +83,19 @@ export class Fall {
     this.chestWas = chest;
     this.age += dt;
     if (this.age < BRACE_RISE) this.thrownAt = Math.max(this.thrownAt, doll.speed);
-    if (above < BRACE_UNTIL || above + cur[HEAD_Y]! - cur[1]! < HEAD_DOWN || this.age > BRACE_LONGEST) this.letGo = true;
+    if (above < BRACE_UNTIL * doll.size || above + cur[HEAD_Y]! - cur[1]! < HEAD_DOWN * doll.size || this.age > BRACE_LONGEST) this.letGo = true;
     const dazed = 1 - (1 - DAZED_SHARE) * clamp((this.thrownAt - DAZED_FROM) / (DAZED_AT - DAZED_FROM), 0, 1);
     if (this.letGo) this.hold *= Math.exp(-LET_GO_RATE * dt);
     else this.hold = dazed * Math.min(1, this.age / BRACE_RISE);
     this.aim(this.letGo, toSide, toChest);
     const raw = world.impulseJoints.raw;
+    const turn = turnShare(doll.size);
+    const ease = turnDampingShare(doll.size);
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
       const stiffness = LIMP_STIFFNESS[i]! + (BRACE_STIFFNESS[i]! - LIMP_STIFFNESS[i]!) * this.hold;
       const damping = LIMP_DAMPING[i]! + (BRACE_DAMPING[i]! - LIMP_DAMPING[i]!) * this.hold;
-      raw.jointConfigureMotor(doll.joints[row.joint]!.handle, row.axis, row.target < 0 ? 0 : this.pose[row.target]!, 0, Math.max(MOTOR_FLOOR, stiffness), Math.max(MOTOR_FLOOR, damping));
+      raw.jointConfigureMotor(doll.joints[row.joint]!.handle, row.axis, row.target < 0 ? 0 : this.pose[row.target]!, 0, Math.max(MOTOR_FLOOR, stiffness) * turn, Math.max(MOTOR_FLOOR, damping) * ease);
     }
     if (this.letGo && this.hold < LET_GO) this.active = false;
   }

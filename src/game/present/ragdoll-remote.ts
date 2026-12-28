@@ -144,8 +144,8 @@ export class RagdollRemote {
     this.send(m);
   }
 
-  /** Throw `t`'s dummy in the world; returns the id its answer names it by. The cars near it get their cages with the next frames. */
-  throwDummy(t: Throw, purse: boolean, lookSeed: number, cars: readonly DeformableCar[]): number {
+  /** Throw `t`'s dummy, `size` times a grown-up's, in the world; returns the id its answer names it by. The cars near it get their cages with the next frames. */
+  throwDummy(t: Throw, size: number, purse: boolean, lookSeed: number, cars: readonly DeformableCar[]): number {
     const id = ++this.throws;
     this.commanded = true;
     this.forcedUntil = this.posted + LAG + 2;
@@ -164,6 +164,7 @@ export class RagdollRemote {
       armsDown: t.armsDown ?? false,
       loose: t.loose ?? false,
       seated: t.seated ?? false,
+      size,
       lookSeed,
       life: t.life,
     });

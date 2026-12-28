@@ -109,7 +109,7 @@ const HOT = {
   "src/game/net/moved-props.ts": ["find", "heldBy", "add", "remove"],
   "src/game/present/ragdoll-props.ts": ["hold", "rests", "centre", "squeezed"],
   "src/game/present/ragdoll-ground.ts": ["hold"],
-  "src/game/present/ragdoll-pool.ts": ["holdGround", "holdDollGround", "drawSized"],
+  "src/game/present/ragdoll-pool.ts": ["holdGround", "holdDollGround", "draw"],
   "src/game/present/ragdoll-purse.ts": ["takeGround"],
   "src/game/world/openworld/held-items.ts": ["heldItem", "isWeapon", "isTasted"],
   "src/game/present/hand-grips.ts": ["palmOf", "forearmOf", "leashHandOf", "unseenPalm", "poseHeld", "turnWithHand", "raisedAt", "throughUse"],
