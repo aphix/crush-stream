@@ -11,6 +11,8 @@ const SPOT_OUT = 1.75;
 const SPOT_ALONG = 0.15;
 /** How near (m) his torso must be to that spot to get in. */
 const DOOR_REACH = 1.9;
+/** With his torso more than this (m) over the car's own road he is on a ladder, a landing or a roof above it, and no door of it is in his reach; standing on the car's roof he is lower. */
+const DOOR_UNDER = 3;
 /** Room (m) the spot needs: clear of another car's middle, of a lamp post and of the edge of the ground. */
 const CAR_CLEARANCE = 2.6;
 const POLE_CLEARANCE = 0.9;
@@ -51,9 +53,11 @@ export function inPlay(car: DeformableCar): boolean {
   return !car.falling && !car.vaporized && !car.stored && car.group.visible;
 }
 
+const isFarOver = (car: DeformableCar, torso: THREE.Vector3): boolean => torso.y - car.group.position.y > DOOR_UNDER;
+
 /** Is `torso` within `DOOR_REACH` of `car`'s driver door (a car in play)? Its speed (m/s) goes to `speed[0]`. */
 export function doorInReach(car: DeformableCar, torso: THREE.Vector3, speed: Float64Array): boolean {
-  if (!inPlay(car)) return false;
+  if (!inPlay(car) || isFarOver(car, torso)) return false;
   doorSpot(car, _local);
   if (hypot2(_local.x - torso.x, _local.z - torso.z) >= DOOR_REACH) return false;
   speed[0] = car.velocity.length();
@@ -68,7 +72,7 @@ function gapToDoor(car: DeformableCar, torso: THREE.Vector3, side: number): numb
 
 /** The x sign of the door of `car` that `torso` is within `DOOR_REACH` of, the nearer one when both are (a car in play), 0 when neither. Its speed (m/s) goes to `speed[0]`. */
 export function doorAt(car: DeformableCar, torso: THREE.Vector3, speed: Float64Array): number {
-  if (!inPlay(car)) return 0;
+  if (!inPlay(car) || isFarOver(car, torso)) return 0;
   const driver = gapToDoor(car, torso, DRIVER_SIDE);
   const other = gapToDoor(car, torso, -DRIVER_SIDE);
   if (driver >= DOOR_REACH && other >= DOOR_REACH) return 0;

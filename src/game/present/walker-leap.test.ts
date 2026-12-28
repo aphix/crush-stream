@@ -71,6 +71,22 @@ describe("given a walker with nothing before him", () => {
   });
 });
 
+describe("given a walker who has just asked to jump", () => {
+  // mutation: sed -i 's/^    this.leaping = false;$/    void this.leaping;/' src/game/present/ragdoll-walker.ts
+  it("when a blow fells him before he is off the ground, then he does not jump by himself once he is up again", async () => {
+    const c = await onCourse([]);
+    expect(c.walker.jump(), "control: the jump is taken").toBe(true);
+    c.walker.drop();
+    let leaps = false;
+    c.run(12, () => {
+      c.walker.ask();
+      leaps ||= c.walker.state === "leap";
+    });
+    expect(c.walker.state, "up again").toBe("stand");
+    expect(leaps, "he leaps").toBe(false);
+  });
+});
+
 describe("given something up to his waist before a runner", () => {
   const things: readonly { it: string; blocks: readonly Block[]; hand: boolean }[] = [
     { it: "a railing", blocks: [across(EDGE, 0.06, 1)], hand: true },
