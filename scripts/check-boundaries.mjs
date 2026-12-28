@@ -267,7 +267,7 @@ const HOT = {
   "src/game/ai/openworld-crime/chase-ladder.ts": ["add", "tick", "hideLeft"],
   "src/game/ai/openworld-crime/chases.ts": ["step", "stepPlayer", "stepDriver", "goOnFoot", "keepCar", "sendCars", "addRunner", "addQuarry", "lookForStolen", "onFoot", "atWheel", "isSeen"],
   "src/game/ai/openworld-crime/chase-pack.ts": ["step", "drive", "nearest", "look", "dropFarthest"],
-  "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember", "hasStopped"],
+  "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "noCornerNearer", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember", "hasStopped"],
   "src/game/ai/openworld-crime/foot-walkers.ts": ["advance", "plan", "moveToward", "nearestNode", "nearestSeenNode", "scanSeenNode", "straightClear", "snapshot", "drawnX", "drawnZ", "drawnYaw", "drawnStride", "carry"],
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "hideAhead", "farCorner", "corner", "copGap"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],
