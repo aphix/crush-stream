@@ -49,6 +49,7 @@ import {
   TURNED_REACH,
   URGENT_SPEED,
 } from "./traffic-constants.ts";
+import { CrossingOrder } from "./crossing-order.ts";
 import { ShutStreets } from "./shut-streets.ts";
 import { carInBox, sideReach, StandingPass } from "./standing-pass.ts";
 import { TrafficCables } from "./traffic-cables.ts";
@@ -79,6 +80,8 @@ export class TrafficDriver {
   readonly pass: StandingPass;
   readonly back: TurnBack;
   readonly exit: PullOut;
+  /** Who goes first at a crossing among the cars no light holds. */
+  readonly order: CrossingOrder;
   /** The lanes nobody gets through, and who knows of them. */
   readonly streets: ShutStreets;
   /** What held the last car driven back on its route (`leadLimit`): the car (null: none), how far (m) ahead a cable of its crosses the lane (0: the car itself is in the way), or else whether somebody on foot did. */
@@ -115,6 +118,7 @@ export class TrafficDriver {
     this.streets = new ShutStreets(network.junctionCount * HEADING_COUNT);
     this.back = new TurnBack(network, this, this.pass, this.streets);
     this.exit = new PullOut(this);
+    this.order = new CrossingOrder(network);
   }
 
   /** Car `id` sets off or was put somewhere new: it has no history. */
@@ -122,6 +126,7 @@ export class TrafficDriver {
     this.newRoute(id);
     this.back.forget(id);
     this.exit.forget(id);
+    this.order.forget(id);
   }
 
   /** Car `id`, on its trip, starts a new route from where it is: it has no history on it. */
@@ -219,7 +224,7 @@ export class TrafficDriver {
   }
 
   /**
-   * One step for car `self` on `route` (`seconds` the crowd clock, which the signals read). `urgent`: no signal holds it, and it drives faster. `chaser`: the patrol car after it, and it drives as a racer evades one
+   * One step for car `self` on `route` (`seconds` the crowd clock, which the signals read). `urgent`: no signal holds it, only who goes first at a crossing (`CrossingOrder`), and it drives faster. `chaser`: the patrol car after it, and it drives as a racer evades one
    * (`RaceBrain`): gas on, no signal held, the corners taken harder (`arcSpeed`), and the line swung a car width clear of the chaser's when it is close behind.
    */
   think(self: AiCar, route: TripRoute, cls: ClassStats, others: readonly AiCar[], seconds: number, dt: number, urgent: boolean, chaser: AiCar | null = null): DriveInput {
@@ -269,7 +274,8 @@ export class TrafficDriver {
     let target = chaser !== null ? Math.min(FLEE_SPEED, cls.topSpeed) : urgent ? URGENT_SPEED : CRUISE_SPEED;
     target = Math.min(target, this.turnLimit(route, arc, chaser !== null ? FLEE_CORNER_SCALE : 1));
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
-    if (!urgent && chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
+    if (urgent) target = Math.min(target, this.order.cap[id]!);
+    else if (chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
     target = Math.min(target, this.leadLimit(self, route, arc, speed, others));
     if (chaser === null) {
       target = Math.min(target, this.pass.tend(self, route, arc, this.lead, this.cableAhead, others, seconds, dt, urgent));

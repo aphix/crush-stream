@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import { must } from "../../kernel/must.test-util.ts";
+import { idleDrive } from "../../vehicle/car-drive.ts";
+import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
+import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
+import { buildRoadNetwork, HEADING, HEADING_COUNT, HEADING_DX, HEADING_DZ, junctionIndex } from "../../world/openworld/openworld-roads.ts";
+import { blankAiCar, type AiCar } from "../derby-ai.ts";
+import { CrossingOrder } from "./crossing-order.ts";
+import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
+import { BOX_PATIENCE } from "./traffic-constants.ts";
+import { Clock, cornerGap, FakeField, ProximitySight, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+
+const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
+/** The crossing the cars meet at, in the middle of the city, and its place among the crossings. */
+const AT = [1, 1] as const;
+const CROSSING = junctionIndex(network, ...AT);
+const FAR = 3000;
+/** A car this far (m) from the crossing's middle once it has been in it is over it. */
+const OVER_M = 18;
+/** Two bodies are in each other when a corner is this deep (m) in: by the drivers' measure, wider than any body, one that turns past another that waits at its bar brushes it by 8 cm. */
+const TOUCH_M = 0.12;
+
+type Way = keyof typeof HEADING;
+/** A car sent over the crossing, coming the way `from` and leaving it the way `to`, `after` s into the row; from the `space`th space of its street, with its siren on or not. `drives` (undefined: the traffic's trip driver): the wheel is its own. */
+type Sent = { from: Way; to: Way; after?: number; space?: number; is?: "patrol" | "ambulance"; siren?: boolean; drives?: DrivenCar["driver"]; at?: readonly [x: number, z: number, yaw: number] };
+
+const STRAIGHT_YAW: Record<Way, number> = { south: 0, east: Math.PI / 2, north: Math.PI, west: -Math.PI / 2 };
+
+/** `sent` meet at the crossing: how near (m) any two come, when (crowd s) each comes into the box and is over it, and how long (s) each waits for another. */
+function meet(sent: readonly Sent[], seconds = 40) {
+  const field = new FakeField();
+  field.cars[0]!.stand(FAR, FAR, 0);
+  const traffic = new OpenWorldTraffic([], field.ports, new ProximitySight(field.ports), { movers: 8, kerb: 0, patrol: 3, ambulance: 1, service: 0 }, null);
+  const clock = new Clock();
+  const { laneStart } = traffic.parkingSpots;
+  const trips: (DrivenCar | null)[] = sent.map(() => null);
+  const seen = { least: Infinity, inBox: sent.map(() => Infinity), over: sent.map(() => Infinity), waited: sent.map(() => 0) };
+  while (clock.seconds < seconds && seen.over.some((at) => at === Infinity)) {
+    for (const [index, { from, to, after = 0, space = 3, is = "patrol", siren = true, drives, at }] of sent.entries()) {
+      if (trips[index] !== null || clock.seconds < after) continue;
+      const start = junctionIndex(network, AT[0] - HEADING_DX[HEADING[from]]!, AT[1] - HEADING_DZ[HEADING[from]]!);
+      const trip = traffic.spawnDrivenCar(-1, laneStart[start * HEADING_COUNT + HEADING[from]]! + space, laneStart[CROSSING * HEADING_COUNT + HEADING[to]]! + 3 + 2 * index, is === "ambulance" ? { ambulance: true } : { urgent: true });
+      must(trip, `car ${index} sets off`);
+      trip.onCall = siren;
+      trips[index] = trip;
+      if (drives !== undefined) trip.driver = drives;
+      if (at !== undefined) field.cars[trip.index]!.stand(...at);
+    }
+    const before = clock.seconds;
+    stepField(field, traffic, clock);
+    const cars = trips.map((trip): AiCar | null => (trip === null ? null : field.cars[trip.index]!.snapshot(trip.index)));
+    for (const [index, car] of cars.entries()) {
+      if (car === null) continue;
+      const off = Math.max(Math.abs(car.x - network.junctionX[CROSSING]!), Math.abs(car.z - network.junctionZ[CROSSING]!));
+      if (off < network.boxHalf) seen.inBox[index] = Math.min(seen.inBox[index]!, clock.seconds);
+      if (off > OVER_M && seen.inBox[index]! < Infinity) seen.over[index] = Math.min(seen.over[index]!, clock.seconds);
+      if (traffic["movers"]["driver"].order.cap[car.id]! < Infinity) seen.waited[index]! += clock.seconds - before;
+      for (const other of cars.slice(0, index)) if (other !== null) seen.least = Math.min(seen.least, cornerGap(car, other), cornerGap(other, car));
+    }
+  }
+  return seen;
+}
+
+const WAYS: readonly Way[] = ["east", "south", "west", "north"];
+const OPPOSITE: Record<Way, Way> = { east: "west", west: "east", south: "north", north: "south" };
+
+/** Whoever steers a hunting car: gas on, straight ahead, whatever stands there. */
+function straightOn(): NonNullable<DrivenCar["driver"]> {
+  const out = idleDrive();
+  return () => {
+    Object.assign(out, idleDrive());
+    out.throttle = 0.8;
+    return out;
+  };
+}
+
+/** Such a car's place on its lane `before` m from the crossing's middle. */
+function onLane(from: Way, before: number): readonly [number, number, number] {
+  const [dx, dz] = [HEADING_DX[HEADING[from]]!, HEADING_DZ[HEADING[from]]!];
+  // The right side of the street, seen the way the car goes.
+  return [network.junctionX[CROSSING]! - dx * before - dz * network.laneOffset, network.junctionZ[CROSSING]! - dz * before + dx * network.laneOffset, STRAIGHT_YAW[from]];
+}
+
+describe("given two cars that no light holds, sent over one crossing from different streets", () => {
+  const pairs = [
+    { of: "two patrol cars on call", one: { siren: true }, two: { siren: true } },
+    { of: "two patrol cars with their sirens off", one: { siren: false }, two: { siren: false } },
+    { of: "a patrol car on call and one with its siren off", one: { siren: true }, two: { siren: false } },
+    { of: "a patrol car on call and the ambulance", one: { siren: true }, two: { siren: true, is: "ambulance" } },
+  ] as const;
+  for (const { of, one, two } of pairs) {
+    // mutation: sed -i 's/^    if (this.urgent\[slot\] === 1) order.ask(.*$//' src/game/ai/openworld-traffic/mover-fleet.ts
+    it(`when they are ${of} and meet there on every pair of ways, at many moments, then they never drive into each other (one in sixteen did) and both get over it`, () => {
+      let waits = 0;
+      let nearest = Infinity;
+      for (const from of WAYS.filter((way) => way !== "east"))
+        for (const to of WAYS.filter((way) => way !== "west"))
+          for (const on of WAYS.filter((way) => way !== OPPOSITE[from]))
+            for (let after = 0; after <= 4; after += 0.5) {
+              const seen = meet([{ from: "east", to, ...one }, { from, to: on, after, ...two }]);
+              const told = `east to ${to}, and ${after} s later ${from} to ${on}`;
+              nearest = Math.min(nearest, seen.least);
+              expect(seen.least, `${told}: metres between them`).toBeGreaterThan(-TOUCH_M);
+              expect(Math.max(...seen.over), `${told}: both over the crossing by (s)`).toBeLessThan(40);
+              if (Math.max(...seen.waited) > 0) waits++;
+            }
+      expect(waits, "control: meetings in which one waited for the other").toBeGreaterThan(20);
+    });
+  }
+
+  // mutation: sed -i '/^    if (this.onCall\[self.id\] !== this.onCall\[other.id\]) return /d' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when one is on call and the other, its siren off, is nearer, then the one on call goes first and never waits; with both on call the nearer one goes", () => {
+    const [near, far] = [{ from: "south", to: "south", space: 5 }, { from: "east", to: "east" }] as const;
+    const called = meet([{ ...near, siren: false, after: 3.5 }, { ...far, siren: true }]);
+    expect(called.inBox[1], "the one on call is in the box before the other").toBeLessThan(called.inBox[0]!);
+    expect(called.waited[1], "seconds it waited").toBe(0);
+    expect(called.waited[0], "seconds the other waited").toBeGreaterThan(0.5);
+    const both = meet([{ ...near, siren: true, after: 3.5 }, { ...far, siren: true }]);
+    expect(both.inBox[0], "control: with both on call the nearer one is first").toBeLessThan(both.inBox[1]!);
+  });
+
+  // mutation: sed -i 's/^    if (facing > CROSS_FIRST.inLine) return false;//' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when one is behind the other and turns off to the left where that one goes straight on, then neither waits", () => {
+    expect(meet([{ from: "east", to: "east" }, { from: "east", to: "north", after: 1 }]).waited).toEqual([0, 0]);
+  });
+
+  // mutation: sed -i 's/return nearer === 0 ? other.id < self.id : nearer > 0;/return nearer > 0;/' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when they are exactly as far from it, as fast and both on call, then the one of the lower number goes and only the other stops", () => {
+    const order = new CrossingOrder(network);
+    const cars = [blankAiCar(4), blankAiCar(9)];
+    // The same number of metres either side of it, to the last bit.
+    const far = network.junctionX[CROSSING]! - 30;
+    const gap = network.junctionX[CROSSING]! - far;
+    Object.assign(cars[0]!, { x: far, z: network.junctionZ[CROSSING]! + network.laneOffset, yaw: Math.PI / 2, vx: 8 });
+    Object.assign(cars[1]!, { x: network.junctionX[CROSSING]! - network.laneOffset, z: network.junctionZ[CROSSING]! - gap, yaw: 0, vz: 8 });
+    for (const seconds of [0, STEP_SECONDS]) for (const car of cars) order.ask(car, null, true, cars, seconds, STEP_SECONDS);
+    expect(order["gap"][4], "control: as far from the box to the last bit").toBe(order["gap"][9]);
+    expect([order.cap[4]! < Infinity, order.cap[9]! < Infinity], "who stops").toEqual([false, true]);
+  });
+
+  // mutation: sed -i 's/^    if (mine >= 0 \&\& mine === theirs) return false;//' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when they come the opposite ways and both go straight on or right, or one is behind the other, then neither waits", () => {
+    for (const to of ["west", "north"] as const) expect(meet([{ from: "east", to: "east" }, { from: "west", to }]).waited, `east, and west to ${to}`).toEqual([0, 0]);
+    for (const to of ["east", "south"] as const) expect(meet([{ from: "east", to: "east" }, { from: "east", to, after: 2 }]).waited[0], `the one ahead of one that goes ${to}`).toBe(0);
+  });
+});
+
+describe("given a police car that stands in the crossing and another that comes to it", () => {
+  const held = idleDrive();
+  held.brake = 1;
+  const stander: Sent = { from: "south", to: "south", drives: () => held, at: [network.junctionX[CROSSING]! - network.laneOffset, network.junctionZ[CROSSING]! - 2, 0] };
+
+  // mutation: sed -i 's/^        if (this.waited\[id\]! > BOX_PATIENCE) continue;//' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when it stands there for good, then the other waits for it as long as anybody waits for a blocked box, and no longer", () => {
+    const { waited } = meet([stander, { from: "east", to: "east" }]);
+    expect(waited[1], "seconds it waited").toBeGreaterThan(BOX_PATIENCE);
+    expect(waited[1], "and no more than that and the way up to the bar").toBeLessThan(BOX_PATIENCE + 5);
+  });
+});
+
+describe("given a hunting police car, which steers itself, on its lane before the crossing", () => {
+  // mutation: sed -i '/^    if (handle.driver !== null \&\& this.urgent\[slot\] === 1) order.brake(/d' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when another that steers itself, or one on its trip, comes to it from the side at any moment, then they never drive into each other, and both get over it", () => {
+    let waits = 0;
+    for (let before = 20; before <= 60; before += 2) {
+      const hunter = { from: "east", to: "east", drives: straightOn(), at: onLane("east", 40) } as const;
+      for (const other of [{ from: "south", to: "south", drives: straightOn(), at: onLane("south", before) }, { from: "south", to: "south", space: 4, at: onLane("south", before) }] as const) {
+        const seen = meet([hunter, other]);
+        const told = `${"drives" in other ? "a hunter" : "one on its trip"} ${before} m before it`;
+        expect(seen.least, `${told}: metres between them`).toBeGreaterThan(-TOUCH_M);
+        expect(Math.max(...seen.over), `${told}: both over the crossing by (s)`).toBeLessThan(40);
+        if (Math.max(...seen.waited) > 0) waits++;
+      }
+    }
+    expect(waits, "control: meetings in which one waited").toBeGreaterThan(8);
+  });
+});
