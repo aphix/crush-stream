@@ -122,16 +122,22 @@ describe("given a hoagie half eaten", () => {
   });
 });
 
-describe("given a frame with one of everything small in somebody's hand", () => {
-  // mutation: sed -i 's/^    if (id === HELD.screen) {/    if (id !== HELD.cup) {/' src/game/present/held-art.ts
-  it("when it is drawn, then all of it is one mesh and the lit screens another, and each thing is there once", () => {
+describe("given a frame with a dozen glasses, a dozen cups and a phone in people's hands", () => {
+  // mutation: sed -i 's/^      mesh.visible = mesh.count > 0;/      mesh.visible = true;/' src/game/present/held-art.ts
+  it("when it is drawn, then each kind that is about is one instanced mesh, however many there are of it, and nothing else is", () => {
     const art = new HeldArt();
-    const small = NAMES.filter((name) => !isWeapon(HELD[name]));
+    const about = { [HELD.glass]: 12, [HELD.cup]: 12, [HELD.screen]: 1 };
     art.begin();
-    for (const name of small) art.add(HELD[name], new THREE.Matrix4());
+    // A kind that was about a frame ago and is no more.
+    art.add(HELD.fork, new THREE.Matrix4());
     art.end();
-    expect(art.group.children.filter((mesh) => mesh.visible), "meshes").toHaveLength(2);
-    for (const name of small) expect(art.drawn(HELD[name]), name).toBe(1);
+    art.begin();
+    for (const [id, count] of Object.entries(about)) for (let nth = 0; nth < count; nth++) art.add(Number(id), new THREE.Matrix4());
+    art.end();
+    const drawn = art.group.children.filter((mesh) => mesh.visible);
+    expect(drawn.every((mesh) => mesh instanceof THREE.InstancedMesh), "each an instanced mesh: a batch is a draw a thing in Firefox").toBe(true);
+    expect(drawn, "meshes").toHaveLength(3);
+    for (const [id, count] of Object.entries(about)) expect(art.drawn(Number(id)), `things of kind ${id}`).toBe(count);
     art.begin();
     art.end();
     expect(art.group.children.filter((mesh) => mesh.visible), "meshes with nothing held").toHaveLength(0);

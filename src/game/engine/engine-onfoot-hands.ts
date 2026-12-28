@@ -57,11 +57,11 @@ const _aim = new LookRay();
 /** Feet this far (m) or more over the ground stand on something it does not know: a roof, a landing, a room's upper floor. */
 const OFF_THE_GROUND = 1.5;
 
-/** The height (m) `torso`'s feet are at: the ground's under it, or their own where that is far below. */
+/** The height (m) `torso`'s feet are at: the ground's under it, or their own where that is far below, or where they are far below the street (a cellar's slab lies on ground sunk deeper). */
 export function feetUnder(torso: THREE.Vector3): number {
   const ground = Math.max(0, activeGround().heightAt(torso.x, torso.z, torso.y));
   const own = torso.y - TORSO_ABOVE_FEET;
-  return own - ground < OFF_THE_GROUND ? ground : own;
+  return Math.abs(own - ground) < OFF_THE_GROUND ? ground : own;
 }
 
 /** What is in his hands, and the only thing that says so: a weapon, or something that is none in one hand, or a bin or a news box in both (`load`). Everything that is no weapon is used, thrown, set down and let fall the same way (`HELD_ITEMS`). */

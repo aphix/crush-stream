@@ -355,7 +355,7 @@ const HOT = {
   "src/game/ai/civilians/society-seats.ts": ["spotTable", "roomPoints", "laneOf", "isStaffIn"],
   "src/game/ai/civilians/society-crime.ts": ["collect", "targetIsThere", "crimeKindOf"],
   "src/game/present/civilian-dress.ts": ["dressOfLook", "dressOfRow", "dressOfPerson", "writeLinearColour", "scrambleLook", "fieldOf"],
-  "src/game/present/openworld-sight.ts": ["playerInside", "update", "readEye", "seen", "seenAtProbe", "observe", "observeAtProbe", "seenThroughFace", "recordSighting", "allBlocked", "unseenFor", "reset", "near", "nearProbe", "askAbout", "someEyeSees", "inFrustum", "hiddenFrom", "rayBlocked", "blocks", "clipSlab"],
+  "src/game/present/openworld-sight.ts": ["someoneInside", "update", "readEye", "seen", "seenAtProbe", "observe", "observeAtProbe", "seenThroughFace", "recordSighting", "allBlocked", "unseenFor", "reset", "near", "nearProbe", "askAbout", "someEyeSees", "inFrustum", "hiddenFrom", "rayBlocked", "blocks", "clipSlab"],
   "src/game/present/openworld-car-lod.ts": ["frame", "judge", "showAll"],
   "src/game/ai/openworld-auto/auto-director.ts": ["step", "cut", "interrupt", "hottest", "interestOf", "pick", "best", "adjusted", "go", "add", "clear"],
   "src/game/ai/openworld-auto/auto-interest.ts": ["activityInterest", "moodInterest", "eventInterest", "copInterest", "driverInterest"],
