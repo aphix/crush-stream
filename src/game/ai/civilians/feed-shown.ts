@@ -207,4 +207,5 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   leftovers: act("idle"),
   binFood: act("pickUp"),
   sentAway: act("idle"),
+  service: act("sit"),
 };

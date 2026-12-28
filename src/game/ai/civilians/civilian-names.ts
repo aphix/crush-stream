@@ -60,6 +60,7 @@ const TITLES_BY_SECTOR: Readonly<Record<string, readonly string[]>> = {
   club: ["Doorman", "Bar Hand", "DJ", "Floor Manager", "Club Owner"],
   cards: ["Lookout", "Dealer", "Dealer", "Card Host", "House Boss"],
   redLamp: ["Host", "Bartender", "Housekeeper", "Doorkeeper", "Manager"],
+  worship: ["Sexton", "Organist", "Deacon", "Pastor", "Priest"],
 };
 const TITLES_BY_KIND: readonly (readonly string[])[] = [
   ["Housekeeper"],

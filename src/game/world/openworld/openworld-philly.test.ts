@@ -3,7 +3,7 @@ import { SURFACE_IDS } from "../catalog.ts";
 import { SURFACE } from "../constants.ts";
 import { paintGrid } from "../terrain.ts";
 import { OPEN_SIDE } from "./facade-windows.ts";
-import { buildingHeight } from "./interior-kinds.ts";
+import { buildingHeight, SIDE_DOOR_MARK } from "./interior-kinds.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
@@ -137,15 +137,15 @@ describe("given the landmarks", () => {
   const church = playable.find((place) => place.name === "St. Brendan's Church");
   const infill = playable.find((place) => place.name === "Moore Street Lofts");
 
-  it("when the programme is read, then a stone church three lots wide stands among the houses, a place to gather with hours and no interior", () => {
+  it("when the programme is read, then a stone church three lots wide stands among the houses, a place to gather with hours, its nave inside and a second door for the shelter", () => {
     expect(church, "the church").toBeDefined();
     expect(church!.style, "style").toBe("church");
     expect(church!.kind, "kind").toBe(PLACE_KIND.hangout);
     expect(church!.sector, "sector").toBe(SECTOR.worship);
-    expect(church!.interior, "interior").toBeUndefined();
+    expect(church!.interior, "interior").toBe("church");
     expect(church!.hours, "hours").toBeDefined();
     expect(Math.round(church!.width / lots.geometry.lotFrontage), "lots wide").toBe(3);
-    expect(lots.buildings.some((building) => building.style === "church" && building.enterable !== true), "a solid building of the church's style").toBe(true);
+    expect(lots.buildings.some((building) => building.style === `church${SIDE_DOOR_MARK}` && building.enterable === true), "a building of the church's style one can walk into").toBe(true);
   });
 
   it("when the programme is read, then a modern four-storey infill two lots wide stands among the houses as a home with no interior", () => {

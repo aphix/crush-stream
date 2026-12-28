@@ -92,15 +92,10 @@ describe("given the programme's businesses on the map", () => {
     expect(supermarkets[0]!.interior, "the supermarket's interior").toBe("market");
   });
 
-  /** The buildings of the programme one cannot walk into, and why. */
-  const CLOSED: Record<string, string> = {
-    "St. Brendan's Church": "no business: a church, its front blind stone",
-  };
-
   // mutation: sed -i 's/, interior: "laundry", ownHeight: true };/ };/' src/game/world/openworld/openworld-programme.ts
-  it("when each building that is nobody's home is read, then one can walk into it and is served at its counter, but for the named ones", () => {
+  it("when each building that is nobody's home is read, then one can walk into it and somebody stands at its counter, or at the church's altar", () => {
     const closed = businesses.filter((place) => place.host === undefined && place.interior === undefined).map((place) => place.name);
-    expect(closed.sort().join("; ")).toBe(Object.keys(CLOSED).sort().join("; "));
+    expect(closed.join("; ")).toBe("");
     for (const place of businesses.filter((candidate) => candidate.interior !== undefined)) expect(place.counter, `${place.name}: its counter`).toBeDefined();
   });
 
@@ -124,11 +119,12 @@ describe("given the programme's businesses on the map", () => {
         styleOf.set(place.interior, (styleOf.get(place.interior) ?? new Set()).add(place.style));
       }
     }
-    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"], school: ["office"], laundry: ["storefront"], barber: ["storefront"], pizza: ["storefront"], garage: ["garage"], market: ["supermarket"] });
+    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"], school: ["office"], laundry: ["storefront"], barber: ["storefront"], pizza: ["storefront"], garage: ["garage"], church: ["church"], market: ["supermarket"] });
   });
 
   it("when the homes inside the walls are read, then each is a one-lot building of its own with a rowhome interior and two stoop seats leading its seats, however many storeys it has", () => {
-    const homes = playable.filter((place) => place.kind === PLACE_KIND.home && place.interior !== undefined);
+    // The shelter is a room in the church.
+    const homes = playable.filter((place) => place.kind === PLACE_KIND.home && place.interior !== undefined && place.host === undefined);
     expect(homes.length, "homes inside the walls").toBeGreaterThan(100);
     for (const home of homes) {
       expect(home.interior, `${home.name} interior`).toBe("rowhome");

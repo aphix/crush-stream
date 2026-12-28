@@ -3,6 +3,7 @@ import { CELL_ROW } from "../../world/openworld/openworld-cells.ts";
 import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
 import { BLACK, GLASS, INSET, part, post, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
+import { CHURCH_MAKERS } from "./church-kit.ts";
 import { NIGHT_MAKERS } from "./night-kit.ts";
 import { PARLOR_MAKERS } from "./parlor-kit.ts";
 import { SHOP_MAKERS } from "./shop-kit.ts";
@@ -232,6 +233,7 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   ...NIGHT_MAKERS,
   ...PARLOR_MAKERS,
   ...STUDIO_MAKERS,
+  ...CHURCH_MAKERS,
 };
 
 /** One furnishing's pieces in its own frame. */

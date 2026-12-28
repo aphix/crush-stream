@@ -60,6 +60,8 @@ export const ROOM_LIGHT: Record<InteriorKind, { color: readonly [number, number,
   club: { color: [1, 0.5, 0.8], power: 6, ambient: 0.05 },
   parlor: { color: [1, 0.74, 0.44], power: 8, ambient: 0.05 },
   market: { color: [0.97, 1, 1.02], power: 26, ambient: 0.1 },
+  church: { color: [1, 0.8, 0.52], power: 26, ambient: 0.13 },
+  shelter: { color: [1, 0.94, 0.8], power: 11, ambient: 0.08 },
   rowhome: { color: [1, 0.82, 0.55], power: 11, ambient: 0.06 },
 };
 

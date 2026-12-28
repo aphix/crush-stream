@@ -9,6 +9,8 @@ import {
   HEADROOM,
   levelsOf,
   MAX_RISER,
+  NAVE,
+  NAVE_WALL,
   PARTITION,
   PARTY_WALL,
   SHELL_WALL,
@@ -265,13 +267,18 @@ export class Draft {
     this.slab(y0, top, holes, level === 0);
   }
 
-  /** The stair behind the side door is not this building's: walled off, `sideHole` cut in the floor under it. */
+  /** What is behind the side door is not this building's: walled off, `sideHole` cut in the floor under it. A church's is the whole depth of it. */
   wallOffSideStrip(): void {
+    if (this.kind === "church") {
+      this.spineWall(0, NAVE.left - NAVE_WALL / 2, this.front, this.back, [], true, NAVE_WALL);
+      return;
+    }
     this.spineWall(0, SIDE_STRIP.across + STRIP_HOST_WALL / 2, this.front, SIDE_STRIP.deep, [], true, STRIP_HOST_WALL);
     this.crossWall(0, SIDE_STRIP.deep - PARTITION / 2, SIDE_STRIP.across, this.half, [], true);
   }
 
   sideHole(): Rect[] {
+    if (this.kind === "church") return [{ deep0: STREET_SKIN, deep1: this.depth - STREET_SKIN, across0: -this.width / 2, across1: NAVE.left - NAVE_WALL }];
     return this.sideDoor ? [{ deep0: STREET_SKIN, deep1: SIDE_STRIP.deep, across0: SIDE_STRIP.across, across1: this.width / 2 }] : [];
   }
 

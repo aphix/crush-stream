@@ -8,11 +8,13 @@ import { interiorEnvelope, interiorSolids, planInterior, type InteriorSolid } fr
 import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { ARTIST_HOMES } from "./openworld-programme.ts";
-import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAIR_ENDS, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAIR_ENDS, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
 
 const lots = layOutLots();
 const rooms = lots.places.filter((place) => place.interior !== undefined && isOwnRoom(place.interior)).map((place) => ({ place, plan: planInterior(place) }));
 const club = rooms.find(({ place }) => place.interior === "club")!;
+/** The ones reached by a stair, whose people are walked in: the shelter is level with the street, and a home. */
+const byStair = rooms.filter(({ place }) => place.stair !== undefined);
 
 /** A walker's half-width as she goes by a thing, how high the tread behind her heel on a stair may stand over her feet, and how tall she is (m). */
 const BODY = 0.25;
@@ -62,13 +64,25 @@ function wayFrom(building: Place, ground: Ground, solids: readonly InteriorSolid
   return reached;
 }
 
+/** How near (m) the walker comes to a spot people use: onto a point of the aisle, or, in a home, to the side of a bed or a chair. */
+const ON_SPOT = 0.2;
+const BESIDE = 0.95;
+
+/** The spots people use in `entry` as x, z pairs, and how near he is to come: its aisle's points (the first two of a room of its own are at its street door and on its stair), or a home's seats and beds. */
+function spotsOf(entry: Place, isRoom: boolean): { spots: [number, number][]; near: number } {
+  const pairs = (list: Float32Array, stride: number, from = 0): [number, number][] => Array.from({ length: list.length / stride - from }, (_, at) => [list[(at + from) * stride]!, list[(at + from) * stride + 1]!]);
+  if (entry.aisle !== undefined) return { spots: pairs(entry.aisle, AISLE_STRIDE, isRoom ? 2 : 0), near: ON_SPOT };
+  return { spots: [...pairs(entry.seats!, SEAT_STRIDE), ...pairs(entry.beds!, BED_STRIDE)], near: BESIDE };
+}
+
 /** The solid pieces of the room's own floor that stand on it, with their footprints. */
 const standing = (plan: InteriorPlan) => plan.furnishings.filter((piece) => piece.level === plan.room && piece.lift === 0 && FURNISHING[piece.kind].solid).map((piece) => ({ kind: piece.kind, rect: footprintOf(piece) }));
 
 describe("given the rooms of their own in the shops' buildings", () => {
   // mutation: sed -i 's/across: \[flight.across, plan.inner.across,/across: [flight.across, 0,/' src/game/world/openworld/interior-aisle.ts
   it("when the way in is walked from the street door, then it goes by the stair to the room, and nothing stands in it at body height anywhere", () => {
-    for (const { place } of rooms) {
+    expect(byStair.length, "control: rooms up or down a stair").toBeGreaterThan(1);
+    for (const { place } of byStair) {
       const solids = interiorSolids(place);
       const aisle = place.aisle!;
       expect(hypot2(aisle[0]! - place.doorX, aisle[1]! - place.doorZ), `${place.name}: from the door to the first point`).toBeLessThan(1.5);
@@ -102,14 +116,12 @@ describe("given the rooms of their own in the shops' buildings", () => {
       const [outX, outZ] = [detCos(building.yaw), -detSin(building.yaw)];
       for (const [entry, floor] of [[place, plan.floors[plan.room]!], [building, planInterior(building).floors[0]!]] as const) {
         const reached = wayFrom(building, ground, solids, entry.doorX + 0.6 * outX, entry.doorZ + 0.6 * outZ).filter((at) => Math.abs(at.y - floor) < 0.1);
-        const aisle = entry.aisle!;
+        const { spots, near } = spotsOf(entry, entry === place);
         const missed: string[] = [];
         let deepest = 0;
-        // The first points of a room of its own are at its street door and on its stair.
-        for (let node = entry === place ? 2 : 0; node * AISLE_STRIDE < aisle.length; node++) {
-          const [x, z] = [aisle[node * AISLE_STRIDE]!, aisle[node * AISLE_STRIDE + 1]!];
+        for (const [at, [x, z]] of spots.entries()) {
           deepest = Math.max(deepest, building.depth / 2 - ((x - building.x) * outX + (z - building.z) * outZ));
-          if (!reached.some((at) => hypot2(at.x - x, at.z - z) < 0.2)) missed.push(`${node} (${x.toFixed(1)}, ${z.toFixed(1)})`);
+          if (!reached.some((point) => hypot2(point.x - x, point.z - z) < near)) missed.push(`${at} (${x.toFixed(1)}, ${z.toFixed(1)})`);
         }
         expect(deepest, `${entry.name}: control: how far in its spots go (m)`).toBeGreaterThan(9);
         expect(missed.slice(0, 3).join("; "), `${entry.name}: spots he cannot get to`).toBe("");
@@ -136,7 +148,7 @@ describe("given the rooms of their own in the shops' buildings", () => {
 
   // mutation: sed -i 's/^const CLUB_BOOTHS = \[8.95, 10.95\] as const;/const CLUB_BOOTHS = [8.95, 12.9] as const;/' src/game/world/openworld/interior-night-layouts.ts
   it("when its seats are read, then each is within a step or a bench's length of somewhere she can walk to, on the room's floor", () => {
-    for (const { place, plan } of rooms) {
+    for (const { place, plan } of byStair) {
       const seats = place.seats!;
       const aisle = place.aisle!;
       expect(seats.length / SEAT_STRIDE, `${place.name}: seats`).toBeGreaterThan(8);

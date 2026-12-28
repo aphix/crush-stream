@@ -264,7 +264,8 @@ export class TrackArt {
     const height = p.sy * PREFABS[p.prefab].size[1];
     const named = p.style === undefined ? null : splitSideDoor(p.style);
     const style = placedFacadeStyle(p.prefab, named?.style, p.x, p.z, this.biome(p.x, p.z), Math.max(p.sx, p.sz) * PREFABS[p.prefab].size[0], height);
-    return style !== null && isOpenStyle(style) ? facadeSkin(style, storeysOfHeight(height, shopGroundOf(style)), this.party.has(p), named?.sideDoor === true) : style;
+    if (style !== null && isOpenStyle(style)) return facadeSkin(style, storeysOfHeight(height, shopGroundOf(style)), this.party.has(p), named?.sideDoor === true);
+    return style !== null && named?.sideDoor === true ? facadeSkin(style, storeysOfHeight(height, false), false, true) : style;
   }
 
   /** The Konami code on a course with a secret sky picture: a slow flash over `over`, and at its height (the white-out) the picture is painted and stands. */

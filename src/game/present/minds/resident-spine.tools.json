@@ -480,6 +480,22 @@
     }
   },
   {
+    "name": "activity_paint",
+    "description": "an artist painting at the easel at home. Read by ai/civilians/society-activity.ts#readAtEasel.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_phoneCall",
     "description": "phoning for an ambulance. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
@@ -2286,7 +2302,7 @@
   },
   {
     "name": "purpose_redLamp",
-    "description": "a private visit: goes in at the red lamp door (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "description": "an evening in the parlor: sits in the parlor behind the red lamp door (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2399,6 +2415,22 @@
   {
     "name": "purpose_sentAway",
     "description": "the bus to the regional jail: put on the bus to the regional jail (ends standing outdoors, on foot). Launched by ai/civilians/civilian-plan.ts#decideResident.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_service",
+    "description": "a funeral service: sits in church at a funeral's service (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendFuneral.",
     "parameters": {
       "type": "object",
       "properties": {

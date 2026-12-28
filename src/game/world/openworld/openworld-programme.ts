@@ -84,9 +84,9 @@ const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style:
 
 /**
  * Two landmarks from the owner's Philadelphia photographs (`refs/philly/02`): a rough-stone church three lots wide, and a modern four-storey infill two lots wide, white and grey with tall vertical
- * bays over a brick base. Neither has an interior; the church is a hangout (people gather by it), the infill a home.
+ * bays over a brick base. The church is a hangout with its nave inside (people sit in its pews), the infill a home with no rooms.
  */
-const CHURCH: Venue = { name: "St. Brendan's Church", style: "church", kind: PLACE_KIND.hangout, sector: SECTOR.worship, lots: 3, shopGround: false, storeys: 3, hours: [7, 20] };
+const CHURCH: Venue = { name: "St. Brendan's Church", style: "church", kind: PLACE_KIND.hangout, sector: SECTOR.worship, lots: 3, shopGround: false, storeys: 3, hours: [7, 20], interior: "church", ownHeight: true };
 const INFILL: Venue = { name: "Moore Street Lofts", style: "infill", kind: PLACE_KIND.home, sector: SECTOR.residential, lots: 2, shopGround: false, storeys: 4 };
 /** The school, across Moore St from the park, in an office's brick and glass. */
 const SCHOOL: Venue = { ...SHOP, name: PLACE_NAMES.school, style: "office", kind: PLACE_KIND.work, sector: SECTOR.education, hours: [9, 15], interior: "school" };
@@ -179,7 +179,7 @@ export const UNITS: readonly Unit[] = [
   { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4], interior: "club" },
   { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, door: -SIDE_DOOR, name: PLACE_NAMES.cardRoom, hours: [20, 4] },
   { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
-  { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter },
+  { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter, interior: "shelter" },
 ];
 
 /** The houses with a studio in their top front room: whoever works at Top Light Studio lives in one (`findWorkplace`). */

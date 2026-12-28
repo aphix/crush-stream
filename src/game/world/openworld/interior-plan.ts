@@ -7,12 +7,13 @@ import { layoutMarket } from "./interior-market.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutClub, layoutParlor } from "./interior-night-layouts.ts";
+import { layoutChurch, layoutShelter } from "./interior-church-layouts.ts";
 import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket, church: layoutChurch, shelter: layoutShelter } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
 type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
@@ -255,7 +256,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   for (let at = 0; standSpots !== null && at < planStands.length; at += 2) standSpots.set([frame.x(planStands[at]!, planStands[at + 1]!), frame.z(planStands[at]!, planStands[at + 1]!)], at);
   const counter = serving === undefined || sides === null ? null : counterSpots(plan, serving, sides, frame);
   // The beds over a shop are its flats' (`flatBeds`).
-  const beds = plan.kind === "rowhome" ? bedRows(plan, frame, 0, plan.floors.length) : null;
+  const beds = plan.kind === "rowhome" || plan.kind === "shelter" ? bedRows(plan, frame, 0, plan.floors.length) : null;
   const postRows = posts.flatMap((post) => [frame.x(post.deep, post.across), frame.z(post.deep, post.across), frame.yaw(post.facing), post.top]);
   return { seats, tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
 }
@@ -415,13 +416,14 @@ export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)):
   return doorways(plan).map((doorway): DoorLeaf => {
     const { opening, face } = doorway;
     const deep = face === DOOR_FACE.street ? STREET_SKIN + LEAF_INSET : plan.depth + BACK_LEAF_OUT;
-    const hinge = opening.centre - opening.width / 2 + LEAF_GAP;
+    const toLatch = opening.hungRight === true ? -1 : 1;
+    const hinge = opening.centre - toLatch * (opening.width / 2 - LEAF_GAP);
     return {
       hingeX: frame.x(deep, hinge),
       hingeZ: frame.z(deep, hinge),
       floorY,
-      closedX: frame.x(deep, hinge + 1) - frame.x(deep, hinge),
-      closedZ: frame.z(deep, hinge + 1) - frame.z(deep, hinge),
+      closedX: frame.x(deep, hinge + toLatch) - frame.x(deep, hinge),
+      closedZ: frame.z(deep, hinge + toLatch) - frame.z(deep, hinge),
       openX: frame.x(deep + face, hinge) - frame.x(deep, hinge),
       openZ: frame.z(deep + face, hinge) - frame.z(deep, hinge),
       width: opening.width - 2 * LEAF_GAP,

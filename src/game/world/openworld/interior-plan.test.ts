@@ -4,7 +4,7 @@ import { ceilingOver, FURNISHING, HEADROOM, MAX_RISER, MAX_STOREYS, MIN_STOREYS,
 import { DOOR_FACE, interiorDoor, interiorDoors, interiorSolids, interiorSpots, planInterior } from "./interior-plan.ts";
 import { drawnHalf, STOOP } from "./openworld-facade-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
-import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, COUNTER_STRIDE, PLACE_KIND, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 const lots = layOutLots();
@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it, or the four chairs and two desk chairs of a market's staff floor. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0, church: 40, shelter: 10 };
 const SOFA_SEATS = 2;
 const STAFF_FLOOR_SEATS = 6;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + (kind === "market" ? STAFF_FLOOR_SEATS : SOFA_SEATS) * (storeys - 1));
@@ -354,7 +354,7 @@ describe("given every place of the map with an interior", () => {
       // A room of its own is walked into down a stair: `interior-night.test.ts`.
       if (place.stair !== undefined) continue;
       const aisle = place.aisle;
-      if (place.interior === "rowhome") {
+      if (place.kind === PLACE_KIND.home) {
         expect(aisle, `${place.name}: a home's aisle`).toBeUndefined();
         continue;
       }

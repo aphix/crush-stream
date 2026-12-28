@@ -15,6 +15,7 @@ export const BLACK = 0x1b1d22;
 export const WHITE = 0xe8ebee;
 export const STEEL = 0x8a9298;
 export const GLASS = 0x7fb4c9;
+export const GOLD = 0xc79a3c;
 /** A board or plate's thickness and the margin it keeps from an edge, and a larger inset (m). */
 export const TRIM = 0.05;
 export const INSET = 0.1;

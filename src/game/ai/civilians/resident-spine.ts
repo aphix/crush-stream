@@ -141,6 +141,8 @@ export const PURPOSES = {
   leftovers: { about: "someone with no home waits for what a kitchen has left", label: "something to eat", log: "waited for the leftovers at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   binFood: { about: "someone with no home looks for food in a bin", label: "looking in the trash for food", log: "looked in the trash by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   sentAway: { about: "put on the bus to the regional jail", label: "the bus to the regional jail", log: "was taken to the bus at", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#decideResident"] },
+  // RealDoors
+  service: { about: "sits in church at a funeral's service", label: "a funeral service", log: "sat at a funeral service in", mood: M.sad, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -433,6 +435,8 @@ export const VENUES = {
   // ShopRooms
   laundry: { about: "a laundry, its customers waiting for their wash", hours: [7, 21], seated: true, counter: true },
   barber: { about: "a barber's, its customers in the chairs", hours: [9, 18], seated: true, counter: true },
+  // RealDoors
+  church: { about: "the church, whoever comes in sitting in its pews", hours: [7, 20], seated: true, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;
 
 /** Where on a place a feed sign stands; a spot holds one sign, the newest. */

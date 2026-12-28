@@ -1,9 +1,8 @@
 import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
-import { BLACK, INSET, part, post, PROUD, TRIM, WHITE, type Maker } from "./kit-parts.ts";
+import { BLACK, GOLD, INSET, part, post, PROUD, TRIM, WHITE, type Maker } from "./kit-parts.ts";
 import { strokeText } from "./stroke-text.ts";
 
-const GOLD = 0xc79a3c;
 const CANDLE = 0xffd79a;
 const SHADE = 0xe08a4a;
 const FRINGE = 0xf0c46a;

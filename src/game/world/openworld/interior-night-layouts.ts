@@ -10,9 +10,9 @@ const { front: toStreet, right: toRight, back: toBack, left: toLeft } = TURN;
 /** The strip's own wall, by the middle of it (m across): it stands against the building's. */
 const STRIP_WALL_ACROSS = SIDE_STRIP.across + STRIP_HOST_WALL + STRIP_WALL / 2;
 /** What the building draws of its own along the strip is lined this thick (m), so the two never share a plane. */
-const LINING = 0.02;
+export const LINING = 0.02;
 /** The strip's street wall: its inner face stands `LINING` and a bit past the building's (m deep). */
-const STRIP_FRONT = 0.35;
+export const STRIP_FRONT = 0.35;
 /** The floor inside the side door before the stair begins ends this deep (m). */
 const LANDING = 1.25;
 

@@ -310,7 +310,7 @@ describe("given the city's own map, its 310 buildings inside the walls", () => {
   // mutation: sed -i '/^  if (entry.sideDoor === true /d' src/game/ai/civilians/civilian-look.ts
   it("when a bullet's ray goes along the line of the side door to another's room, out of the building or in from the street, then it passes the street face there, and 0.8 m beside the door it meets it", () => {
     const hosts = city.places.flatMap((place, index) => (place.sideDoor === true ? [index] : []));
-    expect(hosts.length, "control: buildings with a side door").toBe(2);
+    expect(hosts.length, "control: buildings with a side door").toBeGreaterThan(2);
     for (const index of hosts) {
       const place = city.places[index]!;
       const line = sideDoorAcross(place.width);
