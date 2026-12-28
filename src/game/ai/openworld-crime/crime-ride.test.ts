@@ -247,6 +247,7 @@ describe("given the player on foot held by a cop where the police have no cars",
     expect(run.footTaken, "never aboard a car").toHaveLength(0);
     expect(run.footLed.length, "led all the way").toBeGreaterThan(walkSeconds(PLAYER_X + FOOT_HOLD_REACH) * 5);
     expect(run.footDelivered[0]!.x, "at the station's door").toBeGreaterThanOrEqual(STATION_X - ESCORT_ARRIVE - BESIDE_COP);
+    expect(run.footDelivered[0]!.letGo, "brought there").toBe(false);
   });
 });
 
@@ -272,6 +273,7 @@ describe("given the player on foot being led away by his cop", () => {
     run.scene.foot.knockCop(cop, run.now);
     runFor(run, 0.2);
     expect(run.footDelivered, "let go").toHaveLength(1);
+    expect(run.footDelivered[0]!.letGo, "told as let go, not as brought there").toBe(true);
     expect(cops.mode[cop], "the cop is down").toBe(COP_MODE.down);
     expect(table.phase[0], "the case is closed").toBe(CASE_PHASE.free);
   });

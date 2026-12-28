@@ -902,7 +902,7 @@ export class CrashEngine extends EngineGarage {
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
-          delivered: (x, z, yaw) => this.onFoot.deliver(x, z, yaw, this.openWorld.heldAt(x, z)),
+          delivered: (x, z, yaw, letGo = false) => this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z)),
           freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
         },
         sirens: (id, on) => {

@@ -622,7 +622,7 @@ export class FootLaw {
   private letGo(slot: number): void {
     this.stats.lost++;
     this.arrests.breakOff(slot, this.seconds);
-    if (this.table.isPlayerSlot(slot)) this.players[this.table.actorOfSlot(slot)]!.deliver(slot);
+    if (this.table.isPlayerSlot(slot)) this.players[this.table.actorOfSlot(slot)]!.deliver(slot, true);
     this.table.free(slot);
   }
 

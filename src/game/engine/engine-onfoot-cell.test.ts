@@ -63,6 +63,20 @@ describe("given the real engine in the open world, its player arrested and set d
     expect(rig.engine["onFoot"].armed(), "his hands are his own").toBe(false);
   });
 
+  // mutation: in engine.ts `delivered`, `this.openWorld.heldAt(x, z)` for `letGo ? null : this.openWorld.heldAt(x, z)`
+  it("when his cop goes down with him at the station's very door, then he is free where he stands, in no cell", () => {
+    rig.freshAtWheel();
+    rig.getOut();
+    const { law } = rig.engine["openWorld"]["ports"];
+    must(law, "the engine gives law ports");
+    law.footArrest.busted(0);
+    const door = cells[0]!.way[0]!;
+    law.footArrest.delivered(door.x, door.z, 0, true);
+    rig.run(0.5);
+    expect(rig.phase(), "his controls").toBe("onFoot");
+    expect(inCell(), "the cell he is in").toBe(-1);
+  });
+
   // mutation: sed -i 's/^        if (this.cell.served(wallDt) || !ragdolls.walker.active) flow.released();/        void wallDt;/' src/game/engine/engine-onfoot.ts
   it("when his time is up, then an officer stands at the door, it is open, he walks out through it, and it shuts behind him", () => {
     const cell = inCell();

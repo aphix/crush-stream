@@ -247,7 +247,7 @@ export type Harness = {
   footBusts: number[];
   footLed: Spot[];
   footTaken: number[];
-  footDelivered: { x: number; z: number; yaw: number }[];
+  footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[];
   /** Where he stood out of a crashed police car. */
   footFreed: { x: number; z: number; yaw: number }[];
   cars: DeformableCar[];
@@ -290,7 +290,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const footBusts: number[] = [];
   const footLed: Spot[] = [];
   const footTaken: number[] = [];
-  const footDelivered: { x: number; z: number; yaw: number }[] = [];
+  const footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[] = [];
   const chased: PlayerEvent[] = [];
   const arrested: PlayerEvent[] = [];
   const placed: CarPlacing[] = [];
@@ -321,7 +321,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       busted: (seconds) => void footBusts.push(seconds),
       led: (x, z) => void footLed.push({ x, z }),
       taken: (carIndex) => void footTaken.push(carIndex),
-      delivered: (x, z, yaw) => void footDelivered.push({ x, z, yaw }),
+      delivered: (x, z, yaw, letGo = false) => void footDelivered.push({ x, z, yaw, letGo }),
       freed: (x, z, yaw) => void footFreed.push({ x, z, yaw }),
     },
     footChased: (actor, cop, seconds) => void chased.push({ actor, cop, seconds }),

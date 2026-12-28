@@ -254,11 +254,11 @@ export class PlayerLaw {
   }
 
   /** His custody is over (the patrol car brought him to the station, the cop walked him to its door, or a car ran the cop down): his machine's engine sets him down where his cop stood with him, and on the host the car of a player who is not its own is put there too. */
-  deliver(slot: number): void {
+  deliver(slot: number, letGo = false): void {
     const { walkers } = this.law;
     const walker = this.law.walkerOf(slot);
     const { x, z, yaw } = { x: walkers.x[walker]!, z: walkers.z[walker]!, yaw: walkers.yaw[walker]! };
-    this.engine?.delivered(x, z, yaw);
+    this.engine?.delivered(x, z, yaw, letGo);
     this.law.placeCarOf(this.actor, x, z, yaw);
   }
 

@@ -62,8 +62,8 @@ export interface FootArrestPorts {
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */
   taken(carIndex: number): void;
-  /** The law sets him down at (x, z) facing `yaw`: at the patrol car's door at the station, or where a cop run down let him go. */
-  delivered(x: number, z: number, yaw: number): void;
+  /** The law sets him down at (x, z) facing `yaw`: at the station's door, or (`letGo`) where he stood when his cop went down: that near the door too he is free. */
+  delivered(x: number, z: number, yaw: number, letGo?: boolean): void;
   /** He climbed out of the wrecked patrol car and stands at (x, z) facing `yaw`, nobody's prisoner any more; his own car stays where it is. */
   freed(x: number, z: number, yaw: number): void;
 }
