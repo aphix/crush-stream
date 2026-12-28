@@ -122,7 +122,7 @@ export const FURNISHING = {
   washer: { ...BARE, ...size(0.68, 0.75, 1.05) },
   dryer: { ...BARE, ...size(0.76, 0.8, 1.95) },
   laundryCart: { ...BARE, ...size(0.8, 0.5, 0.85) },
-  cardTable: { ...BARE, ...size(2.2, 2.2, 0.75) },
+  cardTable: { ...BARE, ...size(1.3, 1.3, 0.75) },
   barberStation: { ...BARE, ...size(4.4, 0.4, 1.05) },
   barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52, keptFor: "the barber's customer" },
   barberPole: { ...BARE, ...size(0.3, 0.3, 1.7) },

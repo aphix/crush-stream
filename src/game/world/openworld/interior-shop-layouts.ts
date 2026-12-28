@@ -19,7 +19,7 @@ function lampGrid(d: Draft, deeps: readonly number[], acrosses: readonly number[
 /** A restroom and shelves behind a wall at `deep`, its door at `doorAt`; the wall starts at the service stair's strip. */
 function backRoom(d: Draft, deep: number, from: number, doorAt: number): void {
   d.crossWall(0, deep, from, d.half, [doorway(doorAt)]);
-  d.put("backShelf", 0, d.back - halfDepth("backShelf"), from + 1.1, toStreet);
+  d.put("backShelf", 0, d.back - halfDepth("backShelf"), from + 1.75, toStreet);
   d.spineWall(0, d.half - 1.7, deep, d.back, [doorway(deep + 0.7, 0.8)]);
   d.put("toilet", 0, d.back - halfDepth("toilet"), d.half - 0.5, toStreet);
   d.put("basin", 0, deep + 1.2, d.half - halfDepth("basin"), toLeft);
@@ -143,7 +143,7 @@ export function layoutGarage(d: Draft): void {
   d.put("parkedCar", 0, 4.5, PARKED_ACROSS, toStreet);
   d.put("counter", 0, GARAGE_BENCH, 0.4, toStreet, { width: 4.4, height: 0.94, serves: true });
   const stair = serviceStair(d, -1);
-  d.put("toolChest", 0, d.back - halfDepth("toolChest"), -2.6, toStreet);
+  d.put("toolChest", 0, d.back - halfDepth("toolChest"), -2.55, toStreet);
   d.put("toolChest", 0, d.back - halfDepth("toolChest"), -1.4, toStreet);
   d.put("pegboard", 0, 5, -d.half + halfDepth("pegboard"), toRight, { lift: 1.6 });
   d.put("backShelf", 0, d.back - halfDepth("backShelf"), 0.7, toStreet);
