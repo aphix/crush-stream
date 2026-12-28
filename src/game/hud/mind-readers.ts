@@ -1,4 +1,5 @@
 import { activityLine } from "../ai/civilians/civilian-activity.ts";
+import { ALONE_AGE } from "../ai/civilians/civilian-ages.ts";
 import { drunkOf, fitnessOf, strengthOf, stressOf, weightOf } from "../ai/civilians/civilian-body.ts";
 import { dayOf, gameHourAtMinute } from "../ai/civilians/civilian-clock.ts";
 import {
@@ -26,11 +27,14 @@ import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, jobTitleText } from "../ai/civi
 import { ageOf, residentName, type CityState, type WeighedOption } from "../ai/civilians/civilian-state.ts";
 import { newAppointmentSlot, nextAppointment } from "../ai/civilians/civilian-story.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
-import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
+import { homeLeaveTick, isTooLateFor } from "../ai/civilians/civilian-plan.ts";
+import { lastDecisionTick, weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { NEEDS } from "../ai/civilians/resident-spine.ts";
+import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
+import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
 import type { ThoughtNow } from "../present/minds/ask-log.ts";
 import type { MindNeedleHud } from "./needle-report.ts";
@@ -240,21 +244,28 @@ const FACTS: readonly { label: string; read(subject: Subject): string | null }[]
 const PLANS: readonly ((subject: Subject) => string | null)[] = [stayText, shiftText, appointmentText];
 
 /** Why what she does is not the option that scored best (`taken`: which of `options` it is, -1 for none); null when it is. */
-function verdictOf({ state, resident }: Subject, options: readonly WeighedOption[], taken: number): string | null {
+function verdictOf({ state, resident, tick: now }: Subject, options: readonly WeighedOption[], taken: number): string | null {
   if (taken === 0) return null;
+  if (isOnWhim(state, resident)) return "On a whim: it was Needle's idea";
   const purpose = purposeNow(state, resident);
   const isSentHome = purpose === NEED.rest && intAt(state, resident, RESIDENT_INT.pathCount) > 0;
-  // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
-  if (isSentHome && options[0]?.place === intAt(state, resident, RESIDENT_INT.fromPlace)) return `${optionName(options[0])} won, but ${state.map.places[options[0].place]!.name} had shut or was full: home`;
+  // Nobody weighs these: a grown-up takes the small child she is out with home, and the child goes along.
+  if (isSentHome && (intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || ageOf(state, resident, dayOf(now, state.startHour)) < ALONE_AGE)) return "The small child is taken home";
+  if (isSentHome && areChildrenAlone(state, intAt(state, resident, RESIDENT_INT.home), now, resident)) return "Small children are alone at home";
+  if (isSentHome && options.length > 0) {
+    const best = options[0]!;
+    const from = intAt(state, resident, RESIDENT_INT.fromPlace);
+    const tick = lastDecisionTick(state, resident);
+    if (isTooLateFor(state, resident, tick, from, best.place, best.purpose)) return `${optionName(best)} won, but it was too late for it: home before bedtime`;
+    if (tick >= homeLeaveTick(state, resident, from, tick, tick)) return "Bedtime";
+    // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
+    if (best.place === from) return `${optionName(best)} won, but ${state.map.places[best.place]!.name} had shut or was full: home`;
+  }
   // A shift that is due is not weighed against anything, though work may be among the options.
   if (purpose === NEED.work) return "The shift was due";
   if (taken > 0) return "Weighed again now the first line wins: things have moved on, or there was no way there";
   if (purpose >= NEED_COUNT) return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 ? "An appointment was due" : "Something happened";
   return "Nothing was worth leaving for";
-}
-
-function optionName(option: WeighedOption): string {
-  return option.row < 0 ? PURPOSE_LABELS[option.purpose]! : INTERACTIONS[option.row]!.name;
 }
 
 /** Everything the panel says of `subject`; `options` is `weighLastDecision`'s answer for her last decision. */
@@ -274,7 +285,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
     feed: historyLines(state, resident).slice(0, FEED_SHOWN),
     verdict: verdictOf(subject, options, taken),
     options: options.slice(0, OPTIONS_SHOWN).map((option, at) => ({
-      text: `${optionName(option)} -> ${state.map.places[option.place]!.name}`,
+      text: optionText(state, option),
       score: Math.round(option.score * 100),
       chosen: at === taken,
     })),

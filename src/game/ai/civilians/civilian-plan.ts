@@ -24,6 +24,7 @@ import {
   NEED,
   NEED_COUNT,
   NEVER_TICK,
+  NO_IDEA,
   NIGHT_FEAR_WEIGHT,
   NIGHT_FROM_HOUR,
   NIGHT_TO_HOUR,
@@ -70,6 +71,7 @@ import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMet
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
+import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
 import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
@@ -190,7 +192,7 @@ function canStartShift(state: CityState, resident: number, from: number, tick: n
 }
 
 /** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
-function shiftIsDue(state: CityState, resident: number, from: number, tick: number): boolean {
+export function shiftIsDue(state: CityState, resident: number, from: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   if (work === from || !canStartShift(state, resident, from, tick) || state.venues.opensAt[work]! < 0) return false;
   const due = SHIFT_DUE_MINUTES * TICKS_PER_GAME_MINUTE;
@@ -256,8 +258,8 @@ function favouriteOrNearest(state: CityState, field: number, kind: number, resid
   return nearestOpen(state, resident, kind, current, tick, hour);
 }
 
-/** The place and purpose with the highest utility (urgency x the hour's weight, falling with distance and with fear at the door), a need's or an interaction row's (`society-table.ts`); `state.chosenPlace` is none when nothing beats `STAY_UTILITY`. */
-export function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number): void {
+/** The place and purpose with the highest utility (urgency x the hour's weight, falling with distance and with fear at the door), a need's or an interaction row's (`society-table.ts`); `state.chosenPlace` is none when nothing beats `STAY_UTILITY`. An `idea` (`ideaOf`) wins over them all if it can be done: true then. */
+export function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number, idea: number = NO_IDEA): boolean {
   const person = intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
   const shiftStart = shiftStartOf(state, resident);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
@@ -277,15 +279,16 @@ export function chooseByUtility(state: CityState, resident: number, current: num
     const door = state.index.doorNode[place]!;
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((urgency * weight * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[door]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
-    state.weighing?.options.push({ purpose: state.chosenPurpose, place, row: -1, score: utility });
-    if (utility <= bestUtility) continue;
-    bestUtility = utility;
+    state.weighing?.options.push({ purpose: state.chosenPurpose, place, need, row: -1, score: utility });
+    const worth = need === idea ? Infinity : utility;
+    if (worth <= bestUtility) continue;
+    bestUtility = worth;
     bestPlace = place;
     bestPurpose = state.chosenPurpose;
   }
   state.chosenPlace = bestPlace;
   state.chosenPurpose = bestPurpose;
-  considerInteractions(state, resident, current, tick, hour, bestUtility, draw);
+  return considerInteractions(state, resident, current, tick, hour, bestUtility, draw, idea - NEED_COUNT) === Infinity;
 }
 
 /** A customer takes a free seat at a coffee shop, bar or diner for a dwell worth sitting through, else a standing spot of their own at a counter; staff take a clerk's spot; someone sitting out takes a stoop seat; someone standing at a door in the street takes nothing. */
@@ -605,7 +608,7 @@ function isNightOut(state: CityState, place: number, purpose: number): boolean {
 }
 
 /** The tick `resident` has to leave `from`, where her row has her, at to be home in time (`homeByTick`), reckoned at `tick`; her bedtime itself when that is home, `NEVER_TICK` for one who stays out late. The way is only looked up when it could be before `until`. */
-function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
+export function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (home === NO_PLACE || keepsLateHours(state, resident, tick)) return NEVER_TICK;
   if (from === home) return bedTickOf(state, resident, tick);
@@ -629,7 +632,7 @@ function turnIn(state: CityState, resident: number, tick: number, current: numbe
 }
 
 /** Whether `resident` would set out too late for `place` (for `purpose`) to be home in time (`homeByTick`) after `LEAST_OUTING_TICKS` there. */
-function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number, purpose: number): boolean {
+export function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number, purpose: number): boolean {
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (home === NO_PLACE || place === home || keepsLateHours(state, resident, tick)) return false;
   const left = homeByTick(state, resident, tick, isNightOut(state, place, purpose)) - LEAST_OUTING_TICKS - tick;
@@ -851,7 +854,8 @@ export function decideResident(state: CityState, resident: number, tick: number,
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
-  chooseByUtility(state, resident, current, tick, hour, draw);
+  const whimPlace = chooseByUtility(state, resident, current, tick, hour, draw, ideaOf(state, resident, tick)) ? state.chosenPlace : NO_PLACE;
+  const whimPurpose = state.chosenPurpose;
   const goesOut = !named && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
   const toWork = state.chosenPurpose === NEED.work;
   const tooLate = goesOut && !toWork && isTooLateFor(state, resident, tick, current, state.chosenPlace, state.chosenPurpose);
@@ -914,4 +918,5 @@ export function decideResident(state: CityState, resident: number, tick: number,
   cutDwellForShift(state, resident, tick);
   cutDwellForDuty(state, resident, tick);
   evenings?.afterwards(state, resident, current, tick);
+  if (whimPlace !== NO_PLACE) noteWhim(state, resident, whimPlace, whimPurpose, tick);
 }

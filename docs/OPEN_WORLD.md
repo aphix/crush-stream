@@ -207,7 +207,8 @@ thought (`OpenWorldMinds.describe`, see "Minds").
 ## Minds (`present/minds/`, `engine/engine-openworld-minds.ts`)
 
 What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for a look, a turn of her head through the gaze
-(`CrowdGaze.attend`). Presentation only, on the main thread: nothing reaches the brain, a replay or the wire.
+(`CrowdGaze.attend`). Thoughts are presentation only, on the main thread; of what Needle says, only an idea somebody takes reaches the
+brain (below).
 
 - **Thoughts** (`thought-tools.ts`): five closed tools, `ignore`, `look_at` (a gaze stimulus kind), `worry_about` (a need),
   `remark_on` (an event kind with a `remark`) and `think_about` (home, work, company, plans), one argument each from a closed list.
@@ -227,14 +228,28 @@ What a resident thinks, as the look panel's last line (`Thinks "…"`) and, for 
   `new URL(…, import.meta.url)`, so Vite does not pre-bundle it (`optimizeDeps.exclude`).
 - **Every ask is kept for the debug view** (`ask-log.ts`): when Needle answers, or runs out of time, `CrowdMinds.settle` files the
   sentence it was asked, what it could pick, its raw words, its pick, what the rules alone pick (`pickFallback` over the same moment),
-  what became of it and the seconds it took; the last 32 are kept, each with the kind of question it was (`thought`; `decision` is
-  there for the day Needle has a say in what people do, and nothing files one yet). `VERDICT.overtaken` is an answer that fitted but
-  came after she had another thought. Nothing is filed or worked out per frame, and what Needle is asked does not change.
+  what became of it and the seconds it took; the last 32 are kept, each with the kind of question it was (`thought`, or `decision` for
+  an idea). `VERDICT.overtaken` is an answer that fitted but came after she had another thought. Nothing is filed or worked out per frame.
+- **Needle has ideas, her character decides** (`idea-asker.ts`, `ai/civilians/society-ideas.ts`). On the machine that has the city, with
+  the setting on, `CrowdMinds` asks about one person at most every 20 s (the first 20 s after it is turned on, which loads the
+  weights), never while the look panel's own ask waits. She is the nearest shown one within 40 m whose next decision is hers to make (a
+  grown-up, not a named resident, in no fight, at no shift and due at none, with no funeral that day) and 12 s to half a game hour off.
+  `weighNextDecision` runs that decision's own code ahead without changing her or her draws; the best 3 to 6 things she will weigh, work
+  left out, are the tools. `answerIdea` is her answer: her own best is `agreed`; another is taken when it scores within
+  `GIVE.thrill` × thrill + `GIVE.drunk` × drunk − `GIVE.discipline` × discipline of the best (about 0.05 on an average, sober day), else
+  she is too careful for it. An answer that comes after she has decided, or under `EVENT_LEAD_TICKS` before, does nothing.
+- **A taken idea is one host event** (`EVENT_KIND.idea`): the subject packs the resident, the need or table row and which of her
+  decisions it is for (her count modulo 4), under the wire's 16 bits. Every brain keeps it for up to a game hour and `ideaOf` hands it to
+  that one decision, where it wins if it can still be done; duties, appointments and shut doors come first as for any choice. Her log
+  gets "on a whim, …", and if she sets off on foot she sings out for 2.5 s. A guest asks for no ideas and gets the host's as events; off, on a
+  phone or after a failed load there is no event and the city is the one it was, bit for bit.
+- **Ideas, measured** (`newCrowd` at 150 people, three game days, a stand-in that answers at random after 2-6 s, the eye beside another person
+  every 20 s): 61 asked, 5 agreed, 5 taken, 51 refused; a joiner who lived through the log had the host's `stateDigest`.
 - **Groups stay on the fallback.** A new crash, knock or shot pulse in the gaze table (read at 4 Hz) gathers the shown people within
   15 m (2-12 of them); their shared thought is the fallback's, and their heads turn one after another (0.15 s a rank plus up to 0.4 s
   of their own). Needle is not asked for groups: it read "a group of N people" as a group-chat request.
 - **The weights** (`needle-weights.ts`): `needle2.cact` (13,737,807 B) from Cactus Compute's Hugging Face repo, pinned to the commit
-  its SHA-256 was taken from (`32e9e3a9…`), fetched only when the setting is on and a thought asks, kept in Cache Storage, and refused
+  its SHA-256 was taken from (`32e9e3a9…`), fetched only when the setting is on and a thought or an idea is asked for, kept in Cache Storage, and refused
   unless it hashes to its SHA-256 (a bad cached copy is dropped and fetched again).
 - **The setting** (`minds`: HUD Playback "Minds", share key `minds`): Auto (null) is on for a desktop at FX high or ultra, off on
   a phone and on a software rasterizer; for a crowd it starts off and turns on for good the first frame that holds (the FX tier boots
@@ -254,7 +269,8 @@ nothing to it, so a guest sees what the host sees; only Needle's part is each ma
 
 - **Thoughts** puts a label over the 5 nearest people in view within 25 m: name and mood, the need or table row that has her where she
   is and the place (`Hungry 80 % -> Slice Brothers Pizza`), what she is doing, and her thought of the hour if she has had one, with a
-  spark when it is Needle's own and dots while Needle still thinks. A label never asks Needle anything. `layHeads` gives each a fixed
+  spark when it is Needle's own and dots while Needle still thinks; until she has decided, and on what she does then, Needle's idea and her
+  answer stand there instead (`Needle's idea (took it): a drink -> Mifflin Bar`). A label never asks Needle anything. `layHeads` gives each a fixed
   box, the nearest over its head and any that would cover it above, so nothing on the page is measured.
 - **The whole mind** takes the look panel's place for whoever is aimed at, the Auto camera follows, or stands within 2.5 m of the player on
   foot: needs, body and traits as bars, job, money, home, friends and enemies near, the plan, the feed, and what she weighed. Each is
@@ -262,9 +278,10 @@ nothing to it, so a guest sees what the host sees; only Needle's part is each ma
 - **What she weighed** is not kept by the brain. `weighLastDecision` runs the decision's own code again for that one person with its needs,
   hour and draws, and `CityState.weighing` (null otherwise) collects the candidates; it writes only the scratch every decision fills
   first. The town around her is as it is now, so a replay long after may rank them otherwise. `verdictOf` says why the first line is
-  not what she did: a shift that was due, an appointment, a place that shut or filled up and sent her home, or a town that has moved on.
-- **Needle beside the rules**: its status, her thought and whose it is, and the last ask about her as the log above has it, marked where
-  it differs from the rules.
+  not what she did: a whim, a shift that was due, an appointment, a place that shut or filled up and sent her home, a duty at home, or a town
+  that has moved on.
+- **Needle beside the rules**: its status, her thought and whose it is, and the last ask of each kind about her as the log above has it,
+  marked where it differs from the rules.
 - **Society** counts everybody alive once by where they are (hospital, custody, asleep, at home, at work, on the way, out), with average needs,
   moods, what people set out for this hour, the day's births, deaths and jobs, the latest events with names, and Needle's status,
   totals and last asks.
@@ -803,6 +820,8 @@ The middle block is dressed after Rittenhouse Square. Its three north-south path
 - **Window boxes.** The rowhome kit's `windowBox` kind (`facade-window-boxes.ts`, geometry `buildWindowBoxGeometry`): on a quarter of the houses, a trough of plants on every window of one upper storey that the window table shows and the bay does not cover (`visibleWindowsOf`), 0.9 of the window wide, 0.28 m out of the wall, its trough under the sill in the house's accent paint; the window an air-conditioning unit holds has none. One instanced mesh across the map, drawn only, over the doorway's head so over no stoop tread or path.
 
 ## The day
+
+A car that stopped in its space turned from the space's line (behind a parked car it has to swing in wide, 21 degrees off) shuffles ahead and back, its wheels over, until it stands along the kerb (`TrafficDriver.straighten`, `SHUFFLE`): 1 to 2 s; it waits for a person in its way, and only then counts as parked. When the clock is moved by hand (numpad plus and minus), the residents' cars go with it: `OpenWorldTraffic.clockJumped` puts away those of the hour that was, and from the next step on they stand and drive where the society of the new hour has them; a car on the hook or a player's stays.
 
 The open world's light follows the crowd's clock: the game hour is the crowd's start hour plus its game minutes (`gameHourAtMinute`; a crowd second is a game minute, a game day 24 real minutes). `OpenWorldDirector.frameDay` tells the stage once a game minute (never a frame; `WorldStage.setDayHour`), and leaving the open world gives the time of day back (`setDayHour(null)`). No setting moves it: `setNight` is ignored while the cycle runs (H is the race view's key). The one key that does is the number pad's plus and minus (`SEAT_KEYS.dayForward` / `dayBack`), a dev/QA key to see the city at another hour, in solo only: `OpenWorldDirector.skipDay` skips the crowd's clock to the next whole game hour, or to the start of this one (the one before when it stands on a whole hour), and the light follows at once (one `setDayHour` call, so one sun hop; whole hours are the coarse step, a game day is 24 real minutes, an hour a real minute). The society cannot be run backwards, so minus is the hour before a day on: `CivilianCrowd.skipThrough` lives every tick between (some 120 an hour, 2760 for minus, one frame's hitch of milliseconds in the brain's step), a tick at a time as the sim's steps would, so a crime due in them is raised in the log and committed, and the weekday moves on with them. The skipped time is asked nothing of the cars, the cops or the player (no hit, danger or ambulance call is raised in it). In a room (host or client; the port `inRoom`) the clock is the room's and every peer's, no key moves it, and nothing is sent: `skipDay` is false. The HUD shows the game clock top left as a 12-hour time (`fmtClock12`), read in five-minute steps (`CLOCK_STEP_MINUTES`) so the HUD publishes rarely; a guest sees the host's.
 

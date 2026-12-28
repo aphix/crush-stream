@@ -106,11 +106,8 @@ export class KinematicCar {
 
   /** One step of `dt` s under `input`. */
   run(input: DriveInput, dt: number): void {
-    const push = (input.throttle * THRUST - this.speed * DRAG) * dt;
-    const brake = input.brake * BRAKE * dt;
-    // In reverse only under the gas, and the brake stops it either way it rolls.
-    if (this.speed < 0 || (input.throttle < 0 && this.speed + push - brake < 0)) this.speed = Math.min(0, Math.max(-REVERSE, this.speed + push) + brake);
-    else this.speed = Math.max(0, this.speed + push - brake);
+    const rolling = Math.max(-REVERSE, this.speed + (input.throttle * THRUST - this.speed * DRAG) * dt);
+    this.speed = Math.sign(rolling) * Math.max(0, Math.abs(rolling) - input.brake * BRAKE * dt);
     const pace = Math.abs(this.speed);
     // The wheel turns the nose the same way whichever way the car rolls (`applyDrive`).
     this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, pace / 8)) * Math.min(1, pace / 2) * dt;

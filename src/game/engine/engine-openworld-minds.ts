@@ -16,7 +16,7 @@ function needleWorker(): NeedleWorker | null {
   }
 }
 
-/** The open world's Minds in the engine: what they read refreshed each frame, the setting applied, and the look panel's thought line. Presentation only. */
+/** The open world's Minds in the engine: what they read refreshed each frame, the setting applied, and the look panel's thought line. Presentation only, but for an idea somebody takes. */
 export class OpenWorldMinds {
   readonly minds: CrowdMinds;
   /** The civilian the look panel is about (`lookAtOf`), -1 for none. */
@@ -27,8 +27,8 @@ export class OpenWorldMinds {
     this.minds = new CrowdMinds(capacity, this.world, needleWorker);
   }
 
-  /** A frame of `wallDt` s: the crowd and its gaze as they are now, and whether Needle may be asked (`on`: the setting, where a worker can run). */
-  frame(crowd: CivilianCrowd, gaze: CrowdGaze | null, on: boolean, wallDt: number): void {
+  /** A frame of `wallDt` s: the crowd and its gaze as they are now, the eye, whether Needle may be asked (`on`: the setting, where a worker can run) and whether this machine has the city (`isHost`): only there does it have ideas. */
+  frame(crowd: CivilianCrowd, gaze: CrowdGaze | null, eye: { eyeX: number; eyeZ: number }, on: boolean, isHost: boolean, wallDt: number): void {
     const world = this.world;
     world.state = crowd.state;
     world.poses = crowd.poses;
@@ -36,6 +36,9 @@ export class OpenWorldMinds {
     world.events = crowd.eventLog();
     world.crowdSeconds = crowd.crowdSeconds;
     world.tick = tickAt(crowd.crowdSeconds);
+    world.eyeX = eye.eyeX;
+    world.eyeZ = eye.eyeZ;
+    world.ideas = isHost ? crowd : null;
     this.minds.setOn(on && typeof Worker !== "undefined");
     this.minds.frame(wallDt);
   }

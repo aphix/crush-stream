@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { FLAG, NEED, RESIDENT_INT, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { computeTick } from "../ai/civilians/civilian-tick.ts";
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { isOnWhim } from "../ai/civilians/society-ideas.ts";
+import { livedThrough, takeIdeas } from "../ai/civilians/society-ideas.test-util.ts";
 import { societyMap } from "../ai/civilians/society-scenes.test-util.ts";
 import { createCityState } from "../ai/civilians/society.ts";
 import { intAt } from "../ai/civilians/society.test-util.ts";
@@ -32,6 +35,30 @@ function mindsSettingOut(need: number): MindHud[] {
   return minds;
 }
 
+/** What the panel says of everybody who does something on a whim, a second after she decided on it. */
+function verdictsOnWhims(): (string | null)[] {
+  const verdicts: (string | null)[] = [];
+  const decided = new Map<number, number>();
+  livedThrough((host, seconds) => {
+    takeIdeas(host, seconds);
+    for (let resident = 0; resident < host.state.capacity; resident++) {
+      const count = intAt(host.state, resident, RESIDENT_INT.decisionCount);
+      if (decided.get(resident) !== count && isOnWhim(host.state, resident)) verdicts.push(mindOf(subjectOf(host.state, host.poses, resident, tickAt(seconds)), weighLastDecision(host.state, resident), null).verdict);
+      decided.set(resident, count);
+    }
+  });
+  return verdicts;
+}
+
+describe("given the minds of people who took an idea", () => {
+  // mutation: sed -i 's/^  if (isOnWhim(state, resident)) return .*$//' src/game/hud/mind-readers.ts
+  it("when they do it though something else scored best, then the panel says it was Needle's idea", () => {
+    const verdicts = verdictsOnWhims().filter((verdict) => verdict !== null);
+    expect(verdicts.length, "went for less than their best").toBeGreaterThan(3);
+    expect(verdicts.filter((verdict) => verdict !== "On a whim: it was Needle's idea").length, "told another reason").toBe(0);
+  });
+});
+
 describe("given the minds of people as they set out", () => {
   // mutation: sed -i 's/^  if (purpose === NEED.work) return .*$//' src/game/hud/mind-readers.ts
   it("when they go to work though something else scored best, then the panel says the shift was due", () => {
@@ -40,14 +67,16 @@ describe("given the minds of people as they set out", () => {
     expect(passedOver.filter((mind) => mind.verdict !== "The shift was due").length, "told another reason").toBe(0);
   });
 
-  // mutation: sed -i 's/^  if (isSentHome .*$//' src/game/hud/mind-readers.ts
-  it("when going home scored best, then nothing more is said; when staying on scored best, then the panel says the place had shut or was full", () => {
+  // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isTooLateFor`
+  it("when going home scored best, then nothing more is said; when something else did, then the panel says what sent them home: a small child, that it was too late for the other thing, or a place that had shut or was full", () => {
     const minds = mindsSettingOut(NEED.rest);
     const byChoice = minds.filter((mind) => mind.options[0]?.chosen === true);
     const sent = minds.filter((mind) => mind.options.length > 0 && !mind.options[0]!.chosen);
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
-    expect(sent.filter((mind) => !mind.verdict!.endsWith("had shut or was full: home")).length, "sent home for another reason").toBe(0);
+    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home");
+    expect(sent.some(({ verdict }) => verdict!.endsWith("home before bedtime")), "control: some were too far from home for it").toBe(true);
+    expect(sent.filter((mind) => !isTold(mind)).length, "sent home for another reason").toBe(0);
   });
 });

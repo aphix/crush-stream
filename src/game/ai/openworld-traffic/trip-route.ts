@@ -361,7 +361,9 @@ export class RoutePlanner {
    */
   private emitPullIn(spot: number): void {
     const { network, spots } = this;
-    const swingSteps = this.isTight(spot) ? SWING_STEPS + 1 : SWING_STEPS - 1;
+    // A car that stands for good in the space behind is there only while a player is near: it counts though it is not there yet.
+    const isStayBehind = spot > spots.laneStart[laneOfSpot(spots, spot)]! && spots.stays[spot - 1] === 1;
+    const swingSteps = isStayBehind || this.isTight(spot) ? SWING_STEPS + 1 : SWING_STEPS - 1;
     const junction = spots.junction[spot]!;
     const heading = spots.heading[spot]!;
     const swingStart = spots.along[spot]! - PARK_SWING;

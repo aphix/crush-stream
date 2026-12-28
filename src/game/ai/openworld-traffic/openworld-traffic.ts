@@ -396,6 +396,25 @@ export class OpenWorldTraffic {
     return this.movers.redirect(handle, toSpot);
   }
 
+  /**
+   * The crowd's clock was moved by hand: the residents' cars leave the hour that was, seen or not, and from the next step on they stand and drive where the society of the new hour has them. What the hook or a
+   * player has stays, and its owner's claim with it; the bus and the truck find their place by the clock (`CityServices`), the law's cars by their cases.
+   */
+  clockJumped(): void {
+    const { residentSpot, standing, taken } = this.context;
+    this.movers.clearStreets();
+    this.kerb.clearResidents();
+    for (let resident = 0; resident < RESIDENT_CAPACITY; resident++) {
+      const spot = residentSpot[resident]!;
+      if (spot < 0 || standing[spot] !== STANDING.none) continue;
+      residentSpot[resident] = -1;
+      this.claimPlace[resident] = -1;
+      taken[spot] = 0;
+    }
+    this.legKey.fill(-1);
+    this.sinceFeed = FEED_SECONDS;
+  }
+
   /** Cars on a trip and kerb cars standing, for the cost probes. */
   counts(): { driving: number; kerb: number } {
     return { driving: this.movers.drivingCount(), kerb: this.kerb.shownCount() };
@@ -555,7 +574,8 @@ export class OpenWorldTraffic {
     const { residentSpot, standing } = this.context;
     for (let index = 0; index < feed.parked.count; index++) {
       const resident = feed.parked.resident[index]!;
-      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
+      // One whose car is still under way (on the hook, or late) gets no second one: it takes its space when it parks.
+      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1 && !this.movers.hasTripFor(resident)) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
     }
     for (let index = 0; index < feed.legs.count; index++) {
       const resident = feed.legs.resident[index]!;

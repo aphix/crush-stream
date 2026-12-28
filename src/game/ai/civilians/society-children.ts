@@ -68,12 +68,12 @@ export function isOlderPupil(state: CityState, person: number, day: number): boo
   return age >= ALONE_AGE && age < ADULT_AGE;
 }
 
-/** Whether small children are at home `home` at `tick` with no grown-up in, or on the way there. */
-export function areChildrenAlone(state: CityState, home: number, tick: number): boolean {
+/** Whether small children are at home `home` at `tick` with no grown-up in, or on the way there, `but` left out of account. */
+export function areChildrenAlone(state: CityState, home: number, tick: number, but: number = NO_PLACE): boolean {
   const day = dayOf(tick, state.startHour);
   let small = false;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other)) continue;
+    if (other === but || intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other)) continue;
     const age = ageOf(state, other, day);
     if (age >= ADULT_AGE) return false;
     if (age < ALONE_AGE && intAt(state, other, RESIDENT_INT.arriveTick) <= tick) small = true;
