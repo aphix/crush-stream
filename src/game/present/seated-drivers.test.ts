@@ -426,8 +426,7 @@ describe("given a car of the open world's with one of the city's at its wheel, o
 
 describe("given a car of every body with somebody in each seat but the driver's", () => {
   /** `id`'s car at rest with somebody `age` years old in every seat but the driver's, from slot 1 on: residents from `first` + 1 on. */
-  const withPassengers = (id: (typeof CAR_STYLE_IDS)[number], age: number, first = 60): { car: DeformableCar; drivers: SeatedDrivers } => {
-    const { car } = seated(CAR_STYLES[id]);
+  const withPassengers = (id: (typeof CAR_STYLE_IDS)[number], age: number, first = 60, { car } = seated(CAR_STYLES[id])): { car: DeformableCar; drivers: SeatedDrivers } => {
     const drivers = new SeatedDrivers(() => false);
     const city = { occupantAt: (_car: number, seat: number) => first + seat, isHeldAt: () => false, lookOf: (resident: number) => ({ ...driverLook(3, resident), age }) };
     drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(3, 1.5, 0));
@@ -440,6 +439,21 @@ describe("given a car of every body with somebody in each seat but the driver's"
   const SEEN = 0.01;
   /** The most (m) a resting arm sinks into the padding behind it. */
   const PADDING = 0.06;
+
+  // mutation: sed -i 's/Math.max(0, benchPlace(style).over)/benchPlace(style).over/' src/game/present/seated-drivers.ts
+  test("when the wagon's roof is pressed down on those on its bench, then they slide down and their hands still rest on their thighs, not in them", () => {
+    const crushed = carInState("loaded", "wagon", STYLE_CLASS.wagon);
+    flattenRoof(crushed, 0.45, 0, 0, 0.15);
+    crushed.updateSkin();
+    const { car, drivers } = withPassengers("wagon", GROWN, 60, { ...seated(CAR_STYLES.wagon), car: crushed });
+    const toCabin = car.interior.matrixWorld.clone().invert();
+    for (let slot = 2; slot < drivers.mesh.count; slot++) {
+      const hip = drivers.mesh.partPoint(slot, 0, new THREE.Vector3(JOINTS[5]![2], JOINTS[5]![3], JOINTS[5]![4]), new THREE.Vector3()).applyMatrix4(toCabin);
+      expect(seatHip(CAR_STYLES.wagon, slot, { x: 0, y: 0, z: 0 }).y - hip.y, `control: seat ${slot} has slid down (m)`).toBeGreaterThan(0.1);
+      for (const side of [0, 1] as const) expect(palmOf(drivers, slot, side).applyMatrix4(toCabin).y - hip.y, `seat ${slot}: a palm over his hip (m)`).toBeGreaterThan(0.07);
+    }
+    drivers.dispose();
+  });
 
   for (const id of CAR_STYLE_IDS) {
     // mutation: sed -i 's/^    if (isOnBench) drop.down = (this.settled \* slid) \/ size;/    void slid;/' src/game/present/seated-drivers.ts

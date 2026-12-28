@@ -112,7 +112,8 @@ function seatedPose(style: BodyStyle, seatIndex: number, bearing: number, arms: 
   const key = poseKey(seatIndex, bearing, arms, isSunk);
   if (made[key] !== undefined) return made[key];
   const seat = driverSeat(style);
-  const sunk = isSunk ? benchPlace(style).over : 0;
+  // Under 0 the bench has room to spare: who slides down there does so under a crushed roof, and his hands with him.
+  const sunk = isSunk ? Math.max(0, benchPlace(style).over) : 0;
   const turn: SeatTurn = seatTurn(style, seatIndex, bearing, { forward: 0, inward: 0, down: 0 });
   // How far one who sits upright has to slide down under a low roof depends on his size too: `slide`.
   const hipAt = seat.hip.clone().setY(seat.hip.y - (bearing === BEARING.upright ? 0 : turn.down));
