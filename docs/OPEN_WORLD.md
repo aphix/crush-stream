@@ -400,7 +400,7 @@ car getting out (`carOut`) and walks in. The row carries the path indices where 
 `fillCommuterFeed` lists each car on the road from the tick its driver gets in to the tick it is parked (the owner is the resident listed) and each car that stands, with its kerb place.
 
 **Riding along** (`society-cars.ts`, `society-rides.ts`, `society-share.ts`, `society-lifts.ts`). A car carries up to four (`seatsOf`: two where the body has no rear bench). A rider's row holds the owner and the seat (two bits of
-`flags`, `FLAG.carSeat`, numbered as `car-seats.ts` does), and her leg is the driver's own, copied (`rideAlong`): nothing is looked up for her, and a trip of four costs the brain as many way searches as one of two. Only a grown-up under
+`flags`, `seatAcross` and `seatBehind`, numbered as `car-seats.ts` does), and her leg is the driver's own, copied (`rideAlong`): nothing is looked up for her, and a trip of four costs the brain as many way searches as one of two. Only a grown-up under
 `SOBER_ENOUGH` drives (`mayDrive`); a child under `ALONE_AGE` sits behind. Two who use one door take turns at it (`usesFarDoor`, `boardTicks`), the one in the back first in, and the car leaves when all sit.
 - *Who set out together* go in one car from `SHARED_DRIVE_METRES` on, if one of them has one there (`travelTogether`): a family to its meal, friends to the bar, a couple; more than a car holds take a second one or walk.
 - *School*: a household's pupils go with one grown-up, by car when that is quicker (`schoolDrive`); she and they stay in until it is time to drive, and nobody promises who has a shift too soon after.
