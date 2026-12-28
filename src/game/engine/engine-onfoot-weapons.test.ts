@@ -79,6 +79,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     expect(doll.vel[0]! * dirX + doll.vel[2]! * dirZ, "his torso's speed along the shot (m/s)").toBeGreaterThanOrEqual(4);
   });
 
+  // mutation: sed -i 's/^    this.hullHelper.raycast = () => {};$//' src/game/vehicle/car-core.ts
   it("when the shotgun's rays meet a kerb car's side window 6 m off, then the car is moving along the shot and that pane is cracked or shattered", () => {
     rig.getOut();
     const torso = rig.torso();
