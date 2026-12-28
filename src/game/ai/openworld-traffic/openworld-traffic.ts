@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
@@ -186,6 +187,15 @@ export class OpenWorldTraffic {
     if (leased >= 0) return leased;
     const spot = this.kerb.spotOf(carIndex);
     return spot >= 0 ? this.holderOf(spot) : -1;
+  }
+
+  /**
+   * The resident in seat `seat` (`SEAT_DRIVER` the driver's, the rest as `car-seats.ts` numbers them) of engine car `carIndex`: whoever has got in the resident's car it is and not yet out, a housemate at its wheel too. -1 for nobody the city
+   * has a name for: an empty seat, a player, a cop, a driver of whom only the figure is there (`isEmptyCar` false).
+   */
+  occupantAt(carIndex: number, seat: number): number {
+    const aboard = this.feed?.aboard;
+    return aboard === undefined || heldByHuman(this.context, carIndex) ? -1 : aboard.at(this.ownerOf(carIndex), seat);
   }
 
   /** Per space, 1 where a car that drives (or is on its way) holds it. */
@@ -427,6 +437,7 @@ export class OpenWorldTraffic {
     const car = this.context.ports.cars()[id];
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
+    if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;
     return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true) || this.kerb.holds(id);
   }
 
@@ -445,15 +456,25 @@ export class OpenWorldTraffic {
     const { humans, residentSpot } = this.context;
     if (id < 0 || id >= MAX_CARS || humans[id] === 1) return -1;
     const spot = this.movers.spotOf(id) >= 0 ? this.movers.spotOf(id) : this.kerb.spotOf(id);
+    // One left in the road holds no space: it is known by whose it was.
+    let owner = this.movers.leftBy(id);
+    if (owner >= 0) residentSpot[owner] = CARLESS;
     humans[id] = 1;
-    let owner = -1;
     for (let resident = 0; spot >= 0 && resident < RESIDENT_CAPACITY; resident++) {
       if (residentSpot[resident] !== spot) continue;
       residentSpot[resident] = CARLESS;
       owner = resident;
     }
-    if (owner >= 0) this.context.taken[spot] = 0;
+    if (owner >= 0 && spot >= 0) this.context.taken[spot] = 0;
     return owner;
+  }
+
+  /** Whoever sat at the wheel of car `id` is out of it: its trip is over (`MoverFleet.abandon`); one she had only got into stays at its kerb, and its trip is not driven by nobody. */
+  abandon(id: number): void {
+    if (this.movers.abandon(id) || this.feed === null) return;
+    const owner = this.ownerOf(id);
+    const { legs } = this.feed;
+    for (let at = 0; at < legs.count; at++) if (legs.resident[at] === owner) this.legKey[owner] = legs.arriveSeconds[at]!;
   }
 
   /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`), else one a player took and left; -1 for none. `takeCar` makes it his. `kept`: a car some player last drove, which stays his. */

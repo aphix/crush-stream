@@ -1039,6 +1039,48 @@
     }
   },
   {
+    "name": "event_outOfCar",
+    "description": "someone was put out of a car, or left it in the road. Applied by ai/civilians/society-out-of-car.ts#applyOutOfCar, ai/civilians/society-alarm.ts#alarmAt.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_outWay",
+    "description": "the walk node someone out of a car makes for. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
     "parameters": {

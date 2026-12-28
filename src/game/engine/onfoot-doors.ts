@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
+import { SEAT_DRIVER, seatHip } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import type { Pole } from "../present/ragdoll-ground.ts";
@@ -18,10 +19,12 @@ const RIM_CLEARANCE = 1;
 const UPRIGHT_MIN = 0.5;
 
 const _local = new THREE.Vector3();
+const _hip = { x: 0, y: 0, z: 0 };
 
-/** The spot outside `car`'s door at x sign `side` (`DRIVER_SIDE` its driver's), on the ground, into `out`. */
-export function doorSpot(car: DeformableCar, out: THREE.Vector3, side = DRIVER_SIDE): THREE.Vector3 {
-  out.set(side * SPOT_OUT, 0, SPOT_ALONG).applyQuaternion(car.group.quaternion).add(car.group.position);
+/** The spot outside `car`'s door at x sign `side` (`DRIVER_SIDE` its driver's), on the ground, into `out`; level with `seat`: a rear one's door is that far behind. */
+export function doorSpot(car: DeformableCar, out: THREE.Vector3, side = DRIVER_SIDE, seat = SEAT_DRIVER): THREE.Vector3 {
+  const behind = seatHip(car.style, SEAT_DRIVER, _hip).z - seatHip(car.style, seat, _hip).z;
+  out.set(side * SPOT_OUT, 0, SPOT_ALONG - behind).applyQuaternion(car.group.quaternion).add(car.group.position);
   const ground = activeGround().heightAt(out.x, out.z);
   out.y = ground === NO_FLOOR ? 0 : ground;
   return out;

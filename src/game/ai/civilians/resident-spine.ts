@@ -219,6 +219,9 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // Hands
+  outOfCar: { about: "someone was put out of a car, or left it in the road", remark: "someone being pulled out of a car", brain: ["ai/civilians/society-out-of-car.ts#applyOutOfCar", `${ALARM}alarmAt`] },
+  outWay: { about: "the walk node someone out of a car makes for", remark: null, brain: SECOND_PARTY },
   // PersonCore: suspects with a will of their own
   ran: { about: "a suspect ran from the police", remark: "the chase", brain: [`${CHASE}applyRan`, `${REACT}releaseFightPartner`] },
   gotAway: { about: "the police lost a suspect", remark: null, brain: [`${CHASE}applyGotAway`] },
@@ -311,6 +314,9 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // Hands
+  pulledFromCar: { about: "was pulled out of the car in the road", mood: M.angry, stress: 0.35 },
+  leftCar: { about: "left the car in the road and ran", mood: M.worried, stress: 0.35 },
   // PersonCore: suspects with a will of their own
   ranFromPolice: { about: "ran from the police", mood: M.worried, stress: 0.15 },
   gotAway: { about: "got away from the police", mood: M.happy, stress: -0.1 },

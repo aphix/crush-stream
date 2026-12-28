@@ -109,6 +109,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   leftSchool: { signs: [raise("balloons")] },
   leftHome: { signs: [raise("movingBoxes")], lowers: raise("forRent") },
   takenIn: { signs: [raise("movingBoxes")] },
+  pulledFromCar: act("recoil"),
+  leftCar: act("recoil"),
   ranFromPolice: { signs: [raise("wanted", "there")] },
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),

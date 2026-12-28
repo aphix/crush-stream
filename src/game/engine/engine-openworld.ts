@@ -8,6 +8,7 @@ import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.t
 import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
@@ -25,6 +26,7 @@ import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { CarsAboard } from "../ai/civilians/society-aboard.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
 import { CarLook } from "./engine-openworld-car-look.ts";
@@ -53,6 +55,7 @@ import type { SightPlayer } from "../present/openworld-sight.ts";
 import { OpenWorldLaw, type ActorPlace, type LawEnginePorts } from "./engine-openworld-law.ts";
 import { OpenWorldCulling, type OpenWorldCullPorts } from "./engine-openworld-cull.ts";
 import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
+import { putOut } from "./engine-openworld-put-out.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { AmbulanceStages, newestCalled } from "./engine-openworld-ambulance.ts";
 import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
@@ -227,6 +230,10 @@ export type OpenWorldPorts = {
   ownActor(): number;
   /** The actor at the wheel of car `car`, -1 for nobody's. */
   driverOf(car: number): number;
+  /** The x sign of a door of car `car` with room to come out by, `side`'s first (`mayCross`: else the far one); 0 for none. */
+  exitSide(car: number, side: number, mayCross: boolean): number;
+  /** The look of the driver drawn in car `car`. */
+  driverLook(car: number): DriverLook;
   /** The host puts the car actor `actor` last drove fresh on the road nearest (x, z), facing `yaw` (`RaceField.placeNear`), or leaves it where it is while someone sits at its wheel; false where the caller must send the actor's start car back instead. */
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
   /** This machine's wall clock (s). */
@@ -409,6 +416,8 @@ export class OpenWorldDirector {
   private lights: LightsArt | null = null;
   /** The residents' drives and parked cars, written by the society before each traffic step (host and solo). */
   private feed: CommuterFeed | null = null;
+  /** Who sits in which seat of whose car. */
+  private aboard: CarsAboard | null = null;
   private crowdKey = 0;
   /** The crowd was made by this machine as host or solo (a client's follows the host's key and has no traffic of its own). */
   private crowdHosted = false;
@@ -671,6 +680,18 @@ export class OpenWorldDirector {
     return this.traffic !== null && this.traffic.isEmptyCar(id);
   }
 
+  /**
+   * At the authority: whoever sits in `seat` of car `carIndex` (no player) comes out by that seat's door, `how` (`OUT_HOW`): hauled out and up again, gone by herself, or fallen out limp, run down as anyone is (hospital, witnesses, ambulance).
+   * She is on the ground there at once, on every machine and for whoever joins (`EVENT_KIND.outOfCar`); from the wheel, her trip is over and the car nobody's. `at`: where she lies already, thrown out by a crash. The resident, -1
+   * for nobody or for a driver who is none of the city's (a cop, the bus's): a figure of him is thrown.
+   */
+  putOut(carIndex: number, seat: number, how: number, at: { x: number; z: number } | null = null): number {
+    const { crowd, traffic, ports } = this;
+    const car = ports.cars()[carIndex];
+    if (crowd === null || traffic === null || car === undefined || (seat === SEAT_DRIVER && ports.driverOf(carIndex) >= 0)) return -1;
+    return putOut({ crowd, traffic, bodies: this.bodies, car, exitSide: ports.exitSide, driverLook: ports.driverLook, throwFigure: (strike, look) => ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS), eyeX: this.ray.eyeX, eyeZ: this.ray.eyeZ }, carIndex, seat, how, at);
+  }
+
   /** A car nobody uses, for a player at (x, z) whose own cars others drive (`OpenWorldTraffic.spareCar`; `kept`: one some player last drove); -1 for none. Host and solo only. */
   spareCar(x: number, z: number, kept: (id: number) => boolean): number {
     return this.traffic?.spareCar(x, z, kept) ?? -1;
@@ -781,6 +802,7 @@ export class OpenWorldDirector {
     this.releaseGotUp();
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
+      this.aboard?.read(tickAt(this.seconds));
       this.doors?.step(this.crowd.poses);
       this.traffic.step(this.seconds, dt);
       this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar());
@@ -1624,6 +1646,7 @@ export class OpenWorldDirector {
     this.feed = {
       legs: { count: 0, resident: new Int32Array(capacity), fromPlace: new Int32Array(capacity), toPlace: new Int32Array(capacity), arriveSeconds: new Float64Array(capacity) },
       parked: { count: 0, resident: new Int32Array(capacity), place: new Int32Array(capacity) },
+      aboard: this.aboard = new CarsAboard(crowd.state),
     };
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd));
@@ -1639,6 +1662,7 @@ export class OpenWorldDirector {
     this.traffic = null;
     this.doors = null;
     this.feed = null;
+    this.aboard = null;
     this.lights?.dispose();
     this.lights = null;
   }
