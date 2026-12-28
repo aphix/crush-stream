@@ -24,13 +24,19 @@ type Step = { y: number; out: number | readonly number[]; role: number; at?: num
  * A fitted shell's bone, kinds and sides; `axis` (x, z) its centre line (default: the middle of the first ring's section), or
  * with `centred` each ring about its own section's middle (a foot: a ring's front sides face the toe, not the ankle's front).
  */
-type Fitting = { bone: number; shin?: number; kinds: number; sides: number; axis?: readonly [number, number]; centred?: boolean; bottom?: number };
+type Fitting = { bone: number; shin?: number; kinds: number; sides: number; axis?: readonly [number, number]; centred?: boolean; bottom?: number;
+  /** A band that lies on the skin: each corner starts from the skin at its own bearing, not from the widest its side sees, which on a flat oval of hips is 1 cm farther out. */
+  snug?: boolean };
 
 /** Points sampled along each triangle's crossing of a ring's height: a 6 cm edge leaves no gap past 1 cm. */
 const SECTION_SAMPLES = 6;
 /** A ring holds the sections this far (m) above and below it too: the body bulging between two rings stays inside. */
 const SECTION_SPREAD = 0.005;
+/** A `snug` corner's bearing is this share of a side either way: 2 degrees of 24 sides, where every section has a point. */
+const SNUG_SHARE = 0.15;
 
+/** The torso and both thighs in one: what a band round the hips lies on, since the hip's blend into the thigh begins a hand's breadth over the fork and at her belt already. */
+export const hipsOf = (fit: Fit): Take => (vertex) => fit.shoulderWeight[vertex] === 0;
 export const torsoOf = (fit: Fit): Take => (vertex) => fit.shoulderWeight[vertex] === 0 && fit.hipWeight[vertex] === 0;
 /** The arm on `side` (-1: x < 0), from where it is the arm's alone down to the fingertips. */
 export const armOf = (fit: Fit, side: number): Take => (vertex) => fit.shoulderWeight[vertex]! >= 1 && (fit.tpose[vertex * 3]! < 0 ? -1 : 1) === side;
@@ -68,9 +74,9 @@ function sectionAt(fit: Fit, triangles: readonly number[], y: number, points: nu
 
 /**
  * Radii (m) about (x, z), one per loft side (side k at angle (k + 1/2) 2π/sides), of a polygon holding every (x, z) pair of
- * `points`: each side takes its nearest points' farthest, then each edge a point still pokes past is pushed out to it.
+ * `points`: each side takes its nearest points' farthest (`snug`: only of those at its own bearing), then each edge a point still pokes past is pushed out to it.
  */
-function enclose(points: readonly number[], x: number, z: number, sides: number): number[] {
+function enclose(points: readonly number[], x: number, z: number, sides: number, snug: boolean): number[] {
   const step = (2 * Math.PI) / sides;
   const polar: [number, number][] = [];
   for (let p = 0; p < points.length; p += 2) {
@@ -80,6 +86,7 @@ function enclose(points: readonly number[], x: number, z: number, sides: number)
   if (polar.length === 0) throw new RangeError(`no body section about (${x}, ${z}) to fit a garment to`);
   const radii = new Array<number>(sides).fill(Math.min(...polar.map(([reach]) => reach)));
   for (const [reach, at] of polar) {
+    if (snug && Math.abs(at - Math.round(at)) > SNUG_SHARE) continue;
     const k = Math.round(at) % sides;
     radii[k] = Math.max(radii[k]!, reach);
   }
@@ -109,10 +116,10 @@ function sectionMiddle(fit: Fit, triangles: readonly number[], y: number): [numb
 }
 
 /** Radii (m, one per side about (x, z)) of a polygon holding the section of `triangles` at `y` and `SECTION_SPREAD` either side of it. */
-function sectionRadii(fit: Fit, triangles: readonly number[], y: number, x: number, z: number, sides: number): number[] {
+function sectionRadii(fit: Fit, triangles: readonly number[], y: number, x: number, z: number, sides: number, snug = false): number[] {
   const points: number[] = [];
-  for (const dy of [-SECTION_SPREAD, 0, SECTION_SPREAD]) sectionAt(fit, triangles, y + dy, points);
-  return enclose(points, x, z, sides);
+  for (const dy of snug ? [0] : [-SECTION_SPREAD, 0, SECTION_SPREAD]) sectionAt(fit, triangles, y + dy, points);
+  return enclose(points, x, z, sides, snug);
 }
 
 /** A shell over the `taken` body of `fit`: one ring per step (top to bottom), each holding the body's section at its height `out` off it. */
@@ -123,8 +130,8 @@ export function fitted(fit: Fit, taken: Take, steps: readonly Step[], fitting: F
   const rings = steps.map((step): Ring => {
     const at = step.at ?? step.y;
     const [middleX, middleZ] = fitting.centred ? sectionMiddle(fit, triangles, at) : [x, z];
-    const own = sectionRadii(fit, triangles, at, middleX, middleZ, sides);
-    const held = step.holds === undefined ? own : sectionRadii(fit, triangles, step.holds, middleX, middleZ, sides);
+    const own = sectionRadii(fit, triangles, at, middleX, middleZ, sides, fitting.snug);
+    const held = step.holds === undefined ? own : sectionRadii(fit, triangles, step.holds, middleX, middleZ, sides, fitting.snug);
     const radii = own.map((radius, k) => Math.max(radius, held[k]!) + (typeof step.out === "number" ? step.out : step.out[k]!));
     return [step.y, 1, 1, middleZ, step.role, 1, radii, middleX - x];
   });
@@ -144,6 +151,8 @@ export const BELT_TOP = 0.975;
 export const BELT_BOTTOM = 0.935;
 export const BELT_OUT = 0.006;
 export const TUCK = -0.002;
+/** A band's lips end this far (m) under the skin, all round: a corner of its ring stands up to 1 cm off a skin that curves away between two corners, and a lip that ends out there is a slot one sees into. */
+export const BAND_TUCK = -0.014;
 /** The builds that wear the belt (a cop may be a woman; every build wears cuffs), and the casual man's tee sleeves and hem, jeans and sneakers. */
 const BELT_BUILDS = BUILD.MAN | BUILD.WOMAN;
 const CASUAL_BUILDS = BUILD.MAN;
@@ -304,22 +313,23 @@ export function hangAttribute(man: Fit, portly: Fit, vertices: number): Float32A
 
 /** The belt with its buckle, and a casual shirt's untucked hem over the hung tee (over the belt or, unbelted, over the jeans' top). */
 function beltAndHem(build: number, fit: Fit, hanging: Fit): Shell[] {
-  const torso = torsoOf(fit);
   const kinds = build | BELTED;
-  const belt = fitted(fit, torso, [
-    { y: BELT_TOP, out: TUCK, role: BELT },
+  const belt = fitted(fit, hipsOf(fit), [
+    { y: BELT_TOP, out: BAND_TUCK, role: BELT },
     { y: BELT_TOP, out: BELT_OUT, role: BELT },
     { y: BELT_BOTTOM, out: BELT_OUT, role: BELT },
-    { y: BELT_BOTTOM, out: TUCK, role: BELT },
-  ], { bone: TORSO, kinds, sides: TORSO_SIDES });
+    { y: BELT_BOTTOM, out: BAND_TUCK, role: BELT },
+  ], { bone: TORSO, kinds, sides: TORSO_SIDES, snug: true });
   const middle = (BELT_TOP + BELT_BOTTOM) / 2;
-  const buckle = box(0, middle, surfaceZ(fit, 0, middle) + BELT_OUT + BUCKLE_SIZE[2] / 2, BUCKLE_SIZE, BUCKLE, kinds, TORSO);
+  const upright = box(0, middle, 0, BUCKLE_SIZE, BUCKLE, kinds, TORSO);
+  // It leans as the belly under it does, its back on the belt at its two sides: no gap behind it.
+  const buckle = { ...upright, rings: upright.rings.map(([y, halfWidth, halfDepth]): Ring => [y, halfWidth, halfDepth, surfaceZ(fit, BUCKLE_SIZE[0] / 2, y) + BELT_OUT + BUCKLE_SIZE[2] / 2, BUCKLE]) };
   if ((build & CASUAL_BUILDS) === 0) return [belt, buckle];
   const hem = fitted(hanging, torsoOf(hanging), [
     { y: HEM_TOP, out: TUCK, role: SHIRT },
     { y: HEM_LIP, out: HEM_OUT, role: SHIRT },
     { y: BELT_TOP, out: HEM_OUT, role: SHIRT },
-    { y: BELT_TOP, out: BELT_OUT, role: SHIRT },
+    { y: BELT_TOP, out: BAND_TUCK, role: SHIRT },
   ], { bone: TORSO, kinds: build | SNEAKERS, sides: TORSO_SIDES });
   return [belt, buckle, hem];
 }
@@ -336,7 +346,7 @@ function sleeves(build: number, fit: Fit, hanging: Fit): Shell[] {
         { y: wrist + CUFF_RIB, out: CUFF_OUT, role: SHIRT },
         { y: wrist + CUFF_END, out: CUFF_OUT, role: SHIRT },
         { y: wrist + CUFF_END, out: TUCK, role: SHIRT },
-      ], { bone: upperArm + 1, kinds: build | LONG_SLEEVES, sides: LIMB_SIDES }),
+      ], { bone: upperArm + 1, kinds: build | LONG_SLEEVES, sides: LIMB_SIDES, snug: true }),
     );
     if ((build & CASUAL_BUILDS) === 0) continue;
     shells.push(

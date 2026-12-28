@@ -1,4 +1,4 @@
-import { fitted, legOf, LIMB_SIDES, TORSO_SIDES, torsoOf, TUCK, type Take } from "./dummy-garments.ts";
+import { BAND_TUCK, fitted, hipsOf, legOf, LIMB_SIDES, TORSO_SIDES, torsoOf, TUCK, type Take } from "./dummy-garments.ts";
 import { BUILD, HEELS, LEFT_ARM, LEFT_FOOT, LEFT_LEG, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SHORT_SLEEVES, TORSO, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 
 /** The woman's wear on her fitted body (her bust is her body's own: `sculptBust`): her top's short sleeves, her cut-offs, and stiletto heels under her arched feet. */
@@ -67,19 +67,18 @@ const SHORTS_FLARE = 0.016;
 /** Her cut-offs (waistband and flared leg hems) with her top's hem on the waistband: her outfit's (`HEELS`), not a woman cop's. */
 function cutOffs(fit: Fit): Shell[] {
   const kinds = BUILD.WOMAN | HEELS;
-  const torso = torsoOf(fit);
   const shells = [
-    fitted(fit, torso, [
-      { y: WAISTBAND_TOP, out: TUCK, role: ROLE.LEGS },
+    fitted(fit, hipsOf(fit), [
+      { y: WAISTBAND_TOP, out: BAND_TUCK, role: ROLE.LEGS },
       { y: WAISTBAND_TOP, out: WAISTBAND_OUT, role: ROLE.LEGS },
       { y: WAISTBAND_BOTTOM, out: WAISTBAND_OUT, role: ROLE.LEGS },
-      { y: WAISTBAND_BOTTOM, out: TUCK, role: ROLE.LEGS },
-    ], { bone: TORSO, kinds, sides: TORSO_SIDES }),
-    fitted(fit, torso, [
+      { y: WAISTBAND_BOTTOM, out: BAND_TUCK, role: ROLE.LEGS },
+    ], { bone: TORSO, kinds, sides: TORSO_SIDES, snug: true }),
+    fitted(fit, torsoOf(fit), [
       { y: TOP_HEM_TOP, out: TUCK, role: ROLE.SHIRT },
       { y: TOP_HEM_LIP, out: TOP_HEM_OUT, role: ROLE.SHIRT },
       { y: WAISTBAND_TOP, out: TOP_HEM_OUT, role: ROLE.SHIRT },
-      { y: WAISTBAND_TOP, out: WAISTBAND_OUT, role: ROLE.SHIRT },
+      { y: WAISTBAND_TOP, out: BAND_TUCK, role: ROLE.SHIRT },
     ], { bone: TORSO, kinds, sides: TORSO_SIDES }),
   ];
   for (const [side, thigh] of [[-1, LEFT_LEG], [1, RIGHT_LEG]] as const) {
