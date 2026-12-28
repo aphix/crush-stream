@@ -460,7 +460,8 @@ export class StandingPass {
       const other = others[index]!;
       if (other.id === self.id || this.standsForGood(other, seconds)) continue;
       const speed = hypot2(other.vx, other.vz);
-      const route = this.waits[other.id] === 0 && this.isDriven(other.id, seconds) ? this.routes[other.id]! : null;
+      // Nor does one come whose way is shut, from the other side of what shuts it: it was taken to drive through that, and nobody on this side turned back.
+      const route = this.waits[other.id] === 0 && this.shut[other.id] === 0 && this.isDriven(other.id, seconds) ? this.routes[other.id]! : null;
       const reach = route === null ? time * speed : Math.min(time * Math.max(CRUISE_SPEED, speed), this.runsReds[other.id] === 1 ? Infinity : this.metresToRed(route, this.arc[other.id]!, time, seconds));
       if (hypot2(other.x - self.x, other.z - self.z) > reach + back + FOLLOW_GAP) continue;
       this.place(other.x, other.z);

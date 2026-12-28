@@ -212,6 +212,9 @@ export class TrafficDriver {
     }
     if (this.back.isBusy(id)) {
       this.pass.leave(id, seconds);
+      // It rolls back along its route: once it goes on, it looks for its place there from the start, not from where it had been, past the car now before it.
+      this.segment[id] = 0;
+      this.aimSegment[id] = 0;
       this.back.drive(self, others, seconds, out);
       this.pedals.follow(id, out);
       return out;
