@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { HOVER } from "../present/walker-rocker.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OnFootRest } from "./engine-onfoot-rest.ts";
 
@@ -45,17 +46,17 @@ describe("given the player's walker standing with nothing asked of him", () => {
     const seen = run(60, true);
     expect([rest.drawn, body.shown], "then the figure is drawn and the walker is not").toEqual([true, false]);
     expect([rest.pose.x, rest.pose.z, rest.pose.yaw], "where the walker stands").toEqual([3, -2, 0.7]);
-    expect(rest.pose.feetY, "on the ground").toBeCloseTo(0, 6);
+    expect(rest.pose.feetY, "as high over the ground as the walker's soles").toBeCloseTo(HOVER, 6);
     expect(firstMismatch(seen.slice(0, 3), [ACTIVITY.idle, ACTIVITY.handsInPockets, ACTIVITY.checkWatch]), "what he does with the time").toBeUndefined();
   });
 
-  // mutation: sed -i 's/^    pose.feetY = ragdolls.walker.floor.level;/    pose.feetY = 0;/' src/game/engine/engine-onfoot-rest.ts
+  // mutation: sed -i 's/^    pose.feetY = ragdolls.walker.floor.level + HOVER;/    pose.feetY = HOVER;/' src/game/engine/engine-onfoot-rest.ts
   it("when he stands on a stoop or a car's bonnet, then the figure stands as high as he does, not in the street through it", () => {
     for (const level of [0.7, 0.9]) {
       const { rest, run } = stander(level);
       run(20, true);
       expect(rest.drawn, "control: he stands easy").toBe(true);
-      expect(rest.pose.feetY, "the figure's feet (m)").toBeCloseTo(level, 6);
+      expect(rest.pose.feetY, "the figure's feet (m)").toBeCloseTo(level + HOVER, 6);
     }
   });
 
