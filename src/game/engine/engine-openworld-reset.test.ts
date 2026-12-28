@@ -125,6 +125,7 @@ describe("given the open world on a pinned seed that has run for different lengt
     }
   });
 
+  // mutation: sed -i 's/!sight.near(x, z, KERB_KEEP) \&\& sight.unseenFor(sightId, this.seconds)/!sight.near(x, z, KERB_KEEP) \&\& sight.unseenFor(sightId, sight.now)/; s/sight.observe(sightId, x, z, SIGHT_RADIUS, this.seconds)/sight.observe(sightId, x, z, SIGHT_RADIUS)/' src/game/ai/openworld-traffic/kerb-cars.ts
   it("when he is set down far up the road on a machine that keeps up and on one that gives up three quarters of its sim time, then at the same city second the same cars stand in the same places, those he left put away", () => {
     const home = engine["race"]["lobbySlot"](0);
     const two = 2 / QUIET_HZ;
@@ -151,6 +152,8 @@ describe("given the open world on a pinned seed that has run for different lengt
     const pace = engine.pace;
     const now = Reflect.get(pace, "now");
     let tick = 0;
+    // Two steps fill a frame of `two`, on both. Finer ones, which a car being crushed anywhere asks for, would be three, and the slow machine, cut after two, would be set down at an earlier second of the city.
+    pace.pin = true;
     try {
       // A clock that hardly moves cuts no frame; one a second ahead of the deadline's ends each after its two steps.
       Reflect.set(pace, "now", () => (tick += 0.001));
@@ -162,6 +165,7 @@ describe("given the open world on a pinned seed that has run for different lengt
       expect(leftBehind(fast[0]!), "control: cars standing where he set out").toBeGreaterThan(leftBehind(fast[5]!));
       expect(firstMismatch(slow, fast), "the cars, second by second").toBeUndefined();
     } finally {
+      pace.pin = null;
       Reflect.set(pace, "now", now);
     }
   });
