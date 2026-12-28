@@ -14,7 +14,7 @@ import { detCos, detSin, hypot3 } from "../../kernel/physics-core.js";
 import { allocatedBytes, untilQuiet } from "../../kernel/alloc-sample.test-util.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
-import { BACK_DOOR, BAY_WIDTH } from "../../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH, sideDoorAcross } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 
 const map = buildFixtureMap();
@@ -305,6 +305,28 @@ describe("given the city's own map, its 310 buildings inside the walls", () => {
   it("when a bullet's ray leaves a shop two bays wide along its second bay's door line, then it passes: every bay has its doorway", () => {
     expect(Math.round(shop.width / BAY_WIDTH), "control: the shop's bays").toBe(2);
     expect(shotOutOf(shopIndex, doorAcross + BAY_WIDTH, CHEST_UP).index, "the building met").not.toBe(shopIndex);
+  });
+
+  // mutation: sed -i '/^  if (entry.sideDoor === true /d' src/game/ai/civilians/civilian-look.ts
+  it("when a bullet's ray goes along the line of the side door to another's room, out of the building or in from the street, then it passes the street face there, and 0.8 m beside the door it meets it", () => {
+    const hosts = city.places.flatMap((place, index) => (place.sideDoor === true ? [index] : []));
+    expect(hosts.length, "control: buildings with a side door").toBe(2);
+    for (const index of hosts) {
+      const place = city.places[index]!;
+      const line = sideDoorAcross(place.width);
+      expect(shotOutOf(index, line, CHEST_UP).index, `${place.name}: out through it`).not.toBe(index);
+      expect(shotOutOf(index, line - 0.8, CHEST_UP).index, `${place.name}: out beside it`).toBe(index);
+      expect(shotOutOf(index, line, 2.3).index, `${place.name}: out over its top`).toBe(index);
+      const inFrom = (across: number): number => {
+        const [cos, sin] = [detCos(place.yaw), detSin(place.yaw)];
+        const deep = place.depth / 2 + IN_STREET;
+        const ray = eyeAt(place.x + deep * cos + across * sin, place.z - deep * sin + across * cos);
+        aimedAt(ray, place.x + across * sin, EYE_HEIGHT, place.z + across * cos);
+        return placeMet(city, ray, LOOK_REACH, { index: -1, along: Infinity }, true).along;
+      };
+      expect(inFrom(line), `${place.name}: in through it, to the wall at the back (m)`).toBeCloseTo(IN_STREET + place.depth, 3);
+      expect(inFrom(line - 0.8), `${place.name}: in beside it (m)`).toBeCloseTo(IN_STREET, 3);
+    }
   });
 
   it("when a bullet's ray leaves a bar over its door's top, then it meets the wall", () => {

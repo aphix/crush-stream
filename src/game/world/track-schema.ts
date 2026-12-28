@@ -264,6 +264,8 @@ export const TrackSchema = z
         hills: z.array(hill).default([]),
         pits: z.array(pit).default([]),
         cellars: z.array(cellar).default([]),
+        /** Boxes only a camera keeps clear of (`raceSight`): the walls, floors and ceilings of rooms inside a building that nothing else on the course stands for. */
+        eyeWalls: z.array(planRect.extend({ y0: z.number(), y1: z.number() })).default([]),
         /** How far (m) a 2 m terrain cell's triangles may pass one of its own 1 m nodes before the cell is drawn, and driven on, as four 1 m cells: a crest curving a centimetre over a cell, as Havana's does, needs less than the default. */
         fineMiss: z.number().positive().default(0.1),
         plateaus: z.array(plateau).default([]),

@@ -5,7 +5,9 @@ import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { GROUND_PAINT_PREFABS, PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
+import { ownRoomShell, planInterior } from "../world/openworld/interior-plan.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { AISLE_STRIDE, SEAT_STRIDE, type Place } from "../world/openworld/walk-graph.ts";
 import { placeProps } from "../world/placements.ts";
 import { SCENERY_ASSETS } from "../world/scenery-assets/index.ts";
 import { ROAD_DECAL_ASSET } from "../world/scenery-assets/types.ts";
@@ -93,6 +95,57 @@ describe("given the open world's course, its crossings painted on the road", () 
     expect(shots, "control: shots").toBeGreaterThan(1000);
     expect(behind / shots, "share of shots through a wall").toBeLessThan(0.01);
     expect(nearest, "metres from the nearest eye to its subject").toBeGreaterThan(1);
+  });
+
+  /** The shots of whoever stands at `spots` (x, z of each) on `floor`, facing eight ways: how many there are, how many look through one of the rooms' `walls`, and how near (m) the nearest eye is. */
+  function shotsOf(spots: readonly (readonly [number, number])[], floor: number, walls: readonly THREE.Box3[]): { shots: number; behind: number; nearest: number } {
+    const seen = { shots: 0, behind: 0, nearest: Infinity };
+    const met = new THREE.Vector3();
+    for (const [x, z] of spots) {
+      const subject = new THREE.Vector3(x, floor + 1.3, z);
+      for (let facing = 0; facing < 8; facing++) {
+        const yaw = (facing * Math.PI) / 4 + 0.2;
+        const eye = new THREE.Vector3(x - detSin(yaw) * 3.6, floor + 1.9, z - detCos(yaw) * 3.6);
+        new EyeClear().apply(sight, [], subject, eye, Infinity);
+        const away = eye.distanceTo(subject);
+        const line = new THREE.Ray(subject, eye.clone().sub(subject).divideScalar(away));
+        seen.shots++;
+        seen.nearest = Math.min(seen.nearest, away);
+        if (walls.some((wall) => line.intersectBox(wall, met) !== null && met.distanceTo(subject) < away)) seen.behind++;
+      }
+    }
+    return seen;
+  }
+  const lots = layOutLots();
+  const wallsOf = (room: Place): THREE.Box3[] => ownRoomShell(room, lots.places[room.host!]!).map(({ x0, y0, z0, x1, y1, z1 }) => new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)));
+  const ownRooms = lots.places.filter((place) => place.host !== undefined && place.interior !== undefined);
+
+  // mutation: sed -i '/^  for (const { x0, z0, x1, z1, y0, y1 } of track.json.environment.eyeWalls) /d' src/game/present/spectate-cam.ts
+  it("when somebody is on any seat or spot of the club or the parlor, facing any way, then no wall, floor or ceiling is between them and the eye, and it is not in their face", () => {
+    expect(ownRooms.map((room) => room.interior).sort().join(" "), "control: the rooms").toBe("club parlor");
+    for (const room of ownRooms) {
+      const spots: [number, number][] = [];
+      for (let at = 0; at < room.seats!.length; at += SEAT_STRIDE) spots.push([room.seats![at]!, room.seats![at + 1]!]);
+      for (let at = 0; at < room.standSpots!.length; at += 2) spots.push([room.standSpots![at]!, room.standSpots![at + 1]!]);
+      for (const node of room.standRoom!) spots.push([room.aisle![node * AISLE_STRIDE]!, room.aisle![node * AISLE_STRIDE + 1]!]);
+      const plan = planInterior(room);
+      const { shots, behind, nearest } = shotsOf(spots, plan.floors[plan.room]!, wallsOf(room));
+      expect(shots, `${room.name}: control: shots`).toBeGreaterThan(300);
+      expect(behind, `${room.name}: shots through a wall`).toBe(0);
+      expect(nearest, `${room.name}: metres from the nearest eye to its subject`).toBeGreaterThan(1);
+    }
+  });
+
+  // mutation: sed -i 's/(z1 - z0) \/ 2, false, y0, y1));/(z1 - z0) \/ 2, false, -100, 100));/' src/game/present/spectate-cam.ts
+  it("when somebody is on any spot of the shop over the club or under the parlor, then the eye keeps its distance there as in any shop, and does not look through the walls round the stair", () => {
+    for (const room of ownRooms) {
+      const { name, aisle } = lots.places[room.host!]!;
+      const spots = Array.from({ length: aisle!.length / AISLE_STRIDE }, (_, node) => [aisle![node * AISLE_STRIDE]!, aisle![node * AISLE_STRIDE + 1]!] as const);
+      const { shots, behind, nearest } = shotsOf(spots, 0, wallsOf(room));
+      expect(shots, `${name}: control: shots`).toBeGreaterThan(1000);
+      expect(behind, `${name}: shots through a wall`).toBe(0);
+      expect(nearest, `${name}: metres from the nearest eye to its subject`).toBeGreaterThan(3.6);
+    }
   });
 
   it("when a drawn building stands on the chase line, then the eye still moves off the rig's spot inside it", () => {

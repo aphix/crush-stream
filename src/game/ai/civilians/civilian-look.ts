@@ -1,5 +1,5 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import { BACK_DOOR, frontBayWidth, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, frontBayWidth, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
 import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, LOOK_RADIUS, LOOK_REACH, SEATED_CHEST_HEIGHT, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
@@ -91,7 +91,7 @@ const FACE_SLACK = 0.01;
 /**
  * Whether the point `at` m along the ray (in the building's own frame: `_origin`, `_direction`) lies in a doorway of `entry`: in the back door's of a house that has one (`BACK_DOOR`), or on the street face (local x = depth / 2), within a doorway's
  * width of its centre across the face, and between its sill and its top. The doorways are the ones the facade and the room are cut with (`SHOPFRONT`: one set a frontage bay, by the kind of room;
- * a rowhome's sill is its stoop's landing). Only a building with rooms has any.
+ * a rowhome's sill is its stoop's landing), and the side door to a room of its own in the building (`SIDE_DOORWAY`). Only a building with rooms has any.
  */
 function inDoorway(entry: Place, at: number): boolean {
   if (entry.interior === undefined) return false;
@@ -102,6 +102,7 @@ function inDoorway(entry: Place, at: number): boolean {
   const across = _origin[2]! + _direction[2]! * at;
   if (entry.backDoor === true && Math.abs(out + entry.depth / 2) <= FACE_SLACK) return y <= BACK_DOOR.top && Math.abs(across - BACK_DOOR.centre) <= BACK_DOOR.width / 2;
   if (Math.abs(out - entry.depth / 2) > FACE_SLACK) return false;
+  if (entry.sideDoor === true && y <= SIDE_DOORWAY.top && Math.abs(across - sideDoorAcross(entry.width)) <= SIDE_DOORWAY.width / 2) return true;
   const doorways = SHOPFRONT[entry.interior];
   const bayWidth = frontBayWidth(entry.interior);
   const bays = Math.max(1, Math.round(entry.width / bayWidth));
