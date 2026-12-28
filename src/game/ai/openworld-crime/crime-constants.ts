@@ -31,11 +31,9 @@ export const MAX_ROUTE_NODES = 64;
 export const COP_DOWN_SECONDS = 20;
 /** A cop's knock heard this late (s) or later is history: he goes down, but nobody is thrown. */
 export const HEARD_COP_DOWN_LATE_SECONDS = 2;
-/** Paces (m/s): a patrolling cop's walk, a cop's sprint after a suspect, and the sprint a fleeing suspect makes (a drawn share of the span per resident, always slower than the cop). */
+/** Paces (m/s): a patrolling cop's walk and a cop's sprint after a suspect (hers is `runPaceOf`). */
 export const COP_PATROL_SPEED = 1.4;
 export const COP_RUN_SPEED = 4.8;
-export const FLEE_SPEED_MIN = 3.2;
-export const FLEE_SPEED_SPAN = 0.8;
 
 /** A cop sees a suspect within this many metres in a straight line and a runner at a red light within `RED_LIGHT_SIGHT`: the sidewalks' sight lines are short, and the city's walls hold the rest. */
 export const COP_SIGHT = 40;
@@ -58,6 +56,19 @@ export const CROSSING_KERB_SHARE = 0.15;
 export const CROSSING_ALIGNMENT = 0.7;
 /** A cop stops chasing a jaywalker after this long (s): they have walked on and it was only a light. */
 export const JAYWALK_GIVE_UP_SECONDS = 30;
+/** A cop calls out to a suspect this near (m), and cops within `NEAR_COPS_REACH` m of her count as standing there. */
+export const HAIL_REACH = 12;
+export const NEAR_COPS_REACH = 20;
+/** She bolts: the cops about her stand startled this long (s), which is her head start. */
+export const STARTLED_SECONDS = 1;
+/** He stands this far (m) off one who talks back or fights; the talk lasts this long (s), the struggle this long (six blows). */
+export const FACE_GAP = 1.1;
+export const TALK_SECONDS = 6;
+export const STRUGGLE_SECONDS = 3.6;
+/** One who gave up and has had no cop about her this long (s) runs after all. */
+export const LONE_SECONDS = 4;
+/** One who fell over drunk as she ran and lies there this long (s) with no cop come has crept off. */
+export const FALLEN_SECONDS = 20;
 /** A cop this close (m) lays hands on a suspect: an arm's reach plus a shoulder's width. */
 export const BUST_REACH = 1.6;
 /** Seconds the cuffs take (the cuffing clip's length, so the grip and the clip are one number); the arrest is raised when she is let out of the cop's hands: at the cuffs on a map with no police station, else at the station. */
@@ -69,9 +80,9 @@ export const ESCORT_AHEAD_DISTANCE = 12;
 export const ESCORT_ARRIVE = 2;
 /** Led along the street, she is walked to a corner at least this far (m) from where she was cuffed, so the walk away is seen. */
 export const ESCORT_MIN_DISTANCE = 6;
-/** With a police station: she is led to the case's patrol car for at most this long (s), then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway. */
+/** With a police station: she is led to the case's patrol car for at most this long (s), then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
 export const CAR_BOARD_SECONDS = 60;
-export const STATION_ESCORT_SECONDS = 300;
+export const STATION_ESCORT_SECONDS = 600;
 /** A cop's car this near (m) to where he cuffed her stays put and she is led to it; one farther is called to the kerb nearest her; a cop and his suspect within this many metres of the car's driver's door get in. */
 export const HOME_CAR_NEAR = 30;
 export const BOARD_REACH = 0.3;
@@ -88,10 +99,9 @@ export const CAR_STANDING_SPEED = 0.5;
 /** A patrol car with a suspect aboard that has not come to the station in this long (s) stops where it can and lets them out there. */
 export const CONVEY_GIVE_UP_SECONDS = 90;
 
-/** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; each one keeps attacking with this chance (a seeded draw of their fight). */
+/** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; what each does then is his own will (`willOf`). */
 export const FIGHT_WARN_REACH = 6;
 export const WARN_SECONDS = 2;
-export const RESIST_CHANCE = 0.35;
 
 /** A flight is planned round the cops: a node within this many metres of one is feared (linearly less to nothing at the edge), at the path finder's weight. */
 export const DANGER_RADIUS = 30;
@@ -102,10 +112,16 @@ export const FLEE_REPLAN_STEPS = 10;
 /** A suspect at their hiding place's door (m) is inside; a cop this close (m) to it searches the alley. */
 export const HIDE_ARRIVE = 1;
 export const HIDE_SEARCH_REACH = 3;
-/** A cop at the door finds the hider with this chance (one seeded draw per case); the search is given up after `SEARCH_SECONDS` of hiding, a flight with no hiding place after `FLEE_GIVE_UP_SECONDS`. */
+/** A runner nobody has had in sight for this long (s) may slip indoors, one for this long is lost to the cops, who run for where they last saw her once that is `TRAIL_SECONDS` ago. */
+export const UNSEEN_SECONDS = 2;
+export const OUT_OF_SIGHT_SECONDS = 18;
+export const TRAIL_SECONDS = 4;
+/** The society hears that somebody ran a few seconds late (`EVENT_LEAD_TICKS`): the law does not take her for a free woman before this long (s). */
+export const RAN_HEARD_SECONDS = 9;
+/** A cop at the door finds the hider with this chance (one seeded draw per case); the search is given up after `SEARCH_SECONDS` of hiding, any flight after `FLEE_GIVE_UP_SECONDS`. */
 export const FIND_CHANCE = 0.6;
 export const SEARCH_SECONDS = 25;
-export const FLEE_GIVE_UP_SECONDS = 90;
+export const FLEE_GIVE_UP_SECONDS = 150;
 /** A hiding place must be this much (m) nearer the suspect than the nearest cop to be run for; else the flight takes the farthest street corner from the cops. */
 export const HIDE_LEAD = 5;
 /** The farthest-corner choice caps a cop gap at this many metres and charges this share of a metre of lead per metre run. */
@@ -164,7 +180,7 @@ export const IMPOUND_SECONDS = 10;
 export const CAR_LINGER_SECONDS = 8;
 
 /** Seeded draw streams: one per kind of choice, so adding one never moves another. */
-export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, flee: 3, find: 4, resist: 5, hothead: 6, patrolPause: 7, fleeCorner: 8 } as const;
+export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11 } as const;
 /** A draw's hash input: the seed's low bits, the stream and the index scaled apart so no two choices share an input. */
 export const DRAW_SEED_MASK = 0xffff;
 export const DRAW_SEED_SCALE = 0.01;

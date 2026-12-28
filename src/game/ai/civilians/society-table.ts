@@ -119,7 +119,8 @@ function distanceBetween(state: CityState, from: number, to: number): number {
   return hypot2(placeX[to]! - placeX[from]!, placeZ[to]! - placeZ[from]!);
 }
 
-function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
+/** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
+export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
   return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1;
 }
 

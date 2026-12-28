@@ -172,6 +172,8 @@ export const ACTIVITIES = {
   howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${ACTS}readStreetAct`] },
   hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${ACTS}readStreetAct`] },
   wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  // PersonCore: suspects with a will of their own
+  handsUp: { about: "standing with both hands up before a cop", words: "giving up to the police", clip: 0, launch: LAW },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -183,6 +185,7 @@ type EventKindRow = Row & { readonly remark: string | null; readonly brain: Laun
 const EVENTS = "ai/civilians/civilian-events.ts#";
 const REACT = "ai/civilians/society-reactions.ts#";
 const ALARM = "ai/civilians/society-alarm.ts#";
+const CHASE = "ai/civilians/society-chase.ts#";
 const SECOND_PARTY: Launch = [`${EVENTS}queueEvents`];
 
 export const EVENT_KINDS = {
@@ -216,6 +219,10 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // PersonCore: suspects with a will of their own
+  ran: { about: "a suspect ran from the police", remark: "the chase", brain: [`${CHASE}applyRan`, `${REACT}releaseFightPartner`] },
+  gotAway: { about: "the police lost a suspect", remark: null, brain: [`${CHASE}applyGotAway`] },
+  resisted: { about: "a suspect fought the cop who laid hands on her", remark: "the fight with the cop", brain: [`${CHASE}applyResisted`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -304,6 +311,10 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // PersonCore: suspects with a will of their own
+  ranFromPolice: { about: "ran from the police", mood: M.worried, stress: 0.15 },
+  gotAway: { about: "got away from the police", mood: M.happy, stress: -0.1 },
+  foughtPolice: { about: "fought a cop", mood: M.angry, stress: 0.15 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */

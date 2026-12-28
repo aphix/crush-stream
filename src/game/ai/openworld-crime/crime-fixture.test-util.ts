@@ -9,7 +9,9 @@ import { carDoorSpot } from "../civilians/civilian-car-door.ts";
 import type { ArrestCars } from "./arrests.ts";
 import { CrimeScene, type CrimePorts } from "./crime-scene.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
-import type { FootArrestPorts, LineOfSight, Spot, Walk } from "./offence-source.ts";
+import type { FootArrestPorts, LineOfSight, Nerve, Spot, Walk } from "./offence-source.ts";
+import { blankNerve, CASE_KIND } from "./case-table.ts";
+import { WILL } from "./suspect-will.ts";
 
 /** Nodes of the line city, 10 m apart from x = 0 to x = 120 on z = 0. */
 export const LINE_NODES = 13;
@@ -69,6 +71,35 @@ export class FixtureOffences {
   /** Which way along the street each resident faces (+1 east, -1 west), and whether a car has run them down. */
   readonly facing = new Float64Array(RESIDENTS).fill(1);
   readonly hurt = new Uint8Array(RESIDENTS);
+
+  /** What each resident does about the police where a row says so (`WILL`); else one wanted for a crime runs and anyone else gives up. */
+  readonly wills = new Uint8Array(RESIDENTS);
+  /** What each resident is made of: average and sober until a row says otherwise. */
+  readonly nerves: readonly Nerve[] = Array.from({ length: RESIDENTS }, blankNerve);
+  /** The node at each resident's own door (-1: none). */
+  readonly homes = new Int32Array(RESIDENTS).fill(-1);
+
+  nerveOf(resident: number, _seconds: number, out: Nerve): void {
+    Object.assign(out, this.nerves[resident]!);
+  }
+
+  willOf(resident: number, kind: number): number {
+    if (this.wills[resident] !== WILL.none) return this.wills[resident]!;
+    return kind === CASE_KIND.crime ? WILL.runs : WILL.givesUp;
+  }
+
+  homeNode(resident: number): number {
+    return this.homes[resident]!;
+  }
+
+  isOpen(): boolean {
+    return true;
+  }
+
+  /** What the society does with the host's word that the resident ran: wanted for it, out of the fight. */
+  applyRan(resident: number): void {
+    this.wantedUntil[resident] = FAR_TICK;
+  }
 
   wanted(resident: number, tick: number): boolean {
     return tick < this.wantedUntil[resident]!;
@@ -184,6 +215,10 @@ export type Harness = {
   jaywalks: Bust[];
   /** Foot cops the host's hit test ran down (cop number and crowd second), and the engine's cars it tests. */
   copDowns: Bust[];
+  /** Who ran, who got away and who fought a cop, by the host's word. */
+  rans: Bust[];
+  gotAways: Bust[];
+  resisteds: Bust[];
   /** The rides and alightings the host told the engine of. */
   rodes: Ride[];
   alighteds: Ride[];
@@ -221,6 +256,9 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const busts: Bust[] = [];
   const jaywalks: Bust[] = [];
   const copDowns: Bust[] = [];
+  const rans: Bust[] = [];
+  const gotAways: Bust[] = [];
+  const resisteds: Bust[] = [];
   const rodes: Ride[] = [];
   const alighteds: Ride[] = [];
   const footBusts: number[] = [];
@@ -240,6 +278,12 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     },
     jaywalked: (resident, seconds) => void jaywalks.push({ resident, seconds }),
     copDown: (cop, seconds) => void copDowns.push({ resident: cop, seconds }),
+    ran: (resident, seconds) => {
+      rans.push({ resident, seconds });
+      offences.applyRan(resident);
+    },
+    gotAway: (resident, seconds) => void gotAways.push({ resident, seconds }),
+    resisted: (resident, seconds) => void resisteds.push({ resident, seconds }),
     rode: (resident, car, seconds) => void rodes.push({ resident, car, seconds }),
     alighted: (resident, car, seconds) => void alighteds.push({ resident, car, seconds }),
     footArrest: {
@@ -265,7 +309,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */

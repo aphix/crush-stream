@@ -277,6 +277,21 @@ const CUFFED: ClipSpec = {
   tracks: [...cuffedArms(), hold(CHANNEL.headPitch, CUFFED_HEAD), loop(CHANNEL.headYaw, 6.4, 0, 0, 2, 0, 2.8, 0.25, 4, 0.25, 4.8, 0, 6.4, 0)],
 };
 
+/** Before a cop: both hands up beside her head, open to him, the head a little down, a look at him. */
+const HANDS_UP: ClipSpec = {
+  blendIn: 0.35,
+  blendOut: BLEND.usual,
+  stands: true,
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => loop(channel, 3.4, 0, 1.6, 1.7, 1.57, 3.4, 1.6)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.2)),
+    hold(CHANNEL.headPitch, 0.12),
+    ...breath(),
+  ],
+};
+
 /** The cop behind her works the cuffs: both hands on her wrists, his main one turning them. */
 const ARRESTING: ClipSpec = {
   blendIn: 0.25,
@@ -554,4 +569,5 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   recoil: RECOIL,
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,
+  handsUp: HANDS_UP,
 };
