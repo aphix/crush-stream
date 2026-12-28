@@ -233,7 +233,7 @@ describe("a patrol car brakes for a car in its way", () => {
     let closest = Infinity;
     for (let step = 0; step < 20 / CRIME_STEP_SECONDS; step++) {
       runFor(run, CRIME_STEP_SECONDS);
-      expect(run.scene.patrol!.wheel[0], "control: he has the wheel himself").toBe(1);
+      expect(run.scene["patrol"]!.wheel[0], "control: he has the wheel himself").toBe(1);
       const patrolCar = street.snaps[PATROL_CAR_INDEX]!;
       closest = Math.min(closest, hypot2(street.snaps[blocker]!.x - patrolCar.x, street.snaps[blocker]!.z - patrolCar.z));
     }
@@ -324,7 +324,7 @@ describe("given a police car at 10 m/s and somebody on foot near it", () => {
     street.people.x[0] = x;
     street.people.z[0] = z;
     const out = { ...idleDrive(), throttle, steer };
-    brakeForPeople(street, { ...blankAiCar(0), vz: speed }, out);
+    brakeForPeople(street, { ...blankAiCar(0), vz: speed }, 0, 200, out);
     return out;
   }
 
@@ -349,7 +349,7 @@ describe("given a police car at 10 m/s and somebody on foot near it", () => {
     }
   });
 
-  // mutation: sed -i 's/ out.throttle < 0) >= / false) >= /' src/game/ai/openworld-crime/pursuit-driver.ts
+  // mutation: sed -i 's/ out.throttle < 0, aimX, aimZ) >= / false, aimX, aimZ) >= /' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when it backs off and he stands behind it, then it stays where it is, and one ahead does not keep it from backing off", () => {
     expect(pedalsWith(0, -4, 0, -1, 0).throttle, "behind it").toBe(0);
     expect(pedalsWith(0, 4, 0, -1, 0).throttle, "ahead of it").toBe(-1);

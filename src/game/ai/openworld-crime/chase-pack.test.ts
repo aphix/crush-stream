@@ -93,7 +93,7 @@ describe("given a player the whole force hunts who gets out of sight", () => {
 });
 
 describe("given somebody standing in a hunting car's way", () => {
-  // mutation: sed -i 's/^    brakeForPeople(this.street, self, out);//' src/game/ai/openworld-crime/chase-pack.ts
+  // mutation: sed -i 's/ Math.max(0, near - PERSON_GAP))/ 999)/' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when it comes at him from eighty metres off, then it stops for him: the pack runs nobody down", () => {
     const { run, car } = chased(CHASE_STEP.pack, 1, cityHunters, -40);
     const street = run.street!;
