@@ -9,8 +9,10 @@ export type Nerve = { aggression: number; neuroticism: number; thrill: number; s
 export const WARY = { lets: 0, locks: 1, leaves: 2 } as const;
 export const COMPANY = { drivesOn: 0, getsOut: 1, sendsOut: 2 } as const;
 
+/** One paid to drive is not in it for the thrill. */
+const BY_THE_BOOK = 0.3;
 /** Whoever drives for the police or the city: he does not let go. */
-const TRAINED: Readonly<Nerve> = { aggression: 0.8, neuroticism: 0.1, thrill: 0.3, strength: 0.85 };
+const TRAINED: Readonly<Nerve> = { aggression: 0.8, neuroticism: 0.1, thrill: BY_THE_BOOK, strength: 0.85 };
 /** A driver the city's rows do not name. */
 const UNNAMED: Readonly<Nerve> = { aggression: 0.45, neuroticism: 0.55, thrill: 0.5, strength: 0.5 };
 
@@ -36,7 +38,9 @@ export function nerveOf(state: CityState, resident: number, trained: boolean, ou
   return out;
 }
 
-const fearOf = (nerve: Readonly<Nerve>): number => 0.6 * nerve.neuroticism + 0.4 * (1 - nerve.aggression) - 0.2 * (nerve.thrill - 0.5);
+/** The share of a driver's fear that is his nerves; the rest is how mild he is. */
+const NERVES_IN_FEAR = 0.6;
+const fearOf = (nerve: Readonly<Nerve>): number => NERVES_IN_FEAR * nerve.neuroticism + (1 - NERVES_IN_FEAR) * (1 - nerve.aggression) - 0.2 * (nerve.thrill - 0.5);
 
 /** Whether he lets his car go at the first pull, rather than hold on to the wheel. `threat`: the one at his door has a gun, or did harm just now. */
 export function givesUp(nerve: Readonly<Nerve>, threat: boolean): boolean {

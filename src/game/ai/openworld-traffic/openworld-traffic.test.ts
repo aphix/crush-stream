@@ -82,6 +82,20 @@ describe("given traffic rebuilt on the same sight field (a new crowd key mid-ses
     expect(sight.releases[0]!.first, "first id given back").toBe(sight.claims[0]!.first);
     expect(sight.releases[0]!.count, "ids given back").toBe(sight.claims[0]!.count);
   });
+
+  // mutation: sed -i 's/ if (ports.seated(id) || ports.ridden(id)) first = id + 1;/ if (ports.seated(id)) first = id + 1;/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when it is let go and starts again while a player rides beside the driver of a car, then the car is left to him: not put away, and none of the new pool's", () => {
+    const field = quietField();
+    const before = makeTraffic(field, { movers: 2, kerb: 2 });
+    const ridden = field.cars[2]!;
+    field.ports.place(2, 0, 0, 0, 0);
+    field.ridden.add(2);
+    before.dispose();
+    expect(ridden.group.visible, "on the street once the old city is gone").toBe(true);
+    const after = makeTraffic(field, { movers: 2, kerb: 2 });
+    expect(ridden.group.visible, "on the street once the new one has started").toBe(true);
+    expect(after.owns(2), "the new pool's").toBe(false);
+  });
 });
 
 describe("given the open world's traffic on a field with the local player's car", () => {
@@ -316,7 +330,8 @@ describe("given a resident whose car stands at the kerb near a player and then d
     const kerbId = carAt(field, traffic, spot);
     expect([traffic.occupantAt(kerbId, SEAT_DRIVER), traffic.isEmptyCar(kerbId)], "nobody in it").toEqual([-1, true]);
     seated.driver = HOUSEMATE;
-    expect([traffic.occupantAt(kerbId, SEAT_DRIVER), traffic.isEmptyCar(kerbId)], "she has got in").toEqual([HOUSEMATE, false]);
+    expect(traffic.occupantAt(kerbId, SEAT_DRIVER), "she has got in").toBe(HOUSEMATE);
+    expect(traffic.isEmptyCar(kerbId), "empty with her in it").toBe(false);
     expect(traffic.occupantAt(kerbId, SEAT_DRIVER + 1), "beside her").toBe(-1);
     const car = traffic.spawnDrivenCar(RESIDENT, spot, traffic.nearestSpot(WORK.x, WORK.z))!;
     expect(traffic.occupantAt(car.index, SEAT_DRIVER), "on the road").toBe(HOUSEMATE);

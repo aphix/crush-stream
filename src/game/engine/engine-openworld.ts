@@ -82,7 +82,7 @@ import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
-import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
@@ -517,7 +517,7 @@ export class OpenWorldDirector {
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
-    this.people = new CarPeople(() => ports.seatTable());
+    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1);
     this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
@@ -832,7 +832,8 @@ export class OpenWorldDirector {
   /** Host: resident `resident` goes for whoever stands at (x, z), if she is on her feet within `reach` m of him. */
   goFor(resident: number, x: number, z: number, reach: number): void {
     const { crowd } = this;
-    if (crowd === null || resident < 0 || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
+    // The city can have been made again since she was hauled out: then her number is somebody else's.
+    if (crowd === null || resident < 0 || !isOutOfCar(crowd.state, resident, this.crowdTime()) || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 

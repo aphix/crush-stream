@@ -16,6 +16,7 @@ import { createCityState } from "./society.ts";
 
 const SEED = 7;
 const NO_LOG = new Float64Array(0);
+const RUBBISH = 7;
 
 /** The guest `joiner` lives on beside the host for a game day, hearing his log with every step; the first field they differ in after it. */
 function aDayOn(city: BusyCity, joiner: CivilianCrowd): string | null {
@@ -32,7 +33,6 @@ describe("given a host's city of 150 people on its fifth day, its event log long
 
   // mutation: sed -i 's/const log = remote.init(seed, map, playableResidents, signals, city);/const log = remote.init(seed, map, playableResidents, signals);/' src/game/ai/civilians/civilian-crowd.ts
   // mutation: sed -i 's/^  outOfCars,/  outOfCars: DERIVED,/' src/game/ai/civilians/city-fields.ts
-  // mutation: sed -i 's/^  events,/  events: DERIVED,/' src/game/ai/civilians/city-fields.ts
   it("when a guest joins from the city as it stands, then his is the host's in every field at that tick and a game day later; one who has only the log is in another city", () => {
     const { host, seconds } = city;
     expect(host.eventLog().length, "control: the log is full").toBe(EVENT_LOG_CAPACITY * EVENT_TRIPLE);
@@ -65,6 +65,19 @@ describe("given a host's city of 60 people on its first day, its event log not y
   });
 });
 
+const SCRATCH = new Set(Object.entries(CITY_FIELDS).flatMap(([name, what]) => (what === "scratch" ? [name] : [])));
+
+/** Rubbish in every number of `state` that `CITY_FIELDS` calls scratch: a key that fits nothing in a cache, a number nobody meant elsewhere. */
+function fillScratch(state: CityState): void {
+  for (const [name, value] of Object.entries(state)) {
+    if (!SCRATCH.has(name)) continue;
+    if (value instanceof Float32Array || value instanceof Float64Array) value.fill(NaN);
+    else if (value instanceof Int32Array || value instanceof Uint16Array || value instanceof Uint8Array) value.fill(RUBBISH);
+    else if (typeof value === "number") Object.assign(state, { [name]: RUBBISH });
+    else if (typeof value === "boolean") Object.assign(state, { [name]: !value });
+  }
+}
+
 describe("given what a city's state is", () => {
   // mutation: sed -i '/^  fear: table/d' src/game/ai/civilians/city-fields.ts
   it("when its fields are listed, then each is either sent to who joins or named as made, derived, scratch or a machine's own", () => {
@@ -73,7 +86,17 @@ describe("given what a city's state is", () => {
     expect(Object.keys(CITY_FIELDS).filter((name) => !(name in state)).join(", "), "fields CITY_FIELDS has that are gone").toBe("");
   });
 
+  // mutation: sed -i '/^  workOutNeeds(state, resident, tick);/d' src/game/ai/civilians/society-out-of-car.ts
+  it("when all that is called scratch is filled with rubbish after every step, then a busy city lives its day as another does: nobody reads there what was left from before", () => {
+    const plain = new BusyCity(60, SEED);
+    const spoiled = new BusyCity(60, SEED);
+    plain.live(DAY_SECONDS);
+    spoiled.live(DAY_SECONDS, () => fillScratch(spoiled.host.state));
+    expect(cityDifference(plain.host.state, spoiled.host.state)).toBe(null);
+  });
+
   // mutation: sed -i 's/^  hiddenUntilTick: table.*/  hiddenUntilTick: DERIVED,/' src/game/ai/civilians/city-fields.ts
+  // mutation: sed -i 's/^  events,/  events: DERIVED,/' src/game/ai/civilians/city-fields.ts
   it("when busy cities of two seeds are packed every six game hours for four days, then not one is refused, and each comes out as it went in", () => {
     for (const seed of [3, 23]) {
       const city = new BusyCity(60, seed);

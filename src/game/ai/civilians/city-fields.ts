@@ -403,6 +403,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   startWeekday: MADE,
   capacity: MADE,
   targetPopulation: MADE,
+  noFear: MADE,
   signals: MADE,
   transit: MADE,
 
@@ -444,7 +445,6 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   signMark: SCRATCH,
   signChangeCount: SCRATCH,
   finder: SCRATCH,
-  noFear: SCRATCH,
   scratchPath: SCRATCH,
   carPath: SCRATCH,
   alarmSlots: SCRATCH,

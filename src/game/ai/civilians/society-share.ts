@@ -28,7 +28,8 @@ import { cutDwellForDuty, cutDwellForShift, doorTick, onFoot, planLeg } from "./
 import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { dwellTicksOf } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
-import { boardTicks, carSeatOf, dropCarLeg, metresBetweenNodes, rideAlong } from "./society-cars.ts";
+import { boardTicks } from "./civilian-leg.ts";
+import { carSeatOf, dropCarLeg, metresBetweenNodes, rideAlong } from "./society-cars.ts";
 import { hasTimeBeforeShift, mindsChildren, NOT_FREE } from "./society-children.ts";
 import { goesByBus } from "./society-bus.ts";
 import { clearWaits } from "./society-crossing.ts";

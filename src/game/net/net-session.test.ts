@@ -6,6 +6,7 @@ import { makeCar } from "../contact/crash-scenarios.test-util.ts";
 import { DEFAULT_RACE_OPTIONS, type RaceCommand, type RaceOptions, type RacePhase, type RaceSnapshot } from "../match/types.ts";
 import { INPUT_BYTES, type Reel } from "../match/highlights.ts";
 import * as codec from "./codec.ts";
+import { MSG } from "./codec.ts";
 import { NetPlay } from "./net-play.ts";
 import { carLayout } from "./car-pose.ts";
 import type { CrowdLink, HostRoom, NetStatus, NetTx } from "./net-ports.ts";

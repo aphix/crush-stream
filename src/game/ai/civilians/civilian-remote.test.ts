@@ -151,10 +151,10 @@ describe("given the brain in a worker thread and the same brain computing in the
   });
 });
 
-describe("given a guest's brain in a worker thread that starts from the city a host packed at tick 1400, with a wreck in it that is still to be heard of", () => {
+describe("given a guest's brain in a worker thread that starts from the city a host packed at tick 1306, with a wreck of tick 1300 in it that has yet to come true", () => {
   // mutation: sed -i 's/signals, city: copy }, copy === null/signals, city: null }, copy === null/' src/game/ai/civilians/civilian-remote.ts
   it("when the next 400 ticks are taken, then every answer comes from the worker and is the one the host's brain has", async () => {
-    const from = 1400;
+    const from = 1306;
     const ticks = 400;
     const host = CivilianRemote.open(noFailure);
     host.init(SEED, buildFixtureMap(), RESIDENTS);

@@ -12,6 +12,7 @@ import {
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
+import { longestWalkOutTicks } from "./society-aisle.ts";
 
 /** What `fillClosedPlaces` reads of the city: the clock's start, when each place re-opens after a wreck, and its weight in each hour (1 and over open). */
 type HoursState = Pick<CityState, "startHour" | "closedUntilTick"> & { venues: Pick<CityState["venues"], "hourWeight"> };
@@ -43,4 +44,32 @@ export function staffTicksLeft(state: CityState, place: number, tick: number, li
   if (sinceOpening < open) return Math.min(limit, open - sinceOpening);
   const toOpening = TICKS_PER_GAME_DAY - sinceOpening;
   return toOpening <= SHIFT_OPEN_LEAD_MINUTES * TICKS_PER_GAME_MINUTE ? Math.min(limit, toOpening + open) : 0;
+}
+
+/** Whether `place` is within its opening hours at `tick`: the reading its sign shows (`fillClosedPlaces`). */
+export function withinHours(state: CityState, place: number, tick: number): boolean {
+  return state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hourOfDay(tick, state.startHour)]! >= 1;
+}
+
+/** Customers leave a place over its last this many ticks open, each by her number, so they do not all come out of its door at once. */
+export const CLOSING_STAGGER_TICKS = 30;
+
+/** Ticks from `tick` until `place` is outside its hours, at most `limit`: how long customer `resident` may stay in it (she leaves a little early, by her number). 0: it is shut now. */
+function ticksOpen(state: CityState, place: number, resident: number, tick: number, limit: number): number {
+  let at = tick;
+  while (at - tick < limit) {
+    if (!withinHours(state, place, at)) return at === tick ? 0 : Math.max(1, at - tick - (resident % CLOSING_STAGGER_TICKS));
+    at += TICKS_PER_GAME_HOUR - ((at + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR);
+  }
+  return limit;
+}
+
+/**
+ * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
+ * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
+ */
+export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
+  const works = place === state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.work];
+  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : works ? staffTicksLeft(state, place, arrive, ticks) : ticks;
+  return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
 }
