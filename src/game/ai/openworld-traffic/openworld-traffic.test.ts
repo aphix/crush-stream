@@ -246,7 +246,7 @@ describe("given a resident whose car stands at the kerb near a player and then d
     const HOUSEMATE = RESIDENT + 1;
     const field = new FakeField();
     const seated = { driver: -1 };
-    const feed = { ...emptyFeed(8), aboard: { at: (owner: number, seat: number) => (owner === RESIDENT && seat === SEAT_DRIVER ? seated.driver : -1) } };
+    const feed = { ...emptyFeed(8), aboard: { at: (owner: number, seat: number) => (owner === RESIDENT && seat === SEAT_DRIVER ? seated.driver : -1), about: () => -1 } };
     const traffic = makeTraffic(field, { movers: 4, kerb: 4 }, feed, [homeAt(HOME.x, HOME.z)]);
     field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
     feed.parked.count = 1;

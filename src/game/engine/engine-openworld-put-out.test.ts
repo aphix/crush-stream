@@ -42,7 +42,8 @@ function drivenBy(driver: number): { id: number; door: THREE.Vector3 } {
   const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
   const car = rig.cars()[index]!;
   car.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
-  world()["feed"]!.aboard!.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  world().people.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  if (driver >= 0) world().people.note(traffic());
   return { id: index, door: doorSpot(car, new THREE.Vector3()) };
 }
 

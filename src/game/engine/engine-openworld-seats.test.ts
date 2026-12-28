@@ -42,7 +42,7 @@ interface Fixture {
   cars: DeformableCar[];
   places: Map<number, ActorPlace>;
   taken: number[];
-  state: { self: number; peers: Set<number>; parked: Set<number>; spare: number; gas: number; now: number; active: boolean };
+  state: { self: number; peers: Set<number>; parked: Set<number>; spare: number; gas: number; now: number; active: boolean; city: Map<number, number> };
   seats: OpenWorldSeats;
   table: SeatTable;
 }
@@ -52,7 +52,7 @@ function fixture(): Fixture {
   const cars = STYLES.map((id, i) => carAt(id, i * SPACING_M));
   const places = new Map<number, ActorPlace>();
   const taken: number[] = [];
-  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), spare: -1, gas: 0, now: 0, active: true };
+  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), spare: -1, gas: 0, now: 0, active: true, city: new Map<number, number>() };
   const seats = new OpenWorldSeats({
     cars: () => cars,
     poles: () => [],
@@ -66,6 +66,7 @@ function fixture(): Fixture {
     self: () => state.self,
     guest: () => false,
     canTake: (car) => state.parked.has(car),
+    cityMask: (car) => state.city.get(car) ?? 0,
     spare: (_x, _z, kept) => (kept(state.spare) ? -1 : state.spare),
     taken: (car) => void taken.push(car),
     gas: () => state.gas,
@@ -126,6 +127,18 @@ describe("given a room whose players each sit in their own car and a parked seda
     walkUp(f, 3, 0, PASSENGER_DOOR);
     for (const actor of [1, 2, 3]) expect(f.seats.getIn(actor, 0), `actor ${actor}`).toBe(SEATS_NOTICE.none);
     expect([f.table.seatOf(1), f.table.seatOf(2), f.table.seatOf(3)], "front passenger, rear driver's side, rear other side").toEqual([1, 2, 3]);
+  });
+
+  // mutation: sed -i 's/^    return this.table.takenMask(car) | this.ports.cityMask(car);/    return this.table.takenMask(car);/' src/game/engine/engine-openworld-seats.ts
+  it("when somebody of the city's sits beside the wheel and another behind it, then the second player gets the last free seat of the four, and a third is refused", () => {
+    const f = fixture();
+    f.state.city.set(0, 0b0110);
+    walkUp(f, 1, 0, PASSENGER_DOOR);
+    walkUp(f, 2, 0, PASSENGER_DOOR);
+    expect(f.seats.getIn(1, 0), "the second player").toBe(SEATS_NOTICE.none);
+    expect(f.table.seatOf(1), "his seat").toBe(3);
+    expect(f.seats.getIn(2, 0), "the third").not.toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(2), "in no car").toBe(-1);
   });
 
   it("when a third gets in beside two in a pickup, which has no rear row, then he is refused and the table does not change", () => {
@@ -260,6 +273,7 @@ describe("given players seated in a car", () => {
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      cityMask: () => 0,
       spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,
@@ -646,6 +660,7 @@ describe("given a guest at the wheel of his own car", () => {
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      cityMask: () => 0,
       spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,

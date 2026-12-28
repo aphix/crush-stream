@@ -19,6 +19,8 @@ type OutWorld = {
   traffic: OpenWorldTraffic;
   bodies: OpenWorldBodies | null;
   car: DeformableCar;
+  /** The resident in `seat` of car `carIndex`, -1 for none (`CarPeople.occupantAt`). */
+  occupantAt(carIndex: number, seat: number): number;
   /** The x sign of a door of car `carIndex` with room to come out by, `side`'s first (the far one too for a front seat: `mayCross`); 0 for none. */
   exitSide(carIndex: number, side: number, mayCross: boolean): number;
   /** Who is drawn at the wheel of car `carIndex` when no resident is. */
@@ -59,7 +61,7 @@ function leaveWheel(world: OutWorld, carIndex: number, side: number): void {
 /** `OpenWorldDirector.putOut` for a car nobody of the players drives. */
 export function putOut(world: OutWorld, carIndex: number, seat: number, how: number, at: { x: number; z: number } | null): number {
   const { crowd, traffic, car } = world;
-  const resident = traffic.occupantAt(carIndex, seat);
+  const resident = world.occupantAt(carIndex, seat);
   if (resident < 0 && (seat !== SEAT_DRIVER || traffic.isEmptyCar(carIndex))) return NOBODY;
   const thrownAlready = seat === SEAT_DRIVER && car.driverOut !== null;
   const own = seatDoorSide(seat);

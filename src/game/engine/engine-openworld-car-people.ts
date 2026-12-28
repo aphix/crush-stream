@@ -1,0 +1,184 @@
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { residentDraws } from "../ai/civilians/civilian-draws.ts";
+import { lookOf } from "../ai/civilians/civilian-look-word.ts";
+import { marksWord } from "../ai/civilians/civilian-marks.ts";
+import { canDriveAbout, CarsAboard, isUnseenAtHome } from "../ai/civilians/society-aboard.ts";
+import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
+import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { dressOfLook } from "../present/civilian-dress.ts";
+import type { DriverLook } from "../present/driver-look.ts";
+import { MAX_CARS } from "../scenes/fleet.ts";
+import type { SeatTable } from "../scenes/seat-table.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
+import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
+
+const NOBODY = -1;
+/** By car, who drives it about town when nobody had time for it: a driver without a name. */
+const NAMELESS = -2;
+/** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides; one after the other this far apart (s). */
+const STANDS_SPEED = 1;
+const LONGEST_SLIDE = 4;
+const NEXT_OUT_SECONDS = 0.7;
+
+/** Has whoever sits in `seat` of car `carIndex` get out of it; false when she cannot. */
+type GetOut = (carIndex: number, seat: number) => boolean;
+
+/**
+ * Who of the city sits in its cars, on every machine: the host's traffic says whose each car is and who drives one about town (`SeatTable.cityCar`, told to every guest), and the rows, which every machine has, say who of a car's people
+ * has got in and sits where. And, on the host, getting them out of a car that is wrecked or left by its driver.
+ */
+export class CarPeople {
+  private readonly table: () => SeatTable;
+  private crowd: CivilianCrowd | null = null;
+  private seats: CarsAboard | null = null;
+  /** Host: by car, who drives it about town. */
+  private readonly drivers = new Int16Array(MAX_CARS).fill(NOBODY);
+  /** By car, who was last at its wheel, for the figure a crash throws out of it. */
+  private readonly lastDriver = new Int16Array(MAX_CARS).fill(NOBODY);
+  /** Host: by car, the seconds until the next of its people gets out of it (`letOut`); 0 while nobody has to. */
+  private readonly outIn = new Float64Array(MAX_CARS);
+  /** By resident, her dress and what it was made from: another object once either changes (`SeatedDrivers` tells two looks apart by them). */
+  private readonly dresses = new Map<number, { look: number; marks: number; dress: DriverLook }>();
+
+  constructor(table: () => SeatTable) {
+    this.table = table;
+  }
+
+  start(crowd: CivilianCrowd): void {
+    this.stop();
+    this.crowd = crowd;
+    this.seats = new CarsAboard(crowd.state);
+  }
+
+  stop(): void {
+    this.crowd = null;
+    this.seats = null;
+    this.drivers.fill(NOBODY);
+    this.lastDriver.fill(NOBODY);
+    this.outIn.fill(0);
+    this.dresses.clear();
+  }
+
+  /** What the host's traffic asks of it (`CommuterFeed.aboard`). */
+  at(owner: number, seat: number): number {
+    return this.seats?.at(owner, seat) ?? NOBODY;
+  }
+
+  /** Host: who drives car `carIndex` about town, -1 for nobody with a name. */
+  about(carIndex: number): number {
+    return this.namedAbout(this.drivers[carIndex] ?? NOBODY);
+  }
+
+  /** The rows as they stand now: once a step on the host, once a frame on a guest. */
+  read(): void {
+    if (this.crowd !== null) this.seats?.read(tickAt(this.crowd.crowdSeconds));
+  }
+
+  /** Host, once a step: whose each of `traffic`'s cars is, and who drives those that go about town, into the table every machine has. */
+  note(traffic: OpenWorldTraffic): void {
+    const table = this.table();
+    for (let car = 0; car < MAX_CARS; car++) {
+      const owner = traffic.cityOwnerOf(car);
+      if (!traffic.goesAbout(car)) this.drivers[car] = NOBODY;
+      else if (this.drivers[car] === NOBODY) this.drivers[car] = this.pick(car);
+      const driver = this.drivers[car]!;
+      // A player who takes a car with people of the city in the back has them along.
+      if (owner < 0 && table.driverOf(car) >= 0 && this.takenMask(car) !== 0) continue;
+      table.setCityCar(car, owner >= 0 ? owner * 2 : driver >= 0 ? driver * 2 + 1 : NOBODY);
+    }
+  }
+
+  /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
+  occupantAt(carIndex: number, seat: number): number {
+    const table = this.table();
+    const code = table.cityCar(carIndex);
+    if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;
+    const resident = Math.floor(code / 2);
+    if (code % 2 === 0) return this.at(resident, seat);
+    return seat === SEAT_DRIVER ? this.namedAbout(resident) : NOBODY;
+  }
+
+  /** Bit by bit, the seats of car `carIndex` people of the city sit in: no player gets one of them. */
+  takenMask(carIndex: number): number {
+    let mask = 0;
+    for (let seat = 0; seat < MAX_SEATS; seat++) if (this.occupantAt(carIndex, seat) >= 0) mask |= 1 << seat;
+    return mask;
+  }
+
+  /** How resident `resident` is dressed in her seat: as she is on the street. */
+  lookOf(resident: number): DriverLook {
+    const { state, crowdSeconds } = this.crowd!;
+    const look = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+    const marks = marksWord(state, resident, tickAt(crowdSeconds));
+    const kept = this.dresses.get(resident);
+    if (kept !== undefined && kept.look === look && kept.marks === marks) return kept.dress;
+    const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfLook(look, dress);
+    dress.marks = marks;
+    this.dresses.set(resident, { look, marks, dress });
+    return dress;
+  }
+
+  /** Who sits at the wheel of car `carIndex`, or was the last to; -1 for one the city has no name for. */
+  lastAtWheel(carIndex: number): number {
+    this.driverLook(carIndex);
+    return this.lastDriver[carIndex]!;
+  }
+
+  /** How the driver of car `carIndex` looks, or the one who has just been thrown out of it; null for one the city has no name for. */
+  driverLook(carIndex: number): DriverLook | null {
+    if (this.crowd === null || this.table().cityCar(carIndex) < 0 || this.table().driverOf(carIndex) >= 0) {
+      this.lastDriver[carIndex] = NOBODY;
+      return null;
+    }
+    const driver = this.occupantAt(carIndex, SEAT_DRIVER);
+    if (driver >= 0) this.lastDriver[carIndex] = driver;
+    const last = this.lastDriver[carIndex]!;
+    return last >= 0 ? this.lookOf(last) : null;
+  }
+
+  /**
+   * Host, a step of `dt` s: the city's people get out of a wreck, and out of a car its driver has left, by their own doors, one after the other once it stands. With a player at its wheel they stay in for as long as it rolls.
+   */
+  letOut(traffic: OpenWorldTraffic, cars: readonly DeformableCar[], dt: number, getOut: GetOut): void {
+    const table = this.table();
+    for (let index = 0; index < cars.length && index < MAX_CARS; index++) {
+      const car = cars[index]!;
+      const driven = table.driverOf(index) >= 0;
+      if (table.cityCar(index) < 0 || !(driven || isWreck(car) || traffic.isLeftBehind(index)) || this.takenMask(index) === 0) {
+        this.outIn[index] = 0;
+        continue;
+      }
+      const rolls = car.velocity.length() > STANDS_SPEED;
+      if (this.outIn[index] === 0) this.outIn[index] = LONGEST_SLIDE;
+      if (!rolls) this.outIn[index] = Math.min(this.outIn[index]!, NEXT_OUT_SECONDS);
+      if (rolls && driven) continue;
+      this.outIn[index]! -= dt;
+      if (this.outIn[index]! > 0) continue;
+      this.outIn[index] = NEXT_OUT_SECONDS;
+      for (let seat = MAX_SEATS - 1; seat >= 0; seat--) if (this.occupantAt(index, seat) >= 0 && getOut(index, seat)) break;
+    }
+  }
+
+  /** `resident`, who drives a car about town, while there is one of her: called away from home, or come to be seen there, her car's driver has no name. */
+  private namedAbout(resident: number): number {
+    const { crowd } = this;
+    return crowd !== null && resident >= 0 && isUnseenAtHome(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;
+  }
+
+  /** Who sets out about town in car `carIndex` now: anybody of the city who has time for it, from a seeded start; `NAMELESS` when nobody has. */
+  private pick(carIndex: number): number {
+    const { state, poses, crowdSeconds } = this.crowd!;
+    const tick = tickAt(crowdSeconds);
+    const first = state.cast.length;
+    const count = state.capacity - first;
+    const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * count);
+    for (let step = 0; step < count; step++) {
+      const resident = first + ((from + step) % count);
+      if (canDriveAbout(state, resident, poses.shown, tick) && this.drivers.indexOf(resident) === -1) return resident;
+    }
+    return NAMELESS;
+  }
+}
