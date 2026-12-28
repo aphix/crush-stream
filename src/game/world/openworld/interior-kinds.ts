@@ -244,7 +244,7 @@ export const SHOPFRONT = {
   station: [doorway(0, 1.5, 2.4)],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
-/** The back door of a rowhome, into the yard. */
+/** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */
 export const BACK_DOOR = doorway(0, 1, 2.1);
 
 /** A person sits on the stoop's third step (the stoop is centred on the door): its top above the ground, how far out of the facade its tread's middle lies, and each sitter's offset from the door's line (m). */

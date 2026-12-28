@@ -135,9 +135,12 @@ export class Draft {
 
   /** Every window a room of this interior looks out of (the facade's own, from its picture), on every face, at every level. */
   private readonly windows: readonly RoomWindow[];
+  /** Whether the ground floor's back wall has its door (`Place.backDoor`). */
+  private readonly backDoor: boolean;
 
-  constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = []) {
+  constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = [], backDoor = false) {
     this.windows = windows;
+    this.backDoor = backDoor;
     this.kind = kind;
     this.width = width;
     this.depth = depth;
@@ -231,7 +234,7 @@ export class Draft {
     const streetAt = STREET_SKIN + SHELL_WALL / 2;
     const backAt = this.depth - STREET_SKIN - SHELL_WALL / 2;
     this.crossWall(level, streetAt, -this.half, this.half, [...doors, ...this.glazed(level, FACADE_FACE.street, streetAt), ...this.bayOpening(level)], ground, SHELL_WALL);
-    this.crossWall(level, backAt, -this.half, this.half, [...(ground && this.kind === "rowhome" ? [BACK_DOOR] : []), ...this.glazed(level, FACADE_FACE.back, backAt)], ground, SHELL_WALL);
+    this.crossWall(level, backAt, -this.half, this.half, [...(ground && this.backDoor ? [BACK_DOOR] : []), ...this.glazed(level, FACADE_FACE.back, backAt)], ground, SHELL_WALL);
     for (const side of [-1, 1]) {
       const sideAt = side * (this.width / 2 - PARTY_WALL / 2);
       const face = side === 1 ? FACADE_FACE.plusAcross : FACADE_FACE.minusAcross;

@@ -6,6 +6,7 @@ import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
+import { drawnHalf, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { buildRoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
@@ -216,6 +217,31 @@ describe("given a cop standing beside a corner lot of the real map", () => {
       expect(real.sight(x, z, nodeX[seen]!, nodeZ[seen]!), `a clear line from sample ${sample} to its node`).toBe(true);
     }
     expect(across, "samples whose nearest node was across a building").toBeGreaterThan(0);
+  });
+});
+
+describe("given a cop at a rowhome's front door and the one he chases gone out by the back", () => {
+  // mutation: sed -i 's/      if (this.clear(x, z, nodeX\[next\]!, nodeZ\[next\]!)) return next;/      return next;/' src/game/ai/openworld-crime/foot-walkers.ts
+  it("when he goes after him to the foot of the back steps or the yard's end, then the corner he runs to is one that sees him, there is a way to it, and at its end the last metres are clear (guard)", () => {
+    const { graph, places } = real.map;
+    const walkers = new FootWalkers(graph, 1, real.sight);
+    const finder = new PathFinder(graph);
+    const noFear = new Float32Array(graph.nodeX.length);
+    const lost: string[] = [];
+    const homes = places.filter((place) => place.backDoor === true && place.doorNode >= 0);
+    expect(homes.length, "houses with a back door").toBeGreaterThan(100);
+    for (const home of homes) {
+      for (const out of [STOOP.landing / 2, STOOP.run + 0.4, 7]) {
+        const back = drawnHalf(home.depth) + out;
+        const x = home.x - back * detCos(home.yaw);
+        const z = home.z + back * detSin(home.yaw);
+        walkers.place(0, home.doorX, home.doorZ);
+        const node = walkers.nearestSeenNode(x, z);
+        const isSeen = real.sight(graph.nodeX[node]!, graph.nodeZ[node]!, x, z);
+        if (!isSeen || !walkers.plan(0, finder, node, noFear, 0) || walkers.routeEnd(0) !== node) lost.push(`${home.name} ${out.toFixed(1)} m out: ${isSeen ? "no way" : "a wall between"}`);
+      }
+    }
+    expect(lost.slice(0, 3).join("; "), "he loses him at").toBe("");
   });
 });
 

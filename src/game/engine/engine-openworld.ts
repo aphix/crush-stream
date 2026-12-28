@@ -41,7 +41,7 @@ import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildParkingSpots } from "../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { findWalkerStrike, WalkerStrike } from "../ai/civilians/society-activity.ts";
-import { hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
+import { backFrontages, hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
@@ -1602,7 +1602,7 @@ export class OpenWorldDirector {
     return body === undefined || body.stored ? -1 : hypot2(body.velocity.x, body.velocity.z);
   }
 
-  /** Whether a wall of a place stands between the points a and b (m): the ray from a to b meets a footprint's wall nearer than b is, from outside or from inside it (`placeMet` as a bullet asks); a street door's opening is no wall. */
+  /** Whether a wall of a place stands between the points a and b (m): the ray from a to b meets a footprint's wall nearer than b is, from outside or from inside it (`placeMet` as a bullet asks); a door's opening is no wall. */
   wallBetween(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     if (this.map === null) return false;
     const length = hypot3(bx - ax, by - ay, bz - az);
@@ -1885,7 +1885,7 @@ export class OpenWorldDirector {
     this.startTraffic(map, client);
     this.doors = new OpenWorldCarDoors(crowd.state.capacity, crowd.state, () => this.traffic);
     const stooped = map.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
-    crowd.stoops = new Stoops(homeFrontages(stooped), Array.from(stooped, (place) => place.doorNode));
+    crowd.stoops = new Stoops([...homeFrontages(stooped), ...backFrontages(stooped)], Array.from(stooped, (place) => place.doorNode));
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);

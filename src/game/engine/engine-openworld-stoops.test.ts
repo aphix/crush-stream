@@ -3,7 +3,7 @@ import { ARREST } from "../ai/civilians/civilian-activity.ts";
 import { PLACE_NAMES } from "../ai/civilians/civilian-cast.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { hasStoop, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
+import { backFrontages, DOOR, hasStoop, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
@@ -72,6 +72,17 @@ describe("given a foot cop at a rowhome's door in the open world", () => {
     const director = lawDirector({});
     const scene = director["law"]!["scene"];
     scene.foot.walkers.place(0, house.doorX, house.doorZ);
+    director.step(FRAME_SECONDS);
+    director.step(FRAME_SECONDS);
+    expect(scene.copPoses.feetY[0], "his feet (m)").toBeGreaterThan(STOOP.sill - 0.1);
+  });
+
+  // mutation: sed -i 's/new Stoops(\[...homeFrontages(stooped), ...backFrontages(stooped)\]/new Stoops([...homeFrontages(stooped)]/' src/game/engine/engine-openworld.ts
+  it("when he stands on the landing of a house's back door, then he is drawn on it, not in the steps", () => {
+    const director = lawDirector({});
+    const scene = director["law"]!["scene"];
+    const back = backFrontages(map.places.filter((place) => place.doorNode >= 0))[0]!;
+    scene.foot.walkers.place(0, back.x + (STOOP.landing / 2) * detCos(back.yaw) + DOOR.across * detSin(back.yaw), back.z - (STOOP.landing / 2) * detSin(back.yaw) + DOOR.across * detCos(back.yaw));
     director.step(FRAME_SECONDS);
     director.step(FRAME_SECONDS);
     expect(scene.copPoses.feetY[0], "his feet (m)").toBeGreaterThan(STOOP.sill - 0.1);
