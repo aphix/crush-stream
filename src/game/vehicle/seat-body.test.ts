@@ -16,7 +16,9 @@ const seated = (bearing: number, others: readonly [seat: number, bearing: number
   for (const [seat, own] of others) bearings[seat] = own;
   return bearings;
 };
-const met = (ray: CarRay, bearings: Int8Array, reach = 20): SeatMeeting => seatMet(SEDAN, ray, bearings, reach, { seat: -1, head: false, along: 0 });
+/** Everybody `size` times a grown-up. */
+const sizedAll = (size: number): Float32Array => new Float32Array(MAX_SEATS).fill(size);
+const met = (ray: CarRay, bearings: Int8Array, reach = 20, size = 1): SeatMeeting => seatMet(SEDAN, ray, bearings, sizedAll(size), reach, { seat: -1, head: false, along: 0 });
 
 describe("given a driver in a sedan and a level shot across the car from his side", () => {
   const hip = hipOf(SEAT_DRIVER);
@@ -67,7 +69,7 @@ describe("given a grown-up upright on the bench of every body that has one, and 
       for (let back = 0; back < 0.8; back += 0.02) {
         const z = hip.z - back;
         const roof = roofAt(z, style).y;
-        const shot = (under: number): SeatMeeting => seatMet(style, across(roof - under, z), inBack, 20, { seat: -1, head: false, along: 0 });
+        const shot = (under: number): SeatMeeting => seatMet(style, across(roof - under, z), inBack, sizedAll(1), 20, { seat: -1, head: false, along: 0 });
         expect(shot(0).seat, `level with the roof, ${back.toFixed(2)} m behind his hip`).toBe(-1);
         head ||= shot(0.25).head;
       }

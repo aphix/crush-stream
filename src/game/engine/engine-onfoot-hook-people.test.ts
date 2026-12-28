@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { isSmall } from "../ai/civilians/crowd-poses.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { BODY_KIND } from "../net/body-codec.ts";
 import { planInterior } from "../world/openworld/interior-plan.ts";
@@ -90,8 +90,8 @@ describe("given the real engine in the open world, the hook in hand and a civili
     const house = world["map"]!.places.find((place) => place.interior === "rowhome" && place.doorNode >= 0 && hypot2(place.x - torso.x, place.z - torso.z) > HOUSE_NEAR_M && hypot2(place.x - torso.x, place.z - torso.z) < HOUSE_FAR_M);
     expect(house, "a rowhome in range").toBeDefined();
     const poses = world["crowd"]!.poses;
-    // The hook takes grown people only: a cat or a child in her place lets the sight line through to the wall behind.
-    const isGrown = (resident: number): boolean => poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person && !isSmall(poses, resident);
+    // A grown-up: the sight line is laid at a grown-up's chest height, and a cat in her place lets it through to the wall behind.
+    const isGrown = (resident: number): boolean => poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person && sizeOf(poses, resident) === 1;
     let c = -1;
     for (let resident = 0; resident < poses.count && c < 0; resident++) if (poses.shown[resident] === 1 && isGrown(resident) && world["bodies"]!.slotOf(resident) < 0) c = resident;
     expect(c, "a shown grown-up with no body").toBeGreaterThanOrEqual(0);

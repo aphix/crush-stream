@@ -31,6 +31,7 @@ export class SeatsShotAt {
   private read = -Infinity;
   private readonly ray: CarRay = { x: 0, y: 0, z: 0, dirX: 0, dirY: 0, dirZ: 0 };
   private readonly bearings = new Int8Array(MAX_SEATS);
+  private readonly sizes = new Float32Array(MAX_SEATS);
   private readonly seat: SeatMeeting = { seat: -1, head: false, along: Infinity };
   /** Whom the last `meet` met: the car (-1: nobody), the seat, whether in the head, and how far along the ray (m). */
   readonly met = { car: -1, seat: -1, head: false, along: Infinity };
@@ -80,8 +81,8 @@ export class SeatsShotAt {
     for (let at = 0; at < this.state.length; at++) if (this.state[at] !== SHOT.well) tell(Math.floor(at / MAX_SEATS), at % MAX_SEATS, this.state[at]!);
   }
 
-  /** Into `met`: the first of those in the seats of `cars` (`aboard`: one of the city's sits there) whom `ray` passes through within `reach` m, whatever of the car is before him. */
-  meet(cars: readonly CabinOnRoad[], ray: LookRay, reach: number, aboard: (car: number, seat: number) => boolean): void {
+  /** Into `met`: the first of those in the seats of `cars` (`sizeIn`: how big whoever of the city's sits there is to a grown-up, 0 for nobody) whom `ray` passes through within `reach` m, whatever of the car is before him. */
+  meet(cars: readonly CabinOnRoad[], ray: LookRay, reach: number, sizeIn: (car: number, seat: number) => number): void {
     const { met } = this;
     met.car = -1;
     met.along = reach;
@@ -94,13 +95,15 @@ export class SeatsShotAt {
       if (along < -CAR_REACH || along > met.along + CAR_REACH || dx * dx + dy * dy + dz * dz - along * along > CAR_REACH * CAR_REACH) continue;
       let anyone = false;
       for (let seat = 0; seat < MAX_SEATS; seat++) {
-        const inIt = aboard(car, seat);
+        const size = sizeIn(car, seat);
+        const inIt = size > 0;
         anyone ||= inIt;
+        this.sizes[seat] = size;
         this.bearings[seat] = inIt ? bearingOfState(this.state[car * MAX_SEATS + seat]!) : NO_BEARING;
       }
       if (!anyone) continue;
       this.intoCar(cars[car]!, ray);
-      if (seatMet(cars[car]!.style, this.ray, this.bearings, met.along, this.seat).seat < 0) continue;
+      if (seatMet(cars[car]!.style, this.ray, this.bearings, this.sizes, met.along, this.seat).seat < 0) continue;
       met.car = car;
       met.seat = this.seat.seat;
       met.head = this.seat.head;

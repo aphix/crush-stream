@@ -47,6 +47,10 @@ export class RagdollBodyHost {
     return true;
   }
 
+  size(slot: number): number {
+    return this.ragdolls().dollSize(slot);
+  }
+
   path(slot: number, out: { x: number; z: number }): void {
     const gait = this.ragdolls().walkers[slot]!.gait;
     out.x = gait.pathX;

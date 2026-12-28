@@ -33,7 +33,7 @@ import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, 
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
-import { atTable, type CrowdPoses, isSmall } from "../ai/civilians/crowd-poses.ts";
+import { atTable, type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
 import { CarLook } from "./engine-openworld-car-look.ts";
@@ -108,7 +108,7 @@ import { NAMED, type Named } from "../net/act-codec.ts";
 import { activeGround } from "../world/ground.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 
-/** A bullet takes a drawn person whose chest it passes within this (m). */
+/** A bullet takes a drawn grown-up whose chest it passes within this (m); anybody smaller within as much less (`chestMet`). */
 const SHOT_BODY_RADIUS = 0.35;
 /** A driver more neurotic than this (`TRAIT`, 0 to 1; most people are near a half) ducks and stops when he is shot at; the others make off. */
 const ANXIOUS = 0.5;
@@ -436,11 +436,11 @@ export class OpenWorldDirector {
   private readonly liesAt = { x: 0, z: 0 };
   /** Whether one of the city's own sits in `seat` of car `car`; only the authority knows. */
   private readonly isAboard = (car: number, seat: number): boolean => this.traffic !== null && this.traffic.isAboard(car, seat);
-  /** Whether a bullet can meet whoever sits there: one of the city's own, and no child. */
-  private readonly isTarget = (car: number, seat: number): boolean => {
-    if (!this.isAboard(car, seat)) return false;
+  /** How big whoever of the city's own sits there is to a grown-up, for a bullet to meet: 0 for nobody. */
+  private readonly sizeInSeat = (car: number, seat: number): number => {
+    if (!this.isAboard(car, seat)) return 0;
     const resident = this.traffic!.occupantAt(car, seat);
-    return resident < 0 || !isSmall(this.crowd!.poses, resident);
+    return resident < 0 ? 1 : sizeOf(this.crowd!.poses, resident);
   };
   /** How far (m) the last `lookAlong` let its ray go: the wall or the ground nearest it, at most the range. */
   private lookReach = 0;
@@ -1599,7 +1599,7 @@ export class OpenWorldDirector {
     const dirZ = flat > STRAIGHT_UP ? ray.dirZ / flat : 1;
     // Whoever sits in a car on the ray's way, whatever of the car is before him: through an open window he is the first thing it meets.
     const seated = this.seatsShotAt.met;
-    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.isTarget);
+    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.sizeInSeat);
     const open = Math.min(nearest, seated.along);
     const prop = this.ports.shootProp(ray, open, dirX * gun.prop, dirZ * gun.prop);
     if (prop < open) return prop;

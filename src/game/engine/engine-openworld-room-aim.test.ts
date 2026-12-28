@@ -4,7 +4,7 @@ import { CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { isSmall } from "../ai/civilians/crowd-poses.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { SPECIES, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
@@ -355,11 +355,11 @@ function takenCivilians(r: Room): number[] {
   return taken;
 }
 
-/** Whether civilian `c`, no child (no bullet meets one), is shown on both machines walking at 1.3 to 1.6 m/s. */
+/** Whether civilian `c`, a grown-up (the shot is laid at a grown-up's chest height), is shown on both machines walking at 1.3 to 1.6 m/s. */
 function isWalking(r: Room, c: number): boolean {
   const guest = r.guest.director["crowd"]!;
   const poses = guest.poses;
-  if (poses.shown[c] === 0 || r.host.director["crowd"]!.poses.shown[c] === 0 || poses.activity[c] !== ACTIVITY.none || isSmall(poses, c)) return false;
+  if (poses.shown[c] === 0 || r.host.director["crowd"]!.poses.shown[c] === 0 || poses.activity[c] !== ACTIVITY.none || sizeOf(poses, c) < 1) return false;
   return poses.speed[c]! >= WALK_MPS[0] && poses.speed[c]! <= WALK_MPS[1] && guest.state.ints[c * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
 }
 

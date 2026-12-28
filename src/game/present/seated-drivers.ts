@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_ACTORS } from "../scenes/seat-table.ts";
 import { frontNeighbour, MAX_SEATS, scootShare, seatCount, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
-import { BEARING, seatTurn, type SeatTurn } from "../vehicle/seat-body.ts";
+import { BEARING, boosterUnder, CUSHION_UNDER_HIP, seatTurn, type SeatTurn, slide } from "../vehicle/seat-body.ts";
 import type { SeatRiders } from "./seat-riders.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
@@ -206,21 +206,10 @@ function duck(style: BodyStyle, d: number): { lean: number; down: number } {
   return _duck;
 }
 
-/** How far (m) somebody `size` times a grown-up, sat `lift` m over the bench of `style`, slides down on it to bring his head under its roof, crushed `crush` m. */
-function slide(style: BodyStyle, crush: number, size: number, lift: number): number {
-  const { lean, over } = benchPlace(style);
-  const crown = CUSHION_UNDER_HIP + HEAD.up * Math.cos(lean) + HEAD.r;
-  return Math.max(0, over + crush + lift - (1 - size) * crown);
-}
-
 /** Passengers of the open world's own in a car farther from the camera than this (m) are not drawn: a head behind glass is a few pixels there. */
 const PASSENGER_REACH = 40;
 /** Slots the draw holds: as many as a `DummyMesh` counts (a bit each). Every car's driver, then the players in other seats, then the open world's passengers, while there is one left: cars far off are drawn with nobody in them. */
 const SLOTS = 32;
-/** A figure drawn smaller is so about the cushion under it, this far (m) below its hip. */
-const CUSHION_UNDER_HIP = 0.075;
-/** A child under this size (times a grown-up: about 1.35 m) sits on a booster so high (m), in whichever seat: without it a small one's head is under the window sill. */
-const BOOSTER = { under: 0.75, high: 0.12 } as const;
 /** A rider's slot is keyed from here, above every car index. */
 const RIDER_KEY = MAX_CARS;
 /** A passenger of the open world's own: from here, by her number. */
@@ -333,7 +322,7 @@ export class SeatedDrivers {
       this.cops[s] = Number(cop);
     }
     const size = statureOf(look);
-    const lift = size < BOOSTER.under ? BOOSTER.high : 0;
+    const lift = boosterUnder(size);
     const isOnBench = frontNeighbour(seat) < 0;
     const slid = isOnBench ? slide(car.style, -car.cabin.roofSink, size, lift) : 0;
     const isSunk = slid > 0 && slid > benchPlace(car.style).over / 2;

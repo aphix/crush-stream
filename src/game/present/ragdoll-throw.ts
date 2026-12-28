@@ -605,6 +605,11 @@ export abstract class RagdollThrower extends RagdollStepper {
     return this.dolls[slot]?.live === true;
   }
 
+  /** How big slot `slot`'s dummy is to a grown-up (`Doll.size`). */
+  dollSize(slot: number): number {
+    return this.dolls[slot]?.size ?? 1;
+  }
+
   /** Slot `slot`'s dummy is a cable's end. */
   dollRoped(slot: number): boolean {
     return (this.dolls[slot]?.ropes ?? 0) > 0;

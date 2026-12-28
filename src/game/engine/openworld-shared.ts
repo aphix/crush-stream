@@ -1,5 +1,5 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
@@ -247,7 +247,7 @@ export class OpenWorldShared {
       bodies.releasePerson(person);
     } else if (thrown) {
       if (this.throwDummy(kind, id, person, away)) return;
-    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET)) {
+    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id))) {
       if (kind === BODY_KIND.civilian && this.floorHeld[person] === 0) {
         this.world.floors?.holdFloorAt(_target.x, _target.z);
         this.floorHeld[person] = 1;
@@ -283,9 +283,9 @@ export class OpenWorldShared {
 
   /** Rule 4: a thrown record within `KEEP_RADIUS` of the eye and seen: a dummy is thrown lying at `_target` and recorded for her; false when it could not be (too far, unseen, no slot). */
   private throwDummy(kind: number, id: number, person: number, away: number): boolean {
-    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET)) return false;
+    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id))) return false;
     this.world.ports.lookOf(kind, id, _look);
-    const strike = stood(-1, kind === BODY_KIND.civilian ? id : -1, _target.x, _target.y - TORSO_ABOVE_FEET, _target.z, detSin(_target.heading), detCos(_target.heading), _strike);
+    const strike = stood(-1, kind === BODY_KIND.civilian ? id : -1, _target.x, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id), _target.z, detSin(_target.heading), detCos(_target.heading), _strike);
     const slot = this.world.ports.throwFigure(strike, _look, DOWNED_LIFE_SECONDS);
     if (slot < 0) return false;
     this.threw(person, slot);
@@ -369,6 +369,12 @@ export class OpenWorldShared {
     }
   }
 
+  /** How tall person `id` of kind `kind` is to a grown-up: by her row's age, which both machines have. */
+  sizeOf(kind: number, id: number): number {
+    const table = this.world.tables[kind];
+    return table === null || table === undefined ? 1 : sizeOf(table, id);
+  }
+
   /** Whether a person of kind `kind` and id `id` exists in this build: a cable that names one past that is a peer's mistake. */
   knows(kind: number, id: number): boolean {
     return kind <= BODY_KIND.medic && id < this.idCounts[kind]!;
@@ -379,6 +385,7 @@ export class OpenWorldShared {
     const table = this.world.tables[kind];
     if (table === null || table === undefined) return;
     const t = _target;
+    const over = TORSO_ABOVE_FEET * this.sizeOf(kind, id);
     table.shown[id] = 1;
     table.yaw[id] = t.heading;
     table.speed[id] = hypot2(t.vx, t.vz);
@@ -387,11 +394,11 @@ export class OpenWorldShared {
     if (t.posture === BODY_POSTURE.stand) {
       table.x[id] = t.x;
       table.z[id] = t.z;
-      table.feetY[id] = t.y - TORSO_ABOVE_FEET;
+      table.feetY[id] = t.y - over;
       table.lying[id] = 0;
     } else {
-      table.x[id] = t.x - detSin(t.heading) * TORSO_ABOVE_FEET;
-      table.z[id] = t.z - detCos(t.heading) * TORSO_ABOVE_FEET;
+      table.x[id] = t.x - detSin(t.heading) * over;
+      table.z[id] = t.z - detCos(t.heading) * over;
       table.feetY[id] = t.y;
       table.lying[id] = 1;
       table.speed[id] = 0;

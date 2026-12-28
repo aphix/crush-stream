@@ -47,6 +47,7 @@ import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
+import { letGoOfChild } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -206,6 +207,10 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
   endFight(state, resident);
   clearCues(state, resident);
+  // Hand in hand no more, whichever of the two is down.
+  const grownUp = ints[base + RESIDENT_INT.guardian]!;
+  if (grownUp !== NO_PLACE && intAt(state, grownUp, RESIDENT_INT.charge) === resident) letGoOfChild(state, grownUp);
+  letGoOfChild(state, resident);
   const byCar = isOutOfCar(state, resident, seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
   leaveCar(state, resident, struck);

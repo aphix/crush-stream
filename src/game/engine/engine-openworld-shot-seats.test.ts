@@ -62,7 +62,7 @@ describe("given a turned sedan on the road with a driver in it, and a shot at hi
   const driver = new THREE.Vector3(0.36, 0.7, -0.1).applyMatrix4(car.interior.matrixWorld);
   const beside = new THREE.Vector3(6, 0.7, -0.1).applyMatrix4(car.interior.matrixWorld);
   const ray = shotAt(beside.x, beside.y, beside.z, driver);
-  const onlyDriver = (_car: number, seat: number): boolean => seat === SEAT_DRIVER;
+  const onlyDriver = (_car: number, seat: number): number => (seat === SEAT_DRIVER ? 1 : 0);
 
   // mutation: sed -i 's/^    own.dirX = .*/    own.dirX = ray.dirX;/' src/game/engine/engine-openworld-shot-seats.ts
   it("when he is asked for, then he is met about 5.5 m on; in an empty car nobody is, nor when the shot goes the other way", () => {
@@ -71,7 +71,7 @@ describe("given a turned sedan on the road with a driver in it, and a shot at hi
     expect(seats.met.car, "his car").toBe(0);
     expect(seats.met.seat, "his seat").toBe(SEAT_DRIVER);
     expect(Math.abs(seats.met.along - 5.5), "metres off 5.5").toBeLessThan(0.3);
-    seats.meet([car], ray, 100, () => false);
+    seats.meet([car], ray, 100, () => 0);
     expect(seats.met.car, "empty").toBe(-1);
     seats.meet([car], Object.assign(new LookRay(), ray, { dirX: -ray.dirX, dirZ: -ray.dirZ }), 100, onlyDriver);
     expect(seats.met.car, "away from it").toBe(-1);

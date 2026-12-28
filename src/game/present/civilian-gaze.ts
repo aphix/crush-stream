@@ -1,6 +1,6 @@
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import {
   ALIGN_MASK,
@@ -364,7 +364,7 @@ export class CrowdGaze {
   /** The scratch's point is civilian `other`'s face (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`). */
   private atFace(other: number, poses: CrowdPoses): void {
     this.scratch[SCRATCH.x] = poses.x[other]!;
-    this.scratch[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M : ANIMAL_CHEST_HEIGHT);
+    this.scratch[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M * sizeOf(poses, other) : ANIMAL_CHEST_HEIGHT);
     this.scratch[SCRATCH.z] = poses.z[other]!;
   }
 
@@ -414,7 +414,7 @@ export class CrowdGaze {
     const reach = HEAD_YAW_LIMIT + TORSO_YAW_LIMIT + EYE_YAW_LIMIT;
     if (Math.abs(turn) > reach) turn = this.angle[civilian * EASED + YAW]! >= 0 ? reach : -reach;
     out[YAW] = turn;
-    const drop = Math.atan2(poses.feetY[civilian]! + EYE_HEIGHT_M - s[SCRATCH.y]!, across);
+    const drop = Math.atan2(poses.feetY[civilian]! + EYE_HEIGHT_M * sizeOf(poses, civilian) - s[SCRATCH.y]!, across);
     out[PITCH] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, drop));
     return true;
   }

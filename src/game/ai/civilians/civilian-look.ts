@@ -7,7 +7,7 @@ import { SPECIES } from "./civilian-constants.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, activityLine } from "./civilian-activity.ts";
 import { buildingLines, civilianLine, historyLines } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
-import { isSmall, type CrowdPoses } from "./crowd-poses.ts";
+import { sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 
 /** The eye and the way it looks (a unit vector), written by whoever owns the camera. */
 export class LookRay {
@@ -34,11 +34,12 @@ function seatedShare(poses: Pick<CrowdPoses, "activity" | "activityClock">, figu
   return 0;
 }
 
-/** Where figure `figure`'s chest is (m): a person's over her feet, or, as she sits (blended through the clips that sit her down and get her up), over her seat's top; a cat's or dog's body. */
-function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "activity" | "activityClock" | "surfaceY">, figure: number): number {
+/** Where figure `figure`'s chest is (m): a person's over her feet, as high as she is tall, or, as she sits (blended through the clips that sit her down and get her up), over her seat's top; a cat's or dog's body. */
+function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "age" | "activity" | "activityClock" | "surfaceY">, figure: number): number {
   if (poses.look[figure]! >>> LOOK.speciesShift !== SPECIES.person) return poses.feetY[figure]! + ANIMAL_CHEST_HEIGHT;
   const share = seatedShare(poses, figure);
-  return (1 - share) * (poses.feetY[figure]! + CHEST_HEIGHT) + share * (poses.surfaceY[figure]! + SEATED_CHEST_HEIGHT);
+  const size = sizeOf(poses, figure);
+  return (1 - share) * (poses.feetY[figure]! + CHEST_HEIGHT * size) + share * (poses.surfaceY[figure]! + SEATED_CHEST_HEIGHT * size);
 }
 
 /** `residentMet`'s answer. */
@@ -193,18 +194,20 @@ export function insidePlace(map: OpenWorldMap, place: number, x: number, z: numb
   return Math.abs(across) <= entry.depth / 2 && Math.abs(along) <= entry.width / 2;
 }
 
-/** The shown figure among the first `count` of `poses`, not marked in `skip`, whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes within `radius` m, the nearest, nearer than `reach` m: its index and the distance along the ray into `out` (index -1, `reach`: none). A bullet's test, as `residentMet` is the look's (`peopleOnly`: a cat or dog is passed, as the hook does). Allocates nothing. */
+/** The shown figure among the first `count` of `poses`, not marked in `skip`, whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes within `radius` m (a grown-up's; anybody smaller's is as much less), the nearest, nearer than `reach` m: its index and the distance along the ray into `out` (index -1, `reach`: none). A bullet's test, as `residentMet` is the look's (`peopleOnly`: a cat or dog is passed, as the hook does). Allocates nothing. */
 export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" | "look" | "age" | "activity" | "activityClock" | "surfaceY">, count: number, skip: Uint8Array | null, ray: LookRay, radius: number, reach: number, out: Meeting, peopleOnly = false): Meeting {
   out.index = -1;
   out.along = reach;
   for (let figure = 0; figure < count; figure++) {
-    if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1) || isSmall(poses, figure)) continue;
-    if (peopleOnly && poses.look[figure]! >>> LOOK.speciesShift !== SPECIES.person) continue;
+    if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1)) continue;
+    const isPerson = poses.look[figure]! >>> LOOK.speciesShift === SPECIES.person;
+    if (peopleOnly && !isPerson) continue;
+    const wide = isPerson ? radius * sizeOf(poses, figure) : radius;
     const px = poses.x[figure]! - ray.eyeX;
     const py = chestY(poses, figure) - ray.eyeY;
     const pz = poses.z[figure]! - ray.eyeZ;
     const along = px * ray.dirX + py * ray.dirY + pz * ray.dirZ;
-    if (along <= 0 || along >= out.along || px * px + py * py + pz * pz - along * along > radius * radius) continue;
+    if (along <= 0 || along >= out.along || px * px + py * py + pz * pz - along * along > wide * wide) continue;
     out.index = figure;
     out.along = along;
   }
