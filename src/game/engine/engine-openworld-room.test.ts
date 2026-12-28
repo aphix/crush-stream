@@ -610,8 +610,12 @@ describe("given a guest, and a civilian the host's hook ties to a point on the g
   });
 });
 
-describe("given a guest 15 m from a civilian whom the host's car runs down", () => {
-  it("when she has come to rest, then the guest has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", () => {
+describe("given a civilian whom the host's car runs down", () => {
+  const guests = [
+    { it: "when she comes to rest with a guest who has stood 15 m from her all along, then her own body lies on his machine, and no second ragdoll, within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 0, thrown: 0 },
+    { it: "when she comes to rest and a guest comes within 15 m half a second after the car struck her, then he has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 15, thrown: 1 },
+  ];
+  for (const guest of guests) it(guest.it, () => {
     const r = room({ bodies: true });
     open.push(r.hostNet, r.guestNet);
     r.step(60 + MORNING_FRAMES);
@@ -621,28 +625,35 @@ describe("given a guest 15 m from a civilian whom the host's car runs down", () 
     const at = { x: hostCrowd.poses.x[resident]!, z: hostCrowd.poses.z[resident]! };
     r.host.eye.x = at.x + HOST_EYE_AWAY_M;
     r.host.eye.z = at.z;
-    r.guest.eye.x = at.x + EYES_AWAY_M;
-    r.guest.eye.z = at.z;
+    const comes = (): void => {
+      r.guest.eye.x = at.x + EYES_AWAY_M;
+      r.guest.eye.z = at.z;
+    };
+    if (guest.comesAfter === 0) comes();
     const { place } = carAtWalker(hostCrowd, resident, 6, 14, HOST_CAR_SLOT);
     for (let travelled = 1 / 30; travelled < 1.5 && r.host.thrown.length === 0; travelled += 1 / 30) {
       place(travelled);
       r.step(1);
     }
+    r.step(guest.comesAfter);
+    comes();
     r.step(AFTERMATH_FRAMES);
     const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.count);
     const hostShared = r.host.director.peopleShared!;
     const guestShared = r.guest.director.peopleShared!;
+    const guestBodies = r.guest.director["bodies"]!;
     const hostSlot = hostShared.dummy(person);
-    const guestSlot = guestShared.dummy(person);
+    const guestSlot = guest.thrown === 1 ? guestShared.dummy(person) : guestBodies.slotOf(resident);
     expect(hostSlot, "the host has a ragdoll for her").toBeGreaterThanOrEqual(0);
     expect(guestSlot, "the guest has a ragdoll for her").toBeGreaterThanOrEqual(0);
-    expect(r.guest.thrown.length, "the guest threw one").toBe(1);
+    expect(r.guest.thrown.length, "ragdolls the guest threw for her").toBe(guest.thrown);
     const hostBody = r.host.fake!.bodies.get(hostSlot)!;
     const guestBody = r.guest.fake!.bodies.get(guestSlot)!;
+    expect(guestBody.standing, "on her feet on the guest's machine").toBe(false);
     expect(hypot2(guestBody.x - hostBody.x, guestBody.z - hostBody.z), "metres between the two ragdolls").toBeLessThan(BODY_GAP_M);
     hostShared.took(person);
     r.step(15);
-    expect([guestShared.dummy(person), guestBody.out], "the guest's ragdoll is gone").toEqual([-1, false]);
+    expect([guestShared.dummy(person), guestBodies.slotOf(resident), guestBody.out], "the guest's ragdoll is gone").toEqual([-1, -1, false]);
   });
 });
 
