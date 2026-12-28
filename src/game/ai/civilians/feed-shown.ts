@@ -113,6 +113,8 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   pulledFromCar: act("recoil"),
   leftCar: act("recoil"),
   ranFromPolice: { signs: [raise("wanted", "there")] },
+  // The police had her name by then: the poster hangs where she lives.
+  brokeOut: { signs: [raise("wanted")] },
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
   fedStray: act("feedDog"),

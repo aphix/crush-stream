@@ -55,6 +55,9 @@ const STREET_PURPOSE_LOG_TEXT = ["waited for the leftovers at", "looked in the b
 const STREET_PURPOSE_MOODS = [-1, -1, M.sad];
 const STREET_EVENT_CODE = { backWithParent: 93, sackedAway: 94, keptJob: 95, letGo: 96, rentWarning: 97, tookIn: 98, gotLeftovers: 99, gaveLeftovers: 100, ateFromBin: 101, sentAway: 102, cameBack: 103 };
 const STREET_EVENT_MOODS = [M.happy, M.sad, M.happy, M.busy, M.worried, M.proud, M.happy, M.happy, M.sad, M.sad, M.happy];
+// The break from a crashed police car, after those.
+const BREAK_EVENT_CODE = { brokeOut: 104 };
+const BREAK_EVENT_MOODS = [M.worried];
 const P = OLD_PURPOSE;
 const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink, 35, 36, 37, 38, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.lift];
@@ -81,12 +84,12 @@ function entriesOf(map: Readonly<Record<string, number>>): string[] {
 const codeCases = [
   { it: "when the need codes are derived, then they are the hand-kept ones", derived: "NEED", expected: OLD_NEED },
   { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: { ...OLD_PURPOSE, stormOut: 32, partFight: 33, sweep: 34, meetUp: 35, nightOut: 36, mealOut: 37, homeward: 38, race: 39, ...LIFE_PURPOSE, ...DOG_PURPOSE, ...TENANT_PURPOSE, ...STREET_PURPOSE } },
-  { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18, serviceCar: 19, serviceOut: 20, litterDown: 21, litterUp: 22, spotX: 23, spotZ: 24, sentHome: 25, antics: 26, idea: 27, outOfCar: 28, outWay: 29, shotInCar: 30, ran: 31, gotAway: 32, resisted: 33, arrestCar: 34, chaseStep: 35, handFed: 36 } },
+  { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18, serviceCar: 19, serviceOut: 20, litterDown: 21, litterUp: 22, spotX: 23, spotZ: 24, sentHome: 25, antics: 26, idea: 27, outOfCar: 28, outWay: 29, shotInCar: 30, ran: 31, gotAway: 32, resisted: 33, arrestCar: 34, chaseStep: 35, handFed: 36, arrestWreck: 37, brokeOut: 38 } },
   { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: { ...OLD_CRIME_KIND, gambling: 4 } },
   { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23, asleep: 24, mourn: 25, leadChild: 26, ledByHand: 27, pushPram: 28, pickUp: 29, tossLitter: 30, stagger: 31, dance: 32, cheers: 33, sweep: 34, sing: 35, howl: 36, hugPost: 37, wearBin: 38, handsUp: 39, climb: 40, feedDog: 41, leadDog: 42, handsInPockets: 43, stretch: 44, checkWatch: 45, shiver: 46, wipeSweat: 47, sway: 48 } },
   { it: "when the mood codes are derived, then they are the hand-kept ones", derived: "MOOD", expected: OLD_MOOD },
   { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE, ...TENANT_VENUE } },
-  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ranFromPolice: 78, gotAway: 79, foughtPolice: 80, ...DOG_EVENT_CODE, ...TENANT_EVENT_CODE, ...STREET_EVENT_CODE } },
+  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ranFromPolice: 78, gotAway: 79, foughtPolice: 80, ...DOG_EVENT_CODE, ...TENANT_EVENT_CODE, ...STREET_EVENT_CODE, ...BREAK_EVENT_CODE } },
   { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6, asleep: 0, mourn: 0, leadChild: 0, ledByHand: 0, pushPram: 0, pickUp: 1.6, tossLitter: 1.3, stagger: 0, dance: 0, cheers: 2.8, sweep: 0, sing: 0, howl: 0, hugPost: 0, wearBin: 0, handsUp: 0, climb: 0, feedDog: 0, leadDog: 0, handsInPockets: 0, stretch: 4.5, checkWatch: 3.5, shiver: 0, wipeSweat: 4, sway: 0 } },
 ] as const;
 
@@ -111,10 +114,10 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
   });
 
   it("when an event or a walk colours a mood, then each code leaves the hand-kept mood and walks start after the last event", () => {
-    expect(VISIT_BASE, "first walk code").toBe(104);
+    expect(VISIT_BASE, "first walk code").toBe(BREAK_EVENT_CODE.brokeOut + 1);
     const moods = Array.from({ length: VISIT_BASE + LEG_PURPOSES.length }, (_, code) => moodOfCode(code));
     const nights = NIGHT_LINES.map(([, mood]) => mood);
-    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...TENANT_EVENT_MOODS, ...STREET_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "mood of each life log code").toBeUndefined();
+    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...TENANT_EVENT_MOODS, ...STREET_EVENT_MOODS, ...BREAK_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "mood of each life log code").toBeUndefined();
   });
 
   it("when an activity is worded for the bubble, then each code reads the hand-kept words", () => {

@@ -1,9 +1,9 @@
 import { MAX_SEATS } from "../../vehicle/car-seats.ts";
-import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
 import { carSeatOf, getOutTick, mayDrive, satTick } from "./society-cars.ts";
-import { isInAt, mindsChildren } from "./society-children.ts";
+import { isInAt, mindsChildren, NOT_FREE } from "./society-children.ts";
 import { GROUP } from "./society-groups.ts";
 
 /** The seat is empty, or no resident's. */
@@ -21,17 +21,27 @@ function isAboard(state: CityState, resident: number, tick: number): boolean {
   return tick >= satTick(state, resident) && tick < getOutTick(state, resident) && !isOffStreet(state, resident, tick) && tick >= state.outOfCars.untilTick[resident]!;
 }
 
-/** Whoever drives a car about town has this much of her stay at home left as she sets out (ticks): a round is over by then. */
-const ROUND_TICKS = 4 * TICKS_PER_GAME_HOUR;
-
-/** Whether `resident` is at home by her row and drawn nowhere (`shown`, by resident) at `tick`: she can be out in a car that is on no trip of anybody's rows, and there is one of her. */
-export function isUnseenAtHome(state: CityState, resident: number, shown: Uint8Array, tick: number): boolean {
-  return shown[resident] === 0 && isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) && tick >= state.outOfCars.untilTick[resident]!;
+/** Whether `resident` is in at work by her row at `tick`, and as free to go out from it as one at home is (`isInAt`). */
+function isInAtWork(state: CityState, resident: number, tick: number): boolean {
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (work === NO_PLACE || intAt(state, resident, RESIDENT_INT.place) !== work || intAt(state, resident, RESIDENT_INT.alive) === 0) return false;
+  return (intAt(state, resident, RESIDENT_INT.flags) & NOT_FREE) === 0 && tick >= intAt(state, resident, RESIDENT_INT.arriveTick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work;
 }
 
-/** Whether `resident` can take a car about town from `tick` on: up, at home with nothing on for the round, and fit to drive. */
-export function canDriveAbout(state: CityState, resident: number, shown: Uint8Array, tick: number): boolean {
-  if (!isUnseenAtHome(state, resident, shown, tick) || intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick < ROUND_TICKS) return false;
+/** Whether `resident` is in by her row, at home or at work, and drawn nowhere (`shown`, by resident) at `tick`: she can be out in a car that is on no trip of anybody's rows, and there is one of her. */
+export function isUnseenInside(state: CityState, resident: number, shown: Uint8Array, tick: number): boolean {
+  if (shown[resident] !== 0 || tick < state.outOfCars.untilTick[resident]!) return false;
+  return isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) || isInAtWork(state, resident, tick);
+}
+
+/** For how long (s) `resident` stays where she is by her row, from `tick` on. */
+export function stayLeft(state: CityState, resident: number, tick: number): number {
+  return (intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick) / DECISION_HZ;
+}
+
+/** Whether `resident` can take a car about town for `seconds` from `tick` on: up, in with nothing else on for that long (by day most people are at work: an errand for it), and fit to drive. */
+export function canDriveAbout(state: CityState, resident: number, shown: Uint8Array, tick: number, seconds: number): boolean {
+  if (stayLeft(state, resident, tick) < seconds || !isUnseenInside(state, resident, shown, tick)) return false;
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && !isAsleep(state, resident, tick) && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 

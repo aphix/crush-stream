@@ -47,6 +47,21 @@ const RUN_DRUNK = 1.4;
 const RUN_HEAVY = 0.8;
 const RUN_LEAST = 2.6;
 
+/** What an arrested one does once the police car she rides in has come to stand after a crash: stays in it, climbs out at once, or waits till its cop is out and the car is between them. */
+export const BREAK = { stays: 0, atOnce: 1, waits: 2 } as const;
+/** The share of average people who climb out: fewer than run from a cop who comes for them (they are shaken, and in cuffs), more with the cop too hurt to stop them. Tuned by feel. */
+const BREAKS_SHARE = 0.35;
+const BREAKS_SHARE_COP_HURT = 0.6;
+/** One whose temper and taste for thrills add up to more than this does not wait. */
+const HASTY = 1;
+
+/** What somebody of `nerve` does in the wreck (`BREAK`); `unit` is her seeded draw. */
+export function breakOf(nerve: Nerve, copHurt: boolean, unit: number): number {
+  const share = (copHurt ? BREAKS_SHARE_COP_HURT : BREAKS_SHARE) * (0.4 + 1.2 * nerve.thrill) * (1.5 - nerve.discipline) * (1 - DRUNK_LEGS * nerve.drunk);
+  if (unit >= share) return BREAK.stays;
+  return copHurt || nerve.aggression + nerve.thrill > HASTY ? BREAK.atOnce : BREAK.waits;
+}
+
 export function runPaceOf(nerve: Nerve): number {
   return Math.max(RUN_LEAST, RUN_PACE + RUN_FITNESS * nerve.fitness - RUN_DRUNK * nerve.drunk - RUN_HEAVY * Math.max(0, nerve.weight - 0.5));
 }

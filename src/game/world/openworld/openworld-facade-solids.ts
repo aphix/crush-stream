@@ -1,7 +1,7 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
-import { bayFloorsOf, buildingHeight, DEFAULT_STOREYS, levelsOf } from "./interior-kinds.ts";
+import { BACK_DOOR, bayFloorsOf, buildingHeight, DEFAULT_STOREYS, levelsOf } from "./interior-kinds.ts";
 import type { Lots } from "./openworld-layout.ts";
 import { PLACE_KIND, WAY, type Place } from "./walk-graph.ts";
 
@@ -139,6 +139,19 @@ export function homeFrontages(places: readonly Place[]): Frontage[] {
   return frontages;
 }
 
+/**
+ * The back walls of the rowhomes among `places` that have a back door, each as a frontage of its own whose door (`DOOR.across`) is the back door: the front's steps stand at it (`stoopSolidsOf`, the kit's
+ * stoop, `Stoops`) by the same numbers. It has no bay.
+ */
+export function backFrontages(places: readonly Place[]): Frontage[] {
+  // The back door is `BACK_DOOR.centre` across the front's own way and `DOOR.across` across the back's, which runs against it.
+  const aside = BACK_DOOR.centre + DOOR.across;
+  return homeFrontages(places.filter((place) => place.backDoor === true)).map((front): Frontage => {
+    const through = 2 * drawnHalf(front.depth);
+    return { ...front, x: front.x - through * detCos(front.yaw) + aside * detSin(front.yaw), z: front.z + through * detSin(front.yaw) + aside * detCos(front.yaw), yaw: front.yaw > 0 ? front.yaw - Math.PI : front.yaw + Math.PI };
+  });
+}
+
 /** Where one step's tread runs (m out from the facade face) and how high it stands; step 1 is the lowest, the last is the landing. */
 export function stoopStepRange(step: number): { near: number; far: number; top: number } {
   const far = step === STOOP.steps ? STOOP.landing : STOOP.run - (step - 1) * STOOP.tread;
@@ -160,18 +173,23 @@ function boxOn(frontage: Frontage, out: number, across: number, size: [number, n
 const RAMP_TOP = STOOP.rise * (STOOP.steps - 1);
 
 /**
- * Colliders of one rowhome's kit, three boxes: the bay stack from the ground to its roof (one box of the footprint's own area), the stoop's ramp over the four treads and its landing.
- * The ramp is a flight of stairs: four treads of 0.28 m falling from 0.72 m at the landing to 0.18 m at the foot, the visible steps'.
+ * Colliders of the steps at a frontage's door, two boxes: the ramp over the four treads and the landing. The ramp is a flight of stairs: four treads of 0.28 m falling from 0.72 m at the landing to
+ * 0.18 m at the foot, the visible steps'.
  */
-export function facadeSolidsOf(frontage: Frontage): FacadeSolid[] {
+function stoopSolidsOf(frontage: Frontage): FacadeSolid[] {
   return [
-    boxOn(frontage, BAY.out / 2, BAY.across, [BAY.out, bayStackOf(frontage.storeys).top, BAY.width - BAY.out]),
     { ...boxOn(frontage, (STOOP.landing + STOOP.run) / 2, DOOR.across, [STOOP.run - STOOP.landing, RAMP_TOP, STOOP.width]), stairs: true },
     boxOn(frontage, STOOP.landing / 2, DOOR.across, [STOOP.landing, STOOP.sill, STOOP.width]),
   ];
 }
 
-/** The kit's colliders for every playable home of the layout. */
+/** Colliders of one rowhome's kit, three boxes: the bay stack from the ground to its roof (one box of the footprint's own area), then its stoop's two. */
+export function facadeSolidsOf(frontage: Frontage): FacadeSolid[] {
+  return [boxOn(frontage, BAY.out / 2, BAY.across, [BAY.out, bayStackOf(frontage.storeys).top, BAY.width - BAY.out]), ...stoopSolidsOf(frontage)];
+}
+
+/** The kit's colliders for every playable home of the layout, then the steps at the back doors. */
 export function facadeSolidProps(lots: Lots): FacadeSolid[] {
-  return homeFrontages(lots.places.slice(0, lots.backdropStart)).flatMap(facadeSolidsOf);
+  const places = lots.places.slice(0, lots.backdropStart);
+  return [...homeFrontages(places).flatMap(facadeSolidsOf), ...backFrontages(places).flatMap(stoopSolidsOf)];
 }

@@ -35,7 +35,6 @@ const SPOT_MOST_M = 2 * MAX_OFFSET + 0.1;
 
 describe("given the open world's own streets with 300 people about them", () => {
   // mutation: sed -i '/^        if (Math.abs(toFront) > Math.abs(along)) continue;/d' src/game/world/openworld/openworld-stoops.ts
-  // mutation: sed -i 's/^const PART_METRES = 4;/const PART_METRES = 40;/' src/game/ai/civilians/society-reactions.ts
   it("when three minutes of them are drawn frame by frame, then nobody jumps: each is drawn within a few steps' worth of where she was a frame before, and her own spot within a neighbour's push", () => {
     const crowd = peopled(300);
     const { poses } = crowd;
@@ -87,7 +86,7 @@ describe("given one person alone in those streets, who keeps to one side of the 
   /** The most she may move in a frame, in steps at her pace: brisk where the steps lead her out to the walk's line. */
   const MOST_STEPS = 2.5;
 
-  // mutation: sed -i 's/ this.stoops.leadOut(.*/ ;/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i 's/ stoops.leadOut(.*/ ;/' src/game/ai/civilians/civilian-crowd.ts
   it("when she walks from her rowhome to her neighbours' on either side and home again, then no frame moves her more than two and a half steps' worth, down her steps and up theirs", () => {
     const crowd = peopled(60);
     const { state, poses } = crowd;

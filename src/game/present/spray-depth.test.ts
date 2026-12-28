@@ -19,6 +19,11 @@ const RIGHT_HAND = 5;
 const HANDS = [LEFT_HAND, RIGHT_HAND];
 /** Above the hands' height (m), under the elbows'. */
 const HAND_TOP = 0.9;
+/** The fingers hang under this height (m), farther out from the middle than this (m). They lie side by side: the one behind is a finger's thickness off, nearer than the paint's band can tell, and nobody sees between them. */
+const FINGERS_TOP = 0.7;
+const HANDS_FROM = 0.2;
+/** Of the vertices asked, so many at most lie between two fingers (nine do): a hand whose surfaces crowd closer would let paint through unseen by this row. */
+const BETWEEN_FINGERS_AT_MOST = 12;
 const INK = 4;
 /** A can the size of a hand (m): its puff reaches the thigh and hip beside the hand and behind it. */
 const RADIUS = 0.12;
@@ -151,7 +156,7 @@ describe("given a driver's spray, a box projection every surface facing the same
     const mesh = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     const ray = new THREE.Raycaster();
     const axes = [LEFT, new THREE.Vector3(1, 0, 0), UP, FRONT, new THREE.Vector3(0, 0, -1)];
-    const tally = { visible: 0, visibleRefused: 0, hidden: 0, hiddenDrawn: 0 };
+    const tally = { visible: 0, visibleRefused: 0, hidden: 0, hiddenDrawn: 0, betweenFingers: 0 };
     for (let v = 0; v < BODY_VERTICES; v += EVERY_NTH_VERTEX) {
       const p = new THREE.Vector3().fromBufferAttribute(rest, v);
       const n = new THREE.Vector3().fromBufferAttribute(normal, v);
@@ -163,6 +168,8 @@ describe("given a driver's spray, a box projection every surface facing the same
       if (first && Math.abs(first.distance - RAY_START) < TEXEL_EDGE) {
         tally.visible++;
         if (!draws) tally.visibleRefused++;
+      } else if (p.y < FINGERS_TOP && Math.abs(p.x) > HANDS_FROM && first !== undefined && RAY_START - first.distance < SPRAY_DEPTH_BAND) {
+        tally.betweenFingers++;
       } else {
         tally.hidden++;
         if (draws) tally.hiddenDrawn++;
@@ -171,18 +178,19 @@ describe("given a driver's spray, a box projection every surface facing the same
     expect(tally.visible > 100 && tally.hidden > 50, `a mix of fragments is asked: ${JSON.stringify(tally)}`).toBeTruthy();
     expect(tally.visibleRefused, `outermost fragments refused: ${JSON.stringify(tally)}`).toBeLessThanOrEqual(tally.visible * EDGE_SHARE);
     expect(tally.hiddenDrawn, `hidden fragments drawn: ${JSON.stringify(tally)}`).toBeLessThanOrEqual(tally.hidden * EDGE_SHARE);
+    expect(tally.betweenFingers, `fragments between the fingers, not judged: ${JSON.stringify(tally)}`).toBeLessThanOrEqual(BETWEEN_FINGERS_AT_MOST);
   });
 });
 
 describe("given the dummy's spray depth surface", () => {
-  /** Re-pinned when the men's shoe soles were lifted onto the floor: the surface is built from the body at rest, and the feet stand 16 to 18 mm higher in it. */
-  it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor", () => {
+  /** Re-pinned when the body at rest changed, which the surface is built from: the men's shoe soles were lifted 16 to 18 mm onto the floor, then the fingers laid side by side. */
+  it("when it is made, then its bytes are the ones pinned for the body at rest with the men's soles on the floor and the fingers side by side", () => {
     const fnv = (bytes: ArrayLike<number>): number => {
       let h = 2166136261;
       for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i]!, 16777619) >>> 0;
       return h;
     };
     const surface = personSpraySurface();
-    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([2635651746, 1903253544]);
+    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([3573157058, 2755528380]);
   });
 });

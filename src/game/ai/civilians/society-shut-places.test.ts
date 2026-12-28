@@ -175,7 +175,8 @@ describe("given the neighbourhood's most crowded place wrecked at three hours of
         for (let resident = 0; resident < state.capacity; resident++) {
           const place = intAt(state, resident, RESIDENT_INT.place);
           const wrecked = state.closedUntilTick[place]! > tick;
-          const staffInHours = place === intAt(state, resident, RESIDENT_INT.work) && !wrecked;
+          // Whoever lost the job at midnight closes up after the last shift all the same.
+          const staffInHours = (place === intAt(state, resident, RESIDENT_INT.work) || intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work) && !wrecked;
           const shut = wrecked || (signShut(state, place, tick) && !staffInHours);
           if (!shut || intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.pathCount) !== 0 || intAt(state, resident, RESIDENT_INT.arriveTick) > tick || place === intAt(state, resident, RESIDENT_INT.home) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) {
             stuck.delete(resident);

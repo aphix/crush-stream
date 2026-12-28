@@ -153,6 +153,8 @@ function placeAt(template: Place, placed: Placed, building: Enterable): Place {
     doorX: placed.x + front * detCos(placed.yaw) + across * detSin(placed.yaw),
     doorZ: placed.z - front * detSin(placed.yaw) + across * detCos(placed.yaw),
     openSides: building.openSides,
+    // No yard behind it here.
+    backDoor: undefined,
     // The template's seats, counter and aisle are spots in the city: nobody sits or queues in the showcase.
     seats: undefined,
     stoopSeats: undefined,

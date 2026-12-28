@@ -6,7 +6,7 @@ import { propColliders } from "../placements.ts";
 import { flightHeightAt, flightsOf } from "../stairs.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { FACING } from "./openworld-constants.ts";
-import { BAY, bayOutline, bayStackOf, DOOR, drawnHalf, facadeSolidProps, facadeSolidsOf, HOME_HEIGHT, homeDoorPoint, homeFrontages, LOT_WIDTH, STOOP, stoopStepRange, type Frontage } from "./openworld-facade-solids.ts";
+import { backFrontages, BAY, bayOutline, bayStackOf, DOOR, drawnHalf, facadeSolidProps, facadeSolidsOf, HOME_HEIGHT, homeDoorPoint, homeFrontages, LOT_WIDTH, STOOP, stoopStepRange, type Frontage } from "./openworld-facade-solids.ts";
 import { buildingHeight, CORNICE_DEPTH, levelsOf, MAX_STOREYS, MIN_STOREYS, ROWHOME_FLOOR_Y, STREET_SKIN } from "./interior-kinds.ts";
 import { interiorDoor, interiorSolids } from "./interior-plan.ts";
 import { layOutLots } from "./openworld-lots.ts";
@@ -40,6 +40,7 @@ const SHELL_DEPTH_MAX = 0.4;
 const SILL_ABOVE_FLOOR_MIN = 0.5;
 /** Boxes per rowhome the course may hold. */
 const SOLIDS_PER_HOME_MAX = 3;
+const SOLIDS_PER_BACK_DOOR = 2;
 const EPSILON = 1e-9;
 
 /** A world point against a frontage: out along the building's front direction and across along its local z (u). */
@@ -212,11 +213,15 @@ describe("given one rowhome's stoop", () => {
 });
 
 describe("given the course's rowhome colliders", () => {
-  it("when the layout's colliders are counted, then every home inside the walls has three and no solid lies behind its facade", () => {
+  it("when the layout's colliders are counted, then every home inside the walls has three, every back door the two of its steps after them, and no solid lies behind its wall", () => {
     const solids = facadeSolidProps(lots);
-    expect(solids.length, "colliders for the layout").toBe(frontages.length * SOLIDS_PER_HOME_MAX);
-    const behind = solids.filter((solid, at) => against(frontages[Math.floor(at / SOLIDS_PER_HOME_MAX)]!, solid.x, solid.z).out - solid.size[0] / 2 < -EPSILON);
-    expect(behind.length, "colliders reaching behind the facade").toBe(0);
+    const backs = backFrontages(playable);
+    const fronts = frontages.length * SOLIDS_PER_HOME_MAX;
+    expect(backs.length, "back doors").toBeGreaterThan(100);
+    expect(solids.length, "colliders for the layout").toBe(fronts + backs.length * SOLIDS_PER_BACK_DOOR);
+    const wallOf = (at: number): Frontage => (at < fronts ? frontages[Math.floor(at / SOLIDS_PER_HOME_MAX)]! : backs[Math.floor((at - fronts) / SOLIDS_PER_BACK_DOOR)]!);
+    const behind = solids.filter((solid, at) => against(wallOf(at), solid.x, solid.z).out - solid.size[0] / 2 < -EPSILON);
+    expect(behind.length, "colliders reaching behind the wall").toBe(0);
   });
 
   it("when the bay stack of a house of each storey count is read, then it has a window over every floor of its interior, the same height over each, every head under the next floor and the roof slab under the cornice", () => {

@@ -18,6 +18,8 @@ const BEDSHEET = "#efe6d2";
 const POLICE_YELLOW = "#f2d21f";
 const POLICE_BLUE = "#14326e";
 const TAG_NAME = "ZEKO";
+const OPEN = "OPEN";
+const CREAM = "#f4efe0";
 
 const PRINTS = {
   onAir: { lines: ["ON AIR"], paper: "#5a0d0d", ink: "#ffd9c8" },
@@ -32,14 +34,14 @@ const PRINTS = {
   freeHer: { lines: ["FREE HER"], paper: BEDSHEET, ink: INK },
   turnItDown: { lines: ["TURN IT", "DOWN!"], paper: "#fff7d6", ink: RED },
   camera: { lines: ["SMILE!", "YOU'RE ON", "CAMERA"], paper: "#f2c12e", ink: INK },
-  openAgain: { lines: ["OPEN", "AGAIN"], paper: "#22301f", ink: "#f4efe0" },
+  openAgain: { lines: [OPEN, "AGAIN"], paper: "#22301f", ink: CREAM },
   witnesses: { lines: ["POLICE", "DID YOU", "SEE IT?"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
   crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
   free: { lines: ["FREE"], paper: "#b98a5a", ink: INK },
   keepOut: { lines: ["KEEP CLEAR"], paper: "#f4f1ea", ink: "#c2321f" },
   club: { lines: ["THE PIT"], paper: "#14081c", ink: "#ff5ad2" },
-  shelter: { lines: ["SHELTER", "A BED", "AND SOUP"], paper: "#2f4d63", ink: "#f4efe0" },
-  openStudio: { lines: ["OPEN", "STUDIO", "TONIGHT"], paper: "#26323a", ink: "#ffd76a" },
+  shelter: { lines: ["SHELTER", "A BED", "AND SOUP"], paper: "#2f4d63", ink: CREAM },
+  openStudio: { lines: [OPEN, "STUDIO", "TONIGHT"], paper: "#26323a", ink: "#ffd76a" },
   rentDue: { lines: ["THE RENT", "IS LATE"], paper: "#fffdf6", ink: RED },
 } as const satisfies Readonly<Record<string, Print>>;
 

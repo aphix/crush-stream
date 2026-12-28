@@ -1,5 +1,5 @@
 import { eat, noteEvent, noteMoment, workOutNeeds } from "./civilian-body.ts";
-import { NEED, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
+import { NEED, PURPOSE, PURSE_MOST, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { residentName, type CityState } from "./civilian-state.ts";
@@ -22,7 +22,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function save(state: CityState, resident: number, coins: number): void {
   const at = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
-  state.ints[at] = Math.min(DEPOSIT_RENTS * RENT, state.ints[at]! + coins);
+  state.ints[at] = Math.min(PURSE_MOST, state.ints[at]! + coins);
 }
 
 /** Whether `other` came to the door of `place` or left by it from tick `from` to `to`. */

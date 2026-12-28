@@ -53,6 +53,8 @@ export class CaseTable {
   /** The crowd second a cop last had each runner in sight, and the door she was seen making for, which is no use to her now (-1: none). */
   readonly seenAt = new Float64Array(MAX_SUBJECTS);
   readonly spoiltNode = new Int32Array(MAX_SUBJECTS).fill(-1);
+  /** 1 for one who climbed out of a wrecked police car: she runs for home, wherever else she could hide. */
+  readonly brokeOut = new Uint8Array(MAX_SUBJECTS);
   /** 1 for one who got indoors with nobody looking: the cops have no door to search. */
   readonly indoors = new Uint8Array(MAX_SUBJECTS);
   readonly hideNode = new Int32Array(MAX_SUBJECTS).fill(-1);
@@ -106,6 +108,7 @@ export class CaseTable {
     this.seenAt[slot] = seconds;
     this.spoiltNode[slot] = -1;
     this.indoors[slot] = 0;
+    this.brokeOut[slot] = 0;
     this.hideNode[slot] = -1;
     this.fleeNode[slot] = -1;
     this.carOf[slot] = -1;

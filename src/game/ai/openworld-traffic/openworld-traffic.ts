@@ -151,6 +151,11 @@ export class OpenWorldTraffic {
     this.movers.temperOf = temperOf;
   }
 
+  /** The longest time (s) anybody of the city has for a drive about town now (`spareTime`): cars that go about look for trips that fit it. */
+  setSpareTime(spareTime: () => number): void {
+    this.movers.spareTime = spareTime;
+  }
+
   /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
   clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
     const { people, walkers } = this.driver;
@@ -216,9 +221,19 @@ export class OpenWorldTraffic {
     return this.movers.leftBy(carIndex) >= 0;
   }
 
+  /** Whether nobody would notice what changes about driven car `carIndex` now (`MoverFleet.isUnwatched`). */
+  isUnwatched(carIndex: number): boolean {
+    return this.movers.isUnwatched(carIndex);
+  }
+
   /** Whether pool car `carIndex` is out about town with somebody at its wheel, on a trip that is nobody's of the city's rows. */
   goesAbout(carIndex: number): boolean {
     return this.movers.goesAbout(carIndex) && this.context.humans[carIndex] !== 1 && this.context.ports.cars()[carIndex]?.driverOut === null;
+  }
+
+  /** For how long (s) car `carIndex`, out about town, is still on its trip (`MoverFleet.secondsLeft`). */
+  secondsLeft(carIndex: number): number {
+    return this.movers.secondsLeft(carIndex);
   }
 
   /** Per space, 1 where a car that drives (or is on its way) holds it. */
@@ -237,6 +252,11 @@ export class OpenWorldTraffic {
     out.x = this.ambulance.sceneX;
     out.z = this.ambulance.sceneZ;
     return true;
+  }
+
+  /** For whom the ambulance is out, -1 for nobody known. */
+  ambulanceVictim(): number {
+    return this.ambulance.victim;
   }
 
   /** `listener` hears the victim (-1: unknown) of each call when the ambulance has loaded and leaves; one listener (the engine's). */

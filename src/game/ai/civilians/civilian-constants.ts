@@ -168,9 +168,9 @@ export const RESIDENT_INT = {
   funeral: 101,
   funeralSpot: 102,
   mournUntil: 103,
-  /** Tenants. What she has put by beyond a day's wages (over 0) or owes (under 0), in evenings at cards. */
+  /** What she has put by (over 0) or owes at cards (under 0), in coins (`RENT`, `PURSE_MOST`). */
   purse: 104,
-  /** CityServices. The cell she is in while she is held (`cellOf`), -1: none. */
+  /** The cell she is in while she is held (`cellOf`), -1: none. */
   cell: 105,
   /** How often she has been held for something she did (`holdTicks`). */
   holds: 106,
@@ -218,6 +218,7 @@ export const CAST_TITLE_BASE = 100;
  * An `ambulance` (someone run down has stayed down long enough for a call; subject: them) makes the nearest person out at a door the caller; a `danger` (a crash, or a car heading at someone; subject: the walk-graph node nearest) alarms those who see it.
  * An `ambulanceStage` (the ambulance changed state or car; subject: its car index times 4 plus its state) tells a client where the ambulance is, which it has no traffic to know: it rides the log and the brain drops it.
  * An `arrestRide` (an arrested resident and her cop start getting into a patrol car) and an `arrestAlight` (they start getting out: it is at the station, or it found no way there; or they do not ride in it after all) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to have the pair get in and out as the host's does (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
+ * An `arrestWreck` (the car they ride in has crashed and stands) is two triples in the same way; a `brokeOut` (the arrested one, a resident or a player by `playerSubject`, climbed out of it and ran) is one: every peer's law lets her out at that second, and the brain holds it against a resident.
  * An `arrestCar` is two triples in the same way, before them: the car the pair waits for has come (`NO_CAR_COMES`: none does, they walk), so a client's pair waits as long and walks to the same car.
  */
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
@@ -463,9 +464,11 @@ export const CLOSED_HOURS_WEIGHT = 0.1;
 export const RENT = 12;
 /** What a room asks of somebody without a job or an address: so many rents at once. */
 export const DEPOSIT_RENTS = 3;
+/** The most coins anybody has put by. */
+export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

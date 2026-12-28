@@ -7,7 +7,7 @@ import { laneOfSpot } from "../../world/openworld/openworld-parking.ts";
 import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, NEARER_TRIES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { ShotWheels, WHEEL } from "./shot-wheel.ts";
@@ -53,6 +53,11 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
+/** What nearly every trip needs (s) for `metres` of way. */
+function tripSeconds(metres: number): number {
+  return TRIP_SPARE_SECONDS + metres / TRIP_PACE;
+}
+
 /** A driver who stops and waits. */
 const FOOT_DOWN: DriveInput = { throttle: 0, steer: 0, brake: 1, ebrake: false, boost: false };
 /** Two at one wheel: it is thrown this far from side to side, this often (rad/s), at this share of the throttle. Tuned by feel. */
@@ -82,6 +87,10 @@ export class MoverFleet {
   readonly handles: DrivenCar[];
   /** How hot-headed a resident is, 0 to 1; null: nobody knows them. */
   temperOf: ((resident: number) => number) | null = null;
+  /** The longest time (s) anybody of the city has for a drive about town now; null: nobody of the city drives. */
+  spareTime: (() => number) | null = null;
+  /** By slot, how often its parked car has looked for a trip that fits that time. */
+  private readonly nearerTries: Uint8Array;
   private readonly context: TrafficContext;
   private readonly planner: RoutePlanner;
   private readonly driver: TrafficDriver;
@@ -158,6 +167,7 @@ export class MoverFleet {
     this.mannerUntil = new Float64Array(size);
     this.stillFor = new Float64Array(size);
     this.trips = new Uint32Array(size);
+    this.nearerTries = new Uint8Array(size);
   }
 
   /** Cars on a trip now. */
@@ -223,6 +233,8 @@ export class MoverFleet {
     }
     if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
+    // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
+    if (handle.driver !== null) this.driver.back.forget(id);
     const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
     if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
     if (manner === MANNER.fought) {
@@ -579,7 +591,19 @@ export class MoverFleet {
       this.readyAt[slot] = this.seconds + 5;
       return;
     }
+    if (this.looksNearer(slot)) {
+      this.readyAt[slot] = this.seconds + 1;
+      return;
+    }
     this.launch(slot, destination);
+  }
+
+  /** Whether the parked car looks for another trip than the one just planned: nobody of the city has the time for this one, and somebody has it for a short one. */
+  private looksNearer(slot: number): boolean {
+    const spare = this.spareTime?.() ?? Infinity;
+    const isTooLong = spare < tripSeconds(this.routes[slot]!.length) && spare >= tripSeconds(MIN_TRIP_METRES);
+    this.nearerTries[slot] = isTooLong ? (this.nearerTries[slot]! + 1) % NEARER_TRIES : 0;
+    return this.nearerTries[slot] !== 0;
   }
 
   private tendDriving(slot: number, car: TrafficCar, passDt: number): void {
@@ -720,6 +744,11 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && this.state[slot] === MOVER.driving && this.role[slot] === ROLE.ambient && this.kindOf(slot) === LEASE.ambient && !this.isLeft(id);
   }
 
+  /** For how long (s) pool car `id`, on a trip, is still out. */
+  secondsLeft(id: number): number {
+    return tripSeconds(this.driver.remaining(id, this.routes[id - this.first]!));
+  }
+
   /** The car parked in space `spot`; -1 for none. */
   parkedIn(spot: number): number {
     for (let slot = 0; slot < this.size; slot++) if (this.state[slot] === MOVER.parked && this.spot[slot] === spot) return this.first + slot;
@@ -802,6 +831,13 @@ export class MoverFleet {
     this.urgent[slot] = 0;
     this.mannerUntil[slot] = 0;
     this.driver.streets.forget(this.first + slot);
+  }
+
+  /** Whether nobody would notice what changes about pool car `id` now: no eye sees it and no player is near it. */
+  isUnwatched(id: number): boolean {
+    const slot = id - this.first;
+    const car = this.context.ports.cars()[id];
+    return slot >= 0 && slot < this.size && car !== undefined && this.unseenAndFar(slot, car);
   }
 
   /** No eye sees the car and no player is near it. */

@@ -274,6 +274,8 @@ export function settleBody(state: CityState, resident: number, tick: number): vo
   state.floats[floatBase + RESIDENT_FLOAT.drunk] = drunk;
   state.floats[floatBase + RESIDENT_FLOAT.stress] = stress;
   state.ints[base + RESIDENT_INT.bodyTick] = tick;
+  // Also when nothing comes of what she was worked out for: she finds no way there, say.
+  markDirty(state, resident);
 }
 
 /** What drink takes off the rest of the stay `resident`, `age` years old, is at by the row just written, when it is at home. */

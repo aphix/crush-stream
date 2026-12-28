@@ -120,6 +120,8 @@ export class OpenWorldLaw {
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
+  /** The seconds of the shoves the log had as this law was made and its city has not come to yet: a host's, whose room was left while its city was still being caught up with. */
+  private readonly shovesAhead = new Set<number>();
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
 
@@ -127,8 +129,10 @@ export class OpenWorldLaw {
     this.map = map;
     this.crowd = crowd;
     this.ports = ports;
-    // A law made over a city already under way answers no shove from before it.
+    // A law made over a city already under way answers no shove its log has.
     this.shoveSeconds = crowd.crowdSeconds;
+    const log = crowd.eventLog();
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(
@@ -144,6 +148,8 @@ export class OpenWorldLaw {
         carComes: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestCar, resident, carIndex, seconds),
         rode: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestRide, resident, carIndex, seconds),
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
+        wrecked: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestWreck, resident, carIndex, seconds),
+        brokeOut: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.brokeOut, resident, seconds),
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
@@ -309,7 +315,7 @@ export class OpenWorldLaw {
   private hearShoves(authority: boolean): void {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
-      if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds) continue;
+      if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds || this.shovesAhead.has(log[at + 2]!)) continue;
       this.shoveSeconds = log[at + 2]!;
       if (authority) this.scene.playerShoved(this.shoveSeconds, this.shoverOf(log, at));
     }
@@ -407,6 +413,16 @@ export class OpenWorldLaw {
   /** Player `actor` took car `carIndex` from whoever drove it, at crowd second `seconds` (the host's call): the police are after it once a cop sees it or the one put out has told them. */
   carTaken(carIndex: number, seconds: number, actor = this.ports.ownActor()): void {
     this.scene.carTaken(carIndex, seconds, actor);
+  }
+
+  /** Whether this machine's player sits, arrested, in a police car that has crashed and stands: he can climb out. */
+  canBreakOut(): boolean {
+    return this.scene.foot.players[this.ports.ownActor()]?.canBreakOut() === true;
+  }
+
+  /** Host: player `actor` climbs out of the crashed police car he sits in, arrested; nothing in any other state. */
+  breakOut(actor: number): void {
+    this.scene.foot.players[actor]?.breakOut(this.scene.foot.seconds);
   }
 
   private carOfActor(actor: number): number {

@@ -10,7 +10,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
 const furnished = lots.places.filter((place) => place.interior !== undefined);
 const firstOf = (kind: InteriorKind): Place => furnished.find((place) => place.interior === kind)!;
-const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school"];
+const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school", "station"];
 
 const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, at) => MIN_STOREYS + at);
 
@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11 };
 const SOFA_SEATS = 2;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
 
@@ -90,7 +90,7 @@ describe("given a place's door on the street face", () => {
 });
 
 describe("given every place's doors", () => {
-  it("when its door leaves are read, then each street doorway has a leaf shut along the face that swings into the room with a vestibule behind it, and a rowhome has a back door too", () => {
+  it("when its door leaves are read, then each street doorway has a leaf shut along the face that swings into the room with a vestibule behind it, and so has the back door of a rowhome that has one", () => {
     const wrong: string[] = [];
     for (const place of furnished) {
       const doors = interiorDoors(place);
@@ -98,7 +98,7 @@ describe("given every place's doors", () => {
       const street = doors.filter((door) => door.face === DOOR_FACE.street);
       const back = doors.filter((door) => door.face === DOOR_FACE.back);
       if (street.length !== bays * SHOPFRONT[place.interior!].length) wrong.push(`${place.name}: ${street.length} street doors`);
-      if (back.length !== (place.interior === "rowhome" ? 1 : 0)) wrong.push(`${place.name}: ${back.length} back doors`);
+      if (back.length !== (place.backDoor === true ? 1 : 0)) wrong.push(`${place.name}: ${back.length} back doors`);
       const outX = detCos(place.yaw);
       const outZ = -detSin(place.yaw);
       for (const door of doors) {
@@ -106,8 +106,8 @@ describe("given every place's doors", () => {
         const across = door.closedX * outX + door.closedZ * outZ;
         if (inward < 0.99 || Math.abs(across) > 1e-9 || door.width < 0.85) wrong.push(`${place.name}: leaf swings ${inward.toFixed(2)} inward, lies ${across.toFixed(2)} off the face, ${door.width.toFixed(2)} wide`);
         const room = door.vestibule;
-        const behind = room === null ? null : -((room.x0 + room.x1) / 2 - door.x) * outX - ((room.z0 + room.z1) / 2 - door.z) * outZ;
-        if ((door.face === DOOR_FACE.street) !== (behind !== null && behind > 0)) wrong.push(`${place.name}: vestibule ${behind}`);
+        const behind = ((room.x0 + room.x1) / 2 - door.x) * door.openX + ((room.z0 + room.z1) / 2 - door.z) * door.openZ;
+        if (behind <= 0) wrong.push(`${place.name}: vestibule ${behind.toFixed(2)} m in`);
       }
     }
     expect(wrong.slice(0, 3).join("; "), "doors").toBe("");

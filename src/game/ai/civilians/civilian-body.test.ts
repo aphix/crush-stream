@@ -4,6 +4,7 @@ import { PLACE_NAMES } from "./civilian-cast.ts";
 import { addStress, bandage, drink, drunkOf, eat, exert, fitnessOf, settleBody, strainOf, strengthOf, stressOf, weightOf } from "./civilian-body.ts";
 import { FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
+import { stateDigest } from "./civilian-run.test-util.ts";
 import { MARK, marksAge, marksDrunk, marksSpirits, marksStrength, marksWeight, marksWord } from "./civilian-marks.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
@@ -196,6 +197,22 @@ describe("given someone of the usual build", () => {
     expect(marksAge(word), "eighty: the band to 84").toBe(6);
     expect(marksSpirits(word), "in plain spirits").toBe(0);
     expect(word & (MARK.bandage | MARK.blackEye), "bandaged, no black eye").toBe(MARK.bandage);
+  });
+});
+
+describe("given a host's city and a guest's that only hears its answers", () => {
+  // mutation: sed -i '/^  \/\/ Also when nothing comes of what she was worked out for/,+1d' src/game/ai/civilians/civilian-body.ts
+  it("when somebody's body is worked out and nothing else comes of it, then the guest has it as the host does", () => {
+    const [host, guest] = [createCityState(3, map, 60), createCityState(3, map, 60)];
+    const hear = (tick: number): void => applyAnswer(guest, computeTick(host, tick));
+    while (host.nextTick < TICKS_PER_GAME_HOUR) hear(host.nextTick);
+    expect(stateDigest(guest), "control: they are the same until then").toBe(stateDigest(host));
+    const tick = host.nextTick;
+    const resident = people(host).find((person) => intAt(host, person, RESIDENT_INT.bodyTick) < tick && intAt(host, person, RESIDENT_INT.nextDecisionTick) > tick + TICKS_PER_GAME_HOUR)!;
+    settleBody(host, resident, tick);
+    hear(tick);
+    expect(intAt(host, resident, RESIDENT_INT.bodyTick), "control: it was worked out").toBe(tick);
+    expect(stateDigest(guest), "the guest's city").toBe(stateDigest(host));
   });
 });
 

@@ -100,6 +100,19 @@ export const BESIDE_COP = 0.8;
 export const CAR_STANDING_SPEED = 0.5;
 /** A patrol car with a suspect aboard that has not come to the station in this long (s) stops where it can and lets them out there. */
 export const CONVEY_GIVE_UP_SECONDS = 90;
+/** A police car with somebody arrested in it has crashed when its velocity jumps by this much (m/s) within two law steps: on its brakes in a bend it changes by 2.5 at most. A harder blow hurts its cop. */
+export const HARD_BLOW = 4.5;
+export const HURT_BLOW = 9;
+/** It is a wreck, for whoever sits in it, once it has stood this long (s) with such a blow this fresh (s): a red light or a queue has none. */
+export const WRECK_STANDS_SECONDS = 2.5;
+export const BLOW_FRESH_SECONDS = 10;
+/** Its cop is out of it so long (s) after that, dazed or hurt, and so much later (s) round at the far back door. One who climbs out at once needs this long (s). */
+export const COP_DAZED_SECONDS = 4;
+export const COP_HURT_SECONDS = 20;
+export const ROUND_THE_WRECK_SECONDS = 2;
+export const CLIMB_OUT_SECONDS = 1.5;
+/** One who broke out runs home while no cop stands within this (m) of the door. */
+export const HOME_CLEAR = 15;
 
 /** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; what each does then is his own will (`willOf`). */
 export const FIGHT_WARN_REACH = 6;
@@ -207,7 +220,7 @@ export const IMPOUND_SECONDS = 10;
 export const CAR_LINGER_SECONDS = 8;
 
 /** Seeded draw streams: one per kind of choice, so adding one never moves another. */
-export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11 } as const;
+export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11, breaksOut: 12 } as const;
 /** A draw's hash input: the seed's low bits, the stream and the index scaled apart so no two choices share an input. */
 export const DRAW_SEED_MASK = 0xffff;
 export const DRAW_SEED_SCALE = 0.01;

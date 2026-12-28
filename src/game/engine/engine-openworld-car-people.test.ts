@@ -1,12 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
-import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
+import { Clock, emptyFeed, FakeField, makeTraffic, stepField } from "../ai/openworld-traffic/traffic-world.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { packSeats, readSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { blankStrike, felled } from "../scenes/figure-strike.ts";
@@ -20,24 +24,30 @@ import { CarPeople } from "./engine-openworld-car-people.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const PEOPLE = 150;
-/** The city is stepped in these seconds, up to this one: the morning's trips to school and work are in it. */
+/** A game day (s). */
+const DAY_S = 1440;
+/** The city is stepped in these seconds, from five in the morning up to this one, seven the next: a day's trips are in it, and at its end several people are at home with time for a round. */
 const STEP = 0.5;
-const UNTIL = 900;
+const UNTIL = 1560;
 /** The pool's cars: the first few go about town, the rest are residents' own. */
 const FIRST_POOL = 8;
 const ABOUT = 4;
+/** The seconds each trip of theirs has left, at any time: as long as the longest ones are. */
+const LONG_TRIP = 240;
 
 /** What `CarPeople` asks of the traffic: cars about town (`ABOUT` of them, each on one long trip after another), and residents' cars, the rest of the pool given to the first owners there are. */
 function trafficOf(crowd: CivilianCrowd) {
   const owners: number[] = [];
   const { state } = crowd;
   for (let resident = state.cast.length; resident < state.capacity; resident++) if ((state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hasCar) !== 0) owners.push(resident);
-  const out = { left: new Set<number>(), parked: new Set<number>() };
+  const out = { left: new Set<number>(), parked: new Set<number>(), watched: new Set<number>() };
   const about = (car: number) => car >= FIRST_POOL && car < FIRST_POOL + ABOUT;
   const traffic = {
     cityOwnerOf: (car: number) => (car >= FIRST_POOL + ABOUT ? (owners[car - FIRST_POOL - ABOUT] ?? -1) : -1),
     goesAbout: (car: number) => about(car) && !out.parked.has(car),
     isLeftBehind: (car: number) => out.left.has(car),
+    isUnwatched: (car: number) => !out.watched.has(car),
+    secondsLeft: () => LONG_TRIP,
   } as unknown as OpenWorldTraffic;
   return { traffic, ...out };
 }
@@ -75,6 +85,106 @@ function tell(host: Machine, guest: Machine, seconds: number): void {
   guest.people.read();
 }
 
+describe("given cars that set out about town at five in the morning, when nobody has time for a round", () => {
+  // mutation: sed -i 's/ \&\& this.about(car) === NOBODY \&\& traffic.isUnwatched(car));/ \&\& this.about(car) === NOBODY);/' src/game/engine/engine-openworld-car-people.ts
+  it("when somebody has time later, then a car nobody looks at gets her as its driver, and one that is watched keeps the figure it has", () => {
+    const { crowd, people } = machine();
+    const { traffic, watched } = trafficOf(crowd);
+    watched.add(FIRST_POOL);
+    const run = (until: number): void => {
+      for (let seconds = crowd.crowdSeconds + STEP; seconds <= until; seconds += STEP) {
+        crowd.step(seconds, [], true);
+        people.read();
+        people.note(traffic);
+      }
+    };
+    run(STEP);
+    for (let car = 0; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `control: car ${car} as it sets out`).toBe(-1);
+    run(60);
+    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one a minute later").toBe(-1);
+    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} a minute later`).toBeGreaterThanOrEqual(0);
+  });
+
+  // mutation: sed -i 's/(asksAgain \&\& this.about(car) === NOBODY \&\& traffic/(asksAgain \&\& this.drivers[car] === NAMELESS \&\& traffic/' src/game/engine/engine-openworld-car-people.ts
+  it("when a driver is called away while her car is still out, then a car nobody looks at has another driver within ten seconds, and one that is watched has a figure with no name", () => {
+    const { crowd, people } = machine();
+    const { traffic, watched } = trafficOf(crowd);
+    const wheel = (car: number): number => people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
+    /** By car, its first driver, the second she was gone, and the second another had the wheel. */
+    const first = Array.from({ length: ABOUT }, () => ({ name: -1, gone: -1, next: -1 }));
+    for (let seconds = STEP; seconds <= 900; seconds += STEP) {
+      crowd.step(seconds, [], true);
+      people.read();
+      people.note(traffic);
+      for (const [car, driver] of first.entries()) {
+        if (driver.name < 0) driver.name = wheel(car);
+        else if (driver.gone < 0 && wheel(car) !== driver.name) driver.gone = seconds;
+        if (driver.gone >= 0 && driver.next < 0 && wheel(car) >= 0) driver.next = seconds;
+      }
+      if (first[0]!.name >= 0) watched.add(FIRST_POOL);
+    }
+    expect(first.filter(({ gone }) => gone >= 0).length, "control: drivers called away").toBe(ABOUT);
+    expect(first[0]!.next, "the watched car: another driver at").toBe(-1);
+    for (const { gone, next } of first.slice(1)) expect(next - gone >= 0 && next - gone <= 10, `gone at ${gone} s, another at ${next} s`).toBe(true);
+  });
+});
+
+/** From two to four in the afternoon in a city of `device`, a day old as the game opens it, with its real traffic, step by step: from three on, the cars out about town, those with somebody of the city at the wheel, and what must not be. */
+function afternoon(device: "desktop" | "phone") {
+  const crowd = newCrowd(map, POPULATION[POPULATION_TIER[device]], 2);
+  const { state, poses } = crowd;
+  const table = new SeatTable();
+  const people = new CarPeople(() => table);
+  people.start(crowd);
+  const clock = new Clock();
+  const hour = (): number => hourOfDay(tickAt(clock.seconds), state.startHour);
+  while (clock.seconds < DAY_S || hour() !== 14) crowd.step((clock.seconds += STEP), [], true);
+  const feed = { ...emptyFeed(state.capacity), aboard: people };
+  const field = new FakeField();
+  field.cars[0]!.stand(0, 0, 0);
+  const traffic = makeTraffic(field, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device] }, feed, map.places);
+  traffic.setSpareTime(() => people.spareTime());
+  const seen = { out: 0, named: 0, drawnToo: 0, twice: 0, atWork: 0 };
+  for (let next = clock.seconds; hour() < 16; ) {
+    if (clock.seconds >= next) {
+      next += STEP;
+      crowd.step(clock.seconds, [], true);
+      fillCommuterFeed(state, tickAt(clock.seconds), feed.legs, feed.parked);
+      people.read();
+    }
+    stepField(field, traffic, clock);
+    people.note(traffic);
+    if (hour() < 15) continue;
+    const drivers = new Set<number>();
+    for (let car = 0; car < field.cars.length; car++) {
+      if (!traffic.goesAbout(car)) continue;
+      seen.out++;
+      const driver = people.occupantAt(car, SEAT_DRIVER);
+      if (driver < 0) continue;
+      seen.named++;
+      if (poses.shown[driver] !== 0) seen.drawnToo++;
+      if (drivers.has(driver)) seen.twice++;
+      if (state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === NEED.work) seen.atWork++;
+      drivers.add(driver);
+    }
+  }
+  return seen;
+}
+
+describe("given a city at three in the afternoon, when most people are at work and nobody is at home for hours", () => {
+  // mutation: sed -i 's/ || isInAtWork(state, resident, tick);/;/' src/game/ai/civilians/society-aboard.ts
+  for (const device of ["desktop", "phone"] as const) {
+    it(`when a ${device}'s cars go about town for an hour, then nine tenths of the time somebody of the city is at the wheel, out from work, drawn nowhere else and in no other car`, () => {
+      const { out, named, drawnToo, twice, atWork } = afternoon(device);
+      expect(out, "control: steps of cars out about town").toBeGreaterThan(1000);
+      expect(named / out, "share with a name").toBeGreaterThanOrEqual(0.9);
+      expect(atWork, "control: steps of those who are out from work").toBeGreaterThan(0);
+      expect(drawnToo, "steps a driver was drawn on foot too").toBe(0);
+      expect(twice, "steps one drove two cars").toBe(0);
+    });
+  }
+});
+
 describe("given a host's city and a guest's, and one who joins later", () => {
   const host = machine();
   const guest = machine();
@@ -94,7 +204,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 
   // mutation: sed -i 's/^  for (let car = 0; car < MAX_CARS; car++) into.setCityCar(car, codes\[car\]!);/  void codes;/' src/game/net/seats-codec.ts
-  it("when fifteen minutes of trips have gone by, then guest and host had the same people in the same seats all the time, passengers among them, and so has one who joins now", () => {
+  it("when a day of trips has gone by, then guest and host had the same people in the same seats all the time, passengers among them, and so has one who joins now", () => {
     expect(apart.slice(0, 2), "moments they differ").toEqual([]);
     expect(passengers, "control: passengers seen").toBeGreaterThan(20);
     expect(seatsOf(host).length, "control: somebody sits somewhere now").toBeGreaterThan(0);
@@ -104,7 +214,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 
   // mutation: sed -i 's/ \&\& this.drivers.indexOf(resident) === -1) return resident;/) return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
-  it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is at home by her row and drawn nowhere else", () => {
+  it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is in at home or at work by her row and drawn nowhere else", () => {
     const { state, poses, crowdSeconds } = host.crowd;
     for (const [car, seen] of names.entries()) expect([...seen].filter((name) => name >= 0).length, `names of car ${car}'s driver in a minute`).toBe(1);
     const drivers = Array.from({ length: ABOUT }, (_, car) => host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER)).filter((driver) => driver >= 0);
@@ -113,12 +223,12 @@ describe("given a host's city and a guest's, and one who joins later", () => {
       const base = driver * RESIDENT_INT_STRIDE;
       expect(state.ints[base + RESIDENT_INT.species], `${driver} is a person`).toBe(SPECIES.person);
       expect(ageOf(state, driver, dayOf(tickAt(crowdSeconds), state.startHour)), `${driver}'s age`).toBeGreaterThanOrEqual(ADULT_AGE);
-      expect(state.ints[base + RESIDENT_INT.place], `${driver} is at home`).toBe(state.ints[base + RESIDENT_INT.home]);
+      expect([state.ints[base + RESIDENT_INT.home], state.ints[base + RESIDENT_INT.work]], `${driver}'s home and work`).toContain(state.ints[base + RESIDENT_INT.place]);
       expect(poses.shown[driver], `${driver} is not drawn on foot`).toBe(0);
     }
   });
 
-  // mutation: sed -i 's/ \&\& isUnseenAtHome(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;/ ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/ \&\& isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;/ ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when one who drives about town is put out on the host, then the wheel is nobody's on both machines at once, and she is on the street on both", () => {
     for (let car = 0; car < ABOUT; car++) parked.add(FIRST_POOL + car);
     let seconds = host.crowd.crowdSeconds;
@@ -136,7 +246,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     }
   });
 
-  // mutation: sed -i '/^  return shown/s/ \&\& tick >= state.outOfCars.untilTick\[resident\]!;/;/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/shown\[resident\] !== 0 || tick < state.outOfCars.untilTick\[resident\]!) return false;/shown[resident] !== 0) return false;/' src/game/ai/civilians/society-aboard.ts
   it("when one who drives about town falls out of the car between two ticks of the rows, then the wheel is nobody's at once, though she is drawn nowhere", () => {
     const car = FIRST_POOL + 1;
     host.crowd.step(host.crowd.crowdSeconds + 0.2, [], true);

@@ -402,6 +402,11 @@ export class OpenWorldSeats {
     this.askedAct = this.ports.lastAct();
   }
 
+  /** A guest under arrest asks the host to let him climb out of the crashed police car: a get-out with no seat of his to give back. */
+  askBreakOut(): void {
+    this.sendOut(0);
+  }
+
   /** A guest's get-out by the door at x sign `side` (0: none) goes to the host, which reads no eye off it. */
   private sendOut(side: number): void {
     this.ports.sendAct(ACT.getOut, exitDoorArg(side), _eye, _up);

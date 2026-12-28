@@ -931,6 +931,48 @@
     }
   },
   {
+    "name": "event_arrestWreck",
+    "description": "the patrol car with an arrested resident in it has crashed and stands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_brokeOut",
+    "description": "someone arrested climbed out of a crashed patrol car and ran. Applied by ai/civilians/society-chase.ts#applyBrokeOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_bust",
     "description": "the police arrested someone. Applied by ai/civilians/society-reactions.ts#applyBust, ai/civilians/society-reactions.ts#releaseFightPartner.",
     "parameters": {

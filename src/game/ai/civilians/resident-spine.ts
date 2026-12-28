@@ -270,6 +270,9 @@ export const EVENT_KINDS = {
   chaseStep: { about: "how far the police go after a player now", remark: null, brain: [] },
   // IdleLife
   handFed: { about: "a stray eats out of a player's hand", remark: null, brain: ["ai/civilians/society-dogs.ts#eatFromPlayer"] },
+  // Hands
+  arrestWreck: { about: "the patrol car with an arrested resident in it has crashed and stands", remark: null, brain: [] },
+  brokeOut: { about: "someone arrested climbed out of a crashed patrol car and ran", remark: "the break from the police car", brain: [`${CHASE}applyBrokeOut`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -393,6 +396,8 @@ export const LOG_EVENTS = {
   ateFromBin: { about: "ate out of a bin", mood: M.sad, stress: 0.05 },
   sentAway: { about: "was sent to the regional jail", mood: M.sad, stress: 0.2 },
   cameBack: { about: "came back from the regional jail", mood: M.happy, stress: -0.2 },
+  // Hands
+  brokeOut: { about: "climbed out of a crashed police car and ran", mood: M.worried, stress: 0.3 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

@@ -28,7 +28,7 @@ const strip = () => ({ cops: 0, hold: 0, left: 0 });
 /** What the host's own engine is told of its own player's arrest. */
 function recordingArrest(heard: { calls: number }): FootArrestPorts {
   const heardOne = (): void => void heard.calls++;
-  return { busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne };
+  return { busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne, freed: heardOne };
 }
 
 /** A solo host with two players on foot, the guest standing where the victim is drawn and a foot cop five metres from him; the crowd stepped once so its log can take a shove. `clearSpot`: whether a clear spot is found for a released player's car; `resets` takes each car sent back to its spawn. */

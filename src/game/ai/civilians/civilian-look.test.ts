@@ -14,7 +14,7 @@ import { detCos, detSin, hypot3 } from "../../kernel/physics-core.js";
 import { allocatedBytes, untilQuiet } from "../../kernel/alloc-sample.test-util.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
-import { BAY_WIDTH } from "../../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 
 const map = buildFixtureMap();
@@ -252,8 +252,8 @@ describe("given the city's own map, its 310 buildings inside the walls", () => {
     expect(beside.along, "beside the door: how far on (m)").toBeCloseTo(IN_STREET, 3);
   });
 
-  /** The building a bullet meets when fired level from the middle of place `index`, `across` m along its face from its middle, `up` m over the ground, toward its street face. */
-  function shotOutOf(index: number, across: number, up: number): { index: number; along: number } {
+  /** The building a bullet meets when fired level from the middle of place `index`, `across` m along its face from its middle, `up` m over the ground, toward its street face, or (`toward` -1) its back. */
+  function shotOutOf(index: number, across: number, up: number, toward: 1 | -1 = 1): { index: number; along: number } {
     const place = city.places[index]!;
     const cos = detCos(place.yaw);
     const sin = detSin(place.yaw);
@@ -261,9 +261,9 @@ describe("given the city's own map, its 310 buildings inside the walls", () => {
     ray.eyeX = place.x + across * sin;
     ray.eyeY = up;
     ray.eyeZ = place.z + across * cos;
-    ray.dirX = cos;
+    ray.dirX = toward * cos;
     ray.dirY = 0;
-    ray.dirZ = -sin;
+    ray.dirZ = -toward * sin;
     return placeMet(city, ray, LOOK_REACH, { index: -1, along: Infinity }, true);
   }
   /** Where place `index`'s door node stands across its face (m from its middle). */
@@ -285,6 +285,16 @@ describe("given the city's own map, its 310 buildings inside the walls", () => {
       expect(beside.along, "beside the door: how far on (m)").toBeCloseTo(city.places[index]!.depth / 2, 3);
     });
   }
+
+  // mutation: sed -i 's/^  if (entry.backDoor === true \&\& /  if (entry.storeys < 0 \&\& /' src/game/ai/civilians/civilian-look.ts
+  it("when a bullet's ray leaves a rowhome at the back along its back door's line, then it passes where the house has that door, and meets the wall beside it, and where the house has none", () => {
+    const up = DOOR.sill + CHEST_UP;
+    const has = city.places.findIndex((place) => place.backDoor === true);
+    const lacks = city.places.findIndex((place) => place.interior === "rowhome" && place.backDoor !== true);
+    expect(shotOutOf(has, BACK_DOOR.centre, up, -1).index, "through the door: the building met").not.toBe(has);
+    expect(shotOutOf(has, BACK_DOOR.centre + BESIDE_DOOR, up, -1).index, "beside the door: the building met").toBe(has);
+    expect(shotOutOf(lacks, BACK_DOOR.centre, up, -1).index, "a house with no back door: the building met").toBe(lacks);
+  });
 
   it("when a bullet's ray leaves an office 0.7 m off its door's line, then it passes (an office's door is 1.5 m wide), and 0.9 m off it meets the wall", () => {
     const index = city.places.findIndex((place) => place.interior === "office");

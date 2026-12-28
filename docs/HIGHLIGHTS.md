@@ -480,7 +480,7 @@ The host runs the reel; clients never record.
    `PART_BYTES` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
    (`NET_VERSION` 5-9) a reel over `REEL_BUDGET` (240 KiB) dropped whole clips (the seed-5 race sent 3 of 5). The reliable
    channel is ordered, so a client's `MessageParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
-   half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it). Measured in two Chromium pages over WebRTC (city, 10
+   half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it, as does a frame that is empty or, but for the last, not full). Measured in two Chromium pages over WebRTC (city, 10
    cars, pedal bytes noise-filled to be incompressible): 280,795 bytes in 9 frames and 385,042 bytes in 12 frames, both with
    every clip on the guest, which played the same shot as the host. `NET_VERSION` is 10.
 3. A client decodes it (`unpackReel`) and plays it at `startAt + offset`, its estimate of the host clock. While the

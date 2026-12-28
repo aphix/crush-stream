@@ -1,6 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
 import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -136,6 +136,10 @@ export class StateOffenceSource {
 
   legDepartSeconds(resident: number): number {
     return this.int(resident, RESIDENT_INT.departTick) / DECISION_HZ;
+  }
+
+  held(resident: number): boolean {
+    return (this.int(resident, RESIDENT_INT.flags) & FLAG.custody) !== 0;
   }
 
   private int(resident: number, field: number): number {

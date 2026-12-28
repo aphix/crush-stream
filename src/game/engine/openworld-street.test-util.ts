@@ -68,7 +68,7 @@ export function tripCar(rig: OnFootRig, inside: readonly number[], aheadM: numbe
   return index;
 }
 
-/** A car that only goes about town, `aheadM` m ahead of the player's own: the trip is handed back to the traffic, and one of the city's who is at home drives it. The car's number. */
+/** A car that only goes about town, `aheadM` m ahead of the player's own: the trip is handed back to the traffic, and one of the city's who is in at home or at work drives it. The car's number. */
 export function aboutCar(rig: OnFootRig, aheadM: number): number {
   if (!rig.engine["openWorld"].setHour(ABOUT_HOUR)) throw new Error("the clock was not set");
   rig.run(SETTLE_S);

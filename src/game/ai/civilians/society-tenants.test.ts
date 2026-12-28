@@ -134,7 +134,7 @@ describe("given somebody at a door of the night", () => {
     expect(let_in, "let in of 60").toBeLessThan(60);
   });
 
-  // mutation: sed -i 's/Math.max(-PURSE_MOST, purse - stake)/purse/' src/game/ai/civilians/society-tenants.ts
+  // mutation: sed -i 's/Math.max(-CARD_DEBT_MOST, purse - stake)/purse/' src/game/ai/civilians/society-tenants.ts
   it("when he gets up from the card table, then he has won or lost, and loses the more often", () => {
     const got = endStays(ADULT_PLACES[1]!, PURPOSE.cards, 200, (state, resident) => intAt(state, resident, RESIDENT_INT.purse));
     expect(got.every((purse) => purse !== 0), "never neither").toBe(true);

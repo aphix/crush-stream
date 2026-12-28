@@ -15,6 +15,11 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { setGround } from "../world/ground.ts";
 import { fixtureLots } from "../world/openworld/openworld-lots.test-util.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { LADDER } from "../world/openworld/openworld-roofs.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { WAY } from "../world/openworld/walk-graph.ts";
+import { stationCells } from "./engine-openworld-cells.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import { frame, makeWorld } from "../world/race-world.test-util.ts";
@@ -100,10 +105,10 @@ function walkerAt(path: FootPath | null, crowdSeconds: number, out: BodyMotion):
   if (path === null) return false;
   const since = crowdSeconds - path.t0;
   out.x = path.x0 + path.vx * since;
-  out.y = TORSO_ABOVE_FEET;
+  out.y = TORSO_ABOVE_FEET + (path.up ?? 0) + (path.vy ?? 0) * since;
   out.z = path.z0 + path.vz * since;
   out.vx = path.vx;
-  out.vy = 0;
+  out.vy = path.vy ?? 0;
   out.vz = path.vz;
   out.heading = detAtan2(path.vx, path.vz);
   out.posture = path.posture;
@@ -111,8 +116,8 @@ function walkerAt(path: FootPath | null, crowdSeconds: number, out: BodyMotion):
 }
 
 type Drawn = { poses: CrowdPoses | null; held: Uint8Array | null; players: CrowdPoses | null };
-/** A walker on a straight path: where he stood at crowd second `t0`, how fast he moves (m/s) and how he is (`BODY_POSTURE`). */
-type FootPath = { x0: number; z0: number; vx: number; vz: number; t0: number; posture: number };
+/** A walker on a straight path: where he stood at crowd second `t0`, how fast he moves (m/s) and how he is (`BODY_POSTURE`); on a ladder, how high his feet were (m) and how fast he climbs. */
+type FootPath = { x0: number; z0: number; vx: number; vz: number; t0: number; posture: number; up?: number; vy?: number };
 type Launch = { vx: number; vy: number; vz: number };
 type Side = { director: OpenWorldDirector; thrown: FigureStrike[]; car: ReturnType<typeof pooledCar>; fake: FakeBodyHost | null; eye: { x: number; z: number }; drawn: Drawn; walk: { path: FootPath | null }; knocks: Launch[]; staggers: { dirX: number; dirZ: number }[]; holding: Set<number>; drags: { x: number; z: number }[]; tethers: TetherSet; cables: RemoteCables; looks: DriverLook[] };
 type RoomOptions = { bodies?: boolean; guests?: 1 | 2; law?: boolean };
@@ -164,7 +169,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
       // With `law`: the police are on, and each machine knows where its own player stands from his path and every other as the host has him.
       ...(law
         ? {
-            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {} } },
+            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
             ownActor: () => slot,
             actorPlace: (actor: number, out: ActorPlace): boolean => {
               if (actor !== slot) return director.playerPlace(actor, out);
@@ -250,6 +255,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
       },
       hookCut: () => {},
       hookReel: () => {},
+      breakOut: () => {},
       seatedCar: () => -1,
       getIn: () => 0,
       getOut: () => 0,
@@ -582,6 +588,88 @@ describe("given a host on foot and a guest", () => {
       widest = Math.max(widest, hypot2(poses.x[0]! - (path.x0 + path.vx * (r.guest.director.crowdTime() - path.t0)), poses.z[0]! - path.z0));
     }
     expect(widest, "the widest he is drawn from where he was at the guest's crowd time (m)").toBeLessThan(DRAWN_GAP_M);
+  });
+});
+
+/** A ladder with the climber's line through `FOOT_AT`: the room's small city has none. */
+const LADDER_WAY: WayUp = { roof: 0, place: 0, kind: WAY.ladder, x: FOOT_AT.x, z: FOOT_AT.z + LADDER.climber, outX: 0, outZ: -1, sideX: 1, sideZ: 0, foot: 0, top: 12, landings: [], topX: FOOT_AT.x, topZ: FOOT_AT.z + 2 };
+const CLIMB_MPS = 0.9;
+/** How far (m) a climber may be drawn from where he was at the watcher's crowd time. */
+const CLIMB_GAP_M = 0.15;
+
+describe("given a player on a ladder in a room of the open world", () => {
+  /** `climber` goes up from `up` m for 4 s; every watcher draws player `car` climbing, at his height. */
+  function watched(step: () => void, climber: Side, car: number, watchers: readonly Side[], up: number): void {
+    const path: FootPath = { x0: FOOT_AT.x, z0: FOOT_AT.z, vx: 0, vz: 0, t0: climber.director.crowdTime(), posture: BODY_POSTURE.stand, up, vy: CLIMB_MPS };
+    climber.walk.path = path;
+    for (let frames = 0; frames < 4 * 30; frames++) {
+      step();
+      if (frames < 15) continue;
+      for (const side of watchers) {
+        const poses = playersOf(side);
+        expect(poses.shown[car], `drawn at frame ${frames}`).toBe(1);
+        expect(poses.activity[car], `climbing at frame ${frames}`).toBe(ACTIVITY.climb);
+        expect(Math.abs(poses.feetY[car]! - (up + CLIMB_MPS * (side.director.crowdTime() - path.t0))), `his feet from where they were (m) at frame ${frames}`).toBeLessThan(CLIMB_GAP_M);
+      }
+    }
+  }
+
+  // mutation: sed -i 's/^      ways: () => this.ways,/      ways: () => NO_WAYS,/' src/game/engine/engine-openworld.ts
+  it("when a guest climbs it, then the host and the second guest each draw him climbing at his height; and when he is off it, on his feet", () => {
+    const r = footRoom();
+    const watchers = [r.host, r.second!];
+    for (const side of [r.guest, ...watchers]) side.director["map"] = { ...map, ways: [LADDER_WAY] };
+    r.guest.director.ownDoes(DOING.climb, 0);
+    watched(() => r.step(1), r.guest, GUEST_CAR, watchers, 1);
+    startWalking(r, 0);
+    r.guest.director.ownDoes(DOING.none, 0);
+    r.step(30);
+    for (const side of watchers) {
+      expect(playersOf(side).shown[GUEST_CAR], "drawn").toBe(1);
+      expect(playersOf(side).activity[GUEST_CAR], "on his feet").toBe(ACTIVITY.none);
+    }
+  });
+
+  // mutation: sed -i 's/^    if (own !== null) this.copyRecord(out, ownCar, own, own.posture, ownCar);/    if (own !== null) this.copyRecord(out, ownCar, { ...own, y: 1 }, own.posture, ownCar);/' src/game/engine/openworld-players.ts
+  it("when the host hangs on it before the guest is in the room, then the guest who joins draws him there, and climbing as he goes up", () => {
+    const r = room();
+    open.push(r.hostNet, r.guestNet);
+    for (const side of [r.host, r.guest]) side.director["map"] = { ...map, ways: [LADDER_WAY] };
+    r.guest.eye.x = FOOT_AT.x;
+    r.guest.eye.z = FOOT_AT.z + EYES_AWAY_M;
+    r.host.walk.path = { x0: FOOT_AT.x, z0: FOOT_AT.z, vx: 0, vz: 0, t0: 0, posture: BODY_POSTURE.stand, up: 5 };
+    for (let frames = 0; frames < 5 * 30; frames++) {
+      r.host.director.ownDoes(DOING.climb, 0);
+      r.step(1);
+    }
+    expect(playersOf(r.guest).activity[HOST_CAR_SLOT], "hanging on it").toBe(ACTIVITY.climb);
+    expect(playersOf(r.guest).feetY[HOST_CAR_SLOT], "his feet (m)").toBeCloseTo(5, 1);
+    watched(() => r.step(1), r.host, HOST_CAR_SLOT, [r.guest], 5);
+  });
+});
+
+describe("given a host and two guests in an open-world room with a police station, the first guest in one of its cells", () => {
+  const CELL = 2;
+  const city = buildOpenWorldMap(layOutLots());
+
+  // mutation: sed -i 's/^    if (this.station !== null) this.station.own = doing === DOING.cell ? target : -1;/    if (this.station !== null) this.station.own = -1;/' src/game/engine/engine-openworld.ts
+  it("when he is held there, then its door is shut on every machine and the host's officer sees to it; and once he is let out it is open on every machine", () => {
+    const r = footRoom();
+    const sides = [r.host, r.guest, r.second!];
+    for (const { director } of sides) {
+      director["station"] = stationCells(city);
+      director["interiors"] = { update: () => {}, holdFloorAt: () => {}, dispose: () => {} };
+    }
+    const { box } = r.host.director["station"]!.cells[CELL]!;
+    r.guest.walk.path = { x0: (box.x0 + box.x1) / 2, z0: (box.z0 + box.z1) / 2, vx: 0, vz: 0, t0: 0, posture: BODY_POSTURE.stand };
+    const doors = () => sides.map(({ director }) => director["station"]!.open[CELL]);
+    r.guest.director.ownDoes(DOING.cell, CELL);
+    r.step(2 * FOOT_HEARD_FRAMES);
+    expect(doors(), "its door while he is held").toEqual([0, 0, 0]);
+    expect(r.host.director["station"]!.attended, "the cell the host's officer goes to").toBe(CELL);
+    r.guest.director.ownDoes(DOING.none, 0);
+    r.step(2 * FOOT_HEARD_FRAMES);
+    expect(doors(), "its door once he is let out").toEqual([1, 1, 1]);
   });
 });
 

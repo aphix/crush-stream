@@ -18,7 +18,7 @@ function bitsOf(floats: Float32Array): Int32Array {
   return new Int32Array(floats.buffer, floats.byteOffset, floats.length);
 }
 
-/** A hash of everything that makes up a state (rows, paths, closings, fear, graves, dogs): two states are equal when their digests are. */
+/** A hash of everything that makes up a state (rows, the paths of the legs people are on, closings, fear, graves, dogs): two states are equal when their digests are. */
 export function stateDigest(state: CityState): string {
   let hash = 2166136261;
   hash = mixInts(hash, state.ints);
