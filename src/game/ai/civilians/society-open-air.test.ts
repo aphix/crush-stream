@@ -6,11 +6,15 @@ import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CivilianCrowd } from "./civilian-crowd.ts";
+import { planLeg } from "./civilian-plan.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { ageOf } from "./civilian-state.ts";
 import { LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { claimSpot, isFull, releaseSeat } from "./society-seats.ts";
+import { createCityState } from "./society.ts";
+import { stageResident } from "./society.test-util.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 const PEOPLE = 300;
@@ -26,7 +30,6 @@ const PILE = 2;
 
 const map = buildOpenWorldMap(layOutLots());
 const isOpen = map.places.map((place) => place.openAir !== undefined && place.doorNode >= 0);
-const parkEnd = Math.max(...map.places.map((place) => (place.openAir === undefined || place.doorNode < 0 ? 0 : place.openAir.length)));
 
 /** What a day of one city's places in the open shows: who vanished or appeared at one, who went farther in a step than anybody runs, who stayed at one with no spot, and, for each place, the person-steps there, those she was drawn, the most at once who are there to stay and what they did; then the riders the bus took out and brought back, how many lay asleep, and the biggest pile of litter by a spot. */
 type Day = { vanished: string[]; appeared: string[]; jumped: string[]; spotless: string[]; there: number[]; drawn: number[]; most: number[]; does: Set<number>; tookOut: string[]; boardedAt: number[]; asleep: number; nightly: number[]; pile: number };
@@ -83,7 +86,7 @@ function watchDay(seed: number): Day {
   return day;
 }
 
-/** The most pieces of litter within `PILE` of one that lies by a spot in the open. */
+/** The most pieces of litter within `PILE` of one that lies by a spot in the open, or by the point the walk graph has for the place. */
 function biggestPile({ state }: CivilianCrowd): number {
   const { ints, pieceBase } = state.litter;
   const pieces: { x: number; z: number }[] = [];
@@ -93,7 +96,7 @@ function biggestPile({ state }: CivilianCrowd): number {
   }
   let most = 0;
   for (const { x, z } of pieces) {
-    const bySpot = map.places.some((place, at) => isOpen[at] && place.openAir!.some((_, spot) => hypot2(place.seats![spot * SEAT_STRIDE]! - x, place.seats![spot * SEAT_STRIDE + 1]! - z) < PILE));
+    const bySpot = map.places.some((place, at) => isOpen[at] && (hypot2(place.doorX - x, place.doorZ - z) < PILE || place.openAir!.some((_, spot) => hypot2(place.seats![spot * SEAT_STRIDE]! - x, place.seats![spot * SEAT_STRIDE + 1]! - z) < PILE)));
     if (bySpot) most = Math.max(most, pieces.filter((other) => hypot2(other.x - x, other.z - z) <= PILE).length);
   }
   return most;
@@ -108,16 +111,17 @@ describe("given a day of three hundred people in four cities, the lights and the
   /** `pick` of every city's day in one list. */
   const all = (pick: (day: Day) => string[]): string[] => days.flatMap(pick);
 
-  // mutation: sed -i 's/^  if (spot !== NO_SEAT \&\& purpose === PURPOSE.busAway \&\& readAway/  if (spot !== NO_SEAT \&\& readAway/' src/game/ai/civilians/society-activity.ts
+  // mutation: sed -i 's/^    if (state.map.places\[place\]!.openAir === undefined) return;/    return;/' src/game/ai/civilians/society-activity.ts
   it("when anybody is at the park, its court, the garden, the graveyard, a yard, an alley or the bus stop, then nobody vanishes there and nobody appears: they come and go on foot, by car or by bus", () => {
     expect(all((day) => day.vanished)).toEqual([]);
     expect(all((day) => day.appeared)).toEqual([]);
     expect(all((day) => day.jumped)).toEqual([]);
   });
 
-  // mutation: sed -i 's/^  if (isGrown \&\& takesSpot(purpose)) claimSpot(state, resident, place, purpose);//' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^    if (isGrown \&\& takesSpot(purpose)) claimSpot(state, resident, place, purpose);//' src/game/ai/civilians/civilian-plan.ts
   it("when they stay there, then each is drawn for nineteen parts in twenty of it, on a spot of her own, and all kinds of places have somebody", () => {
     map.places.forEach((place, at) => {
+      if (isOpen[at]) for (const day of days) expect(day.most[at], `${place.name}: the most at once`).toBeLessThanOrEqual(place.openAir!.length);
       const there = days.reduce((sum, day) => sum + day.there[at]!, 0);
       if (there < TICKS_PER_GAME_DAY / 10) return;
       expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.94);
@@ -126,14 +130,6 @@ describe("given a day of three hundred people in four cities, the lights and the
     expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.95);
     expect(all((day) => day.spotless).slice(0, 4), "drawn there with no spot of her own").toEqual([]);
     for (const name of ["Moore Park", "A1 alley", "Moore Bus Stop", "Moore Park Court"]) expect(days.reduce((sum, day) => sum + day.there[map.places.findIndex((place) => place.name === name)]!, 0), `${name}: person-steps there`).toBeGreaterThan(500);
-  });
-
-  // mutation: sed -i 's/^  if (place !== from \&\& isFull(state, place)) return false;//; s/^  if (destination !== current \&\& takesSpot(purpose) \&\& isFull(state, destination)) return false;//' src/game/ai/civilians/civilian-plan.ts
-  it("when a place in the open fills up, then there are never more there than it has spots: the rest go elsewhere", () => {
-    map.places.forEach((place, at) => {
-      if (isOpen[at]) for (const day of days) expect(day.most[at], `${place.name}: the most at once`).toBeLessThanOrEqual(place.openAir!.length);
-    });
-    expect(parkEnd, "control: the park has the most").toBe(map.places.find((place) => place.name === "Moore Park")!.openAir!.length);
   });
 
   // mutation: sed -i 's/^  if (out.partner >= 0) out.code = ACTIVITY.talk;/  if (out.partner >= 9999) out.code = ACTIVITY.talk;/' src/game/ai/civilians/society-open-air.ts
@@ -149,8 +145,32 @@ describe("given a day of three hundred people in four cities, the lights and the
     for (const metres of days.flatMap((day) => day.boardedAt)) expect(metres, "metres from the middle of the bus as it stands there").toBeLessThan(8);
   });
 
-  // mutation: sed -i 's/^    if (tick >= intAt(state, resident, RESIDENT_INT.arriveTick)) {/    if (tick >= Infinity) {/' src/game/ai/civilians/society-litter.ts
+  // mutation: sed -i 's/(isOnSpot(state, resident) ? ints\[base + RESIDENT_INT.nextDecisionTick\]! : ints\[base + RESIDENT_INT.arriveTick\]!)/ints[base + RESIDENT_INT.arriveTick]!/' src/game/ai/civilians/society-litter.ts
   it("when a day's litter is looked at, then by the spots no more than four pieces lie within two meters of each other", () => {
     for (const [at, day] of days.entries()) expect(day.pile, `city ${CITIES[at]}: the biggest pile by a spot`).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("given the community garden with somebody on every spot of it", () => {
+  // mutation: sed -i 's/^  if (destination !== current \&\& takesSpot(purpose) \&\& isFull(state, destination)) return false;//' src/game/ai/civilians/civilian-plan.ts
+  it("when one more sets out for it, then she does not go: it is full; when one of them leaves, then she goes, and has that spot", () => {
+    const state = createCityState(3, map, 60);
+    const garden = map.places.findIndex((place) => place.name === "B3 Community Garden");
+    const tick = 2;
+    const seatOf = (resident: number): number => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
+    const grown = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => resident >= state.cast.length && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1 && ageOf(state, resident, dayOf(tick, state.startHour)) >= 20);
+    const [late, ...others] = grown.slice(0, map.places[garden]!.openAir!.length + 1);
+    for (const resident of others) {
+      stageResident(state, resident, { place: garden, tick, nextDecision: tick + TICKS_PER_GAME_DAY, purpose: NEED.social });
+      expect(claimSpot(state, resident, garden, NEED.social), "a spot for each").toBe(true);
+    }
+    stageResident(state, late!, { place: state.ints[late! * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, tick, nextDecision: tick, purpose: NEED.rest });
+    expect(new Set(others.map(seatOf)).size, "spots held").toBe(others.length);
+    expect(isFull(state, garden), "full").toBe(true);
+    expect(planLeg(state, late!, tick, garden, NEED.social, 200), "one more").toBe(false);
+    const freed = seatOf(others[0]!);
+    releaseSeat(state, others[0]!);
+    expect(planLeg(state, late!, tick, garden, NEED.social, 200), "with one spot free").toBe(true);
+    expect(seatOf(late!), "her spot").toBe(freed);
   });
 });
