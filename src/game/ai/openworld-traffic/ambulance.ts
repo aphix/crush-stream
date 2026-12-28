@@ -88,6 +88,8 @@ export class AmbulanceService {
       this.startNext(seconds);
       return;
     }
+    // With its street shut it goes to another space than it was sent to.
+    if (this.state === AMBULANCE.coming && !handle.lost) this.scene = this.fleet.spotOf(handle.index);
     if (handle.lost) {
       this.end();
     } else if (this.state === AMBULANCE.coming && handle.arrived) {

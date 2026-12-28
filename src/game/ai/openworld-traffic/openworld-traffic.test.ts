@@ -1700,6 +1700,8 @@ describe("given cars of the traffic held still in view for longer than they are 
   const HELD_S = 100;
   const SETTLED_S = 25;
   const GAP_S = 3;
+  /** Nobody stands longer than this at one spot: two game hours. */
+  const LONGEST_WAIT_S = 120;
 
   function lane(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
     const field = quietField();
@@ -1709,8 +1711,23 @@ describe("given cars of the traffic held still in view for longer than they are 
     traffic.setWalkers(walkers);
     const clock = new Clock();
     const first = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
-    runSeconds(field, traffic, clock, 6);
+    runSeconds(field, traffic, clock, 4);
     return { field, traffic, clock, first: first.index, walkers };
+  }
+
+  /** Runs `seconds` and tells of cars `ids` whether one was ever put away, and the longest (s) each stood within 3 m of one spot. */
+  function watchHeld(run: { field: FakeField; traffic: OpenWorldTraffic; clock: Clock }, ids: number[], seconds: number): { putAway: boolean; stood: number[] } {
+    const seen = { putAway: false, stood: ids.map(() => 0) };
+    const from = ids.map(() => ({ x: Infinity, z: 0, at: 0 }));
+    runSeconds(run.field, run.traffic, run.clock, seconds, () => {
+      for (const [at, id] of ids.entries()) {
+        const { x, z } = run.field.cars[id]!.group.position;
+        seen.putAway ||= run.field.cars[id]!.stored;
+        if (hypot2(x - from[at]!.x, z - from[at]!.z) > 3) from[at] = { x, z, at: run.clock.seconds };
+        if (!run.traffic.isEmptyCar(id)) seen.stood[at] = Math.max(seen.stood[at]!, run.clock.seconds - from[at]!.at);
+      }
+    });
+    return seen;
   }
 
   /** How far (m) car `id` moved over `seconds`, after `SETTLED_S` of braking. */
@@ -1735,7 +1752,7 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(farthest, "metres it got along the street").toBeGreaterThan(AHEAD_M + 10);
   });
 
-  it("when somebody stands on the other side of the street beside a car nobody drives for 100 s, then the mover behind it is not towed in view: it waits, and goes round when he has gone", () => {
+  it("when somebody stands on the other side of the street beside a car nobody drives, then the mover behind it waits, and goes round when he has gone within a game hour; when he stays, it turns back within two and is never put away in view", () => {
     const run = lane();
     const body = run.field.cars[run.first]!;
     const { laneOffset } = run.traffic["context"].network;
@@ -1745,10 +1762,19 @@ describe("given cars of the traffic held still in view for longer than they are 
     run.walkers.z[0] = aheadZ - 2 * laneOffset * detSin(body.yaw);
     run.walkers.count = 1;
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
-    expect(movedWhile(run, [run.first], HELD_S)[0], "metres it moved while he stood there").toBeLessThan(1);
+    expect(movedWhile(run, [run.first], 60 - SETTLED_S)[0], "metres it moved in the first game hour he stood there").toBeLessThan(1);
     run.walkers.count = 0;
     expect(movedWhile(run, [run.first], HELD_S / 4)[0], "metres it got once he had gone").toBeGreaterThan(AHEAD_M / 2);
     expect(body.stored, "it was put away").toBe(false);
+    const other = lane();
+    const held = other.field.cars[other.first]!;
+    other.field.cars[0]!.stand(aheadX, aheadZ, held.yaw);
+    other.walkers.x[0] = run.walkers.x[0]!;
+    other.walkers.z[0] = run.walkers.z[0]!;
+    other.walkers.count = 1;
+    const seen = watchHeld(other, [other.first], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "with him there for good: it was put away").toBe(false);
+    expect(seen.stood[0], "with him there for good: seconds it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
   });
 
   it("when a player's car stands at the stop bar in front of a mover that is to turn right there, then the mover goes straight on round it at the green and still parks where it was going", () => {
@@ -1772,14 +1798,16 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(farthestEast, "how far east it went: over the junction").toBeGreaterThan(network.junctionX[junction]! + 20);
   });
 
-  it("when a mover is held 100 s behind a car nobody drives that stands across the road, then it is towed: a jam that a person does not hold and no way leads round is not waited out in view", () => {
+  it("when a car nobody drives stands across the road in front of a mover, then the mover turns back within two game hours and is never put away in view (it was towed after a minute and a half)", () => {
     const run = lane();
     const body = run.field.cars[run.first]!;
     run.field.cars[0]!.stand(body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M, body.yaw + Math.PI / 2);
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
-    expect(movedWhile(run, [run.first], 1)[0], "control: it stands behind the parked car").toBeLessThan(0.5);
-    const [moved] = movedWhile(run, [run.first], HELD_S);
-    expect(moved, "metres it moved while held: gone from where it stood").toBeGreaterThan(AHEAD_M / 2);
+    const { x, z } = body.group.position;
+    const seen = watchHeld(run, [run.first], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "it was put away").toBe(false);
+    expect(seen.stood[0], "seconds it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+    expect(hypot2(body.group.position.x - x, body.group.position.z - z), "metres from where it stood").toBeGreaterThan(AHEAD_M / 2);
   });
 
   it("when such a mover has a cable on it, then it is not towed away from the hook", () => {
@@ -1964,7 +1992,7 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(traffic.setCarDoor(RESIDENT, 1), "her door").toBe(false);
   });
 
-  it("when a mover is queued behind a mover a walker holds, then neither is towed in view in 100 s", () => {
+  it("when a mover is queued behind a mover a walker holds, then both wait a game hour for him, both turn back within two, and neither is ever put away in view", () => {
     const run = lane();
     const lead = run.field.cars[run.first]!;
     const second = run.traffic.spawnDrivenCar(4, run.traffic.nearestSpot(HOME.x, HOME.z), run.traffic.nearestSpot(WORK.x, WORK.z))!;
@@ -1972,9 +2000,12 @@ describe("given cars of the traffic held still in view for longer than they are 
     run.walkers.z[0] = lead.group.position.z + detCos(lead.yaw) * AHEAD_M;
     run.walkers.count = 1;
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S + 3 * GAP_S);
-    const moved = movedWhile(run, [run.first, second.index], HELD_S);
-    expect(moved[0], "the leader stayed").toBeLessThan(1);
-    expect(moved[1], "the car queued behind him stayed").toBeLessThan(1);
+    const moved = movedWhile(run, [run.first, second.index], 60 - SETTLED_S);
+    expect(moved[0], "the leader stayed for a game hour").toBeLessThan(1);
+    expect(moved[1], "and the car queued behind him").toBeLessThan(1);
+    const seen = watchHeld(run, [run.first, second.index], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "one was put away").toBe(false);
+    expect(Math.max(...seen.stood) + 60 - SETTLED_S, "seconds the longer of the two stood at one spot").toBeLessThan(LONGEST_WAIT_S + SETTLED_S);
   });
 });
 

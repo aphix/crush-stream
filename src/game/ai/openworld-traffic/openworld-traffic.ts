@@ -145,6 +145,11 @@ export class OpenWorldTraffic {
     this.context.walkers = walkers;
   }
 
+  /** How hot-headed resident `resident` is, 0 to 1 (`temperOf`): how soon he turns back where a street is shut. */
+  setTempers(temperOf: (resident: number) => number): void {
+    this.movers.temperOf = temperOf;
+  }
+
   /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
   clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
     const { people, walkers } = this.driver;

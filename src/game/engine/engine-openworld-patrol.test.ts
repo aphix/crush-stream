@@ -80,6 +80,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
     },
     hasGuest: () => false,
     roped: () => false,
+    cables: () => 0,
     markPolice: () => {},
     sirens: () => {},
     openDoor: () => {},

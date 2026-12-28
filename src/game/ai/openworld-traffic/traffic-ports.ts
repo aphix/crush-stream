@@ -29,6 +29,8 @@ export type TrafficPorts = {
   hasGuest(): boolean;
   /** The hook has a cable on car `id`: it is towed or dragged, so it is neither put away nor stood elsewhere meanwhile. */
   roped(id: number): boolean;
+  /** Every cable of the hook that has a car on it, a row of `CABLE_ROW` numbers each, into `out`; how many. */
+  cables(out: Float64Array): number;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */

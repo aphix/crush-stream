@@ -1,5 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { fleetStyle } from "../../scenes/fleet.ts";
+import { CABLE_ROW } from "../../kernel/constants.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
@@ -24,9 +25,10 @@ export function emptyFeed(capacity: number): CommuterFeed {
 }
 
 /** A car with the figures of a sedan's drive, enough to run traffic against without the physics: forward thrust and drag that settle at a sedan's 55 m/s top, a brake, a turn that needs speed. */
-const THRUST = 3.5;
+const THRUST = 17.2;
 const DRAG = THRUST / 55;
 const BRAKE = 9;
+const REVERSE = 11;
 const TURN = 1.55;
 export const STEP_SECONDS = 1 / 30;
 
@@ -104,8 +106,14 @@ export class KinematicCar {
 
   /** One step of `dt` s under `input`. */
   run(input: DriveInput, dt: number): void {
-    this.speed = Math.max(0, this.speed + (input.throttle * THRUST - this.speed * DRAG - input.brake * BRAKE) * dt);
-    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, this.speed / 8)) * Math.min(1, this.speed / 2) * dt;
+    const push = (input.throttle * THRUST - this.speed * DRAG) * dt;
+    const brake = input.brake * BRAKE * dt;
+    // In reverse only under the gas, and the brake stops it either way it rolls.
+    if (this.speed < 0 || (input.throttle < 0 && this.speed + push - brake < 0)) this.speed = Math.min(0, Math.max(-REVERSE, this.speed + push) + brake);
+    else this.speed = Math.max(0, this.speed + push - brake);
+    const pace = Math.abs(this.speed);
+    // The wheel turns the nose the same way whichever way the car rolls (`applyDrive`).
+    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, pace / 8)) * Math.min(1, pace / 2) * dt;
     this.velocity.x = detSin(this.yaw) * this.speed;
     this.velocity.z = detCos(this.yaw) * this.speed;
     this.group.position.x += this.velocity.x * dt;
@@ -137,8 +145,9 @@ export class FakeField {
   readonly seats = new Set<number>([0]);
   /** Another player is in the room. */
   guest = false;
-  /** The cars a cable is on. */
+  /** The cars a cable is on whose other end is nowhere in particular, and the cables between two cars. */
   readonly roped = new Set<number>();
+  readonly ties: (readonly [number, number])[] = [];
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
     ensureCars: (count, bodyOf) => {
@@ -155,7 +164,27 @@ export class FakeField {
     },
     seated: (id) => this.seats.has(id),
     hasGuest: () => this.guest,
-    roped: (id) => this.roped.has(id),
+    roped: (id) => this.roped.has(id) || this.ties.some((tie) => tie.includes(id)),
+    cables: (out) => {
+      let count = this.ties.length;
+      // One whose other end is tied to nothing on wheels: a ring in the ground under it.
+      for (const id of this.roped) {
+        const { x, z } = this.cars[id]!.group.position;
+        out.set([id, x, 0.5, z, -1, x, 0, z], count++ * CABLE_ROW);
+      }
+      for (let cable = 0; cable < this.ties.length; cable++) {
+        for (let end = 0; end < 2; end++) {
+          const id = this.ties[cable]![end]!;
+          const { x, z } = this.cars[id]!.group.position;
+          const row = cable * CABLE_ROW + 4 * end;
+          out[row] = id;
+          out[row + 1] = x;
+          out[row + 2] = 0.5;
+          out[row + 3] = z;
+        }
+      }
+      return count;
+    },
     place: (id, x, z, yaw, colour) => {
       this.colours[id] = colour;
       const car = this.cars[id]!;

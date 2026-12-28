@@ -3,10 +3,11 @@ import { hash01 } from "../../kernel/scalar.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
+import { laneOfSpot } from "../../world/openworld/openworld-parking.ts";
 import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
@@ -51,6 +52,8 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
+/** Which driver with no name is a hothead: drawn per car. */
+const TEMPER_SEED = 0x7e3a;
 /** A car this fast (m/s) and going away does not hold up a pull-out once it is `FOLLOW_GAP` off; a slower one beside the space may stand there. */
 const MOVING_SPEED = 1;
 
@@ -70,6 +73,8 @@ export class MoverFleet {
   readonly ambulance: number;
   readonly service: number;
   readonly handles: DrivenCar[];
+  /** How hot-headed a resident is, 0 to 1; null: nobody knows them. */
+  temperOf: ((resident: number) => number) | null = null;
   private readonly context: TrafficContext;
   private readonly planner: RoutePlanner;
   private readonly driver: TrafficDriver;
@@ -165,6 +170,7 @@ export class MoverFleet {
   /** One sim step at crowd time `seconds`: the bookkeeping pass when it is due. */
   step(seconds: number, dt: number): void {
     this.seconds = seconds;
+    this.driver.cables.read(this.context.ports, seconds, this.driver.pass);
     this.sinceBookkeeping += dt;
     if (this.sinceBookkeeping < BOOKKEEPING_SECONDS) return;
     const passDt = this.sinceBookkeeping;
@@ -243,6 +249,7 @@ export class MoverFleet {
   /** Plans the driving car's trip afresh from where it is to space `toSpot` and takes it over (`straightOn`: over the next junction without a turn); false (the trip kept) when there is no way. */
   private rerouteFrom(slot: number, toSpot: number, straightOn = false): boolean {
     const snap = this.context.snaps[this.first + slot]!;
+    this.keepOutOfShut(slot);
     if (!this.planner.planFrom(this.spareRoute, snap.x, snap.z, snap.yaw, toSpot, straightOn)) return false;
     const old = this.routes[slot]!;
     this.routes[slot] = this.spareRoute;
@@ -255,6 +262,55 @@ export class MoverFleet {
     this.handles[slot]!.arrived = false;
     this.driver.forget(this.first + slot);
     return true;
+  }
+
+  /** The next trip planned is one of the driver of slot `slot`, who keeps out of the lanes he knows are shut. */
+  private keepOutOfShut(slot: number): void {
+    this.driver.streets.fillAvoided(this.first + slot, this.seconds, this.planner.avoided);
+  }
+
+  /** Whether the driver of slot `slot` knows of nothing that shuts the lane of space `spot` before it. */
+  private isReachable(slot: number, spot: number): boolean {
+    const { streets } = this.driver;
+    const lane = laneOfSpot(this.context.spots, spot);
+    return !streets.avoids(this.first + slot, lane, this.seconds) || this.context.spots.along[spot]! < streets.along(lane) - SHUT_SHORT_OF;
+  }
+
+  /** The driver goes on to his space another way, or, where that lies behind what shut the street, to the free space nearest it in a street he knows nothing bad of. */
+  private goAnotherWay(slot: number): void {
+    const { spots, taken } = this.context;
+    const wanted = this.spot[slot]!;
+    if (this.isReachable(slot, wanted) && this.rerouteFrom(slot, wanted)) return;
+    let nearest = -1;
+    let nearestAway = Infinity;
+    for (let spot = 0; spot < spots.count; spot++) {
+      if (spots.stays[spot] === 1 || taken[spot] === 1 || this.driver.streets.avoids(this.first + slot, laneOfSpot(spots, spot), this.seconds)) continue;
+      const away = hypot2(spots.x[spot]! - spots.x[wanted]!, spots.z[spot]! - spots.z[wanted]!);
+      if (away >= nearestAway) continue;
+      nearest = spot;
+      nearestAway = away;
+    }
+    if ((nearest < 0 || !this.rerouteFrom(slot, nearest)) && !this.rerouteFrom(slot, wanted)) this.driver.forget(this.first + slot);
+  }
+
+  /** Whether the driver, near enough to see down the street he is about to drive into, sees that nobody gets through to where he is going: then he knows it from now on. */
+  private seesShutStreet(slot: number): boolean {
+    const id = this.first + slot;
+    const { streets } = this.driver;
+    const { snaps, spots } = this.context;
+    const lane = this.driver.laneAhead(id, this.routes[slot]!);
+    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds)) return false;
+    const spot = this.spot[slot]!;
+    if (laneOfSpot(spots, spot) === lane && spots.along[spot]! < streets.along(lane) - SHUT_SHORT_OF) return false;
+    streets.remember(id, lane, this.seconds);
+    return true;
+  }
+
+  /** How hot-headed the driver of slot `slot` is, 0 to 1: a resident by his character, the city's own cars in a hurry, anyone else by lot. */
+  private temper(slot: number): number {
+    if (this.kindOf(slot) === LEASE.service) return 1;
+    const resident = this.resident[slot]!;
+    return resident === NO_RESIDENT || this.temperOf === null ? hash01(slot, TEMPER_SEED) : this.temperOf(resident);
   }
 
   /**
@@ -270,6 +326,7 @@ export class MoverFleet {
     const id = this.first + slot;
     const paint = kind === LEASE.ambulance ? AMBULANCE_COLOUR : resident === NO_RESIDENT ? NO_COLOUR : residentColour(resident);
     if (this.state[slot] !== MOVER.parked || this.spot[slot] !== fromSpot) this.standAt(slot, fromSpot, paint);
+    this.keepOutOfShut(slot);
     if (!this.planner.plan(this.routes[slot]!, fromSpot, toSpot)) return null;
     this.role[slot] = resident === NO_RESIDENT ? ROLE.leased : ROLE.commuter;
     this.resident[slot] = resident;
@@ -321,6 +378,7 @@ export class MoverFleet {
     const { taken, spots } = this.context;
     if (toSpot < 0 || toSpot >= spots.count || (this.kindOf(slot) !== LEASE.service && (spots.stays[toSpot] === 1 || taken[toSpot] === 1)) || this.dragged(slot)) return false;
     if (this.state[slot] !== MOVER.parked) return this.rerouteFrom(slot, toSpot);
+    this.keepOutOfShut(slot);
     if (!this.planner.plan(this.spareRoute, this.spot[slot]!, toSpot)) return false;
     const old = this.routes[slot]!;
     this.routes[slot] = this.spareRoute;
@@ -453,6 +511,7 @@ export class MoverFleet {
     }
     if (this.role[slot] !== ROLE.ambient) return;
     const destination = this.chooseSpot(slot, this.spot[slot]!, false);
+    this.keepOutOfShut(slot);
     if (destination < 0 || !this.planner.plan(this.routes[slot]!, this.spot[slot]!, destination)) {
       this.readyAt[slot] = this.seconds + 5;
       return;
@@ -465,13 +524,16 @@ export class MoverFleet {
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
     this.stillFor[slot] = speed < STANDING_SPEED && this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;
-    // A car held still by a person in its lane, or by a car it waits its turn to go round (or queued behind one held so), waits in view and is towed only out of every eye's sight; any other jam is towed at once.
-    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && (!this.driver.holdWillEnd(id) || this.unseenAndFar(slot, car)))) {
+    // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`). Where no eye sees it the jam is cleared.
+    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car))) {
       this.tow(slot);
       return;
     }
     // A car that stands at a light cannot be passed into a turn: one about to turn there goes straight on round it, and on to where it was going.
     if (this.chaser[slot]! >= 0) this.tendChased(slot);
+    else if (this.driver.back.hasTurned(id)) this.goAnotherWay(slot);
+    else if (this.driver.back.isBusy(id)) return;
+    else if (this.seesShutStreet(slot)) this.goAnotherWay(slot);
     else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     if (this.seconds > this.dueAt[slot]! && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
@@ -513,6 +575,7 @@ export class MoverFleet {
     this.dueAt[slot] = Infinity;
     this.handles[slot]!.arrived = false;
     this.driver.forget(this.first + slot);
+    this.driver.back.temper[this.first + slot] = this.temper(slot);
   }
 
   private dwell(slot: number): number {
@@ -527,7 +590,7 @@ export class MoverFleet {
       const spot = (start + step) % spots.count;
       if (spots.stays[spot] === 1 || taken[spot] === 1) continue;
       if (from >= 0 && hypot2(spots.x[spot]! - spots.x[from]!, spots.z[spot]! - spots.z[from]!) < MIN_TRIP_METRES) continue;
-      if (this.planner.isTight(spot)) continue;
+      if (this.planner.isTight(spot) || !this.isReachable(slot, spot)) continue;
       if (unseen ? !spotUnseen(this.context, spot) : spotBlocked(this.context, spot)) continue;
       return spot;
     }
@@ -640,6 +703,7 @@ export class MoverFleet {
     this.role[slot] = ROLE.ambient;
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;
+    this.driver.streets.forget(this.first + slot);
   }
 
   /** No eye sees the car and no player is near it. */
