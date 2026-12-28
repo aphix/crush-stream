@@ -71,6 +71,12 @@ export const DWELL_SECONDS = { least: 25, most: 90 } as const;
  * stands `behind` m or more behind it (centre to centre: a car's length), which may well be waiting for it.
  */
 export const PULL_OUT_GAP = { wanted: 4, least: 1.5, patience: 20, behind: 4.5 } as const;
+/**
+ * A car stands boxed in its space by one whose middle is less than `ahead` m on by the kerb, `beside` m or less off its own line: the ordinary swing (`PARK_SWING`) would go 0.8 to 0.9 m into one in the
+ * next space. It rolls back at most `mostBack` m, until a swing on a circle of `circle` m at `speed` m/s clears every car (`near` m round it, the one behind too) by `room` m; it is turned
+ * less than `mostTurned` rad by then. As it swings, a car less than `byKerb` m to its street side stands by the kerb; `inLane` m off the lane's line it is in it. Thought through in steps of `step` m, again every `askEvery` s.
+ */
+export const PULL_OUT = { ahead: 11, beside: 2.2, byKerb: 1.5, near: 14, mostBack: 3, circle: 2.5, speed: 2, room: 0.3, inLane: 0.6, mostTurned: 0.9, step: 0.15, askEvery: 0.5 } as const;
 /** A wreck, or a car on its roof, is towed away after this many seconds. */
 export const TOW_SECONDS = 8;
 /** Seconds a car at a junction waits for a blocked box before it goes anyway (honking). */
