@@ -137,7 +137,7 @@ describe("given the open world warmed on a renderer that links what it draws", (
     expect(programs() - linked, "the control: a new material drawn in play links its program").toBeGreaterThanOrEqual(1);
   });
 
-  // mutation: sed -i 's/^    scene.add(rain.mesh, bolt.mesh);/    setImmediate(() => void setImmediate(() => scene.add(rain.mesh, bolt.mesh)));/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/^    this.mesh.visible = strength > 0;/    this.mesh.visible = strength > 0;\n    this.mesh.material.fog = true;\n    this.mesh.material.needsUpdate = true;/' src/game/present/bolt.ts
   it("when a thunderstorm breaks over it by night and lightning strikes near, then rain, the lamps' glow and the bolt are drawn and no program links during play", async () => {
     const draw = (frames: number): void => {
       for (let frame = 0; frame < frames; frame++) engine.advance(FRAME, { frameDt: FRAME, render: true });
