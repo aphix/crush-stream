@@ -78,6 +78,7 @@ export function sceneOf(parts: SceneParts): AutoScene {
     cops: () => (foot.length === 0 ? null : cops),
     suspectOf: () => null,
     residentAt: (carIndex) => driverOf.get(carIndex) ?? -1,
+    isGetaway: () => false,
     cars: () => cars,
     ambulanceCar: () => ambulance,
     ambulanceState: () => (ambulance < 0 ? AMBULANCE.idle : AMBULANCE.loading),

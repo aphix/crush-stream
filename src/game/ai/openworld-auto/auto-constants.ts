@@ -42,6 +42,8 @@ export const CRIMINAL_INTEREST = 0.45;
 export const COP_PURSUIT_INTEREST = 0.7;
 export const COP_PATROL_INTEREST = 0.3;
 export const COP_RUN_SPEED = 3;
+/** Somebody who got away from the police in a car, with them behind her: nothing in town beats it. */
+export const GETAWAY_INTEREST = 1;
 /** A patrol car with its siren lit; a car on a trip at a crawl and at speed (0-1), and the speed (m/s) that adds the most. */
 export const SIREN_INTEREST = 0.85;
 export const DRIVER_BASE_INTEREST = 0.2;

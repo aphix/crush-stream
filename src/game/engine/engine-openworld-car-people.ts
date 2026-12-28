@@ -6,6 +6,7 @@ import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
 import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
+import { isOutOfCar } from "../ai/civilians/out-of-car.ts";
 import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
@@ -20,6 +21,8 @@ import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
 const NAMELESS = -2;
+/** What a car is to the city (`SeatTable.cityCar`) from this number on: one that the resident of the number over it got away from the police in. */
+const GETAWAY_CODE = 8192;
 /** The seat of a patrol car somebody under arrest rides in: behind, on the far side from the driver. */
 const CUSTODY_SEAT = 3;
 /** For a car nobody had time for as it set out (a round before breakfast), or whose driver was called away, somebody is looked for again this often (s), while nobody looks at it: its driver's looks change. */
@@ -99,6 +102,11 @@ export class CarPeople {
       if (!traffic.goesAbout(car)) this.drivers[car] = NOBODY;
       else if (isNamedNow) this.drivers[car] = this.pick(car, traffic.secondsLeft(car));
       const driver = this.drivers[car]!;
+      if (traffic.isStolen(car)) {
+        const thief = traffic.occupantAt(car, SEAT_DRIVER);
+        table.setCityCar(car, thief >= 0 ? GETAWAY_CODE + thief : NOBODY);
+        continue;
+      }
       // A player who takes a car with people of the city in the back has them along.
       if (owner < 0 && table.driverOf(car) >= 0 && this.takenMask(car) !== 0) continue;
       table.setCityCar(car, owner >= 0 ? owner * 2 : driver >= 0 ? driver * 2 + 1 : NOBODY);
@@ -111,9 +119,23 @@ export class CarPeople {
     const table = this.table();
     const code = table.cityCar(carIndex);
     if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;
+    if (code >= GETAWAY_CODE) return seat === SEAT_DRIVER ? this.getawayDriverOf(carIndex) : NOBODY;
     const resident = Math.floor(code / 2);
     if (code % 2 === 0) return this.at(resident, seat);
     return seat === SEAT_DRIVER ? this.namedAbout(resident) : NOBODY;
+  }
+
+  /** Who got away from the police in car `carIndex` and still drives it, -1 for nobody: the same on every machine. Out of it she is nobody's driver at once, the table says so a step later. */
+  getawayDriverOf(carIndex: number): number {
+    const { crowd } = this;
+    const resident = this.table().cityCar(carIndex) - GETAWAY_CODE;
+    return crowd !== null && resident >= 0 && !isOutOfCar(crowd.state, resident, crowd.crowdSeconds) ? resident : NOBODY;
+  }
+
+  /** The car `resident` got away in and still drives (`getawayDriverOf`), -1 for none. */
+  getawayCarOf(resident: number): number {
+    for (let car = 0; car < MAX_CARS; car++) if (this.getawayDriverOf(car) === resident) return car;
+    return NOBODY;
   }
 
   /** Whether somebody under arrest rides in `seat` of car `carIndex`, her hands cuffed behind her. */
@@ -169,7 +191,7 @@ export class CarPeople {
     for (let index = 0; index < cars.length && index < MAX_CARS; index++) {
       const car = cars[index]!;
       const driven = table.driverOf(index) >= 0;
-      if (table.cityCar(index) < 0 || !(driven || isWreck(car) || traffic.isLeftBehind(index)) || this.takenMask(index) === 0) {
+      if (table.cityCar(index) < 0 || !(driven || isWreck(car) || traffic.isLeftBehind(index) || traffic.isStolenParked(index)) || this.takenMask(index) === 0) {
         this.outIn[index] = 0;
         continue;
       }

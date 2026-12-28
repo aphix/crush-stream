@@ -3,7 +3,8 @@ import { tickAt } from "./civilian-clock.ts";
 import { FIGHT_WANTED_TICKS, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight } from "./civilian-plan.ts";
-import { markDirty, type CityState } from "./civilian-state.ts";
+import { isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
+import { hasLogged } from "./society-custody.ts";
 
 /** Whether the police can have had anything to do with `resident`: alive, out of hospital, not behind bars already. */
 function isAtLarge(state: CityState, resident: number): boolean {
@@ -37,6 +38,26 @@ export function applyBrokeOut(state: CityState, resident: number, seconds: numbe
   want(state, resident, seconds, 2 * FIGHT_WANTED_TICKS);
   note(state, resident, EVENT_CODE.brokeOut, seconds);
   markDirty(state, resident);
+}
+
+/** She drove off in a car with the police behind her (the host's event): wanted for it twice as long as for running. */
+export function applyGetaway(state: CityState, resident: number, seconds: number): void {
+  if (!isAtLarge(state, resident)) return;
+  want(state, resident, seconds, 2 * FIGHT_WANTED_TICKS);
+  note(state, resident, EVENT_CODE.getaway, seconds);
+  markDirty(state, resident);
+}
+
+/** Whether `resident` is off the street at `tick` at the wheel of the car she got away in. */
+export function isGettingAway(state: CityState, resident: number, tick: number): boolean {
+  return isAtLarge(state, resident) && isOffStreet(state, resident, tick) && hasLogged(state, resident, EVENT_CODE.getaway, state.hiddenFromTick[resident]!);
+}
+
+/** Somebody on the run took `owner`'s car (the host's event). */
+export function applyCarStolen(state: CityState, owner: number, seconds: number): void {
+  if (state.ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) return;
+  note(state, owner, EVENT_CODE.carStolen, seconds);
+  markDirty(state, owner);
 }
 
 /** The police lost her (the host's event). */

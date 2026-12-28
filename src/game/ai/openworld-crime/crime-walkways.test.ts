@@ -83,14 +83,15 @@ class Scene {
       reportDoneTick: () => 0,
       nerveOf: () => {},
       willOf: () => WILL.runs,
+      edgeOf: () => {},
       homeNode: () => -1,
       isOpen: () => false,
     };
     this.law = new FootLaw(
       real.map,
       source,
-      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, wrecked: () => {}, brokeOut: () => {}, footChased: () => {}, footArrested: () => {}, chaseStep: () => {}, driverActor: () => -1, carOfActor: () => -1, driverDoor: () => false, driverOut: () => false, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
-      { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null, copBeaten: () => {} },
+      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, wrecked: () => {}, brokeOut: () => {}, droveOff: () => {}, getaway: null, footChased: () => {}, footArrested: () => {}, chaseStep: () => {}, driverActor: () => -1, carOfActor: () => -1, driverDoor: () => false, driverOut: () => false, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
+      { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null, copBeaten: () => {}, droveOff: () => {} },
       seed,
       { lineOfSight: sight ? real.sight : null, signals: null, otherCopsSee: null },
       12,

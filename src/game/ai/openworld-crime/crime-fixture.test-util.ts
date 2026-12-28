@@ -12,7 +12,7 @@ import { CrimeScene, type CrimePorts } from "./crime-scene.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
 import type { FootArrestPorts, LineOfSight, Nerve, Spot, Walk } from "./offence-source.ts";
 import { blankNerve, CASE_KIND } from "./case-table.ts";
-import { WILL } from "./suspect-will.ts";
+import { type Edge, WILL } from "./suspect-will.ts";
 
 /** Nodes of the line city, 10 m apart from x = 0 to x = 120 on z = 0. */
 export const LINE_NODES = 13;
@@ -93,6 +93,13 @@ export class FixtureOffences {
   willOf(resident: number, kind: number): number {
     if (this.wills[resident] !== WILL.none) return this.wills[resident]!;
     return kind === CASE_KIND.crime ? WILL.runs : WILL.givesUp;
+  }
+
+  /** Where life has brought each resident: thirty, no record, nothing wrong, until a row says otherwise. */
+  readonly edges: readonly Edge[] = Array.from({ length: RESIDENTS }, () => ({ age: 30, record: false, atEnd: false }));
+
+  edgeOf(resident: number, _seconds: number, out: Edge): void {
+    Object.assign(out, this.edges[resident]!);
   }
 
   homeNode(resident: number): number {
@@ -249,6 +256,8 @@ export type Harness = {
   /** The cars with an arrested one in them that crashed, and who climbed out of one, by the host's word. */
   wreckeds: Ride[];
   brokeOuts: Bust[];
+  /** Who drove off in which car, by the host's word. */
+  droveOffs: Ride[];
   /** The host's word that the cops were sent after, and that a cop has in custody, a player on foot (actor, cop, crowd second). */
   chased: PlayerEvent[];
   arrested: PlayerEvent[];
@@ -298,6 +307,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const alighteds: Ride[] = [];
   const wreckeds: Ride[] = [];
   const brokeOuts: Bust[] = [];
+  const droveOffs: Ride[] = [];
   const footFreed: Harness["footFreed"] = [];
   const footBusts: number[] = [];
   const footLed: Spot[] = [];
@@ -329,6 +339,11 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     alighted: (resident, car, seconds) => void alighteds.push({ resident, car, seconds }),
     wrecked: (resident, car, seconds) => void wreckeds.push({ resident, car, seconds }),
     brokeOut: (resident, seconds) => void brokeOuts.push({ resident, seconds }),
+    droveOff: (resident, car, seconds) => {
+      droveOffs.push({ resident, car, seconds });
+      offences.present[resident] = 0;
+    },
+    getaway: street,
     footArrest: {
       busted: (seconds) => void footBusts.push(seconds),
       led: (x, z) => void footLed.push({ x, z }),
@@ -352,6 +367,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       const resident = street!.residents[car]!;
       driversOut.push({ resident, pulled });
       offences.x[resident] = street!.snaps[car]!.x;
+      offences.present[resident] = 1;
       street!.residents[car] = -1;
       street!.left.add(car);
       return resident >= 0;
@@ -372,7 +388,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, footFreed, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */

@@ -50,6 +50,7 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
     cops: () => null,
     suspectOf: () => null,
     residentAt: (carIndex) => fleet.resident.get(carIndex) ?? -1,
+    isGetaway: () => false,
     cars: () => fleet.cars,
     ambulanceCar: () => fleet.ambulance.car,
     ambulanceState: () => fleet.ambulance.state,

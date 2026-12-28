@@ -46,6 +46,8 @@ function trafficOf(crowd: CivilianCrowd) {
     cityOwnerOf: (car: number) => (car >= FIRST_POOL + ABOUT ? (owners[car - FIRST_POOL - ABOUT] ?? -1) : -1),
     goesAbout: (car: number) => about(car) && !out.parked.has(car),
     isLeftBehind: (car: number) => out.left.has(car),
+    isStolen: () => false,
+    isStolenParked: () => false,
     isUnwatched: (car: number) => !out.watched.has(car),
     secondsLeft: () => LONG_TRIP,
   } as unknown as OpenWorldTraffic;
@@ -84,6 +86,23 @@ function tell(host: Machine, guest: Machine, seconds: number): void {
   guest.crowd.step(seconds, [], false);
   guest.people.read();
 }
+
+describe("given a car somebody got away from the police in", () => {
+  // mutation: sed -i 's/^    if (code >= GETAWAY_CODE) return seat === SEAT_DRIVER ? this.getawayDriverOf(carIndex) : NOBODY;$//' src/game/engine/engine-openworld-car-people.ts
+  it("when the guest has the host's word of it, then both have her at its wheel and nobody in its other seats, until she comes out of it", () => {
+    const host = machine();
+    const guest = machine();
+    const CAR = FIRST_POOL + ABOUT;
+    const thief = host.crowd.state.cast.length + 20;
+    const { traffic } = trafficOf(host.crowd);
+    Object.assign(traffic, { isStolen: (car: number) => car === CAR, occupantAt: (car: number, seat: number) => (car === CAR && seat === SEAT_DRIVER ? thief : -1) });
+    stepBoth(host, guest, traffic, 1);
+    for (const { people } of [host, guest]) expect([people.occupantAt(CAR, SEAT_DRIVER), people.takenMask(CAR), people.getawayCarOf(thief)].join(), "at the wheel, seats taken, her car").toBe([thief, 1 << SEAT_DRIVER, CAR].join());
+    host.crowd.putOut(thief, OUT_HOW.fled, { x: 4, y: 0, z: 4 }, { x: 1, z: 0 });
+    tell(host, guest, 1.5);
+    for (const { people } of [host, guest]) expect(people.occupantAt(CAR, SEAT_DRIVER), "out of it").toBe(-1);
+  });
+});
 
 describe("given cars that set out about town at five in the morning, when nobody has time for a round", () => {
   // mutation: sed -i 's/ \&\& this.about(car) === NOBODY \&\& traffic.isUnwatched(car));/ \&\& this.about(car) === NOBODY);/' src/game/engine/engine-openworld-car-people.ts
@@ -300,7 +319,7 @@ describe("given a car with somebody of the city's in the back and one beside the
     const outs: string[] = [];
     const run = (seconds: number): void => {
       for (let step = 0; step < Math.round(seconds * FRAME_HZ); step++) {
-        people.letOut({ isLeftBehind: () => false } as unknown as OpenWorldTraffic, [car], 1 / FRAME_HZ, (_car, seat) => {
+        people.letOut({ isLeftBehind: () => false, isStolenParked: () => false } as unknown as OpenWorldTraffic, [car], 1 / FRAME_HZ, (_car, seat) => {
           if (inSeat[seat] === slumped) return false;
           outs.push(`${inSeat[seat]} at ${((step + 1) / FRAME_HZ).toFixed(1)} s`);
           inSeat[seat] = NO_PLACE;

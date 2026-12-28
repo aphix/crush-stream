@@ -12,7 +12,7 @@ import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
-import { CRIMINAL_INTEREST, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
+import { CRIMINAL_INTEREST, GETAWAY_INTEREST, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
 import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
 
@@ -25,6 +25,8 @@ export type AutoWorld = {
   suspectOf(cop: number): { subject: number; jaywalk: boolean } | null;
   /** The resident at the wheel of engine car `carIndex`; -1 for none or a kerb car. */
   residentAt(carIndex: number): number;
+  /** Whether that resident got away from the police in engine car `carIndex`. */
+  isGetaway(carIndex: number): boolean;
   cars(): readonly DeformableCar[];
   /** The engine's index of the ambulance's car (-1 when none is out) and where its call is (`AMBULANCE`). */
   ambulanceCar(): number;
@@ -160,7 +162,8 @@ export class OpenWorldScan {
     for (let index = 0; index < cars.length; index++) {
       if (!this.watchableCar(index)) continue;
       const car = cars[index]!;
-      table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens));
+      if (this.world.isGetaway(index)) table.add(SUBJECT.driver, index, GETAWAY_INTEREST);
+      else table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens));
     }
   }
 
@@ -278,14 +281,19 @@ export class OpenWorldScan {
     return { title: state === AMBULANCE.leaving ? "Ambulance - driving off" : "Ambulance - answering a call", lines: ["lights on"] };
   }
 
+  private someoneGetsAway(): boolean {
+    for (let index = 0; index < this.world.cars().length; index++) if (this.world.isGetaway(index)) return true;
+    return false;
+  }
+
   private driverText(crowd: CivilianCrowd, carIndex: number, tick: number): LookText | null {
     const car = this.world.cars()[carIndex];
     if (car === undefined) return null;
     const resident = this.world.residentAt(carIndex);
     const peer = this.world.peerName(carIndex);
     if (peer !== null) return { title: peer, lines: ["a player, at the wheel"] };
-    if (resident >= 0) return { title: civilianLine(crowd.state, resident, tick), lines: ["at the wheel", ...historyLines(crowd.state, resident)] };
+    if (resident >= 0) return { title: civilianLine(crowd.state, resident, tick), lines: [this.world.isGetaway(carIndex) ? "at the wheel, the police after the car" : "at the wheel", ...historyLines(crowd.state, resident)] };
     if (carIndex === this.world.ambulanceCar()) return this.ambulanceText();
-    return { title: `Patrol car - officer at the wheel`, lines: [car.sirens ? "siren on, answering a call" : "on patrol"] };
+    return { title: `Patrol car - officer at the wheel`, lines: [!car.sirens ? "on patrol" : this.someoneGetsAway() ? "siren on, after a getaway car" : "siren on, answering a call"] };
   }
 }

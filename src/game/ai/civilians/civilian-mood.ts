@@ -176,6 +176,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.gotAway: return "got away from the police";
     case EVENT_CODE.foughtPolice: return "fought the police";
     case EVENT_CODE.brokeOut: return "climbed out of a crashed police car and ran";
+    case EVENT_CODE.getaway: return "took off in a car with the police behind";
+    case EVENT_CODE.carStolen: return "had the car stolen by somebody running from the police";
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
     case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;

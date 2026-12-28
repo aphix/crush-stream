@@ -32,7 +32,7 @@ function carOf(style: CarStyleId, x = 0): LookCar {
 
 /** The panel over `cars` with a traffic whose owners are `owners` (car index to resident, -1 none). */
 function lookOver(cars: LookCar[], owners: number[], players: LookCar[] = [], followed: LookCar | null = null, own: LookCar | null = null): CarLook {
-  const traffic: CarLookTraffic = { ownerOf: (index) => owners[index] ?? -1, isEmptyCar: () => false, ambulanceCar: () => -1 };
+  const traffic: CarLookTraffic = { ownerOf: (index) => owners[index] ?? -1, isEmptyCar: () => false, isStolen: () => false, ambulanceCar: () => -1 };
   return new CarLook({ cars: () => cars, playerCars: () => players, own: () => own, followed: () => followed, traffic: () => traffic });
 }
 

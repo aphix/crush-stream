@@ -14,7 +14,7 @@ import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
 import { CityServices, type ServiceDesk } from "./city-services.ts";
 import { KerbCars } from "./kerb-cars.ts";
-import { LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
+import { isWreck, LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
 import { RedLightWatch } from "./red-light-watch.ts";
@@ -44,6 +44,10 @@ const SERVICE_BODY: CarStyleId = "pickup";
 
 /** Crowd seconds a clip holds the kerb car brought for it: the clip's 2.5 s and the walk off. */
 const CLIP_HOLD_SECONDS = 4;
+/** Somebody on the run goes for her own car from this far (m), for another's from this far, and it is kept for her this long (s) each time she asks. */
+const OWN_CAR_NEAR = 45;
+const CAR_NEAR = 25;
+const KEPT_SECONDS = 4;
 
 /**
  * The open world's cars: real cars of the field that drive its streets (ambient traffic, residents' commutes, patrols), stop at the signals and park in the kerb spaces, and real cars that
@@ -193,6 +197,7 @@ export class OpenWorldTraffic {
 
   /** The resident engine car `carIndex` is his: leased to him (parked or on a trip), or a kerb car standing in his claimed space; -1 for none (an anonymous car, a patrol's, the player's). */
   ownerOf(carIndex: number): number {
+    if (this.movers.isStolen(carIndex)) return this.movers.stolenOwner(carIndex);
     const leased = this.movers.residentAt(carIndex);
     if (leased >= 0) return leased;
     const spot = this.kerb.spotOf(carIndex);
@@ -204,6 +209,7 @@ export class OpenWorldTraffic {
    * has a name for: an empty seat, a player, a cop, a driver of whom only the figure is there (`isEmptyCar` false).
    */
   occupantAt(carIndex: number, seat: number): number {
+    if (this.movers.isStolen(carIndex)) return seat === SEAT_DRIVER && !heldByHuman(this.context, carIndex) ? this.movers.residentAt(carIndex) : -1;
     const aboard = this.feed?.aboard;
     if (aboard === undefined || (seat === SEAT_DRIVER && heldByHuman(this.context, carIndex))) return -1;
     const owner = this.cityOwnerOf(carIndex);
@@ -219,6 +225,71 @@ export class OpenWorldTraffic {
   /** Whether car `carIndex` was left in the road by whoever drove it (`abandon`). */
   isLeftBehind(carIndex: number): boolean {
     return this.movers.leftBy(carIndex) >= 0;
+  }
+
+  /** Whether somebody on the run drove off in car `carIndex` (`stealCar`), at its wheel still or not; and whether she has come to a space with it. */
+  isStolen(carIndex: number): boolean {
+    return this.movers.isStolen(carIndex);
+  }
+
+  isStolenParked(carIndex: number): boolean {
+    return this.movers.isStolenParked(carIndex);
+  }
+
+  /** The car resident `resident`, on the run at (x, z), goes for: her own within `OWN_CAR_NEAR`, else the nearest she can take (`canTake`), whose place `isClear`; -1 for none. */
+  carToTake(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean): number {
+    const own = this.carIdOf(resident);
+    let best = -1;
+    let bestGap = CAR_NEAR;
+    for (let id = this.first; id < this.first + this.total; id++) {
+      const car = this.context.ports.cars()[id];
+      if (car === undefined) continue;
+      const { x: carX, z: carZ } = car.group.position;
+      const gap = hypot2(carX - x, carZ - z);
+      if (gap >= (id === own ? OWN_CAR_NEAR : bestGap) || !this.canTake(id, bold) || !isClear(carX, carZ)) continue;
+      if (id === own) return id;
+      best = id;
+      bestGap = gap;
+    }
+    return best;
+  }
+
+  /** Whether somebody on the run can have car `id`: a sound one that stands empty at the kerb or in the road, or (`bold`) waits in the street with its driver in it; none on duty, on the hook, or that a player drove, sits in or left. */
+  canTake(id: number, bold: boolean): boolean {
+    const { ports } = this.context;
+    const car = ports.cars()[id];
+    if (car === undefined || car.stored || isWreck(car) || heldByHuman(this.context, id) || this.isOnDuty(id) || ports.roped(id) || ports.ridden(id)) return false;
+    if (!this.isEmptyCar(id)) return bold && this.movers.waitsInStreet(id);
+    const spot = this.kerb.spotOf(id);
+    // A kerb car that is nobody's has a paint of its own, which the car that drives off for it could not wear.
+    return spot >= 0 ? !this.kerb.dragged(spot) && this.holderOf(spot) >= 0 : this.movers.standsToTake(id);
+  }
+
+  /** Car `id` stays where it stands a little longer: somebody makes for it, or is getting in. */
+  keepCar(id: number): void {
+    this.kerb.keep(id, KEPT_SECONDS);
+    this.movers.keep(id, KEPT_SECONDS);
+  }
+
+  /** Resident `thief`, in at the wheel of empty car `id`, drives off in it; its owner has none until it is put away. The id it drives as, -1 when it does not go. */
+  stealCar(id: number, thief: number): number {
+    const { ports, residentSpot, taken } = this.context;
+    const owner = this.cityOwnerOf(id);
+    const kerbSpot = this.kerb.spotOf(id);
+    const spot = kerbSpot >= 0 ? kerbSpot : this.movers.spotOf(id);
+    const now = spot >= 0 ? this.movers.stealParked(spot, thief, owner, ports.cars()[id]!.style.id) : this.movers.stealLeft(id, thief) ? id : -1;
+    if (now < 0) return -1;
+    if (now !== id) {
+      ports.carBecomes(id, now);
+      this.kerb.clearSpot(spot);
+      // The police go after it from where it stands now, not from where the pool had it.
+      this.refreshSnaps(ports.cars());
+    }
+    if (owner < 0) return now;
+    const claim = residentSpot[owner]!;
+    if (claim >= 0 && claim !== spot) taken[claim] = 0;
+    residentSpot[owner] = CARLESS;
+    return now;
   }
 
   /** Whether nobody would notice what changes about driven car `carIndex` now (`MoverFleet.isUnwatched`). */

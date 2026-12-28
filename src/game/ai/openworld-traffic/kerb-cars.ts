@@ -90,6 +90,12 @@ export class KerbCars {
     return ports.roped(this.first + slot) || hypot2(x - spots.x[spot]!, z - spots.z[spot]!) > OFF_SPACE_M;
   }
 
+  /** Kerb car `id` stays for `seconds` more. */
+  keep(id: number, seconds: number): void {
+    const slot = id - this.first;
+    if (slot >= 0 && slot < this.size) this.heldUntil[slot] = Math.max(this.heldUntil[slot]!, this.seconds + seconds);
+  }
+
   /** The car in `spot` leaves it (a resident drives off in a car that stood there). */
   clearSpot(spot: number): void {
     const slot = this.slotOfSpot[spot]!;

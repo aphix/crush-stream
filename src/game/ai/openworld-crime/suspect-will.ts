@@ -1,3 +1,4 @@
+import { ADULT_AGE, OLD_AGE } from "../civilians/civilian-ages.ts";
 import { CASE_KIND } from "./case-table.ts";
 import type { Nerve } from "./offence-source.ts";
 
@@ -60,6 +61,37 @@ export function breakOf(nerve: Nerve, copHurt: boolean, unit: number): number {
   const share = (copHurt ? BREAKS_SHARE_COP_HURT : BREAKS_SHARE) * (0.4 + 1.2 * nerve.thrill) * (1.5 - nerve.discipline) * (1 - DRUNK_LEGS * nerve.drunk);
   if (unit >= share) return BREAK.stays;
   return copHurt || nerve.aggression + nerve.thrill > HASTY ? BREAK.atOnce : BREAK.waits;
+}
+
+/** How a runner means to get away: not asked yet, on foot, in a car that stands empty, or in any she can get, somebody at its wheel or not. */
+export const GETAWAY = { unasked: 0, onFoot: 1, parked: 2, any: 3 } as const;
+
+/** Where life has brought a suspect: her age, whether she was held before or lives off crime, and whether she is at the end of her rope. */
+export type Edge = { age: number; record: boolean; atEnd: boolean };
+
+/** Of a hundred average people who run, so many go for a car; a record and the end of her rope make it so many times that, and nobody more than the most. Tuned by feel. */
+const DRIVES_OFF = 0.05;
+const WITH_RECORD = 1.5;
+const AT_END = 5;
+const DRIVES_OFF_MOST = 0.6;
+/** The share of the old who still do what a younger one would. */
+const OLD_DRIVES_OFF = 0.3;
+/** Drunker than this nobody finds a car door. */
+const TOO_DRUNK = 0.5;
+/** One whose temper and taste for thrills add up to more than this pulls a driver out. */
+const PULLS_DRIVER = 1.2;
+
+/** The chance (0 to 1) that a runner of `nerve` and `edge` goes for a car. */
+function getawayShare(nerve: Nerve, edge: Edge): number {
+  if (edge.age < ADULT_AGE || nerve.drunk > TOO_DRUNK) return 0;
+  const character = (0.4 + 1.2 * nerve.thrill) * (0.5 + nerve.aggression) * (1.5 - nerve.discipline);
+  return Math.min(DRIVES_OFF_MOST, DRIVES_OFF * character * (edge.record ? WITH_RECORD : 1) * (edge.atEnd ? AT_END : 1) * (edge.age >= OLD_AGE ? OLD_DRIVES_OFF : 1));
+}
+
+/** What she goes for (`GETAWAY`), by her one seeded draw `unit`. */
+export function getawayOf(nerve: Nerve, edge: Edge, unit: number): number {
+  if (unit >= getawayShare(nerve, edge)) return GETAWAY.onFoot;
+  return nerve.aggression + nerve.thrill > PULLS_DRIVER ? GETAWAY.any : GETAWAY.parked;
 }
 
 export function runPaceOf(nerve: Nerve): number {
