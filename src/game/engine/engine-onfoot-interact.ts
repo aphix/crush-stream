@@ -15,7 +15,7 @@ import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
-import { LADDER_REACH, OnFootClimb } from "./engine-onfoot-climb.ts";
+import { LADDER_NEAR, LADDER_REACH, OnFootClimb } from "./engine-onfoot-climb.ts";
 import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
 import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engine-onfoot-hands.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
@@ -662,6 +662,7 @@ export class OnFootInteract {
     const feet = feetUnder(_torso);
     for (let at = 0; at < ways.length; at++) {
       const way = ways[at]!;
+      if (Math.abs(way.x - _torso.x) > LADDER_NEAR || Math.abs(way.z - _torso.z) > LADDER_NEAR) continue;
       this.offer("ladder", at, OnFootClimb.gapTo(way, _torso.x, feet, _torso.z), LADDER_REACH, this.offFacing(way.x - _torso.x, way.z - _torso.z));
     }
   }

@@ -7,6 +7,8 @@ import { WAY } from "../world/openworld/walk-graph.ts";
 /** He takes hold of a ladder from this far (m) off its foot, its top or a landing's spot, his feet within this much (m) of that floor. Tuned by feel. */
 export const LADDER_REACH = 1.3;
 const SAME_LEVEL = 0.6;
+/** No spot he takes hold from is this far (m) from its ladder. */
+export const LADDER_NEAR = 4;
 /** Up and down the rungs (m/s), and with the sprint control held. Tuned by feel. */
 const CLIMB_SPEED = 1.3;
 const CLIMB_FAST = 2.1;
@@ -74,7 +76,8 @@ export class OnFootClimb {
   /** The floor of the landing he is level with on the ladder, or -1. */
   landing(): number {
     if (this.move !== "hold") return -1;
-    for (const y of this.way!.landings) if (Math.abs(y - this.at.feet) < LANDING_WITHIN) return y;
+    const { landings } = this.way!;
+    for (let k = 0; k < landings.length; k++) if (Math.abs(landings[k]! - this.at.feet) < LANDING_WITHIN) return landings[k]!;
     return -1;
   }
 

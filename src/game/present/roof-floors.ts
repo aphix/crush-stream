@@ -11,6 +11,8 @@ export const OFF_THE_STREET = 2.4;
 export class RoofFloors {
   private readonly roofs: readonly RoofSolids[];
   private readonly held: Uint8Array;
+  /** How many are held: with none, and nobody up there, there is nothing to look at. */
+  private count = 0;
 
   constructor(roofs: readonly RoofSolids[]) {
     this.roofs = roofs;
@@ -19,6 +21,7 @@ export class RoofFloors {
 
   /** Whether what is held changed. */
   update(eyeX: number, eyeZ: number, high: boolean): boolean {
+    if (!high && this.count === 0) return false;
     let changed = false;
     for (let at = 0; at < this.roofs.length; at++) {
       const { roof } = this.roofs[at]!;
@@ -28,6 +31,7 @@ export class RoofFloors {
       const hold = high && dx * dx + dz * dz < reach * reach ? 1 : 0;
       if (hold === this.held[at]) continue;
       this.held[at] = hold;
+      this.count += hold === 1 ? 1 : -1;
       changed = true;
     }
     return changed;

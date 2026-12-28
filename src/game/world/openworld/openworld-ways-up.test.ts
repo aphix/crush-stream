@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { GRAVITY } from "../../kernel/constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
+import { JUMP } from "../../present/walker-leap-moves.ts";
+import { SPRINT_SPEED } from "../../present/walker-locomotion.ts";
 import { colliderGap, placeProps, propColliders } from "../placements.ts";
 import { PREFAB } from "../constants.ts";
 import { Track } from "../track.ts";
 import { parseTrack } from "../track-schema.ts";
 import { FACADE_FACE, roomPlaceOf, roomWindows } from "./facade-windows.ts";
+import { WALL_HEIGHT } from "./openworld-constants.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
@@ -18,8 +22,11 @@ const cities = [lots.ways, waysUp(lots, 1), waysUp(lots, 2), waysUp(lots, 3)];
 /** A body's half width (m) and what a hand's breadth beside it needs. */
 const BODY = 0.3;
 
-/** A sprint (7 m/s) off the highest roof (18 m) comes down this far (m) out. */
-const LEAP_FROM_ROOF_M = 15;
+/** The farthest (m) out a sprinter's jump off a roof `top` m high takes him before he is below the top of the city's walls. */
+function overWallReach(top: number): number {
+  const apex = top + (JUMP * JUMP) / (2 * GRAVITY) - WALL_HEIGHT;
+  return apex <= 0 ? 0 : SPRINT_SPEED * (JUMP / GRAVITY + Math.sqrt((2 * apex) / GRAVITY));
+}
 
 const track = new Track(parseTrack(openWorldCourse(lots)));
 /** Everything standing in the city but the buildings themselves and their roofs: trees, lamps, signs, bins, benches, planters. */
@@ -111,11 +118,11 @@ describe("given the ways up the roofs of the shipped city and of three other see
 });
 
 describe("given every roof inside the walls", () => {
-  // mutation: sed -i 's/^const LEAP_FROM_ROOF_M = 15;/const LEAP_FROM_ROOF_M = 40;/' src/game/world/openworld/openworld-ways-up.test.ts
-  it("when each is measured to the city's walls, then it is farther from them than anybody leaps off a roof, so nobody gets over them", () => {
+  // mutation: sed -i 's/^export const WALL_HEIGHT = 12;/export const WALL_HEIGHT = 3;/' src/game/world/openworld/openworld-constants.ts
+  it("when a sprinter leaps off it at the city's walls, then he is below their top before he gets there, so nobody gets out over them", () => {
     const { halfX, halfZ } = lots.geometry;
-    const gaps = roofs.map((roof) => Math.min(halfX - Math.abs(roof.x), halfZ - Math.abs(roof.z)) - Math.max(roof.halfDepth, roof.halfWidth));
-    expect(Math.min(...gaps), "the nearest roof to a wall (m)").toBeGreaterThan(LEAP_FROM_ROOF_M);
+    const out = roofs.filter((roof) => Math.min(halfX - Math.abs(roof.x), halfZ - Math.abs(roof.z)) - Math.max(roof.halfDepth, roof.halfWidth) < overWallReach(roof.top));
+    expect(out.length, "roofs he gets out of the city from").toBe(0);
   });
   // mutation: sed -i 's/^export const WALL_TOP_SHARE = 0.96;/export const WALL_TOP_SHARE = 1.2;/' src/game/world/openworld/openworld-roofs.ts
   it("when the ground is read from above it, then the course holds a solid at the roof's drawn height over its whole plan, and no wall of the building stands out of it", () => {

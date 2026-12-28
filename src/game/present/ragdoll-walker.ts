@@ -314,7 +314,7 @@ export class Walker {
       this.state = "climb";
       this.leaping = false;
       this.touches = doll.bodies[0]!.collider(0).collisionGroups();
-      for (const body of doll.bodies) body.collider(0).setCollisionGroups(0);
+      this.touch(doll, 0);
     }
     this.loco.reset(yaw);
     this.hung[0] = x;
@@ -330,14 +330,19 @@ export class Walker {
   }
 
   private touchAgain(): void {
-    if (this.state === "climb") for (const body of this.doll!.bodies) body.collider(0).setCollisionGroups(this.touches);
+    if (this.state === "climb") this.touch(this.doll!, this.touches);
+  }
+
+  private touch(doll: Doll, groups: number): void {
+    for (let part = 0; part < doll.bodies.length; part++) doll.bodies[part]!.collider(0).setCollisionGroups(groups);
   }
 
   /** On the ladder: his body goes where his climb is, in one step where that is through the dark under a roof. */
   private follow(doll: Doll, dt: number): void {
     const { hung, anchorPos } = this;
     if (Math.abs(hung[1]! - anchorPos[1]!) > HANGS_APART) {
-      for (const body of doll.bodies) {
+      for (let part = 0; part < doll.bodies.length; part++) {
+        const body = doll.bodies[part]!;
         const at = body.translation();
         _point.x = at.x + hung[0]! - anchorPos[0]!;
         _point.y = at.y + hung[1]! - anchorPos[1]!;

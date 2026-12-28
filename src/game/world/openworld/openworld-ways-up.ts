@@ -160,17 +160,20 @@ export function onLadder(way: WayUp, x: number, feet: number, z: number): boolea
 }
 
 /** Where somebody on the roofs near (x, z) comes down to the street, into `out`: the foot of the nearest ladder, or the front door of the house whose hatch is nearer. False with no way up in the city. */
-export function wayDown({ ways, places }: Pick<OpenWorldMap, "ways" | "places">, x: number, z: number, out: { x: number; z: number }): boolean {
+export function wayDown(map: Pick<OpenWorldMap, "ways" | "places">, x: number, z: number, out: { x: number; z: number }): boolean {
+  const { ways } = map;
+  if (ways === undefined) return false;
   let nearest: WayUp | null = null;
   let best = Infinity;
-  for (const way of ways ?? []) {
+  for (let at = 0; at < ways.length; at++) {
+    const way = ways[at]!;
     const gap = (way.x - x) * (way.x - x) + (way.z - z) * (way.z - z);
     if (gap >= best) continue;
     best = gap;
     nearest = way;
   }
   if (nearest === null) return false;
-  const door = places[nearest.place]!;
+  const door = map.places[nearest.place]!;
   out.x = nearest.kind === WAY.hatch ? door.doorX : nearest.x + nearest.outX * LADDER.climber;
   out.z = nearest.kind === WAY.hatch ? door.doorZ : nearest.z + nearest.outZ * LADDER.climber;
   return true;
