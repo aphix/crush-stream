@@ -3,6 +3,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { SIP } from "./civilian-anim-rig.ts";
 import { HOLDING } from "./hand-close.ts";
+import { heldGeometry } from "./held-art.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { smoothstep } from "./walker-math.ts";
 
@@ -75,13 +76,27 @@ export function unseenPalm(id: number, place: { x: number; y: number; z: number;
   forearm.z = cos;
 }
 
-/** How somebody stands who holds a thing: the way he faces (rad), and how far through a use of it he is (`ActivityPose.use`). Kept by who asks: a double handed across a call is boxed. */
-export type Holder = { yaw: number; use: number };
+/** How somebody stands who holds a thing: the way he faces (rad), how far through a use of it he is (`ActivityPose.use`), how much of it is not eaten yet (1: whole), and the top (world y) of the table he sits at (`NO_TABLE`: none). Kept by who asks: a double handed across a call is boxed. */
+export type Holder = { yaw: number; use: number; left: number; table: number };
+export const NO_TABLE = -Infinity;
+
+/** The fist round a thing reaches this far (m) under its palm: it rests on the table when the thing is too short to stand in it. */
+const FIST = 0.05;
+
+/** How far (m) over a table the origin of thing `id` is while a hand has it standing there. */
+export function overTable(id: number): number {
+  return Math.max(-heldGeometry(id).boundingBox!.min.y, FIST + heldItem(id).grip[1]);
+}
+
+/** Food in the hand is eaten down toward the height (m) over the fist where the lips meet it, so every bite does; the last of it is this share of the whole. */
+const LIPS_UP = 0.083;
+const LAST_BITE = 0.35;
+const _size = new THREE.Vector3();
 
 /** Thing `id` as it is in the hand of body `body`, who stands as `holder` says, into `out`, the hand closed round it; false while nothing draws the body. */
 export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holder, out: THREE.Matrix4): boolean {
   if (!palmOf(bodies, body, id, 0, _at)) return false;
-  const { carry, round } = heldItem(id);
+  const { carry, round, finger } = heldItem(id);
   if (carry === "ear") turnWithHand(bodies, body, id);
   else {
     // Written by branches: a lean chosen among them would be boxed for everybody who holds something, every frame.
@@ -97,7 +112,13 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
   }
   // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
   if (round > 0) bodies.closeHand(body, id, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
-  out.compose(_at, _turn, ONE);
+  // The arm brings it to within a few centimeters: it stands on the table all the same.
+  if (carry === "upright" && holder.table !== NO_TABLE) _at.y += (1 - raisedAt(holder.use)) * (holder.table + overTable(id) - _at.y);
+  if (finger === true && holder.left < 1) {
+    _size.set(1, LAST_BITE + (1 - LAST_BITE) * holder.left, 1);
+    _at.add(_y.set(0, LIPS_UP * (1 - _size.y), 0).applyQuaternion(_turn));
+    out.compose(_at, _turn, _size);
+  } else out.compose(_at, _turn, ONE);
   return true;
 }
 

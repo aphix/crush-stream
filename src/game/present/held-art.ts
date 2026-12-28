@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { PREFAB } from "../world/constants.ts";
-import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { HELD, HELD_COUNT, isWeapon } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
+import { bagel, burger, fork, fries, groceries, hotDog, meal, PAPER, plate, sandwich, slice, wrapper } from "./food-art.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import { streetKitPieces } from "./prefabs-street.ts";
 import { gunModel } from "./weapon-models.ts";
@@ -11,7 +13,6 @@ import { gunModel } from "./weapon-models.ts";
 const ROUND = 12;
 /** A 12 oz takeaway cup (m): its height, its radius at the rim and at the foot; the card sleeve's height round its middle and how far it stands off; the lid's thickness and how far it stands out. */
 const CUP = { height: 0.11, rim: 0.042, foot: 0.03, sleeve: 0.045, sleeveProud: 0.0015, lid: 0.012, lidProud: 0.002 } as const;
-const PAPER = 0xf2efe6;
 const CARD = 0x9a6b3f;
 const LID = 0x1c1a18;
 const ALUMINIUM = 0xc4c8cc;
@@ -175,6 +176,10 @@ function litterBag(): Piece[] {
 /** A street kit piece about its middle, as two hands have it. */
 const kit = (id: "litterBin" | "newsBox"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
 
+/** What stands on a table and is in nobody's hand, coded on from what is: a plate, and the food on it. */
+const TABLEWARE = { plate: HELD_COUNT, meal: HELD_COUNT + 1 } as const;
+const SHAPE_COUNT = HELD_COUNT + Object.keys(TABLEWARE).length;
+
 /** Each thing's shape, its origin where the hand has it (`HeldItem.grip`) and its own up along +y; a weapon's in the frame `gunModel` says. */
 const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.pistol, () => gunModel("pistol").geometry],
@@ -196,6 +201,17 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.tumbler, () => painted(tumbler())],
   [HELD.shot, () => painted(shot())],
   [HELD.soda, () => painted(soda())],
+  [HELD.slice, () => painted(slice())],
+  [HELD.sandwich, () => painted(sandwich())],
+  [HELD.burger, () => painted(burger())],
+  [HELD.fries, () => painted(fries())],
+  [HELD.hotDog, () => painted(hotDog())],
+  [HELD.bagel, () => painted(bagel())],
+  [HELD.groceries, () => painted(groceries())],
+  [HELD.wrapper, () => painted(wrapper())],
+  [HELD.fork, () => painted(fork())],
+  [TABLEWARE.plate, () => painted(plate())],
+  [TABLEWARE.meal, () => painted(meal())],
 ]);
 
 const made = new Map<number, THREE.BufferGeometry>();
@@ -218,76 +234,127 @@ function heldMaterial(): THREE.MeshStandardMaterial {
   return tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 }), MAT.GENERIC);
 }
 
-/** Things of one kind drawn at once. shortcut: the ones past it are not drawn, raise it when a crowd holds more of one kind in view. */
-const MOST_OF_A_KIND = 96;
+/** Things, and lit screens, drawn at once. shortcut: the ones past it are not drawn, raise it when a crowd holds more in view. */
+const MOST_THINGS = 384;
+const MOST_SCREENS = 96;
+
+/** The drink somebody at table is not holding stands this far (m) to the side of the other hand and past the middle of the plate; a plate's face is this far over the table; the last of a meal is this share of a whole one across. */
+const BESIDE = 0.2;
+const BEYOND = 0.03;
+const PLATE_FACE = 0.014;
+const LAST_OF_MEAL = 0.4;
+
+const _at = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+const _size = new THREE.Vector3();
+const _matrix = new THREE.Matrix4();
 
 /** No ray meets a held thing: the hook's sight line, a shot and a look pass it. */
 const passed = (): void => {};
 
-/** Everything small that hands hold and that lies where they let go of it, but for the guns (`HandGuns`): one instanced mesh a shape, filled anew each frame (`begin`, `add`, `end`), so one that nobody holds costs no draw. */
+/** Everything small that hands hold, that stands on a table before somebody who eats and that lies where hands let go of it, but for the guns (`HandGuns`): one batch of all the shapes (a draw a thing where the browser lacks `WEBGL_multi_draw`) and one mesh of lit screens, filled anew each frame (`begin`, `add`, `end`). */
 export class HeldArt {
   readonly group = new THREE.Group();
-  private readonly meshes: (THREE.InstancedMesh | null)[] = Array.from({ length: HELD_COUNT }, () => null);
-  private readonly counts = new Uint16Array(HELD_COUNT);
-  private readonly material = heldMaterial();
+  private readonly things: THREE.BatchedMesh;
   /** A lit screen is as bright at night as by day. */
-  private readonly lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  private readonly screens: THREE.InstancedMesh;
+  /** Per shape, its number in the batch. */
+  private readonly shapes = new Int32Array(SHAPE_COUNT).fill(-1);
+  /** What each instance of the batch was last given to draw; how many this frame has, and the last one had. */
+  private readonly ids = new Uint8Array(MOST_THINGS);
+  private used = 0;
+  private shown = 0;
 
   constructor() {
-    // The first one is made now, so the scene's warm-up compiles their one program before somebody holds anything.
-    this.make(HELD.cup);
-    this.make(HELD.screen);
+    const batched = [...SHAPES.keys()].filter((id) => !isWeapon(id) && id !== HELD.screen);
+    const vertices = batched.reduce((sum, id) => sum + heldGeometry(id).getAttribute("position").count, 0);
+    this.things = new THREE.BatchedMesh(MOST_THINGS, vertices, 0, heldMaterial());
+    this.things.sortObjects = false;
+    this.things.perObjectFrustumCulled = false;
+    for (const id of batched) this.shapes[id] = this.things.addGeometry(heldGeometry(id));
+    this.ids.fill(HELD.cup);
+    for (let at = 0; at < MOST_THINGS; at++) this.things.setVisibleAt(this.things.addInstance(this.shapes[HELD.cup]!), false);
+    this.screens = new THREE.InstancedMesh(heldGeometry(HELD.screen), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), MOST_SCREENS);
+    this.screens.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.screens.count = 0;
+    for (const mesh of [this.things, this.screens]) {
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.raycast = passed;
+      this.group.add(mesh);
+    }
   }
 
   begin(): void {
-    this.counts.fill(0);
+    this.used = 0;
+    this.screens.count = 0;
   }
 
   /** One more thing `id`, standing as `matrix` says. */
   add(id: number, matrix: THREE.Matrix4): void {
-    const at = this.counts[id]!;
-    if (at === MOST_OF_A_KIND) return;
-    (this.meshes[id] ?? this.make(id)).setMatrixAt(at, matrix);
-    this.counts[id] = at + 1;
+    if (id === HELD.screen) {
+      if (this.screens.count < MOST_SCREENS) this.screens.setMatrixAt(this.screens.count++, matrix);
+      return;
+    }
+    const at = this.used;
+    if (at === MOST_THINGS) return;
+    this.used = at + 1;
+    this.things.setMatrixAt(at, matrix);
+    if (this.ids[at] !== id) {
+      this.things.setGeometryIdAt(at, this.shapes[id]!);
+      this.ids[at] = id;
+    }
+    if (at >= this.shown) this.things.setVisibleAt(at, true);
+  }
+
+  /** What stands on the table before whoever sits in row `row` of `poses` (`atTable`): the plate, what is not eaten of it, and the drink that is not in the hand. */
+  setTable(poses: CrowdPoses, row: number): void {
+    const top = poses.tableTop[row]!;
+    const left = poses.left[row]!;
+    const beside = poses.beside[row]!;
+    if (poses.plate[row] === 1) {
+      this.stand(TABLEWARE.plate, poses, row, 0, 0, top, 1);
+      if (left > 0) this.stand(TABLEWARE.meal, poses, row, 0, 0, top + PLATE_FACE, LAST_OF_MEAL + (1 - LAST_OF_MEAL) * left);
+    }
+    if (beside !== HELD.none) this.stand(beside, poses, row, -BESIDE, BEYOND, top - heldGeometry(beside).boundingBox!.min.y, 1);
+  }
+
+  /** Thing `id` stands at height `y`, `across` m to the left (+x) of where row `row` has a plate and `past` m beyond it, `size` times its own size. */
+  private stand(id: number, poses: CrowdPoses, row: number, across: number, past: number, y: number, size: number): void {
+    const yaw = poses.yaw[row]!;
+    const ahead = poses.tableAhead[row]! + past;
+    _at.set(poses.x[row]! + across * Math.cos(yaw) + ahead * Math.sin(yaw), y, poses.z[row]! - across * Math.sin(yaw) + ahead * Math.cos(yaw));
+    this.add(id, _matrix.compose(_at, _turn.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw), _size.setScalar(size)));
   }
 
   end(): void {
-    for (let id = 0; id < HELD_COUNT; id++) {
-      const mesh = this.meshes[id]!;
-      if (mesh === null) continue;
-      mesh.count = this.counts[id]!;
-      mesh.visible = mesh.count > 0;
-      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
-    }
+    for (let at = this.used; at < this.shown; at++) this.things.setVisibleAt(at, false);
+    this.shown = this.used;
+    this.things.visible = this.used > 0;
+    this.screens.visible = this.screens.count > 0;
+    if (this.screens.visible) this.screens.instanceMatrix.needsUpdate = true;
   }
 
   /** How many things `id` the frame drew. */
   drawn(id: number): number {
-    return this.counts[id]!;
+    if (id === HELD.screen) return this.screens.count;
+    let count = 0;
+    for (let at = 0; at < this.used; at++) if (this.ids[at] === id) count++;
+    return count;
   }
 
-  /** Where the `at`th thing `id` of the frame was drawn, into `out`. */
-  matrixOf(id: number, at: number, out: THREE.Matrix4): THREE.Matrix4 {
-    this.meshes[id]!.getMatrixAt(at, out);
+  /** Where the `nth` thing `id` of the frame was drawn, into `out`. */
+  matrixOf(id: number, nth: number, out: THREE.Matrix4): THREE.Matrix4 {
+    let left = nth;
+    for (let at = 0; at < this.used; at++) if (this.ids[at] === id && left-- === 0) this.things.getMatrixAt(at, out);
     return out;
-  }
-
-  private make(id: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.castShadow = true;
-    mesh.raycast = passed;
-    this.meshes[id] = mesh;
-    this.group.add(mesh);
-    return mesh;
   }
 
   dispose(): void {
     this.group.removeFromParent();
-    for (const mesh of this.meshes) mesh?.dispose();
-    this.material.dispose();
-    this.lit.dispose();
+    for (const mesh of [this.things, this.screens]) {
+      (mesh.material as THREE.Material).dispose();
+      mesh.dispose();
+    }
   }
 }

@@ -124,6 +124,17 @@ describe("given him on foot at the counter of a coffee shop", () => {
     expect(getCup(), "what was said to him").toBeUndefined();
   });
 
+  // mutation: sed -i 's/^const COUNTER_STEP = 0.4;/const COUNTER_STEP = 40;/' src/game/engine/engine-onfoot-coffee.ts
+  it("when he stands a step along the counter to either side, then it has something to eat there", () => {
+    const [x, z, yaw, top] = city().state.map.places.find((place) => place.name === SHOP)!.counter!;
+    standServed();
+    const prompts = [-1, 1].map((way) => {
+      rig.standAt(x! - 0.5 * detSin(yaw!) + way * 0.4 * detCos(yaw!), z! - 0.5 * detCos(yaw!) - way * 0.4 * detSin(yaw!), yaw!, top!);
+      return prompt()?.replace(/^(Buy|Take) /, "");
+    });
+    expect(prompts.sort(), "what it has at his two sides").toEqual(["a bagel", "a hoagie"]);
+  });
+
   it("when he presses G at the counter with a cup in his hand, then the cup is stood on the counter's top", () => {
     const [x, z, yaw, floor] = city().state.map.places.find((place) => place.name === SHOP)!.counter!;
     rig.standAt(x!, z!, yaw!, floor!);

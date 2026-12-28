@@ -57,10 +57,10 @@ const SWEEP_SHIFT_HOURS = 8;
 
 /** What people carry out of a place: the share of customers who do, then each kind's share of it. */
 const CARRIED_OUT: Readonly<Record<number, { readonly carried: number; readonly kinds: readonly (readonly [kind: number, share: number])[] }>> = {
-  [VENUE.coffee]: { carried: 0.75, kinds: [[LITTER.cup, 1]] },
-  [VENUE.diner]: { carried: 0.6, kinds: [[LITTER.takeaway, 0.55], [LITTER.soda, 1]] },
+  [VENUE.coffee]: { carried: 0.8, kinds: [[LITTER.cup, 0.8], [LITTER.wrapper, 1]] },
+  [VENUE.diner]: { carried: 0.7, kinds: [[LITTER.takeaway, 0.15], [LITTER.wrapper, 0.7], [LITTER.soda, 1]] },
   [VENUE.bar]: { carried: 0.3, kinds: [[LITTER.bottle, 0.6], [LITTER.can, 1]] },
-  [VENUE.shop]: { carried: 0.45, kinds: [[LITTER.can, 0.35], [LITTER.bottle, 0.6], [LITTER.paper, 1]] },
+  [VENUE.shop]: { carried: 0.45, kinds: [[LITTER.can, 0.3], [LITTER.bottle, 0.5], [LITTER.wrapper, 0.8], [LITTER.paper, 1]] },
   [VENUE.supermarket]: { carried: 0.35, kinds: [[LITTER.bottle, 0.4], [LITTER.paper, 1]] },
 };
 

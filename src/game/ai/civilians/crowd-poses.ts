@@ -1,4 +1,4 @@
-import { ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
 import { TEEN_AGE } from "./civilian-ages.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
@@ -13,7 +13,7 @@ export type CrowdPoses = {
   /** What shows on her (`civilian-marks.ts`); 0 a plain sober adult of the usual build. */
   marks: Uint32Array;
   shown: Uint8Array;
-  /** 1 for someone asleep in bed: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress spot (`surfaceY` its top, `feetY` the floor), her head at the yaw's back. */
+  /** 1 for someone in her own home, asleep in bed or at table: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress or the chair (`surfaceY` its top, `feetY` the floor); asleep, her head is at the yaw's back. */
   abed: Uint8Array;
   /** Her age in years: her size, build and gait follow it. */
   age: Uint8Array;
@@ -33,6 +33,13 @@ export type CrowdPoses = {
   held: Uint8Array;
   /** How far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
   use: Float32Array;
+  /** How much of the food in her hand or on her plate is left: 1 whole, 0 eaten up. */
+  left: Float32Array;
+  /** The table before her: how far ahead of her seat her plate's place is (m; 0: no table) and its top (world y); 1 for a plate there, and the drink that stands by it (`HELD`). */
+  tableAhead: Float32Array;
+  tableTop: Float32Array;
+  plate: Uint8Array;
+  beside: Uint8Array;
   /** The civilian (an index into these rows) a bump, fight or talk is with, -1 for none. */
   partner: Int32Array;
   /** World y her feet stand on (m): the floor, a stoop step. */
@@ -49,6 +56,11 @@ export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed"
 /** Whether row `row` is a child: no car, fist, bullet or hook of the game ever meets one, and none is given a body in the ragdolls' world, whose dummies are grown-ups. */
 export function isSmall(poses: Pick<CrowdPoses, "age">, row: number): boolean {
   return poses.age[row]! < TEEN_AGE;
+}
+
+/** Whether row `row` is in her seat at a table that has something of hers on it: not on her way there, nor at the counter buying it. */
+export function atTable(poses: Pick<CrowdPoses, "tableAhead" | "surfaceY" | "activity">, row: number): boolean {
+  return poses.tableAhead[row]! > 0 && poses.surfaceY[row]! > 0 && poses.activity[row] !== ACTIVITY.buy;
 }
 
 /** What a row that nobody ages (a cop, a medic, a player) is drawn as. */
@@ -71,6 +83,11 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     activityClock: new Float32Array(capacity),
     activityLeft: new Float32Array(capacity).fill(ACTIVITY_OPEN_ENDED),
     partner: new Int32Array(capacity).fill(-1),
+    left: new Float32Array(capacity).fill(1),
+    tableAhead: new Float32Array(capacity),
+    tableTop: new Float32Array(capacity),
+    plate: new Uint8Array(capacity),
+    beside: new Uint8Array(capacity),
     feetY: new Float32Array(capacity),
     onSpur: new Uint8Array(capacity),
     lying: new Uint8Array(capacity),

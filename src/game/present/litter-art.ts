@@ -5,7 +5,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { hash01 } from "../kernel/scalar.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { activeGround } from "../world/ground.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { itemOfLitter } from "../world/openworld/held-items.ts";
 import { STREET_KIT } from "../world/street-kit.ts";
 import { heldGeometry } from "./held-art.ts";
 import { box, painted } from "./prefab-pieces.ts";
@@ -28,6 +28,14 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.paper]: { roll: 0, low: 0.004, standing: 0.004 },
   [LITTER.mess]: { roll: 0, low: 0.012, standing: 0.012 },
   [LITTER.soda]: { roll: Math.PI / 2 - 0.04, low: 0.04, standing: 0.075 },
+  [LITTER.slice]: { roll: 0, low: 0.052, standing: 0.052 },
+  [LITTER.sandwich]: { roll: Math.PI / 2, low: 0.035, standing: 0.085 },
+  [LITTER.burger]: { roll: Math.PI / 2, low: 0.032, standing: 0.05 },
+  [LITTER.fries]: { roll: Math.PI / 2, low: 0.034, standing: 0.062 },
+  [LITTER.hotDog]: { roll: Math.PI / 2, low: 0.028, standing: 0.08 },
+  [LITTER.bagel]: { roll: Math.PI / 2, low: 0.04, standing: 0.045 },
+  [LITTER.groceries]: { roll: 0, low: 0.5, standing: 0.5 },
+  [LITTER.wrapper]: { roll: 0, low: 0.024, standing: 0.024 },
 };
 
 /** A newspaper lying half open: two leaves, one lifted. */
@@ -46,15 +54,10 @@ function messGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-/** The shape of litter `kind` (`LITTER`) about the middle a hand has it by: what lies in the street is what was held. */
-function litterGeometry(kind: number): THREE.BufferGeometry {
-  if (kind === LITTER.cup) return heldGeometry(HELD.cup);
-  if (kind === LITTER.can) return heldGeometry(HELD.can);
-  if (kind === LITTER.bottle) return heldGeometry(HELD.bottle);
-  if (kind === LITTER.takeaway) return heldGeometry(HELD.takeaway);
-  if (kind === LITTER.soda) return heldGeometry(HELD.soda);
-  if (kind === LITTER.mess) return messGeometry();
-  return paperGeometry();
+/** The shape of a kind of litter about the middle a hand has it by: what lies in the street is what was held. */
+function litterGeometry(kind: keyof typeof LITTER): THREE.BufferGeometry {
+  if (kind === "mess") return messGeometry();
+  return kind === "paper" ? paperGeometry() : heldGeometry(itemOfLitter(kind));
 }
 
 /** What stands out of a bin that is full: a card pail, a sheet and a bottle's neck over its rim. */
@@ -88,7 +91,7 @@ export class LitterArt {
     this.table = table;
     this.isLifted = isLifted;
     this.bins = table.bins.length / 2;
-    const kinds = Object.values(LITTER);
+    const kinds = Object.keys(LITTER) as (keyof typeof LITTER)[];
     const geometries = [...kinds.map(litterGeometry), heapGeometry()];
     const vertices = geometries.reduce((sum, geometry) => sum + geometry.getAttribute("position").count, 0);
     const material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 }), MAT.CARDBOARD);

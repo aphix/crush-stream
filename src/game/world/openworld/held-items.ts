@@ -9,7 +9,7 @@ export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" |
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
-export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda";
+export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper" | "soda" | "slice" | "sandwich" | "burger" | "fries" | "hotDog" | "bagel" | "groceries" | "wrapper";
 
 type HeldItem = {
   /** What the HUD calls it. */
@@ -34,6 +34,8 @@ type HeldItem = {
   /** It can be set down and picked up again. */
   readonly setDown: boolean;
   readonly litter: LitterName | null;
+  /** It is eaten up, paper and all that is left of it: smaller with each bite, and then `HELD.wrapper`. */
+  readonly finger?: true;
 };
 
 const TO_THUMB = [0, 0, 1] as const;
@@ -43,6 +45,8 @@ const UP_THE_ARM = [0, 1, 0] as const;
 const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
+/** What food in the hand shares: it stands up out of the fist, its near end at the lips when the hand is there. */
+const FOOD = { ...DRINK, use: "eat", uses: 5, throwSpeed: 9, finger: true } as const;
 /** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on; a low one stands higher in the hand, its rim over the thumb. */
 const against = (round: number, up = 0.015) => ({ grip: [round, 0, up], round }) as const;
 /** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
@@ -72,6 +76,16 @@ const HELD_ITEMS = {
   tumbler: { ...DRINK, name: "Whiskey", ...against(0.039, 0.03), uses: 4, throwSpeed: 11, litter: null },
   shot: { ...DRINK, name: "Shot", ...against(0.026, 0.045), uses: 1, throwSpeed: 11, litter: null },
   soda: { ...DRINK, name: "Soda", ...against(0.04), uses: 6, throwSpeed: 9, litter: "soda" },
+  slice: { ...FOOD, name: "Pizza", ...against(0.02), litter: "slice" },
+  sandwich: { ...FOOD, name: "Hoagie", ...against(0.036), uses: 6, litter: "sandwich" },
+  burger: { ...FOOD, name: "Burger", ...against(0.047, 0.04), litter: "burger" },
+  fries: { ...FOOD, name: "Fries", ...against(0.036), uses: 6, litter: "fries" },
+  hotDog: { ...FOOD, name: "Hot dog", ...against(0.028), uses: 4, litter: "hotDog" },
+  bagel: { ...FOOD, name: "Bagel", ...against(0.0175), uses: 4, litter: "bagel" },
+  groceries: { ...WEAPON, name: "Groceries", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true, litter: "groceries" },
+  wrapper: { ...DRINK, name: "Wrapper", ...against(0.028), use: "none", uses: 0, throwSpeed: 7, litter: "wrapper" },
+  // The house's, with a bite on it; a player never has one, since he sits at no table.
+  fork: { ...DRINK, name: "Fork", ...against(0.0175), use: "eat", uses: 8, throwSpeed: 9, litter: null },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

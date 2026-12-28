@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { HELD, HELD_COUNT, heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { HELD, HELD_COUNT, heldItem, isTasted, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { figureAs, posedOf } from "./dummy-posed.test-util.ts";
-import { palmOf, poseHeld } from "./hand-grips.ts";
+import { NO_TABLE, palmOf, poseHeld } from "./hand-grips.ts";
 import { HOLDING } from "./hand-close.ts";
-import { heldGeometry } from "./held-art.ts";
+import { HeldArt, heldGeometry } from "./held-art.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 
@@ -53,7 +54,7 @@ function against(shape: THREE.BufferGeometry, point: THREE.Vector3): { inside: b
 function grip(id: number, look: DriverLook, use: number): { nearest: number; deepest: number } {
   const figure = figureAs({ held: id, use }, false, look);
   const thing = new THREE.Matrix4();
-  expect(poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use }, thing), "it is in the hand").toBe(true);
+  expect(poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use, left: 1, table: NO_TABLE }, thing), "it is in the hand").toBe(true);
   const { position, drawn } = posedOf(figure);
   const palm = new THREE.Vector3();
   figure.mesh.palmRest(figure.slot, palm);
@@ -69,6 +70,74 @@ function grip(id: number, look: DriverLook, use: number): { nearest: number; dee
   }
   return found;
 }
+
+/** Everything that is eaten or drunk. */
+const TASTED = NAMES.filter((name) => isTasted(HELD[name]));
+/** At a bite the lips are this near (m) the thing. */
+const AT_THE_LIPS = 0.045;
+/** A dining chair's seat, the table before it (m over the floor) and a plate's place ahead of the chair (m). */
+const CHAIR = 0.46;
+const TABLE_TOP = 0.75;
+const PLATE_AHEAD = 0.51;
+
+describe("given somebody with something to eat or drink", () => {
+  // mutation: sed -i 's/ \* (SIP.elbow + short \* SIP_SHORT.elbow - channels/ * (0.5 * SIP.elbow - channels/' src/game/present/civilian-anim.ts
+  it.each(TASTED)("when it is a %s and he is half way through a bite or a sip of it, then it is at his lips, and at hers", (name) => {
+    for (const look of Object.values(PEOPLE)) {
+      const figure = figureAs({ held: HELD[name], use: 0.5 }, false, look);
+      const thing = new THREE.Matrix4();
+      poseHeld(figure.mesh, figure.slot, HELD[name], { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, thing);
+      const lips = figure.mesh.partPoint(figure.slot, HEAD, LIPS, new THREE.Vector3()).applyMatrix4(thing.invert());
+      expect(against(heldGeometry(HELD[name]), lips).gap, "the lips from it (m)").toBeLessThan(AT_THE_LIPS);
+    }
+  });
+
+  // mutation: sed -i 's/^  if (carry === "upright" \&\& holder.table !== NO_TABLE) .*//' src/game/present/hand-grips.ts
+  it.each(TASTED)("when it is a %s and he sits at a table, then between bites it stands on the table within the hand's reach, not in the air", (name) => {
+    const figure = figureAs({ held: HELD[name], activity: ACTIVITY.sit, clock: 5, surface: CHAIR, tableAhead: PLATE_AHEAD, tableUp: TABLE_TOP }, false, HIM);
+    const thing = new THREE.Matrix4();
+    poseHeld(figure.mesh, figure.slot, HELD[name], { yaw: 0, use: 0, left: 1, table: TABLE_TOP }, thing);
+    const at = new THREE.Vector3().setFromMatrixPosition(thing);
+    const palm = new THREE.Vector3();
+    palmOf(figure.mesh, figure.slot, HELD[name], 0, palm);
+    const foot = at.y + heldGeometry(HELD[name]).boundingBox!.min.y - TABLE_TOP;
+    expect(foot > -0.001 && foot < 0.015, `its foot over the table (${foot.toFixed(3)} m)`).toBe(true);
+    expect(at.z, "ahead of him, over the table (m)").toBeGreaterThan(PLATE_AHEAD - 0.16);
+    expect(palm.distanceTo(at), "where the arm alone has it, from there (m)").toBeLessThan(0.06);
+  });
+});
+
+describe("given a hoagie half eaten", () => {
+  // mutation: sed -i 's/^const LAST_BITE = 0.35;/const LAST_BITE = 1;/' src/game/present/hand-grips.ts
+  it("when it is in the hand, then it is shorter than a whole one and what is left of it is still where the lips meet it", () => {
+    const top = (left: number): THREE.Box3 => {
+      const figure = figureAs({ held: HELD.sandwich }, false, HIM);
+      const thing = new THREE.Matrix4();
+      poseHeld(figure.mesh, figure.slot, HELD.sandwich, { yaw: 0, use: 0, left, table: NO_TABLE }, thing);
+      return heldGeometry(HELD.sandwich).boundingBox!.clone().applyMatrix4(thing);
+    };
+    const [whole, half] = [top(1), top(0.5)];
+    expect(half.max.y - half.min.y, "its height (m)").toBeLessThan(0.75 * (whole.max.y - whole.min.y));
+    expect(whole.max.y - half.max.y, "how far its top came down (m)").toBeLessThan(0.02);
+  });
+});
+
+describe("given a frame with one of everything small in somebody's hand", () => {
+  // mutation: sed -i 's/^    if (id === HELD.screen) {/    if (id !== HELD.cup) {/' src/game/present/held-art.ts
+  it("when it is drawn, then all of it is one mesh and the lit screens another, and each thing is there once", () => {
+    const art = new HeldArt();
+    const small = NAMES.filter((name) => !isWeapon(HELD[name]));
+    art.begin();
+    for (const name of small) art.add(HELD[name], new THREE.Matrix4());
+    art.end();
+    expect(art.group.children.filter((mesh) => mesh.visible), "meshes").toHaveLength(2);
+    for (const name of small) expect(art.drawn(HELD[name]), name).toBe(1);
+    art.begin();
+    art.end();
+    expect(art.group.children.filter((mesh) => mesh.visible), "meshes with nothing held").toHaveLength(0);
+    art.dispose();
+  });
+});
 
 describe("given the table of what hands hold", () => {
   it("when every thing's shape is asked for, then each has one, and a weapon or a load is made about the point the hands have it by", () => {
@@ -94,7 +163,7 @@ describe("given the table of what hands hold", () => {
       const facing = (id: number, spot: THREE.Vector3): { cosine: number; away: number } => {
         const figure = figureAs({ held: id }, false, PEOPLE[who]);
         const phone = new THREE.Matrix4();
-        poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use: 0 }, phone);
+        poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use: 0, left: 1, table: NO_TABLE }, phone);
         const to = figure.mesh.partPoint(figure.slot, HEAD, spot, new THREE.Vector3()).sub(new THREE.Vector3().setFromMatrixPosition(phone));
         return { away: to.length(), cosine: new THREE.Vector3().setFromMatrixColumn(phone, 2).dot(to.normalize()) };
       };
@@ -107,7 +176,7 @@ describe("given the table of what hands hold", () => {
     it("when it is a cup at the lips, then the rim is within 4 cm of them, though a woman's arm is shorter than the rig's", () => {
       const figure = figureAs({ held: HELD.cup, use: 0.5 }, false, PEOPLE[who]);
       const cup = new THREE.Matrix4();
-      poseHeld(figure.mesh, figure.slot, HELD.cup, { yaw: 0, use: 0.5 }, cup);
+      poseHeld(figure.mesh, figure.slot, HELD.cup, { yaw: 0, use: 0.5, left: 1, table: NO_TABLE }, cup);
       const lips = figure.mesh.partPoint(figure.slot, HEAD, LIPS, new THREE.Vector3());
       expect(RIM.clone().applyMatrix4(cup).distanceTo(lips), "the rim from the lips (m)").toBeLessThan(0.04);
     });
@@ -137,7 +206,7 @@ describe("given people on foot in the dummies' world, each with a cup", () => {
       const use = frame < FRAME_HZ ? 0 : Math.min(0.5, (frame - FRAME_HZ) / FRAME_HZ);
       walker.holds(HELD.cup, use);
       world.update(1 / FRAME_HZ, [], true, true, null);
-      poseHeld(pickMesh, WALKER_SLOT, HELD.cup, { yaw: walker.facing, use }, cup);
+      poseHeld(pickMesh, WALKER_SLOT, HELD.cup, { yaw: walker.facing, use, left: 1, table: NO_TABLE }, cup);
       gap = RIM.clone().applyMatrix4(cup).distanceTo(pickMesh.partPoint(WALKER_SLOT, HEAD, LIPS, new THREE.Vector3()));
     }
     world.dispose();
@@ -149,7 +218,7 @@ describe("given somebody whose hand held a cup", () => {
   it("when he is posed again with nothing in it, then his fingers are as open as ever", () => {
     const loose = posedOf(figureAs({}, false, HIM)).position.slice();
     const holder = figureAs({ held: HELD.cup }, false, HIM);
-    poseHeld(holder.mesh, holder.slot, HELD.cup, { yaw: 0, use: 0 }, new THREE.Matrix4());
+    poseHeld(holder.mesh, holder.slot, HELD.cup, { yaw: 0, use: 0, left: 1, table: NO_TABLE }, new THREE.Matrix4());
     const after = posedOf(figureAs({}, false, HIM)).position;
     expect(after.every((at, k) => at === loose[k]), "every vertex where it was").toBe(true);
   });

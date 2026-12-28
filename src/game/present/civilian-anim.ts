@@ -16,7 +16,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { POSE_ARM_OUT, POSE_FOOT_FOLLOW } from "./civilian-art-constants.ts";
 import { HEAD_YAW_LIMIT, PITCH_LIMIT, TORSO_YAW_LIMIT } from "./civilian-gaze-constants.ts";
 import { FOOT_RISE, FOOT_TURN, LEVEL_THIGHS, readSeat, SEAT_DEPTH, SEAT_PITCH, SEAT_REAR, SEAT_SWING, seatQuery } from "./dummy-seat.ts";
-import { raisedAt } from "./hand-grips.ts";
+import { overTable, raisedAt } from "./hand-grips.ts";
 import { ANKLE_Y, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
 
 /** One civilian's drawing state: where she stands, her walk, and the activity (`ACTIVITY`) she is in. */
@@ -58,6 +58,9 @@ export type ActivityPose = {
   /** What is in the +x hand (`HELD`), which keeps a clip's main limbs on the other side, and how far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
   held: number;
   use: number;
+  /** The table before her chair: how far ahead of her its things stand (m; 0: there is none), and its top over her feet. What she holds rests on it between sips and bites. */
+  tableAhead: number;
+  tableUp: number;
   /** She gets into or out of a car by the door across from the driver's: its clips are mirrored. */
   farDoor: boolean;
 };
@@ -755,6 +758,17 @@ function readScreen(activity: number): void {
 /** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
 const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || (CLIP_SIDES[pose.activity] !== CLIP_SIDE.held && CLIP_SIDES[pose.activity] !== CLIP_SIDE.left));
 
+/** With what she holds stood on a table, her fingertips are this far (m) over her palm, and past the middle of her plate's place. Fitted to the drawn hand. */
+const TABLE_HAND = { over: 0.008, past: 0.02 } as const;
+
+/** Arm `arm`, in her chair at a table, has what she holds standing on it: from where it is carried as she sits down to it. */
+function restOnTable(pose: ActivityPose, arm: number): void {
+  const seated = channels[CHANNEL.seat]!;
+  const palm = pose.tableUp + overTable(pose.held) - heldItem(pose.held).grip[1];
+  channels[arm + ARM.handY] = channels[arm + ARM.handY]! + seated * (palm + TABLE_HAND.over - channels[arm + ARM.handY]!);
+  channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + seated * (pose.tableAhead + TABLE_HAND.past - channels[arm + ARM.handZ]!);
+}
+
 /** The hand that holds something is where such a thing is carried; `PoseSmoothing` eases it there. A clip that moves the thing itself begins and ends there. */
 function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
   const { carry, hands } = heldItem(pose.held);
@@ -769,6 +783,7 @@ function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
     channels[arm + ARM.handOut] = at.out;
     channels[arm + ARM.hand] = 1;
     channels[arm + ARM.roll] = sideSign(side) * at.turn;
+    if (carry === "upright" && pose.tableAhead > 0) restOnTable(pose, arm);
   }
 }
 

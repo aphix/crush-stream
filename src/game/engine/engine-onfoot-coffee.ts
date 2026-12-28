@@ -4,11 +4,22 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { CLERK_SPOTS, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { CLERK_SPOTS, type InteriorKind, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 
-/** What a counter has for him: a coffee handed to him, a shut shop, or one he takes himself with nobody behind it. */
-type Service = "open" | "shut" | "unattended";
+/** How a counter serves him: over it by a clerk, not at all in a shut shop, or he takes it himself with nobody behind it. */
+export type Service = "open" | "shut" | "unattended";
+
+/** What each kind of shop has for him along its counter: the first in the middle, the next ones every `COUNTER_STEP` m to the one side and, from the last back, to the other. */
+const MENUS: Partial<Record<InteriorKind, readonly number[]>> = {
+  coffee: [HELD.cup, HELD.bagel, HELD.sandwich],
+  bar: [HELD.glass, HELD.burger, HELD.tumbler, HELD.fries, HELD.bottle, HELD.shot, HELD.cocktail],
+  store: [HELD.sandwich, HELD.soda, HELD.slice, HELD.hotDog, HELD.groceries, HELD.fries, HELD.can],
+};
+const COUNTER_STEP = 0.4;
+/** Everything there is to buy, once each. */
+export const SOLD: readonly number[] = [...new Set(Object.values(MENUS).flat())];
 
 /** The counter is offered this far (m) from its customers' line, to somebody within 75° of facing it (cosine), and this far (m) either way along it. Tuned by feel. */
 export const COUNTER_REACH = 1.2;
@@ -21,10 +32,11 @@ const AT_WORK = 0.5;
 
 const _spot = new StandSpot();
 
-/** The coffee counters he can buy a cup at. A clerk and an opening hour are the city's own: they are read, never written. */
+/** The counters he can buy something to eat or drink at. A clerk and an opening hour are the city's own: they are read, never written. */
 export class OnFootCoffee {
-  /** The counter last found (`look`): its place, what it has for him, who serves (-1: nobody), and the spot he stands at, facing it. */
+  /** The counter last found (`look`): its place, what it has where he stands (`HELD`), how it serves him, who does (-1: nobody), and the spot he stands at, facing it. */
   shop = -1;
+  thing: number = HELD.cup;
   service: Service = "shut";
   clerk = -1;
   x = 0;
@@ -51,7 +63,9 @@ export class OnFootCoffee {
       const kept = Math.max(-COUNTER_ALONG, Math.min(COUNTER_ALONG, along));
       const gap = hypot2(along - kept, dx * sin + dz * cos);
       if (gap > 2 * COUNTER_REACH || Math.abs(counter[3]! - torso.y) > SAME_FLOOR || detCos(facing - counter[2]!) < COUNTER_ARC) continue;
+      const menu = MENUS[map.places[shop]!.interior!]!;
       this.shop = shop;
+      this.thing = menu.at(Math.round(kept / COUNTER_STEP) % menu.length)!;
       this.x = counter[0]! + kept * cos;
       this.z = counter[1]! - kept * sin;
       this.yaw = counter[2]!;
@@ -66,7 +80,7 @@ export class OnFootCoffee {
   private findShops(map: OpenWorldMap): void {
     this.shopsOf = map;
     this.shops.length = 0;
-    for (const [at, place] of map.places.entries()) if (place.interior === "coffee" && place.counter !== undefined && place.standSpots !== undefined) this.shops.push(at);
+    for (const [at, place] of map.places.entries()) if (place.interior !== undefined && MENUS[place.interior] !== undefined && place.counter !== undefined && place.standSpots !== undefined) this.shops.push(at);
   }
 
   /** Who stands at one of `shop`'s clerks' spots, -1 for nobody. */

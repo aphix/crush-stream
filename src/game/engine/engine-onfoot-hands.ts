@@ -108,6 +108,8 @@ export class OnFootHands {
   frame(dt: number): void {
     this.usedFor += dt;
     this.use = isTasted(this.thing) ? throughUse(this.thing, this.usedFor) : 0;
+    // Eaten up: the paper is left. Food he found has never been bitten by him (`usedFor`).
+    if (this.left === 0 && this.use === 0 && this.usedFor < Infinity && heldItem(this.thing).finger === true) this.take(HELD.wrapper);
     if (this.throwIn < 0) return;
     this.throwIn -= dt;
     if (this.throwIn < 0) this.throwIt();
@@ -294,6 +296,12 @@ export class OnFootHands {
       this.load.setDown(x, floor, z);
       return;
     }
+  }
+
+  /** How much there is still of what he eats (1: whole; so is what somebody else let go of). */
+  get leftShare(): number {
+    const { uses } = heldItem(this.thing);
+    return uses > 0 && (this.left > 0 || this.usedFor < Infinity) ? this.left / uses : 1;
   }
 
   /** What the HUD shows of something that is no weapon in his hands: its name, what fire does with it, and whether he aims a throw. */
