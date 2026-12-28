@@ -399,6 +399,36 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     });
   }
 
+  it("when it stands nose to nose with an oncoming car and the person who stopped them both has gone, then neither counts as held only for now any more (each took it from the other for good)", () => {
+    const ONCOMING_ID = CAR_ID + 2;
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const westRoute = westTrip();
+    driver.forget(ONCOMING_ID);
+    const person = { count: 1, x: new Float32Array(1), z: new Float32Array(1), shown: new Uint8Array(1) };
+    driver.people = person;
+    for (let waited = 0; waited < PATIENCE_S && LANE_Z - car.group.position.z < 2.5; waited += STEP_SECONDS) driveAmong(route, car, [stander], STEP_SECONDS, timeShowing(LIGHT.green));
+    expect(driver.pass.passes(CAR_ID), "control: it is out in the oncoming lane, on its way round").toBe(true);
+    const west = new KinematicCar();
+    west.stand(car.group.position.x + 13, ONCOMING_Z, -Math.PI / 2);
+    person.x[0] = car.group.position.x + 6.5;
+    person.z[0] = ONCOMING_Z;
+    person.shown[0] = 1;
+    const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander] as const;
+    const wait = (): void => {
+      for (let waited = 0; waited < 6; waited += STEP_SECONDS) {
+        car.snapshot(CAR_ID, snaps[0]);
+        west.snapshot(ONCOMING_ID, snaps[1]);
+        car.run(driver.think(snaps[0], route, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+        west.run(driver.think(snaps[1], westRoute, sedan, snaps, timeShowing(LIGHT.green), STEP_SECONDS, false), STEP_SECONDS);
+      }
+    };
+    wait();
+    expect([driver.holdWillEnd(CAR_ID), driver.holdWillEnd(ONCOMING_ID)], "control: both wait for the person").toEqual([true, true]);
+    person.shown[0] = 0;
+    wait();
+    expect([driver.holdWillEnd(CAR_ID), driver.holdWillEnd(ONCOMING_ID)], "both, once the person has gone").toEqual([false, false]);
+  });
+
   it("when it stands side by side with an oncoming car, each behind a car nobody drives and in the other's way round, then one of the two does not count as held only for now: it can be towed", () => {
     const ONCOMING_ID = CAR_ID + 2;
     const { route, car, stander } = heldUp(MID_STREET_X);

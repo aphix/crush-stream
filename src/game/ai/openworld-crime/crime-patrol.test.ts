@@ -102,6 +102,12 @@ describe("given a hothead's run at a scene 120 m down his line", () => {
     expect(copX, "where his cop stepped out").toBeGreaterThan(SCENE_X - CROWD_ARRIVE_DISTANCE);
   });
 
+  it("when one person stands on his line half way there, then he drives round them and up to it (he stood there with the siren on until his time was up)", () => {
+    const { nearest, copX } = run([0]);
+    expect(nearest, "metres between his car's middle and them").toBeGreaterThan(1.5);
+    expect(copX, "where his cop stepped out").toBeGreaterThan(SCENE_X - CAR_ARRIVE_DISTANCE - 0.5);
+  });
+
   it("when nobody is on his line, then he drives up to it (guard)", () => {
     expect(run([]).copX, "where his cop stepped out").toBeGreaterThan(SCENE_X - CAR_ARRIVE_DISTANCE - 0.5);
   });
