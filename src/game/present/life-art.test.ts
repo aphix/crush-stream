@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { newCast } from "../ai/civilians/society-scenes.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { LifeArt } from "./life-art.ts";
 
 describe("given somebody pushing a baby in a pram down the street", () => {
@@ -13,7 +14,7 @@ describe("given somebody pushing a baby in a pram down the street", () => {
   poses.activity[0] = ACTIVITY.pushPram;
   /** How many prams are drawn, with the body `held` says she has. */
   const drawn = (held: number): number => {
-    art.update(poses, Uint8Array.of(held), state, tick, 0, 5, 1 / 60);
+    art.update(poses, Uint8Array.of(held), state, tick, 0, 5, 1 / FRAME_HZ);
     const prams = art.group.children.find((child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh)!;
     return prams.visible ? prams.count : 0;
   };

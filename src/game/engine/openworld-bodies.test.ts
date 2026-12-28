@@ -83,7 +83,8 @@ describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
     const { x, z } = host.bodies.get(slot)!;
     expect(bodies.punch(x - 1, 3, z, 1, 0, 3), "from a floor up").toBe(-1);
     expect(bodies.punch(x - 1, 0, z, 1, 0, 3), "on her ground").toBe(0);
-    expect(host.blows.map((blow) => blow.slot), "the bodies struck").toEqual([slot]);
+    expect(host.blows, "bodies struck").toHaveLength(1);
+    expect(host.blows[0]!.slot, "the one struck").toBe(slot);
   });
 });
 

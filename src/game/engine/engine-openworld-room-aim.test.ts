@@ -355,11 +355,11 @@ function takenCivilians(r: Room): number[] {
   return taken;
 }
 
-/** Whether civilian `c`, a grown-up (the shot is laid at a grown-up's chest height), is shown on both machines walking at 1.3 to 1.6 m/s. */
+/** Whether civilian `c`, of any age, is shown on both machines walking at 1.3 to 1.6 m/s. */
 function isWalking(r: Room, c: number): boolean {
   const guest = r.guest.director["crowd"]!;
   const poses = guest.poses;
-  if (poses.shown[c] === 0 || r.host.director["crowd"]!.poses.shown[c] === 0 || poses.activity[c] !== ACTIVITY.none || sizeOf(poses, c) < 1) return false;
+  if (poses.shown[c] === 0 || r.host.director["crowd"]!.poses.shown[c] === 0 || poses.activity[c] !== ACTIVITY.none) return false;
   return poses.speed[c]! >= WALK_MPS[0] && poses.speed[c]! <= WALK_MPS[1] && guest.state.ints[c * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
 }
 
@@ -367,7 +367,7 @@ function isWalking(r: Room, c: number): boolean {
 function seesChest(r: Room, eye: Point, c: number): boolean {
   const guest = r.guest.director["crowd"]!.poses;
   const host = r.host.director["crowd"]!.poses;
-  const chest = guest.feetY[c]! + CHEST_HEIGHT;
+  const chest = guest.feetY[c]! + CHEST_HEIGHT * sizeOf(guest, c);
   return !r.guest.director.wallBetween(eye.x, eye.y, eye.z, guest.x[c]!, chest, guest.z[c]!) && !r.host.director.wallBetween(eye.x, eye.y, eye.z, host.x[c]!, chest, host.z[c]!);
 }
 
@@ -435,7 +435,7 @@ function shootCivilians(r: Room, side: "guest" | "host"): Tally {
     if (!isWalking(r, c) || !seesChest(r, eye, c) || !isAcross(r, eye, c) || isCovered(r, eye, c)) continue;
     shotOn.set(c, walkOf(r, c));
     const before = taken.length;
-    (side === "guest" ? r.guestActs : r.hostActs).shootLocal(rayTo(eye, { x: poses.x[c]!, y: poses.feetY[c]! + CHEST_HEIGHT, z: poses.z[c]! }), WEAPONS.pistol);
+    (side === "guest" ? r.guestActs : r.hostActs).shootLocal(rayTo(eye, { x: poses.x[c]!, y: poses.feetY[c]! + CHEST_HEIGHT * sizeOf(poses, c), z: poses.z[c]! }), WEAPONS.pistol);
     r.step(SHOT_GAP_FRAMES);
     tally.shots++;
     if (taken.slice(before).includes(c)) tally.hits++;
@@ -644,7 +644,7 @@ describe("given a guest 15 m from civilians walking across at 1.3 to 1.6 m/s, ov
     const { c, eye } = standingCivilianInSight(r);
     const poses = r.host.director["crowd"]!.poses;
     const her = { x: poses.x[c]!, z: poses.z[c]! };
-    const chest = poses.feetY[c]! + CHEST_HEIGHT;
+    const chest = poses.feetY[c]! + CHEST_HEIGHT * sizeOf(poses, c);
     const along = hypot2(her.x - eye.x, her.z - eye.z);
     const side = { x: (-(her.z - eye.z) / along) * BESIDE_AXIS_M, z: ((her.x - eye.x) / along) * BESIDE_AXIS_M };
     const point = { x: her.x + side.x, y: chest, z: her.z + side.z };
