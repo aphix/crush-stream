@@ -102,7 +102,8 @@ const STONE_GREYS = [0x9a9c98, 0x7f8280, 0xb4b0a4] as const;
 /** The grave in front of its stone (m): how far from it the mound begins, and its size. */
 const MOUND = { from: 0.25, length: 1.85, width: 0.75, height: 0.16 } as const;
 const EARTH = 0x5a4431;
-const GRASS = 0x55713a;
+/** The lawn about it as it is drawn (measured on a still), a shade lighter: the ground's own paint is darker than its colour. */
+const GRASS = 0x3c5c34;
 const COFFIN_WOOD = 0x5d3a20;
 const TRESTLE = 0x7d6a4c;
 /** The plate with the name: its size on the stone (m) and its cell in the atlas (px), eight a row. */
