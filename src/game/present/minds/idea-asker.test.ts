@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { tickAt } from "../../ai/civilians/civilian-clock.ts";
-import { CRIME_KIND, EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT } from "../../ai/civilians/civilian-constants.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_TRIPLE, NEED, PURPOSE, RESIDENT_INT, STAY_UTILITY } from "../../ai/civilians/civilian-constants.ts";
 import { newCrowd } from "../../ai/civilians/civilian-crowd.test-util.ts";
-import type { WeighedOption } from "../../ai/civilians/civilian-state.ts";
+import type { CityState, WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
-import { crimeKindOf } from "../../ai/civilians/society-crime.ts";
-import { IDEA_ANSWER, answerIdea, optionName } from "../../ai/civilians/society-ideas.ts";
+import { crimeKindOf, isWanted } from "../../ai/civilians/society-crime.ts";
+import { optionName } from "../../ai/civilians/society-ideas.ts";
 import { societyMap } from "../../ai/civilians/society-scenes.test-util.ts";
 import { intAt } from "../../ai/civilians/society.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
@@ -180,38 +180,43 @@ describe("given a host's city with the Minds on", () => {
   });
 });
 
-describe("given the city as it is played, and everybody's next decision looked at for 5 minutes", () => {
-  // mutation: in idea-asker.ts `next`, leave out `crimeKindOf(option.purpose) === CRIME_KIND.none`
-  it("when some would sooner or later commit a crime of their own accord, then Needle is offered none", () => {
-    const crowd = newCrowd(buildOpenWorldMap(layOutLots()), 150, 2);
+/** What Needle must not put into anybody's head, as one can see it in what she weighs, best first. */
+const UNFIT: Readonly<Record<string, (option: WeighedOption, resident: number, state: CityState, weighed: readonly WeighedOption[], tick: number) => boolean>> = {
+  "a crime": ({ purpose }) => crimeKindOf(purpose) !== CRIME_KIND.none,
+  "the card game for money": ({ purpose }) => purpose === PURPOSE.knock,
+  "what she would not leave the place for": ({ score }) => score <= STAY_UTILITY,
+  "anything instead of work": (_option, _resident, _state, weighed) => weighed[0]!.purpose === NEED.work,
+  "anything while the police look for her": (_option, resident, state, _weighed, tick) => isWanted(state, resident, tick),
+};
+
+describe("given the city as it is played, and everybody's next decision looked at for a game day", () => {
+  // mutation: in idea-asker.ts, leave out one at a time: `crimeKindOf(purpose) !== CRIME_KIND.none`, `purpose === PURPOSE.knock`, `score <= STAY_UTILITY`, `best.purpose === NEED.work`, `isWanted(state, resident, tick)`
+  it.each([1, 2])("when some weigh a crime, a card game for money, something not worth leaving for, are off to work or sought by the police, then Needle is offered none of it for them (seed %i)", (seed) => {
+    const crowd = newCrowd(buildOpenWorldMap(layOutLots()), 150, seed);
     const { poses, state } = crowd;
     const world = new MindsWorld();
-    const isCrime = (option: WeighedOption): boolean => crimeKindOf(option.purpose) !== CRIME_KIND.none;
-    /** The crimes among what `resident` would do at her next decision. */
-    const crimesOf = (resident: number): number => {
-      const weighed = weighNextDecision(state, resident);
-      return weighed.filter((option) => isCrime(option) && answerIdea(state, resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick), weighed[0]!, option) !== IDEA_ANSWER.refused).length;
-    };
-    let crimes = 0;
-    let offered = 0;
+    const weighedBy: Record<string, number> = {};
+    const offered: string[] = [];
     let asked = 0;
-    for (let seconds = 20; seconds < 300; seconds += 10) {
+    for (let seconds = 20; seconds < 1460; seconds += 10) {
       crowd.step(seconds, [], true);
-      Object.assign(world, { state, poses, tick: tickAt(seconds), crowdSeconds: seconds });
+      const tick = tickAt(seconds);
+      Object.assign(world, { state, poses, tick, crowdSeconds: seconds });
       // A new asker each time asks about everybody again.
       const asker = new IdeaAsker(state.capacity);
       for (let resident = 0; resident < poses.count; resident++) {
         if (poses.shown[resident] === 0) continue;
-        crimes += crimesOf(resident);
+        const weighed = weighNextDecision(state, resident);
+        for (const [what, isUnfit] of Object.entries(UNFIT)) if (weighed.some((option) => isUnfit(option, resident, state, weighed, tick))) weighedBy[what] = (weighedBy[what] ?? 0) + 1;
         Object.assign(world, { eyeX: poses.x[resident]!, eyeZ: poses.z[resident]! });
         if (asker.next(world) === null) continue;
         asked++;
-        offered += asker["options"].filter(isCrime).length;
+        for (const [what, isUnfit] of Object.entries(UNFIT)) if (asker["options"].some((option) => isUnfit(option, asker.resident, state, asker["weighed"], tick))) offered.push(`${what} at ${seconds} s`);
       }
     }
-    expect(asked, "control: questions").toBeGreaterThan(50);
-    expect(crimes, "control: crimes somebody would commit").toBeGreaterThan(0);
-    expect(offered, "crimes Needle was offered").toBe(0);
+    expect(asked, "control: questions").toBeGreaterThan(200);
+    expect(Object.keys(weighedBy).length, "control: each kind came up").toBe(Object.keys(UNFIT).length);
+    expect(offered.join(", "), "offered to Needle").toBe("");
   });
 });
 
