@@ -4,13 +4,13 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { ALONE_AGE, OLD_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { legPose } from "./civilian-leg.ts";
+import { legPoseAtClock } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
-import { drawnFor, PASTIME, pastime, pastimeOf } from "./society-idle.ts";
+import { drawnFor, isDrawnUnder, PASTIME, pastime, pastimeOf } from "./society-idle.ts";
 
 /** Reading as she goes, she walks at this share of her pace; it is also what says so in her row (`RESIDENT_FLOAT.speed` under `pace`). */
 const TEXTING_PACE = 0.78;
@@ -57,8 +57,10 @@ function phoneOnTheWay(state: CityState, resident: number, tick: number): number
   if (tick < intAt(state, resident, RESIDENT_INT.departTick) + DOOR_TICKS || tick >= intAt(state, resident, RESIDENT_INT.arriveTick) - DOOR_TICKS) return HELD.none;
   const share = state.floats[row + RESIDENT_FLOAT.speed]! / state.floats[row + RESIDENT_FLOAT.pace]!;
   const reads = share > TEXTING_ABOVE && share < TEXTING_BELOW;
-  const talks = !reads && drawnFor(state, resident, CALLS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount)) < CALLS && ageOf(state, resident, dayOf(tick, state.startHour)) >= ALONE_AGE;
-  if ((!reads && !talks) || !legPose(state, resident, tick / DECISION_HZ, pose) || pose.evading) return HELD.none;
+  const talks = !reads && isDrawnUnder(state, resident, CALLS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount), CALLS) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ALONE_AGE;
+  if (!reads && !talks) return HELD.none;
+  pose.clock = tick / DECISION_HZ;
+  if (!legPoseAtClock(state, resident, pose) || pose.evading) return HELD.none;
   if (talks) return HELD.phone;
   return pose.waiting || isCrossingBetween(state, pose.from, pose.to) ? HELD.none : HELD.screen;
 }

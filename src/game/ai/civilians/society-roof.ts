@@ -26,7 +26,9 @@ const STAIR_TICKS_A_METRE = DECISION_HZ;
 
 /** Ticks of the inner stairs between `place`'s door and its roof, which nobody sees her climb. */
 export function roofStairTicks(state: CityState, place: number): number {
-  return Math.ceil((state.map.places[place]!.roofSpots?.[ROOF_HEIGHT] ?? 0) * STAIR_TICKS_A_METRE);
+  const { roofSpots } = state.map.places[place]!;
+  // Not `?? 0`: V8 boxes a number that might have been none.
+  return roofSpots === undefined ? 0 : Math.ceil(roofSpots[ROOF_HEIGHT]! * STAIR_TICKS_A_METRE);
 }
 
 /** A stay on a roof as `readRoofStay` found it: her spot, the tick she comes out up there and the tick she goes in again. */
