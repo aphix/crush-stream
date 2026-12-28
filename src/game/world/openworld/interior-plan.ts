@@ -1,4 +1,4 @@
-import { detAtan2, detCos } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
 import { CELLAR_EASE } from "../cellars.ts";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
@@ -7,9 +7,11 @@ import { layoutMarket } from "./interior-market.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutClub, layoutParlor } from "./interior-night-layouts.ts";
-import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
+import { CARD_STOOLS, ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
+import { seatWays, type PlanSeat, type SeatWay } from "./interior-seat-ways.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
+import { SEAT } from "./street-seats.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
 const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
@@ -127,6 +129,55 @@ function seatOffset(piece: Furnishing, index: number, places: number = FURNISHIN
   return (index - (places - 1) / 2) * (piece.width / places);
 }
 
+/** The hips' spot on the `index`th seat of `piece`, in plan metres. */
+function hipsOn(piece: Furnishing, index: number): { deep: number; across: number } {
+  const { seatAhead = 0 } = FURNISHING[piece.kind] as { seatAhead?: number };
+  const [stepDeep, stepAcross] = turnStep(piece.facing);
+  const offset = seatOffset(piece, index);
+  return { deep: piece.deep + stepDeep * seatAhead + (stepDeep === 0 ? offset : 0), across: piece.across + stepAcross * seatAhead + (stepDeep === 0 ? 0 : offset) };
+}
+
+/** A seat of a plan the player may take: the floor under it and its top (m over the ground). */
+type Sit = PlanSeat & { floor: number; top: number };
+/** A plan's seats the player may take, each with its ways in: many houses share a plan. */
+const SITS_OF = new WeakMap<InteriorPlan, { seat: Sit; ways: SeatWay[] }[]>();
+
+/** Every seat of the furniture of `plan` the player may take, in plan metres. */
+function sitsOf(plan: InteriorPlan): Sit[] {
+  return plan.furnishings.flatMap((piece) => {
+    const { seats: count, seatHeight, keptFor } = FURNISHING[piece.kind] as { seats: number; seatHeight: number; keptFor?: string };
+    const [stepDeep, stepAcross] = turnStep(piece.facing);
+    const floor = plan.floors[piece.level]!;
+    if (piece.kind !== "cardTable") return Array.from({ length: keptFor === undefined ? count : 0 }, (_, index) => ({ ...hipsOn(piece, index), stepDeep, stepAcross, piece, level: piece.level, floor, top: floor + seatHeight }));
+    return Array.from({ length: CARD_STOOLS.count }, (_, stool) => {
+      const turn = (stool * 2 * Math.PI) / CARD_STOOLS.count;
+      const [ahead, aside] = [detCos(turn), detSin(turn)];
+      const outDeep = ahead * stepDeep - aside * stepAcross;
+      const outAcross = ahead * stepAcross + aside * stepDeep;
+      return { deep: piece.deep + CARD_STOOLS.out * outDeep, across: piece.across + CARD_STOOLS.out * outAcross, stepDeep: -outDeep, stepAcross: -outAcross, piece, level: piece.level, floor, top: floor + CARD_STOOLS.top };
+    });
+  });
+}
+
+/** `Place.sits`: every seat of the furniture the player may take, a row for each way in. */
+function sitRows(plan: InteriorPlan, frame: Frame): Float32Array {
+  let sits = SITS_OF.get(plan);
+  if (sits === undefined) {
+    const seats = sitsOf(plan);
+    sits = seatWays(plan, seats).map((ways, index) => ({ seat: seats[index]!, ways }));
+    SITS_OF.set(plan, sits);
+  }
+  const rows: number[] = [];
+  for (const { seat, ways } of sits) {
+    const { deep, across, stepDeep, stepAcross, floor, top } = seat;
+    const [hipX, hipZ] = [frame.x(deep, across), frame.z(deep, across)];
+    const yaw = detAtan2(frame.x(deep + stepDeep, across + stepAcross) - hipX, frame.z(deep + stepDeep, across + stepAcross) - hipZ);
+    for (const { stand, walk } of ways) rows.push(hipX, hipZ, yaw, top, frame.x(stand.deep, stand.across), frame.z(stand.deep, stand.across), frame.x(walk.deep, walk.across), frame.z(walk.deep, walk.across), -1, floor);
+  }
+  if (rows.length % SEAT.FLOATS !== 0) throw new Error("a seat's row is short");
+  return Float32Array.from(rows);
+}
+
 /** Every sleeper's place in the beds on the floors of `plan` from `lowest` to `highest` (`Place.beds`), the lowest floor's first. */
 function bedRows(plan: InteriorPlan, frame: Frame, lowest: number, highest: number): Float32Array {
   const rows: number[] = [];
@@ -176,7 +227,7 @@ function tableRow(plan: InteriorPlan, piece: Furnishing, deep: number, across: n
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each) and the table before it (`Place.tables`), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
-type InteriorSpots = { seats: Float32Array; tables: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
+type InteriorSpots = { seats: Float32Array; sits: Float32Array; tables: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
 
 /** The police station's holding cells; null in any other place. */
 export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
@@ -230,10 +281,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   for (const piece of plan.furnishings) {
     const spec = FURNISHING[piece.kind];
     for (let index = 0; index < spec.seats; index++) {
-      const offset = seatOffset(piece, index);
-      const alongDeep = piece.facing === TURN.front || piece.facing === TURN.back;
-      const deep = piece.deep + (alongDeep ? 0 : offset);
-      const across = piece.across + (alongDeep ? offset : 0);
+      const { deep, across } = hipsOn(piece, index);
       rows.push([frame.x(deep, across), frame.z(deep, across), frame.yaw(piece.facing), plan.floors[piece.level]! + spec.seatHeight]);
       tableRows.push(tableRow(plan, piece, deep, across));
     }
@@ -257,7 +305,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   // The beds over a shop are its flats' (`flatBeds`).
   const beds = plan.kind === "rowhome" ? bedRows(plan, frame, 0, plan.floors.length) : null;
   const postRows = posts.flatMap((post) => [frame.x(post.deep, post.across), frame.z(post.deep, post.across), frame.yaw(post.facing), post.top]);
-  return { seats, tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
+  return { seats, sits: sitRows(plan, frame), tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */

@@ -41,6 +41,10 @@ type FurnishingSpec = {
   /** Seats it offers, evenly along its width, and each one's top above the floor (m). */
   seats: number;
   seatHeight: number;
+  /** A sitter's hips are this far (m) ahead of the piece's middle: his shins hang down before its front, not in it. */
+  seatAhead?: number;
+  /** Whose seat it is, when the player may not take it. */
+  keptFor?: string;
   /** Drawn unlit (a lamp, a screen): the night's light. */
   glow: boolean;
   /** Somebody who works there stands this far (m) behind its back, at it (`Place.posts`). */
@@ -79,11 +83,11 @@ export const FURNISHING = {
   poolTable: { ...BARE, ...size(2.4, 1.3, 0.85) },
   jukebox: { ...BARE, ...size(0.8, 0.6, 1.5) },
   rail: { ...BARE, ...size(3, 0.06, 1) },
-  sofa: { ...SOFT, seats: 2, ...size(1.9, 0.9, 0.85), seatHeight: 0.44 },
-  armchair: { ...SOFT, seats: 1, ...size(0.8, 0.8, 0.85), seatHeight: 0.44 },
-  bench: { ...SOFT, seats: 2, ...size(1.4, 0.55, 0.9), seatHeight: 0.46 },
+  sofa: { ...SOFT, seats: 2, ...size(1.9, 0.9, 0.85), seatHeight: 0.44, seatAhead: 0.28 },
+  armchair: { ...SOFT, seats: 1, ...size(0.8, 0.8, 0.85), seatHeight: 0.44, seatAhead: 0.23 },
+  bench: { ...SOFT, seats: 2, ...size(1.4, 0.55, 0.9), seatHeight: 0.46, seatAhead: 0.1 },
   stool: { ...SEAT, ...size(0.4, 0.4, 0.7), seatHeight: 0.7 },
-  chair: { ...SEAT, ...size(0.45, 0.45, 0.9), seatHeight: 0.46 },
+  chair: { ...SEAT, ...size(0.45, 0.45, 0.9), seatHeight: 0.46, seatAhead: 0.04 },
   deskChair: { ...SEAT, ...size(0.55, 0.55, 0.95), seatHeight: 0.5 },
   plant: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
@@ -120,7 +124,7 @@ export const FURNISHING = {
   laundryCart: { ...BARE, ...size(0.8, 0.5, 0.85) },
   cardTable: { ...BARE, ...size(2.2, 2.2, 0.75) },
   barberStation: { ...BARE, ...size(4.4, 0.4, 1.05) },
-  barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52 },
+  barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52, keptFor: "the barber's customer" },
   barberPole: { ...BARE, ...size(0.3, 0.3, 1.7) },
   washChair: { ...BARE, ...size(0.7, 1.3, 1) },
   pizzaOven: { ...BARE, ...size(2.2, 1.7, 2.3) },
@@ -142,6 +146,9 @@ export const FURNISHING = {
   shopCat: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.42, 0.24, 0.24) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
+
+/** The stools drawn round a card table: how many, how far (m) from its middle, and their tops over the floor. Nobody of the city's is sent to them. */
+export const CARD_STOOLS = { count: 6, out: 1, top: 0.47 } as const;
 
 /** How many lie in each kind of bed, side by side across its width, and its mattress's top over the floor (m), as the kit draws it. */
 export const SLEEPERS: Partial<Record<FurnishingKind, number>> = { bed: 2, singleBed: 1 };

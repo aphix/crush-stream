@@ -8,7 +8,7 @@ import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { DOING } from "../net/body-codec.ts";
 import { PREFAB } from "../world/constants.ts";
-import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
+import { citySeats, SEAT } from "../world/openworld/street-seats.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -31,10 +31,10 @@ function fire(): void {
   rig.engine["onFoot"].arms.release();
 }
 
-/** The first of a bench's two seats in the park, as `streetSeats` has it. */
+/** The first of a bench's two seats in the park, as `citySeats` has it. */
 function benchSeat(): Float64Array {
   const placed = rig.engine["race"].props;
-  const seats = streetSeats(placed);
+  const seats = citySeats(placed, []);
   for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
     const prop = seats[row + SEAT.prop]!;
     if (prop >= 0 && placed[prop]!.prefab === PREFAB.bench) return seats.subarray(row, row + SEAT.FLOATS);
@@ -261,7 +261,7 @@ describe("given the interact control where it has nothing to do", () => {
   it("when he sways between a bench's two seats, then the prompt keeps its seat; it changes once he has walked to the other", () => {
     const seat = benchSeat();
     const other = seat.subarray(0, SEAT.FLOATS).map((value) => value);
-    const seats = streetSeats(rig.engine["race"].props);
+    const seats = citySeats(rig.engine["race"].props, []);
     for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
       if (seats[row + SEAT.prop] === seat[SEAT.prop] && seats[row + SEAT.hipX] !== seat[SEAT.hipX]) other.set(seats.subarray(row, row + SEAT.FLOATS));
     }

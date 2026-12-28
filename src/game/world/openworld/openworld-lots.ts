@@ -90,9 +90,9 @@ function furnished(layout: Layout, place: Place): Place {
     plan = planInterior(place);
     layout.plans.set(key, plan);
   }
-  const { seats, tables, stoopSeats, beds, counter, standSpots, aisle, standRoom, posts, stair } = interiorSpots(standing, plan);
+  const { seats, sits, tables, stoopSeats, beds, counter, standSpots, aisle, standRoom, posts, stair } = interiorSpots(standing, plan);
   const cells = placeCells(standing, plan);
-  return { ...standing, ...(seats.length > 0 ? { seats, tables } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}), ...(posts === null ? {} : { posts }), ...(stair === null ? {} : { stair }), ...(cells === null ? {} : { cells }) };
+  return { ...standing, ...(seats.length > 0 ? { seats, sits, tables } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}), ...(posts === null ? {} : { posts }), ...(stair === null ? {} : { stair }), ...(cells === null ? {} : { cells }) };
 }
 
 /** `Place.openSides` when a side is open, else nothing (the field is absent on a building with neighbours on both sides). */

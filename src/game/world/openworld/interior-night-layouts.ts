@@ -39,8 +39,9 @@ const CLUB_BAR = { deep: 6, across: -3.75, length: 6, serveAt: -2.2 } as const;
 const CLUB_STOOLS = [5.2, 6.05, 6.9, 7.75, 8.6] as const;
 const CLUB_BOOTHS = [8.95, 10.95] as const;
 const CLUB_BOOTH_ACROSS = 4.5;
-/** A booth's benches stand this far either side of its table, which is as deep (m). */
+/** A booth's benches stand this far either side of its table, and the table is this deep (m). */
 const CLUB_BENCH_OFF = 0.7;
+const CLUB_TABLE_DEEP = 0.5;
 /** The middle of the dance floor, the decks and the name over them (m across). */
 const CLUB_MIDDLE = 0.3;
 /** The speakers stand this far either side of the decks (m): the DJ walks in between. */
@@ -171,7 +172,7 @@ export function layoutClub(d: Draft): void {
   d.put("brickwork", 0, CLUB_BACK - FURNISHING.brickwork.depth / 2, CLUB_MIDDLE, toStreet);
   d.put("neonName", 0, CLUB_BACK - 0.07, CLUB_MIDDLE, toStreet, { lift: 2.52, tint: MAGENTA, label: "THE PIT" });
   for (const deep of CLUB_BOOTHS) {
-    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet, { width: FURNISHING.bench.width, depth: CLUB_BENCH_OFF });
+    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet, { width: FURNISHING.bench.width, depth: CLUB_TABLE_DEEP });
     d.put("bench", 0, deep - CLUB_BENCH_OFF, CLUB_BOOTH_ACROSS, toBack);
     d.put("bench", 0, deep + CLUB_BENCH_OFF, CLUB_BOOTH_ACROSS, toStreet);
     d.spotlight(0, deep, CLUB_BOOTH_ACROSS, RED);

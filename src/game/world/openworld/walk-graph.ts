@@ -91,6 +91,8 @@ export type Place = {
   interior?: InteriorKind;
   /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. */
   seats?: Float32Array;
+  /** The seats of its rooms as the player takes them, a row for every way in (`SEAT` in `street-seats.ts`). The brain never reads them. */
+  sits?: Float32Array;
   /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
@@ -156,6 +158,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     sector: place.sector,
     interior: place.interior,
     seats: place.seats,
+    sits: place.sits,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
     beds: place.beds,

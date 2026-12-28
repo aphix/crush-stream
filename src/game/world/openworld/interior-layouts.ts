@@ -55,6 +55,10 @@ export function railStairwell(d: Draft, level: number, flight: Stairs, well: Rec
 
 /** The low table before a sofa (m). */
 export const LOW_TABLE = { width: 1, depth: 0.5, height: 0.42 } as const;
+/** A table for two, a chair either side of it. */
+export const TABLE_FOR_TWO = { width: 0.8, depth: 0.8 } as const;
+/** A booth's table: as wide as its benches, so its legs stand outside the sitters', and no deeper than leaves their laps clear. */
+export const BOOTH_TABLE = { width: FURNISHING.bench.width, depth: 0.7 } as const;
 
 function layoutRowhomeGround(d: Draft, left: number, right: number, hallEdge: number): void {
   d.crossWall(0, PARLOUR_WALL, hallEdge, right, [doorway(0.9, 1)]);
@@ -303,7 +307,7 @@ export function layoutBar(d: Draft): void {
   for (let stool = 0; stool < 8; stool++) d.put("stool", 0, 4.3 + stool * 0.85, -2.87, toLeft);
   for (const deep of [4.6, 7.4]) {
     for (const across of [0.3, 2.5]) {
-      d.put("table", 0, deep, across, toStreet);
+      d.put("table", 0, deep, across, toStreet, TABLE_FOR_TWO);
       d.put("chair", 0, deep, across - 0.75, toRight);
       d.put("chair", 0, deep, across + 0.75, toLeft);
     }
@@ -311,7 +315,7 @@ export function layoutBar(d: Draft): void {
   }
   const stair = serviceStair(d, 1);
   for (const booth of [9.9, 12.1]) {
-    d.put("table", 0, booth, BAR_BOOTHS_ACROSS, toStreet, { width: FURNISHING.bench.width });
+    d.put("table", 0, booth, BAR_BOOTHS_ACROSS, toStreet, BOOTH_TABLE);
     d.put("bench", 0, booth - 0.8, BAR_BOOTHS_ACROSS, toBack);
     d.put("bench", 0, booth + 0.8, BAR_BOOTHS_ACROSS, toStreet);
   }
@@ -344,7 +348,7 @@ function layoutDeskRoom(d: Draft, backDeep: number, backDesks: readonly number[]
   d.put("deskChair", 0, 4.4, 0, toStreet);
   d.put("screen", 0, 3.4, 0, toStreet, { lift: 1.1 });
   d.put("sofa", 0, 2, -d.half + FURNISHING.sofa.depth / 2, toRight);
-  d.put("table", 0, 2, -3.9, toRight, { width: 1, depth: 0.5, height: 0.42 });
+  d.put("table", 0, 2, -3.75, toRight, { width: 1, depth: 0.5, height: 0.42 });
   d.put("armchair", 0, 2, d.half - FURNISHING.armchair.depth / 2, toLeft);
   d.put("plant", 0, 0.8, d.half - FURNISHING.plant.width / 2, toStreet);
   for (let row = 0; row < OFFICE_LAMP_GRID; row++) {
@@ -395,8 +399,9 @@ export function layoutOffice(d: Draft): void {
   d.crossWall(0, 12.1, stair.innerEdge, -1.2, [doorway(-1.8)]);
   d.spineWall(0, -1.2, 12.1, d.back);
   const farChairs = d.back - FURNISHING.chair.depth / 2 - MEETING_GAP;
-  d.put("table", 0, farChairs - MEETING_SEAT_TO_TABLE, -2.7, toStreet, { width: 2.6, depth: 1 });
-  for (const across of [-3.5, -2.7, -1.9]) {
+  // Short enough to walk round at both ends: the chairs behind it have no other way in.
+  d.put("table", 0, farChairs - MEETING_SEAT_TO_TABLE, -2.7, toStreet, { width: 1.5, depth: 1 });
+  for (const across of [-3.08, -2.32]) {
     d.put("chair", 0, farChairs - 2 * MEETING_SEAT_TO_TABLE, across, toBack);
     d.put("chair", 0, farChairs, across, toStreet);
   }

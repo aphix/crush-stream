@@ -4,11 +4,11 @@ import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
 import { type Placed, placeProps, propColliders } from "../placements.ts";
 import { fabricCourse } from "./openworld-fabric.test-util.ts";
-import { SEAT, streetSeats } from "./street-seats.ts";
+import { citySeats, SEAT } from "./street-seats.ts";
 
 const { track } = fabricCourse();
 const placed = placeProps(track);
-const seats = streetSeats(placed);
+const seats = citySeats(placed, []);
 const rows = Array.from({ length: seats.length / SEAT.FLOATS }, (_, row) => seats.subarray(row * SEAT.FLOATS, (row + 1) * SEAT.FLOATS));
 /** The bench's seat board as it is drawn (m): its middle and half depth along the bench's front, its half length and its top. */
 const BOARD = { middle: 0.02, halfDepth: 0.225, halfLength: 0.8, top: 0.48 } as const;

@@ -1,6 +1,6 @@
 import type { Draft } from "./interior-draft.ts";
 import { FURNISHING, PARTITION, TURN, type FurnishingKind } from "./interior-kinds.ts";
-import { doorway, layoutFlats, layoutOverRoom, serviceStair } from "./interior-layouts.ts";
+import { BOOTH_TABLE, doorway, layoutFlats, layoutOverRoom, serviceStair, TABLE_FOR_TWO } from "./interior-layouts.ts";
 
 /** Plan metres, as in the other layouts: `deep` from the street wall inward, `across` from the centre line. */
 const { front: toStreet, right: toRight, back: toBack, left: toLeft } = TURN;
@@ -103,16 +103,16 @@ const PIZZA_BACK_WALL = 12.2;
 export function layoutPizza(d: Draft): void {
   for (const side of [-1, 1]) {
     for (const deep of BOOTHS) {
-      d.put("table", 0, deep, side * BOOTH_ACROSS, toStreet, { width: FURNISHING.bench.width, depth: 0.7 });
+      d.put("table", 0, deep, side * BOOTH_ACROSS, toStreet, BOOTH_TABLE);
       d.put("bench", 0, deep - BOOTH_BENCH, side * BOOTH_ACROSS, toBack);
       d.put("bench", 0, deep + BOOTH_BENCH, side * BOOTH_ACROSS, toStreet);
       d.lamp(0, deep, side * BOOTH_ACROSS);
     }
   }
   for (const deep of [2.6, 4.7]) {
-    d.put("table", 0, deep, 0.6, toStreet, { width: 0.8, depth: 0.8 });
-    d.put("chair", 0, deep, -0.1, toRight);
-    d.put("chair", 0, deep, 1.3, toLeft);
+    d.put("table", 0, deep, 0.6, toStreet, TABLE_FOR_TWO);
+    d.put("chair", 0, deep, -0.15, toRight);
+    d.put("chair", 0, deep, 1.35, toLeft);
     d.lamp(0, deep, 0.6);
   }
   const stair = serviceStair(d, -1);

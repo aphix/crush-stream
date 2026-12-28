@@ -14,8 +14,8 @@ const ROOM_FROM_COUNTER = 0.6;
 /** Where a customer stands to buy, from the counter's front (m). */
 export const CUSTOMER_REACH = 0.5;
 /** What blocks a body: anything between these heights over the floor (m). */
-const BODY_LOW = 0.1;
-const BODY_HIGH = 1.7;
+export const BODY_LOW = 0.1;
+export const BODY_HIGH = 1.7;
 /** The aisle starts this deep (m), past the street wall, in the door's vestibule. */
 const DOOR_INNER = 1;
 
