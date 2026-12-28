@@ -3,7 +3,7 @@ import { completeEvents } from "./civilian-events.ts";
 import { HISTORY_FIELD, MAX_PATH_NODES, NEVER_TICK, NO_SEAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { CityState, commitResident, measurePath, retractResident } from "./civilian-state.ts";
-import { releaseSeat } from "./society-seats.ts";
+import { freeSeat } from "./society-seats.ts";
 
 /**
  * What the main thread and the brain's Web Worker (`civilian-worker.ts`) say to each other. The main thread posts the map and seed once, then the
@@ -116,7 +116,7 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     const intBase = resident * RESIDENT_INT_STRIDE;
     const floatBase = resident * RESIDENT_FLOAT_STRIDE;
     retractResident(state, resident);
-    releaseSeat(state, resident);
+    freeSeat(state, resident);
     for (let field = 0; field < RESIDENT_INT_STRIDE; field++) state.ints[intBase + field] = answer.ints[at * RESIDENT_INT_STRIDE + field]!;
     const seat = state.ints[intBase + RESIDENT_INT.seat]!;
     // A row nobody lives in is all zeros, and says seat 0 of place 0.

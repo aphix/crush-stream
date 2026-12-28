@@ -78,13 +78,15 @@ function statue(x: number, z: number): Brick[] {
   ];
 }
 
+/** Where the statue stands (m from the plaza's middle). */
+export const STATUE_AT = { x: Math.SQRT1_2 * PLAZA.statueRadius, z: -Math.SQRT1_2 * PLAZA.statueRadius } as const;
+
 /** The plaza's bricks: the seat ring, the back ring and the statue. */
 export function plazaBricks(): Brick[] {
-  const diagonal = Math.SQRT1_2 * PLAZA.statueRadius;
   return [
     ...ring(PLAZA.seatRadius, PLAZA.seatThickness, 0, PLAZA.seatHeight),
     ...ring(PLAZA.seatRadius + (PLAZA.seatThickness + PLAZA.backThickness) / 2, PLAZA.backThickness, 0, PLAZA.backHeight),
-    ...statue(diagonal, -diagonal),
+    ...statue(STATUE_AT.x, STATUE_AT.z),
   ];
 }
 

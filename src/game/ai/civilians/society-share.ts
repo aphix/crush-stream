@@ -132,7 +132,7 @@ function lateBy(state: CityState, other: number, driver: number, tick: number): 
   const ready = doorTick(state, other, tick);
   if (intAt(state, other, RESIDENT_INT.place) === intAt(state, driver, RESIDENT_INT.fromPlace) && wish.place === intAt(state, driver, RESIDENT_INT.place)) return ready - intAt(state, driver, RESIDENT_INT.departTick);
   const inNode = state.pathNodes[driver * MAX_PATH_NODES + intAt(state, driver, RESIDENT_INT.driveFirst)]!;
-  const walk = metresBetweenNodes(state, state.index.doorNode[intAt(state, other, RESIDENT_INT.place)]!, inNode);
+  const walk = metresBetweenNodes(state, state.index.doorNode[intAt(state, other, RESIDENT_INT.place)]!, inNode, state.fear);
   if (walk < 0) return Infinity;
   const pace = state.floats[other * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   return ready + Math.ceil((walk / pace) * DECISION_HZ) - (intAt(state, driver, RESIDENT_INT.driveLeaveTick) - boardTicks(state, driver, CAR_IN_TICKS));

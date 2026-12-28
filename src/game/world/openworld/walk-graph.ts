@@ -89,8 +89,10 @@ export type Place = {
   style: string;
   sector: string;
   interior?: InteriorKind;
-  /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. */
+  /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. A place with no room (`openAir`) or on a roof: every spot of it, a height of 0 for one to stand at. */
   seats?: Float32Array;
+  /** A place in the open, with no room: what each of its spots is like (`OPEN_AIR` bits). Its `aisle` leads to them from its point on the walk graph. */
+  openAir?: Uint8Array;
   /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
@@ -156,6 +158,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     sector: place.sector,
     interior: place.interior,
     seats: place.seats,
+    openAir: place.openAir,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
     beds: place.beds,

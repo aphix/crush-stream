@@ -17,15 +17,18 @@ const CHAIR = { hip: 0.62, stand: 0.47, walk: 0.9, height: 0.47 } as const;
 /** The plaza ring (m from its middle): its stone runs to 5.75. */
 const RING = { hip: 5.92, walk: 5.5 } as const;
 
+/** What a seat is made from: a piece of street furniture and where it stands. */
+type Piece = Pick<Placed, "prefab" | "x" | "y" | "z" | "yaw">;
+
 /** Local (along, across) of a placed piece in the world, added to `out`. */
-function pushSpot(out: number[], prop: Placed, along: number, across: number): void {
+function pushSpot(out: number[], prop: Piece, along: number, across: number): void {
   const cos = detCos(prop.yaw);
   const sin = detSin(prop.yaw);
   out.push(prop.x + along * cos + across * sin, prop.z - along * sin + across * cos);
 }
 
 /** One seat of `prop`: hips, standing and walking spots as local [along, across] pairs, facing from the hips to the standing spot. */
-function pushSeat(out: number[], prop: Placed, index: number, height: number, hip: readonly [number, number], stand: readonly [number, number], walk: readonly [number, number]): void {
+function pushSeat(out: number[], prop: Piece, index: number, height: number, hip: readonly [number, number], stand: readonly [number, number], walk: readonly [number, number]): void {
   const at = out.length;
   pushSpot(out, prop, hip[0], hip[1]);
   out.push(0, prop.y + height);
@@ -36,7 +39,7 @@ function pushSeat(out: number[], prop: Placed, index: number, height: number, hi
 }
 
 /** The seats of the street furniture among `placed`, `SEAT.FLOATS` floats each: two a bench, two a café set (each once for either way in), one a stone of the plaza's ring. */
-export function streetSeats(placed: readonly Placed[]): Float64Array {
+export function streetSeats(placed: readonly Piece[]): Float64Array {
   const out: number[] = [];
   for (const [index, prop] of placed.entries()) {
     if (prop.prefab === PREFAB.bench) {

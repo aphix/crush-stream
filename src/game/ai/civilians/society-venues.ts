@@ -1,6 +1,7 @@
 import { PLACE_KIND, SEAT_STRIDE, SECTOR, type InteriorKind, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { PLACE_HOURS } from "./civilian-cast.ts";
-import { CLOSED_HOURS_WEIGHT, HOURS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CLOSED_HOURS_WEIGHT, HOURS_PER_GAME_DAY, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import type { CityState } from "./civilian-state.ts";
 import { CLERK_SPOTS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { LEG_PURPOSES, VENUES, codesOf, flagsOf } from "./resident-spine.ts";
 
@@ -69,6 +70,32 @@ const OUTDOOR_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.outdoor);
 
 export function isOutdoorPurpose(purpose: number): boolean {
   return OUTDOOR_BY_PURPOSE[purpose] === 1;
+}
+
+function intOf(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Whether `resident`, at a place, is out where the street sees her and she sees it: at a door or a kerb, or at a place in the open. */
+export function isOutOfDoors(state: CityState, resident: number): boolean {
+  const purpose = intOf(state, resident, RESIDENT_INT.legPurpose);
+  return isOutdoorPurpose(purpose) || (purpose !== PURPOSE.busAway && state.map.places[intOf(state, resident, RESIDENT_INT.place)]!.openAir !== undefined);
+}
+
+/** Where `resident`, at a place in the open, has her spot, into `out`; false for somebody who has none. */
+export function openAirSpot(state: CityState, resident: number, out: { x: number; z: number }): boolean {
+  const place = state.map.places[intOf(state, resident, RESIDENT_INT.place)]!;
+  const spot = intOf(state, resident, RESIDENT_INT.seat);
+  if (place.openAir === undefined || spot === NO_SEAT) return false;
+  out.x = place.seats![spot * SEAT_STRIDE]!;
+  out.z = place.seats![spot * SEAT_STRIDE + 1]!;
+  return true;
+}
+
+/** Whether `place`, of venue `venue`, has a door people go in and out by: not a stop, nor a park; a church is reckoned a park, and has one. */
+export function hasDoor(place: Place, venue: number): boolean {
+  if (venue === VENUE.park) return place.openAir === undefined && (place.storeys > 0 || place.onRowhomeRoof === true);
+  return venue !== VENUE.transit && venue !== VENUE.other;
 }
 
 /** Opening hours [from, to) by venue when the map gives none (a window may wrap midnight; none: open at all hours). */

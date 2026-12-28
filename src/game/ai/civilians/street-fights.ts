@@ -8,7 +8,7 @@ import { marksDrunk } from "./civilian-marks.ts";
 import { DRAWS_MOST, TRAIT, traitDraws } from "./civilian-traits.ts";
 import { isAngry } from "./society-crime.ts";
 import { isDwelling, isFighter } from "./society-reactions.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isOutOfDoors } from "./society-venues.ts";
 
 /** Crowd seconds from the city's start, or from one fight, before the next is looked for: this many, and up to the span more by a seeded draw. The least is past a fight's lead and length, so two never overlap. */
 const QUIET_SECONDS = 60;
@@ -114,6 +114,6 @@ function staysToFight(crowd: CivilianCrowd, resident: number, tick: number): boo
   const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident) || ints[base + RESIDENT_INT.legPurpose] === PURPOSE.funeral) return false;
-  if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
+  if (isDwelling(state, resident, tick)) return isOutOfDoors(state, resident) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
   return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }

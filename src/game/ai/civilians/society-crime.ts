@@ -21,7 +21,7 @@ import { EVENT_CODE, MOOD, moodHold, moodOfCode } from "./civilian-names.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { isOffStreet, isPending, markDirty, type CityState } from "./civilian-state.ts";
 import { carStandsAt } from "./society-cars.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isOutOfDoors } from "./society-venues.ts";
 import { LEG_PURPOSES } from "./resident-spine.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -97,7 +97,7 @@ function targetIsThere(state: CityState, criminal: number, purpose: number, tick
   const place = intAt(state, criminal, RESIDENT_INT.place);
   if (victim < 0 || intAt(state, victim, RESIDENT_INT.alive) === 0) return false;
   if (purpose === PURPOSE.breakIn) return carStandsAt(state, victim, tick) === place;
-  return placeNow(state, victim, tick) === place && isOutdoorPurpose(intAt(state, victim, RESIDENT_INT.legPurpose));
+  return placeNow(state, victim, tick) === place && isOutOfDoors(state, victim);
 }
 
 /** The host's side of crime: lists the criminals whose attempt is due once each, for the host to raise as crime events (the brain commits nothing without one, so a bust can stop it). */

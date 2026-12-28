@@ -2,6 +2,7 @@ import { PREFAB, SURFACE } from "../constants.ts";
 import { FACADE_FACE, OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS, SIDE_DOOR_MARK, sideDoorAcross, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
+import { layOpenAir } from "./open-air.ts";
 import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { FACING, LAYOUT } from "./openworld-constants.ts";
@@ -35,7 +36,7 @@ import {
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { drawnHalf, homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
-import { ROOF_KIT, roofsOf } from "./openworld-roofs.ts";
+import { roofsOf } from "./openworld-roofs.ts";
 import { roofSpotsOf, waysUp } from "./openworld-ways-up.ts";
 import { streetDoorOf, type StreetDoor } from "./street-doors.ts";
 import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
@@ -412,11 +413,13 @@ export function layOutLots(): Lots {
     const place = laid.places[way.place]!;
     place.wayUp = way.kind;
     if (way.kind !== WAY.hatch) continue;
-    const spots = roofSpotsOf(roofs[way.roof]!);
-    // A place on the roof (the coop, the deck) has its spots, whoever comes sits in its chairs; the house below it has none.
+    // A place on the roof (the coop, the deck) has its spots, whoever comes has a chair or stands at the parapet; the house below it has none.
     const above = laid.places.find((other) => other.onRowhomeRoof === true && other.x === place.x && other.z === place.z);
+    const spots = roofSpotsOf(roofs[way.roof]!, above !== undefined);
     (above ?? place).roofSpots = spots;
-    if (above !== undefined) above.seats = Float32Array.from(ROOF_KIT.chairs.x.flatMap((_, chair) => [...spots.subarray(chair * ROOF_SPOT_STRIDE, chair * ROOF_SPOT_STRIDE + SEAT_STRIDE)]));
+    if (above !== undefined) above.seats = Float32Array.from(Array.from({ length: spots.length / ROOF_SPOT_STRIDE }, (_, spot) => [...spots.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + SEAT_STRIDE)]).flat());
   }
-  return { geometry, blocks: plans.playable, backdropStart, ways, ...laid };
+  const lots: Lots = { geometry, blocks: plans.playable, backdropStart, ways, ...laid };
+  layOpenAir(lots);
+  return lots;
 }

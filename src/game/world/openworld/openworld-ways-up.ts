@@ -123,11 +123,14 @@ export function waysUp(lots: Pick<Lots, "buildings" | "places" | "backdropStart"
   return ways;
 }
 
-/** The chairs and the lookout on a roof with an open hatch, as `Place.roofSpots`: everybody faces the street. */
-export function roofSpotsOf(roof: Roof): Float32Array {
+/** Where guests on a roof stand along its parapet, across from its middle (m): the lookout is the house's own. */
+const GUESTS_ACROSS = [1, 0.3, -0.4, -1.1, -1.8] as const;
+
+/** The chairs and the lookout on a roof with an open hatch, and for a place on it that has `guests` more spots along the parapet, as `Place.roofSpots`: everybody faces the street. */
+export function roofSpotsOf(roof: Roof, guests = false): Float32Array {
   const face = drawnHalf(2 * roof.halfDepth);
   const { chairs, lookout } = ROOF_KIT;
-  const spots = [...chairs.x.map((x) => ({ x, back: chairs.back, seat: roof.top + chairs.seat })), { ...lookout, seat: 0 }];
+  const spots = [...chairs.x.map((x) => ({ x, back: chairs.back, seat: roof.top + chairs.seat })), { ...lookout, seat: 0 }, ...(guests ? GUESTS_ACROSS.map((x) => ({ x, back: lookout.back, seat: 0 })) : [])];
   return Float32Array.from(spots.flatMap(({ x, back, seat }) => {
     const at = roofPoint(roof, face - back, -x);
     return [at.x, at.z, detAtan2(roof.cos, -roof.sin), seat, roof.top];
