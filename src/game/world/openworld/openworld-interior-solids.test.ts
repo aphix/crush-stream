@@ -8,6 +8,7 @@ import { PREFAB } from "../constants.ts";
 import { BACK_DOOR, SIDE_DOOR_MARK, SIDE_DOORWAY, sideDoorAcross, streetDoorways } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { openWorldCourse } from "./openworld-course.ts";
+import { interiorEnvelope } from "./interior-plan.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { roofsOf } from "./openworld-roofs.ts";
@@ -58,6 +59,24 @@ describe("given the open world's course on the real programme", () => {
     const [building] = prefabParts(PREFAB.building, materials, "coffee");
     expect(shell!.geometry.getAttribute("position").count, "vertices").toBe(building!.geometry.getAttribute("position").count);
     expect(shell!.material, "material").toBe(building!.material);
+  });
+
+  // mutation: sed -i 's/ || !wall.shell || isStripWall(wall)) continue;/ || !wall.shell) continue;/' src/game/world/openworld/interior-plan.ts
+  it("when each building's envelope is laid on its plan, then every piece is one of its outer walls: none stands between them, where it would shut a room off up to the roof", () => {
+    /** The outer walls reach no further in from the drawn faces than this (m). */
+    const WALLS = 0.4;
+    const within: string[] = [];
+    for (const place of furnished) {
+      const alongX = Math.abs(detCos(place.yaw)) > 0.5;
+      const halfX = drawnHalf(alongX ? place.depth : place.width) - WALLS;
+      const halfZ = drawnHalf(alongX ? place.width : place.depth) - WALLS;
+      const columns = interiorEnvelope(place);
+      expect(columns.length, `${place.name}: pieces`).toBeGreaterThanOrEqual(5);
+      for (const column of columns) {
+        if (column.x1 > place.x - halfX && column.x0 < place.x + halfX && column.z1 > place.z - halfZ && column.z0 < place.z + halfZ) within.push(`${place.name} at ${column.x0.toFixed(2)}..${column.x1.toFixed(2)}, ${column.z0.toFixed(2)}..${column.z1.toFixed(2)}`);
+      }
+    }
+    expect(within.slice(0, 3).join("; "), "pieces inside a building").toBe("");
   });
 
   it("when the street face of each interior is swept at body width, then it is walled everywhere but in the doorways, which are open for a walker", () => {

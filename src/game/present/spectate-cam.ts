@@ -138,6 +138,7 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
     size.hollow = p.prefab === PREFAB.buildingShell;
     occ.push(size);
   }
+  for (const { x0, z0, x1, z1, y0, y1 } of track.json.environment.eyeWalls) occ.push(occluder((x0 + x1) / 2, (z0 + z1) / 2, 0, (x1 - x0) / 2, (z1 - z0) / 2, false, y0, y1));
   // Start gantry legs (art only, `TrackArt`): just past each side's wall line.
   const path = track.path;
   const ground = track.ground();

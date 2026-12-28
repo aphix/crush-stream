@@ -7,7 +7,7 @@ import { layoutMarket } from "./interior-market.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutClub, layoutParlor } from "./interior-night-layouts.ts";
-import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
@@ -110,6 +110,16 @@ export function interiorSolids(place: Place, plan: InteriorPlan = planOf(place))
     boxes.push({ ...footprintOf(piece), y0, y1: y0 + piece.height });
   }
   return boxes.map((box) => frame.solid(box));
+}
+
+/** The walls round another's stair in a building's shop (`Draft.wallOffSideStrip`): with the outer walls on its ground floor, but thin, and only as high as the shop. */
+const isStripWall = (wall: Wall): boolean => wall.level === 0 && wall.shell && wall.thick < PARTY_WALL;
+
+/** What a camera keeps clear of for a room of its own, in world metres: its walls, floors and ceilings, and the walls `building` has round its stair. */
+export function ownRoomShell(room: Place, building: Place): InteriorSolid[] {
+  const bare = { stairs: [], furnishings: [] };
+  const [plan, shop] = [planOf(room), planOf(building)];
+  return [...interiorSolids(room, { ...plan, ...bare }), ...interiorSolids(building, { ...shop, ...bare, slabs: [], walls: shop.walls.filter(isStripWall) })];
 }
 
 /** Where along its width the `index`th of a furnishing's `places` (seats, or sleepers) is (m from its middle). */
@@ -289,7 +299,7 @@ const CELLAR_CLEAR = 0.3;
 
 /**
  * The ground floor's street, party and back walls as columns, the street and back ones running the building's whole width so neighbours' touch: whole but for the doorways, front and back (a window is
- * closed to a walker, who cannot pass a gap above a sill).
+ * closed to a walker, who cannot pass a gap above a sill). The walls round another's stair (`isStripWall`) are none of them: they stand inside the building, and its solids hold them.
  */
 export function interiorEnvelope(place: Place): EnvelopeColumn[] {
   const frame = new Frame(place);
@@ -307,7 +317,7 @@ export function interiorEnvelope(place: Place): EnvelopeColumn[] {
   }
   const plan = planOf(place);
   for (const wall of plan.walls) {
-    if (wall.level !== 0 || !wall.shell) continue;
+    if (wall.level !== 0 || !wall.shell || isStripWall(wall)) continue;
     const across = wall.axis === "across" ? { from: -place.width / 2, to: place.width / 2 } : {};
     const doorways = { ...wall, ...across, openings: wall.openings.filter((opening) => opening.kind === OPENING.door) };
     for (const box of wallBoxes(doorways, 0, 1)) columns.push(columnOf(frame, box));

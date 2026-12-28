@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import type { Ground } from "../ground.ts";
 import { Track } from "../track.ts";
 import { footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { ceilingOver, FURNISHING, isOwnRoom, type InteriorPlan, type Rect } from "./interior-kinds.ts";
-import { interiorSolids, planInterior } from "./interior-plan.ts";
+import { interiorEnvelope, interiorSolids, planInterior, type InteriorSolid } from "./interior-plan.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { ARTIST_HOMES } from "./openworld-programme.ts";
@@ -33,6 +34,34 @@ function feetAt(place: Place, x: number, z: number): number {
 
 const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.deep1, b.deep1) - Math.max(a.deep0, b.deep0)) * Math.max(0, Math.min(a.across1, b.across1) - Math.max(a.across0, b.across0));
 
+/** Half as wide as the player's walker is between two walls, the highest step he takes, and how far apart the points are that his way is looked for on (m). */
+const WALKER_HALF = 0.29;
+const WALKER_STEP = 0.35;
+const GRID = 0.1;
+
+/** Everywhere the player's walker gets to from (x, z) in the street before `building`, over `ground` and among `solids`: his points with the height he stands at, no more than a step outside the walls. */
+function wayFrom(building: Place, ground: Ground, solids: readonly InteriorSolid[], x: number, z: number): { x: number; y: number; z: number }[] {
+  const alongX = Math.abs(detCos(building.yaw)) > 0.5;
+  const halfX = (alongX ? building.depth : building.width) / 2;
+  const halfZ = (alongX ? building.width : building.depth) / 2;
+  const reached = [{ x, y: ground.heightAt(x, z, 0.5), z }];
+  const seen = new Set<string>();
+  for (const at of reached) {
+    for (const [stepX, stepZ] of [[GRID, 0], [-GRID, 0], [0, GRID], [0, -GRID]] as const) {
+      const [px, pz] = [at.x + stepX, at.z + stepZ];
+      if (Math.abs(px - building.x) > halfX + 1 || Math.abs(pz - building.z) > halfZ + 1) continue;
+      const tops = solids.filter((solid) => px > solid.x0 && px < solid.x1 && pz > solid.z0 && pz < solid.z1 && solid.y1 <= at.y + WALKER_STEP).map((solid) => solid.y1);
+      const y = Math.max(ground.heightAt(px, pz, at.y), ...tops);
+      const key = `${Math.round((px - x) / GRID)} ${Math.round((pz - z) / GRID)} ${Math.round(y)}`;
+      if (y < at.y - WALKER_STEP || seen.has(key)) continue;
+      seen.add(key);
+      const isShut = solids.some((solid) => solid.y1 > y + STEP && solid.y0 < y + TALL && hypot2(Math.max(solid.x0 - px, 0, px - solid.x1), Math.max(solid.z0 - pz, 0, pz - solid.z1)) < WALKER_HALF);
+      if (!isShut) reached.push({ x: px, y, z: pz });
+    }
+  }
+  return reached;
+}
+
 /** The solid pieces of the room's own floor that stand on it, with their footprints. */
 const standing = (plan: InteriorPlan) => plan.furnishings.filter((piece) => piece.level === plan.room && piece.lift === 0 && FURNISHING[piece.kind].solid).map((piece) => ({ kind: piece.kind, rect: footprintOf(piece) }));
 
@@ -58,6 +87,33 @@ describe("given the rooms of their own in the shops' buildings", () => {
         }
       }
       expect(wrong.slice(0, 3).join("; "), "met on the way").toBe("");
+    }
+  });
+
+  // mutation: sed -i 's/ || !wall.shell || isStripWall(wall)) continue;/ || !wall.shell) continue;/' src/game/world/openworld/interior-plan.ts
+  // mutation: sed -i 's/STRIP_WALL_ACROSS, STRIP_FRONT, flight.deep0, \[\], false, STRIP_WALL/STRIP_WALL_ACROSS, STRIP_FRONT, 7.5, [], false, STRIP_WALL/' src/game/world/openworld/interior-night-layouts.ts
+  it("when the player walks in from the street among all that is solid there, then he gets by the side door to every spot of the room, and by the shop's own door to every spot of the shop, its back room among them", () => {
+    const ground = new Track(openWorldCourse(lots)).ground();
+    for (const { place, plan } of rooms) {
+      const building = lots.places[place.host!]!;
+      // The envelope's columns stand on the ground, which is sunk under the garage.
+      const envelope = interiorEnvelope(building).map((column) => ({ ...column, y0: -Infinity, y1: Infinity }));
+      const solids = [...envelope, ...interiorSolids(building), ...interiorSolids(place)];
+      const [outX, outZ] = [detCos(building.yaw), -detSin(building.yaw)];
+      for (const [entry, floor] of [[place, plan.floors[plan.room]!], [building, planInterior(building).floors[0]!]] as const) {
+        const reached = wayFrom(building, ground, solids, entry.doorX + 0.6 * outX, entry.doorZ + 0.6 * outZ).filter((at) => Math.abs(at.y - floor) < 0.1);
+        const aisle = entry.aisle!;
+        const missed: string[] = [];
+        let deepest = 0;
+        // The first points of a room of its own are at its street door and on its stair.
+        for (let node = entry === place ? 2 : 0; node * AISLE_STRIDE < aisle.length; node++) {
+          const [x, z] = [aisle[node * AISLE_STRIDE]!, aisle[node * AISLE_STRIDE + 1]!];
+          deepest = Math.max(deepest, building.depth / 2 - ((x - building.x) * outX + (z - building.z) * outZ));
+          if (!reached.some((at) => hypot2(at.x - x, at.z - z) < 0.2)) missed.push(`${node} (${x.toFixed(1)}, ${z.toFixed(1)})`);
+        }
+        expect(deepest, `${entry.name}: control: how far in its spots go (m)`).toBeGreaterThan(9);
+        expect(missed.slice(0, 3).join("; "), `${entry.name}: spots he cannot get to`).toBe("");
+      }
     }
   });
 
