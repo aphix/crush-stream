@@ -5,6 +5,8 @@ import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
+import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
+import { DOG, dogName } from "../ai/civilians/dog-table.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOING } from "../net/body-codec.ts";
@@ -17,6 +19,7 @@ import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
 import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
 import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engine-onfoot-hands.ts";
+import { OnFootRest } from "./engine-onfoot-rest.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk } from "./engine-onfoot-talk.ts";
 import type { LyingThing } from "./engine-openworld.ts";
@@ -62,7 +65,7 @@ const KEPT_ARC = 0.25;
 /** A person's body walks up to this far (m) from her spot in the crowd's rows (`openworld-bodies.ts`, `LEASH`). */
 const BODY_STRAY = 3;
 /** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
-const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps]);
+const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway]);
 /** He faces her this long (s), and walks on beside her this far (m) off if she does not stop, this much faster (m/s) a metre he falls behind. Tuned by feel. */
 const TALK_S = 3;
 const TALK_GAP = 1;
@@ -135,6 +138,9 @@ export class OnFootInteract {
   private weapon: WeaponId = "fists";
   private heldFor = 0;
   private readonly shape = new ActFigure();
+  private readonly rest = new OnFootRest();
+  /** He is seen from outside, where standing easy shows. */
+  isSeen = true;
 
   constructor(host: InteractHost, steer: OnFootSteer, arms: OnFootArms, hands: OnFootHands) {
     this.host = host;
@@ -150,7 +156,7 @@ export class OnFootInteract {
 
   /** His figure as it is drawn in his walker's place, null while the walker itself is drawn. */
   figure(): FigurePose | null {
-    return this.doing === "figure" ? this.shape.pose : null;
+    return this.doing === "figure" ? this.shape.pose : this.rest.drawn ? this.rest.pose : null;
   }
 
   /** What the others in a room see him do (`DOING`), at the seat, animal or place `at`. */
@@ -168,6 +174,7 @@ export class OnFootInteract {
 
   /** Fire goes down: what is in his hands has it (`OnFootHands.fire`, thrown with `throws`), seated too; else it is spent while he sits or gets up off his knee; on his feet it ends what he does and the weapon has it. */
   use(throws: boolean): boolean {
+    this.rest.end(this.host.ragdolls);
     if ((this.shape.phase === "seated" || this.figure() === null) && this.hands.fire(throws)) return true;
     if (this.shape.phase === "clip") this.leave();
     if (this.figure() !== null) return true;
@@ -183,6 +190,7 @@ export class OnFootInteract {
   /** The interact control goes down: the action under way ends, else the nearest thing is acted on. Both hands full it does nothing. */
   press(): void {
     if (this.hands.load.index >= 0) return;
+    this.rest.end(this.host.ragdolls);
     if (this.doing === "free") this.look();
     else if (this.doing !== "talk") {
       this.leave();
@@ -240,6 +248,7 @@ export class OnFootInteract {
     this.talk.frame(dt);
     this.hands.frame(dt);
     if (this.host.guest()) this.followHost();
+    this.rest.frame(dt, this.isIdle(), this.host.ragdolls);
     if (this.host.ragdolls.walker.state !== "stand") this.hands.drop();
     if (this.hands.load.index >= 0) return false;
     if (this.doing === "free") {
@@ -257,6 +266,12 @@ export class OnFootInteract {
     return this.busy;
   }
 
+  /** He stands there with nothing in his hands and nothing asked of him. */
+  private isIdle(): boolean {
+    const { walker } = this.host.ragdolls;
+    return this.isSeen && this.doing === "free" && !this.steer.wantsToWalk() && walker.state === "stand" && walker.strength >= 1 && !this.arms.aiming && this.arms.weapon === "fists" && this.hands.held === HELD.none && this.hands.load.index < 0;
+  }
+
   /** The seat he sits on, or is on his way to, is another player's, or its bench has been knocked off its spot. */
   private seatGone(): boolean {
     if (this.kind !== "seat") return false;
@@ -268,6 +283,7 @@ export class OnFootInteract {
   /** He is not on foot in the open world any more: whatever he was doing is over, and nobody speaks to him. What is in one hand waits for him to get out of his car, but not in another scene. */
   release(): void {
     this.finish();
+    this.rest.end(this.host.ragdolls);
     this.talk.hush();
     if (this.hands.load.index >= 0) {
       this.hands.setDown();
@@ -400,11 +416,12 @@ export class OnFootInteract {
   private goPet(): void {
     const { city } = this.host.people();
     if (city === null || !this.host.ragdolls.walkerTorso(_torso)) return;
-    const { poses } = city;
-    const facing = poses.yaw[this.index]!;
-    const { ahead } = sittingHead(ANIMAL_SHAPES[poses.look[this.index]! >>> LOOK.speciesShift]!);
-    const headX = poses.x[this.index]! + ahead * detSin(facing);
-    const headZ = poses.z[this.index]! + ahead * detCos(facing);
+    const poses = animalPoses(city, this.index);
+    const row = animalRow(city, this.index);
+    const facing = poses.yaw[row]!;
+    const { ahead } = sittingHead(ANIMAL_SHAPES[poses.look[row]! >>> LOOK.speciesShift]!);
+    const headX = poses.x[row]! + ahead * detSin(facing);
+    const headZ = poses.z[row]! + ahead * detCos(facing);
     const from = wrapAngle(detAtan2(_torso.x - headX, _torso.z - headZ) - facing);
     const gap = hypot2(_torso.x - headX, _torso.z - headZ);
     if (Math.abs(from) <= Math.PI / 2 && gap > PET_NEAR && gap < PET_FAR) {
@@ -449,18 +466,33 @@ export class OnFootInteract {
     } else if (this.kind === "animal") {
       const people = this.host.people();
       shape.kneel(this.firstYaw);
-      people.pet(this.index, PET_S, shape.pose.x, shape.pose.z, likesHand(this.speciesOf(this.index) === SPECIES.dog, this.index, people.city!.crowdSeconds));
+      const { held } = this.hands;
+      people.pet(this.index, PET_S, shape.pose.x, shape.pose.z, likesHand(this.speciesOf(this.index) === SPECIES.dog, this.index, people.city!.crowdSeconds, held));
+      people.feedAnimal(this.index, held);
     } else shape.sit(this.seats, this.seat);
   }
 
   /** Whether animal `civilian` is still at rest, to be petted. */
   private atRest(civilian: number): boolean {
     const { city } = this.host.people();
-    return city !== null && city.poses.shown[civilian] === 1 && city.poses.speed[civilian] === 0;
+    if (city === null) return false;
+    const poses = animalPoses(city, civilian);
+    const row = animalRow(city, civilian);
+    return poses.shown[row] === 1 && poses.speed[row] === 0;
   }
 
   private speciesOf(civilian: number): number {
-    return (this.host.people().city?.poses.look[civilian] ?? 0) >>> LOOK.speciesShift;
+    const { city } = this.host.people();
+    return city === null ? 0 : animalPoses(city, civilian).look[animalRow(city, civilian)]! >>> LOOK.speciesShift;
+  }
+
+  /** What to do with animal `civilian`: a dog with a name is called by it, and food in his hand is for it. */
+  private animalWords(civilian: number): { verb: string; text: string } {
+    const { city } = this.host.people();
+    const verb = heldItem(this.hands.held).use === "eat" ? "Feed" : "Pet";
+    const isResident = city === null || civilian < city.poses.count;
+    const name = isResident ? (this.speciesOf(civilian) === SPECIES.dog ? "the dog" : "the cat") : dogName(city.state.dogs.get(animalRow(city, civilian), DOG.name));
+    return { verb, text: `${verb} ${name}` };
   }
 
   /** The thing he can act on that he faces most squarely becomes the target; the one he has is kept until another is clearly better (`offer`). */
@@ -476,6 +508,7 @@ export class OnFootInteract {
       if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
       this.lookAtPeople();
+      this.lookAtDogs();
       this.lookAtProps();
       this.lookAtThings();
     }
@@ -496,7 +529,7 @@ export class OnFootInteract {
     if (kind === "counter") return COUNTER_WORDS[this.coffee.service];
     if (kind === "prop") return { verb: "Pick up", text: this.hands.load.textOf(this.index) };
     if (kind === "thing") return { verb: "Pick up", text: `Pick up the ${heldItem(this.index).name.toLowerCase()}` };
-    if (kind === "animal") return { verb: "Pet", text: this.speciesOf(this.index) === SPECIES.dog ? "Pet the dog" : "Pet the cat" };
+    if (kind === "animal") return this.animalWords(this.index);
     const { city } = this.host.people();
     return kind === "person" && city !== null ? { verb: "Talk", text: `Talk to ${residentFirstName(city.state, this.index)}` } : null;
   }
@@ -541,6 +574,25 @@ export class OnFootInteract {
       const off = this.offFacing(dx, dz);
       if (animal) this.offer("animal", civilian, gap, ANIMAL_REACH, off);
       else this.offer("person", civilian, gap, PERSON_REACH, off);
+    }
+  }
+
+  /** The dogs that are no residents, on the street as they always are: numbered after the residents. */
+  private lookAtDogs(): void {
+    const people = this.host.people();
+    const crowd = people.city;
+    if (crowd === null || feetUnder(_torso) > ANIMAL_FLOOR) return;
+    const { x, z, count } = crowd.dogs.poses;
+    const { facing } = this.host.ragdolls.walker;
+    for (let dog = 0; dog < count; dog++) {
+      const dx = x[dog]! - _torso.x;
+      const dz = z[dog]! - _torso.z;
+      const gap = hypot2(dx, dz);
+      const index = crowd.poses.count + dog;
+      if (gap > ANIMAL_REACH + KEEP_M || !this.atRest(index)) continue;
+      const arc = this.kind === "animal" && this.index === index ? KEPT_ANIMAL_ARC : ANIMAL_ARC;
+      if (dx * detSin(facing) + dz * detCos(facing) < arc * gap || people.wallBetween(_torso.x, _torso.y, _torso.z, x[dog]!, _torso.y, z[dog]!)) continue;
+      this.offer("animal", index, gap, ANIMAL_REACH, this.offFacing(dx, dz));
     }
   }
 

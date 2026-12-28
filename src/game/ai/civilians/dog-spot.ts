@@ -5,14 +5,17 @@ import { LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { AnimalPoses, CrowdPoses } from "./crowd-poses.ts";
-import { DOG, NOBODY, STREET } from "./dog-table.ts";
+import type { CrowdWalkers } from "./crowd-walkers.ts";
+import { DOG, NOBODY, ownerPlayer, STREET } from "./dog-table.ts";
 
 /** From its person's middle to its own (m): with a hand held out and the collar of a dog that strains away at the far end, the leash is 0.65 m longer. */
 const LEASH_M = 1.4;
 /** On a leash it is this far (s) ahead of its person on their way, off it this far behind, and to their side by this much (m). */
 const AHEAD_S = 0.9;
 const BEHIND_S = 1.1;
-const ASIDE_M = 0.45;
+const ASIDE_M = 0.38;
+/** Beside somebody who stands at a door it is this much (m) nearer the street: she stands right at the wall, and the leash would go through it. */
+const STREETWARD_M = 0.3;
 /** It leaves the way for a post this near (m) its person, and stands this far (m) from it. */
 const SNIFF_REACH = 1.7;
 const SNIFF_OFF = 0.4;
@@ -24,8 +27,21 @@ const LOOK_ROUND_S = 0.25;
 /** It closes this share of the way to where it wants to be a second, no faster than a trot (m/s); one farther (m) than that has only just come into being there. */
 const KEENNESS = 4;
 const FASTEST = 2.6;
+/** A player's dog keeps up with his sprint, and stops this far (m) short of him. */
+const FASTEST_AT_HEEL = 7.5;
+const HEEL_M = 0.9;
 const APPEARS_M = 6;
 const STILL_SPEED = 0.05;
+
+type City = { readonly poses: CrowdPoses; readonly dogs: DogPlacing };
+
+/** The rows animal `civilian` is drawn from, a resident's or, numbered after the residents, a dog's; and its row in them. */
+export function animalPoses(city: City, civilian: number): AnimalPoses {
+  return civilian < city.poses.count ? city.poses : city.dogs.poses;
+}
+export function animalRow(city: City, civilian: number): number {
+  return civilian < city.poses.count ? civilian : civilian - city.poses.count;
+}
 
 const pose = new LegPose();
 /** Where the dog in hand wants to be: arrays of one, which `Stoops.keepOut` moves. */
@@ -64,7 +80,7 @@ export class DogPlacing {
   }
 
   /** Every dog out of doors at crowd second `seconds`, beside the people as `people` has them drawn. */
-  fill(seconds: number, state: CityState, people: CrowdPoses, stoops: Stoops | null): void {
+  fill(seconds: number, state: CityState, people: CrowdPoses, walkers: CrowdWalkers, stoops: Stoops | null): void {
     const { dogs } = state;
     const { shown, look } = this.poses;
     const dt = Math.max(0, Math.min(0.25, seconds - this.seconds));
@@ -74,9 +90,12 @@ export class DogPlacing {
     if (looksRound) this.lookIn = LOOK_ROUND_S;
     for (let dog = 0; dog < dogs.capacity; dog++) {
       const walker = dogs.isDog(dog) ? dogs.get(dog, DOG.out) : NOBODY;
-      const isStray = dogs.isDog(dog) && walker === NOBODY && dogs.get(dog, DOG.owner) === STREET;
+      const owner = dogs.isDog(dog) ? dogs.get(dog, DOG.owner) : NOBODY;
+      const isStray = dogs.isDog(dog) && walker === NOBODY && owner === STREET;
+      // A player's dog rides along when he drives.
+      const player = ownerPlayer(owner) < 0 ? -1 : walkers.rowOf(ownerPlayer(owner));
       this.holder[dog] = NOBODY;
-      if (!isStray && (walker === NOBODY || people.shown[walker] === 0)) {
+      if (!isStray && player < 0 && (walker === NOBODY || people.shown[walker] === 0)) {
         shown[dog] = 0;
         this.placed[dog] = 0;
         continue;
@@ -84,14 +103,15 @@ export class DogPlacing {
       shown[dog] = 1;
       look[dog] = ((SPECIES.dog << LOOK.speciesShift) | dogs.get(dog, DOG.coat)) >>> 0;
       if (isStray) this.aimStray(state, dog, seconds);
+      else if (player >= 0) this.aimAtHeel(dog, walkers.x[player]!, walkers.z[player]!);
       else {
         if (dogs.get(dog, DOG.leashed) === 1) this.holder[dog] = walker;
         if (looksRound) this.lookRound(state, dog, walker, people);
         this.aimBeside(state, dog, walker, seconds, people);
       }
       // The spot, not the dog: thrown back from one it ran for, it would run on the spot.
-      if (stoops !== null && (isStray || people.onSpur[walker] === 0)) stoops.keepOut(goalX, goalZ, 0, null, null);
-      this.runTo(dog, dt);
+      if (stoops !== null && (isStray || (player < 0 && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, null, null);
+      this.runTo(dog, dt, player < 0 ? FASTEST : FASTEST_AT_HEEL);
       if (this.holder[dog] !== NOBODY) this.holdBack(dog, people);
     }
   }
@@ -103,6 +123,19 @@ export class DogPlacing {
     const share = span > 0 ? Math.max(0, Math.min(1, (seconds - depart) / span)) : 1;
     goalX[0] = (dogs.get(dog, DOG.fromX) + (dogs.get(dog, DOG.toX) - dogs.get(dog, DOG.fromX)) * share) / CENTIMETRES_PER_METRE;
     goalZ[0] = (dogs.get(dog, DOG.fromZ) + (dogs.get(dog, DOG.toZ) - dogs.get(dog, DOG.fromZ)) * share) / CENTIMETRES_PER_METRE;
+  }
+
+  /** Near its player at (x, z), on the side it comes from. */
+  private aimAtHeel(dog: number, x: number, z: number): void {
+    const backX = this.poses.x[dog]! - x;
+    const backZ = this.poses.z[dog]! - z;
+    const gap = hypot2(backX, backZ);
+    const isNear = this.placed[dog] === 1 && gap > 0 && gap <= APPEARS_M;
+    goalX[0] = x + (isNear ? (backX / gap) * HEEL_M : HEEL_M);
+    goalZ[0] = z + (isNear ? (backZ / gap) * HEEL_M : 0);
+    if (!isNear || gap > HEEL_M) return;
+    goalX[0] = this.poses.x[dog]!;
+    goalZ[0] = this.poses.z[dog]!;
   }
 
   /** Which post and which cat are in reach of dog `dog`'s person. */
@@ -138,8 +171,8 @@ export class DogPlacing {
     } else {
       trig[0] = people.yaw[walker]!;
       sinCosAt(trig, 0);
-      goalX[0] = people.x[walker]! + trig[1]! * ASIDE_M;
-      goalZ[0] = people.z[walker]! - trig[0]! * ASIDE_M;
+      goalX[0] = people.x[walker]! + trig[1]! * ASIDE_M + trig[0]! * STREETWARD_M;
+      goalZ[0] = people.z[walker]! - trig[0]! * ASIDE_M + trig[1]! * STREETWARD_M;
     }
     if (!isLeashed) return;
     const { posts } = state.map;
@@ -159,7 +192,7 @@ export class DogPlacing {
     goalZ[0] = z + backZ * share;
   }
 
-  private runTo(dog: number, dt: number): void {
+  private runTo(dog: number, dt: number, fastest: number): void {
     const { x, z, yaw, speed, stride, activityClock } = this.poses;
     const wayX = goalX[0]! - x[dog]!;
     const wayZ = goalZ[0]! - z[dog]!;
@@ -173,7 +206,7 @@ export class DogPlacing {
       return;
     }
     if (dt === 0) return;
-    const step = Math.min(gap * Math.min(1, KEENNESS * dt), FASTEST * dt);
+    const step = Math.min(gap * Math.min(1, KEENNESS * dt), fastest * dt);
     const pace = step / dt;
     if (pace < STILL_SPEED) {
       speed[dog] = 0;

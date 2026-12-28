@@ -3,7 +3,7 @@ import { BODY_POSTURE, DOING } from "../net/body-codec.ts";
 import { throughUse } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { isTasted } from "../world/openworld/held-items.ts";
+import { heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
 import { ActFigure } from "./onfoot-figure.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
@@ -34,14 +34,16 @@ type DoingsWorld = {
   host: Pick<BodyHost, "torso" | "veil"> | null;
   /** A hand is on animal `civilian` for `seconds` (0: it lets go) from (x, z), and it likes it or not. */
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
+  /** Player `player` holds out what he has in his hand (`HELD`) to animal `civilian`. */
+  feed(civilian: number, held: number, player: number): void;
 };
 
 const _spot = { x: 0, z: 0 };
 const _animal = { x: 0, z: 0, dog: false };
 
-/** Whether animal `civilian` likes a hand at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three. */
-export function likesHand(dog: boolean, civilian: number, seconds: number): boolean {
-  return dog || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
+/** Whether animal `civilian` likes a hand with `held` in it at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three, and always when there is something to eat. */
+export function likesHand(dog: boolean, civilian: number, seconds: number, held: number): boolean {
+  return dog || heldItem(held).use === "eat" || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
 }
 
 /** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and he sips and bites as his counter says. */
@@ -189,7 +191,9 @@ export class OpenWorldDoings {
     } else if (doing === DOING.pet) {
       figure.kneel(place.heading);
       this.petted[car] = target;
-      this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds()));
+      const held = this.world.players.armsWeapon[car]!;
+      this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds(), held));
+      this.world.feed(target, held, car);
     } else figure.buy(this.world.counterAt(target)![3]!);
   }
 

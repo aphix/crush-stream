@@ -25,6 +25,7 @@ const RIM = 0xdfe8ea;
 const BOX_PRINT = 0xc23a2e;
 const PHONE_BODY = 0x17181b;
 const PHONE_SCREEN = 0x223a55;
+const LIT_SCREEN = 0xd6e6ff;
 const SHAFT = 0xb98a4e;
 const BRISTLES = 0xc7a548;
 const BAG = 0x15161a;
@@ -81,10 +82,10 @@ function takeaway(): Piece[] {
 }
 
 /** Its back to the palm, its screen away from it. */
-function phone(): Piece[] {
+function phone(screen: number): Piece[] {
   return [
     [box(0.072, 0.15, 0.008, 0, 0, 0), PHONE_BODY, MAT.PLASTIC],
-    [box(0.066, 0.14, 0.001, 0, 0, 0.0045), PHONE_SCREEN, MAT.CABIN_SCREEN],
+    [box(0.066, 0.14, 0.001, 0, 0, 0.0045), screen, MAT.CABIN_SCREEN],
   ];
 }
 
@@ -124,7 +125,8 @@ const SHAPES = new Map<number, () => THREE.BufferGeometry>([
   [HELD.bottle, () => painted(bottle())],
   [HELD.glass, () => painted(glass())],
   [HELD.takeaway, () => painted(takeaway())],
-  [HELD.phone, () => painted(phone())],
+  [HELD.phone, () => painted(phone(PHONE_SCREEN))],
+  [HELD.screen, () => painted(phone(LIT_SCREEN))],
   [HELD.broom, () => painted(broom())],
   [HELD.litterBag, () => painted(litterBag())],
   [HELD.litterBin, () => kit("litterBin")],
@@ -163,10 +165,13 @@ export class HeldArt {
   private readonly meshes: (THREE.InstancedMesh | null)[] = Array.from({ length: HELD_COUNT }, () => null);
   private readonly counts = new Uint16Array(HELD_COUNT);
   private readonly material = heldMaterial();
+  /** A lit screen is as bright at night as by day. */
+  private readonly lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
   constructor() {
     // The first one is made now, so the scene's warm-up compiles their one program before somebody holds anything.
     this.make(HELD.cup);
+    this.make(HELD.screen);
   }
 
   begin(): void {
@@ -203,7 +208,7 @@ export class HeldArt {
   }
 
   private make(id: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(heldGeometry(id), this.material, MOST_OF_A_KIND);
+    const mesh = new THREE.InstancedMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -218,5 +223,6 @@ export class HeldArt {
     this.group.removeFromParent();
     for (const mesh of this.meshes) mesh?.dispose();
     this.material.dispose();
+    this.lit.dispose();
   }
 }

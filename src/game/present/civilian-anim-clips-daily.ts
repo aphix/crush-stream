@@ -44,6 +44,84 @@ const IDLE: ClipSpec = {
   ],
 };
 
+/** What people do for a moment while they stand about (`PASTIMES`), each on planted feet as `IDLE` is. */
+const stood = (period: number, side: number, ...tracks: TrackSpec[]): ClipSpec => ({
+  blendIn: 0.7,
+  blendOut: 0.7,
+  stands: true,
+  tracks: [...weightShift(period, [0, side], [period / 2, -side], [period, side]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()],
+});
+
+/** The thumb hooked over the pocket's edge, the elbow out behind. */
+const IN_POCKET: ArmPose = [0.3, 0.3, -0.35, -0.72];
+const HANDS_IN_POCKETS = stood(
+  15, 0.03,
+  ...armHeld(MAIN, IN_POCKET),
+  ...armHeld(OTHER, IN_POCKET),
+  hold(CHANNEL.torsoPitch, -0.03),
+  loop(CHANNEL.headYaw, 11, 0, 0, 3, 0, 3.8, 0.55, 5.6, 0.5, 6.6, -0.4, 8.6, -0.4, 9.6, 0, 11, 0),
+  loop(CHANNEL.headPitch, 7.3, 0, 0, 3.4, 0.12, 5, 0.12, 7.3, 0),
+);
+
+const HANDS_UP: ArmPose = [-1.5, 0.3, -0.4, -1.9];
+const OVERHEAD: ArmPose = [-2.85, 0.16, -0.2, -0.3];
+/** Both arms up and back over the head, the chest out, a roll of the neck as they come down. */
+const STRETCH = stood(
+  9, 0.01,
+  ...[MAIN, OTHER].flatMap((group) => armThrough(group, null, [0.3, HANGING], [1, HANDS_UP], [1.7, OVERHEAD], [2.9, OVERHEAD], [3.5, [-1.6, 0.75, 0, -0.8]], [4.1, HANGING])),
+  track(CHANNEL.torsoPitch, 0.3, 0, 1.7, -0.14, 2.9, -0.16, 3.9, 0),
+  track(CHANNEL.torsoRoll, 1.7, 0, 2.2, 0.08, 2.8, -0.08, 3.4, 0),
+  track(CHANNEL.headPitch, 0.3, 0, 1.7, -0.3, 2.9, -0.3, 3.7, 0.1, 4.2, 0),
+);
+
+/** The wrist up before the chest, a look at it, and a look up again. */
+const WRIST_UP: ArmPose = [-0.62, 0.3, -1.05, -1.72];
+const CHECK_WATCH: ClipSpec = {
+  ...stood(
+    9, 0.02,
+    ...armThrough(MAIN, null, [0, HANGING], [0.8, WRIST_UP], [2.3, WRIST_UP], [3.1, HANGING]),
+    track(CHANNEL.headPitch, 0.3, 0, 0.9, 0.42, 2.1, 0.42, 2.6, 0),
+    track(CHANNEL.headYaw, 0.3, 0, 0.9, 0.2, 2.1, 0.2, 2.7, -0.4, 3.3, 0),
+  ),
+  blendIn: BLEND.usual,
+  side: "left",
+};
+
+const SHIVER_S = 0.17;
+/** Arms wrapped round herself, the head drawn in, shaking and shifting from foot to foot. */
+const SHIVER = stood(
+  2.4, 0.03,
+  ...armHeld(MAIN, [-0.38, 0.16, -1.25, -1.98]),
+  ...armHeld(OTHER, [-0.24, 0.2, -1.3, -1.92]),
+  hold(CHANNEL.torsoPitch, 0.1),
+  hold(CHANNEL.headPitch, 0.18),
+  loop(CHANNEL.torsoTwist, SHIVER_S, 0, 0.012, SHIVER_S / 2, -0.012, SHIVER_S, 0.012),
+);
+
+/** The back of the hand over the brow, once each way, and a breath blown out. */
+const WIPE_SWEAT = stood(
+  9, 0.02,
+  track(armPart(MAIN, "hand"), 0, 0, 0.7, 1, 2.6, 1, 3.4, 0),
+  hold(armPart(MAIN, "handZ"), 0.15),
+  hold(armPart(MAIN, "handY"), 1.63),
+  track(armPart(MAIN, "handOut"), 0.7, 0.12, 1.5, -0.05, 2.5, 0.13),
+  track(CHANNEL.headPitch, 0.2, 0, 0.8, 0.14, 2.5, 0.14, 3, -0.16, 3.7, 0),
+);
+
+/** Drunk on her feet: the hips go one way and the back the other, round and round, and the head hangs. */
+const SWAY: ClipSpec = {
+  ...stood(
+    4.6, 0.075,
+    loop(CHANNEL.torsoPitch, 3.4, 0, 0.05, 1.7, 0.2, 3.4, 0.05),
+    loop(CHANNEL.torsoTwist, 7.1, 0, -0.1, 3.5, 0.12, 7.1, -0.1),
+    loop(CHANNEL.headPitch, 5.3, 0, 0.12, 2.4, 0.38, 3.2, 0.36, 5.3, 0.12),
+    ...armThrough(MAIN, 4.6, [0, [-0.15, 0.2, -0.1, -0.3]], [2.3, [0.1, 0.36, -0.1, -0.2]], [4.6, [-0.15, 0.2, -0.1, -0.3]]),
+    ...armThrough(OTHER, 4.6, [0, [0.08, 0.34, -0.1, -0.2]], [2.3, [-0.12, 0.18, -0.1, -0.35]], [4.6, [0.08, 0.34, -0.1, -0.2]]),
+  ),
+  blendIn: 1.2,
+  blendOut: 1,
+};
+
 /** The hands of somebody telling something: up before the chest, down on a word, open to both sides, a finger at the point of it, and loosely ahead in between. */
 const WORD_UP: ArmPose = [-0.5, 0.28, -0.35, -1.62];
 const WORD_DOWN: ArmPose = [-0.55, 0.26, -0.25, -1.18];
@@ -443,4 +521,10 @@ export const DAILY_CLIPS = {
   hugPost: HUG_POST,
   wearBin: WEAR_BIN,
   leadDog: LEAD_DOG,
+  handsInPockets: HANDS_IN_POCKETS,
+  stretch: STRETCH,
+  checkWatch: CHECK_WATCH,
+  shiver: SHIVER,
+  wipeSweat: WIPE_SWEAT,
+  sway: SWAY,
 } as const satisfies Readonly<Partial<Record<ActivityName, ClipSpec>>>;

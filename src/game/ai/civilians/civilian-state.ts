@@ -71,6 +71,9 @@ export class CityState {
   /** Per resident, the neuroticism `legPose`'s evading walk last read and the look word it is of (-1: none yet). */
   readonly jumpyLook: Float64Array;
   readonly jumpy: Float64Array;
+  /** Per resident, the round of standing about `pastimeOf` last drew for and what it drew: drawn once a round, not every frame. */
+  readonly pastimeRound: Float64Array;
+  readonly pastimeDrawn: Uint8Array;
   /** A civilian run down is off the street from their knock's tick to their return (set at once by the event, never by an answer; cleared when the slot has a new person, on every machine). */
   readonly hiddenFromTick: Int32Array;
   readonly hiddenUntilTick: Int32Array;
@@ -138,7 +141,7 @@ export class CityState {
     this.index = index;
     this.venues = buildVenueIndex(map);
     this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
-    this.dogs = new DogTable(people, cast.length);
+    this.dogs = new DogTable(people);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);
@@ -154,6 +157,8 @@ export class CityState {
     this.legBend = new Float64Array(capacity * LEG_BEND_STRIDE);
     this.jumpyLook = new Float64Array(capacity).fill(-1);
     this.jumpy = new Float64Array(capacity);
+    this.pastimeRound = new Float64Array(capacity).fill(-1);
+    this.pastimeDrawn = new Uint8Array(capacity);
     this.hiddenFromTick = new Int32Array(capacity);
     this.hiddenUntilTick = new Int32Array(capacity);
     this.closedUntilTick = new Int32Array(this.index.placeCount);

@@ -130,6 +130,7 @@ type ActivityRow = Row & { readonly words: string | null; readonly clip: number;
 
 const READ = "ai/civilians/society-activity.ts#";
 const ACTS = "ai/civilians/society-act-reader.ts#";
+const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
@@ -178,6 +179,12 @@ export const ACTIVITIES = {
   // IdleLife
   feedDog: { about: "crouching to hold out food to a stray", words: "feeding a stray", clip: 0, launch: [`${ACTS}readStreetAct`] },
   leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${READ}readOutdoor`] },
+  handsInPockets: { about: "standing with both hands in the pockets", words: null, clip: 0, launch: [FIDGET] },
+  stretch: { about: "stretching both arms overhead", words: "having a stretch", clip: 4.5, launch: [FIDGET] },
+  checkWatch: { about: "looking at the watch", words: "checking the time", clip: 3.5, launch: [FIDGET] },
+  shiver: { about: "hugging herself against the cold of the night", words: "shivering", clip: 0, launch: [FIDGET] },
+  wipeSweat: { about: "wiping the forehead in the heat of noon", words: null, clip: 4, launch: [FIDGET] },
+  sway: { about: "swaying on her feet, drunk", words: "swaying", clip: 0, launch: [FIDGET] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -222,6 +229,8 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // IdleLife
+  handFed: { about: "a stray eats out of a player's hand", remark: null, brain: ["ai/civilians/society-dogs.ts#eatFromPlayer"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

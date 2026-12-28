@@ -30,6 +30,8 @@ export const DOG = {
   /** Who feeds it (`NOBODY`: no one), and until when. */
   feeder: 20,
   feedUntil: 21,
+  /** When it does its business on the walk it is on (`NEVER_TICK`: not this time). */
+  messTick: 22,
 } as const;
 const DOG_INTS = Object.keys(DOG).length;
 
@@ -38,12 +40,12 @@ export const STREET = -1;
 export const NOBODY = -1;
 
 /** The owner (or friend) code of the player in car `player`. */
-function playerOwner(player: number): number {
+export function playerOwner(player: number): number {
   return -2 - player;
 }
 
 /** The player an owner code names, -1 for a resident or the street. */
-function ownerPlayer(owner: number): number {
+export function ownerPlayer(owner: number): number {
   return owner <= -2 ? -2 - owner : -1;
 }
 
@@ -52,23 +54,20 @@ const PEOPLE_A_DOG = 13;
 const PEOPLE_A_STRAY = 45;
 const SPARE_DOGS = 4;
 
-/** The dogs beside the named one, in one array that goes out whole in a tick's answer when a tick changed it (`dirty`), then when each named animal was last fed. */
+/** The dogs beside the named one, in one array that goes out whole in a tick's answer when a tick changed it (`dirty`). */
 export class DogTable {
   readonly capacity: number;
   /** How many have a home when the city begins, and how many strays it keeps near. */
   readonly homed: number;
   readonly strays: number;
   readonly ints: Int32Array;
-  /** Where in `ints` the named animals' last feedings start. */
-  readonly fedBase: number;
   dirty = false;
 
-  constructor(people: number, named: number) {
+  constructor(people: number) {
     this.homed = Math.round(people / PEOPLE_A_DOG);
     this.strays = people === 0 ? 0 : Math.max(1, Math.round(people / PEOPLE_A_STRAY));
     this.capacity = people === 0 ? 0 : this.homed + this.strays + SPARE_DOGS;
-    this.fedBase = this.capacity * DOG_INTS;
-    this.ints = new Int32Array(this.fedBase + named);
+    this.ints = new Int32Array(this.capacity * DOG_INTS);
   }
 
   get(dog: number, field: number): number {

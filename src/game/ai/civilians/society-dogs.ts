@@ -11,11 +11,13 @@ import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
-import { ANIMAL_LOVE, traitOf } from "./civilian-traits.ts";
-import { DOG, DOG_NAME_COUNT, NOBODY, STREET } from "./dog-table.ts";
+import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
+import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
+import { LITTER } from "./litter-table.ts";
 import { hasTimeBeforeShift, isInAt, mindsChildren } from "./society-children.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { ANTIC_PACE, isActing, startAct } from "./society-cues.ts";
+import { dropLitter } from "./society-litter.ts";
 import { holdWalk, isFreePerson } from "./society-reactions.ts";
 import { isAsleep } from "./society-awake.ts";
 import { isHourIn } from "./society-venues.ts";
@@ -44,6 +46,13 @@ const FOND = 0.56;
 /** She crouches this far (m) off it, and gives it this long. */
 const HAND_REACH = 0.75;
 const FEED_TICKS = 28;
+/** The share of walks on which it does its business, how far (m) beside its person, how long (ticks) she takes to bag it, and the discipline under which she does not. */
+const MESS_SHARE = 0.6;
+const BESIDE_M = 0.45;
+const BAG_TICKS = 4;
+const CARELESS = 0.42;
+/** A `handFed` subject is the dog plus this many times the player; there are never as many dogs. */
+const PLAYER_AT = 64;
 /** Fed this lately a stray does not come again. */
 const HUNGRY_AFTER_TICKS = 3 * TICKS_PER_GAME_HOUR;
 /** The feedings by one friend after which it goes home with her, and how long it remembers one who has stopped coming. */
@@ -206,6 +215,8 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   if (place === NO_PLACE || !sendResidentTo(state, walker, tick, place, PURPOSE.walkDog, linger)) return;
   dogs.set(dog, DOG.out, walker);
   dogs.set(dog, DOG.leashed, 1);
+  const way = intAt(state, walker, RESIDENT_INT.arriveTick) - tick;
+  dogs.set(dog, DOG.messTick, draw() < MESS_SHARE ? tick + Math.round(way * (0.3 + 0.5 * draw())) : NEVER_TICK);
 }
 
 /** The stray's friend goes to where it is with something to eat, if it is hungry and she has the time. */
@@ -289,6 +300,30 @@ function trotOn(state: CityState, dog: number, tick: number): void {
   dogs.set(dog, DOG.nextTick, arrive + Math.round(REST_TICKS.least + (REST_TICKS.most - REST_TICKS.least) * draw()));
 }
 
+/** `resident`, at (fromX, fromZ) on her way, leaves it for (x, z), does `activity` there for `ticks` facing (atX, atZ), and goes on; the tick she is on her way again. */
+function stopFor(state: CityState, resident: number, tick: number, fromX: number, fromZ: number, x: number, z: number, atX: number, atZ: number, activity: number, ticks: number): number {
+  const there = Math.ceil((hypot2(x - fromX, z - fromZ) / ANTIC_PACE) * DECISION_HZ);
+  const until = tick + 2 * there + ticks;
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.actX] = Math.round(x * CENTIMETRES_PER_METRE);
+  state.ints[base + RESIDENT_INT.actZ] = Math.round(z * CENTIMETRES_PER_METRE);
+  state.ints[base + RESIDENT_INT.actBearing] = Math.round((detAtan2(atX - x, atZ - z) / (2 * Math.PI)) * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1);
+  holdWalk(state, resident, tick, 0, fromX, fromZ, until);
+  startAct(state, resident, activity, tick, until);
+  return until;
+}
+
+/** Dog `dog` does its business by the way: its person bends down and bags it, or could not care less and walks on. */
+function relieve(state: CityState, dog: number, tick: number): void {
+  const { pose } = state;
+  const walker = state.dogs.get(dog, DOG.out);
+  if (isActing(state, walker, tick) || intAt(state, walker, RESIDENT_INT.asideTick) >= tick || !legPose(state, walker, tick / DECISION_HZ, pose) || pose.waiting || isCrossingBetween(state, pose.from, pose.to)) return;
+  const x = pose.x + pose.dirZ * BESIDE_M;
+  const z = pose.z - pose.dirX * BESIDE_M;
+  if (traitOf(state, walker, TRAIT.discipline) < CARELESS) dropLitter(state, LITTER.mess, x, z, tick);
+  else stopFor(state, walker, tick, pose.x, pose.z, pose.x, pose.z, x, z, ACTIVITY.pickUp, BAG_TICKS);
+}
+
 function isAloneOnFoot(state: CityState, resident: number, tick: number): boolean {
   if (!isFreePerson(state, resident) || intAt(state, resident, RESIDENT_INT.pathCount) === 0 || intAt(state, resident, RESIDENT_INT.arriveTick) - tick < SPARE_TICKS) return false;
   if (intAt(state, resident, RESIDENT_INT.driveLeaveTick) !== NEVER_TICK || intAt(state, resident, RESIDENT_INT.asideTick) >= tick || isActing(state, resident, tick)) return false;
@@ -321,18 +356,49 @@ function meetSomebody(state: CityState, dog: number, tick: number): boolean {
   const beside = away > 0 ? HAND_REACH / away : 0;
   const spotX = x + (kindX - x) * beside;
   const spotZ = z + (kindZ - z) * beside;
-  const there = Math.ceil((hypot2(spotX - kindX, spotZ - kindZ) / ANTIC_PACE) * DECISION_HZ);
-  const until = tick + 2 * there + FEED_TICKS;
-  const base = kind * RESIDENT_INT_STRIDE;
-  state.ints[base + RESIDENT_INT.actX] = Math.round(spotX * CENTIMETRES_PER_METRE);
-  state.ints[base + RESIDENT_INT.actZ] = Math.round(spotZ * CENTIMETRES_PER_METRE);
-  state.ints[base + RESIDENT_INT.actBearing] = Math.round((detAtan2(x - spotX, z - spotZ) / (2 * Math.PI)) * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1);
-  holdWalk(state, kind, tick, 0, kindX, kindZ, until);
-  startAct(state, kind, ACTIVITY.feedDog, tick, until);
+  const until = stopFor(state, kind, tick, kindX, kindZ, spotX, spotZ, x, z, ACTIVITY.feedDog, FEED_TICKS);
   dogs.set(dog, DOG.feeder, kind);
-  dogs.set(dog, DOG.feedUntil, tick + there + FEED_TICKS);
+  dogs.set(dog, DOG.feedUntil, until - (until - tick - FEED_TICKS) / 2);
   dogs.set(dog, DOG.nextTick, until);
   return true;
+}
+
+/** Stray `dog` has eaten out of the hand of `who` (an owner's code): it takes a new friend, if `isFree` to have it, when the last has stopped coming, and trusts its friend more each time. True once `who` has won it over. */
+function trustsMore(state: CityState, dog: number, who: number, isFree: boolean, tick: number): boolean {
+  const { dogs } = state;
+  dogs.set(dog, DOG.fedTick, tick);
+  const isForgotten = dogs.get(dog, DOG.friend) === NOBODY || tick - dogs.get(dog, DOG.friendTick) > REMEMBERS_TICKS;
+  if (isForgotten && isFree) {
+    dogs.set(dog, DOG.friend, who);
+    dogs.set(dog, DOG.trust, 0);
+  }
+  if (dogs.get(dog, DOG.friend) !== who) return false;
+  dogs.set(dog, DOG.trust, dogs.get(dog, DOG.trust) + 1);
+  dogs.set(dog, DOG.friendTick, tick);
+  return dogs.get(dog, DOG.trust) >= TRUSTS_AT;
+}
+
+/** The subject of a `handFed` event: `player` holds out food to `dog`; and the dog in one. */
+export function handFedSubject(dog: number, player: number): number {
+  return dog + PLAYER_AT * player;
+}
+export function dogOfSubject(subject: number): number {
+  return subject % PLAYER_AT;
+}
+
+/** A player's hand feeds a stray as a resident's does, meal by meal; the dog he has won over goes with him from then on. */
+export function eatFromPlayer(state: CityState, subject: number, tick: number): void {
+  const { dogs } = state;
+  const dog = dogOfSubject(subject);
+  const who = playerOwner(Math.floor(subject / PLAYER_AT));
+  if (dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
+  if (!trustsMore(state, dog, who, true, tick)) return;
+  dogs.set(dog, DOG.owner, who);
+  dogs.set(dog, DOG.name, nameFor(state, dog, tick));
+}
+
+function nameFor(state: CityState, who: number, tick: number): number {
+  return 1 + Math.floor(residentDraws(state.seed, who, STREAM.pets, tick)() * DOG_NAME_COUNT);
 }
 
 /** It has eaten out of `feeder`'s hand: it trusts its friend more each time, takes a new one with no dog at home when the last has stopped coming, and goes home with the one who has won it over unless she is on her way somewhere else. */
@@ -341,26 +407,16 @@ function hasEaten(state: CityState, dog: number, tick: number): void {
   const feeder = dogs.get(dog, DOG.feeder);
   dogs.set(dog, DOG.feeder, NOBODY);
   if (!isFreePerson(state, feeder)) return;
-  dogs.set(dog, DOG.fedTick, tick);
   const home = intAt(state, feeder, RESIDENT_INT.home);
-  const isForgotten = dogs.get(dog, DOG.friend) === NOBODY || tick - dogs.get(dog, DOG.friendTick) > REMEMBERS_TICKS;
-  if (isForgotten && !hasDog(state, home)) {
-    dogs.set(dog, DOG.friend, feeder);
-    dogs.set(dog, DOG.trust, 0);
-  }
-  const isFriend = dogs.get(dog, DOG.friend) === feeder;
-  if (isFriend) {
-    dogs.set(dog, DOG.trust, dogs.get(dog, DOG.trust) + 1);
-    dogs.set(dog, DOG.friendTick, tick);
-  }
+  const isWon = trustsMore(state, dog, feeder, !hasDog(state, home), tick);
   const x = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
   const z = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
   const canBringIt = intAt(state, feeder, RESIDENT_INT.place) === home || intAt(state, feeder, RESIDENT_INT.legPurpose) === PURPOSE.seekStray;
-  if (!isFriend || dogs.get(dog, DOG.trust) < TRUSTS_AT || !canBringIt || hasDog(state, home)) {
+  if (!isWon || !canBringIt || hasDog(state, home)) {
     noteMoment(state, feeder, EVENT_CODE.fedStray, nearestPlaceTo(state.index, x, z, NO_PLACE), tick);
     return;
   }
-  const name = 1 + Math.floor(residentDraws(state.seed, feeder, STREAM.pets, tick)() * DOG_NAME_COUNT);
+  const name = nameFor(state, feeder, tick);
   giveHome(state, dog, feeder);
   dogs.set(dog, DOG.name, name);
   dogs.set(dog, DOG.out, feeder);
@@ -393,12 +449,15 @@ export function stepDogs(state: CityState, tick: number): void {
     if (!dogs.isDog(dog)) continue;
     const isAsked = isWalkTime && (tick + dog * ASK_STEP) % ASK_EVERY_TICKS === 0;
     if (dogs.get(dog, DOG.owner) >= 0) {
-      if (dogs.get(dog, DOG.out) !== NOBODY) bringInWhenHome(state, dog, tick);
-      else {
+      if (dogs.get(dog, DOG.out) !== NOBODY) {
+        if (tick === dogs.get(dog, DOG.messTick)) relieve(state, dog, tick);
+        bringInWhenHome(state, dog, tick);
+      } else {
         passOn(state, dog, tick);
         if (isWalkTime && dogs.get(dog, DOG.owner) !== STREET) takeOut(state, dog, tick, isAsked);
       }
-    } else if (dogs.get(dog, DOG.feeder) !== NOBODY) {
+    } else if (dogs.get(dog, DOG.owner) !== STREET) continue;
+    else if (dogs.get(dog, DOG.feeder) !== NOBODY) {
       if (tick >= dogs.get(dog, DOG.feedUntil)) hasEaten(state, dog, tick);
     } else {
       if (isAsked) goToStray(state, dog, tick);

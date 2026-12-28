@@ -356,7 +356,7 @@ export class OpenWorldPlayers {
     for (let at = 0; at < frame.count; at++) {
       if (frame.kind[at] !== BODY_KIND.player || frame.id[at] === ownCar) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
-      walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
+      walkers.addBody(_target.x, _target.z, _target.vx, _target.vz, frame.id[at]);
     }
   }
 

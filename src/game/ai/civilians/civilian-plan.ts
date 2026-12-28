@@ -72,6 +72,7 @@ import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
+import { paceOnPhone } from "./society-phone.ts";
 import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
@@ -476,7 +477,9 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const byCar = owner !== NO_PLACE && planCarPath(state, resident, current, stand, destination, fearWeight);
   if (byCar) metres = measurePath(state, resident);
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
-  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * (purpose === PURPOSE.flee || purpose === PURPOSE.race ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : 1);
+  const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
+  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? paceOnPhone(state, resident, tick, purpose) : 1;
+  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
   clearWaits(state, resident);
   // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together walk.
   const ready = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);

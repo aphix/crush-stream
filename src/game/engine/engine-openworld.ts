@@ -62,6 +62,8 @@ import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
+import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
+import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
 import { type Bodies, type Holder, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
@@ -552,7 +554,7 @@ export class OpenWorldDirector {
     const poses = this.crowd!.poses;
     const id = poses.held[resident]!;
     if (id === HELD.none || poses.shown[resident] === 0) return false;
-    const slot = this.bodies?.slotOf(resident) ?? -1;
+    const slot = this.bodies?.drawn[resident] === 1 ? this.bodies.slotOf(resident) : -1;
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;
     return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
@@ -641,13 +643,23 @@ export class OpenWorldDirector {
     if (seconds > 0 || (this.ownPet !== civilian && this.doings?.handOn(civilian) !== true)) this.animals?.petted(civilian, seconds, x, z, liked);
   }
 
-  /** Animal `civilian`, if it is one and is at rest: where, and whether it is a dog. */
+  /** Player `player` holds out what he has in his hand (`HELD`) to animal `civilian`: a stray remembers whose food it was. Nothing happens on a client: the host hears of it as of his other doings. */
+  feedAnimal(civilian: number, held: number, player = this.ports.ownCarIndex()): void {
+    const { crowd } = this;
+    if (crowd === null || civilian < crowd.poses.count || heldItem(held).use !== "eat") return;
+    crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player));
+  }
+
+  /** Animal `civilian` (a resident, or a dog numbered after them), if it is one and is at rest: where, and whether it is a dog. */
   private animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean {
-    const poses = this.crowd?.poses;
-    if (poses === undefined || civilian >= poses.count || poses.shown[civilian] === 0 || poses.speed[civilian] !== 0) return false;
-    const species = poses.look[civilian]! >>> LOOK.speciesShift;
-    out.x = poses.x[civilian]!;
-    out.z = poses.z[civilian]!;
+    const { crowd } = this;
+    if (crowd === null) return false;
+    const poses = animalPoses(crowd, civilian);
+    const row = animalRow(crowd, civilian);
+    if (row >= poses.count || poses.shown[row] === 0 || poses.speed[row] !== 0) return false;
+    const species = poses.look[row]! >>> LOOK.speciesShift;
+    out.x = poses.x[row]!;
+    out.z = poses.z[row]!;
     out.dog = species === SPECIES.dog;
     return species !== SPECIES.person;
   }
@@ -849,7 +861,7 @@ export class OpenWorldDirector {
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.mindsSetting ?? this.mindsAuto, wallDt);
-    this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.held ?? null);
+    this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.drawn ?? null);
     if (this.players !== null && this.playersArt !== null) this.standInOwn(this.players, this.playersArt);
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
@@ -953,7 +965,7 @@ export class OpenWorldDirector {
   /** The player on foot is a body the crowd makes room round and can shove, as the ragdoll world's step has him: the same for every frame rate. */
   private feedWalkers(crowd: CivilianCrowd): void {
     crowd.walkers.clear();
-    if (this.ports.foot(this.foot)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ);
+    if (this.ports.foot(this.foot)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ, this.ports.ownCarIndex());
     this.law?.feedCops(crowd.walkers);
     this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds);
     this.medics?.feed(crowd.walkers);
@@ -1572,6 +1584,7 @@ export class OpenWorldDirector {
       slotOf: (car) => this.playerSlot(car),
       host: this.ports.bodies ?? null,
       pet: (civilian, seconds, x, z, liked) => this.stroke(civilian, seconds, x, z, liked),
+      feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
     });
     this.playersArt = this.ports.makeArt(MAX_CARS);
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);

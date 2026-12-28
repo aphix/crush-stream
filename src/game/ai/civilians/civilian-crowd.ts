@@ -154,7 +154,7 @@ export class CivilianCrowd {
       keepOverlaidOut(this.stoops, this.poses, this.separation);
     }
     liftWalkers(this.stoops, this.poses, this.separation);
-    this.dogs.fill(crowdSeconds, this.remote.state, this.poses, this.stoops);
+    this.dogs.fill(crowdSeconds, this.remote.state, this.poses, this.walkers, this.stoops);
     if (authority) {
       this.findPunches();
       this.findHits(cars, crowdSeconds);

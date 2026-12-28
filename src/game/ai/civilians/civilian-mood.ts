@@ -42,6 +42,7 @@ import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
 import { stressOf, workOutNeeds } from "./civilian-body.ts";
+import { phoneWords } from "./society-phone.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 
 /** Stress from this level on shows: the quarrelsome are annoyed by everything, the others worry. */
@@ -100,7 +101,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
   const family = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
-  return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}, feeling ${mood}`;
+  return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}${phoneWords(state, resident, tick)}, feeling ${mood}`;
 }
 
 export function historyText(state: CityState, code: number, subject: number): string {

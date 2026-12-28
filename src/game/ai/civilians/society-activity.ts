@@ -48,6 +48,8 @@ import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
+import { readFidget } from "./society-idle.ts";
+import { paceOnCall } from "./society-phone.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -760,6 +762,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
+    if (out.code === ACTIVITY.idle) readFidget(state, resident, seconds, out);
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
     if (out.code === ACTIVITY.none) readHand(state, resident, out);
     if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
@@ -784,6 +787,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   else {
     readIndoors(state, resident, place, out);
     if (out.placed) readRoomAct(state, resident, place, seconds, out);
+  }
+  if (out.code === ACTIVITY.idle) {
+    if (isOutdoorPurpose(purpose) && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
+    readFidget(state, resident, seconds, out);
   }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }

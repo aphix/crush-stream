@@ -45,8 +45,12 @@ const HOOK_HOLD_SECONDS = 6;
 const ON_STREET = 0.1;
 /** A footprint grown by this much (m) is a building: no body inside it, where the ragdoll world has no floor of its own. */
 const BUILDING_MARGIN = 0.4;
-/** What a civilian may be doing and keep her body: standing about, talking, bumped, flinching from a car, on the phone. The rest (a counter, a door, a seat, a fight, a car's door, an arrest) is posed against something a body cannot stand against. */
-const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.bump, ACTIVITY.recoil, ACTIVITY.phoneCall]);
+/** On her feet with time on her hands. */
+const STANDS_ABOUT: readonly number[] = [ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway];
+/** What a civilian may be doing and keep her body: standing about, bumped, flinching from a car. The rest (a counter, a door, a seat, a fight, a car's door, an arrest) is posed against something a body cannot stand against. */
+const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.bump, ACTIVITY.recoil, ...STANDS_ABOUT]);
+/** Standing about this long (s), a civilian with a body has turned the way she faces, and is drawn as the crowd poses her: a walker has no gestures. */
+const POSED_AFTER = 0.5;
 const NOBODY = -1;
 /** A body that was struck lies until the crowd's hospital has her (\`DOWNED_LIFE_SECONDS\`). */
 const LIES_SECONDS = DOWNED_LIFE_SECONDS;
@@ -151,6 +155,9 @@ export class OpenWorldBodies {
   private readonly bodyOf: Int16Array;
   private readonly resident: Int32Array;
   private readonly slot: Int32Array;
+  /** 1 for a civilian whose body is drawn (`held` but for those who stand about). */
+  readonly drawn: Uint8Array;
+  private readonly stoodFor: Float64Array;
   private readonly downFor: Float64Array;
   /** 1 for a body that fell or stumbled and has not yet rejoined her spot. */
   private readonly recovering: Uint8Array;
@@ -177,6 +184,8 @@ export class OpenWorldBodies {
     this.bodyOf = new Int16Array(capacity + PEOPLE_EXTRA).fill(NOBODY);
     this.resident = new Int32Array(size).fill(NOBODY);
     this.slot = new Int32Array(size).fill(NOBODY);
+    this.drawn = new Uint8Array(capacity);
+    this.stoodFor = new Float64Array(size);
     this.downFor = new Float64Array(size);
     this.recovering = new Uint8Array(size);
     this.way = new Float64Array(size * WAY_MOST * 2);
@@ -295,7 +304,11 @@ export class OpenWorldBodies {
   /** One step of \`dt\` s at crowd second \`seconds\`, after the crowd's: the bodies are steered to their civilians' spots, and the nearest civilians to (eyeX, eyeZ) that `sight` sees (null: all) are given bodies. */
   step(poses: CrowdPoses, eyeX: number, eyeZ: number, seconds: number, dt: number, sight: CrowdSight | null = null): void {
     this.seconds = seconds;
-    for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY) this.tend(body, poses, eyeX, eyeZ, dt);
+    for (let body = 0; body < this.size; body++) {
+      if (this.resident[body]! === NOBODY) continue;
+      this.tend(body, poses, eyeX, eyeZ, dt);
+      this.drawAs(body, poses);
+    }
     this.sinceSelect += dt;
     if (this.sinceSelect < SELECT_SECONDS) return;
     this.sinceSelect = 0;
@@ -325,7 +338,24 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY) this.release(body);
   }
 
+  /** Whoever has stood about for a moment is drawn as the crowd poses her, on the spot where her body stands: it is there to be met, and not drawn. */
+  private drawAs(body: number, poses: CrowdPoses): void {
+    const civilian = this.resident[body]!;
+    if (civilian === NOBODY || civilian >= this.held.length) return;
+    const slot = this.slot[body]!;
+    const isPosed = this.stoodFor[body]! >= POSED_AFTER && this.host.torso(slot, _torso);
+    if (isPosed === (this.drawn[civilian] === 1)) {
+      this.drawn[civilian] = isPosed ? 0 : 1;
+      this.host.veil(slot, isPosed);
+    }
+    if (!isPosed) return;
+    poses.x[civilian] = _torso.x;
+    poses.z[civilian] = _torso.z;
+  }
+
   private tend(body: number, poses: CrowdPoses, eyeX: number, eyeZ: number, dt: number): void {
+    const stoodFor = this.stoodFor[body]!;
+    this.stoodFor[body] = 0;
     if (this.followed[body] === 1) return this.follow(body);
     const civilian = this.resident[body]!;
     const slot = this.slot[body]!;
@@ -370,6 +400,7 @@ export class OpenWorldBodies {
     const pace = poses.speed[civilian]!;
     if (pace < STILL && lag < STAND_REACH) {
       this.host.steer(slot, yaw, 0);
+      if (!kept && this.host.steady(slot) && STANDS_ABOUT.includes(poses.activity[civilian]!)) this.stoodFor[body] = stoodFor + dt;
       return;
     }
     // Pulled from the walker's path, not the torso: the torso's step sway fed back through the pull swings her facing a few times a second.
@@ -472,7 +503,7 @@ export class OpenWorldBodies {
   private forget(body: number): void {
     const person = this.resident[body]!;
     this.bodyOf[person] = NOBODY;
-    if (person < this.held.length) this.held[person] = 0;
+    if (person < this.held.length) this.held[person] = this.drawn[person] = 0;
     this.resident[body] = NOBODY;
     this.slot[body] = NOBODY;
     this.followed[body] = 0;
@@ -483,6 +514,7 @@ export class OpenWorldBodies {
     this.resident[body] = person;
     this.slot[body] = slot;
     this.downFor[body] = 0;
+    this.stoodFor[body] = 0;
     this.recovering[body] = 0;
     this.wayCount[body] = 0;
     this.hookedUntil[body] = -Infinity;
@@ -490,7 +522,7 @@ export class OpenWorldBodies {
     this.followed[body] = 0;
     this.classOf[body] = OWN_CLASS;
     this.bodyOf[person] = body;
-    if (person < this.held.length) this.held[person] = 1;
+    if (person < this.held.length) this.held[person] = this.drawn[person] = 1;
   }
 
   /** A followed body goes where its record's target says (`followAnchor`); one the record has the walker stood again for is stood at the target in its kept look, and one the world no longer holds goes. */

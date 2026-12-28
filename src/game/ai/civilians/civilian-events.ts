@@ -45,6 +45,7 @@ import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, rais
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
+import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
 import { clearCues } from "./society-cues.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
@@ -133,6 +134,7 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  if (kind === EVENT_KIND.handFed) return state.dogs.isDog(dogOfSubject(subject));
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
@@ -219,6 +221,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
+  else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
