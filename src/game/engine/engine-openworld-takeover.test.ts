@@ -136,6 +136,35 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     expect(s.city.outs[0]).toBe("car 2 seat 0 fled");
   });
 
+  // mutation: sed -i '/^    this.takeovers.follow(from, to);/d' src/game/engine/engine-openworld-seats.ts
+  it("when the car drives on as another of the pool's while he fights for its wheel, then the next presses win him that one", () => {
+    const s = street(CALM);
+    s.stand(ME, THEIRS, DRIVER_SIDE);
+    s.seats.getIn(ME, THEIRS);
+    const other = s.cars.findIndex((_car, id) => id > THEIRS && !s.city.drivers.has(id));
+    s.city.drivers.set(other, s.city.drivers.get(THEIRS)!);
+    s.city.drivers.delete(THEIRS);
+    s.stand(ME, other, DRIVER_SIDE);
+    const before = s.seats.grip();
+    s.seats.carBecomes(THEIRS, other);
+    expect(s.city.manners.at(-1), "its driver's foot").toBe(`car ${other} stands`);
+    s.run(PRESS_EVERY_S);
+    expect(gripTold(s.seats.getIn(ME, other)), "more of the wheel than before").toBeGreaterThan(before);
+    s.run(PRESS_EVERY_S);
+    expect(s.press(ME, other, 8), "won").toBe(SEATS_NOTICE.none);
+    expect(s.sits(ME)).toBe(`car ${other} seat 0`);
+  });
+
+  // mutation: sed -i '/^    for (let actor = 0; actor < MAX_ACTORS; actor++) if (this.table.carOf(actor) === from) this.table.sit(/d' src/game/engine/engine-openworld-seats.ts
+  it("when the car drives on as another of the pool's with him beside the driver, then he sits beside her in that one", () => {
+    const s = street(CALM);
+    s.stand(ME, THEIRS, -DRIVER_SIDE);
+    s.seats.getIn(ME, THEIRS);
+    expect(s.sits(ME), "control: he rides along").toBe(`car ${THEIRS} seat 1`);
+    s.seats.carBecomes(THEIRS, THEIRS + 1);
+    expect(s.sits(ME)).toBe(`car ${THEIRS + 1} seat 1`);
+  });
+
   // mutation: sed -i 's/(driven ? DRIVEN_MAX_SPEED : ENTER_MAX_SPEED)/ENTER_MAX_SPEED/' src/game/engine/engine-openworld-seats.ts
   it("when the car rolls faster than a walk, then nobody opens its door", () => {
     const s = street(TIMID);
