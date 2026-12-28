@@ -112,7 +112,7 @@ export class MoverFleet {
     this.patrol = patrol;
     this.ambulance = ambulance;
     this.driver = driver;
-    this.planner = new RoutePlanner(context.network, context.spots);
+    this.planner = new RoutePlanner(context.network, context.spots, context);
     this.handles = Array.from({ length: size }, (_, slot) => new DrivenCar(first + slot, context.ports));
     this.routes = Array.from({ length: size }, () => new TripRoute());
     this.classes = Array.from({ length: size }, () => classStats("sedan"));
@@ -508,6 +508,7 @@ export class MoverFleet {
       const spot = (start + step) % spots.count;
       if (spots.stays[spot] === 1 || taken[spot] === 1) continue;
       if (from >= 0 && hypot2(spots.x[spot]! - spots.x[from]!, spots.z[spot]! - spots.z[from]!) < MIN_TRIP_METRES) continue;
+      if (this.planner.isTight(spot)) continue;
       if (unseen ? !spotUnseen(this.context, spot) : spotBlocked(this.context, spot)) continue;
       return spot;
     }
