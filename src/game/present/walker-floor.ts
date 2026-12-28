@@ -121,10 +121,10 @@ export class WalkFloor {
   rise = 0;
   private readonly footFloor = new Float64Array(2);
 
-  /** He stands with his torso centre at (`x`, `y`, `z`). */
-  reset(x: number, y: number, z: number): void {
+  /** He stands with his torso centre at (`x`, `y`, `z`), his feet on no less than `held` (m) where that is known. */
+  reset(x: number, y: number, z: number, held = NO_FLOOR): void {
     this.level = y - TORSO_HEIGHT;
-    const floor = this.under(x, z);
+    const floor = Math.max(held, this.under(x, z));
     if (floor !== NO_FLOOR) this.level = floor;
     this.footFloor.fill(this.level);
     this.rise = 0;

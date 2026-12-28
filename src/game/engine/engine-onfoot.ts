@@ -626,6 +626,7 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     if (!this.armed()) this.interact.release();
     this.steer.laden = this.hands.load.index >= 0;
+    this.steer.atDoor = this.reach;
     // Both hands on whoever holds on to his wheel.
     this.host.ragdolls.walker.holds(this.fights() ? HELD.litterBin : this.armed() || this.steer.laden ? this.hands.held : HELD.none, this.hands.use);
     this.overhear(wallDt);

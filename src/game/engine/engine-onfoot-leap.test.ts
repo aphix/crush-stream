@@ -85,7 +85,7 @@ describe("given the real engine in the open world, its player on foot on the roa
     }
   });
 
-  // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap.ts
+  // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap-plan.ts
   it("when he presses Space before a street bench, then he goes over it and stands on its far side, and the bench stands where it stood", () => {
     const { index, x, z, yaw } = beforeBench();
     rig.press("Space");
@@ -96,5 +96,29 @@ describe("given the real engine in the open world, its player on foot on the roa
     expect(rig.walker().state).toBe("stand");
     expect((at.x - x) * detSin(yaw) + (at.z - z) * detCos(yaw), "how far past its middle (m)").toBeGreaterThan(0.4);
     expect(rig.engine["race"].propKnocked(index), "it is knocked").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);/    if (this.laden) walker.sprints(this.atDoor);/' src/game/engine/engine-onfoot-steer.ts
+  it("when he only sprints at the bench, then he goes over it by himself and the others are told; at a run it stops him", () => {
+    const keys = rig.engine["keys"];
+    for (const sprints of [true, false]) {
+      const { x, z, yaw } = beforeBench();
+      rig.engine["view"].orbitAngle = yaw + Math.PI;
+      keys.add("KeyW");
+      if (sprints) keys.add("ShiftLeft");
+      let told = false;
+      for (let t = 0; t < 1; t += FRAME) {
+        rig.run(FRAME);
+        told ||= says() === DOING.leap;
+      }
+      keys.clear();
+      rig.run(1);
+      const at = rig.torso();
+      const past = (at.x - x) * detSin(yaw) + (at.z - z) * detCos(yaw);
+      const how = sprints ? "sprinting" : "at a run";
+      expect(rig.walker().state, how).toBe("stand");
+      expect(told, `${how}: the others hear of a leap`).toBe(sprints);
+      expect(past > 0, `${how}: past its middle, ${past.toFixed(2)} m`).toBe(sprints);
+    }
   });
 });

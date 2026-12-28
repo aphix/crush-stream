@@ -2,74 +2,16 @@ import { GRAVITY } from "../kernel/constants.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { NO_FLOOR } from "../world/ground.ts";
 import { PARTS } from "./ragdoll-body.ts";
-import { DIP, HANDS, HANDS_FROM, HIPS, JUMP, LAND, LEAP, LEAP_END, RUNNING } from "./walker-leap-moves.ts";
-import type { Reach } from "./walker-reach.ts";
+import { HIPS, LAND, LEAP, LEAP_END } from "./walker-leap-moves.ts";
+import { ASK_OVER, DEEP_RUNNING, ENDS, HOP_ON, KNOT, LeapPlan, OFF_EDGE, PAST_EDGE, STEP_OVER, VAULT_RISE } from "./walker-leap-plan.ts";
 
-/** Heights (m) over his feet: what is lower is a step; his waist, the most he vaults; his chest, the most he gets up on with one hand; where his fingers reach with a hop, the most he gets up on at all. */
-const STEP_OVER = 0.35;
-const WAIST = 1.15;
-const CHEST = 1.4;
-const FINGERS = 2.3;
-/** He goes over nothing deeper (m) than this from a stand and at a run (a car's hood), and not where the ground beyond lies more than this under his feet. */
-const DEEP_STANDING = 1;
-const DEEP_RUNNING = 2;
-const DROP_MOST = 3.5;
-/** He looks this far (m) ahead for what is in his way, and this much farther per m/s. */
-const LOOK = 0.8;
-const LOOK_PER_SPEED = 0.28;
-/** An edge is looked for this finely (m), and this far (m) past where his breadth meets something; what lies past it is read this finely (m). */
-const EDGE_STEP = 0.05;
-const EDGE_WITHIN = 0.5;
-const ACROSS_STEP = 0.08;
-/** Tops are looked for from this far (m) over the highest that would do. */
-const ASK_OVER = 0.15;
-/** Something ends where it falls this far (m) under its highest. */
-const ENDS = 0.3;
-
-/** The dip and the push of a standing jump take these long (s), a runner's push this. */
-const DIP_S = 0.12;
-const PUSH_S = 0.1;
-const RUN_PUSH_S = 0.06;
-/** A hop on the way somewhere goes at least this fast (m/s). */
-const HOP_ON = 2.2;
-/** With both hands full he leaves the ground at this share of his jump. */
-const LADEN = 0.6;
 /** In the air he changes his level speed by at most this much (m/s²). */
 const AIR_STEER = 3;
-
-/** His torso's centre passes this far (m) over a top with his knees up, and over one he leans on with a hand, low enough for the arm to reach it. */
-const OVER = 0.8;
-const OVER_ON_HAND = 0.56;
-/** His torso with his knees up reaches this far (m) up and down from its centre; under him this much (m) stays free over a top. */
-const TUCKED = 0.55;
-const FREE_UNDER = 0.13;
-/** His chest and shoulders are this far (m) up and down from a middle this far over his torso's centre. */
-const CHEST_UP = 0.2;
-/** He goes over at least this fast (m/s), and comes up to it this fast (m/s), more by this share of his speed, in no less than this long (s). */
-const VAULT_SPEED = 2.6;
-const VAULT_RISE = 3;
-const VAULT_RISE_SHARE = 0.35;
-const RISE_LEAST_S = 0.12;
-/** His torso's centre stays this far (m) off an edge until it is over it, and is past the far one by this much (m) before his legs come down. */
-const OFF_EDGE = 0.28;
-const PAST_EDGE = 0.35;
-/** He goes over only where nothing as high as his chest stands within this long (s) of his way beyond: else he would run into it, and gets up on what is before him. */
-const ROOM_BEYOND_S = 0.2;
 /** His legs are clear of a far edge this far (m) past it. */
 const LEGS_PAST = 0.65;
 /** Going over he keeps to his height at this rate (1/s), and gets back to his speed at this one (m/s²). */
 const KEEP_HEIGHT = 8;
 const KEEP_SPEED = 12;
-
-/** Hanging by his fingers his torso's centre is this far (m) under them; he pulls himself up at this speed (m/s), and steps in over the edge in this long (s). */
-const HANG = 0.8;
-const GRAB_S = 0.18;
-const PULL = 1.7;
-const STEP_IN_S = 0.3;
-/** On top he comes out of it with his torso's centre this high (m) over it, and stands up from there. */
-const CROUCH = 0.88;
-/** He stands this far (m) in from the edge, or as far in as there is room. */
-const STAND_IN = [0.32, 0.22, 0.12] as const;
 
 /** On his feet his torso's centre is this high (m) over them. */
 const STANDING = PARTS[0].c[1];
@@ -101,53 +43,26 @@ const WORD_PASTS = 64;
 /** A mirrored leap is brought to where it is told to be at this rate (1/s): under a tenth of a second, for records 15 a second. */
 const MIRROR_RATE = 14;
 
-/** A way's knots: when (s), how far along (m), how high (m), and both speeds (m/s) there. */
-const KNOT = 5;
-const KNOTS = 4;
-
 /**
  * Everything a walker does off the ground: a jump, a vault over what is no higher than his waist, a climb up onto what his fingers reach, and any fall. It says where his torso's centre is to be;
- * his own body, held to it by the walker's frame, meets the world as ever, so nothing here takes him through a solid. How he holds his limbs on the way is `LeapPose`'s.
+ * his own body, held to it by the walker's frame, meets the world as ever, so nothing here takes him through a solid. What he does about what is ahead is `LeapPlan`'s, how he holds his limbs on the way `LeapPose`'s.
  */
-export class Leap {
-  kind: number = LEAP.jump;
+export class Leap extends LeapPlan {
   /** On the way he planned (a dip, a vault's rise, a climb), across a top at its height, or in the air. */
   phase: "way" | "cross" | "air" = "air";
   /** Where his torso's centre is to be (m) and its speed (m/s). */
   readonly at = new Float64Array(3);
   readonly speed = new Float64Array(3);
-  /** Where it was when he left the ground, and the way he faces. */
-  readonly from = new Float64Array(3);
-  yaw = 0;
-  sin = 0;
-  cos = 1;
-  /** What his hands are free to do (`HANDS`), and the leg that goes ahead at a run (0 left, 1 right). */
-  hands: number = HANDS.both;
+  /** The leg that goes ahead at a run (0 left, 1 right). */
   lead = 0;
-  /** What he goes over or onto: how far ahead (m) of `from` its near and its far edge are, its top (m) and how far (m) that is over his feet. */
-  near = 0;
-  far = 0;
-  top = 0;
-  rise = 0;
   /** How far (m) he has come. */
   along = 0;
   /** How far (m) his feet are over what is under him in the air: Infinity over nothing. */
   above = Infinity;
-  private readonly reach: Reach;
-  private readonly knots = new Float64Array(KNOTS * KNOT);
-  private count = 0;
   private clock = 0;
-  /** After his way: across a top, in the air, or on his feet. */
-  private then: "cross" | "air" | "stand" = "air";
-  /** The speed (m/s) he goes over a top at, and whether he has been over it yet. */
-  private pace = 0;
-  private over = OVER;
+  /** Whether he has been over the top he crosses yet. */
   private wasOver = false;
   private hung = 0;
-
-  constructor(reach: Reach) {
-    this.reach = reach;
-  }
 
   /** The speed (m/s) he goes over the ground. */
   get level(): number {
@@ -199,161 +114,38 @@ export class Leap {
 
   /** He leaves the ground at (x, y, z), his torso's centre, his feet on `floor`, facing `yaw` at `speed` m/s with `asked` m/s wanted: over what is ahead, up onto it, or plainly up. */
   begin(x: number, y: number, z: number, yaw: number, floor: number, speed: number, asked: number, hands: number): void {
-    this.set(x, y, z, yaw, hands);
-    this.speed[0] = this.sin * speed;
-    this.speed[1] = 0;
-    this.speed[2] = this.cos * speed;
-    this.phase = "way";
-    if (!this.edgeAhead(floor, LOOK + LOOK_PER_SPEED * speed) || !(this.overIt(floor, speed) || this.ontoIt(floor, speed))) this.jump(speed, asked);
+    this.stand(x, y, z, yaw, hands);
+    this.planPress(floor, speed, asked);
+    this.goes(speed);
+  }
+
+  /** The same for one who sprints with his feet on `floor`: true when he takes what he runs at now (`planSprint`), over it or up onto it. */
+  takes(x: number, y: number, z: number, yaw: number, floor: number, speed: number, hands: number, atDoor: boolean): boolean {
+    if (!this.planSprint(x, y, z, yaw, floor, speed, hands, atDoor)) return false;
+    this.goes(speed);
+    return true;
   }
 
   /** The ground is gone from under him, or he lets go of what held him: he falls from (x, y, z) at (vx, vz) m/s, facing `yaw`. */
   drop(x: number, y: number, z: number, yaw: number, vx: number, vz: number, hands: number): void {
-    this.set(x, y, z, yaw, hands);
+    this.stand(x, y, z, yaw, hands);
+    this.goes(0);
     this.kind = LEAP.fall;
     this.phase = "air";
     this.speed[0] = vx;
-    this.speed[1] = 0;
     this.speed[2] = vz;
   }
 
-  private set(x: number, y: number, z: number, yaw: number, hands: number): void {
-    this.at[0] = this.from[0] = x;
-    this.at[1] = this.from[1] = y;
-    this.at[2] = this.from[2] = z;
-    this.yaw = yaw;
-    this.sin = detSin(yaw);
-    this.cos = detCos(yaw);
-    this.hands = hands;
-    this.count = this.clock = this.along = this.hung = this.rise = 0;
+  /** He leaves the ground at `speed` m/s for the way he planned. */
+  private goes(speed: number): void {
+    this.at.set(this.from);
+    this.speed[0] = this.sin * speed;
+    this.speed[1] = 0;
+    this.speed[2] = this.cos * speed;
+    this.phase = "way";
+    this.clock = this.along = this.hung = 0;
     this.above = Infinity;
     this.wasOver = false;
-  }
-
-  private knot(time: number, along: number, y: number, vAlong: number, vy: number): void {
-    const o = this.count++ * KNOT;
-    this.knots[o] = time;
-    this.knots[o + 1] = along;
-    this.knots[o + 2] = y;
-    this.knots[o + 3] = vAlong;
-    this.knots[o + 4] = vy;
-  }
-
-  private topAhead(along: number, from: number, to: number): number {
-    return this.reach.top(this.from[0]! + this.sin * along, this.from[2]! + this.cos * along, from, to);
-  }
-
-  /** Whether something over a step's height stands within `look` m before him: the edge of it straight ahead goes to `near`. */
-  private edgeAhead(floor: number, look: number): boolean {
-    const x = this.from[0]!;
-    const z = this.from[2]!;
-    const gap = this.reach.ahead(x, z, this.yaw, floor + STEP_OVER, floor + WAIST, 0.12, look);
-    if (gap >= look) return false;
-    for (let along = gap + EDGE_STEP / 2; along < gap + EDGE_WITHIN; along += EDGE_STEP) {
-      if (this.topAhead(along, floor + WAIST + ASK_OVER, floor) < floor + STEP_OVER) continue;
-      this.near = along;
-      return true;
-    }
-    return false;
-  }
-
-  /** Whether he gets clear `over` m over a top at `top` from `start` to `end` m ahead: up to there from where he is, and across, his knees up. Never over a course's wall: it keeps him in. */
-  private wayClear(top: number, over: number, start: number, end: number): boolean {
-    const y = this.from[1]!;
-    const x = this.from[0]! + this.sin * start;
-    const z = this.from[2]! + this.cos * start;
-    const passing = top + over;
-    if (this.reach.walled(this.from[0]!, this.from[2]!, this.from[0]! + this.sin * end, this.from[2]! + this.cos * end)) return false;
-    if (passing > y && this.reach.sweep(x, y, z, this.yaw, 0.17, 0.3, 0.1, 0, passing - y, 0) < 1) return false;
-    return this.reach.sweep(x, passing, z, this.yaw, 0.2, Math.min(TUCKED, over - FREE_UNDER), 0.12, this.sin * (end - start), 0, this.cos * (end - start)) === 1;
-  }
-
-  /** Plans the vault over what is ahead: no higher than his waist, no deeper than he can clear, with a floor beyond. False where there is none. */
-  private overIt(floor: number, speed: number): boolean {
-    const deepest = speed > RUNNING ? DEEP_RUNNING : DEEP_STANDING;
-    let crest = NO_FLOOR;
-    let beyond = Infinity;
-    this.far = 0;
-    for (let along = this.near; along <= this.near + deepest; along += ACROSS_STEP) {
-      beyond = this.topAhead(along, floor + WAIST + ASK_OVER, floor - DROP_MOST);
-      // It ends where the floor is again (a bench's seat behind its back is still the bench), or, deeper than he clears, where it first falls away.
-      if (beyond < floor + STEP_OVER) {
-        this.far = along;
-        break;
-      }
-      if (this.far === 0 && beyond < crest - ENDS) this.far = along;
-      crest = Math.max(crest, beyond);
-    }
-    if (this.far === 0 || beyond === NO_FLOOR || crest > floor + WAIST) return false;
-    if (crest > floor + HANDS_FROM && this.hands === HANDS.full) return false;
-    const before = this.near - OFF_EDGE;
-    this.over = crest > floor + HANDS_FROM ? OVER_ON_HAND : OVER;
-    if (!this.wayClear(crest, this.over, Math.min(0, before), this.far + PAST_EDGE)) return false;
-    this.pace = Math.max(speed, VAULT_SPEED);
-    const past = this.far + PAST_EDGE;
-    const room = ROOM_BEYOND_S * this.pace;
-    if (this.reach.sweep(this.from[0]! + this.sin * past, crest + this.over + CHEST_UP, this.from[2]! + this.cos * past, this.yaw, 0.2, CHEST_UP, 0.12, this.sin * room, 0, this.cos * room) < 1) return false;
-    this.kind = LEAP.vault;
-    this.top = crest;
-    this.rise = crest - floor;
-    const y = this.from[1]!;
-    const time = Math.max(RISE_LEAST_S, (crest + this.over - y) / (VAULT_RISE + VAULT_RISE_SHARE * speed), before / this.pace);
-    const mean = before / time;
-    this.knot(0, 0, y, Math.max(0, Math.min(speed, 3 * mean)), 0);
-    this.knot(time, before, Math.max(y, crest + this.over), Math.max(1, Math.min(this.pace, 1.6 * mean)), 0);
-    this.then = "cross";
-    return true;
-  }
-
-  /** Plans the climb up onto what is ahead: within his reach, with room to stand on it. False where there is none. */
-  private ontoIt(floor: number, speed: number): boolean {
-    const most = floor + (this.hands === HANDS.both ? FINGERS : this.hands === HANDS.one ? CHEST : HANDS_FROM);
-    let stand = NO_FLOOR;
-    let ask = 0;
-    let spot = 0;
-    // From waist height first: in a room the highest his fingers reach may be over the ceiling.
-    for (const height of [floor + WAIST, most]) {
-      ask = height + ASK_OVER;
-      for (let k = 0; k < STAND_IN.length && stand === NO_FLOOR; k++) {
-        spot = this.near + STAND_IN[k]!;
-        stand = this.reach.standTop(this.from[0]! + this.sin * spot, this.from[2]! + this.cos * spot, ask, floor + STEP_OVER);
-      }
-      if (stand !== NO_FLOOR) break;
-    }
-    if (stand === NO_FLOOR) return false;
-    const edge = Math.max(stand, this.topAhead(this.near + EDGE_STEP / 2, ask, floor));
-    const before = this.near - OFF_EDGE;
-    if (edge > most || !this.wayClear(edge, OVER, Math.min(0, before), spot)) return false;
-    this.kind = LEAP.climb;
-    this.top = edge;
-    this.rise = edge - floor;
-    const y = this.from[1]!;
-    const hops = this.rise < HANDS_FROM;
-    const going = hops ? Math.max(1.5, speed) : 1;
-    const grab = hops ? Math.max(y, edge + OVER) : Math.max(y, edge - HANG);
-    let clock = Math.max(GRAB_S, before / Math.max(HOP_ON, speed), (grab - y) / JUMP);
-    this.knot(0, 0, y, Math.max(0, Math.min(speed, (3 * before) / clock)), 0);
-    this.knot(clock, before, grab, hops ? going : 0, hops ? 0 : 1);
-    if (!hops) {
-      clock += (edge + OVER - grab) / PULL;
-      this.knot(clock, before + EDGE_STEP, edge + OVER, 0.6, 0.6);
-    }
-    this.knot(clock + (hops ? (spot - before) / going : STEP_IN_S), spot, stand + CROUCH, going, 0);
-    this.then = "stand";
-    return true;
-  }
-
-  private jump(speed: number, asked: number): void {
-    this.kind = LEAP.jump;
-    const y = this.from[1]!;
-    const up = this.hands === HANDS.full ? LADEN * JUMP : JUMP;
-    const going = asked > 0 ? Math.max(speed, Math.min(asked, HOP_ON)) : speed;
-    this.knot(0, 0, y, speed, 0);
-    if (speed < RUNNING) {
-      this.knot(DIP_S, (DIP_S * (speed + going)) / 2, y - DIP, going, 0);
-      this.knot(DIP_S + PUSH_S, (DIP_S * (speed + going)) / 2 + PUSH_S * going, y - DIP + (PUSH_S * up) / 2, going, up);
-    } else this.knot(RUN_PUSH_S, RUN_PUSH_S * speed, y + (RUN_PUSH_S * up) / 2, going, up);
-    this.then = "air";
   }
 
   /** One frame of `dt` s, his torso's centre at `body` as it is, wanting `asked` m/s along `heading`: how it ends (`LEAP_END`). */

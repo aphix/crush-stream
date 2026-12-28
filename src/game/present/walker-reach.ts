@@ -18,6 +18,8 @@ const _at = { x: 0, y: 0, z: 0 };
 const _turn = { x: 0, y: 0, z: 0, w: 1 };
 const _way = { x: 0, y: 0, z: 0 };
 const _span = new Float64Array(2);
+/** A heel stands this far (m) behind his middle, and a toe as far before it. */
+const HEEL = 0.12;
 
 /** Whether a way from `from` to `to` along one axis of a box of half extent `half` is within it, the share of it that is in `_span`. */
 function within(from: number, to: number, half: number): boolean {
@@ -51,6 +53,16 @@ export class Reach {
     return hit.timeOfImpact === 0 ? Infinity : from - hit.timeOfImpact;
   }
 
+  /** The highest top (m) under a man's feet at (x, z), facing `yaw`, between heights `from` and `to`: under his middle, a heel or a toe, so a gap no foot falls into (a car's between its shoulder and its cabin) is none; `NO_FLOOR` where there is none. */
+  footing(x: number, z: number, yaw: number, from: number, to: number): number {
+    let best = NO_FLOOR;
+    for (let foot = -1; foot <= 1; foot++) {
+      const top = this.top(x + detSin(yaw) * foot * HEEL, z + detCos(yaw) * foot * HEEL, from, to);
+      if (top !== Infinity) best = Math.max(best, top);
+    }
+    return best;
+  }
+
   /** The top (m) a man can stand on under (x, z) between heights `from` and `to`, with room over it for all of him; `NO_FLOOR` where there is none. */
   standTop(x: number, z: number, from: number, to: number): number {
     const top = this.top(x, z, from, to);
@@ -81,17 +93,18 @@ export class Reach {
     return this.world.intersectionWithShape(_at, _turn, this.box!, this.R!.QueryFilterFlags.EXCLUDE_SENSORS, SIGHT_GROUPS) === null;
   }
 
-  /** The speed (m/s, x and z) into `out` of what a man standing at (x, z), his soles at `y`, stands on: a car's, nothing for what is fixed. */
-  drift(x: number, y: number, z: number, out: Float64Array): void {
+  /** The speed (m/s, x and z) into `out` of what a man standing at (x, z), his soles at `y`, stands on: true and a car's, or false and nothing for what is fixed. */
+  drift(x: number, y: number, z: number, out: Float64Array): boolean {
     out[0] = out[1] = 0;
     const body = this.down(x, y + STAND_CLEAR, z, 2 * STAND_CLEAR)?.collider.parent() ?? null;
-    if (body === null || !body.isKinematic()) return;
+    if (body === null || !body.isKinematic()) return false;
     _at.x = x;
     _at.y = y;
     _at.z = z;
     const v = body.velocityAtPoint(_at);
     out[0] = v.x;
     out[1] = v.z;
+    return true;
   }
 
   /** Whether the way from (`fromX`, `fromZ`) to (`toX`, `toZ`) meets a course's wall at any height: the wall keeps him in, however he got over its top. */

@@ -43,6 +43,8 @@ export class OnFootSteer {
   private intentSeeded = false;
   /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
   laden = false;
+  /** A car's door is offered to him (the prompt): sprinting to it he does not go over the car. */
+  atDoor = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
   private turnHeading = 0;
   private turnLeft = 0;
@@ -161,5 +163,6 @@ export class OnFootSteer {
     const pace = this.pace(intent, reach);
     walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
     walker.ask();
+    if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);
   }
 }
