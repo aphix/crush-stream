@@ -1251,8 +1251,9 @@ describe("given a client hearing the host's ambulance through its event log", ()
   it("when the civilian was knocked down on a roof, then the medics kneel at the roof's height", () => {
     const world = knocked();
     const lay = world.harness.thrown.find((strike) => strike.guard === world.resident)!;
-    vi.spyOn(world.harness.director["crowd"]!, "takeStrikes").mockReturnValueOnce([{ ...lay, y: 9 }]);
+    const strikes = vi.spyOn(world.harness.director["crowd"]!, "takeStrikes").mockReturnValue([{ ...lay, y: 9 }]);
     heardStage(world, CALLED_CAR, AMBULANCE.coming);
+    strikes.mockRestore();
     heardStage(world, CALLED_CAR, AMBULANCE.loading);
     const { feetY } = world.harness.director["medics"]!.poses;
     for (const medic of [0, 1]) expect(feetY[medic], `medic ${medic}'s feet (m)`).toBe(9);

@@ -293,6 +293,8 @@ const MEETING_SEAT_TO_TABLE = 0.85;
 /** The office's desks by row: the back row keeps right of the service stair's strip along the left wall. */
 const OFFICE_FRONT_DESKS = [-4.2, -1.4, 1.4, 4.2] as const;
 const OFFICE_BACK_DESKS = [-3.2, -0.8, 1.6, 4] as const;
+/** The police station's back row leaves its left end free: the way from the street door to the cells passes the stair there. */
+const STATION_BACK_DESKS = [-1.4, 1.4, 4.2] as const;
 
 /** The office's ceiling lamps over its open floor: this many rows by this many columns. */
 const OFFICE_LAMP_GRID = 3;
@@ -321,7 +323,7 @@ function layoutDeskRoom(d: Draft, backDeep: number, backDesks: readonly number[]
 
 /** The police station: the desks stand in two rows with a way between them to the holding cells along the back, and the officers' flats are over it. */
 export function layoutStation(d: Draft): void {
-  const stair = layoutDeskRoom(d, 9.4, OFFICE_FRONT_DESKS);
+  const stair = layoutDeskRoom(d, 9.4, STATION_BACK_DESKS);
   layoutCells(d);
   layoutFlats(d, stair);
 }
@@ -337,7 +339,9 @@ function layoutCells(d: Draft): void {
     d.spineWall(0, middle - width / 2, front, d.back);
     d.put("bars", 0, front, middle, toStreet, { width: doorWidth, height: ceiling - doorTop, lift: doorTop });
     for (const end of [-1, 1] as const) {
-      d.put("bars", 0, front, middle + (end * (doorWidth + side)) / 2, toStreet, { width: side, height: ceiling });
+      // The bars end at the face of the wall they meet: half its thickness short, but for the last cell's far one, which is the room's own.
+      const run = end === 1 && cell === count - 1 ? side : side - PARTITION / 2;
+      d.put("bars", 0, front, middle + (end * (doorWidth + run)) / 2, toStreet, { width: run, height: ceiling });
       d.put("cot", 0, cotDeep(d.back), middle + end * cotAcross(d.half), end === 1 ? toLeft : toRight);
     }
     d.put("toilet", 0, d.back - FURNISHING.toilet.depth / 2, middle, toStreet);

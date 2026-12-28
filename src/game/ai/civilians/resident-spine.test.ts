@@ -97,7 +97,7 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
   });
 
   it("when an event or a walk colours a mood, then each code leaves the hand-kept mood and walks start after the last event", () => {
-    expect(VISIT_BASE, "first walk code").toBe(84);
+    expect(VISIT_BASE, "first walk code").toBe(BREAK_EVENT_CODE.brokeOut + 1);
     const moods = Array.from({ length: VISIT_BASE + OLD_PURPOSE_MOODS.length + 14 }, (_, code) => moodOfCode(code));
     const nights = NIGHT_LINES.map(([, mood]) => mood);
     expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...BREAK_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1]), "mood of each life log code").toBeUndefined();

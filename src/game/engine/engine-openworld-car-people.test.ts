@@ -20,9 +20,9 @@ import { CarPeople } from "./engine-openworld-car-people.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const PEOPLE = 150;
-/** The city is stepped in these seconds, up to this one: the morning's trips to school and work are in it. */
+/** The city is stepped in these seconds, from five in the morning up to this one, seven the next: a day's trips are in it, and at its end several people are at home with time for a round (from eleven until the evening nobody is). */
 const STEP = 0.5;
-const UNTIL = 900;
+const UNTIL = 1560;
 /** The pool's cars: the first few go about town, the rest are residents' own. */
 const FIRST_POOL = 8;
 const ABOUT = 4;
@@ -116,7 +116,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 
   // mutation: sed -i 's/^  for (let car = 0; car < MAX_CARS; car++) into.setCityCar(car, codes\[car\]!);/  void codes;/' src/game/net/seats-codec.ts
-  it("when fifteen minutes of trips have gone by, then guest and host had the same people in the same seats all the time, passengers among them, and so has one who joins now", () => {
+  it("when a day of trips has gone by, then guest and host had the same people in the same seats all the time, passengers among them, and so has one who joins now", () => {
     expect(apart.slice(0, 2), "moments they differ").toEqual([]);
     expect(passengers, "control: passengers seen").toBeGreaterThan(20);
     expect(seatsOf(host).length, "control: somebody sits somewhere now").toBeGreaterThan(0);
