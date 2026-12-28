@@ -106,13 +106,18 @@ export class CarPeople {
 
   /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
   occupantAt(carIndex: number, seat: number): number {
-    if (seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);
+    if (this.isHeldAt(carIndex, seat)) return this.inCustody(carIndex);
     const table = this.table();
     const code = table.cityCar(carIndex);
     if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;
     const resident = Math.floor(code / 2);
     if (code % 2 === 0) return this.at(resident, seat);
     return seat === SEAT_DRIVER ? this.namedAbout(resident) : NOBODY;
+  }
+
+  /** Whether somebody under arrest rides in `seat` of car `carIndex`, her hands cuffed behind her. */
+  isHeldAt(carIndex: number, seat: number): boolean {
+    return seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0;
   }
 
   /** Bit by bit, the seats of car `carIndex` people of the city sit in: no player gets one of them. */

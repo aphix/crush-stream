@@ -73,6 +73,18 @@ describe("given a sedan whose four seats are held by four players", () => {
     }
   });
 
+  // mutation: sed -i 's/riders.seat\[r\] === SEAT_DRIVER ? ARMS.wheel : restingArms(actor)/ARMS.wheel/' src/game/present/seated-drivers.ts
+  it("when they are drawn, then the one at the wheel holds it and the hands of the other three rest lower, over their own seats", () => {
+    const s = fullSedan();
+    draw(s, 1);
+    for (let actor = 0; actor < SEATS; actor++) {
+      const palm = s.drivers.mesh.partPoint(slotOf(s, actor), 3, new THREE.Vector3(-0.24, 0.72, 0), new THREE.Vector3()).applyMatrix4(s.toCabin);
+      const { y } = seatHip(CAR_STYLES.sedan, s.table.seatOf(actor), { x: 0, y: 0, z: 0 });
+      if (actor === 0) expect(palm.y - y, "the driver's palm over his hip (m)").toBeGreaterThan(0.2);
+      else expect(palm.y - y, `the palm of the player in seat ${actor} over his seat's hip (m)`).toBeLessThan(0.2);
+    }
+  });
+
   it("when the driver is a player the table holds, then the car's own driver is not drawn as well; with nobody seated it is", () => {
     const s = fullSedan();
     draw(s, 1);
