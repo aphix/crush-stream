@@ -42,9 +42,14 @@ export function restWeightAt(tick: number, startHour: number): number {
   return now + (next - now) * (into / TICKS_PER_GAME_HOUR);
 }
 
-/** Whether a resident resting at their own home is asleep at this rest weight. */
-export function sleepsAt(restWeight: number, resident: number): boolean {
-  return restWeight >= bedtimeOf(resident);
+/** The last bedtime rank asleep at this rest weight, a whole number: V8 does not box it. */
+export function lastRankAt(restWeight: number): number {
+  return Math.floor(((restWeight - BEDTIME_FROM) / (1 - BEDTIME_FROM)) * BEDTIME_RANKS);
+}
+
+/** Whether a resident resting at their own home is asleep when `lastRank` is the last rank that is. */
+export function sleepsAt(lastRank: number, resident: number): boolean {
+  return bedtimeRankOf(resident) <= lastRank;
 }
 
 /** The share of grown-ups under `OLD_AGE` who stay out late on a night, and on a Friday's or a Saturday's. */
@@ -121,8 +126,18 @@ export function keepsLateHours(state: CityState, resident: number, tick: number)
   return residentDraws(state.seed, resident, STREAM.late, day)() < (weekday === FRIDAY || weekday === FRIDAY + 1 ? LATE_SHARE_WEEKEND : LATE_SHARE);
 }
 
-/** The last bedtime rank asleep at the tick last asked for (`sleepsAt` of its rest weight, as a whole number V8 does not box): every resident at home asks it, every frame. */
+/** The last bedtime rank asleep at the tick last asked for: every resident at home asks it, every frame. One for everybody, one for those who live `NIGHT_SHIFT_HOURS` later. */
 const night = { tick: -1, startHour: -1, lastRank: 0 };
+const lateNight = { tick: -1, startHour: -1, lastRank: 0 };
+
+function lastRankAsleep(kept: typeof night, tick: number, startHour: number): number {
+  if (kept.tick !== tick || kept.startHour !== startHour) {
+    kept.tick = tick;
+    kept.startHour = startHour;
+    kept.lastRank = lastRankAt(restWeightAt(tick, startHour));
+  }
+  return kept.lastRank;
+}
 
 /** The pirate radio is on the air for this many hours (game) from `RADIO_HOUR`. */
 const ON_AIR_HOURS = 3;
@@ -140,13 +155,7 @@ export function isAsleep(state: CityState, resident: number, tick: number): bool
   const { ints } = state;
   if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]! || isOnAir(state, resident, tick)) return false;
   const later = hoursLater(state, resident);
-  if (later > 0) return sleepsAt(restWeightAt(tick - later * TICKS_PER_GAME_HOUR, state.startHour), resident);
-  if (night.tick !== tick || night.startHour !== state.startHour) {
-    night.tick = tick;
-    night.startHour = state.startHour;
-    night.lastRank = Math.floor(((restWeightAt(tick, state.startHour) - BEDTIME_FROM) / (1 - BEDTIME_FROM)) * BEDTIME_RANKS);
-  }
-  return bedtimeRankOf(resident) <= night.lastRank;
+  return sleepsAt(lastRankAsleep(later === 0 ? night : lateNight, tick - later * TICKS_PER_GAME_HOUR, state.startHour), resident);
 }
 
 /** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */
