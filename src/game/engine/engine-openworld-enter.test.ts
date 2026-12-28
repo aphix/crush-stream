@@ -20,6 +20,7 @@ const CAR_LENGTH_M = 5;
 const MINUTE_S = 60;
 const DRIVE_S = 2;
 const DROVE_OFF_M = 3;
+const CLEAR_M = 20;
 /** How far (m) behind his own car the traffic's car on a trip stands in the row that holds Enter. */
 const TRIP_CAR_BEHIND_M = 5.5;
 /** A resident's empty car counts as this much (m) farther than one of nobody's. */
@@ -130,8 +131,15 @@ describe("given the real engine in the open world, its player out of his car wit
     const car = rig.cars()[target]!;
     expect(car.group.visible && !car.stored, `still on the street, not put away (${place()})`).toBe(true);
     const before = car.group.position.clone();
+    // Nobody is parked in the space before him; they are back in theirs, and his car in its own, for the rows that follow.
+    const stood = rig.cars().flatMap((other, id) => {
+      const { x, z } = other.group.position;
+      return id === target || (!other.stored && hypot2(x - before.x, z - before.z) < CLEAR_M) ? [{ id, other, x, z, yaw: other.yaw }] : [];
+    });
+    for (const { id } of stood) if (id !== target) rig.place(id, before.x + 100 + 8 * id, before.z + 100);
     rig.hold("KeyW", DRIVE_S);
     expect(hypot2(car.group.position.x - before.x, car.group.position.z - before.z), "he drove it off").toBeGreaterThan(DROVE_OFF_M);
+    for (const { other, x, z, yaw } of stood) other.spawnFacing(x, z, yaw, 0);
   });
 
   it("when he has got into another car, then he is the same person in it: the driver drawn in it and the one thrown from it are his, not the seed's driver of that car", () => {

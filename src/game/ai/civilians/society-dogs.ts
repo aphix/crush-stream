@@ -156,7 +156,7 @@ function placeOfCat(state: CityState, home: number): number {
 }
 
 /** Whether the dog of `home` has been indoors for so long that somebody should see to it. */
-function isDogWaiting(state: CityState, home: number, tick: number): boolean {
+export function isDogWaiting(state: CityState, home: number, tick: number): boolean {
   const { dogs } = state;
   for (let dog = 0; dog < dogs.capacity; dog++) {
     if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
