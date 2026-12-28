@@ -898,7 +898,7 @@ export class CrashEngine extends EngineGarage {
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
-          delivered: (x, z, yaw) => this.onFoot.deliver(x, z, yaw),
+          delivered: (x, z, yaw) => this.onFoot.deliver(x, z, yaw, this.openWorld.heldAt(x, z)),
         },
         sirens: (id, on) => {
           const car = this.cars[id];
@@ -1627,11 +1627,12 @@ export class CrashEngine extends EngineGarage {
 
   /** Once a frame: the gun laid in the player's right hand (part 5, the one the ARM_R / ELBOW_R motors drive) with its barrel at what his aim is on (or on the lay of his last shot while its flash shows), and the tip the tracers start from; hidden with no gun in hand. */
   private poseHandGun(dt: number): void {
-    const { arms, hands, interact } = this.onFoot;
+    const { arms, hands, interact, cell } = this.onFoot;
     this.openWorld.armsHeld(hands.held);
     const { walker } = this.ragdolls;
     const leaps = walker.state === "leap";
-    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
+    if (cell.index >= 0) this.openWorld.ownDoes(DOING.cell, cell.index);
+    else this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
     const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;

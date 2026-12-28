@@ -51,6 +51,7 @@ import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
+import { readCell } from "./society-cells.ts";
 import { readFidget } from "./society-idle.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { LEFT_ROOF, readRoofStay, ROOF_STAY } from "./society-roof.ts";
@@ -787,7 +788,11 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   // Whole, as every tick it is held against is: V8 hands a whole number down unboxed.
   const tick = Math.floor(seconds * DECISION_HZ);
-  if ((ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
+  if ((ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
+    readCell(state, resident, seconds, out);
+    return;
+  }
+  if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
   if (isOutOfCar(state, resident, seconds)) {
     readOutOfCar(state, resident, seconds, out);
     return;

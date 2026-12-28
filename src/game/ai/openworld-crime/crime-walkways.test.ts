@@ -68,6 +68,7 @@ class Scene {
         return true;
       },
       legDepartSeconds: () => 0,
+      held: () => false,
       onStreet: (_resident, out: Walk) => {
         out.x = 0;
         out.z = 0;

@@ -16,6 +16,8 @@ export type DoorOpeners = {
   others: DoorPoses[];
   /** 1 at the map index of each place that is shut now (a wreck, or outside its hours), null where nothing says. */
   closed: Uint8Array | null;
+  /** 1 for each of the police station's cells whose door stands open; absent or null: all are shut. */
+  cells?: Uint8Array | null;
   /** Bodies the hook holds, wherever they stand: the interior around each keeps its floor for the physics (`InteriorSet.update`); absent: none. */
   pinned?: PinnedSpots;
 };

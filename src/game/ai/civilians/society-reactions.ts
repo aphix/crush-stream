@@ -53,6 +53,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { clearCues } from "./society-cues.ts";
+import { freeCell } from "./society-custody.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -472,6 +473,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
   ints[base + RESIDENT_INT.nextDecisionTick] = struck + ticks;
+  ints[base + RESIDENT_INT.cell] = freeCell(state, struck);
   ints[base + RESIDENT_INT.flags] |= FLAG.custody;
   keepNeeds(state, resident);
   noteSleep(state, resident, ageOf(state, resident, dayOf(struck, state.startHour)));

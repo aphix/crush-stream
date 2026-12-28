@@ -620,12 +620,12 @@ export class FootLaw {
     this.hooks.closed(caseIndex);
   }
 
-  /** A held resident is shown again once a walk begins that started after the hold. */
+  /** A held resident is shown again once the society has them in custody, or a walk begins that started after the hold. */
   private releaseHeld(): void {
     const { table, source } = this;
     for (let at = 0; at < table.heldResident.length; at++) {
       const resident = table.heldResident[at]!;
-      if (resident >= 0 && source.legDepartSeconds(resident) >= table.heldSince[at]!) table.heldResident[at] = -1;
+      if (resident >= 0 && (source.held(resident) || source.legDepartSeconds(resident) >= table.heldSince[at]!)) table.heldResident[at] = -1;
     }
   }
 }

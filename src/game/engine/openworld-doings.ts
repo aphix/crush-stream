@@ -70,7 +70,7 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none || doing === DOING.leap) return true;
+    if (doing === DOING.none || doing === DOING.leap || doing === DOING.cell) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
@@ -166,7 +166,7 @@ export class OpenWorldDoings {
     const { players } = this.world;
     const place = players.armsPlace[car]!;
     const doing = place.posture === BODY_POSTURE.stand ? players.doing[car]! : DOING.none;
-    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap ? -1 : doing * TARGETS + players.doingAt[car]!;
+    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap || doing === DOING.cell ? -1 : doing * TARGETS + players.doingAt[car]!;
     const figure = this.figures[car]!;
     if (now < 0) this.ran[car] = -1;
     if (!figure.active && now >= 0 && now !== this.ran[car]) this.begin(car, doing, players.doingAt[car]!, now);

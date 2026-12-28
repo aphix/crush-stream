@@ -51,8 +51,9 @@ export const FACADE = {
   warehouse: { roughness: 0.9, metalness: 0.1, tints: [0xffffff, 0xe8d8d0, 0xd8c8c0, 0xf0e0d0, 0xc8c0b8], mix: { city: 0, park: 0, desert: 0, dirt: 4, circuit: 2, none: 0 }, home: null, roofs: [1, 0, 0, 0, 4] },
   farm: { roughness: 0.92, metalness: 0.02, tints: [0xffffff, 0xf0d8d0, 0xe0c0a8, 0xd0b8a0, 0xb8c0c8], mix: { city: 0, park: 3, desert: 0, dirt: 2, circuit: 0, none: 0 }, home: null, roofs: [0, 1, 0, 0, 3] },
   rowhouse: { roughness: 0.8, metalness: 0.03, tints: PASTELS, mix: { city: 3, park: 1, desert: 0, dirt: 0, circuit: 0, none: 3 }, home: null, roofs: [2, 3, 3, 0, 0] },
-  rowbrick: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf3dccd, 0xe2c2ae, 0xf0d0b8, 0xd9b8a8], mix: NAMED_ONLY, home: null, roofs: [2, 1, 3, 0, 0] },
-  rowpainted: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf0f4ea, 0xe8ecf0, 0xf4e8e0], mix: NAMED_ONLY, home: null, roofs: [2, 1, 3, 0, 0] },
+  // One walks on these flat roofs: tar and slate, no tile.
+  rowbrick: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf3dccd, 0xe2c2ae, 0xf0d0b8, 0xd9b8a8], mix: NAMED_ONLY, home: null, roofs: [3, 0, 3, 0, 0] },
+  rowpainted: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf0f4ea, 0xe8ecf0, 0xf4e8e0], mix: NAMED_ONLY, home: null, roofs: [3, 0, 3, 0, 0] },
   coffee: { roughness: 0.8, metalness: 0.05, tints: [0xffffff, 0xf6f2ea, 0xeef2f0], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
   bar: { roughness: 0.85, metalness: 0.05, tints: [0xffffff, 0xeeeeee, 0xf4eeee], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
   office: { roughness: 0.4, metalness: 0.2, tints: [0xffffff, 0xe6eef4, 0xf0f4f4], mix: NAMED_ONLY, home: null, roofs: [3, 0, 0, 0, 1] },

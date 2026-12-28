@@ -11,6 +11,7 @@ import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { BLEND_SECONDS } from "../present/walker-camera.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { nearestRoad } from "./engine-headless.test-util.ts";
+import { CELL_STAY_S } from "./engine-onfoot-cell.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** Long enough after a reset for what it did to show (s). */
@@ -45,6 +46,11 @@ const TOO_FAST_MPS = 8;
 const STILL_ROLLS_MPS = 4;
 /** A guest's start car stands this far (m) or more from its start: a reset of it would show. */
 const OFF_ITS_START_M = 20;
+/** Set down at the station's door he is held in one of its cells, and let out of it by now (s); the cells are within this far (m) of the door. */
+const SERVED_S = CELL_STAY_S + 0.5;
+const IN_STATION_M = 16;
+/** The law sets him down so far (m) from the station's door that he is not held in it. */
+const ALONG_STREET_M = 4.5;
 /** The car he left is on the road within this far of the station's door (m): `roadSpotNear`'s reach and a road's width. */
 const KERB_WITHIN_M = 60;
 
@@ -189,16 +195,24 @@ describe("given the real engine on the open world, the player on foot on the par
       law().taken(1);
       rig.run(0.3);
       law().delivered(door().x, door().z, Math.PI / 2);
-      rig.run(0.5);
+      rig.run(SERVED_S);
     }
 
-    it("when he is set down, then his walker stands at the door on foot and the seat is back on his own car", () => {
+    /** As `delivered`, on the pavement a little along from the station: he is free at once. */
+    function deliveredAlongTheStreet(): void {
+      busted();
+      law().taken(1);
+      rig.run(0.3);
+      law().delivered(door().x - ALONG_STREET_M, door().z, Math.PI / 2);
+    }
+
+    it("when he is set down and let out of his cell, then his walker is on foot in the station and the seat is back on his own car", () => {
       delivered();
       const seat = rig.engine["seat"];
       const at = rig.torso();
       expect(rig.phase(), "on foot").toBe("onFoot");
       expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
-      expect(hypot2(at.x - door().x, at.z - door().z), "at the station's door").toBeLessThan(SET_DOWN_M * 2);
+      expect(hypot2(at.x - door().x, at.z - door().z), "in the station").toBeLessThan(IN_STATION_M);
       expect(seat.carIndex, "the car he may get back into is his own").toBe(0);
       expect(rig.away(), "his own car").toBe(0);
     });
@@ -241,14 +255,14 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(hypot2(own.x - door().x, own.z - door().z), "his own car is by the station (m)").toBeLessThan(KERB_WITHIN_M);
       expect(nearestRoad(rig.engine, own.x, own.z).distance, "off the road's centre line (m)").toBeLessThan(1);
       expect(car().crashed, "his own car is a wreck").toBe(false);
-      rig.run(0.5);
+      rig.run(SERVED_S);
       const at = rig.torso();
       expect(rig.phase(), "on foot").toBe("onFoot");
-      expect(hypot2(at.x - door().x, at.z - door().z), "at the station's door (m)").toBeLessThan(SET_DOWN_M * 2);
+      expect(hypot2(at.x - door().x, at.z - door().z), "in the station (m from its door)").toBeLessThan(IN_STATION_M);
       expect(rig.away(), "the car he may get back into").toBe(0);
       expect(rig.engine["seat"].carIndex, "the car the seat is on").toBe(0);
       expect(rig.engine["desk"].table.driverOf(RIDDEN), "who drives the car he rode in").toBe(OTHER);
-      expect(ridden.distanceTo(where), "half a second on: how far the car he rode in moved (m)").toBeLessThan(STAYS_M);
+      expect(ridden.distanceTo(where), "once he is let out: how far the car he rode in moved (m)").toBeLessThan(STAYS_M);
     }
 
     it("when he is arrested on foot after a ride in another player's car and set down, then his own car is brought to him, repaired, and the other player's stays where it is", () => {
@@ -334,14 +348,14 @@ describe("given the real engine on the open world, the player on foot on the par
       const where = car().group.position.clone();
       law().delivered(door().x, door().z, Math.PI / 2);
       expect(car().group.position.distanceTo(where), "how far the car moved (m)").toBe(0);
-      rig.run(0.5);
+      rig.run(SERVED_S);
       const at = rig.torso();
       expect(rig.phase(), "on foot").toBe("onFoot");
-      expect(hypot2(at.x - door().x, at.z - door().z), "at the station's door (m)").toBeLessThan(SET_DOWN_M * 2);
+      expect(hypot2(at.x - door().x, at.z - door().z), "in the station (m from its door)").toBeLessThan(IN_STATION_M);
       expect(table.driverOf(0), "who drives the car").toBe(OTHER);
       expect(table.carOf(0), "the car he sits in").toBe(-1);
       expect(rig.engine["awayCar"](), "the car held on its brakes for him").toBe(-1);
-      expect(car().group.position.distanceTo(where), "half a second on: how far the car moved (m)").toBeLessThan(STAYS_M);
+      expect(car().group.position.distanceTo(where), "once he is let out: how far the car moved (m)").toBeLessThan(STAYS_M);
     });
 
     /** A guest took a car from the street, drove it to the lawn and left it there a wreck; what the host's law does with it as his custody ends, and how far (m) that moved it and his start car. */
@@ -415,7 +429,7 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(movedStart(), "how far his start car moved (m)").toBe(0);
     });
 
-    it("when this machine is a guest's and he is set down, then his car is not moved here (the host places it) and he stands at the door on foot", () => {
+    it("when this machine is a guest's and he is set down and let out, then his car is not moved here (the host places it) and he is on foot in the station", () => {
       // He is out of his car before this machine becomes a guest's: a guest's get-out waits for its host, and this row is about the set-down.
       rig.getOut();
       const net = rig.engine["net"];
@@ -427,18 +441,19 @@ describe("given the real engine on the open world, the player on foot on the par
         law().taken(1);
         rig.run(0.3);
         law().delivered(door().x, door().z, Math.PI / 2);
-        rig.run(0.5);
+        rig.run(SERVED_S);
         expect(car().group.position.distanceTo(left), "his car stays where it was (m)").toBeLessThan(SET_DOWN_M);
         expect(rig.phase(), "on foot").toBe("onFoot");
-        expect(hypot2(rig.torso().x - door().x, rig.torso().z - door().z), "at the station's door").toBeLessThan(SET_DOWN_M * 2);
+        expect(hypot2(rig.torso().x - door().x, rig.torso().z - door().z), "in the station (m from its door)").toBeLessThan(IN_STATION_M);
       } finally {
         if (was === undefined) Reflect.deleteProperty(net, "role");
         else Object.defineProperty(net, "role", was);
       }
     });
 
-    it("when he is set down, then the controls are his again: he walks, and he gets back into his car", () => {
-      delivered();
+    it("when he is set down away from the station, then the controls are his again at once: he walks, and he gets back into his car", () => {
+      deliveredAlongTheStreet();
+      rig.run(0.5);
       const set = rig.torso();
       rig.hold("KeyW", 1);
       expect(rig.torso().distanceTo(set), "the walking keys walk him").toBeGreaterThan(STAYS_M);
@@ -459,7 +474,7 @@ describe("given the real engine on the open world, the player on foot on the par
       const keys = rig.engine["keys"];
       keys.add("KeyW");
       keys.add("KeyD");
-      law().delivered(door().x, door().z, Math.PI / 2);
+      law().delivered(door().x - ALONG_STREET_M, door().z, Math.PI / 2);
       // The first frame on foot adopts the orbit from the car's camera after he has walked on the one before; the blend runs on from there.
       rig.run(FRAME);
       view["onPointerDown"](press("pointerdown"));

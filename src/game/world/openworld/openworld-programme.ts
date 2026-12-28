@@ -73,7 +73,7 @@ const COFFEE_BEAN: Venue = { ...NARROW_SHOP, name: "Bean There Cafe", style: "co
 const INSURANCE: Venue = { ...SHOP, name: "Pennworth Insurance & Realty", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };
 const LAW_OFFICE: Venue = { ...SHOP, name: "Lowell & Pratt Law Offices", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };
 /** The police station: two lots of a Moore St face, an office's kit, open all hours; private (no one works or visits there but the arrested), and where the law takes them. */
-const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style: "office", kind: PLACE_KIND.work, sector: SECTOR.police, interior: "office" };
+const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style: "office", kind: PLACE_KIND.work, sector: SECTOR.police, interior: "station" };
 
 /**
  * Two landmarks from the owner's Philadelphia photographs (`refs/philly/02`): a rough-stone church three lots wide, and a modern four-storey infill two lots wide, white and grey with tall vertical

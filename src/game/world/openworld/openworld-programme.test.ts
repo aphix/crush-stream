@@ -130,9 +130,9 @@ describe("given the programme's businesses on the map", () => {
 describe("given the police station on the map", () => {
   const station = playable.find((place) => place.name === PLACE_NAMES.policeStation);
 
-  it("when the station is read, then it is a two-lot office building with an office interior and a door on the street, open at every hour", () => {
+  it("when the station is read, then it is a two-lot office building with a station's interior and a door on the street, open at every hour", () => {
     must(station, "the station is on the map");
-    expect(station.interior, "its interior").toBe("office");
+    expect(station.interior, "its interior").toBe("station");
     expect(station.style, "its facade").toBe("office");
     expect(station.sector, "its trade").toBe(SECTOR.police);
     expect(station.hours, "opening hours (none: always open)").toBeUndefined();

@@ -1,3 +1,4 @@
+import type { Cell } from "./openworld-cells.ts";
 import type { RoofSolids, WayUp } from "./openworld-ways-up.ts";
 
 export const PLACE_KIND = { home: 0, work: 1, food: 2, shop: 3, hangout: 4, hide: 5, transit: 6 } as const;
@@ -34,7 +35,7 @@ export const SECTOR = {
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station";
 
 /** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
 export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;
@@ -97,6 +98,8 @@ export type Place = {
   openSides?: number;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
+  /** The police station's holding cells. */
+  cells?: readonly Cell[];
   /** How its roof is reached (`WAY`). Absent: it is not. */
   wayUp?: WayKind;
   /** Game hours the place is open, [from, to); `to` below `from` wraps past midnight. Absent: always open. */
@@ -134,6 +137,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     openSides: place.openSides,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
+    cells: place.cells,
     hours: place.hours,
   };
 }
