@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { isSmall } from "../ai/civilians/crowd-poses.ts";
@@ -99,6 +100,8 @@ describe("given the real engine in the open world, the hook in hand and a civili
     poses.z[c] = house!.z;
     poses.feetY[c] = floor;
     poses.speed[c] = 0;
+    // She stands: seated, her chest is below the sight line.
+    poses.activity[c] = ACTIVITY.idle;
     const eye = new THREE.Vector3(house!.x - EYE_FROM_CHEST_M, floor + CHEST_HEIGHT, house!.z);
     expect(rig.engine["ragdolls"]["boxList"].length, "control: no house's floors held yet").toBe(0);
     fire(eye, new THREE.Vector3(house!.x, floor + CHEST_HEIGHT, house!.z));

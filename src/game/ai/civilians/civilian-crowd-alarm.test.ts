@@ -4,7 +4,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEED, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS, AMBULANCE_RETRIES, AMBULANCE_RETRY_SECONDS, CRASH_LOCKOUT_SECONDS, DANGER_CONFIRM_SECONDS, DANGER_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
@@ -164,7 +164,22 @@ function runDown(): RunDown {
     crowd.step(seconds, [car], true);
     if (triplesOf(crowd, EVENT_KIND.knock).length > 0) break;
   }
+  for (let other = 0; other < crowd.state.capacity; other++) if (other !== resident) settle(crowd, other, crowd.state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, NEED.rest);
   return { crowd, resident, hitSeconds: seconds, spotX: crowd.poses.x[resident]!, spotZ: crowd.poses.z[resident]!, calls };
+}
+
+/** `resident` is at `place` for `purpose` from now, for the rest of the test. */
+function settle(crowd: CivilianCrowd, resident: number, place: number, purpose: number): void {
+  const { ints } = crowd.state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const now = tickAt(crowd.crowdSeconds);
+  ints[base + RESIDENT_INT.place] = place;
+  ints[base + RESIDENT_INT.fromPlace] = place;
+  ints[base + RESIDENT_INT.departTick] = now;
+  ints[base + RESIDENT_INT.arriveTick] = now;
+  ints[base + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
+  ints[base + RESIDENT_INT.pathCount] = 0;
+  ints[base + RESIDENT_INT.legPurpose] = purpose;
 }
 
 /** Puts a living, free civilian (not the one down) out on the stoop at the door nearest the spot, from now, for the rest of the test: someone to phone. */
@@ -180,18 +195,11 @@ function putSomeoneOut(down: RunDown): number {
       nearest = place;
     }
   }
-  const now = tickAt(down.crowd.crowdSeconds);
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     const free = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.species] === SPECIES.person && (state.ints[base + RESIDENT_INT.flags]! & (FLAG.cast | FLAG.hurt | FLAG.custody)) === 0;
     if (!free || resident === down.resident) continue;
-    state.ints[base + RESIDENT_INT.place] = nearest;
-    state.ints[base + RESIDENT_INT.fromPlace] = nearest;
-    state.ints[base + RESIDENT_INT.departTick] = now;
-    state.ints[base + RESIDENT_INT.arriveTick] = now;
-    state.ints[base + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
-    state.ints[base + RESIDENT_INT.pathCount] = 0;
-    state.ints[base + RESIDENT_INT.legPurpose] = PURPOSE.stoopSit;
+    settle(down.crowd, resident, nearest, PURPOSE.stoopSit);
     return resident;
   }
   throw new Error("no free civilian to put out");

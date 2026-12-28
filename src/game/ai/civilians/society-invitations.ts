@@ -17,7 +17,7 @@ import { bondAt, FRIEND_BOND, FRIEND_SLOTS, friendAt } from "./society-friends.t
 import { GROUP, GROUP_MOST, isKeptAway, joinGroup, type Group } from "./society-groups.ts";
 import { shiftStartOf } from "./society-hours.ts";
 import { HUNGRY, moneyOf, payerOf } from "./society-meals.ts";
-import { eatOut, paceOf, pickPlace } from "./society-outings.ts";
+import { eatOut, homeAgainTick, paceOf, pickPlace } from "./society-outings.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { isSpokenFor } from "./society-school.ts";
 import { DRINKING_AGE } from "./society-table.ts";
@@ -247,15 +247,18 @@ function isSmallChild(state: CityState, resident: number, day: number): boolean 
   return intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && ageOf(state, resident, day) < ALONE_AGE;
 }
 
-/** Those of the household who are elsewhere join `group` and set out for its table, if they can be there soon enough after the others, who walk `walk` ticks: how long (ticks) the last of them is waited for, -1 when none comes. */
-function callToTable(state: CityState, walk: number, tick: number): number {
+/**
+ * Those of the household who are elsewhere join `group` and set out for its table, if they can be there soon enough after the others, who walk `walk` ticks and would be home `spare` ticks sooner than they have to be: how long
+ * (ticks) the last of them is waited for, -1 when none comes.
+ */
+function callToTable(state: CityState, walk: number, spare: number, tick: number): number {
   let latest = -1;
   for (let at = 1; at <= gathered.elsewhere; at++) {
     const other = party[GROUP_MOST - at]!;
     const leaves = soonestAway(state, other, tick);
     const walks = walkTicks(state, other, intAt(state, other, RESIDENT_INT.place), group.place, tick);
     const behind = leaves - tick + walks - walk;
-    if (walks < 0 || behind > LATEST_TO_TABLE) continue;
+    if (walks < 0 || behind > Math.min(LATEST_TO_TABLE, spare)) continue;
     latest = Math.max(latest, behind, 0);
     joinGroup(state, other, group);
     setInt(state, other, RESIDENT_INT.nextDecisionTick, leaves);
@@ -285,7 +288,8 @@ export function takeHouseholdOut(state: CityState, resident: number, current: nu
   group.meet = home;
   group.place = place;
   group.tick = tick;
-  const wait = callToTable(state, walkTicks(state, resident, current, place, tick), tick);
+  const spare = gathered.homeBy - homeAgainTick(state, current, place, home, gathered.pace, tick);
+  const wait = callToTable(state, walkTicks(state, resident, current, place, tick), spare, tick);
   if (withHer < 2 && wait < 0) return false;
   if (missed >= 0) noteMoment(state, resident, EVENT_CODE.missedFriend, residentName(state, missed), tick);
   for (let at = 0; at < withHer; at++) joinGroup(state, party[at]!, group);

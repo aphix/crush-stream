@@ -9,7 +9,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { dueTick, isTooLateFor, sendResidentTo, shiftIsDue, walkTicks } from "./civilian-plan.ts";
+import { dueTick, sendResidentTo, shiftIsDue, walkTicks } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
 import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, WALK_EVERY_TICKS, whelp } from "./dog-homes.ts";
@@ -210,7 +210,7 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
     if ((justCameHome(state, resident, tick) || (isAsked && isInForDog(state, resident, tick))) && planRound(state, dog, resident, tick)) walker = resident;
   }
   // Planned again for whoever goes: the owner, looked at last, may not have had the time.
-  if (walker === NOBODY || !planRound(state, dog, walker, tick) || isTooLateFor(state, walker, tick, home, round.place, PURPOSE.walkDog) || !sendResidentTo(state, walker, tick, round.place, PURPOSE.walkDog, round.linger)) return;
+  if (walker === NOBODY || !planRound(state, dog, walker, tick) || !sendResidentTo(state, walker, tick, round.place, PURPOSE.walkDog, round.linger)) return;
   dogs.set(dog, DOG.out, walker);
   dogs.set(dog, DOG.leashed, 1);
   const way = intAt(state, walker, RESIDENT_INT.arriveTick) - tick;

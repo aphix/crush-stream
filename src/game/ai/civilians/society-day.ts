@@ -204,14 +204,16 @@ function canMove(state: CityState, resident: number, tick: number): boolean {
   return (place === intAt(state, resident, RESIDENT_INT.home) || place === intAt(state, resident, RESIDENT_INT.work)) && !isOnWayHome(state, resident, tick);
 }
 
-/** They marry and live together, with the under-age children of both: at his home, else at hers, else (neither has room) each where they were. */
+/** They marry and live together, with the under-age children of both: at his home, else at hers, else (neither has room) each where they were. If only he can move that night (`canMove`), hers comes first. */
 function marry(state: CityState, woman: number, man: number, day: number, tick: number): void {
   link(state, woman, man);
   state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.familyName] = intAt(state, man, RESIDENT_INT.familyName);
   const manHome = intAt(state, man, RESIDENT_INT.home);
   const womanHome = intAt(state, woman, RESIDENT_INT.home);
   if (womanHome === manHome) claimBed(state, woman);
-  else if (!moveFamily(state, woman, manHome, day, tick)) moveFamily(state, man, womanHome, day, tick);
+  else if (canMove(state, man, tick) && !canMove(state, woman, tick)) {
+    if (!moveFamily(state, man, womanHome, day, tick)) moveFamily(state, woman, manHome, day, tick);
+  } else if (!moveFamily(state, woman, manHome, day, tick)) moveFamily(state, man, womanHome, day, tick);
   noteEvent(state, woman, EVENT_CODE.married, residentName(state, man), tick);
   noteEvent(state, man, EVENT_CODE.married, residentName(state, woman), tick);
 }
@@ -281,7 +283,7 @@ function rollCourtship(state: CityState, woman: number, age: number, rolls: { co
     if (!mayConceive || !room || isExpecting(state, woman) || !hasRoomForBaby(state)) return;
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = mate;
     noteEvent(state, woman, EVENT_CODE.expecting, residentName(state, mate), tick);
-    if (partner === NO_PLACE && rolls.marry < MARRY_SHARE && canMove(state, woman, tick) && canMove(state, mate, tick)) marry(state, woman, mate, day, tick);
+    if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, day, tick);
   } else if (mate !== NO_PLACE && diff < RELATIONSHIP_DIFF && partner === NO_PLACE) {
     startSeeing(state, woman, mate, tick);
   } else if (diff > RELATIONSHIP_DIFF && partner !== NO_PLACE) {

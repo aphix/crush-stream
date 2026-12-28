@@ -1124,13 +1124,15 @@ export async function unpackReel(data: Uint8Array, L: NetLayout): Promise<{ reel
  * A `MSG.reel` decoded and handed to `play`, its start (host clock) moved onto this browser's clock by `offset`. Decoding is
  * async: `current` says the session is still the one the message came from, else it is dropped; a malformed one plays nothing.
  */
-export function playHostReel(data: Uint8Array, L: NetLayout, offset: number, play: (reel: Reel, startAt: number) => void, current: () => boolean): void {
-  unpackReel(data, L).then(
-    ({ reel, startAt }) => {
-      if (current()) play(reel, startAt + offset);
-    },
-    () => {},
-  );
+export async function playHostReel(data: Uint8Array, L: NetLayout, offset: number, play: (reel: Reel, startAt: number) => void, current: () => boolean): Promise<void> {
+  let heard: { reel: Reel; startAt: number };
+  try {
+    heard = await unpackReel(data, L);
+  } catch (err) {
+    console.warn("Crush Stream: the host's reel could not be read", err);
+    return;
+  }
+  if (current()) play(heard.reel, heard.startAt + offset);
 }
 
 /** A clip for `localStorage`: magic, `REPLAY_VERSION`, `NET_VERSION`, the sim fingerprint, then the clip deflated; base64. */

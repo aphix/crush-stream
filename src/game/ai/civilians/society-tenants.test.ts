@@ -69,7 +69,7 @@ describe("given the club, the card room and the house with the red lamp", () => 
 });
 
 describe("given the flats over the shops of a city of 150", () => {
-  // mutation: sed -i 's/^const FLAT_PULL = 3;/const FLAT_PULL = 0.3;/' src/game/ai/civilians/civilian-map-index.ts
+  // mutation: sed -i 's/turn % HOUSE_EVERY !== 1/turn % HOUSE_EVERY === 1/' src/game/ai/civilians/civilian-map-index.ts
   it("when it begins, then nine in ten of them are lived in, none by more than its bed takes, and there are no more people than asked for", () => {
     for (const seed of [1, 2, 3]) {
       const state = city(150, seed);

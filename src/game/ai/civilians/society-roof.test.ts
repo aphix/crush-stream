@@ -77,11 +77,14 @@ function watch(state: CityState): Sight[] {
 describe("given the city of 150 people over a game day", () => {
   const map = buildOpenWorldMap(layOutLots());
   let seen: Sight[] = [];
+  /** The city's next two days: on one evening alone it may be that no two feel like it. */
+  let later: Sight[][] = [];
   let drawn: ReturnType<typeof watchDrawn>;
   beforeAll(() => {
     const state = createCityState(5, map, RESIDENTS);
     runTicks(state, TICKS_PER_GAME_DAY / 2);
     seen = watch(state);
+    later = [watch(state), watch(state)];
     drawn = watchDrawn(map);
   }, 60_000);
 
@@ -89,8 +92,8 @@ describe("given the city of 150 people over a game day", () => {
   it("when its roofs are looked at, then some of its people are up there, some of them sitting and in the evening two together, each on the roof of the house they are in", () => {
     expect(new Set(seen.map((each) => each.resident)).size, "people seen on a roof").toBeGreaterThan(5);
     expect(seen.some((each) => each.code === ACTIVITY.sit), "somebody sits up there").toBe(true);
-    const pairs = seen.filter((each, at) => seen.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
-    expect(pairs.some((each) => each.hour >= 18 && each.hour < 23), "two together of an evening").toBe(true);
+    const hasPair = (day: Sight[]): boolean => day.some((each, at) => each.hour >= 18 && each.hour < 23 && day.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
+    expect([seen, ...later].filter(hasPair).length, "evenings of three with two together").toBeGreaterThanOrEqual(2);
     for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
   });
 

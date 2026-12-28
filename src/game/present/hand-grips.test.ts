@@ -88,6 +88,22 @@ describe("given the table of what hands hold", () => {
       expect(deepest, "deepest skin (m)").toBeLessThan(DEEPEST);
     });
 
+    // mutation: sed -i 's/ahead: 0.03, turn: -0.6 }/ahead: 0.03, turn: -1.4 }/' src/game/present/civilian-anim-clips.ts
+    it("when it is a phone, then its screen is to the ear on a call and to the eyes when it is read", () => {
+      /** The cosine between the way the screen faces and the way to a spot on the head at rest, and how far (m) that is. */
+      const facing = (id: number, spot: THREE.Vector3): { cosine: number; away: number } => {
+        const figure = figureAs({ held: id }, false, PEOPLE[who]);
+        const phone = new THREE.Matrix4();
+        poseHeld(figure.mesh, figure.slot, id, { yaw: 0, use: 0 }, phone);
+        const to = figure.mesh.partPoint(figure.slot, HEAD, spot, new THREE.Vector3()).sub(new THREE.Vector3().setFromMatrixPosition(phone));
+        return { away: to.length(), cosine: new THREE.Vector3().setFromMatrixColumn(phone, 2).dot(to.normalize()) };
+      };
+      const call = facing(HELD.phone, new THREE.Vector3(0, 1.6, 0));
+      expect(call.cosine, "on a call: its screen toward the head").toBeGreaterThan(0.85);
+      expect(call.away, "from the head's middle (m)").toBeLessThan(0.2);
+      expect(facing(HELD.screen, new THREE.Vector3(0, 1.6, 0.1)).cosine, "read: its screen toward the eyes").toBeGreaterThan(0.7);
+    });
+
     it("when it is a cup at the lips, then the rim is within 4 cm of them, though a woman's arm is shorter than the rig's", () => {
       const figure = figureAs({ held: HELD.cup, use: 0.5 }, false, PEOPLE[who]);
       const cup = new THREE.Matrix4();

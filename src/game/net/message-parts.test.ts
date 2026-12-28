@@ -36,6 +36,21 @@ describe("given a highlight reel message split into fixed-size wire frames and g
     assertSameNumbers(gather.take(op[1]!)!, other, "the restarted reel");
   });
 
+  // mutation: sed -i 's/^    const isCut = body === PART_BYTES .*/    const isCut = body >= 0;/' src/game/net/message-parts.ts
+  it("when a hostile stream sends frames that are empty or of a byte each, then none is kept, and a good message after them comes whole", () => {
+    const gather = new MessageParts();
+    for (const body of [0, 1, PART_BYTES - 1]) {
+      const frame = (flags: number): Uint8Array => Uint8Array.from([MSG.reelPart, flags, ...new Uint8Array(body)]);
+      expect(gather.take(frame(1)), `${body} bytes, the first`).toBe(null);
+      for (let more = 0; more < 100; more++) expect(gather.take(frame(0)), `${body} bytes, one more`).toBe(null);
+      expect(gather["parts"].length, `${body} bytes: frames kept`).toBe(0);
+    }
+    const msg = message(PART_BYTES + 9);
+    const [first, last] = messageParts(MSG.reelPart, msg) as [Uint8Array, Uint8Array];
+    gather.take(first);
+    assertSameNumbers(gather.take(last)!, msg, "the good one");
+  });
+
   it("when a hostile stream sends a first frame and over 200 middle frames with no end, then nothing completes and once past the cap what was gathered is dropped", () => {
     const gather = new MessageParts();
     const first = messageParts(MSG.reelPart, message(PART_BYTES))[0]!;

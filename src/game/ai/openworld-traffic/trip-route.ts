@@ -19,6 +19,8 @@ const TURNS = [TURN.straight, TURN.right, TURN.left] as const;
 const SAME_POINT = 0.05;
 /** A route planned from where a car is rejoins its lane's line this far (m) ahead of it: a gentle merge at speed. */
 const REJOIN_LEAD = 8;
+/** One that turns off in the crossing it stands in is on the line of the lane it takes this far (m) past the box. */
+const TURN_OFF_LEAD = 3;
 /** A car drives a lane when it faces along it within 60 degrees (the cosine). */
 const FACING_COS = 0.5;
 
@@ -115,7 +117,9 @@ export function laneAt(network: RoadNetwork, x: number, z: number, yaw: number, 
     const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
     const side = dx * rightX(heading) + dz * rightZ(heading);
     const off = Math.abs(side - network.laneOffset);
-    if (along < 0 || along > laneLength(network, heading) || Math.abs(side) > network.boxHalf || off >= bestOff) continue;
+    // In the box before the lane's junction a car is on the lane that comes in from behind; where no street does, it is on this one already.
+    const begins = network.neighbour[junction * HEADING_COUNT + ((heading + 2) % HEADING_COUNT)]! >= 0 ? 0 : -network.boxHalf;
+    if (along < begins || along > laneLength(network, heading) || Math.abs(side) > network.boxHalf || off >= bestOff) continue;
     best = lane;
     bestOff = off;
     out.along = along;
@@ -186,12 +190,15 @@ export class RoutePlanner {
     if (start < 0) return false;
     let { along } = this.start;
     const length = laneLength(network, start % HEADING_COUNT);
-    // In the box at its lane's far end the car is already crossing: it goes on straight.
+    // In the box at its lane's far end the car is already crossing: it goes on straight, or turns off there where no street does.
+    let turnsOff = false;
     if (along > length - network.boxHalf) {
       const next = network.neighbour[start]! * HEADING_COUNT + (start % HEADING_COUNT);
-      if (network.neighbour[next]! < 0) return false;
-      start = next;
-      along -= length;
+      turnsOff = network.neighbour[next]! < 0;
+      if (!turnsOff) {
+        start = next;
+        along -= length;
+      }
     }
     const heading = start % HEADING_COUNT;
     const rejoin = Math.min(along + REJOIN_LEAD, laneLength(network, heading) - network.boxHalf);
@@ -209,8 +216,14 @@ export class RoutePlanner {
       this.chain[0] = start;
       this.chainCount = 1;
     } else if (!this.search(start, goal)) return false;
-    this.push(x, z, CRUISE_SPEED);
-    this.pushOnLane(Math.floor(start / HEADING_COUNT), heading, rejoin, network.laneOffset, CRUISE_SPEED);
+    if (turnsOff) {
+      this.chain.copyWithin(0, 1, this.chainCount--);
+      this.push(x, z, LEFT_TURN_SPEED);
+      this.pushOnLane(Math.floor(this.chain[0]! / HEADING_COUNT), this.chain[0]! % HEADING_COUNT, network.boxHalf + TURN_OFF_LEAD, network.laneOffset, LEFT_TURN_SPEED);
+    } else {
+      this.push(x, z, CRUISE_SPEED);
+      this.pushOnLane(Math.floor(start / HEADING_COUNT), heading, rejoin, network.laneOffset, CRUISE_SPEED);
+    }
     for (let index = 0; index < this.chainCount - 1; index++) this.emitLaneEnd(index);
     this.emitPullIn(toSpot);
     return route.count < ROUTE_POINTS;

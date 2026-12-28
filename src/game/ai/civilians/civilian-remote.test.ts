@@ -9,6 +9,7 @@ import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { CivilianRemote } from "./civilian-remote.ts";
 import { answerDigest, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { queueEvents } from "./civilian-events.ts";
+import { markDirty } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { answerBuffers, applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
@@ -175,6 +176,20 @@ describe("given a guest's brain in a worker thread that starts from the city a h
     expect(guest.usingWorker, "the worker is still at it").toBe(true);
     expect(guest.traffic.lateAnswers, "answers the main thread did not wait for").toBe(0);
     expect(cityDifference(host.state, guest.state), "the two cities after it").toBe(null);
+  });
+});
+
+describe("given a brain and its mirror on the main thread, with a row nobody lives in", () => {
+  // mutation: sed -i 's/if (seat !== NO_SEAT \&\& state.ints\[intBase + RESIDENT_INT.alive\] === 1)/if (seat !== NO_SEAT)/' src/game/ai/civilians/civilian-wire.ts
+  it("when an answer carries that row, then the mirror gives it no seat, as the brain does", () => {
+    const [brain, mirror] = [createCityState(SEED, buildFixtureMap(), RESIDENTS), createCityState(SEED, buildFixtureMap(), RESIDENTS)];
+    const empty = brain.capacity - 1;
+    expect(brain.ints[empty * RESIDENT_INT_STRIDE + RESIDENT_INT.alive], "control: nobody lives in it").toBe(0);
+    markDirty(brain, empty);
+    const answer = computeTick(brain, 0);
+    expect(answer.residents.includes(empty), "control: the answer carries it").toBe(true);
+    applyAnswer(mirror, answer);
+    expect(firstMismatch(mirror.seatOwner, brain.seatOwner), "who holds which seat").toBeUndefined();
   });
 });
 

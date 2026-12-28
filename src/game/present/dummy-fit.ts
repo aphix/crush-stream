@@ -76,10 +76,11 @@ const FINGER_CURL = 1.15;
 export const FINGER_REST_BEND = FINGERS / FINGER_CURL;
 /** The knuckles' line is read off the hand's vertices this close (m) to its height. */
 const KNUCKLE_BAND = 0.004;
-/** The baked hands hold their fingers spread; at rest this share of it is left. They are told apart this far (m) under the knuckles, where over this much (m) of air is between two. */
-const SPLAY_KEPT = 0.2;
+/** The baked hands hold their fingers spread. They are told apart this far (m) under the knuckles, where over this much (m) of air is between two. */
 const PARTED_AT = 0.03;
 const BETWEEN_FINGERS = 0.012;
+/** Their middles are 28 mm apart at the knuckles and each is 17 mm thick: by `PARTED_AT` they draw together to this share of that, side by side with hardly any air between. */
+const TOGETHER = 0.68;
 const FINGER_COUNT = 4;
 
 const vec3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -275,7 +276,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
   return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY, knuckle: [0, 0] };
 }
 
-/** `fit`'s fingers laid side by side in place (`SPLAY_KEPT`), each as thick as it was: the whole finger moves with its own middle line. */
+/** `fit`'s fingers laid side by side in place (`TOGETHER`), each as thick as it was: the whole finger moves with its own middle line. */
 function closeRanks(fit: Fit): Fit {
   const { rest } = fit;
   const knuckle = fit.fingertipY + FINGERS;
@@ -299,7 +300,8 @@ function closeRanks(fit: Fit): Fit {
     const down = knuckle - rest[i * 3 + 1]!;
     if (fit.shoulderWeight[i]! < 1 || down <= 0) continue;
     const finger = airs.filter((lean, at) => rest[i * 3 + 2]! > back + (at + 1) * width + lean * down).length;
-    rest[i * 3 + 2]! -= (1 - SPLAY_KEPT) * leans[finger]! * down;
+    const fromMiddle = (finger + 0.5 - FINGER_COUNT / 2) * width;
+    rest[i * 3 + 2]! -= leans[finger]! * down + (1 - TOGETHER) * smooth(0, PARTED_AT, down) * fromMiddle;
   }
   return fit;
 }

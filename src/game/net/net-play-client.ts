@@ -89,6 +89,7 @@ export abstract class NetPlayClient {
   protected readonly bodyWire = new BodyWire();
   protected readonly cityWire = new CityWire();
   private readonly reelIn = new MessageParts();
+  private isReelUnpacking = false;
   /** Smallest seen (local clock − host clock), s: the host time "now" is local − offset. */
   private offset = Infinity;
   /** Per car: receive order of the wreck section last applied. */
@@ -181,7 +182,7 @@ export abstract class NetPlayClient {
     if (type === MSG.snapshot) this.takeSnapshot(data);
     else if (type === MSG.race) this.takeRace(data);
     else if (type === MSG.derby) this.takeDerby();
-    else if (type === MSG.reelPart) this.takeReel(this.reelIn.take(data));
+    else if (type === MSG.reelPart) void this.takeReel(data);
     else if (type === MSG.eject) this.ejects.take(this.r);
     else if (type === MSG.props) this.propsIn.take(this.r);
     else if (type === MSG.look) {
@@ -222,11 +223,19 @@ export abstract class NetPlayClient {
     if (notice > SEATS_NOTICE.none) this.game.seatsHeard(notice, answeredAct(data));
   }
 
-  /** The host's highlight reel (`playHostReel`) once its last part is in, its start moved onto this browser's clock by the snapshot offset. */
-  private takeReel(data: Uint8Array | null): void {
+  /** One part of the host's highlight reel, played (`playHostReel`) once the last is in, its start moved onto this browser's clock by the snapshot offset. One at a time: a few kilobytes can claim four megabytes, and a hostile host sends as many as he likes. */
+  private async takeReel(part: Uint8Array): Promise<void> {
+    if (this.isReelUnpacking) return;
+    const data = this.reelIn.take(part);
     const car = this.game.cars()[0];
     const t = this.transport;
-    if (data && car && Number.isFinite(this.offset)) playHostReel(data, this.layoutOf(car), this.offset, (reel, at) => this.game.playReel(reel, at), () => this.transport === t);
+    if (data === null || car === undefined || !Number.isFinite(this.offset)) return;
+    this.isReelUnpacking = true;
+    try {
+      await playHostReel(data, this.layoutOf(car), this.offset, (reel, at) => this.game.playReel(reel, at), () => this.transport === t);
+    } finally {
+      this.isReelUnpacking = false;
+    }
   }
 
   /**

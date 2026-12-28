@@ -17,6 +17,9 @@ export class CityWire {
   /** Host: who has asked and has had no answer yet, and when each peer was last sent one (ms). */
   private readonly asking = new Set<string>();
   private readonly sentAt = new Map<string, number>();
+  /** Guest: how many cities he has asked for that have yet to come, and whether one is being unpacked. */
+  private owed = 0;
+  private isUnpacking = false;
   private readonly parts = new MessageParts();
 
   /** Host: guest `from` asks. */
@@ -39,13 +42,21 @@ export class CityWire {
 
   /** Guest: asks host `to` for his city, if the link wants it. */
   ask(link: CrowdLink, t: NetTransport, to: string): void {
-    if (link.wantsCity()) t.send(new Uint8Array([MSG.city]), to, true);
+    if (!link.wantsCity()) return;
+    this.owed++;
+    t.send(new Uint8Array([MSG.city]), to, true);
   }
 
-  /** Guest: one part of the host's city, handed to `link` with the last one; `isHere`: whether he still follows that host once it is unpacked. */
+  /**
+   * Guest: one part of the host's city, handed to `link` with the last one; `isHere`: whether he still follows that host once it is unpacked. One he did not ask for is not looked at, nor one that comes while another is being
+   * unpacked: a kilobyte can claim `CITY_BYTES_MOST`, and a hostile host names a new city, to be asked for, as often as he likes.
+   */
   async take(data: Uint8Array, link: CrowdLink, isHere: () => boolean): Promise<void> {
+    if (this.owed === 0 || this.isUnpacking) return;
     const body = this.parts.take(data);
     if (body === null) return;
+    this.owed--;
+    this.isUnpacking = true;
     try {
       const city = await inflate(body, CITY_BYTES_MOST);
       if (isHere()) link.hearCity(city);
@@ -53,6 +64,8 @@ export class CityWire {
       // Not a city: the guest waits no longer than he would for one that never came, and works it out from the event log.
       if (!(err instanceof RangeError)) throw err;
       console.warn("Crush Stream: the host's city could not be unpacked", err);
+    } finally {
+      this.isUnpacking = false;
     }
   }
 
@@ -60,6 +73,7 @@ export class CityWire {
   forget(): void {
     this.asking.clear();
     this.sentAt.clear();
+    this.owed = 0;
     this.parts.reset();
   }
 

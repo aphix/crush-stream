@@ -55,6 +55,28 @@ function newTrip(): { route: TripRoute; car: KinematicCar } {
   return { route, car };
 }
 
+describe("given a car that stands in a crossing at the city's edge, where no street goes on to the west", () => {
+  const edge = junctionIndex(network, 0, 1);
+  const edgeX = network.junctionX[edge]!;
+  const edgeZ = network.junctionZ[edge]!;
+  const facing = [
+    { it: "when it faces the street with the crossing's middle still before it, then it gets a way along that street", x: edgeX - 4, z: edgeZ + network.laneOffset, yaw: Math.PI / 2 },
+    { it: "when it faces out of the city, as one that has just turned there, then it gets a way that turns off in the crossing", x: edgeX + 4, z: edgeZ - network.laneOffset, yaw: -Math.PI / 2 },
+  ] as const;
+
+  for (const testCase of facing) {
+    it(testCase.it, () => {
+      expect(network.neighbour[edge * HEADING_COUNT + HEADING.west], "control: no street to the west").toBeLessThan(0);
+      const route = new TripRoute();
+      expect(planner.planFrom(route, testCase.x, testCase.z, testCase.yaw, toSpot), "it gets a way").toBe(true);
+      expect(route.length, "metres of it").toBeGreaterThan(40);
+      let west = Infinity;
+      for (let point = 0; point < route.count; point++) west = Math.min(west, route.x[point]! - edgeX);
+      expect(west, "metres it goes past the crossing's middle to the west").toBeGreaterThan(-network.boxHalf);
+    });
+  }
+});
+
 describe("given a car on a trip that crosses a signalled junction", () => {
   it("when the light stays red, then the car stops with its nose short of the stop bar and waits there", () => {
     const { route, car } = newTrip();
