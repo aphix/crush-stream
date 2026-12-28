@@ -28,8 +28,8 @@ async function roofed(top: number, beyond: readonly Block[] = [], floors: readon
   return course;
 }
 
-/** Two roofs with a gap `gap` m wide between them, the other one `rise` m higher and `deep` m deep. */
-const roofs = (gap: number, rise: number, deep = 16): Promise<LeapCourse> => roofed(ROOF, [{ x0: -8, x1: 8, z0: EDGE + gap, z1: EDGE + gap + deep, top: ROOF + rise }]);
+/** Two roofs with a gap `gap` m wide between them, the other one `rise` m higher. */
+const roofs = (gap: number, rise: number): Promise<LeapCourse> => roofed(ROOF, [{ x0: -8, x1: 8, z0: EDGE + gap, z1: EDGE + gap + 16, top: ROOF + rise }]);
 
 /** What came of leaving the roof: how high (m) the edge he caught stood over his feet as he caught it, how far (m) under the roof he went loose (NaN: he did not) and the most any part of him changed its speed by in that frame (m/s, gravity apart), what of him was in a solid, and how and where he ended. */
 type Went = { caught: number; loose: number; jolt: number; inside: string; state: string; level: number; x: number };
@@ -103,7 +103,7 @@ describe("given a man who runs off a roof with another half a metre beyond it", 
     expect(went.loose, "how far down he goes loose (m)").toBeLessThan(LOOSE_BY);
   });
 
-  // mutation: sed -i 's/^const STOPS = 12;/const STOPS = 999;/; s/^    this.nears = true;$//' src/game/present/walker-leap.ts
+  // mutation: sed -i 's/^    if (over <= 0) return;/    return;/' src/game/present/walker-leap.ts
   it("when it is 0.2 m higher over a gap of 0.8 m, then his legs do not throw him over on it at a run or a sprint", async () => {
     for (const speed of [RUN_SPEED, SPRINT_SPEED]) standsOver(leaves(await roofs(0.8, 0.2), { speed }), 0.2, `at ${speed} m/s`);
   });
@@ -126,10 +126,11 @@ describe("given a gap with nothing in it for seven metres down", () => {
       expect(off, "his palm from the top as he hangs (m)").toBeLessThan(0.08);
     });
 
-  // mutation: sed -i 's/ || this.rise < (lies ? LIES_ON : CATCH_LEAST) || speed\[1\]! < -HOLDS_MOST) return false;/) return false;/' src/game/present/walker-leap-plan.ts
-  it("when the roof over it is 2.7 m lower, so that he passes its edge faster than his fingers hold, then he does not catch it", async () => {
-    const went = leaves(await roofs(1.2, -2.7, 0.8), { speed: WALK_SPEED, jumps: true });
-    expect(went.caught).toBeNaN();
+  // mutation: sed -i 's/^const HOLDS_MOST = 7;/const HOLDS_MOST = 99;/' src/game/present/walker-leap-plan.ts
+  it("when the roof beyond it is 1 m lower, then he still catches its edge; 1.2 m lower it comes within his reach only as he falls faster than 7 m/s, and his fingers do not hold", async () => {
+    const jump = { speed: WALK_SPEED, jumps: true };
+    expect(leaves(await roofs(2, -1), jump).caught, "1 m lower: over his feet (m)").toBeGreaterThanOrEqual(1);
+    expect(leaves(await roofs(2, -1.2), jump).caught, "1.2 m lower").toBeNaN();
   });
 });
 
