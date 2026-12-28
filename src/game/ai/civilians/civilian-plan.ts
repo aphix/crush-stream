@@ -936,7 +936,8 @@ export function decideResident(state: CityState, resident: number, tick: number,
     if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
     if (evenings?.goOut(state, resident, current, tick) === true) return;
   }
-  const whimPlace = chooseByUtility(state, resident, current, tick, hour, draw, ideaOf(state, resident, tick)) ? state.chosenPlace : NO_PLACE;
+  const idea = ideaOf(state, resident, tick);
+  const whimPlace = chooseByUtility(state, resident, current, tick, hour, draw, idea) ? state.chosenPlace : NO_PLACE;
   const whimPurpose = state.chosenPurpose;
   const goesOut = !named && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
   const toWork = state.chosenPurpose === NEED.work;
@@ -956,8 +957,8 @@ export function decideResident(state: CityState, resident: number, tick: number,
   }
   const home = state.ints[base + RESIDENT_INT.home]!;
   const staysIn = state.chosenPlace === NO_PLACE || (state.chosenPlace === home && state.chosenPurpose === NEED.rest);
-  // Nor does she set out hungry on what can wait: half an evening's walk later she would be starving.
-  const canWait = !toWork && state.chosenPurpose !== NEED.food && state.scratchNeeds[NEED.food]! >= LUNCH_HUNGER;
+  // Nor does she set out hungry on what can wait, unless it is an idea she has taken: half an evening's walk later she would be starving.
+  const canWait = idea === NO_IDEA && !toWork && state.chosenPurpose !== NEED.food && state.scratchNeeds[NEED.food]! >= LUNCH_HUNGER;
   if (current === home && (staysIn || canWait) && eatsFirst(state, resident)) {
     state.chosenPlace = home;
     state.chosenPurpose = NEED.food;
