@@ -4,7 +4,7 @@ import { BUST, CRAWL } from "../constants.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
-import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_AVOID_SWATH, CROWD_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, CAR_COP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
+import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, ENLIST_FAR, ENLIST_NEAR, SCENE_GIVE_UP_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_AVOID_SWATH, CROWD_ARRIVE_DISTANCE, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, CAR_COP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import { PursuitDriver } from "./pursuit-driver.ts";
@@ -55,13 +55,15 @@ interface PatrolHooks {
   busted(resident: number, carIndex: number, seconds: number): void;
   /** Car slot `slot` has come to the station with the suspects it carried. */
   delivered(slot: number): void;
+  /** What car slot `slot`, lent to the pack (`enlist`), does next. */
+  hunt(slot: number, self: AiCar, cars: readonly AiCar[], dt: number): DriveInput;
 }
 
 const YIELD = { none: 0, stopping: 1, refused: 2 } as const;
-const PATROL_MODE = { free: 0, toScene: 1, atScene: 2, pursuing: 3, lingering: 4, parked: 5, called: 6, toStation: 7, atStation: 8 } as const;
+const PATROL_MODE = { free: 0, toScene: 1, atScene: 2, pursuing: 3, lingering: 4, parked: 5, called: 6, toStation: 7, atStation: 8, hunting: 9 } as const;
 
 /**
- * The law's cars, leased from the traffic's pool. One drives to a scene on foot-case calls, by the streets on the traffic's urgent trip (a hothead's run, `HOTHEAD_RUN_SHARE`, straight at it), and its cop steps out; one chases a car that ran a red light, makes a traffic car it is near pull over,
+ * The law's cars, leased from the traffic's pool. One drives to a scene on foot-case calls, by the streets on the traffic's urgent trip (a hothead's run, `HOTHEAD_RUN_SHARE`, straight at it), and its cop steps out; one or more chase a car whose driver the police want (`Chases` says how many, and lends them to the pack), make a traffic car they are near pull over,
  * and busts its driver by the race rule: held slow (`BUST.kph`) within `BUST.near` of the chasing car for `BUST.time` s, or `playerBustSeconds` for a human (Survival's hold).
  */
 export class PatrolCars {
@@ -75,6 +77,8 @@ export class PatrolCars {
   private readonly retryAt = new Float64Array(PATROL_SLOTS);
   /** Per car: 1 while a cop and his suspect have it: on their way to it, in it, or getting out. */
   private readonly hasPair = new Uint8Array(PATROL_SLOTS);
+  /** Per car: 1 for a foot cop's own, which goes back to its kerb when it is done; any other is let go. */
+  private readonly isHome = new Uint8Array(PATROL_SLOTS);
   private readonly ports: PatrolCarPorts;
   private readonly hooks: PatrolHooks;
   private readonly pursuit: PursuitDriver;
@@ -102,7 +106,7 @@ export class PatrolCars {
     this.hooks = hooks;
     this.pursuit = new PursuitDriver(obstacles, ports);
     this.playerBustSeconds = playerBustSeconds;
-    this.drivers = Array.from({ length: MAX_PATROL_CARS }, (_, slot): CarDriver => (self, cars, dt) => this.driveSlot(slot, self, cars, dt));
+    this.drivers = Array.from({ length: PATROL_SLOTS }, (_, slot): CarDriver => (self, cars, dt) => this.driveSlot(slot, self, cars, dt));
     this.stopDriver = () => this.brakeOut();
   }
 
@@ -114,13 +118,93 @@ export class PatrolCars {
     return true;
   }
 
-  /** A car chases traffic car `carIndex`; false when one already does or the pool has none. */
-  chase(carIndex: number, x: number, z: number, seconds: number): boolean {
-    for (let slot = 0; slot < MAX_PATROL_CARS; slot++) if (this.mode[slot] === PATROL_MODE.pursuing && this.targetCar[slot] === carIndex) return false;
+  /** One more car after car `carIndex`, which is at (x, z), until `cars` of them are; whether that many are on it now. */
+  pursue(carIndex: number, cars: number, x: number, z: number, seconds: number): boolean {
+    const on = this.placeOf(PATROL_SLOTS, carIndex);
+    if (on >= cars) return true;
     const slot = this.begin(PATROL_MODE.pursuing, x, z, seconds);
-    if (slot < 0) return false;
+    if (slot >= 0) this.targetCar[slot] = carIndex;
+    return slot >= 0 && on + 1 >= cars;
+  }
+
+  /** The resident at the wheel of car `carIndex` of the engine's list, -1 for none. */
+  driverAt(carIndex: number): number {
+    return this.ports.driverOf(carIndex);
+  }
+
+  /** Car `carIndex` of the engine's list as the cops see it, null past the end of it. */
+  carAt(carIndex: number): AiCar | null {
+    return this.ports.carSnap(carIndex);
+  }
+
+  /** The police are done with car `carIndex`: whoever chases it goes off it. */
+  endPursuit(carIndex: number, seconds: number): void {
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) if (this.isAfter(slot, carIndex)) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+  }
+
+  /** Whether car `slot` chases or hunts car `carIndex`. */
+  private isAfter(slot: number, carIndex: number): boolean {
+    return (this.mode[slot] === PATROL_MODE.pursuing || this.mode[slot] === PATROL_MODE.hunting) && this.targetCar[slot] === carIndex;
+  }
+
+  /** How many cars before slot `slot` are after car `carIndex`: the first of them presses it, the next heads it off. */
+  private placeOf(slot: number, carIndex: number): number {
+    let place = 0;
+    for (let other = 0; other < slot; other++) if (this.isAfter(other, carIndex)) place++;
+    return place;
+  }
+
+  /**
+   * A police car joins the pack that hunts round (x, z), from where it stands or drives: one on a chase, else one standing free within `ENLIST_NEAR`, else a fresh one from the pool, else one standing within `ENLIST_FAR`.
+   * Its slot, -1 with none: one at a scene or taking somebody to the station is not taken from it.
+   */
+  enlist(x: number, z: number, seconds: number): number {
+    let best = -1;
+    let bestGap = Infinity;
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      const mode = this.mode[slot];
+      const chases = mode === PATROL_MODE.pursuing;
+      if ((!chases && mode !== PATROL_MODE.parked && mode !== PATROL_MODE.lingering) || this.hasPair[slot] === 1 || this.ports.lost(this.handle[slot]!)) continue;
+      const car = this.ports.snap(this.handle[slot]!);
+      const gap = chases ? 0 : hypot2(car.x - x, car.z - z);
+      if (gap >= bestGap || gap > ENLIST_FAR || !car.alive) continue;
+      bestGap = gap;
+      best = slot;
+    }
+    if (bestGap > ENLIST_NEAR) {
+      const fresh = this.begin(PATROL_MODE.hunting, x, z, seconds, PATROL_SLOTS);
+      if (fresh >= 0) best = fresh;
+    }
+    if (best < 0) return -1;
+    if (this.mode[best] === PATROL_MODE.lingering) this.leaveTarget(best);
+    this.mode[best] = PATROL_MODE.hunting;
+    this.heldFor[best] = 0;
+    this.wheel[best] = 1;
+    this.ports.setSirens(this.handle[best]!, true);
+    this.ports.setDriver(this.handle[best]!, this.drivers[best]!);
+    return best;
+  }
+
+  /** Whether car `slot` is still the pack's and can drive. */
+  isHunting(slot: number): boolean {
+    return this.mode[slot] === PATROL_MODE.hunting && this.ports.snap(this.handle[slot]!).alive;
+  }
+
+  /** The pack's car `slot` is after car `carIndex` (-1: somebody on foot): the bust hold runs against that one. */
+  setHunted(slot: number, carIndex: number): void {
+    if (this.targetCar[slot] === carIndex) return;
     this.targetCar[slot] = carIndex;
-    return true;
+    this.heldFor[slot] = 0;
+  }
+
+  /** The pack is done with car `slot`. */
+  dismiss(slot: number, seconds: number): void {
+    if (this.mode[slot] === PATROL_MODE.hunting) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+  }
+
+  /** Car `slot` as the pack sees it. */
+  snapOf(slot: number): AiCar {
+    return this.ports.snap(this.handle[slot]!);
   }
 
   /** Cop `cop`'s own car, leased while the pool has one past the cars a call needs (looked for again `HOME_RETRY_SECONDS` after a miss) and parked at the kerb nearest (x, z), where his beat starts. */
@@ -134,6 +218,7 @@ export class PatrolCars {
     }
     this.handle[slot] = handle;
     this.mode[slot] = PATROL_MODE.parked;
+    this.isHome[slot] = 1;
     this.caseIndex[slot] = -1;
     this.targetCar[slot] = -1;
     this.aimX[slot] = x;
@@ -150,15 +235,17 @@ export class PatrolCars {
 
   /**
    * The car that takes the arrest of case `caseIndex` by cop `cop` at (x, z): the nearest police car that stands free (the case's at its scene, any foot cop's own where it is parked), else a fresh one from the pool.
-   * One over `HOME_CAR_NEAR` m off is called to the kerb nearest them. It is that pair's until `finishRide`. Its slot, -1 with none, or none that finds a way.
+   * One that has just come off a chase takes them too. One over `HOME_CAR_NEAR` m off is called to the kerb nearest them. It is that pair's until `finishRide`. Its slot, -1 with none, or none that finds a way.
    */
   carForArrest(caseIndex: number, cop: number, x: number, z: number, seconds: number): number {
     let best = -1;
     let bestGap = Infinity;
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
       const atScene = this.mode[slot] === PATROL_MODE.atScene && this.caseIndex[slot] === caseIndex;
-      if ((this.mode[slot] !== PATROL_MODE.parked && !atScene) || this.hasPair[slot] === 1 || this.ports.lost(this.handle[slot]!)) continue;
+      const isFree = this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.lingering;
+      if ((!isFree && !atScene) || this.hasPair[slot] === 1 || this.ports.lost(this.handle[slot]!)) continue;
       const car = this.ports.snap(this.handle[slot]!);
+      if (!car.alive) continue;
       const gap = hypot2(car.x - x, car.z - z);
       // The cop who came in the case's car goes back to it: it does not drive off without him.
       if (gap >= bestGap || (atScene && gap > HOME_CAR_NEAR && cop !== CAR_COP)) continue;
@@ -171,6 +258,11 @@ export class PatrolCars {
       this.mode[best] = PATROL_MODE.called;
     }
     if (best < 0) return -1;
+    if (this.mode[best] === PATROL_MODE.lingering) {
+      this.leaveTarget(best);
+      this.mode[best] = PATROL_MODE.parked;
+      this.ports.setDriver(this.handle[best]!, this.stopDriver);
+    }
     this.since[best] = seconds;
     this.hasPair[best] = 1;
     return best;
@@ -237,8 +329,8 @@ export class PatrolCars {
     let cops = 0;
     let held = 0;
     let needed = this.playerBustSeconds;
-    for (let slot = 0; slot < MAX_PATROL_CARS; slot++) {
-      if (this.mode[slot] !== PATROL_MODE.pursuing || this.targetCar[slot] !== carIndex) continue;
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      if (!this.isAfter(slot, carIndex)) continue;
       cops++;
       if (this.heldFor[slot]! < held) continue;
       held = this.heldFor[slot]!;
@@ -272,6 +364,9 @@ export class PatrolCars {
         case PATROL_MODE.pursuing:
           this.stepPursuit(slot, seconds, dt);
           break;
+        case PATROL_MODE.hunting:
+          this.stepHunt(slot, seconds, dt);
+          break;
         case PATROL_MODE.called:
           if (this.ports.arrived(this.handle[slot]!)) this.mode[slot] = PATROL_MODE.parked;
           break;
@@ -280,7 +375,7 @@ export class PatrolCars {
           break;
         case PATROL_MODE.lingering:
           if (seconds < this.lingerUntil[slot]!) break;
-          if (slot < MAX_PATROL_CARS || this.ports.lost(this.handle[slot]!)) this.letGo(slot);
+          if (this.isHome[slot] === 0 || this.ports.lost(this.handle[slot]!)) this.letGo(slot);
           else this.driveHome(slot);
           break;
         default:
@@ -294,10 +389,10 @@ export class PatrolCars {
     this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
-  private begin(mode: number, x: number, z: number, seconds: number): number {
+  private begin(mode: number, x: number, z: number, seconds: number, slots = MAX_PATROL_CARS): number {
     let slot = 0;
-    while (slot < MAX_PATROL_CARS && this.mode[slot] !== PATROL_MODE.free) slot++;
-    if (slot === MAX_PATROL_CARS) return -1;
+    while (slot < slots && this.mode[slot] !== PATROL_MODE.free) slot++;
+    if (slot === slots) return -1;
     const handle = this.ports.lease(x, z);
     if (handle < 0) return -1;
     this.handle[slot] = handle;
@@ -311,6 +406,7 @@ export class PatrolCars {
     this.yieldState[slot] = YIELD.none;
     this.since[slot] = seconds;
     this.hasPair[slot] = 0;
+    this.isHome[slot] = 0;
     this.hothead[slot] = mode === PATROL_MODE.called ? 0 : crimeDraw(this.seed, CRIME_STREAM.hothead, 0, this.runs) < HOTHEAD_RUN_SHARE ? 1 : 0;
     this.runs++;
     this.ports.setSirens(handle, mode !== PATROL_MODE.called);
@@ -330,7 +426,7 @@ export class PatrolCars {
     if (arrived) {
       this.mode[slot] = PATROL_MODE.atScene;
       this.hooks.arrived(this.caseIndex[slot]!, car.x, car.z);
-    } else if (seconds - this.since[slot]! > CAR_CHASE_GIVE_UP_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+    } else if (seconds - this.since[slot]! > SCENE_GIVE_UP_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
   /** The riders get out at the station; a ride longer than `CONVEY_GIVE_UP_SECONDS` ends where the car can stop, and there it stands, whatever the traffic light says, until it is done with (`finishRide`). */
@@ -353,16 +449,26 @@ export class PatrolCars {
     const cop = this.ports.snap(this.handle[slot]!);
     const gap = hypot2(offender.x - cop.x, offender.z - cop.z);
     if (this.hothead[slot] === 0) this.followStreets(slot, offender, gap, seconds);
-    if (this.yieldState[slot] === YIELD.none) this.ports.evade(this.targetCar[slot]!, this.handle[slot]!);
+    if (this.yieldState[slot] === YIELD.none && this.placeOf(slot, this.targetCar[slot]!) === 0) this.ports.evade(this.targetCar[slot]!, this.handle[slot]!);
     if (this.yieldState[slot] === YIELD.none && gap <= YIELD_DISTANCE) this.yieldState[slot] = this.ports.takeTraffic(this.targetCar[slot]!, this.stopDriver) ? YIELD.stopping : YIELD.refused;
     this.holdSlow(slot, offender, gap, dt);
     this.farFor[slot] = gap > CAR_LOST_DISTANCE ? this.farFor[slot]! + dt : 0;
     if (this.heldFor[slot]! >= this.holdNeeded(slot)) this.bust(slot, seconds);
-    else if (this.farFor[slot]! >= CAR_LOST_SECONDS || seconds - this.since[slot]! > CAR_CHASE_GIVE_UP_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+    else if (this.farFor[slot]! >= CAR_LOST_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
+  }
+
+  /** A car of the pack: it drives as the pack has it (`PatrolHooks.hunt`); the bust hold runs as in any chase. */
+  private stepHunt(slot: number, seconds: number, dt: number): void {
+    const target = this.targetCar[slot]!;
+    const offender = target < 0 ? null : this.ports.carSnap(target);
+    if (offender === null) return;
+    const cop = this.ports.snap(this.handle[slot]!);
+    this.holdSlow(slot, offender, hypot2(offender.x - cop.x, offender.z - cop.z), dt);
+    if (this.heldFor[slot]! >= this.holdNeeded(slot)) this.bust(slot, seconds);
   }
 
   /**
-   * A careful chase drives the streets to the kerb nearest where the offender will be, re-aimed every `REDIRECT_SECONDS` and at once when the car has come to its space. Parked within `BUST.near` of the offender it
+   * A careful chase drives the streets to the kerb nearest where the offender will be (a second car's twice as far ahead of him, to head him off), re-aimed every `REDIRECT_SECONDS` and at once when the car has come to its space. Parked within `BUST.near` of the offender it
    * waits (the bust hold runs); come to a stop `CLOSE_PURSUIT_DISTANCE` m or less from one that is not that near (it left the road), this driver takes the wheel for the last metres, and gives it back once the
    * offender is `CHASE_RESUME_DISTANCE` off.
    */
@@ -378,7 +484,8 @@ export class PatrolCars {
     if (this.wheel[slot] === 1 && gap <= CHASE_RESUME_DISTANCE) return;
     if (seconds < this.redirectAt[slot]! && !arrived) return;
     this.redirectAt[slot] = seconds + REDIRECT_SECONDS;
-    if (!this.ports.redirect(handle, offender.x + offender.vx * CHASE_LEAD_SECONDS, offender.z + offender.vz * CHASE_LEAD_SECONDS)) return;
+    const lead = CHASE_LEAD_SECONDS * (1 + this.placeOf(slot, this.targetCar[slot]!));
+    if (!this.ports.redirect(handle, offender.x + offender.vx * lead, offender.z + offender.vz * lead)) return;
     this.wheel[slot] = 0;
     this.ports.setDriver(handle, null);
   }
@@ -406,9 +513,15 @@ export class PatrolCars {
     if (this.targetCar[slot]! >= 0) this.ports.endEvade(this.targetCar[slot]!);
   }
 
-  /** The car is let go; a car it held at the roadside goes back to its own driving. */
+  /** A car this one held at the roadside goes back to its own driving, unless another police car is after it. */
+  private leaveTarget(slot: number): void {
+    const target = this.targetCar[slot]!;
+    this.targetCar[slot] = -1;
+    if (target >= 0 && this.placeOf(PATROL_SLOTS, target) === 0) this.ports.takeTraffic(target, null);
+  }
+
   private letGo(slot: number): void {
-    if (this.targetCar[slot]! >= 0) this.ports.takeTraffic(this.targetCar[slot]!, null);
+    this.leaveTarget(slot);
     this.ports.release(this.handle[slot]!);
     this.handle[slot] = -1;
     this.wheel[slot] = 0;
@@ -416,6 +529,7 @@ export class PatrolCars {
   }
 
   private driveSlot(slot: number, self: AiCar, cars: readonly AiCar[], dt: number): DriveInput {
+    if (this.mode[slot] === PATROL_MODE.hunting) return this.hooks.hunt(slot, self, cars, dt);
     if (this.mode[slot] === PATROL_MODE.toScene) {
       this.pursuit.drive(slot, self, cars, -1, this.aimX[slot]!, this.aimZ[slot]!, 0, 0, CAR_STOP_GAP, Infinity, dt, this.out);
       return this.out;

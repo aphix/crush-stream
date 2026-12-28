@@ -1,5 +1,5 @@
 import type { Obstacles } from "../ai/obstacles.ts";
-import { actorOfCopSubject, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
+import { actorOfCopSubject, CHASE_STEP_STRIDE, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
@@ -7,6 +7,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
+import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
 import { COP_LOOK, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
@@ -61,6 +62,10 @@ export type LawEnginePorts = {
   traffic(): TrafficApi | null;
   /** The course's solids the patrol cars bend round; null: they drive straight. */
   solids(): Obstacles | null;
+  /** Survival's hunters on the city's course; none: a chase stays with the cars that follow. */
+  hunters?: MakeHunters;
+  /** The player (actor) at the wheel of car `carIndex`, -1 for none. */
+  driverActor(carIndex: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
@@ -96,6 +101,8 @@ export class OpenWorldLaw {
   private readonly facingX = new Float64Array(PLAYER_ACTORS);
   private readonly facingZ = new Float64Array(PLAYER_ACTORS).fill(1);
   private readonly nuisances: NuisanceWatch;
+  /** Per player: the crowd second of the last `chaseStep` of him this peer took. */
+  private readonly stepHeardAt = new Float64Array(PLAYER_ACTORS).fill(-1);
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
@@ -124,6 +131,9 @@ export class OpenWorldLaw {
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
+        chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
+        driverActor: (carIndex) => ports.driverActor(carIndex),
+        hunters: ports.hunters ?? null,
         self: () => ports.ownActor(),
         // A released player's car goes near the drop-off, or back to its spawn when no clear spot is found there.
         placeCarNear: (actor, x, z, yaw) => {
@@ -293,11 +303,20 @@ export class OpenWorldLaw {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       const kind = log[at]!;
-      if (kind !== EVENT_KIND.footChase && kind !== EVENT_KIND.footArrest) continue;
       const subject = log[at + 1]!;
+      if (kind === EVENT_KIND.chaseStep) this.hearChaseStep(subject, log[at + 2]!);
+      if (kind !== EVENT_KIND.footChase && kind !== EVENT_KIND.footArrest) continue;
       if (kind === EVENT_KIND.footChase) this.scene.hearFootChase(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
       else this.scene.hearFootArrest(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
     }
+  }
+
+  /** The host's word of a chase's step, taken once, when this peer's clock reaches it. */
+  private hearChaseStep(subject: number, seconds: number): void {
+    const actor = Math.floor(subject / CHASE_STEP_STRIDE);
+    if (actor >= PLAYER_ACTORS || seconds <= this.stepHeardAt[actor]! || seconds > this.scene.foot.seconds) return;
+    this.stepHeardAt[actor] = seconds;
+    this.scene.hearChaseStep(actor, subject % CHASE_STEP_STRIDE);
   }
 
   /** A dummy for `strike` dressed from `lookWord`, reported to the engine as person `person`'s (`LawEnginePorts.threw`); its slot, -1 for none. */

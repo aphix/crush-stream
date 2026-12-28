@@ -5,6 +5,7 @@ import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
 import { CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
 import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
@@ -52,6 +53,8 @@ export class FootLaw {
   private readonly signals: CrossingSignals | null;
   private readonly crossings: CrossingWatch;
   private readonly otherCopsSee: OtherCopsSee | null;
+  /** How far the police go after each one they chase, on foot or in a car. */
+  readonly ladder = new ChaseLadder();
   /** The players on foot under the law, one per actor (car index). */
   readonly players: PlayerLaw[];
   /** The cuffed's walk to a patrol car and the station: the player's custody (`PlayerLaw`) takes it too. */
@@ -105,7 +108,11 @@ export class FootLaw {
         resisted: (resident) => {
           if (this.authority) this.ports.resisted(resident, this.seconds);
         },
-        copBeaten: (cop, dirX, dirZ) => hooks.copBeaten(cop, dirX, dirZ),
+        chased: (caseIndex, seen) => this.ladder.tick(RUNG.foot + caseIndex, seen, CRIME_STEP_SECONDS),
+        copBeaten: (cop, dirX, dirZ) => {
+          this.ladder.add(RUNG.foot + this.cops.caseOf[cop]!, DEED.copDown);
+          hooks.copBeaten(cop, dirX, dirZ);
+        },
         letGo: (slot) => this.letGo(slot),
         lose: (slot) => this.lose(slot),
       },
@@ -294,7 +301,6 @@ export class FootLaw {
     if (!this.source.standing(resident, this.seconds, this.spot)) return true;
     this.startCase(caseIndex, CASE_KIND.crime, spell);
     this.takeSubject(this.table.slotOf(caseIndex, 0), resident, this.spot);
-    this.hooks.opened(caseIndex, this.spot.x, this.spot.z);
     if (this.authority && this.source.fightPartner(resident) === FIGHT_PLAYER) this.fightKnownNear(this.spot.x, this.spot.z);
     return true;
   }
@@ -310,7 +316,6 @@ export class FootLaw {
     this.startCase(caseIndex, CASE_KIND.fight, spell);
     this.takeSubject(table.slotOf(caseIndex, 0), resident, this.spot);
     this.takeSubject(table.slotOf(caseIndex, 1), partner, this.partnerSpot);
-    this.hooks.opened(caseIndex, this.spot.x, this.spot.z);
     return true;
   }
 
@@ -329,8 +334,17 @@ export class FootLaw {
     table.searched[caseIndex] = 0;
     table.ranAt[caseIndex] = -Infinity;
     table.carHere[caseIndex] = 0;
+    table.carCalled[caseIndex] = 0;
     for (let index = 0; index < COPS_PER_CASE; index++) table.setCop(caseIndex, index, -1);
+    // One cop deals with somebody who crossed on red; a crime or a fight has two and a car on the way from the start. A player's chase is his own (`PlayerLaw`).
+    if (kind !== CASE_KIND.player) this.ladder.open(RUNG.foot + caseIndex, kind === CASE_KIND.jaywalk ? CHASE_STEP.alone : CHASE_STEP.backup);
     this.stats.cases++;
+  }
+
+  /** The step the chase of case `caseIndex` is on. */
+  private stepOf(caseIndex: number): number {
+    const actor = this.table.actorOfCase(caseIndex);
+    return this.ladder.step[actor >= 0 ? RUNG.player + actor : RUNG.foot + caseIndex]!;
   }
 
   /** Takes up `resident` last seen at `spot`. */
@@ -377,7 +391,12 @@ export class FootLaw {
   private callCops(caseIndex: number): void {
     if (this.table.kind[caseIndex] === CASE_KIND.jaywalk || this.table.allCaught(caseIndex)) return;
     const focus = this.table.slotOf(caseIndex, 0);
-    for (let index = 0; index < FOOT_COPS_PER_CASE; index++) {
+    const backup = this.stepOf(caseIndex) >= CHASE_STEP.backup;
+    if (backup && this.table.carCalled[caseIndex] === 0) {
+      this.table.carCalled[caseIndex] = 1;
+      this.hooks.opened(caseIndex, this.table.spotX[focus]!, this.table.spotZ[focus]!);
+    }
+    for (let index = 0; index < (backup ? FOOT_COPS_PER_CASE : 1); index++) {
       if (this.table.copAt(caseIndex, index) >= 0) continue;
       const cop = this.cops.nearestFree(this.table.spotX[focus]!, this.table.spotZ[focus]!);
       if (cop < 0) return;
@@ -552,6 +571,7 @@ export class FootLaw {
       table.setCop(caseIndex, index, -1);
     }
     table.phase[caseIndex] = CASE_PHASE.free;
+    this.ladder.close(RUNG.foot + caseIndex);
     this.hooks.closed(caseIndex);
   }
 

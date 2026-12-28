@@ -10,8 +10,11 @@ import { punchGap } from "../civilians/civilian-contact.ts";
 import { chestMet, type LookRay, type Meeting } from "../civilians/civilian-look.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import type { Obstacles } from "../obstacles.ts";
+import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
+import { ChasePack, type MakeHunters } from "./chase-pack.ts";
+import { Chases } from "./chases.ts";
 import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-poses.ts";
-import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, RED_LIGHT_SIGHT } from "./crime-constants.ts";
+import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
 import type { CrossingSignals, LawPorts, LineOfSight, OffenceSource } from "./offence-source.ts";
@@ -24,6 +27,8 @@ export interface CrimePorts extends LawPorts {
   playerBusted(carIndex: number, seconds: number): void;
   /** The traffic's cars for the law to lease; null: the law is on foot. */
   cars: PatrolCarPorts | null;
+  /** Survival's hunters on this course, for the last steps of a chase; null: a chase stays with the cars that follow. */
+  hunters: MakeHunters | null;
   /** The cars an arrest rides in when the law has no patrol cars of its own (a client's view of the host's); null: none. */
   rides: ArrestCars | null;
   /** The course's solids the patrol cars bend round; null: they drive straight at their aim. */
@@ -36,6 +41,11 @@ export interface CrimePorts extends LawPorts {
   signals: CrossingSignals | null;
 }
 
+/** The pursuit strip's numbers: the cops and cars after him, the bust hold run so far, the step the chase is on (`CHASE_STEP`) and the seconds he must stay out of sight for it to come down one. */
+export type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
+/** Cops a guest's strip counts on each step: his machine has no patrol cars to count. */
+const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
+
 /**
  * The open world's police: foot cops and patrol cars answering the crimes and fights the society holds against its residents, the red lights cars run and the walkers who cross against them. `step` once per sim step on the host and solo player, once
  * a frame on a client (which raises no events); then `copPoses` and the overlay on the crowd's poses are ready to draw.
@@ -44,6 +54,9 @@ export class CrimeScene {
   readonly copPoses: CrowdPoses = newCopPoses();
   private readonly law: FootLaw;
   private readonly patrol: PatrolCars | null;
+  private readonly pack: ChasePack | null;
+  /** The chases going on, on the machine that judges them. */
+  readonly chases: Chases;
   private readonly ports: CrimePorts;
   private authority = false;
   /** A guest has the host's cops and suspects in a fresh frame of people: it draws those (`OpenWorldShared.poseRows`) and not its own law's poses. The law itself still steps. */
@@ -80,7 +93,9 @@ export class CrimeScene {
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
     this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
-    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot) }, ports.obstacles, ports.playerBustSeconds, seed);
+    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt) }, ports.obstacles, ports.playerBustSeconds, seed);
+    this.pack = this.patrol === null || ports.cars === null || ports.hunters === null ? null : new ChasePack(this.patrol, ports.hunters, ports.cars);
+    this.chases = new Chases(this.law, this.patrol, this.pack, ports, ports.lineOfSight);
   }
 
   get stats(): FootLaw["stats"] {
@@ -109,6 +124,7 @@ export class CrimeScene {
     while (this.law.steps < target) {
       this.law.advance();
       this.patrol?.step(this.law.seconds, CRIME_STEP_SECONDS);
+      if (authority) this.chases.step(this.law.seconds, CRIME_STEP_SECONDS);
     }
     this.applyDueCopDowns(cars);
     this.applyDueSpared();
@@ -167,6 +183,11 @@ export class CrimeScene {
     if (!this.hearsFoot(actor, seconds, this.footChaseAt)) return;
     this.footChaseDue[actor] = seconds;
     this.footChaseCop[actor] = cop;
+  }
+
+  /** The host's word that the chase of player `actor` is on step `step`, heard by a peer. */
+  hearChaseStep(actor: number, step: number): void {
+    if (actor >= 0 && actor < PLAYER_ACTORS) this.law.ladder.hear(RUNG.player + actor, step);
   }
 
   /** The host's word that cop `cop` has player `actor` in custody at crowd second `seconds`, heard by a peer: applied once, when this peer's clock reaches it. */
@@ -329,13 +350,14 @@ export class CrimeScene {
   reportRedLight(carIndex: number, x: number, z: number): boolean {
     if (this.patrol === null) return false;
     if (!this.law.copSees(x, z, RED_LIGHT_SIGHT) && !this.patrol.sees(x, z, RED_LIGHT_SIGHT, this.ports.lineOfSight)) return false;
-    return this.patrol.chase(carIndex, x, z, this.law.seconds);
+    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.alone, this.law.seconds);
   }
 
-  /** Car `carIndex` ran a civilian down at (x, z): the third in a minute sends a patrol car after it, whoever saw it. True when one was sent. The host's call only. */
+  /** Car `carIndex` ran a civilian down at (x, z): the third in a minute sends patrol cars after it, whoever saw it; each one during a chase makes it worse. True when one was sent. The host's call only. */
   noteKnock(carIndex: number, x: number, z: number): boolean {
     if (this.patrol === null || !this.authority || carIndex < 0 || carIndex >= HEAT_CARS) return false;
     const now = this.law.seconds;
+    this.chases.noteDeed(carIndex, DEED.hurt);
     if (now - this.heatSince[carIndex]! > HEAT_SECONDS || this.heatKnocks[carIndex] === 0) {
       this.heatSince[carIndex] = now;
       this.heatKnocks[carIndex] = 0;
@@ -343,7 +365,7 @@ export class CrimeScene {
     this.heatKnocks[carIndex]! += 1;
     if (this.heatKnocks[carIndex]! < HEAT_KNOCKS) return false;
     this.heatKnocks[carIndex] = 0;
-    return this.patrol.chase(carIndex, x, z, now);
+    return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.backup, now);
   }
 
   /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces and how fast he moves. Only the host judges him; every peer's copy follows the host's events. */
@@ -367,13 +389,23 @@ export class CrimeScene {
   }
 
   /** The pursuit strip's numbers for player `actor` on foot: see `PlayerLaw.chaseOf`. */
-  footChaseOf(out: { cops: number; hold: number; left: number }, actor = this.ports.self()): boolean {
-    return this.law.players[actor]?.chaseOf(out) ?? false;
+  footChaseOf(out: ChaseReading, actor = this.ports.self()): boolean {
+    if (this.law.players[actor]?.chaseOf(out) !== true) return false;
+    this.chases.read(RUNG.player + actor, out);
+    return true;
   }
 
-  /** The pursuit strip's numbers for car `carIndex`: see `PatrolCars.chaseOf`. */
-  chaseOf(carIndex: number, out: { cops: number; hold: number; left: number }): boolean {
-    return this.patrol !== null && this.patrol.chaseOf(carIndex, out);
+  /** The pursuit strip's numbers for car `carIndex`: see `PatrolCars.chaseOf`; with the police looking for it and no car on it yet, none of them. A guest has the step from the host (his own car's only). */
+  chaseOf(carIndex: number, out: ChaseReading): boolean {
+    const rung = this.authority ? this.chases.rungOf(carIndex) : this.ports.driverActor(carIndex) === this.ports.self() ? RUNG.player + this.ports.self() : -1;
+    if (rung < 0 || this.law.ladder.step[rung] === CHASE_STEP.none) return false;
+    if (this.patrol === null || !this.patrol.chaseOf(carIndex, out)) {
+      out.cops = this.authority ? 0 : COPS_HEARD[this.law.ladder.step[rung]!]!;
+      out.hold = 0;
+      out.left = this.ports.playerBustSeconds;
+    }
+    this.chases.read(rung, out);
+    return true;
   }
 
   /** The fighters taken down since the last call: the engine throws them as figures. */
@@ -383,6 +415,7 @@ export class CrimeScene {
 
   private bustDriver(resident: number, carIndex: number, seconds: number): void {
     if (!this.authority) return;
+    this.chases.caught(carIndex);
     if (resident >= 0) this.ports.bust(resident, seconds);
     else this.ports.playerBusted(carIndex, seconds);
   }

@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { Arrests } from "./arrests.ts";
 import { CASE_KIND, type CaseTable, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, OUT_OF_SIGHT_SECONDS, SEARCH_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
+import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FightRules } from "./fight-rules.ts";
 import type { Flight } from "./flight.ts";
@@ -22,6 +22,8 @@ interface SuspectHooks {
   ran(resident: number): void;
   gotAway(resident: number): void;
   resisted(resident: number): void;
+  /** One more grid step of her run on case `caseIndex`, a cop with her in sight or not; false once the police have lost her. */
+  chased(caseIndex: number, seen: boolean): boolean;
   /** She put cop `cop` down, along (dirX, dirZ). */
   copBeaten(cop: number, dirX: number, dirZ: number): void;
   /** The suspect of subject slot `slot` walks on; is gone from the street, the cops with nothing to follow. */
@@ -31,7 +33,7 @@ interface SuspectHooks {
 
 /**
  * What the suspects do until a cop has them in his hands, each by her own will (`suspect-will.ts`, asked once, when she first has the police in front of her): some hold out their hands, some talk back first, some run
- * and some fight. A runner makes for an alley, her own door or an open bar, or the corner farthest from the cops; she is lost to them once nobody has seen her for `OUT_OF_SIGHT_SECONDS`, and no run outlasts
+ * and some fight. A runner makes for an alley, her own door or an open bar, or the corner farthest from the cops; she is lost to them once the chase has come down its last step (`ChaseLadder`), and no run outlasts
  * `FLEE_GIVE_UP_SECONDS`. Pure in (seed, society rows, clock), like the rest of the law.
  */
 export class Suspects {
@@ -259,7 +261,7 @@ export class Suspects {
     if (seconds - table.since[slot]! < STARTLED_SECONDS) return;
     const cop = this.nearestCop(caseIndex, slot);
     if (cop >= 0 && cops.nearestGap <= BUST_REACH) this.grip(slot, cop);
-    else if (seconds - table.seenAt[slot]! > OUT_OF_SIGHT_SECONDS || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
+    else if (!this.hooks.chased(caseIndex, table.seenAt[slot] === seconds) || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
   }
 
   /** Too drunk to run: over she goes (a figure the engine throws, the way she was running), and lies there. */

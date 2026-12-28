@@ -41,10 +41,8 @@ export const RED_LIGHT_SIGHT = 60;
 /** The player on foot is held by a cop within this many metres of him while he moves slower than this (m/s): standing, or creeping: the bust hold of a car held slow beside a chasing cop, on foot. */
 export const FOOT_HOLD_REACH = 3;
 export const FOOT_HOLD_SPEED = 1;
-/** A chase of the player on foot that has not held him this long (s) since it began is given up: he got away. */
-export const PLAYER_CHASE_GIVE_UP_SECONDS = 45;
 /** A chase or arrest of a player the host told of this long (s) or more after it happened is history: a peer joining late opens none of it. */
-export const HEARD_FOOT_LATE_SECONDS = PLAYER_CHASE_GIVE_UP_SECONDS;
+export const HEARD_FOOT_LATE_SECONDS = 45;
 /** The player on foot faces the way he last moved at over this speed (m/s); standing still he keeps his last facing. */
 export const FACING_SPEED = 0.3;
 /** A person's eyes stand this high (m) over the ground: a sight line between two people runs at this height, over railings and parked cars, not through a building. */
@@ -116,9 +114,8 @@ export const FLEE_REPLAN_STEPS = 10;
 /** A suspect at their hiding place's door (m) is inside; a cop this close (m) to it searches the alley. */
 export const HIDE_ARRIVE = 1;
 export const HIDE_SEARCH_REACH = 3;
-/** A runner nobody has had in sight for this long (s) may slip indoors, one for this long is lost to the cops, who run for where they last saw her once that is `TRAIL_SECONDS` ago. */
+/** A runner nobody has had in sight for this long (s) may slip indoors; the cops run for where they last saw her once that is `TRAIL_SECONDS` ago. */
 export const UNSEEN_SECONDS = 2;
-export const OUT_OF_SIGHT_SECONDS = 18;
 export const TRAIL_SECONDS = 4;
 /** The society hears that somebody ran a few seconds late (`EVENT_LEAD_TICKS`): the law does not take her for a free woman before this long (s). */
 export const RAN_HEARD_SECONDS = 9;
@@ -132,7 +129,7 @@ export const HIDE_LEAD = 5;
 export const FLEE_GAP_CAP = 200;
 export const FLEE_TRAVEL_WEIGHT = 0.5;
 
-/** Patrol cars at most; one that comes to a scene stops this far (m) from it and its cop steps out; a car chase is given up after this long (s) or when the runner is this far (m) off for `CAR_LOST_SECONDS`. */
+/** Patrol cars a case or a chase calls at most; one that comes to a scene stops `CAR_ARRIVE_DISTANCE` m from it and its cop steps out, and gives up after `SCENE_GIVE_UP_SECONDS`; one on a chase drops out when the runner is `CAR_LOST_DISTANCE` m off for `CAR_LOST_SECONDS`. */
 export const MAX_PATROL_CARS = 2;
 /** Each foot cop has a patrol car of his own, parked at the kerb nearest his beat's start: the cars after the ones a case calls. */
 export const HOME_CARS = PATROL_COPS;
@@ -140,7 +137,14 @@ export const PATROL_SLOTS = MAX_PATROL_CARS + HOME_CARS;
 export const CAR_ARRIVE_DISTANCE = 14;
 /** A patrol car kept off the scene by the people round it has come when it is this near (m). */
 export const CROWD_ARRIVE_DISTANCE = 35;
-export const CAR_CHASE_GIVE_UP_SECONDS = 60;
+export const SCENE_GIVE_UP_SECONDS = 60;
+/** The police in a car see the one they chase this far (m) past nothing solid. */
+export const CAR_SIGHT = 90;
+/** No resident at the wheel is chased longer than this (s). */
+export const DRIVER_CHASE_SECONDS = 180;
+/** A police car standing free within this many metres joins a hunt from where it stands; else one comes from the pool; else one standing within the second. */
+export const ENLIST_NEAR = 150;
+export const ENLIST_FAR = 240;
 export const CAR_LOST_DISTANCE = 220;
 export const CAR_LOST_SECONDS = 10;
 /** A patrol car aims this many seconds ahead of the car it chases (at most). */

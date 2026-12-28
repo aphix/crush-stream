@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIGHT_PLAYER } from "../civilians/civilian-constants.ts";
-import { FOOT_HOLD_SPEED, PLAYER_CHASE_GIVE_UP_SECONDS } from "./crime-constants.ts";
+import { CHASE_STEP } from "./chase-ladder.ts";
+import { FOOT_HOLD_SPEED } from "./crime-constants.ts";
 import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 
 const PLAYER_X = 65;
@@ -33,12 +34,15 @@ describe("the player on foot is a subject of the law", () => {
     expect(before - Math.abs(run.scene.foot.walkers.x[0]! - PLAYER_X), "metres the cop closed on him in two seconds").toBeGreaterThan(5);
   });
 
-  it("the nearest free cop joins the first in his chase", () => {
-    const run = onCrossing();
+  it("one cop goes after him alone, and the nearest free one joins when he has run for a quarter of a minute", () => {
+    const run = onCrossing({ speed: 3 });
     runFor(run, 2);
     const out = strip();
     expect(run.scene.footChaseOf(out), "a chase is open").toBe(true);
-    expect(out.cops, "cops after him").toBe(2);
+    expect(out.cops, "cops after him at first").toBe(1);
+    runFor(run, 15);
+    expect(run.scene.footChaseOf(out), "it is open still").toBe(true);
+    expect(out.cops, "cops after him now").toBe(2);
   });
 
   it("is left alone when the signal is for him, when a building hides him from the cop, and when he is not on foot", () => {
@@ -82,11 +86,13 @@ describe("the player on foot is a subject of the law", () => {
     expect(run.scene.footChaseOf(strip()), "the chase is over").toBe(false);
   });
 
-  it("keeps moving, he is never held and the cops give him up", () => {
+  // mutation: sed -i 's/^      this.add(rung, dt);/      void dt;/' src/game/ai/openworld-crime/chase-ladder.ts
+  it("keeps moving in the cops' sight, he is never held, and the chase of him grows to the whole force instead of running out", () => {
     const run = onCrossing({ speed: 3 });
-    runFor(run, PLAYER_CHASE_GIVE_UP_SECONDS + 5);
+    runFor(run, 90);
     expect(run.footBusts, "never busted").toHaveLength(0);
-    expect(run.scene.footChaseOf(strip()), "the chase is given up").toBe(false);
+    expect(run.scene.footChaseOf(strip()), "they are after him still").toBe(true);
+    expect(run.chaseSteps.map(({ step }) => step), "the host's word of every step").toEqual([CHASE_STEP.alone, CHASE_STEP.backup, CHASE_STEP.pack, CHASE_STEP.hunt]);
   });
 
   it("getting into a car ends the chase of him on foot", () => {
