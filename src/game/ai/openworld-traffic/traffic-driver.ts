@@ -114,7 +114,7 @@ export class TrafficDriver {
 
   /** Whether what holds car `id` back, as of its last step, will go, so it is waited out in view: a person (a player on foot included), a standing car whose way round is shut only for now, or a queue behind either. */
   holdWillEnd(id: number): boolean {
-    return this.heldForNow[id] === 1;
+    return this.heldForNow[id]! > 0;
   }
 
   /** Whether car `id`, going `speed` m/s, has come to the end of `route` and stopped. */
@@ -261,7 +261,9 @@ export class TrafficDriver {
         const off = hypot2(dx, dz);
         if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
         const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
-        this.heldForNow[id] = this.heldForNow[other.id]!;
+        // One more than the car it stands behind, and none past every car there is: two that stand nose to nose, each behind the other, would keep a hold alive between them that ended long ago.
+        const held = this.heldForNow[other.id]!;
+        this.heldForNow[id] = held === 0 || held >= MAX_CARS ? 0 : held + 1;
         this.lead = other;
         return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
       }
