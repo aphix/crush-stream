@@ -5,6 +5,7 @@ import { provideFacadeNodes } from "./facade-nodes.ts";
 import { provideFigureNodes } from "./figure-nodes.ts";
 import { provideGroundNodes } from "./ground-nodes.ts";
 import { providePointQuads } from "./point-quad-nodes.ts";
+import { provideRainNodes } from "./rain-nodes.ts";
 import { provideSkyNodes } from "./sky-nodes.ts";
 import { provideUltraNodes } from "./ultra/ultra-nodes.ts";
 
@@ -18,5 +19,6 @@ export function provideNodePatches(): void {
   provideFacadeNodes();
   provideFigureNodes();
   provideUltraNodes();
+  provideRainNodes();
   providePointQuads();
 }

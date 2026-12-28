@@ -152,7 +152,9 @@ import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
+import { EngineWeather } from "./engine-weather.ts";
 import { PUDDLES } from "../present/puddles.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
@@ -678,6 +680,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
@@ -818,6 +821,9 @@ export class CrashEngine extends EngineGarage {
   /** A car of the open world that nobody has, or whose player is on foot, has nobody in it (`SeatedDrivers.sync`). */
   private readonly parkedEmpty = (id: number): boolean => this.openWorld.carIsEmpty(id) || this.openWorld.playerAway(id);
 
+  /** The open world's weather, drawn and heard. */
+  private readonly weatherArt: EngineWeather;
+
   private makeOpenWorld(): OpenWorldDirector {
     const eyes = [this.camera];
     const playerCars: DeformableCar[] = [];
@@ -916,6 +922,8 @@ export class CrashEngine extends EngineGarage {
         this.stage.setDayHour(hour);
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
+      drawWeather: (now, map) => this.weatherArt.draw(now, map),
+      strikeLightning: (stroke) => this.weatherArt.strike(stroke),
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
@@ -1189,6 +1197,10 @@ export class CrashEngine extends EngineGarage {
 
   protected override bustText(): ChaseHud | null {
     return this.openWorld.bustOf(this.race.self);
+  }
+
+  protected override weatherShown(): WeatherChoice {
+    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
   }
 
   protected override gameMinuteText(): number | null {
@@ -2085,6 +2097,7 @@ export class CrashEngine extends EngineGarage {
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
+    this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
     this.poseThings(wallDt);
@@ -2133,6 +2146,7 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
+      this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
@@ -2296,7 +2310,7 @@ export class CrashEngine extends EngineGarage {
     if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
-  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0 };
+  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };
   /** Footsteps from the walkers' gaits: read each frame with audio on. */
   private readonly footsteps = new FootstepFeed(SLOTS);
   private uiCues!: UiCues;
@@ -2307,6 +2321,8 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.rain = this.weatherArt.rain;
+    s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {
       s.place = "openworld";
       s.hour = hourOfDay(this.openWorld.gameMinute());

@@ -1,10 +1,11 @@
 import { nextDraw } from "./ambient-dsp.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
-import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, rainLevels, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
 import { slowRate } from "./audio-mix.ts";
+import { STROKE_REACH } from "../world/openworld/weather.ts";
 
 /** Seconds a level takes to close 63 % of the way to its target: the hour and the place change slowly, speed follows within a second. */
 const LEVEL_TAU_S = 0.8;
@@ -21,6 +22,18 @@ const CHEER_TAU_S = 2.5;
 /** The loops' playback rate moves to a new slow-time rate with this time constant (s), and only once it has changed this much. */
 const RATE_TAU_S = 0.08;
 const RATE_STEP = 0.01;
+/** Metres a second: thunder comes this long after its flash. */
+const SOUND_MS = 343;
+/** Thunder is the bed's own loops played low: a growl, the same again later and lower as it rolls, and near by a crack. `loss`: what the farthest is quieter by (a share); each clap's rate, and its rise overhead and at the farthest, and its fall (s). */
+const THUNDER = {
+  growl: { loss: 0.7, rate: 0.55, fall: 0.9 },
+  roll: { share: 0.65, after: 0.9, rate: 0.4, fall: 1.9 },
+  /** The nearest third of the way: how loud, and how soon over. */
+  crack: { within: 0.35, level: 0.7, rate: 0.8, fall: 0.12 },
+  rise: { least: 0.01, most: 0.6 },
+} as const;
+/** A clap is over, and its source stopped, this many times its fall after its peak. */
+const CLAP_FALLS = 6;
 /** One-shots that can sound at once and still follow a rate change (a siren runs 7 s; shots are seconds apart). */
 const SHOTS_LIVE = 8;
 
@@ -28,13 +41,14 @@ const SHOTS_LIVE = 8;
  * The continuous background of a place: seamless noise loops (one pair of ears per layer, unequal lengths so the pair does not repeat within minutes), a sparse seeded schedule
  * of one-shots, one low-pass for indoors and tunnels, and the wind opened by speed (m/s). Entering a place has a worker render its loops and one-shots (`renderOffThread`);
  * a layer starts when its two ears have arrived and stops when it has faded out, and only the current place's sound is kept.
- * graph: layer gain -> (wind low-pass) -> bed low-pass -> bed gain -> out
+ * graph: layer gain -> (wind or rain low-pass) -> bed low-pass -> bed gain -> out
  */
 export class AmbientBed {
   private readonly ctx: BaseAudioContext;
   private readonly bed: GainNode;
   private readonly bedFilter: BiquadFilterNode;
   private readonly windFilter: BiquadFilterNode;
+  private readonly rainFilter: BiquadFilterNode;
   private readonly layers: GainNode[] = [];
   /** The audio parameter each `bedLevels` output drives (layer gains, then the `LEVEL` entries). */
   private readonly params: AudioParam[] = [];
@@ -56,6 +70,8 @@ export class AmbientBed {
   private indoors = false;
   private cabin = false;
   private party = 0;
+  private rain = 0;
+  private isShut = false;
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
@@ -70,17 +86,19 @@ export class AmbientBed {
     this.bed = ctx.createGain();
     this.bedFilter = ctx.createBiquadFilter();
     this.windFilter = ctx.createBiquadFilter();
+    this.rainFilter = ctx.createBiquadFilter();
     // A BiquadFilterNode is born a low-pass.
     this.bedFilter.connect(this.bed).connect(out);
     this.windFilter.connect(this.bedFilter);
+    this.rainFilter.connect(this.bedFilter);
     for (let l = 0; l < LAYERS.length; l++) {
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      gain.connect(l === LAYER.wind ? this.windFilter : this.bedFilter);
+      gain.connect(l === LAYER.wind ? this.windFilter : l === LAYER.rain ? this.rainFilter : this.bedFilter);
       this.layers.push(gain);
       this.params.push(gain.gain);
     }
-    this.params.push(this.windFilter.frequency, this.bedFilter.frequency, this.bed.gain);
+    this.params.push(this.windFilter.frequency, this.rainFilter.frequency, this.bedFilter.frequency, this.bed.gain);
     this.ears.length = LAYERS.length * 2;
     this.ears.fill(null);
     this.sources.length = LAYERS.length * 2;
@@ -104,6 +122,43 @@ export class AmbientBed {
     this.party = party;
   }
 
+  /** How hard it rains (0 to 1), and whether the listener is `shut` in under a roof or in a car. */
+  setRain(rain: number, shut: boolean): void {
+    this.rain = rain;
+    this.isShut = shut;
+  }
+
+  /** Lightning struck `distance` m off: its thunder, when its sound gets here, through the rain's low-pass (dull under a roof). Nothing before the loops have arrived. */
+  thunder(distance: number): void {
+    const low = this.ears[LAYER.rumble * 2];
+    const wash = this.ears[LAYER.rain * 2];
+    if (!low || !wash) return;
+    const { growl, roll, crack, rise } = THUNDER;
+    const off = Math.min(1, distance / STROKE_REACH);
+    const at = this.ctx.currentTime + distance / SOUND_MS;
+    const level = 1 - growl.loss * off;
+    const attack = rise.least + (rise.most - rise.least) * off;
+    this.clap(low, at, growl.rate, level, attack, growl.fall);
+    this.clap(low, at + roll.after, roll.rate, level * roll.share, attack + rise.most, roll.fall);
+    if (off < crack.within) this.clap(wash, at, crack.rate, crack.level * (1 - off / crack.within), rise.least, crack.fall);
+  }
+
+  private clap(buffer: AudioBuffer, at: number, rate: number, level: number, rise: number, fall: number): void {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.playbackRate.value = rate;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(level, at + rise);
+    gain.gain.setTargetAtTime(0, at + rise, fall);
+    source.connect(gain).connect(this.rainFilter);
+    source.onended = () => gain.disconnect();
+    source.start(at, nextDraw(this.rng) * buffer.duration);
+    source.stop(at + rise + CLAP_FALLS * fall);
+  }
+
   /** A crowd roars: `amount` (0..1) is added to the cheer, which swells the crowd layers and fades over a few seconds. */
   cheer(amount: number): void {
     this.cheerLevel = Math.min(1, this.cheerLevel + amount);
@@ -115,6 +170,7 @@ export class AmbientBed {
     const step = Math.min(dt, MAX_STEP_S);
     this.rate = slowRate(rate);
     bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin, this.party);
+    rainLevels(this.rain, this.isShut, this.target);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;
@@ -142,6 +198,7 @@ export class AmbientBed {
     this.bed.disconnect();
     this.bedFilter.disconnect();
     this.windFilter.disconnect();
+    this.rainFilter.disconnect();
     for (const gain of this.layers) gain.disconnect();
   }
 

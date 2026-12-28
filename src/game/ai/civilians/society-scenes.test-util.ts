@@ -17,7 +17,7 @@ import { LITTER } from "./litter-table.ts";
 import { createCityState } from "./society.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { dropLitter } from "./society-litter.ts";
-import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, heldClear, intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 
 export const societyMap = buildSocietyMap();
 const SEED = 5;
@@ -64,7 +64,7 @@ export type Scene = {
 };
 
 export function newCast(hour: number, map = societyMap): Cast {
-  const state = createCityState(SEED, map, 60);
+  const state = heldClear(createCityState(SEED, map, 60));
   const resident = state.cast.length;
   let day = FIRST_DAY;
   while (weekdayOf(state, day) === FRIDAY) day++;

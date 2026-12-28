@@ -37,6 +37,14 @@ describe("given a course's wet ground built for WebGPU", () => {
     expect(branchedImplicitReads(shader), "reads in a branch").toEqual([]);
   });
 
+  // mutation: sed -i 's/, lie.sub(shore)).mul(standing)/, lie).mul(standing)/' src/game/present/puddle-nodes.ts
+  it("when it is only half wet, then its pools are smaller, not only fainter: the shore rises as the ground's wetness falls", () => {
+    const shader = groundShader(SURFACE.asphalt);
+    const shore = /smoothstep\( 0\.56, 0\.66, .* - \( \( 1\.0 - (object\.nodeUniform\d+) \) \* 0\.2 \)/.exec(shader);
+    must(shore, "the shore's own share of the wetness");
+    expect(shader, "the same wetness lets water stand at all").toContain(`( ( ${shore[1]} * `);
+  });
+
   it("when it is grass, then no water stands on it", () => {
     expect(groundShader(SURFACE.grass)).not.toContain(POOL_WAVE);
   });

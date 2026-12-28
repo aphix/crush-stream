@@ -12,6 +12,8 @@ const POOL_FREQUENCY = 0.16;
 const FRAY = { frequency: 0.9, share: 0.05 } as const;
 /** Water stands where the noise (0..1) is over the first, and covers the ground from the second: about a sixth of it. */
 const SHORE = [0.56, 0.66] as const;
+/** On ground not wet through the shore stands this much higher at the driest, so pools begin in the lowest places and grow as it rains. */
+const DRY_SHORE = 0.2;
 /** The ground holds water from this level (its normal's upward part) to this: not on a bank. */
 const LEVEL = [0.97, 0.995] as const;
 const WATER_ROUGHNESS = 0.03;
@@ -24,13 +26,15 @@ const WATER_DARK = 0.45;
  */
 export function puddleNodes(node: NodeMaterial, source: THREE.Material): void {
   if (!(node instanceof MeshStandardNodeMaterial) || !PAVED_MATERIALS.includes(source.userData.materialClass as MaterialId)) return;
-  const standing = followed(MATERIAL_WET).mul(followed(PUDDLES)).mul(smoothstep(LEVEL[0], LEVEL[1], normalWorldGeometry.y));
+  const wet = followed(MATERIAL_WET);
+  const standing = wet.mul(followed(PUDDLES)).mul(smoothstep(LEVEL[0], LEVEL[1], normalWorldGeometry.y));
   const pool = Fn(() => {
     const water = float(0).toVar();
     If(standing.greaterThan(0), () => {
       const at = positionWorld.xz;
       const lie = mx_noise_float(at.mul(POOL_FREQUENCY)).mul(0.5).add(0.5).add(mx_noise_float(at.mul(FRAY.frequency)).mul(FRAY.share));
-      water.assign(smoothstep(SHORE[0], SHORE[1], lie).mul(standing));
+      const shore = float(1).sub(wet).mul(DRY_SHORE);
+      water.assign(smoothstep(SHORE[0], SHORE[1], lie.sub(shore)).mul(standing));
     });
     return water;
   })();

@@ -43,6 +43,7 @@ import { closingKitchen } from "./society-hunger.ts";
 import { binToEatFrom, nextBottle } from "./society-litter.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
+import { isRainedOff, isRainedShut } from "./society-rain.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
 const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 32, criminal: 64, wanted: 128, homeless: 256 } as const;
@@ -150,7 +151,7 @@ function distanceBetween(state: CityState, from: number, to: number): number {
 
 /** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
 export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
-  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1;
+  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1 && !isRainedShut(state, place, tick);
 }
 
 /** The nearest place of `venue` that is open at this hour and not shut by a wreck; ties go to the lower place id. */
@@ -351,7 +352,7 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   if (row.jobs !== 0 && (row.jobs & jobs) === 0) return false;
   if ((intAt(state, resident, RESIDENT_INT.flags) & row.traits) !== row.traits) return false;
   if (row.moods === ANY_MOOD ? mood === MOOD.afraid : ((row.moods >> mood) & 1) === 0) return false;
-  if (!isHourIn(hour, row.hours[0], row.hours[1])) return false;
+  if (!isHourIn(hour, row.hours[0], row.hours[1]) || isRainedOff(state, row.purpose, tick)) return false;
   if (row.from === FROM.home && current !== intAt(state, resident, RESIDENT_INT.home)) return false;
   if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || (state.weighing?.dwelt ?? tick - intAt(state, resident, RESIDENT_INT.arriveTick)) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;

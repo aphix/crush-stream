@@ -86,6 +86,8 @@ import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworl
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { OpenWorldWeather } from "./engine-openworld-weather.ts";
+import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
@@ -316,6 +318,10 @@ export type OpenWorldPorts = {
   makeFacades(map: OpenWorldMap): FacadeArt;
   /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. `moon`: the moon's place in its month (`moonTurnAt`). */
   setDayHour(hour: number | null, moon?: number): void;
+  /** The weather over the city moved to `now` (the same object each time), or went with the city (null); never called while it stands. Absent: none is drawn. */
+  drawWeather?(now: Weather | null, map: OpenWorldMap | null): void;
+  /** A stroke of lightning fell. Absent: none is drawn. */
+  strikeLightning?(stroke: Stroke): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -489,6 +495,12 @@ export class OpenWorldDirector {
   });
   /** The HUD's Minds setting (null = Auto), written by the engine each frame: whether Needle may refine thoughts. */
   mindsSetting: boolean | null = null;
+  /** This player's own Weather pick, written by the engine each frame; a guest's counts for nothing. */
+  weatherSetting: WeatherChoice = "auto";
+  private readonly weather = new OpenWorldWeather(
+    (now) => this.ports.drawWeather?.(now, this.map),
+    (stroke) => this.ports.strikeLightning?.(stroke),
+  );
   /** What Auto means for this crowd: off at its start, on from the first frame `OpenWorldPorts.mindsAuto` says so, for good. */
   private mindsAuto = false;
   /** The cars' doors, swung with the residents getting into and out of them (where they stand is `crowd.driverDoors`). */
@@ -1091,6 +1103,7 @@ export class OpenWorldDirector {
       this.culling.stop(this.ports.cars());
       this.dropFacades();
       this.dropDay();
+      this.weather.stop();
       this.stop();
       this.setAuto(false);
       // Back in the open world he hears of the host's city anew, and asks for it as it stands then.
@@ -1189,6 +1202,7 @@ export class OpenWorldDirector {
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
+    this.weather.frame(crowd, client ? null : this.weatherSetting, wallDt);
     this.lookAcc += wallDt;
     const cut = this.autoWanted && this.auto !== null && this.auto.step(wallDt);
     if (cut || this.lookAcc >= 1 / LOOK_HZ) {
@@ -1792,6 +1806,11 @@ export class OpenWorldDirector {
     const hour = gameHourAtMinute(this.dayMinute, crowd.state.startHour);
     this.ports.setDayHour(hour, moonTurnAt(crowd.state.seed, (crowd.state.startHour * MINUTES_PER_GAME_HOUR + this.dayMinute) / MINUTES_PER_GAME_DAY));
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
+  }
+
+  /** The weather the room's host holds, as this guest's city has it. */
+  roomWeather(): WeatherChoice {
+    return this.crowd === null ? "auto" : this.weather.roomChoice(this.crowd);
   }
 
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */

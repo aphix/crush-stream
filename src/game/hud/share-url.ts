@@ -17,6 +17,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import { SCENE_IDS, SOLO_SCENES } from "../scenes/scene-id.ts";
 import { carPickText, NO_CAR_PICK, NO_PERSON_PICK, parseCarPick, parsePersonPick, personPickText } from "../match/look-data.ts";
 import { STACK_DEFAULTS, STACK_RANGES } from "../scenes/stack-rig.ts";
+import { WEATHER_CHOICES } from "../world/openworld/weather.ts";
 import { MINIGAME_MODE, MINIGAME_MODES, THROWS_PER_SET } from "../scenes/minigame-constants.ts";
 
 /** One URL value: its default, how to read it back (undefined = malformed) and how to write it. */
@@ -118,6 +119,7 @@ const BASE_FIELDS = {
   smax: num(R.speed.min, R.speed.max, D.speedMax),
   night: flag(D.night),
   wet: flag(D.wet),
+  weather: pick(WEATHER_CHOICES, D.weather),
   sky: pick(SKY_MODES, D.sky),
   real: num(R.realism.min, R.realism.max, D.realism),
   rumble: flag(D.rumble),

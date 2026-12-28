@@ -13,7 +13,7 @@ import { TRAIT } from "./civilian-traits.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { endStreetStay } from "./society-street.ts";
-import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { heldClear, intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
 const map = buildOpenWorldMap(layOutLots());
@@ -61,7 +61,7 @@ describe("given somebody with no home by a shop's door", () => {
     let lay = 0;
     let farthest = 0;
     for (let day = 1; day <= 6; day++) {
-      const state = createCityState(5, map, 60);
+      const state = heldClear(createCityState(5, map, 60));
       const tick = tickOfHour(state, day, 23);
       const resident = state.cast.length;
       state.nextTick = tick + 1;

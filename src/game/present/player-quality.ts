@@ -75,6 +75,8 @@ export class ViewDistance {
   far: number;
   density: number;
   private reach = 1;
+  /** The fog density the weather adds. */
+  private haze = 0;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly scene: THREE.Scene;
 
@@ -92,6 +94,12 @@ export class ViewDistance {
     this.apply();
   }
 
+  /** The weather's own fog over the scene's, as dense at every reach: how far one sees in fog is no setting. */
+  setHaze(density: number): void {
+    this.haze = density;
+    this.fog();
+  }
+
   setReach(reach: number): void {
     this.reach = reach;
     this.apply();
@@ -100,7 +108,11 @@ export class ViewDistance {
   private apply(): void {
     this.camera.far = this.far * this.reach;
     this.camera.updateProjectionMatrix();
-    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = this.density / this.reach;
+    this.fog();
+  }
+
+  private fog(): void {
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density = this.density / this.reach + this.haze;
   }
 }
 

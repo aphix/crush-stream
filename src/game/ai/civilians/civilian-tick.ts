@@ -14,6 +14,7 @@ import { EVENINGS } from "./society-evenings.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
 import { tipBins, handsDue } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
+import { callIn } from "./society-rain.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
 import { tendDoors } from "./society-tenants.ts";
 
@@ -58,6 +59,7 @@ function stepTick(state: CityState, tick: number): void {
   tipBins(state, tick);
   stepDogs(state, tick);
   tendDoors(state, tick);
+  callIn(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

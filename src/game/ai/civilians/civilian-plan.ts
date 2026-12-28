@@ -80,6 +80,7 @@ import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
+import { hasteAt, isRainedShut } from "./society-rain.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
@@ -97,7 +98,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
-  return state.closedUntilTick[place]! <= tick;
+  return state.closedUntilTick[place]! <= tick && !isRainedShut(state, place, tick);
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -137,9 +138,9 @@ function nearestOpen(state: CityState, resident: number, kind: number, from: num
   return best;
 }
 
-/** The soonest tick resident `resident` could be at `to`'s door setting out from `from`'s at `tick`: the straight line at her pace (a walk is never shorter). */
+/** The soonest tick resident `resident` could be at `to`'s door setting out from `from`'s at `tick`: the straight line at her pace, which rain quickens (a walk is never shorter). */
 function soonestArrival(state: CityState, resident: number, from: number, to: number, tick: number): number {
-  return tick + Math.floor((distanceBetween(state, from, to) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
+  return tick + Math.floor((distanceBetween(state, from, to) / (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! * hasteAt(state, tick))) * DECISION_HZ);
 }
 
 /** The metres from one place's door to another's setting out at `tick`, along the way the walk is found (`planLeg`: the hour's fear weighed in), or -1 when there is none. */
@@ -203,7 +204,7 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   else if (need === NEED.social) {
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
     const partyHour = hour >= PARTY_FIRST_HOUR && hour <= PARTY_LAST_HOUR;
-    if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE) {
+    if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE && isOpen(state, deck, tick)) {
       state.chosenPlace = deck;
       state.chosenPurpose = PURPOSE.partyGuest;
     } else {
@@ -507,7 +508,9 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
   const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
-  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : 1;
+  // In rain whoever goes alone for herself hurries; a company keeps its pace, and who is due somewhere has reckoned with her own.
+  const haste = customer && company === null ? hasteAt(state, tick) : 1;
+  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : haste;
   state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
   // After her speed: when she has to set out for his car is reckoned with it.
   if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
@@ -517,7 +520,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const byBus = company === null && !byCar && planBus(state, resident, ready, ready === tick, current, destination, purpose, metres, fearWeight);
   const start = byBus ? busTrip.start : rides ? carRide.start : company === null ? ready : Math.max(ready, company.start);
   const onFoot = company === null && !hurries && !byCar && !byBus;
-  const reads = onFoot && likesToRead(state, resident, tick, purpose) && mayDawdle(state, resident, tick, destination, purpose, start + ticksOf(metres / (pace * TEXTING_PACE)));
+  const reads = onFoot && haste === 1 && likesToRead(state, resident, tick, purpose) && mayDawdle(state, resident, tick, destination, purpose, start + ticksOf(metres / (pace * TEXTING_PACE)));
   if (reads) state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * TEXTING_PACE;
   noteReading(state, resident, tick, reads);
   const waits = byCar || byBus || rides ? 0 : company !== null && company.lead >= 0 ? takeWaits(state, resident, company.lead) : planWaits(state, resident, start);

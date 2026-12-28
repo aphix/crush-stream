@@ -47,7 +47,7 @@ export const MATERIAL_TUNE: Record<number, Tune> = {
   [MAT.INTERIOR]: { specular: 0.45, direct: 1, relief: 1, slope: 0, freq: 24, detail: CONCRETE_DETAIL, wet: 0, dark: 0 },
 };
 
-/** The Wet toggle (0 dry, 1 wet), one uniform object every classed material shares: no recompile. */
+/** How wet the ground is (0 dry to 1 wet through: the Wet switch, or the open world's weather), one uniform object every classed material shares: no recompile. */
 export const MATERIAL_WET = { value: 0 };
 /** A wet surface's roughness: a satin sheen, not the mirror whose glare band outshone the cars. */
 const WET_ROUGHNESS = 0.38;

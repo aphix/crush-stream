@@ -13,6 +13,7 @@ import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { createCityState } from "./society.ts";
+import { heldClear } from "./society.test-util.ts";
 
 /** Nobody is down from a roof and up again in fewer seconds than the lowest one's stairs take twice. */
 const SOONEST_BACK_S = 12;
@@ -89,7 +90,7 @@ describe("given the city of 150 people over a game day", () => {
   let later: Sight[][] = [];
   let drawn: ReturnType<typeof watchDrawn>;
   beforeAll(() => {
-    const state = createCityState(3, map, RESIDENTS);
+    const state = heldClear(createCityState(3, map, RESIDENTS));
     runTicks(state, TICKS_PER_GAME_DAY / 2);
     seen = watch(state);
     later = [watch(state), watch(state)];

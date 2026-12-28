@@ -17,6 +17,7 @@ import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, tic
 import { befriend } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
 import { holdWalk, isDwelling, isFreePerson, isInFight, letGo } from "./society-reactions.ts";
+import { rainsAt } from "./society-rain.ts";
 import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a silly act needs within reach: nothing, or one of the street's things. */
@@ -124,6 +125,8 @@ function findSpot(state: CityState, near: number, x: number, z: number, tick: nu
   spot.z = z;
   if (near === NEAR.nothing) return true;
   if (near === NEAR.car) return isCarNear(state, x, z, tick);
+  // Nobody lies or stands on a wet bench.
+  if (near === NEAR.bench && rainsAt(state, tick)) return false;
   const points = near === NEAR.bench ? map.benches : near === NEAR.post ? map.posts : map.bins;
   const at = nearestOf(points, x, z);
   if (at < 0) return false;

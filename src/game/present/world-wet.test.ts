@@ -9,6 +9,7 @@ import { WorldStage } from "./engine-world.ts";
 import { GarageArt } from "./garage-art.ts";
 import { ShowcaseArt } from "./showcase-art.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { newWeather } from "../world/openworld/weather.ts";
 
 /** The program build's input for `material`: three's physical template, patched by the material's compile hook. */
 function compile(material: THREE.Material) {
@@ -171,6 +172,21 @@ describe("given the stage's ground and the showcase's floor", () => {
     assertWetter(dryAndWet(stage.ground.material as THREE.MeshStandardMaterial));
     stage.setWet(false);
     expect(MATERIAL_WET.value, "dry again").toBe(0);
+  });
+
+  // mutation: sed -i 's/^    MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);/    MATERIAL_WET.value = (this.weather?.wet ?? 0) > 0 || this.wet ? 1 : 0;/' src/game/present/engine-world.ts
+  it("when the weather wets the ground, then it is as wet as the weather says; Wet on makes it wet through, and off again gives it back to the weather, until the course is left", () => {
+    stubBrowser();
+    const stage = new WorldStage(new THREE.Scene());
+    const now = { ...newWeather(), wet: 0.4 };
+    stage.setWeather(now);
+    expect(MATERIAL_WET.value, "four tenths wet").toBe(0.4);
+    stage.setWet(true);
+    expect(MATERIAL_WET.value, "Wet on").toBe(1);
+    stage.setWet(false);
+    expect(MATERIAL_WET.value, "Wet off").toBe(0.4);
+    stage.setWeather(null);
+    expect(MATERIAL_WET.value, "the course left").toBe(0);
   });
 
   it("when the showcase's floor is compiled, then it is a lit wet-prone surface that Wet changes as it does the ground", () => {
