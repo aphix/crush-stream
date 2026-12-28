@@ -1,8 +1,8 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { BENCH_TOP } from "../../world/openworld/street-seats.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { drunkOf } from "./civilian-body.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { isWalkingDrunk } from "./civilian-body.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
@@ -57,10 +57,9 @@ export function readStreetAct(state: CityState, resident: number, seconds: numbe
 
 /** What `resident` does as she walks, when nothing else has her: something silly, or reeling. */
 export function readWalkingAct(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
-  const tick = seconds * DECISION_HZ;
+  const tick = Math.floor(seconds * DECISION_HZ);
   if (isActing(state, resident, tick)) playAct(state, resident, seconds, 0, out);
-  // The row's own number first: it only wears off on a walk, and most are sober.
-  else if (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.drunk]! >= REELING && drunkOf(state, resident, tick) >= REELING) out.code = ACTIVITY.stagger;
+  else if (isWalkingDrunk(state, resident, tick, REELING)) out.code = ACTIVITY.stagger;
 }
 
 /** A purpose people have company for indoors. */
@@ -77,7 +76,7 @@ function isInRoom(state: CityState, companion: number, place: number, tick: numb
 /** A guest who has settled at `place` (`out` has her seated, or standing idle): raising a glass, dancing, or talking to whoever she is with. */
 export function readRoomAct(state: CityState, resident: number, place: number, seconds: number, out: ActivityReading): void {
   if ((out.code !== ACTIVITY.sit && out.code !== ACTIVITY.idle) || !hasCompany(intAt(state, resident, RESIDENT_INT.legPurpose))) return;
-  const tick = seconds * DECISION_HZ;
+  const tick = Math.floor(seconds * DECISION_HZ);
   const companion = intAt(state, resident, RESIDENT_INT.companion);
   if (companion >= 0 && isInRoom(state, companion, place, tick)) {
     out.partner = companion;

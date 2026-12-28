@@ -13,6 +13,7 @@ import { ASK, OpenWorldSeats } from "./engine-openworld-seats.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { doorSpot } from "./onfoot-doors.ts";
+import { FakeCity } from "./openworld-wheel.test-util.ts";
 
 /** The cars the room starts with: the host's (0), three guests' (1 to 3) and two parked ones to take (4: a sedan, 5: a regular-cab pickup), side by side, far enough apart that no door is near another car. */
 const STYLES: readonly CarStyleId[] = ["sedan", "sedan", "sedan", "sedan", "sedan", "pickup"];
@@ -42,7 +43,7 @@ interface Fixture {
   cars: DeformableCar[];
   places: Map<number, ActorPlace>;
   taken: number[];
-  state: { self: number; peers: Set<number>; parked: Set<number>; spare: number; gas: number; now: number; active: boolean };
+  state: { self: number; peers: Set<number>; parked: Set<number>; spare: number; gas: number; now: number; active: boolean; city: Map<number, number> };
   seats: OpenWorldSeats;
   table: SeatTable;
 }
@@ -52,7 +53,7 @@ function fixture(): Fixture {
   const cars = STYLES.map((id, i) => carAt(id, i * SPACING_M));
   const places = new Map<number, ActorPlace>();
   const taken: number[] = [];
-  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), spare: -1, gas: 0, now: 0, active: true };
+  const state = { self: 0, peers: new Set([0, 1, 2, 3]), parked: new Set([PARKED_SEDAN, PARKED_PICKUP]), spare: -1, gas: 0, now: 0, active: true, city: new Map<number, number>() };
   const seats = new OpenWorldSeats({
     cars: () => cars,
     poles: () => [],
@@ -66,6 +67,8 @@ function fixture(): Fixture {
     self: () => state.self,
     guest: () => false,
     canTake: (car) => state.parked.has(car),
+    city: new FakeCity().wheel,
+    cityMask: (car) => state.city.get(car) ?? 0,
     spare: (_x, _z, kept) => (kept(state.spare) ? -1 : state.spare),
     taken: (car) => void taken.push(car),
     gas: () => state.gas,
@@ -126,6 +129,18 @@ describe("given a room whose players each sit in their own car and a parked seda
     walkUp(f, 3, 0, PASSENGER_DOOR);
     for (const actor of [1, 2, 3]) expect(f.seats.getIn(actor, 0), `actor ${actor}`).toBe(SEATS_NOTICE.none);
     expect([f.table.seatOf(1), f.table.seatOf(2), f.table.seatOf(3)], "front passenger, rear driver's side, rear other side").toEqual([1, 2, 3]);
+  });
+
+  // mutation: sed -i 's/^    return this.table.takenMask(car) | this.ports.cityMask(car);/    return this.table.takenMask(car);/' src/game/engine/engine-openworld-seats.ts
+  it("when somebody of the city's sits beside the wheel and another behind it, then the second player gets the last free seat of the four, and a third is refused", () => {
+    const f = fixture();
+    f.state.city.set(0, 0b0110);
+    walkUp(f, 1, 0, PASSENGER_DOOR);
+    walkUp(f, 2, 0, PASSENGER_DOOR);
+    expect(f.seats.getIn(1, 0), "the second player").toBe(SEATS_NOTICE.none);
+    expect(f.table.seatOf(1), "his seat").toBe(3);
+    expect(f.seats.getIn(2, 0), "the third").not.toBe(SEATS_NOTICE.none);
+    expect(f.table.carOf(2), "in no car").toBe(-1);
   });
 
   it("when a third gets in beside two in a pickup, which has no rear row, then he is refused and the table does not change", () => {
@@ -255,11 +270,13 @@ describe("given players seated in a car", () => {
         Object.assign(out, place);
         return true;
       },
+      city: new FakeCity().wheel,
       active: () => true,
       peer: () => false,
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      cityMask: () => 0,
       spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,
@@ -626,7 +643,7 @@ describe("given two players' cars side by side as a room starts them, 4.5 m apar
     const spot = doorSpot(second, new THREE.Vector3(), DRIVER_SIDE);
     const other = doorSpot(f.cars[0]!, new THREE.Vector3(), PASSENGER_DOOR);
     expect(spot.distanceTo(other), "control: the first car's passenger door is in his reach too (m)").toBeLessThan(1.9);
-    const pick = { car: -1, side: 0, speed: 0 };
+    const pick = { car: -1, side: 0, speed: 0, entry: 0 };
     expect(f.seats.pick(new THREE.Vector3(spot.x, spot.y + 1, spot.z), pick), "a door is in reach").toBe(true);
     expect(pick.car, "the car offered").toBe(1);
     expect(pick.side, "its door").toBe(DRIVER_SIDE);
@@ -641,11 +658,13 @@ describe("given a guest at the wheel of his own car", () => {
       cars: () => f.cars,
       poles: () => [],
       place: () => onFoot,
+      city: new FakeCity().wheel,
       active: () => true,
       peer: () => false,
       self: () => 1,
       guest: () => true,
       canTake: () => true,
+      cityMask: () => 0,
       spare: () => expect.fail("a guest picks no car"),
       taken: () => expect.fail("a guest takes no car"),
       gas: () => 0,

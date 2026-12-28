@@ -33,8 +33,8 @@ export const GENDER = { female: 0, male: 1 } as const;
 export const SPECIES = { person: 0, cat: 1, dog: 2 } as const;
 /** What a leg is for: a need's number, or one of the stories (`civilian-cast.ts`) or the bus out of the neighbourhood (the spine's rows, coded on from the needs). */
 export const PURPOSE = codesOf(PURPOSES, NEED_COUNT);
-/** What `RESIDENT_INT.flags` holds: in hospital, without a job, hurting, out of work while the workplace is closed, a named resident (no society chances, fixed age); jobless long enough to be broke, a criminal, wanted for an open crime or fight, in custody, a car owner, a coffee fan, a drinker, set out from outside a door (she found it shut, or stood out at it). */
-export const FLAG = { hurt: 1, jobless: 2, injured: 4, laidOff: 8, cast: 16, broke: 32, criminal: 64, wanted: 128, custody: 256, hasCar: 512, coffeeFan: 1024, drinker: 2048, fromOutside: 4096 } as const;
+/** What `RESIDENT_INT.flags` holds: in hospital, without a job, hurting, out of work while the workplace is closed, a named resident (no society chances, fixed age); jobless long enough to be broke, a criminal, wanted for an open crime or fight, in custody, a car owner, a coffee fan, a drinker, set out from outside a door (she found it shut, or stood out at it); on a leg by car the seat she has (`carSeatOf`: across from the driver's side, on the rear bench) and whether two get in at one of its doors, one after the other. */
+export const FLAG = { hurt: 1, jobless: 2, injured: 4, laidOff: 8, cast: 16, broke: 32, criminal: 64, wanted: 128, custody: 256, hasCar: 512, coffeeFan: 1024, drinker: 2048, fromOutside: 4096, seatAcross: 8192, seatBehind: 16384, takesTurns: 32768 } as const;
 /** A resident's integer row: society fields, then the leg and dwell the crowd walks, then the life log ring (`LOG_LINES` of `HISTORY_FIELDS`). -1 in a place field: none. */
 export const RESIDENT_INT = {
   /** The first 16 are what the crowd reads of every civilian every frame, in the one cache line (64 bytes) a row starts on: keep them together. */
@@ -209,12 +209,17 @@ export const CAST_TITLE_BASE = 100;
  * An `ambulance` (someone run down has stayed down long enough for a call; subject: them) makes the nearest person out at a door the caller; a `danger` (a crash, or a car heading at someone; subject: the walk-graph node nearest) alarms those who see it.
  * An `ambulanceStage` (the ambulance changed state or car; subject: its car index times 4 plus its state) tells a client where the ambulance is, which it has no traffic to know: it rides the log and the brain drops it.
  * An `arrestRide` (an arrested resident and her cop start getting into a patrol car) and an `arrestAlight` (they start getting out: it is at the station, or it found no way there; or they do not ride in it after all) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to have the pair get in and out as the host's does (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
+ * An `arrestCar` is two triples in the same way, before them: the car the pair waits for has come (`NO_CAR_COMES`: none does, they walk), so a client's pair waits as long and walks to the same car.
  */
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
 /** A `footChase` (the cops were sent after a player on foot) and a `footArrest` (a cop has a player on foot in custody) name the player and the cop in one subject (`playerCopSubject`); every peer's law opens the chase and the arrest of that player at that second, the machine whose player it is leads him through it, and the brain drops both. */
 export const EVENT_KIND = codesOf(EVENT_KINDS);
 /** The subject of actor 0's arrest in a ride or alighting (the wire's subject is 16 bits: no resident is this); actor `n`'s is `n` below it. */
 const ARREST_PLAYER_RESIDENT = 65535;
+/** A `chaseStep` names a player and the step the police's chase of him is on: the actor times this and the step (0: it is over). His own machine shows it, and ends his chase on foot with it. */
+export const CHASE_STEP_STRIDE = 8;
+/** The car of an `arrestCar` when no patrol car takes the two: no car of the engine's list is this. */
+export const NO_CAR_COMES = 255;
 /** Players on foot the law tracks at once: one actor (a car index) for each seat of a room. */
 export const PLAYER_ACTORS = 8;
 /** The subject naming actor `actor`'s arrest in an `arrestRide` or `arrestAlight`. */
@@ -442,7 +447,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, roof: 60 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, roof: 70 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
@@ -454,6 +459,9 @@ export const CENTIMETRES_PER_METRE = 100;
 /** What a crime is, in `RESIDENT_INT.crimeKind` (0 none). */
 export const CRIME_KIND = codesOf(CRIME_KINDS);
 export const NO_SEAT = -1;
+/** Nobody's idea (`society-ideas.ts`), and how long (ticks) one waits for the decision it is for. */
+export const NO_IDEA = -1;
+export const IDEA_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * A drive: a trip of at least `DRIVE_MIN_BLOCKS` blocks (a block's walk is about `BLOCK_WALK_METRES`: the grid's pitch is 123 m along its long side and 75 m along the short) is made by car when one of the household's, standing
@@ -463,7 +471,11 @@ export const NO_SEAT = -1;
 const DRIVE_MIN_BLOCKS = 3;
 const BLOCK_WALK_METRES = 100;
 export const DRIVE_MIN_METRES = DRIVE_MIN_BLOCKS * BLOCK_WALK_METRES;
+/** Two or more who go together take a car from this far (m) on: loading it up is worth less of a walk to them. */
+export const SHARED_DRIVE_METRES = 150;
 export const CAR_WALK_METRES = 150;
+/** Somebody on the way home walks this far (m) to a car of theirs that was left standing about, to bring it back. */
+export const FETCH_CAR_METRES = 250;
 export const DRIVE_SPEED = 6;
 const PARK_SECONDS = 8;
 export const PARK_TICKS = PARK_SECONDS * DECISION_HZ;

@@ -1,3 +1,4 @@
+import { usesFarDoor } from "./society-cars.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
 import { OLDEST_DRAWN, STATURE_OF_AGE } from "./civilian-ages.ts";
@@ -93,6 +94,7 @@ export class CrowdPlacing {
         feetY[resident] = door.feetY;
         surfaceY[resident] = door.surfaceY;
         poses.floorY[resident] = door.floorY;
+        poses.farDoor[resident] = usesFarDoor(state, resident) ? 1 : 0;
       } else if (reading.placed) {
         brainX[resident] = reading.x;
         brainZ[resident] = reading.z;
@@ -141,6 +143,21 @@ export class CrowdPlacing {
       this.marksTick[resident] = tick;
       poses.marks[resident] = marksWord(state, resident, tick);
     }
+  }
+
+  /** Somebody who came out of a car this instant (`isOutOfCar`) is placed beside it at crowd time `seconds`, on ground `groundY`, before the next step places everybody: a body can be stood for her and a strike take her there. */
+  standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivity): void {
+    const reading = this.reading;
+    activityReader(state, resident, seconds, reading);
+    poses.age[resident] = Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, dayOf(Math.floor(seconds * DECISION_HZ), state.startHour))));
+    this.describe(resident, false, state, poses);
+    poses.x[resident] = reading.x;
+    poses.z[resident] = reading.z;
+    poses.yaw[resident] = reading.yaw;
+    poses.speed[resident] = 0;
+    poses.stride[resident] = 0;
+    poses.feetY[resident] = groundY;
+    poses.shown[resident] = 1;
   }
 
   /** Someone asleep, from the reading just taken: drawn in her bed and nowhere in the street's way. */

@@ -23,11 +23,11 @@ function triples(table: SeatTable): number[] {
 }
 
 describe("given the host's table of who sits where", () => {
-  it("when it is packed, then the message is the type byte 17, the count, three bytes a seated actor (actor, car, seat), the notice byte and two for the act it answers", () => {
+  it("when it is packed, then the message is the type byte 17, the two counts, three bytes a seated actor (actor, car, seat), the notice byte and two for the act it answers", () => {
     const data = packSeats(tableOfFour(), SEATS_NOTICE.none);
-    expect(data.length, "2 + 3 x 4 + 3 bytes").toBe(17);
+    expect(data.length, "3 + 3 x 4 + 3 bytes").toBe(18);
     expect(MSG.seats, "its id").toBe(17);
-    expect(firstMismatch(Array.from(data), [17, 4, 0, 0, 0, 1, 0, 1, 2, 0, 3, 3, 3, 0, 0, 0, 0]), "the layout").toBeUndefined();
+    expect(firstMismatch(Array.from(data), [17, 4, 0, 0, 0, 0, 1, 0, 1, 2, 0, 3, 3, 3, 0, 0, 0, 0]), "the layout").toBeUndefined();
   });
 
   it("when a peer reads it, then it holds the same table", () => {
@@ -36,6 +36,23 @@ describe("given the host's table of who sits where", () => {
     expect(readSeats(packSeats(tableOfFour(), SEATS_NOTICE.none), heard), "read").toBe(SEATS_NOTICE.none);
     expect(firstMismatch(triples(heard), triples(tableOfFour())), "who sits where").toBeUndefined();
     expect(heard.carOf(5), "a seat the host's table does not hold is empty").toBe(-1);
+  });
+
+  // mutation: sed -i 's/^  for (let car = 0; car < MAX_CARS; car++) into.setCityCar(car, codes\[car\]!);/  void codes;/' src/game/net/seats-codec.ts
+  it("when cars of the city's are in it, then a guest and whoever joins later read whose each one is, and one that is nobody's any more is nobody's there too", () => {
+    const table = tableOfFour();
+    table.setCityCar(9, 2 * 301);
+    table.setCityCar(31, 2 * 344 + 1);
+    const heard = new SeatTable();
+    heard.setCityCar(12, 40);
+    expect(readSeats(packSeats(table, SEATS_NOTICE.none), heard), "read").toBe(SEATS_NOTICE.none);
+    expect([9, 31, 12, 0].map((car) => heard.cityCar(car)), "cars 9, 31, 12 and 0").toEqual([602, 689, -1, -1]);
+    expect(firstMismatch(triples(heard), triples(table)), "the players' seats").toBeUndefined();
+    const sent = new SeatsOutbox();
+    expect(sent.due(table, false), "told").not.toBeNull();
+    expect(sent.due(table, false), "not twice").toBeNull();
+    table.setCityCar(9, -1);
+    expect(sent.due(table, false), "told of a change").not.toBeNull();
   });
 
   it("when a refused guest's message is read, then it leaves him unseated and carries the byte that tells him to show the refusal", () => {
@@ -59,10 +76,12 @@ describe("given the host's table of who sits where", () => {
     { it: "when it is cut short, then it is refused", edit: (data) => data.slice(0, data.length - 2) },
     { it: "when it is another message's type, then it is refused", edit: (data) => Uint8Array.of(MSG.roster, ...data.slice(1)) },
     { it: "when its count is one more than its entries, then it is refused", edit: (data) => Uint8Array.of(data[0]!, data[1]! + 1, ...data.slice(2)) },
-    { it: "when it seats a car past the field, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 3), 99, ...data.slice(4)) },
-    { it: "when it names a seat past a car's four, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 4), 4, ...data.slice(5)) },
-    { it: "when it seats two actors in one seat, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 5), 1, 0, 0, ...data.slice(8)) },
-    { it: "when it seats one actor twice, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 5), 0, 3, 2, ...data.slice(8)) },
+    { it: "when it seats a car past the field, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 4), 99, ...data.slice(5)) },
+    { it: "when it names a seat past a car's four, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 5), 4, ...data.slice(6)) },
+    { it: "when it seats two actors in one seat, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 6), 1, 0, 0, ...data.slice(9)) },
+    { it: "when it seats one actor twice, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, 6), 0, 3, 2, ...data.slice(9)) },
+    { it: "when it names one of the city's cars twice, then it is refused", edit: (data) => Uint8Array.of(data[0]!, data[1]!, 2, ...data.slice(3, 15), 9, 90, 2, 9, 91, 2, ...data.slice(15)) },
+    { it: "when it names a car of the city's past the field, then it is refused", edit: (data) => Uint8Array.of(data[0]!, data[1]!, 1, ...data.slice(3, 15), 32, 90, 2, ...data.slice(15)) },
     { it: "when its notice is one this build does not know, then it is refused", edit: (data) => Uint8Array.of(...data.slice(0, data.length - 3), 9, 0, 0) },
   ];
   for (const bad of malformed) {

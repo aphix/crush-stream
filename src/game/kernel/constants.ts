@@ -30,6 +30,8 @@ export const TELEPORT_M = 5;
 
 /** Cables alive at once; the oldest goes for one more. */
 export const MAX_TETHERS = 6;
+/** Numbers a cable takes in the rows `TetherSet.spans` fills: the car one end is on (-1: none), where that end is (x, y, z), and the same of the other end. */
+export const CABLE_ROW = 8;
 /** The winch's reeling speed (m/s), in the sim's cables and the dummies' world's ropes alike: a sedan 40 m out is within 4.5 m of its anchor in about 1.7 s (`tether.test.ts`). */
 export const WINCH_SPEED = 28;
 /** The shortest (m) a winch reels a cable to: a cable already shorter than this is left as it is. */

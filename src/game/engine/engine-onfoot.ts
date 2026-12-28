@@ -5,7 +5,7 @@ import type { DriverSeat } from "../vehicle/car-drive.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import { blankStrike, fell, runsDown } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
+import { FOOT_TOUCH, PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { OnFootFlow, type OnFootRefusal, type OnFootSense, type OnFootStep } from "../present/onfoot-flow.ts";
@@ -16,6 +16,8 @@ import type { Sight } from "../present/spectate-cam.ts";
 import { doorBlocked, doorInReach, doorSpot, inPlay } from "./onfoot-doors.ts";
 import { entrySeat, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OnFootRide, type OnFootDesk } from "./engine-onfoot-ride.ts";
+import { StreetShouts } from "./engine-onfoot-shout.ts";
+import { ENTRY } from "./engine-openworld-seats.ts";
 import { SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
@@ -40,6 +42,8 @@ interface OnFootHost extends InteractHost {
   available(): boolean;
   /** A race is on: Escape and the pad's Back are its pause menu's, so they are not swallowed on foot. */
   racing(): boolean;
+  /** What the city's driver of car `car` says to him as he sits down beside him, null for nothing. */
+  companyLine(car: number): FootHud["said"];
   /** The player's own look, as the garage dresses him. */
   look(): DriverLook;
   /** The scene's solids the camera keeps its line of sight clear of, or null where there are none. */
@@ -74,29 +78,25 @@ interface OnFootHost extends InteractHost {
   hook(): void;
   /** The ragdoll pool as the open world's bodies see it: the host's cable moves his lying walker through it. */
   bodyHost: BodyHost;
-  /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
-  cableOut(): boolean;
 }
 
 /** The control that gets him out and in: F or Enter on the keyboard (F only in the open world; `SEAT_KEYS.onFoot`), Y (Triangle) on the pad. Neither drives, steers or switches a scene. */
 const ON_FOOT_BUTTON = 1 << PAD_BUTTON.north;
 /** Keys the car's seat uses that mean nothing on foot (and would pause, reset or switch cars under his feet). */
-const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar, ...SEAT_KEYS.camera];
-const BACK_BUTTON = 1 << PAD_BUTTON.back;
-/** The pad's View button (Back, Share, Create: GTA's): the on-foot views out of the seat. In a race Back pauses, so there B (Circle) is View. */
+const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar];
+/** The pad's View button (Back, Share, Create: GTA's) is the camera out of the seat, in a race too: there Start pauses. */
 const VIEW_BUTTON = 1 << PAD_BUTTON.back;
-const RACE_VIEW_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad's reset (D-pad down, the touch Respawn): in the open world it puts him back in a fresh car (`resetsToCar`). */
 const RESET_BUTTON = 1 << PAD_BUTTON.down;
-/** The pad's and the touch strip's interact: D-pad right, GTA's own, which reels while a cable is out. */
-const INTERACT_BUTTON = 1 << PAD_BUTTON.right;
-const SWALLOWED_BUTTONS = BACK_BUTTON | RACE_VIEW_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
-/** The touch strip's View and Weapon buttons raise B and RB; no pad is asked for them. */
-const TOUCH_VIEW_BUTTON = RACE_VIEW_BUTTON;
-const TOUCH_WEAPON_BUTTON = 1 << PAD_BUTTON.rb;
-/** Let go is the pad's B while there is an object to let go of (else B is View), and a button of its own on a touch screen, whose View raises B. */
+/** The pad's use, sit, talk: X (Square). */
+const INTERACT_BUTTON = 1 << PAD_BUTTON.west;
+/** The pad's let go: B (Circle). */
 const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
-const TOUCH_LET_GO_BUTTON = 1 << PAD_BUTTON.lt;
+const SWALLOWED_BUTTONS = VIEW_BUTTON | LET_GO_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
+const TOUCH_ACT_BUTTON = 1 << FOOT_TOUCH.act;
+const TOUCH_VIEW_BUTTON = 1 << FOOT_TOUCH.view;
+const TOUCH_WEAPON_BUTTON = 1 << FOOT_TOUCH.weapon;
+const TOUCH_LET_GO_BUTTON = 1 << FOOT_TOUCH.letGo;
 export const LET_GO_BUTTONS = LET_GO_BUTTON | TOUCH_LET_GO_BUTTON;
 
 /** Seconds a refusal stays on the prompt. */
@@ -109,7 +109,19 @@ const REFUSAL_TEXT: Record<OnFootRefusal, string> = {
   doorBlocked: "No room to open the door",
   noCarInReach: "Walk up to your car's driver door",
   busy: "",
+  locked: "The driver has locked the doors",
+  holdsOn: "",
+  stopping: "The driver is stopping to let you out",
 };
+/** What the control does at a door, by what getting in there means (`ENTRY`): the prompt's words and the touch button's. */
+const ENTRY_TEXT: Readonly<Record<number, { text: string; verb: string }>> = {
+  [ENTRY.free]: { text: "get in", verb: "In" },
+  [ENTRY.pull]: { text: "pull the driver out", verb: "Pull" },
+  [ENTRY.ride]: { text: "ride along", verb: "Ride" },
+};
+const HOLD_ON_TEXT = "hold on: keep pressing";
+/** The steps the bar of a fight for a wheel is told in: the HUD hears of whole ones only. */
+const GRIP_SHOWN = 16;
 
 const _torso = new THREE.Vector3();
 const _spot = new THREE.Vector3();
@@ -130,6 +142,7 @@ export class OnFootDirector {
   private readonly strike = blankStrike();
   private readonly cam: OnFootCamera;
   private refusal: OnFootRefusal | null = null;
+  private readonly shouts = new StreetShouts();
   private refusalLeft = 0;
   /** Whether his car's door is in reach this frame, for the prompt. */
   private reach = false;
@@ -266,7 +279,7 @@ export class OnFootDirector {
 
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
-    if (!this.flow.active) return;
+    if (!this.flow.active && !this.outOfTheCar()) return;
     if (this.hands.full) this.hands.drop();
     // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
     if (!this.ride.waiting) this.giveUpSeat();
@@ -274,6 +287,18 @@ export class OnFootDirector {
     this.ride.gotOut();
     this.refusal = null;
     if (this.host.ragdolls.walkerTorso(_torso)) this.lead(_torso.x, _torso.z);
+  }
+
+  /** The police pull him out of the car he drives: it stays where it stands, and he is on the street where his cop first leads him (`lead`). False when he drives none. */
+  private outOfTheCar(): boolean {
+    const { seat } = this.host;
+    if (!this.host.openWorld() || !this.host.available() || seat.mode !== "drive") return false;
+    this.flow.thrownOut(seat.carIndex);
+    this.giveUpSeat();
+    this.ride.dropOut();
+    seat.esc();
+    this.cam.unframe();
+    return true;
   }
 
   /** A climb in has seated him while he is still on the street, and the law has him: the seat is free again. */
@@ -427,7 +452,7 @@ export class OnFootDirector {
       this.press();
       return true;
     }
-    if (this.flow.active && SEAT_KEYS.camera.includes(e.code)) {
+    if (this.flow.active && e.code === SEAT_KEYS.camera) {
       this.cycleView();
       return true;
     }
@@ -446,22 +471,25 @@ export class OnFootDirector {
   padPress(pressed: number): boolean {
     if (!this.host.available()) return false;
     // The poll has already consumed the touch pad's `tapped`: only a finger still down marks a press as the touch strip's.
-    const touched = this.host.touch.held;
-    if (this.armed() && (pressed & touched & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
+    const byTouch = pressed & this.host.touch.held;
+    const byPad = pressed & ~byTouch;
+    if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
-    const interacts = this.armed() && (pressed & INTERACT_BUTTON) !== 0 && !this.host.cableOut();
+    const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (interacts) this.interact.press();
-    const letsGo = this.armed() && this.lettingGo(pressed) && (this.hands.holdsThing || (pressed & touched & TOUCH_LET_GO_BUTTON) !== 0) && this.hands.letGo();
-    const racing = this.host.racing();
-    if (this.flow.active && !letsGo && ((pressed & (racing ? RACE_VIEW_BUTTON : VIEW_BUTTON)) !== 0 || (!racing && (pressed & touched & TOUCH_VIEW_BUTTON) !== 0))) this.cycleView();
-    const swallowed = (racing ? SWALLOWED_BUTTONS & ~BACK_BUTTON : SWALLOWED_BUTTONS) & (this.resetsToCar ? ~RESET_BUTTON : -1);
+    const letsGo = this.armed() && this.lettingGo(pressed) && this.hands.letGo();
+    if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
+    // The touch strip's Pause in a race raises the pad's View: it still pauses.
+    const pauses = this.host.racing() ? byTouch & VIEW_BUTTON : 0;
+    const swallowed = SWALLOWED_BUTTONS & ~pauses & (this.resetsToCar ? ~RESET_BUTTON : -1);
     return letsGo || interacts || (pressed & ON_FOOT_BUTTON) !== 0 || (this.flow.active && (pressed & swallowed) !== 0);
   }
 
   /** The control was pressed: judge it, ask the seats (the host's, for a guest) and carry out what they allow, remember what was refused. */
   private press(): void {
     const sense = this.senseWorld();
-    if (sense === null || this.ride.waiting) return;
+    // Pressing for a wheel somebody holds on to does not wait for the host's word on the last press.
+    if (sense === null || (this.ride.waiting && !this.fights())) return;
     const step = this.flow.judge(sense);
     if (step === "refused") {
       this.refuseFor(this.flow.refusal);
@@ -476,7 +504,14 @@ export class OnFootDirector {
     if (asked === "begin") this.begin(step, sense.car);
   }
 
+  /** Whether he has hold of a wheel somebody else holds on to. */
+  private fights(): boolean {
+    const desk = this.host.desk();
+    return desk !== null && desk.grip() > 0;
+  }
+
   private refuseFor(why: OnFootRefusal | null): void {
+    if (why === "holdsOn") this.faceCar(this.ride.car);
     this.refusal = why;
     this.refusalLeft = REFUSAL_SECONDS;
   }
@@ -506,9 +541,10 @@ export class OnFootDirector {
       const index = this.seatedIndex();
       const car = cars[index];
       if (!car) return null;
-      sense.car = index;
-      sense.speed = car.velocity.length();
       const desk = this.host.desk();
+      sense.car = index;
+      // A driver of the city's stops for a passenger who wants to get out: the seats see to it.
+      sense.speed = desk !== null && desk.ridesAlong() ? 0 : car.velocity.length();
       // The seat table names his door (his own side's, or the far one when that has no room); a car it does not list him in is judged by its driver's door, as outside the open world.
       sense.doorBlocked = desk === null || desk.myCar() < 0 ? doorBlocked(cars, car, ragdolls.poles) : desk.myExitSide() === 0;
       return sense;
@@ -539,12 +575,18 @@ export class OnFootDirector {
     this.cam.unframe();
   }
 
+  private faceCar(index: number): void {
+    const { walker } = this.host.ragdolls;
+    const car = this.host.cars()[index];
+    if (car && this.host.ragdolls.walkerTorso(_torso)) walker.heading = detAtan2(car.group.position.x - _torso.x, car.group.position.z - _torso.z);
+  }
+
   private beginEnter(): void {
     const { ragdolls, seat } = this.host;
     const car = this.host.cars()[this.flow.car]!;
     ragdolls.walker.command = 0;
     this.hands.setAside(car);
-    if (ragdolls.walkerTorso(_torso)) ragdolls.walker.heading = detAtan2(car.group.position.x - _torso.x, car.group.position.z - _torso.z);
+    this.faceCar(this.flow.car);
     this.ride.passenger = this.ride.seatedAsPassenger();
     this.ride.rode = false;
     // A car that is not the one he left: the seat and the engine follow him to it now, so the one he left is empty from here.
@@ -570,7 +612,9 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     if (!this.armed()) this.interact.release();
     this.steer.laden = this.hands.load.index >= 0;
-    this.host.ragdolls.walker.holds(this.armed() || this.steer.laden ? this.hands.held : HELD.none, this.hands.use);
+    // Both hands on whoever holds on to his wheel.
+    this.host.ragdolls.walker.holds(this.fights() ? HELD.litterBin : this.armed() || this.steer.laden ? this.hands.held : HELD.none, this.hands.use);
+    this.overhear(wallDt);
     this.settle(wallDt);
     if (!flow.active) {
       this.ride.follow();
@@ -596,6 +640,18 @@ export class OnFootDirector {
     const car = flow.car;
     this.finish(flow.tick(wallDt), car);
     this.reach = flow.phase === "onFoot" && ragdolls.walkerTorso(_torso) && this.carInReach(this.host.cars()) >= 0;
+  }
+
+  /** What is called out to him where he is, on foot or in a car. */
+  private overhear(wallDt: number): void {
+    if (!this.host.openWorld()) {
+      this.shouts.hush();
+      return;
+    }
+    const car = this.host.cars()[this.host.seat.carIndex];
+    if (this.flow.active ? !this.host.ragdolls.walkerTorso(_torso) : car === undefined) return;
+    const at = this.flow.active ? _torso : car!.group.position;
+    this.shouts.frame(wallDt, this.host.people().city, at.x, at.z);
   }
 
   /** A car moving fast enough over a man on his feet (`runsDown`, the lawn guards' and the VIP's rule) throws him with the same launch (`fell`): he goes ragdoll. One who already lies is not thrown again (a guest's body is judged the same, `OpenWorldPlayers.step`): a car that reaches him moves him as a solid does. */
@@ -641,6 +697,10 @@ export class OnFootDirector {
     }
     seat.focus(index);
     if (!this.ride.passenger) seat.mode = "drive";
+    else if (desk !== null && desk.ridesAlong()) {
+      const said = this.host.companyLine(index);
+      if (said !== null) this.shouts.say(said.name, said.line);
+    }
     this.reach = false;
     this.ride.reset();
   }
@@ -694,14 +754,23 @@ export class OnFootDirector {
       arms: this.arms.hud(),
       thing: this.armed() ? this.hands.hud(this.arms.aiming) : null,
       wheel: this.arms.wheelHud(),
-      act: this.armed() ? this.interact.act(!this.host.cableOut()) : null,
-      said: this.interact.talk.said,
+      act: this.armed() ? this.interact.act() : null,
+      door: this.doorHud(),
+      said: this.shouts.said ?? this.interact.talk.said,
     };
+  }
+
+  /** What the control does at the door he stands at, when it is one of a car somebody drives, and how a fight for the wheel stands. */
+  private doorHud(): FootHud["door"] {
+    const grip = this.host.desk()?.grip() ?? 0;
+    if (grip > 0) return { verb: "Hold", text: HOLD_ON_TEXT, grip: Math.ceil(Math.min(1, grip) * GRIP_SHOWN) / GRIP_SHOWN, seated: !this.flow.active };
+    if (this.flow.phase !== "onFoot" || !this.reach || this.ride.entry === ENTRY.free || this.refusalText() !== null) return null;
+    return { ...ENTRY_TEXT[this.ride.entry]!, grip: 0, seated: false };
   }
 
   /** Why the control just refused, for `REFUSAL_SECONDS`; null otherwise. */
   private refusalText(): string | null {
-    if (this.refusalLeft <= 0 || this.refusal === null || this.refusal === "busy") return null;
+    if (this.refusalLeft <= 0 || this.refusal === null || REFUSAL_TEXT[this.refusal] === "") return null;
     return this.refusal === "noCarInReach" ? this.noCarText() : REFUSAL_TEXT[this.refusal];
   }
 
@@ -717,7 +786,9 @@ export class OnFootDirector {
     if (!this.host.available()) return null;
     if (this.flow.phase === "arrested") return "Under arrest";
     const key = this.host.openWorld() ? "F" : "Enter";
-    if (this.flow.phase === "onFoot") return this.reach ? `${key} or Y: get in` : this.noCarText();
-    return this.seatedIndex() >= 0 ? `${key} or Y: get out` : null;
+    if (this.flow.phase === "onFoot") return this.fights() ? `${key} or Y: ${HOLD_ON_TEXT}` : this.reach ? `${key} or Y: ${ENTRY_TEXT[this.ride.entry]!.text}` : this.noCarText();
+    if (this.fights()) return `W or RT: ${HOLD_ON_TEXT}`;
+    if (this.seatedIndex() < 0) return null;
+    return `${key} or Y: get out${this.host.desk()?.ridesAlong() === true ? " · W or RT: grab the wheel" : ""}`;
   }
 }

@@ -26,6 +26,7 @@ import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { readTruck, TruckClock } from "./city-transit.ts";
+import { boardTicks } from "./society-cars.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
 import { VENUE } from "./society-venues.ts";
 
@@ -139,7 +140,7 @@ function tickAtMetres(state: CityState, resident: number, metres: number): numbe
   if (state.ints[base + RESIDENT_INT.driveLeaveTick] !== NEVER_TICK) {
     if (metres <= state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!) return Math.ceil(depart + metres * ticksPerMetre);
     const off = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
-    return metres < off ? NEVER_TICK : Math.ceil(state.ints[base + RESIDENT_INT.driveParkTick]! + CAR_OUT_TICKS + (metres - off) * ticksPerMetre);
+    return metres < off ? NEVER_TICK : Math.ceil(state.ints[base + RESIDENT_INT.driveParkTick]! + boardTicks(state, resident, CAR_OUT_TICKS) + (metres - off) * ticksPerMetre);
   }
   let ticks = depart + metres * ticksPerMetre;
   for (let wait = 0; wait < state.ints[base + RESIDENT_INT.waitCount]!; wait++) {

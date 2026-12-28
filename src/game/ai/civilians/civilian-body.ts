@@ -181,6 +181,12 @@ export function drunkOf(state: CityState, resident: number, tick: number): numbe
   return clamp01(before + (drinksPerHour(state, resident) * drinkEffect(state, resident) - DRUNK_WEAR_PER_HOUR) * stay);
 }
 
+/** Whether `drunkOf` is at least `level` for someone on her way at `tick`, where nothing is drunk and it only wears off: asked for every walker every frame, so no number is handed back to box. */
+export function isWalkingDrunk(state: CityState, resident: number, tick: number, level: number): boolean {
+  const hours = Math.max(0, tick - state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.bodyTick]!) / TICKS_PER_GAME_HOUR;
+  return state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.drunk]! - DRUNK_WEAR_PER_HOUR * hours >= level;
+}
+
 /** Whether a cat or a dog is where `resident` stays. */
 function petIsBy(state: CityState, resident: number, tick: number): boolean {
   const place = intAt(state, resident, RESIDENT_INT.place);

@@ -4,9 +4,10 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { ADULT_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
+import { ADULT_AGE, ALONE_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
@@ -14,10 +15,13 @@ import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer, buildAnswer } from "./civilian-wire.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { keepsLateHours } from "./society-awake.ts";
+import { areChildrenAlone } from "./society-children.ts";
+import { crimeKindOf } from "./society-crime.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
 import { isExpecting } from "./society-family.ts";
 import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
 import { schoolOutTick } from "./society-school.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -72,6 +76,46 @@ describe("given a city whose people are born, grow old and die for sixty game da
       }
     });
   }
+});
+
+describe("given a city in which small children live for a fortnight", () => {
+  /** What people under age were seen to do that none should, each once a decision: `seed`'s first fourteen game days. */
+  function mischief(seed: number): { sights: string[]; outings: number } {
+    const state = createCityState(seed, map, PEOPLE);
+    const decided = new Int32Array(state.capacity).fill(-1);
+    const sights: string[] = [];
+    let outings = 0;
+    while (state.nextTick < 14 * TICKS_PER_GAME_DAY) {
+      computeTick(state, state.nextTick);
+      const tick = state.nextTick - 1;
+      const day = dayOf(tick, state.startHour);
+      for (const resident of peopleOf(state)) {
+        const count = intAt(state, resident, RESIDENT_INT.decisionCount);
+        if (count === decided[resident]) continue;
+        decided[resident] = count;
+        const age = ageOf(state, resident, day);
+        const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+        const place = intAt(state, resident, RESIDENT_INT.place);
+        const who = `day ${day}: ${resident} aged ${age}`;
+        if (age < ALONE_AGE && crimeKindOf(purpose) !== CRIME_KIND.none) sights.push(`${who} commits a crime`);
+        if (age < ALONE_AGE && (purpose === PURPOSE.argue || purpose === PURPOSE.stoopTalk)) sights.push(`${who} is called to the door`);
+        if (age < ADULT_AGE && intAt(state, resident, RESIDENT_INT.driveLeaveTick) !== NEVER_TICK && intAt(state, resident, RESIDENT_INT.carOwner) >= 0) sights.push(`${who} drives a car`);
+        const child = intAt(state, resident, RESIDENT_INT.charge);
+        const home = intAt(state, resident, RESIDENT_INT.home);
+        if (child === NO_PLACE || place === home || purpose === PURPOSE.mealOut || purpose === PURPOSE.schoolRun || intAt(state, child, RESIDENT_INT.place) !== place || intAt(state, resident, RESIDENT_INT.fromPlace) !== home) continue;
+        outings++;
+        if (areChildrenAlone(state, home, tick)) sights.push(`${who} takes ${child} along and leaves another alone at home`);
+      }
+    }
+    return { sights, outings };
+  }
+
+  // mutation: in society-duties.ts `childToTake`, leave out the crime or `(othersIn === 0 && smallIn > 1)`; in society-table.ts `neighbourDoor`, the age; in society-cars.ts `chooseCar`, the age
+  it("when everybody has gone about their days, then no small child stole, argued or chatted at the door, nobody under age drove, and nobody who took one small child along left another alone", () => {
+    const { sights, outings } = mischief(3);
+    expect(outings, "control: outings with a small child along").toBeGreaterThan(20);
+    expect(sights).toEqual([]);
+  });
 });
 
 describe("given a city on a school day", () => {
@@ -270,7 +314,8 @@ describe("given a city at three in the night", () => {
       for (const resident of peopleOf(state)) {
         const house = intAt(state, resident, RESIDENT_INT.home);
         if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0) continue;
-        if (!isThere(state, resident, house, three)) {
+        // Standing about at its door in the street is not being home.
+        if (!isThere(state, resident, house, three) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) {
           const work = intAt(state, resident, RESIDENT_INT.work);
           const works = work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.place) === work || intAt(state, resident, RESIDENT_INT.fromPlace) === work);
           if (!works && !late.has(resident)) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);

@@ -1,7 +1,7 @@
 import { Magnet, Scissors } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { PadButton } from "@/components/touch-pedals";
-import { PAD_BUTTON } from "@/game/vehicle/gamepad";
+import { FOOT_TOUCH } from "@/game/vehicle/gamepad";
 
 const BUTTON = "size-12";
 
@@ -13,10 +13,10 @@ export function TetherTouch({ state, engine }: Pick<HudProps, "state" | "engine"
   if (state.tether === null || state.tether.count === 0) return null;
   return (
     <div role="group" aria-label="Tether" className="flex gap-2">
-      <PadButton engine={engine} button={PAD_BUTTON.right} name="tether-reel" label="Reel the cable in (hold)" caption="Reel" showCaption className={BUTTON}>
+      <PadButton engine={engine} button={FOOT_TOUCH.reel} name="tether-reel" label="Reel the cable in (hold)" caption="Reel" showCaption className={BUTTON}>
         <Magnet />
       </PadButton>
-      <PadButton engine={engine} button={PAD_BUTTON.left} name="tether-cut" label="Cut the cables (tap)" caption="Cut" showCaption className={BUTTON}>
+      <PadButton engine={engine} button={FOOT_TOUCH.cut} name="tether-cut" label="Cut the cables (tap)" caption="Cut" showCaption className={BUTTON}>
         <Scissors />
       </PadButton>
     </div>

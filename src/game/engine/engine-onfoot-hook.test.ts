@@ -111,7 +111,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     rig.getOut();
     expect(tethers.count, "out again").toBe(1);
     rig.getIn();
-    rig.press("Delete");
+    rig.press("KeyX");
     rig.run(FRAME);
     expect(tethers.count, "cut at the wheel").toBe(0);
   });
@@ -157,7 +157,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     const dz = car.group.position.z - own.group.position.z;
     expect(-(dx * detSin(own.yaw) + dz * detCos(own.yaw)), "how far behind him it is (m)").toBeGreaterThan(tied - CLOSER_M);
     expect(Math.abs(dx * detCos(own.yaw) - dz * detSin(own.yaw)), "how far out beside his line (m)").toBeLessThan(BESIDE_M);
-    rig.press("Delete");
+    rig.press("KeyX");
     rig.run(TOW_S);
     if (empty) expect(car.velocity.length(), "cut loose, it stands on its brakes again (m/s)").toBeLessThan(0.1);
     car.spawnFacing(FAR_M, FAR_M, 0, 0);
@@ -268,7 +268,7 @@ describe("given the real engine in the open world, its player on foot", () => {
     const end = tethers.point(slot, 0, new THREE.Vector3());
     expect(hypot3(end.x - man.cur[0]!, end.y - man.cur[1]!, end.z - man.cur[2]!), "its end from his torso (m)").toBeLessThan(0.7);
     const from = [man.cur[0]!, man.cur[2]!];
-    rig.hold("BracketRight", 1.5);
+    rig.hold("KeyQ", 1.5);
     expect(hypot2(man.cur[0]! - from[0]!, man.cur[2]! - from[1]!), "dragged by the reel (m)").toBeGreaterThanOrEqual(2);
   });
 });

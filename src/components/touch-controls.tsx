@@ -113,7 +113,7 @@ const STRIP_ROOM_PILL = "mr-14 phone-landscape:mr-[9.25rem]";
 
 /**
  * The top-right strip: View, Rear and the way out (Pause in a race, Exit at the wheel, Free in a watched scene), Prev / Next while
- * nobody drives, and the reset control only while the car needs it. Each is held through the pad (`engine.touch`), so the pad bindings
+ * nobody drives, and the reset control only while the car needs it; out of the car only View and a race's Pause. Each is held through the pad (`engine.touch`), so the pad bindings
  * run them: the race's pause and respawn, look back. Capped at 62 % of the screen, so a portrait phone wraps it to a second row.
  */
 function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
@@ -122,7 +122,7 @@ function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
   const race = state.race;
   const driving = state.seat === "drive";
   const flying = state.cam === "free";
-  const watching = state.seat !== "global" || flying;
+  const watching = (state.seat !== "global" || flying) && state.foot?.out !== true;
   // A scene with one car (a Mini game, the garage, the range) has nobody to cycle to and nowhere to step out to.
   const others = state.carCount > 1;
   return (

@@ -44,11 +44,13 @@ import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interio
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
+import { getOutTick, satTick } from "./society-cars.ts";
 import { roofSpotOf } from "./society-roof.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
@@ -687,7 +689,7 @@ function walkTogether(state: CityState, minder: number, child: number): boolean 
 }
 
 function isBaby(state: CityState, resident: number): boolean {
-  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) === 0 && ageOf(state, resident, dayOf(Math.floor(scratch.tick), state.startHour)) < WALK_AGE;
+  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) === 0 && ageOf(state, resident, dayOf(scratch.tick, state.startHour)) < WALK_AGE;
 }
 
 /** A grown-up walking with a small child: by the hand, or a baby in a pram; and the child by hers. */
@@ -717,18 +719,24 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
     const byBus = goesByBus(state, resident);
     if (byBus && readBusStop(state, resident, seconds, leaveSeconds, parkSeconds, out)) return;
-    const gotInSeconds = leaveSeconds - ACTIVITY_SECONDS.carIn;
-    const gotOutSeconds = parkSeconds + ACTIVITY_SECONDS.carOut;
-    if (!byBus && seconds >= gotInSeconds && seconds < leaveSeconds) {
+    const satSeconds = byBus ? leaveSeconds : satTick(state, resident) / DECISION_HZ;
+    const gotInSeconds = satSeconds - ACTIVITY_SECONDS.carIn;
+    const opensSeconds = byBus ? parkSeconds : getOutTick(state, resident) / DECISION_HZ;
+    const gotOutSeconds = opensSeconds + ACTIVITY_SECONDS.carOut;
+    if (!byBus && seconds >= gotInSeconds && seconds < satSeconds) {
       out.code = ACTIVITY.carIn;
       out.sinceSeconds = seconds - gotInSeconds;
-      out.leftSeconds = leaveSeconds - seconds;
+      out.leftSeconds = satSeconds - seconds;
       return;
     }
-    if (seconds >= leaveSeconds && seconds < parkSeconds) return;
-    if (!byBus && seconds >= parkSeconds && seconds < gotOutSeconds) {
+    // On the bench already while the one in front gets in at her door, or still while he gets out at it.
+    if (seconds >= satSeconds && seconds < opensSeconds) {
+      out.hidden = true;
+      return;
+    }
+    if (!byBus && seconds >= opensSeconds && seconds < gotOutSeconds) {
       out.code = ACTIVITY.carOut;
-      out.sinceSeconds = seconds - parkSeconds;
+      out.sinceSeconds = seconds - opensSeconds;
       out.leftSeconds = gotOutSeconds - seconds;
       return;
     }
@@ -772,8 +780,13 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
-  const tick = seconds * DECISION_HZ;
+  // Whole, as every tick it is held against is: V8 hands a whole number down unboxed.
+  const tick = Math.floor(seconds * DECISION_HZ);
   if ((ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
+  if (isOutOfCar(state, resident, seconds)) {
+    readOutOfCar(state, resident, seconds, out);
+    return;
+  }
   scratch.clock = seconds;
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
@@ -808,7 +821,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
-  else if (isAsleep(state, resident, Math.floor(tick))) readAsleep(state, resident, place, out);
+  else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
   else if (!readOnRoof(state, resident, place, out)) {
     readIndoors(state, resident, place, out);
     if (out.placed) readRoomAct(state, resident, place, seconds, out);

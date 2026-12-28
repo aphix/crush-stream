@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_KIND, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { EVENT_KIND, PLAYER_PUNCH_LAND, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { isSmall } from "../ai/civilians/crowd-poses.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
@@ -205,7 +208,7 @@ describe("given him on foot with something in his hand who lets go of it", () =>
     }
   });
 
-  it("when he presses the pad's B or the touch strip's Let go, then it is set down; with empty hands B is the camera's again", () => {
+  it("when he presses the pad's B or the touch strip's Let go, then it is set down", () => {
     for (const button of [PAD_BUTTON.lt, PAD_BUTTON.east]) {
       withThing(HELD.can);
       const { touch } = rig.engine;
@@ -321,12 +324,16 @@ describe("given a man standing 3 m ahead of him", () => {
     expect(rig.engine["openWorld"].city!.poses.shown[resident], "he is on his feet, drawn").toBe(1);
   });
 
-  /** A resident no body stands for is drawn standing at (x, z): who. */
+  /** A grown-up no body stands for, doing nothing, is drawn standing at (x, z): who (a thing thrown passes a child). */
   function standSomebodyAt(x: number, z: number): number {
     const { poses } = rig.engine["openWorld"].city!;
-    const resident = poses.count - 1;
-    placeAt(resident, x, z);
-    return resident;
+    const held = rig.engine["openWorld"]["bodies"]!.held;
+    for (let resident = 0; resident < poses.count; resident++) {
+      if (held[resident] === 1 || isSmall(poses, resident) || poses.look[resident]! >>> LOOK.speciesShift !== SPECIES.person || poses.activity[resident] !== ACTIVITY.none) continue;
+      placeAt(resident, x, z);
+      return resident;
+    }
+    return expect.fail("no grown-up of the city is free to stand there");
   }
 
   function placeAt(resident: number, x: number, z: number): void {

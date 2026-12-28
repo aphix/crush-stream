@@ -1,11 +1,13 @@
+import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
+import { driverLook } from "../present/driver-look.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { LADDER, roofsOf } from "../world/openworld/openworld-roofs.ts";
 import { wayDown, wayPoint, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { WAY } from "../world/openworld/walk-graph.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
-import { feetUnder } from "./engine-onfoot-hands.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** His feet are on a floor within this much (m) of it, his torso swaying as he stands. */
@@ -19,14 +21,24 @@ const waysOf = (kind: number, count: number): WayUp[] => lots.ways.filter((way) 
 
 describe("given the real engine in the open world, its player on foot at the ladders", () => {
   let rig: OnFootRig;
-  const feet = (): number => feetUnder(rig.torso());
-  const prompt = (): string => rig.engine["onFoot"].hud()?.prompt ?? "";
+  const feet = (): number => rig.torso().y - TORSO_ABOVE_FEET;
+  const prompt = (): string => rig.engine["onFoot"].hud()?.act?.text ?? "";
+
+  /** He is out of his car and stands at (x, z) on the floor `y` m up, facing `yaw`. */
+  function standAt(x: number, y: number, z: number, yaw: number): void {
+    if (rig.phase() !== "onFoot") rig.getOut();
+    const ragdolls = rig.engine["ragdolls"];
+    ragdolls.stopWalker();
+    ragdolls.startWalker(new THREE.Vector3(x, y, z), yaw, { cop: false, look: driverLook(1, 0) });
+    rig.run(0.4);
+  }
 
   /** He takes hold by the interact control and holds `key` until he is off the ladder. */
   function climb(key: "KeyW" | "KeyS"): void {
+    const offered = prompt();
     rig.press("KeyE");
     rig.run(FRAME);
-    expect(rig.walker().state, "he has taken hold").toBe("climb");
+    expect(rig.walker().state, `he has taken hold (offered "${offered}", his feet ${feet().toFixed(2)} m up)`).toBe("climb");
     rig.engine["keys"].add(key);
     for (let at = 0; at < CLIMB_S && rig.walker().state === "climb"; at += 0.1) rig.run(0.1);
     rig.engine["keys"].delete(key);
@@ -35,14 +47,14 @@ describe("given the real engine in the open world, its player on foot at the lad
 
   const atFoot = (way: WayUp): void => {
     const foot = wayPoint(way, 0, LADDER.climber + 0.25);
-    rig.standAt(foot.x, foot.z, detAtan2(-way.outX, -way.outZ), 2);
+    standAt(foot.x, 0, foot.z, detAtan2(-way.outX, -way.outZ));
   };
 
   beforeAll(async () => {
     rig = await OnFootRig.boot(LINK);
     rig.run(1);
   }, 120_000);
-  beforeEach(() => rig.engine.pace.reset());
+  beforeEach(() => rig.freshAtWheel());
   afterAll(() => rig.dispose());
 
   // mutation: sed -i 's/^      for (const body of doll.bodies) body.collider(0).setCollisionGroups(0);/      void 0;/' src/game/present/ragdoll-walker.ts
@@ -50,15 +62,16 @@ describe("given the real engine in the open world, its player on foot at the lad
     for (const way of [...waysOf(WAY.ladder, 1), ...waysOf(WAY.escape, 2)]) {
       const name = lots.places[way.place]!.name;
       atFoot(way);
-      rig.run(0.2);
       expect(prompt(), `${name}: the prompt at its foot`).toContain("Climb");
       climb("KeyW");
       expect(rig.walker().state, `${name}: on his feet`).toBe("stand");
       expect(Math.abs(feet() - way.top), `${name}: his feet on its roof`).toBeLessThan(ON_FLOOR);
+      // The view looks in over the roof, so W takes him away from its edge.
+      rig.engine["view"].orbitAngle = detAtan2(way.outX, way.outZ);
       rig.hold("KeyW", 0.4);
       rig.run(0.5);
       expect(Math.abs(feet() - way.top), `${name}: still on it a step on`).toBeLessThan(ON_FLOOR);
-      rig.standAt(way.topX, way.topZ, detAtan2(way.outX, way.outZ));
+      standAt(way.topX, way.top, way.topZ, detAtan2(way.outX, way.outZ));
       climb("KeyS");
       expect(rig.walker().state, `${name}: on his feet below`).toBe("stand");
       expect(feet(), `${name}: his feet on the street`).toBeLessThan(ON_FLOOR);
@@ -68,7 +81,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   // mutation: sed -i 's/^    at.feet = before <= skip.from ? skip.to : skip.from;/    void before;/' src/game/engine/engine-onfoot-climb.ts
   it("when he goes down a hatch from a roof, then he stands in the top room, and up again on the roof", () => {
     const way = waysOf(WAY.hatch, 1)[0]!;
-    rig.standAt(way.topX, way.topZ, detAtan2(-way.outX, -way.outZ));
+    standAt(way.topX, way.top, way.topZ, detAtan2(-way.outX, -way.outZ));
     climb("KeyS");
     expect(rig.walker().state, "on his feet in the room").toBe("stand");
     expect(Math.abs(feet() - way.foot), "his feet on its floor").toBeLessThan(ON_FLOOR);
@@ -81,6 +94,8 @@ describe("given the real engine in the open world, its player on foot at the lad
     const way = waysOf(WAY.ladder, 1)[0]!;
     atFoot(way);
     rig.press("KeyE");
+    rig.run(FRAME);
+    expect(rig.walker().state, "he has taken hold").toBe("climb");
     rig.hold("KeyW", 3.5);
     const from = feet();
     expect(from, "well up it").toBeGreaterThan(2.5);
@@ -96,7 +111,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   it("when he stands and then goes limp on roofs all over the city, then he is still on each of them", () => {
     for (let at = 0; at < roofs.length; at += Math.floor(roofs.length / 12)) {
       const roof = roofs[at]!;
-      rig.standAt(roof.x, roof.z, 0);
+      standAt(roof.x, roof.top, roof.z, 0);
       expect(Math.abs(feet() - roof.top), `roof ${at}: his feet on it`).toBeLessThan(ON_FLOOR);
       rig.walker().drop();
       rig.run(1.2);
@@ -107,7 +122,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   // mutation: sed -i 's/^const OUT_OF_REACH = 3.3;/const OUT_OF_REACH = 99;/' src/game/engine/engine-openworld-law.ts
   it("when he is on a roof, then the law is told he is where he has to come down, and on the move, so no cop holds him through the wall", () => {
     const way = waysOf(WAY.ladder, 1)[0]!;
-    rig.standAt(way.topX, way.topZ, 0);
+    standAt(way.topX, way.top, way.topZ, 0);
     const law = rig.engine["openWorld"]["law"]!;
     const told = vi.spyOn(law["scene"], "setFoot");
     rig.run(2 * FRAME);

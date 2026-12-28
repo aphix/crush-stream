@@ -20,10 +20,16 @@ import { isLoud } from "./feed-signs.ts";
 /** The least bedtime weight any resident has (the hour table's 0.5 is eight in the evening): the greatest is 1. */
 const BEDTIME_FROM = 0.5;
 
-/** A number in [0, 1) that only the resident's id decides: their bedtime's place between `BEDTIME_FROM` and 1. */
-function bedtimeOf(resident: number): number {
+const BEDTIME_RANKS = 0x1000000;
+
+/** A whole number below `BEDTIME_RANKS` that only the resident's id decides: their bedtime's place between `BEDTIME_FROM` and 1. */
+function bedtimeRankOf(resident: number): number {
   const mixed = Math.imul(resident + 1, 0x9e3779b1) ^ Math.imul(resident + 7, 0x85ebca6b);
-  return BEDTIME_FROM + (1 - BEDTIME_FROM) * ((Math.imul(mixed, 0xc2b2ae35) >>> 8) / 0x1000000);
+  return Math.imul(mixed, 0xc2b2ae35) >>> 8;
+}
+
+function bedtimeOf(resident: number): number {
+  return BEDTIME_FROM + (1 - BEDTIME_FROM) * (bedtimeRankOf(resident) / BEDTIME_RANKS);
 }
 
 /** The society's rest weight at `tick`: the hour table's value for the hour, drawn to the next hour's by the minutes past. */
@@ -102,8 +108,8 @@ export function keepsLateHours(state: CityState, resident: number, tick: number)
   return residentDraws(state.seed, resident, STREAM.late, day)() < (weekday === FRIDAY || weekday === FRIDAY + 1 ? LATE_SHARE_WEEKEND : LATE_SHARE);
 }
 
-/** The rest weight of the tick last asked for: every resident at home asks it, every frame. */
-const night = { tick: -1, startHour: -1, weight: 0 };
+/** The last bedtime rank asleep at the tick last asked for (`sleepsAt` of its rest weight, as a whole number V8 does not box): every resident at home asks it, every frame. */
+const night = { tick: -1, startHour: -1, lastRank: 0 };
 
 /** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
 export function isAsleep(state: CityState, resident: number, tick: number): boolean {
@@ -113,9 +119,9 @@ export function isAsleep(state: CityState, resident: number, tick: number): bool
   if (night.tick !== tick || night.startHour !== state.startHour) {
     night.tick = tick;
     night.startHour = state.startHour;
-    night.weight = restWeightAt(tick, state.startHour);
+    night.lastRank = Math.floor(((restWeightAt(tick, state.startHour) - BEDTIME_FROM) / (1 - BEDTIME_FROM)) * BEDTIME_RANKS);
   }
-  return sleepsAt(night.weight, resident);
+  return bedtimeRankOf(resident) <= night.lastRank;
 }
 
 /** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */
