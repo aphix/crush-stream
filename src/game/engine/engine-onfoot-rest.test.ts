@@ -8,14 +8,14 @@ import { OnFootRest } from "./engine-onfoot-rest.ts";
 
 const FRAME = 1 / FRAME_HZ;
 
-/** A walker on flat ground and whether it is drawn; `run` steps the figure over it. */
-function stander() {
+/** A walker on a floor `level` m up and whether it is drawn; `run` steps the figure over it. */
+function stander(level = 0) {
   const at = { x: 3, z: -2 };
   const body = {
     shown: true,
-    walker: { state: "stand" as "stand" | "down", facing: 0.7 },
+    walker: { state: "stand" as "stand" | "down", facing: 0.7, floor: { level } },
     walkerTorso(out: THREE.Vector3): boolean {
-      out.set(at.x, TORSO_ABOVE_FEET, at.z);
+      out.set(at.x, level + TORSO_ABOVE_FEET, at.z);
       return true;
     },
     showWalker(shown: boolean): void {
@@ -47,6 +47,16 @@ describe("given the player's walker standing with nothing asked of him", () => {
     expect([rest.pose.x, rest.pose.z, rest.pose.yaw], "where the walker stands").toEqual([3, -2, 0.7]);
     expect(rest.pose.feetY, "on the ground").toBeCloseTo(0, 6);
     expect(firstMismatch(seen.slice(0, 3), [ACTIVITY.idle, ACTIVITY.handsInPockets, ACTIVITY.checkWatch]), "what he does with the time").toBeUndefined();
+  });
+
+  // mutation: sed -i 's/^    pose.feetY = ragdolls.walker.floor.level;/    pose.feetY = 0;/' src/game/engine/engine-onfoot-rest.ts
+  it("when he stands on a stoop or a car's bonnet, then the figure stands as high as he does, not in the street through it", () => {
+    for (const level of [0.7, 0.9]) {
+      const { rest, run } = stander(level);
+      run(20, true);
+      expect(rest.drawn, "control: he stands easy").toBe(true);
+      expect(rest.pose.feetY, "the figure's feet (m)").toBeCloseTo(level, 6);
+    }
   });
 
   // mutation: sed -i 's/^const BACK_S = 0.3;/const BACK_S = 30;/' src/game/engine/engine-onfoot-rest.ts

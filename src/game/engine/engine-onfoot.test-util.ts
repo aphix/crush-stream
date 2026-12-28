@@ -5,6 +5,7 @@ import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { FOOT_RESET_HOLD } from "../hud/reset-hold.ts";
 import { tapOnFoot } from "../hud/touch-scheme.ts";
+import { PAD_BUTTON_COUNT } from "../vehicle/gamepad.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { driverLook } from "../present/driver-look.ts";
 import { activeGround, setGround } from "../world/ground.ts";
@@ -14,6 +15,17 @@ import { bootEngine, pressKey, stubBrowser } from "./engine-headless.test-util.t
 import { doorSpot } from "./onfoot-doors.ts";
 
 export const FRAME = 1 / FRAME_HZ;
+
+/** A pad in his hands with `button` alone down, as the browser hands it to the poll, until the next call; null: no pad. Not the touch strip's bits, which mean other things. */
+export function holdPad(button: number | null): void {
+  if (button === null) {
+    Reflect.deleteProperty(navigator, "getGamepads");
+    return;
+  }
+  const buttons = Array.from({ length: PAD_BUTTON_COUNT }, (_, at) => ({ pressed: at === button, value: at === button ? 1 : 0 }));
+  const pad = { connected: true, index: 0, id: "Xbox Controller", mapping: "standard", axes: [0, 0, 0, 0], buttons };
+  Object.defineProperty(navigator, "getGamepads", { value: () => [pad], configurable: true });
+}
 /** The climb out and the climb in (`OnFootFlow`), plus a frame's slack (s). */
 const CLIMB_OUT_S = 0.9;
 const CLIMB_IN_S = 0.7;
@@ -200,6 +212,14 @@ export class OnFootRig {
     this.press("Enter");
     this.run(CLIMB_OUT_S);
     expect(this.phase(), `the climb out is over (he was told: ${this.engine["onFoot"].flow.refusal})`).toBe("onFoot");
+  }
+
+  /** Button `button` of a pad is down for one frame, and then `seconds` of frames without it. */
+  tapPad(button: number, seconds: number): void {
+    holdPad(button);
+    this.run(FRAME);
+    holdPad(null);
+    this.run(seconds);
   }
 
   /** The touch HUD's Out / In button tapped once, and the frames after it. */

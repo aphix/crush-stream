@@ -184,7 +184,7 @@ describe("given the real engine in the open world, its player on foot", () => {
       ["a right click", () => (right("pointerdown", 0), right("pointerup", 120)), false],
       ["an aim", () => (right("pointerdown", 0), right("pointerup", 900)), true],
       ["G", () => rig.press("KeyG"), false],
-      ["the pad's B", () => ((engine["touch"].tapped |= 1 << PAD_BUTTON.east), rig.run(FRAME)), false],
+      ["the pad's B", () => rig.tapPad(PAD_BUTTON.east, 0), false],
     ];
     for (const [way, act, held] of ways) {
       hold.held = true;
