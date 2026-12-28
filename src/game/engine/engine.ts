@@ -770,13 +770,15 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override async layOut(): Promise<void> {
-    try {
-      await this.ragdolls.preload();
-    } catch (err) {
-      ragdollsFailed(err);
+    if (this.webgpu !== null) {
+      try {
+        await this.ragdolls.preload();
+      } catch (err) {
+        ragdollsFailed(err);
+      }
+      if (this.disposed) return;
+      this.sceneFade.cover();
     }
-    if (this.disposed) return;
-    this.sceneFade.cover();
     this.layingOut = this.skipDraw = true;
     try {
       // No time passes in it.
@@ -1839,7 +1841,7 @@ export class CrashEngine extends EngineGarage {
     if (this.rivals.useTier(this.cine.tier, this.deviceClass)) for (let i = 0; i < this.cars.length; i++) this.dressCar(this.cars[i]!);
     // The new scene's sim waits behind the transition's black (a slow first-use warm-up would play its opening unseen).
     // Local presentation only: a netplay session or the results replay owns time, so they never wait.
-    const held = this.sceneFade.holding && this.net.role === "off" && !this.highlights.playing;
+    const held = this.layingOut || (this.sceneFade.holding && this.net.role === "off" && !this.highlights.playing);
 
     // The results reel lives until its race is left or the next one sets up (a client's host may start it). Not "until
     // the phase leaves finished": a client's race state comes 5 times a second, unreliably, so the host's reel (reliable,

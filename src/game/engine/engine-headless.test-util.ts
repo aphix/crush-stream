@@ -53,6 +53,12 @@ export const element = (): HTMLCanvasElement & HTMLElement =>
     parentElement: null,
   }) as unknown as HTMLCanvasElement & HTMLElement;
 
+/** What the open world's first frame puts into the scene, by name: the boot lays it out before its warm-up. */
+const FIRST_FRAME_CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs", "service-bus", "service-truck"] as const;
+
+/** The names of it that `scene` lacks. */
+export const cityMissing = (scene: THREE.Object3D): string[] => FIRST_FRAME_CITY.filter((name) => scene.getObjectByName(name) === undefined);
+
 export function stubBrowser(): void {
   Object.assign(globalThis, {
     devicePixelRatio: 1,
