@@ -55,14 +55,12 @@ export function hasteAt(state: CityState, tick: number): number {
   return rainsAt(state, tick) ? RAIN_HASTE : 1;
 }
 
-/** Whether `place` is a deck on a roof, where there is nothing overhead. */
-function isDeck(state: CityState, place: number): boolean {
-  return state.map.places[place]?.onRowhomeRoof === true;
-}
-
-/** Whether the rain at `tick` shuts `place`: a deck on a roof. */
+/**
+ * Whether the rain at `tick` shuts `place`: a deck on a roof, where there is nothing overhead.
+ * shortcut: it lets nobody in, and whoever is up there already stays her visit out; call her in (`callIn`) once the city has drivers to spare: that left one car in twenty about town with nobody at the wheel.
+ */
 export function isRainedShut(state: CityState, place: number, tick: number): boolean {
-  return isDeck(state, place) && rainsAt(state, tick);
+  return state.map.places[place]?.onRowhomeRoof === true && rainsAt(state, tick);
 }
 
 /** Whether `purpose` is one the rain at `tick` keeps people from. */
@@ -70,14 +68,13 @@ export function isRainedOff(state: CityState, purpose: number, tick: number): bo
   return IN_THE_OPEN.has(purpose) && rainsAt(state, tick);
 }
 
-/** Once a game minute of rain: whoever sits or stands about outside, or is up on a rooftop deck, thinks again within a few seconds, and finds nothing to do out there. */
+/** Once a game minute of rain: whoever sits or stands about outside thinks again within a few seconds, and finds nothing to do out there. */
 export function callIn(state: CityState, tick: number): void {
   if (tick % TICKS_PER_GAME_MINUTE !== 0 || !rainsAt(state, tick)) return;
   const { ints } = state;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
-    if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.arriveTick]! > tick) continue;
-    if (!IN_THE_OPEN.has(ints[base + RESIDENT_INT.legPurpose]!) && !isDeck(state, ints[base + RESIDENT_INT.place]!)) continue;
+    if (ints[base + RESIDENT_INT.alive] === 0 || !IN_THE_OPEN.has(ints[base + RESIDENT_INT.legPurpose]!) || ints[base + RESIDENT_INT.arriveTick]! > tick) continue;
     const soon = tick + 1 + (resident % IN_WITHIN_TICKS);
     if (ints[base + RESIDENT_INT.nextDecisionTick]! <= tick + IN_WITHIN_TICKS) continue;
     ints[base + RESIDENT_INT.nextDecisionTick] = soon;
