@@ -428,6 +428,18 @@ export class OpenWorldTraffic {
     return this.movers.inputOf(id, dt);
   }
 
+  /** Has car `id` driven as `wheel` (`WHEEL`) says after a shot from (x, z); false when it is on no trip. */
+  takeWheel(id: number, wheel: number, x: number, z: number): boolean {
+    return this.movers.takeWheel(id, wheel, x, z);
+  }
+
+  /** Whether one of the city's own, and no player, is in `seat` of car `id`: at the wheel of any car that is not empty, or a resident in another seat. */
+  isAboard(id: number, seat: number): boolean {
+    const car = this.context.ports.cars()[id];
+    if (car === undefined || car.stored || heldByHuman(this.context, id)) return false;
+    return seat === SEAT_DRIVER ? !this.isEmptyCar(id) : this.occupantAt(id, seat) >= 0;
+  }
+
   owns(id: number): boolean {
     return id >= this.first && id < this.first + this.total && !heldByHuman(this.context, id);
   }
