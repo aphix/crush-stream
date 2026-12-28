@@ -3,13 +3,13 @@ import { HELD } from "../../world/openworld/held-items.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, NEED, NEED_COUNT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { civilianLine } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
-import { HABITS } from "./society-idle.ts";
+import { HABITS, PASTIME, pastimeOf } from "./society-idle.ts";
 
 const PEOPLE = 150;
 const SEED = 1;
@@ -66,6 +66,42 @@ describe("given a game day of the city as it is drawn", () => {
     }
     expect(begun, "habits begun in a day").toBeGreaterThan(150);
     expect(together, "begun by two at one place in one tick").toBeLessThan(begun / 50);
+  });
+});
+
+describe("given somebody who stands about at noon", () => {
+  /** How often in a thousand rounds she takes each pastime, as tired and as strained as asked. */
+  function rounds(rest: number, stress: number): Uint32Array {
+    const { state } = newCrowd(map, PEOPLE, SEED);
+    const person = state.cast.length;
+    const base = person * RESIDENT_INT_STRIDE;
+    const row = person * RESIDENT_FLOAT_STRIDE;
+    const taken = new Uint32Array(Object.keys(PASTIME).length);
+    for (let day = 0; day < 1000; day++) {
+      const noon = (day + 1) * TICKS_PER_GAME_DAY + ((12 - state.startHour) * TICKS_PER_GAME_DAY) / 24;
+      state.ints[base + RESIDENT_INT.legPurpose] = NEED.errand;
+      for (const field of [RESIDENT_INT.departTick, RESIDENT_INT.arriveTick, RESIDENT_INT.bodyTick]) state.ints[base + field] = noon;
+      state.ints[base + RESIDENT_INT.nextDecisionTick] = noon + 400;
+      state.floats.fill(0, row + RESIDENT_FLOAT.needs, row + RESIDENT_FLOAT.needs + NEED_COUNT);
+      state.floats[row + RESIDENT_FLOAT.needs + NEED.rest] = rest;
+      state.floats[row + RESIDENT_FLOAT.stress] = stress;
+      let begun: number = PASTIME.none;
+      for (let tick = noon; tick < noon + 20 && begun === PASTIME.none; tick++) begun = pastimeOf(state, person, tick);
+      taken[begun]!++;
+    }
+    return taken;
+  }
+
+  // mutation: sed -i 's/ + 0.8 \* needs\[NEED.rest\]! \*\* 2;/;/' src/game/ai/civilians/society-idle.ts
+  it("when she is worn out, then she stretches at least twice as often as rested", () => {
+    expect(rounds(1, 0)[PASTIME.stretch]!).toBeGreaterThan(2 * rounds(0, 0)[PASTIME.stretch]!);
+  });
+
+  // mutation: sed -i 's/^  weights\[PASTIME.none\] = 0.9 - 0.6 \* strain;/  weights[PASTIME.none] = 0.9;/; s/ + 0.6 \* strain);/);/' src/game/ai/civilians/society-idle.ts
+  it("when she is at the end of her rope, then she stands still less than half as often and is on her phone more", () => {
+    const [calm, strained] = [rounds(0, 0), rounds(0, 1)];
+    expect(strained[PASTIME.none]!, "rounds with nothing begun").toBeLessThan(calm[PASTIME.none]! / 2);
+    expect(strained[PASTIME.screen]!, "rounds with her phone").toBeGreaterThan(1.2 * calm[PASTIME.screen]!);
   });
 });
 

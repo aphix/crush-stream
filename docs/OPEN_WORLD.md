@@ -722,8 +722,8 @@ civilian, so a bar of sitters does not glance together; a clip with a `beat` sta
 walk with a child by the hand, behind a pram or reeling. A track may be there only with a partner or only on a seat (`when`): sitters who talk use a hand, a toast at a table keeps its seat. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
 
 **With time on her hands** (`society-idle.ts`, `society-phone.ts`). Somebody who stands, sits, waits for the bus or walks alone does something with the time now and then (`pastimeOf`):
-hands in the pockets, a stretch, a look at the watch, shivering at night and wiping the brow at noon (walking too), swaying when drunk, or the phone. What it is comes from her age, traits, the hour, the drink in her
-and a draw of her own; when, from the start of her stay and her number, so two who came together do not do it together. It is all read from the rows and the clock, so every machine draws the same, and nothing is stored.
+hands in the pockets, a stretch, a look at the watch, shivering at night and wiping the brow at noon (walking too), swaying when drunk, or the phone. What it is comes from her age, traits, how tired and how strained she is (the tired stretch, the strained hardly stand still and look at their phones), the hour, the drink in her
+and a draw of her own; when, from the start of her stay and her number, so two who came together do not do it together. It is all read from the rows and the clock, so every machine draws the same, and nothing is sent.
 A phone is a thing in the hand (`HELD.screen` low before her, her head down to it, its screen lit at night; `HELD.phone` at the ear). Some walk and read, at 0.78 of their pace, and put it down at a kerb and on the road; some walk and talk,
 and one on a call outside a door without a stoop goes up and down along the front. Her line in the look panel says what a call is about where her rows know it (`phoneWords`: an ambulance, the police, a quarrel, the evening, a loss).
 

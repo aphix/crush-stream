@@ -1,8 +1,8 @@
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { OLD_AGE, TEEN_AGE } from "./civilian-ages.ts";
-import { drunkOf } from "./civilian-body.ts";
+import { drunkOf, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, MAX_PATH_NODES, MIX_INDEX, MIX_RESIDENT, MIX_SALT, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, MAX_PATH_NODES, MIX_INDEX, MIX_RESIDENT, MIX_SALT, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { HASH_RANGE } from "./civilian-crowd-constants.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -49,6 +49,7 @@ const UNSTEADY = 0.15;
 const KEEPS_STILL: ReadonlySet<number> = new Set([PURPOSE.flee, PURPOSE.race, PURPOSE.funeral, PURPOSE.school, PURPOSE.walkDog, PURPOSE.sweep, PURPOSE.fight, PURPOSE.partFight, PURPOSE.lookOn, PURPOSE.shoplift, PURPOSE.mug, PURPOSE.breakIn, PURPOSE.callAmbulance, PURPOSE.report]);
 
 const weights = new Float64Array(PASTIMES.length);
+const needs = new Float32Array(NEED_COUNT);
 /** The stay `findStay` found, or the walk: from tick to tick. */
 const stay = { from: 0, until: 0, isWalk: false };
 /** The pastime `pastimeOf` found, from tick to tick. */
@@ -90,7 +91,7 @@ function findStay(state: CityState, resident: number, tick: number): boolean {
   return tick >= stay.from && tick < stay.until;
 }
 
-/** How likely each pastime is for `resident` in a round that begins at `tick`, into `weights`: her years, her traits, the hour, the drink in her and whether she is out of doors. */
+/** How likely each pastime is for `resident` in a round that begins at `tick`, into `weights`: her years, her traits, how tired and how strained she is, the hour, the drink in her and whether she is out of doors. */
 function weigh(state: CityState, resident: number, tick: number): void {
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   const hour = hourOfDay(tick, state.startHour);
@@ -107,11 +108,14 @@ function weigh(state: CityState, resident: number, tick: number): void {
   const atWork = purpose === NEED.work;
   const phoneShare = age < PHONE_AGE ? 0 : (age >= OLD_AGE ? 0.35 : age < TEEN_AGE + 7 ? 1.5 : 1) * (atWork ? 0.3 : 1);
   const sociable = traitOf(state, resident, TRAIT.sociability);
-  weights[PASTIME.none] = 0.9;
+  const strain = stressOf(state, resident, tick);
+  workOutNeeds(state, resident, tick, needs);
+  // The strained do not stand still, and look at their phones; the tired stretch.
+  weights[PASTIME.none] = 0.9 - 0.6 * strain;
   weights[PASTIME.call] = phoneShare * (0.1 + 0.25 * sociable);
-  weights[PASTIME.screen] = phoneShare * (0.7 + 0.5 * traitOf(state, resident, TRAIT.neuroticism));
+  weights[PASTIME.screen] = phoneShare * (0.7 + 0.5 * traitOf(state, resident, TRAIT.neuroticism) + 0.6 * strain);
   weights[PASTIME.pockets] = 0.6 * (1.3 - traitOf(state, resident, TRAIT.discipline));
-  weights[PASTIME.stretch] = isHourIn(hour, MORNING_HOURS[0], MORNING_HOURS[1]) || atWork ? 0.45 : 0.12;
+  weights[PASTIME.stretch] = (isHourIn(hour, MORNING_HOURS[0], MORNING_HOURS[1]) || atWork ? 0.45 : 0.12) + 0.8 * needs[NEED.rest]! ** 2;
   weights[PASTIME.watch] = age < PHONE_AGE ? 0 : 0.15 + 0.6 * traitOf(state, resident, TRAIT.discipline) * (isOut ? 1 : 0.3);
   weights[PASTIME.shiver] = isOut && isHourIn(hour, COLD_HOURS[0], COLD_HOURS[1]) ? 1.6 : 0;
   weights[PASTIME.sweat] = isOut && isHourIn(hour, HOT_HOURS[0], HOT_HOURS[1]) ? 1.2 : 0;
