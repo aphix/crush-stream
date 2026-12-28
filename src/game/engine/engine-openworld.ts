@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
@@ -1798,8 +1798,7 @@ export class OpenWorldDirector {
       ports: {
         lookOf: (kind, id, out) => {
           if (kind === BODY_KIND.player) return copyLook(this.ports.playerLook(id), out);
-          dressOfLook(tables[kind]!.look[id]!, out);
-          out.marks = tables[kind]!.marks[id]!;
+          dressOfRow(tables[kind]!, id, out);
         },
         throwFigure: (strike, look, life) => {
           const flown = this.flownDummy(strike.guard);
@@ -1911,8 +1910,7 @@ export class OpenWorldDirector {
       }
       if (!this.hosted() && this.culling.anyoneNear(strike.x, strike.z, this.ray.eyeX, this.ray.eyeZ)) {
         const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-        dressOfLook(crowd.poses.look[strike.guard]!, look);
-        look.marks = crowd.poses.marks[strike.guard]!;
+        dressOfRow(crowd.poses, strike.guard, look);
         this.shared?.threw(strike.guard, this.ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS));
       }
       this.noteKnockSpot(strike.guard, strike.x, strike.z);

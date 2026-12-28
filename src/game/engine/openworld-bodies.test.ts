@@ -60,6 +60,17 @@ const strikeOn = (guard: number): FigureStrike => ({ guard, car: 0, x: 0, y: 0, 
 /** A building at the origin, 10 m deep along x and 6 m wide along z, with a door. */
 const HOUSE: Place = { kind: 0, name: "House", doorNode: 1, doorX: 0, doorZ: 3, yaw: 0, x: 0, z: 0, width: 6, depth: 10, storeys: 2, style: "rowbrick", sector: "" };
 
+describe("given a 14-year-old walking by an eye", () => {
+  // mutation: sed -i '/^  out.age = poses.age\[row\]!;/d' src/game/present/civilian-dress.ts
+  it("when a body is stood for her, then it is dressed at her age, so it is as tall as she was drawn", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    poses.age[0] = 14;
+    run(SETTLE_STEPS);
+    expect(host.bodies.get(bodies.slotOf(0))!.look.age).toBe(14);
+  });
+});
+
 describe("given civilians around an eye, and a pool with room for three bodies", () => {
   it("when the bodies are given out, then the four nearest within reach each have one (nearest first), in slots past the first four, and no one farther has", () => {
     const { host, poses, bodies, run } = world();

@@ -4,7 +4,7 @@ import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-consta
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import { isSmall, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
@@ -121,6 +121,7 @@ export function copyLook(from: DriverLook, to: DriverLook): void {
   to.who = from.who;
   to.skin = from.skin;
   to.marks = from.marks;
+  to.age = from.age;
 }
 
 /** `to` holds `from`. */
@@ -456,8 +457,7 @@ export class OpenWorldBodies {
     while (this.resident[body]! !== NOBODY) body++;
     const slot = this.nextSlot();
     if (slot < 0) return false;
-    dressOfLook(poses.look[civilian]!, _look);
-    _look.marks = poses.marks[civilian]!;
+    dressOfRow(poses, civilian, _look);
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
     const yaw = poses.yaw[civilian]!;

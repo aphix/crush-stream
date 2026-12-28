@@ -64,6 +64,7 @@ export class CivilianArt {
   private readonly slotOwner: Int32Array;
   private readonly slotLook: Uint32Array;
   private readonly slotMarks: Uint32Array;
+  private readonly slotAge: Uint8Array;
   private readonly slotOf: Int32Array;
   private readonly nearStamp: Int32Array;
   private readonly nearList: Int32Array;
@@ -91,6 +92,7 @@ export class CivilianArt {
     this.slotOwner = new Int32Array(nearSlots).fill(NO_SLOT);
     this.slotLook = new Uint32Array(nearSlots);
     this.slotMarks = new Uint32Array(nearSlots);
+    this.slotAge = new Uint8Array(nearSlots);
     this.slotOf = new Int32Array(capacity).fill(NO_SLOT);
     this.nearStamp = new Int32Array(capacity);
     this.unseenSeconds = new Float32Array(capacity).fill(HIDE_GRACE);
@@ -256,9 +258,11 @@ export class CivilianArt {
     if (this.dressOf === null) dressOfLook(look, this.dress);
     else this.dressOf(civilian, this.dress);
     this.dress.marks = poses.marks[civilian]!;
+    this.dress.age = poses.age[civilian]!;
     this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
     this.slotLook[slot] = look;
     this.slotMarks[slot] = this.dress.marks;
+    this.slotAge[slot] = this.dress.age;
   }
 
   /** Each near civilian posed in her slot, dressed again first when her look or what shows on her changed. */
@@ -268,7 +272,7 @@ export class CivilianArt {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
-      if (this.slotLook[slot] !== poses.look[civilian] || this.slotMarks[slot] !== poses.marks[civilian]) this.dressSlot(slot, poses, civilian);
+      if (this.slotLook[slot] !== poses.look[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
     }
   }

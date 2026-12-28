@@ -764,8 +764,9 @@ describe("given a car on the host driving at a civilian, and a building hit", ()
     const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfLook(crowd.poses.look[resident]!, drawn);
     drawn.marks = crowd.poses.marks[resident]!;
+    drawn.age = crowd.poses.age[resident]!;
     expect(drawn.marks, "control: her build, years or bruises show on her").not.toBe(0);
-    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress, build and marks are the drawn dummy's").toBe(JSON.stringify(drawn));
+    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress, build, marks and age are the drawn dummy's").toBe(JSON.stringify(drawn));
     expect(harness.looks[0]!.woman, "a woman is thrown a woman").toBe(crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.gender] === GENDER.female);
     const log = harness.director.eventLog();
     let knocked = false;

@@ -136,6 +136,21 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 });
 
+describe("given the people of a city and how they are dressed in a car", () => {
+  // mutation: sed -i '/^    dress.age = age;/d' src/game/engine/engine-openworld-car-people.ts
+  it("when a child and a grown-up are asked about, then each look carries her age by her row, so she sits as tall as she walks", () => {
+    const { crowd, people } = machine();
+    const { state } = crowd;
+    const day = dayOf(tickAt(crowd.crowdSeconds), state.startHour);
+    const isPerson = (resident: number) => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
+    const everybody = Array.from({ length: state.capacity }, (_, resident) => resident).filter(isPerson);
+    const child = everybody.find((resident) => ageOf(state, resident, day) >= 3 && ageOf(state, resident, day) < 10)!;
+    const grownUp = everybody.find((resident) => ageOf(state, resident, day) >= ADULT_AGE)!;
+    expect([child, grownUp].every((resident) => resident !== undefined), "control: the city has both").toBe(true);
+    for (const resident of [child, grownUp]) expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
+  });
+});
+
 describe("given a patrol car that drives somebody under arrest to the station", () => {
   // mutation: sed -i 's/^    if (seat === CUSTODY_SEAT \&\& this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);/    void CUSTODY_SEAT;/' src/game/engine/engine-openworld-car-people.ts
   it("when its seats are asked about, then she has the one behind on the far side, that seat is taken, and no other seat and no other car has anybody", () => {

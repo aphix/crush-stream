@@ -354,8 +354,10 @@ Named residents keep their stories and are not in the table; children under 10 a
 
 **Ages** (`civilian-ages.ts`): `LIFE_DAYS` (80) is how many game days a whole life lasts, the one number to turn for shorter or longer lives; ages stay in years and every yearly chance follows it. At 80 a person
 is a year older each game day. A baby (under 3) is out only in a pram, a child is led by the hand and goes alone from 10, a teenager from 13 goes about as a grown-up does but takes no job and no drink, 18 is grown up,
-from 65 a person walks slower each year, and dies of age with a chance that grows with the cube of the years past 55 (one in ten a year at 80). `statureOf` gives the height a body or a far figure is drawn at, scaled about the feet, or
-about the seat or mattress (`DummyMesh.sizeAbout`). No car, fist, bullet or hook meets someone under 13 (`isSmall`).
+from 65 a person walks slower each year, and dies of age with a chance that grows with the cube of the years past 55 (one in ten a year at 80). `STATURE_OF_AGE` gives the height a person is drawn at, the same
+in every form: a figure of the crowd near or far, the body that takes over near a player, the ragdoll thrown where she stood, somebody in a car seat. Whoever makes a look puts her age in it (`DriverLook.age`, `dressOfRow`), `DummyMesh.dress`
+takes the size from it (`statureOf`), and `sizeAbout` draws her that big about her feet, or about the seat, mattress or street she is on. A press, a bullet and a cable meet her where she is drawn (`posedAt`, `drawnAt` go between that and the pose).
+Her body in the ragdolls' world stays a grown-up's, collision boxes and all: at 13 they reach up to 0.2 m over her drawn head, for a wall or a car, not for a shot. No car, fist, bullet or hook meets someone under 13 (`isSmall`).
 
 **Births and households** (`society-day.ts`, `society-family.ts`): a woman up to 45 with a partner expects a baby (`expecting`, a life-log line) if her home has room, and has it the next game day (in a home of their own, if hers has filled up since: `makeRoomForBaby`); none is conceived while the under-age are
 over `CHILDREN_SHARE_MAX` of the city, or the city with those on the way is `BIRTH_CAP_SHARE` over its size. Everyone has a bed of the home (`RESIDENT_INT.bed`, `claimBed`: beside the partner, else one of their own). Grown children move out from 20; nobody moves out who is the only grown-up children there have, and orphans
