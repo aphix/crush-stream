@@ -235,7 +235,7 @@ describe("given a bodies message a peer tampered with", () => {
     { it: "a civilian struck", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.struck) },
     { it: "a player a pose record", data: withByte(PLAYER_RECORD_AT + STATE_AT, BODY_FLAG.pose) },
     { it: "a player with a thing in his hands that this build does not know", data: withByte(PLAYER_ARMS_AT, HELD_COUNT) },
-    { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.buy + 1) },
+    { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.leap + 1) },
     { it: "a player who sits with no seat after his arms", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.sit) },
     { it: "a player that holds a first end with no point after his arms", data: withByte(PLAYER_RECORD_AT + STATE_AT, PLAYER_FLAG.holds | BODY_FLAG.struck | BODY_POSTURE.down) },
     { it: "a pose record roped", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.pose | BODY_FLAG.roped) },
@@ -333,7 +333,7 @@ describe("given a foot message", () => {
     const into = makeFootRecord();
     expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
     expect(fieldOff({ doing: into.doing, animal: into.target }, { doing: DOING.pet, animal: 700 }), "what he does, and to which").toBeUndefined();
-    expect(readFoot(withFootByte(FOOT_DOING_AT, DOING.buy + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
+    expect(readFoot(withFootByte(FOOT_DOING_AT, Math.max(...Object.values(DOING)) + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
   });
 });
 

@@ -174,10 +174,12 @@ export class CivilianArt {
       }
       probe.x = poses.x[civilian]!;
       probe.z = poses.z[civilian]!;
+      probe.feet = poses.feetY[civilian]!;
       const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[civilian]! + wallDt);
       this.unseenSeconds[civilian] = unseen;
       if (unseen < HIDE_GRACE) this.visibleStamp[civilian] = this.stamp;
     }
+    probe.feet = 0;
   }
 
   /** `nearList` filled with the shown civilians within `NEAR_DRAW`, nearest first, at most one per slot; a civilian holding a slot counts as nearer than she is. Returns how many. */

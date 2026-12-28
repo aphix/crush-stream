@@ -16,10 +16,10 @@ const course = new Track(openWorldCourse(layOutLots()));
 const cityHunters: MakeHunters = (racers, units) => new HunterBrain(course, [], racers, racers, units, 7);
 
 /** The player drives slowly round in the police's sight, the chase of him on step `step`; each foot cop has a car of his own at the kerb. `pool`: how many cars the city has in all. */
-function chased(step: number, pool = Infinity, hunters: MakeHunters | undefined = cityHunters): { run: Harness; car: number } {
+function chased(step: number, pool = Infinity, hunters: MakeHunters | undefined = cityHunters, leaseX = 20): { run: Harness; car: number } {
   const run = harness([50, 40, 70], { withCars: true, hunters });
   const street = run.street!;
-  street.leaseAt = { x: 20, z: 0, yaw: EAST };
+  street.leaseAt = { x: leaseX, z: 0, yaw: EAST };
   const car = street.addCar(CAR_X, 0, EAST, 0, -1, false);
   runFor(run, 0.1);
   street.homeCars = HOME_CARS;
@@ -93,21 +93,22 @@ describe("given a player the whole force hunts who gets out of sight", () => {
 });
 
 describe("given somebody standing in a hunting car's way", () => {
-  // mutation: sed -i 's/^      out.brake = 1;/      out.brake = 0;/' src/game/ai/openworld-crime/chase-pack.ts
-  it("when it comes at him, then it stops for him: the pack runs nobody down", () => {
-    const { run, car } = chased(CHASE_STEP.pack);
+  // mutation: sed -i 's/ Math.max(0, near - PERSON_GAP))/ 999)/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it comes at him from eighty metres off, then it stops for him: the pack runs nobody down", () => {
+    const { run, car } = chased(CHASE_STEP.pack, 1, cityHunters, -40);
     const street = run.street!;
     street.people.count = 1;
     street.people.x[0] = 48;
     street.people.z[0] = 0;
     let nearest = Infinity;
-    for (let tenth = 0; tenth < 80; tenth++) {
+    for (let tenth = 0; tenth < 120; tenth++) {
       runFor(run, 0.1);
       for (let handle = 0; handle < street.snaps.length; handle++) {
         if (handle === car || !street.leased.has(handle) || street.drivers[handle] === null) continue;
         nearest = Math.min(nearest, Math.hypot(street.snaps[handle]!.x - 48, street.snaps[handle]!.z));
       }
     }
-    expect(nearest, "metres between a hunting car's middle and him").toBeGreaterThan(2);
+    expect(nearest, "metres between a hunting car's middle and him").toBeGreaterThan(2.5);
+    expect(nearest, "control: it did come at him").toBeLessThan(12);
   });
 });

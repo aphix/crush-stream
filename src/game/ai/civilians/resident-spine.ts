@@ -153,7 +153,7 @@ export const ACTIVITIES = {
   escorting: { about: "a cop leading a suspect away", words: "leading a suspect away", clip: 0, launch: LAW },
   carIn: { about: "getting into a car", words: "getting into a car", clip: 2.6, launch: [`${READ}readWalk`] },
   carOut: { about: "getting out of a car", words: "getting out of a car", clip: 2.4, launch: [`${READ}readWalk`] },
-  phoneCall: { about: "phoning for an ambulance", words: "phoning for an ambulance", clip: 0, launch: [`${READ}readWatcher`] },
+  phoneCall: { about: "phoning for an ambulance", words: "phoning for an ambulance", clip: 0, launch: [`${READ}readWatcher`, `${ACTS}readStreetAct`] },
   kneel: { about: "a medic kneeling by someone hurt", words: "kneeling by someone hurt", clip: 0, launch: ["engine/engine-openworld-medics.ts#placeMedics"] },
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
@@ -176,6 +176,8 @@ export const ACTIVITIES = {
   wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
   // PersonCore: suspects with a will of their own
   handsUp: { about: "standing with both hands up before a cop, or whoever takes her car", words: "giving up, hands in the air", clip: 0, launch: LAW },
+  // Rooftops
+  climb: { about: "going up or down a ladder", words: "climbing a ladder", clip: 0, launch: ["engine/onfoot-figure.ts#hang"] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

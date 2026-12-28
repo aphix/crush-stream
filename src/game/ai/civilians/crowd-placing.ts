@@ -1,18 +1,18 @@
 import { usesFarDoor } from "./society-cars.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
+import { ACTIVITY, isSittingOrRising } from "./civilian-activity.ts";
 import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
 import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
 import { drawnAgeOf, type CityState } from "./civilian-state.ts";
-import type { ActivityReading, readActivity } from "./society-activity.ts";
+import { ActivityReading, type readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
 /** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
@@ -36,7 +36,8 @@ export class CrowdPlacing {
   private readonly marksTick: Int32Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, feetY: 0, onCar: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0, floorY: 0, abed: false, hidden: false };
+  /** Of the class, not a literal like it: with two shapes of reading V8 boxes the numbers `readActivity` writes into it, for everybody asked about. */
+  private readonly reading = new ActivityReading();
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);

@@ -63,8 +63,8 @@ export type BodyHost = {
   start(x: number, y: number, z: number, yaw: number, look: DriverLook, slot: number, vx: number, vz: number): number;
   /** The body in `slot` goes (his slot is free again). */
   stop(slot: number): void;
-  /** The torso's (x, z) into `out`; false while nobody is out in the slot. */
-  torso(slot: number, out: { x: number; z: number }): boolean;
+  /** The torso's place into `out`; false while nobody is out in the slot. */
+  torso(slot: number, out: { x: number; y: number; z: number }): boolean;
   /** Where the body in `slot` walks (x, z) into `out`: its torso's path without the step's sway. */
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
@@ -97,9 +97,11 @@ export type BodyHost = {
   hold(slot: number, id: number, use: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
+  /** The body in `slot` is in the leap `word` (`Leap.word`) at `to` on its own player's machine; -1: in none (`Walker.mirrors`). */
+  leap(slot: number, to: BodyMotion, word: number): void;
 };
 
-const _torso = { x: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 const _path = { x: 0, z: 0 };
 const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
@@ -205,12 +207,12 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** The player's punch from (x, z) along (dirX, dirZ): the first body on its feet in its reach and arc is blown at `speed` and staggered; its civilian, or -1. */
-  punch(x: number, z: number, dirX: number, dirZ: number, speed: number): number {
+  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at `speed` and staggered; its civilian, or -1. */
+  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, speed: number): number {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z) < 0) continue;
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET - feet) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, speed);
       return this.resident[body]!;
     }
@@ -625,8 +627,8 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** Person `person`'s body's torso (x, z) into `out`; false when she has none. */
-  torsoOf(person: number, out: { x: number; z: number }): boolean {
+  /** Person `person`'s body's torso into `out`; false when she has none. */
+  torsoOf(person: number, out: { x: number; y: number; z: number }): boolean {
     const body = this.bodyOf[person]!;
     return body !== NOBODY && this.host.torso(this.slot[body]!, out);
   }
