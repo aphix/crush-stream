@@ -6,8 +6,8 @@ const SIM_READOUT = [
   "impactKph", "eta", "fps", "phase", "trackSerial", "nowPlaying", "drift", "boost", "foot", "pistons", "doors",
 ] as const satisfies readonly (keyof CrashHudState)[];
 
-/** Readings that are not settings but are shown on the settings screen: the quality rows print the draw distance, the render scale and the shadow map the governors have settled on. */
-const SHOWN_IN_SETTINGS = ["viewFar", "pixelRatio", "shadowMap"] as const satisfies readonly (keyof CrashHudState)[];
+/** Readings that are not settings but are shown on the settings screen: the quality rows print the draw distance, the render scale and the shadow map the governors have settled on, the Renderer row why WebGPU cannot be picked. */
+const SHOWN_IN_SETTINGS = ["viewFar", "pixelRatio", "shadowMap", "webgpuRefused"] as const satisfies readonly (keyof CrashHudState)[];
 
 /** The HUD state that is not a setting: what the game reads out and what the quality governors report. A bench card keeps none of it. */
 export const HUD_READOUT = [...SIM_READOUT, ...SHOWN_IN_SETTINGS] as const;

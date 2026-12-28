@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
-import { makeRenderer } from "../engine/engine-renderer.ts";
+import { shaderRenderer } from "./wgsl-build.test-util.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { blankPoint, Track } from "../world/track.ts";
@@ -783,7 +783,7 @@ describe("given a reel's crash camera holding the crane with two drivers thrown 
   });
 });
 
-describe("given a shot that watches a car at 30 m/s while the seat's own car stands", () => {
+describe("given a shot WebGPU draws that watches a car at 30 m/s while the seat's own car stands", () => {
   /** The pace the picture is drawn with in the frame the game moved on in, and in one drawn again with the game paused; `calm`: the player asked for reduced motion. */
   function pacesDrawn(calm: boolean): string {
     stubBrowser();
@@ -791,7 +791,7 @@ describe("given a shot that watches a car at 30 m/s while the seat's own car sta
     const camera = new THREE.PerspectiveCamera();
     const view = new ChaseCamera(camera, element(), new DriverSeat(), blankPad(), calm, { at: () => -1, choose() {} });
     const fx = { sparks: new SparkSystem(scene), fountains: new FountainSystem(scene), glass: new GlassDotSystem(scene), witness: new Witness() };
-    const cine = new Cinematics(makeRenderer(element()), scene, view, fx, 2, calm, () => {});
+    const cine = new Cinematics(shaderRenderer(element()), scene, view, fx, 2, calm, () => {});
     cine.setTier("minimal");
     const drawn: number[] = [];
     vi.spyOn(cine.post, "render").mockImplementation(() => void drawn.push(cine.post.pace));

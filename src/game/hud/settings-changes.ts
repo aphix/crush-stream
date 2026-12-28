@@ -1,5 +1,6 @@
 import { KNOBS, type KnobId } from "./knobs.ts";
 import { INITIAL_HUD, type CrashHudState } from "./hud-store.ts";
+import { RENDERER } from "../kernel/renderer-kind.ts";
 
 /** The settings menu's sections (`HudSections`). */
 export type SectionId = "playback" | "audio" | "driving" | "tuning" | "debug";
@@ -9,6 +10,11 @@ const D = INITIAL_HUD;
 /** Whether the Cars and Spawn rows are on screen: the other scenes set their cars up themselves. */
 export function fleetLaunched(s: CrashHudState): boolean {
   return !s.race && !s.derby && !s.showCompactor && !s.showPistons && !s.showDoors && !s.stack && !s.range;
+}
+
+/** Whether the settings of what only WebGPU draws are on screen. */
+export function drawnByWebGpu(s: CrashHudState): boolean {
+  return s.renderer === RENDERER.webgpu;
 }
 
 type Setting = {
@@ -28,8 +34,9 @@ const BASE_SETTINGS = {
   night: { section: "playback", label: "Night", defaults: { night: D.night } },
   wet: { section: "playback", label: "Wet", defaults: { wet: D.wet } },
   bzoom: { section: "playback", label: "Boost zoom", defaults: { boostZoom: D.boostZoom } },
-  refl: { section: "playback", label: "Reflections", defaults: { reflections: D.reflections }, shown: (s) => s.webgpu },
-  puddle: { section: "playback", label: "Puddles", defaults: { puddles: D.puddles }, shown: (s) => s.webgpu },
+  renderer: { section: "playback", label: "Renderer", defaults: { renderer: D.renderer } },
+  refl: { section: "playback", label: "Reflections", defaults: { reflections: D.reflections }, shown: drawnByWebGpu },
+  puddle: { section: "playback", label: "Puddles", defaults: { puddles: D.puddles }, shown: drawnByWebGpu },
   sky: { section: "playback", label: "Sky", defaults: { sky: D.sky } },
   fx: { section: "playback", label: "FX", defaults: { fxAuto: true } },
   cel: { section: "playback", label: "Cel look", defaults: { celLook: D.celLook } },

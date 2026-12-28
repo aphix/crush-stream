@@ -6,13 +6,30 @@ import { Track } from "../world/track.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import { benchPlan } from "./engine-bench-plan.ts";
 import { extendedPlanS } from "./bench-plan-time.ts";
-import { advance, asksOptions, autoReloadAsked, benchRouteSearch, BIGGEST_COURSE, cycleOf, DEFAULT_MAPS, driveLoop, entryHref, isBenchPage, loopProgress, loopSettings, MAP_CHOICES, newSession, optionsOf, parseRun, runFromPage, shareHashOf, startRun, stepHref, stepOf, ULTRA_AVAILABLE, withOptions, type BenchRun } from "./bench-loop.ts";
+import { advance, asksOptions, autoReloadAsked, benchRouteSearch, BIGGEST_COURSE, cycleOf, DEFAULT_MAPS, driveLoop, entryHref, isBenchPage, loopProgress, loopSettings, MAP_CHOICES, newSession, optionsOf, parseRun, rendererAsked, runFromPage, shareHashOf, startRun, stepHref, stepOf, ULTRA_AVAILABLE, withOptions, type BenchRun } from "./bench-loop.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
 
 /** The four maps a loop ran before the chooser listed the courses: the tests that count steps pin them in the run, the default maps are tested on their own. */
 const FOUR_MAPS = ["strip", "city", "dam-spine", "national-mall"];
 const RUN: BenchRun = { session: "k3x9q2", loop: 1, step: 0, ultra: false, keep: false, auto: false, ultraNext: false, extended: true, epi: true, whole: true, maps: FOUR_MAPS };
+
+describe("given a page load that asks for a renderer", () => {
+  const testCases = [
+    { it: "its address names none and nothing is saved, then WebGL draws", search: "", hash: "#scene=race", saved: null, expected: "webgl" },
+    { it: "its # names WebGPU, then WebGPU is asked for", search: "", hash: "#scene=race&gpu=webgpu", saved: null, expected: "webgpu" },
+    { it: "its # names none and this browser kept WebGPU, then WebGPU is asked for", search: "", hash: "#scene=race", saved: "webgpu", expected: "webgpu" },
+    { it: "its # names WebGL and this browser kept WebGPU, then the link wins", search: "", hash: "#gpu=webgl", saved: "webgpu", expected: "webgl" },
+    { it: "its query names WebGPU as links did before the setting, then WebGL draws", search: "?gpu=webgpu", hash: "", saved: null, expected: "webgl" },
+    { it: "it is a bench page whose query names WebGPU, then WebGPU is asked for", search: "?bench=strip&gpu=webgpu", hash: "", saved: null, expected: "webgpu" },
+    { it: "it is a bench page that names none, then neither its # nor this browser's pick counts", search: "?bench=strip", hash: "#gpu=webgpu", saved: "webgpu", expected: "webgl" },
+  ] as const;
+  for (const testCase of testCases) {
+    it(`when ${testCase.it}`, () => {
+      expect(rendererAsked(testCase.search, testCase.hash, testCase.saved), "the renderer asked for").toBe(testCase.expected);
+    });
+  }
+});
 
 describe("given the race courses of the game", () => {
   it("when their roads are measured, then the course the benchmark loop calls the biggest has the longest road", () => {
@@ -229,7 +246,7 @@ describe("given a loop whose state is in the address of its bench page", () => {
   });
 
   it("when the Benchmark entry is opened from a WebGPU page, then the chooser's page asks for WebGPU, Start keeps it, and so does the loop's first step", () => {
-    const entry = entryHref(`${LOOP_BASE}?gpu=webgpu&seed=3#scene=race`, false);
+    const entry = entryHref(`${LOOP_BASE}?seed=3#scene=race&gpu=webgpu`, false);
     expect(new URL(entry).searchParams.get("gpu"), "the chooser's page").toBe("webgpu");
     const started = withOptions(new URL(entry).search, { keep: true, epi: true, whole: true, ultra: false, extended: false, maps: DEFAULT_MAPS });
     expect(new URLSearchParams(started).get("gpu"), "after Start").toBe("webgpu");

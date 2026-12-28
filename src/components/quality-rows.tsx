@@ -3,7 +3,15 @@ import { ChangedDot, RangeRow, SEGMENT, TRACK } from "@/components/hud-controls"
 import { Button } from "@/components/ui/button";
 import { useQualityPrefs } from "@/components/use-quality";
 import { DRAW_DISTANCES, RENDER_SCALES, SHADOW_QUALITIES, type DrawDistance, type RenderScale, type ShadowQuality } from "@/game/present/player-quality";
+import { RENDERER, RENDERER_KINDS, RENDERER_NAME, type RendererKind } from "@/game/kernel/renderer-kind";
+import { isChanged } from "@/game/hud/settings-changes";
 import { cn } from "@/lib/utils";
+
+const RENDERER_TEXT: Record<RendererKind, string> = { webgl: RENDERER_NAME.webgl, webgpu: `${RENDERER_NAME.webgpu} (new)` };
+const RENDERER_TITLE: Record<RendererKind, string> = {
+  webgl: "The renderer the game has always had; the scene starts again",
+  webgpu: "The new renderer: an upscaler for Scale, street reflections, puddles; the scene starts again",
+};
 
 /** What each Draw distance and Shadows pick does, for the button's hover title. */
 const DRAW_TITLE: Record<DrawDistance, string> = {
@@ -65,6 +73,42 @@ function KnobTrack<T extends string>({ label, name, columns = "grid-cols-3", val
       </div>
       <span className="w-12 shrink-0 text-right font-display text-xs tabular-nums text-fg">{readout}</span>
     </div>
+  );
+}
+
+/** What draws the game. A pick is saved for this browser once the engine has taken it; one that cannot be had stays greyed, with why. */
+export function RendererRow({ state, engine }: Pick<HudProps, "state" | "engine">) {
+  const quality = useQualityPrefs();
+  const why = state.inRoom ? "Leave the room to change it" : state.webgpuRefused;
+  const pick = async (kind: RendererKind): Promise<void> => {
+    if (await engine.current?.setRenderer(kind)) quality.setRenderer(kind);
+  };
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="hud-label relative w-16 shrink-0">
+          Renderer
+          <ChangedDot on={isChanged(state, "renderer")} />
+        </span>
+        <div className={cn(TRACK, "grid-cols-2")} role="group" aria-label="Renderer">
+          {RENDERER_KINDS.map((kind) => (
+            <Button
+              key={kind}
+              className={SEGMENT}
+              variant={state.renderer === kind ? "default" : "ghost"}
+              aria-pressed={state.renderer === kind}
+              aria-label={`Renderer ${RENDERER_TEXT[kind]}`}
+              title={RENDERER_TITLE[kind]}
+              disabled={state.renderer !== kind && (state.inRoom || (kind === RENDERER.webgpu && state.webgpuRefused !== null))}
+              onClick={() => void pick(kind)}
+            >
+              {RENDERER_TEXT[kind]}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {why !== null ? <p className="hud-label">{why}</p> : null}
+    </>
   );
 }
 

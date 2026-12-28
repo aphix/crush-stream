@@ -5,6 +5,7 @@ import type { SceneId } from "../scenes/scene-id.ts";
 import type { StackConfig } from "../scenes/stack-rig.ts";
 import type { LabPresetId } from "../scenes/lab.ts";
 import { crushStroke } from "../kernel/physics-core.js";
+import { RENDERER, type RendererKind } from "../kernel/renderer-kind.ts";
 import { DEFAULT_CONTOUR_STRENGTH } from "../vehicle/normal-smooth.ts";
 import { DEFAULT_REALISM } from "../vehicle/vehicle-classes.ts";
 import { NO_DRIFT, type DriftView } from "../vehicle/car-drive.ts";
@@ -260,8 +261,10 @@ export type CrashHudState = {
   reflections: boolean;
   /** FX Ultra on WebGPU, Wet on: puddles stand on the pavement (a setting; on by default). */
   puddles: boolean;
-  /** The frame is drawn by WebGPU: the settings of what only it draws are on screen. */
-  webgpu: boolean;
+  /** What draws the game (a setting; WebGL by default): under WebGPU the settings of what only it draws are on screen. */
+  renderer: RendererKind;
+  /** Why WebGPU cannot be picked, null while nothing says it cannot. */
+  webgpuRefused: string | null;
   /** The player's car type (slot 0; every car in the Stack): a `DRIVER_CARS` id. */
   playerCar: string;
   /** Mouse look (pointer lock) is on. */
@@ -423,7 +426,8 @@ export const INITIAL_HUD: CrashHudState = {
   boostZoom: true,
   reflections: true,
   puddles: true,
-  webgpu: false,
+  renderer: RENDERER.webgl,
+  webgpuRefused: null,
   playerCar: DRIVER_CARS[0]!.id,
   mouseLook: false,
   ...KNOB_DEFAULTS,

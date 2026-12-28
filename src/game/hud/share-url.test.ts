@@ -235,6 +235,20 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
   });
 });
 
+describe("given the Renderer setting in a share link (gpu)", () => {
+  it("when it is WebGL, the default, then nothing is written; when it is WebGPU, then gpu=webgpu is, and it reads back, while a junk value reads as WebGL", () => {
+    expect(INITIAL_HUD.renderer, "the default").toBe("webgl");
+    expect(encodeShare({ ...DEFAULTS, gpu: INITIAL_HUD.renderer })).toBe("");
+    expect(encodeShare({ ...DEFAULTS, gpu: "webgpu" })).toBe("gpu=webgpu");
+    expect(decodeShare("#gpu=webgpu").gpu).toBe("webgpu");
+    expect(decodeShare("gpu=metal").gpu).toBe("webgl");
+  });
+
+  it("when a guest of a room draws with WebGPU, then his link keeps his renderer beside the room, and not the settings the host's scene decides", () => {
+    expect(shareFragment({ ...DEFAULTS, room: "ABCD2345", gpu: "webgpu", night: true }, true)).toBe("room=ABCD2345&gpu=webgpu");
+  });
+});
+
 describe("given what only Ultra on WebGPU draws, in a share link", () => {
   for (const { it: name, key, field } of [
     { it: "the street reflections", key: "refl", field: "reflections" },

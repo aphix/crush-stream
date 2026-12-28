@@ -1,5 +1,5 @@
 import { describeDepthProbe, type DepthProbe } from "../present/depth-probe.ts";
-import type { RendererKind } from "../kernel/renderer-kind.ts";
+import { RENDERER, RENDERER_NAME, type RendererKind } from "../kernel/renderer-kind.ts";
 import { FX_TIER_ULTRA } from "../present/constants.ts";
 import type { SkyDetail, SkyMode } from "../present/sky-dome.ts";
 import { labLine, stripLines, type StripResult } from "./engine-bench-plan.ts";
@@ -587,7 +587,7 @@ export function describeBench(r: BenchResult): string[] {
   const { abPace, abFx, abDetail } = r;
   const tiers = Object.entries(r.tierPct).sort((a, b) => b[1] - a[1]).map(([t, p]) => `${t} ${Math.round(p)} %`).join(", ");
   return [
-    `CRUSH BENCH  ${r.course}  ${r.cars} cars  epicenter ${s.epicenter ? "ON" : "off"}  ${r.run.extended ? EXTENDED_QUERY : "quick"}${r.run.staged ? ", staged crash" : ""}  ${f1(r.wallS)} s  ${r.frames} frames  (${d.browser})  [${r.renderer === "webgpu" ? "WebGPU" : "WebGL"}]  build ${r.build}`,
+    `CRUSH BENCH  ${r.course}  ${r.cars} cars  epicenter ${s.epicenter ? "ON" : "off"}  ${r.run.extended ? EXTENDED_QUERY : "quick"}${r.run.staged ? ", staged crash" : ""}  ${f1(r.wallS)} s  ${r.frames} frames  (${d.browser})  [${RENDERER_NAME[r.renderer ?? RENDERER.webgl]}]  build ${r.build}`,
     ...(r.run.options ? [`run options: Loop ${r.run.options.loop ? "on" : "off"}, Epicenter ${r.run.options.epi ? "on" : "off"}${r.run.options.whole === undefined ? "" : `, Whole too ${r.run.options.whole ? "on" : "off"}`}, Ultra ${r.run.options.ultra ? "on" : "off"}`] : []),
     ...(r.strip ? stripLines(r.strip) : []),
     ...(r.labThrown !== null ? [labLine(r.labThrown)] : []),

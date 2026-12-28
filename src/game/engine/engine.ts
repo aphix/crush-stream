@@ -34,6 +34,8 @@ import { PHONE_LEVEL } from "../present/car-detail.ts";
 import { DetailGovernor } from "../present/detail-governor.ts";
 import { DRAW_DISTANCES, knobValue, PlayerQuality, RENDER_SCALES, SHADOW_QUALITIES } from "../present/player-quality.ts";
 import { makeRenderer, openWebGpu } from "./engine-renderer.ts";
+import { RENDERER, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
+import { hasWebGpu } from "../present/gpu-adapter.ts";
 import { glRendererOf } from "../present/game-renderer.ts";
 import type { DeviceLoss, WebGpuBoot } from "../present/gpu-frame.ts";
 import { checkUploads, uploadCheckAsked } from "./upload-check.ts";
@@ -346,9 +348,10 @@ export class CrashEngine extends EngineGarage {
   /** What this device is (`deviceClass`), decided once from the GL context, the pointer and the user agent. */
   protected readonly deviceClass: DeviceClass;
 
-  /** The engine on the renderer the page asks for: WebGPU's when the address says `?gpu=webgpu` and the browser can (`openWebGpu`), else the WebGL renderer as the game always had; `webgl` draws with WebGL whatever the address says (after a device loss). */
-  static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, webgl = false): Promise<CrashEngine> {
-    return new CrashEngine(canvas, hudStore, veil, webgl ? null : await openWebGpu(canvas, window.location.search));
+  /** The engine on the renderer `asked`, or on WebGL where the browser cannot (`openWebGpu`) or `refused` already says why not. */
+  static async open(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, asked: RendererKind, refused: string | null): Promise<CrashEngine> {
+    const opened = asked === RENDERER.webgpu && refused === null ? await openWebGpu(canvas) : refused;
+    return opened === null || typeof opened === "string" ? new CrashEngine(canvas, hudStore, veil, null, opened) : new CrashEngine(canvas, hudStore, veil, opened);
   }
 
   /** `listener` is told when the WebGPU device is lost; the page then builds the engine again on a new canvas (a WebGL context comes back by itself: `onContextRestored`). */
@@ -356,13 +359,15 @@ export class CrashEngine extends EngineGarage {
     this.webgpu?.onLost(listener);
   }
 
-  /** `webgpu`: the booted WebGPU renderer (`openWebGpu`), when the page asked for it and got it; null draws with WebGL as the game always has. */
-  constructor(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, webgpu: WebGpuBoot | null = null) {
+  /** `webgpu`: the booted WebGPU renderer (`openWebGpu`), when the page asked for it and got it; null draws with WebGL as the game always has, `refused` saying why WebGPU cannot. */
+  constructor(canvas: HTMLCanvasElement, hudStore: HudStore, veil: HTMLElement, webgpu: WebGpuBoot | null = null, refused: string | null = null) {
     super();
     this.canvas = canvas;
     this.veil = veil;
     this.hudStore = hudStore;
     this.webgpu = webgpu;
+    this.rendererPick = webgpu !== null ? RENDERER.webgpu : RENDERER.webgl;
+    this.webgpuRefused = refused ?? (webgpu !== null || hasWebGpu() ? null : WEBGPU_REFUSED.absent);
     this.clock.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.lab.load(LAB_PRESET.cards);
     this.lab.fx = this.hitFx;

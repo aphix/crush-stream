@@ -725,7 +725,8 @@ export class Cinematics {
     this.zoomProgress = stepBoostZoom(this.zoomProgress, boosting, wallDt);
     if (zoomCar !== null) this.zoomSpeed = easeBoostZoomSpeed(this.zoomSpeed, zoomCar.speed, wallDt);
     this.post.radial = boostZoomStrength(this.zoomProgress, this.zoomSpeed);
-    this.post.pace = calm ? 0 : paceOf(cars, watched);
+    // Only WebGPU's motion blur reads it: a WebGL frame does not look for its fastest car.
+    if (this.glRenderer === null) this.post.pace = calm ? 0 : paceOf(cars, watched);
   }
 
   /**

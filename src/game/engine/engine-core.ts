@@ -4,6 +4,7 @@ import { generalizeFields } from "../kernel/scalar.ts";
 import { loadStudioEnvGpu } from "./engine-renderer.ts";
 import { glRendererOf, type GameRenderer } from "../present/game-renderer.ts";
 import type { WebGpuBoot } from "../present/gpu-frame.ts";
+import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import type { CarPaint } from "../vehicle/car-core.ts";
 import { FLIPPED_UP_Y } from "../vehicle/constants.ts";
@@ -260,8 +261,12 @@ export abstract class EngineCore {
   /** A black full-screen div above the HUD (CrashLab's); its opacity is the transition's `black`. */
   protected veil!: HTMLElement;
   protected renderer!: GameRenderer;
-  /** Set when the frame is drawn by WebGPU (`?gpu=webgpu`): the renderer is then three's WebGPU one and nothing may touch a GL context. */
+  /** Set when the frame is drawn by WebGPU: the renderer is then three's WebGPU one and nothing may touch a GL context. */
   protected webgpu: WebGpuBoot | null = null;
+  /** The player's Renderer: what draws, or once another is picked, what the page is about to build the engine again on. */
+  protected rendererPick: RendererKind = INITIAL_HUD.renderer;
+  /** Why WebGPU cannot be picked, null while nothing says it cannot. */
+  protected webgpuRefused: string | null = null;
   /** `renderer` as the WebGL renderer, resolved once when the engine picks its renderer; null under WebGPU. */
   protected glOrNull: THREE.WebGLRenderer | null = null;
   /** The WebGL renderer, for what only it can do; those paths are never reached under WebGPU. */

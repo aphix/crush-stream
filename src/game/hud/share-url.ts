@@ -11,6 +11,7 @@ import { courseLaps, DEFAULT_RACE_OPTIONS, DRIVER_CARS, MAX_LAPS, RACE_MODES, TI
 import { NET_TX } from "../net/net-ports.ts";
 import { KNOB_DEFAULTS, KNOBS, type KnobId } from "./knobs.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
+import { GPU_PARAM, RENDERER_KINDS } from "../kernel/renderer-kind.ts";
 import { SKY_MODES } from "../present/sky-dome.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { SCENE_IDS, SOLO_SCENES } from "../scenes/scene-id.ts";
@@ -118,6 +119,8 @@ const BASE_FIELDS = {
   real: num(R.realism.min, R.realism.max, D.realism),
   rumble: flag(D.rumble),
   bzoom: flag(D.boostZoom),
+  // Read by the page before the engine is (`rendererAsked`): a page load that names none keeps this browser's own pick.
+  [GPU_PARAM]: pick(RENDERER_KINDS, D.renderer),
   refl: flag(D.reflections),
   puddle: flag(D.puddles),
   // null = automatic: `AutoFx` picks the tier, so the URL pins it only after a manual pick.
@@ -235,11 +238,11 @@ export function decodeShare(fragment: string): ShareState {
 const DEFAULTS = decodeShare("");
 
 /**
- * A tab's `#` for state `s`: a host's is every setting plus its room; a client's scene is the host's, so its `#` is the room
- * and the player's own look alone.
+ * A tab's `#` for state `s`: a host's is every setting plus its room; a client's scene is the host's, so its `#` is the room,
+ * the player's own look and this machine's renderer alone.
  */
 export function shareFragment(s: ShareState, client: boolean): string {
-  return encodeShare(client ? { ...DEFAULTS, room: s.room, tx: s.tx, ck: s.ck, pk: s.pk } : s);
+  return encodeShare(client ? { ...DEFAULTS, room: s.room, tx: s.tx, gpu: s.gpu, ck: s.ck, pk: s.pk } : s);
 }
 
 /**

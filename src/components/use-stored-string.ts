@@ -39,7 +39,8 @@ export function useStoredString(key: string, phone: string, wide: string): [stri
 /** Each key's value as this page knows it: read from storage once (null: none stored), then as last set. */
 const memory = new Map<string, string | null>();
 
-function remembered(key: string): string | null {
+/** What this browser holds for `key` now, for a read outside a render (null: nothing stored). */
+export function remembered(key: string): string | null {
   const known = memory.get(key);
   if (known !== undefined) return known;
   const value = stored(key);

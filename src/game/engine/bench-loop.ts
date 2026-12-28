@@ -1,7 +1,7 @@
 import { FX_TIER_ULTRA } from "../present/constants.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
 import { TRACK_ID } from "../world/constants.ts";
-import { GPU_PARAM } from "../kernel/renderer-kind.ts";
+import { GPU_PARAM, RENDERER, rendererNamed, type RendererKind } from "../kernel/renderer-kind.ts";
 import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EPI_STEP_SUFFIX, EXTENDED_QUERY, QUALITY_QUERY, SCENERY_QUERY, STRIP_QUERY, SUN_EDGE_QUERY, ULTRA_QUERY } from "./constants.ts";
 import type { RunOptions } from "./engine-bench-report.ts";
 
@@ -154,20 +154,21 @@ export function withOptions(search: string, options: BenchOptions): string {
 /** The params a bench address carries to every page it leads to (the entry, the chooser, each step, a reload onto a new build): the strip's shape, the quality arms, the scenery, the sun's edge and the renderer. */
 const CARRIED_QUERY: readonly string[] = [...Object.values(STRIP_QUERY), ...Object.values(QUALITY_QUERY), SCENERY_QUERY, SUN_EDGE_QUERY, GPU_PARAM];
 
-/** `params`'s values for `names` (default: every carried param, `CARRIED_QUERY`) as `name=value` pairs. */
-function carried(params: URLSearchParams, names: readonly string[] = CARRIED_QUERY): string[] {
+/** `params`'s values for every carried param (`CARRIED_QUERY`) as `name=value` pairs. */
+function carried(params: URLSearchParams): string[] {
   const out: string[] = [];
-  for (const name of names) {
+  for (const name of CARRIED_QUERY) {
     const value = params.get(name);
     if (value !== null) out.push(`${name}=${encodeURIComponent(value)}`);
   }
   return out;
 }
 
-/** The Benchmark entry's page: the first map with no loop yet, marked to open on the chooser, drawn by this page's renderer (`?gpu=`). */
+/** The Benchmark entry's page: the first map with no loop yet, marked to open on the chooser, drawn by this page's renderer. */
 export function entryHref(href: string, extended: boolean): string {
   const url = new URL(href);
-  url.search = `?${[MAP_CHOICES[0]!.query, ...(extended ? [`${LOOP_QUERY.extended}=1`] : []), `${LOOP_QUERY.whole}=0`, `${LOOP_QUERY.choose}=1`, ...carried(url.searchParams, [GPU_PARAM])].join("&")}`;
+  const renderer = rendererOfAddress(url.search, url.hash) ?? RENDERER.webgl;
+  url.search = `?${[MAP_CHOICES[0]!.query, ...(extended ? [`${LOOP_QUERY.extended}=1`] : []), `${LOOP_QUERY.whole}=0`, `${LOOP_QUERY.choose}=1`, ...(renderer === RENDERER.webgl ? [] : [`${GPU_PARAM}=${renderer}`])].join("&")}`;
   url.hash = "";
   return url.toString();
 }
@@ -255,6 +256,16 @@ export function isBenchPage(search: string): boolean {
  */
 export function shareHashOf(search: string, hash: string): string | null {
   return isBenchPage(search) ? null : hash;
+}
+
+/** The renderer a page's address names, null for none: a bench page's in its query, any other's in its `#`. */
+function rendererOfAddress(search: string, hash: string): RendererKind | null {
+  return rendererNamed(new URLSearchParams(shareHashOf(search, hash)?.replace(/^#/, "") ?? search).get(GPU_PARAM));
+}
+
+/** The renderer a page load asks for: what its address names, else this browser's `saved` pick (never a bench page's, as none of its settings are), else WebGL. */
+export function rendererAsked(search: string, hash: string, saved: string | null): RendererKind {
+  return rendererOfAddress(search, hash) ?? (isBenchPage(search) ? null : rendererNamed(saved)) ?? RENDERER.webgl;
 }
 
 /**

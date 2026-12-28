@@ -25,7 +25,7 @@ function hazyScene(wall: THREE.Mesh): THREE.Scene {
 }
 
 /** The native frame pipeline of `scene`, its pass drawn with `samples` of MSAA, on a page whose address asks for `asked`. */
-function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0, asked = "?gpu=webgpu") {
+function nativePipeline(renderer: WebGPURenderer, scene: THREE.Scene, samples = 0, asked = "") {
   return makeFramePipeline({ renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(), turn: inTurn(), effects: effectsAsked(asked) }, scene, new THREE.PerspectiveCamera(), false, 1, samples, "none", new PostDrive());
 }
 
@@ -147,7 +147,7 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
   });
 
   it("when the address asks for the motion blur, then the pass writes the motion beside the colour, both resolved, and still keeps no multisampled texture", async () => {
-    const { textures, kept } = await targetsOf(4, "?gpu=webgpu&blur=1");
+    const { textures, kept } = await targetsOf(4, "?blur=1");
     expect(textures).toBe("output 1, output-msaa 4, velocity 1, velocity-msaa 4, depth 4");
     expect(kept).toBe("colour false, depth false, resolved colour true");
   });
@@ -168,7 +168,7 @@ describe("given the WebGPU frame's native scene pass, whose targets three makes 
       scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial(material)), new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshStandardMaterial(material)));
       scene.add(new THREE.Line(new THREE.PlaneGeometry(), new THREE.LineBasicMaterial(material)), new THREE.Points(new THREE.PlaneGeometry(), new THREE.PointsMaterial(material)));
     }
-    await nativePipeline(renderer, scene, 4, "?gpu=webgpu&blur=1").compile();
+    await nativePipeline(renderer, scene, 4, "?blur=1").compile();
     const blended = targets.filter(({ blend }) => blend !== undefined);
     expect(blended.length, "blended outputs, two a pipeline").toBeGreaterThanOrEqual(2 * 10);
     const refused = blended.filter(({ format, blend }) => !format.startsWith("rgba") && `${blend!.color.srcFactor} ${blend!.color.dstFactor}`.includes("src-alpha"));

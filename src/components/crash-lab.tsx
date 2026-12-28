@@ -2,18 +2,19 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { dismissBootLoader } from "@/lib/boot-loader";
 import { Hud } from "@/components/hud";
 import { useDriver } from "@/components/use-driver";
-import { useQualityPrefs } from "@/components/use-quality";
+import { savedRenderer, useQualityPrefs } from "@/components/use-quality";
+import { RendererNotice } from "@/components/renderer-notice";
 import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
-import { drawsWithWebGpuAfter, lossesAfterFailedBoot } from "@/game/kernel/renderer-kind";
+import { buildAfterFailure, buildAfterLoss, buildOn, FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
 import { EngineContext } from "@/components/engine-context";
 import { NowPlaying } from "@/components/now-playing";
 import { RoomNotice } from "@/components/room-notice";
 import { SubmissionToast } from "@/components/submission-toast";
 import { BuildLabel, UpdateNotice } from "@/components/update-notice";
-import { autoReloadAsked, isBenchPage } from "@/game/engine/bench-loop";
+import { autoReloadAsked, isBenchPage, rendererAsked } from "@/game/engine/bench-loop";
 import { useUpdateCheck } from "@/components/use-update-check";
 import { settleOnLoad, reloadOntoUpdate } from "@/lib/deploy/update-check";
 import { updateNoticeShown } from "@/game/hud/submit-rules";
@@ -31,8 +32,10 @@ export function CrashLab() {
   const [hudStore] = useState(() => new HudStore());
   const [bootError, setBootError] = useState<string | null>(null);
   const [booted, setBooted] = useState(false);
-  /** Lost WebGPU devices so far: each one builds the engine again on a new canvas (`drawsWithWebGpuAfter`). */
-  const [losses, setLosses] = useState(0);
+  /** The engine's build: another renderer picked, a lost device or a failed boot replaces it, on a new canvas. */
+  const [build, setBuild] = useState(FIRST_BUILD);
+  /** Why the renderer asked for is not the one that draws, until the player dismisses it. */
+  const [refused, setRefused] = useState<string | null>(null);
   const driver = useDriver();
   const quality = useQualityPrefs();
   const station = useStation();
@@ -53,14 +56,19 @@ export function CrashLab() {
     // If `ready` never comes, let the page (and the error UI) show.
     const bootTimeout = window.setTimeout(dismissBootLoader, 20_000);
 
+    const asked = build.asked ?? rendererAsked(window.location.search, window.location.hash, savedRenderer());
+    const current = { ...build, asked };
+    // Not in the `#`, so a build that replaces another takes it from what the last one published.
+    const { audioOn } = hudStore.get();
+
     const boot = async (): Promise<void> => {
       try {
         const { CrashEngine } = await import("@/game/engine/engine");
         const canvasNow = canvasRef.current;
         const veilNow = veilRef.current;
         if (cancelled || !canvasNow || !veilNow) return;
-        // `?gpu=webgpu`: the WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's; without it the engine is made as ever.
-        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow, !drawsWithWebGpuAfter(losses));
+        // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.
+        const opened = await CrashEngine.open(canvasNow, hudStore, veilNow, asked, build.refused);
         if (cancelled) {
           opened.dispose();
           return;
@@ -68,20 +76,22 @@ export function CrashLab() {
         engine = opened;
         engineRef.current = engine;
         engine.onDeviceLost(() => {
-          if (!cancelled) setLosses((count) => count + 1);
+          if (!cancelled) setBuild(buildAfterLoss(current));
         });
+        engine.onRendererPick({ build: (kind) => setBuild(buildOn(current, kind)), refuse: setRefused });
+        setRefused(asked === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
+        if (audioOn) engine.toggleAudio();
         engine.start();
         setBooted(true);
         void engine.ready.finally(dismissBootLoader);
-        // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for; on either renderer (`?gpu=webgpu` stays on every page of the loop).
+        // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for; on either renderer (`&gpu=webgpu` stays on every page of the loop).
         if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
       } catch (err) {
         const message = err instanceof Error ? err.stack ?? err.message : String(err);
         console.error("Crush Stream failed to start", err);
-        // A WebGPU boot failed (the first one, or the rebuild after a lost device): the next try, on a new canvas, draws with WebGL.
-        const retry = lossesAfterFailedBoot(window.location.search, losses);
+        const retry = buildAfterFailure(current);
         if (!cancelled && retry !== null) {
-          setLosses(retry);
+          setBuild(retry);
           return;
         }
         dismissBootLoader();
@@ -96,7 +106,7 @@ export function CrashLab() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [hudStore, losses]);
+  }, [hudStore, build]);
 
   // The player's stored name and car reach the engine at boot and on every change (race setup, netplay hello).
   useEffect(() => {
@@ -131,7 +141,7 @@ export function CrashLab() {
   return (
     <EngineContext.Provider value={engineRef}>
       <main className="relative h-dvh w-full overflow-hidden bg-bg text-fg">
-        <canvas key={losses} ref={canvasRef} className="block h-full w-full touch-none" aria-label="Crash simulation canvas" />
+        <canvas key={build.turn} ref={canvasRef} className="block h-full w-full touch-none" aria-label="Crash simulation canvas" />
         {bootError ? (
           <p className="absolute inset-x-4 top-1/2 z-50 -translate-y-1/2 rounded-lg bg-black/80 px-4 py-3 text-center text-sm text-red-200">{bootError}</p>
         ) : null}
@@ -140,6 +150,7 @@ export function CrashLab() {
         <div ref={veilRef} aria-hidden className="pointer-events-none fixed inset-0 z-[100] bg-black opacity-0" />
         <BuildLabel />
         <UpdateNotice newer={deployed} />
+        <RendererNotice starting={build.turn > 0 && !booted && bootError === null} refused={refused} onDismiss={() => setRefused(null)} />
         <SubmissionToast />
         {benchPage ? null : <RoomNotice engine={engineRef} />}
         <NowPlaying store={hudStore} />

@@ -32,6 +32,7 @@ import { copyText } from "@/lib/clipboard";
 import { sendSubmission, type Parcel } from "@/lib/submissions/status";
 import { ChangedDot, FIELD, NumberField, RangeRow, SEGMENT, TRACK } from "@/components/hud-controls";
 import type { CrashEngine } from "@/game/engine/engine";
+import { SETTING_KEY } from "@/game/engine/constants";
 import { KNOBS } from "@/game/hud/knobs";
 import { SUBSECTION_OPEN, SUBSECTION_STORAGE_KEY, subsectionOf, type DebugSubsection } from "@/game/hud/debug-subsections";
 import { activeCameraPreset, CAMERA_PRESETS, cameraPresetValues } from "@/game/hud/camera-presets";
@@ -40,12 +41,13 @@ import { Button } from "@/components/ui/button";
 import { FX_TIERS } from "@/game/present/engine-post";
 import { SKY_MODES } from "@/game/present/sky-dome";
 import { INITIAL_HUD, KNOB_RANGES, STROKE_RANGE_M, squashForStroke, strokeAt56 } from "@/game/hud/hud-store";
-import { changedSettings, fleetLaunched, isChanged, SETTINGS, type SectionId, type SettingId } from "@/game/hud/settings-changes";
+import { changedSettings, drawnByWebGpu, fleetLaunched, isChanged, SETTINGS, type SectionId, type SettingId } from "@/game/hud/settings-changes";
 import { audioLevels } from "@/game/hud/audio-levels";
 import { useStoredString } from "@/components/use-stored-string";
 import { VoiceDevicePickers } from "@/components/voice-device-pickers";
 import { useDriver } from "@/components/use-driver";
-import { QualityRows } from "@/components/quality-rows";
+import { QualityRows, RendererRow } from "@/components/quality-rows";
+import { useQualityPrefs } from "@/components/use-quality";
 import { StationRow } from "@/components/station-row";
 import { cn } from "@/lib/utils";
 
@@ -122,6 +124,7 @@ export const HudSections = memo(
  */
 function Section({ id, title, changed, engine, open, onToggle, children }: { id: AccordionId; title: string; changed: SettingId[]; engine: HudProps["engine"]; open: boolean; onToggle: (open: boolean) => void; children: ReactNode }) {
   const driver = useDriver();
+  const quality = useQualityPrefs();
   return (
     <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="group">
       <summary
@@ -155,6 +158,7 @@ function Section({ id, title, changed, engine, open, onToggle, children }: { id:
                   aria-label={`Reset ${SETTINGS[s].label} to its default`}
                   onClick={() => {
                     if (s === "car") driver.setCar(INITIAL_HUD.playerCar);
+                    if (s === SETTING_KEY.renderer) quality.setRenderer(INITIAL_HUD.renderer);
                     engine.current?.resetSetting(s);
                   }}
                 >
@@ -222,7 +226,8 @@ function PlaybackSection({ state, engine }: HudProps) {
           Boost zoom
         </Toggle>
       </div>
-      {state.webgpu ? (
+      <RendererRow state={state} engine={engine} />
+      {drawnByWebGpu(state) ? (
         <div className="flex items-center gap-2" title="Drawn on WebGPU alone: reflections on FX high and ultra, puddles on ultra">
           <span className="hud-label w-12 shrink-0">Street</span>
           <div className="grid flex-1 grid-cols-2 gap-1">
@@ -384,6 +389,7 @@ function AudioSection({ state, engine }: HudProps) {
 
 function TuningSection({ state, engine }: HudProps) {
   const driver = useDriver();
+  const quality = useQualityPrefs();
   const ch = (id: SettingId) => isChanged(state, id);
   // Only the fleet and the corkscrew launch their cars at a spawn speed; every other scene places its own.
   const launched = fleetLaunched(state);
@@ -489,8 +495,9 @@ function TuningSection({ state, engine }: HudProps) {
       </div>
       <Button
         onClick={() => {
-          // Defaults is the player's own action, so it puts the saved car pick back too.
+          // Defaults is the player's own action, so it puts the saved car and renderer picks back too.
           driver.setCar(INITIAL_HUD.playerCar);
+          quality.setRenderer(INITIAL_HUD.renderer);
           engine.current?.resetDefaults();
         }}
         variant="secondary"

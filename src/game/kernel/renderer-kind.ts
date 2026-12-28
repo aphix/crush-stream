@@ -1,32 +1,51 @@
-/** Which renderer draws the page: the address picks it (`pickRendererKind`), and a bench card records it so a WebGL card and a WebGPU card are never read as one kind. */
-export type RendererKind = "webgl" | "webgpu";
+/** What can draw the game: the renderer it was written for, or three's WebGPU one. */
+export const RENDERER = { webgl: "webgl", webgpu: "webgpu" } as const;
+export type RendererKind = (typeof RENDERER)[keyof typeof RENDERER];
+/** In the order the settings panel offers them. */
+export const RENDERER_KINDS: readonly RendererKind[] = [RENDERER.webgl, RENDERER.webgpu];
+
+export const RENDERER_NAME: Record<RendererKind, string> = { webgl: "WebGL", webgpu: "WebGPU" };
 
 /** The power preference the WebGL context asks the browser's GPU for, and the WebGPU adapter request off Windows (where Chrome ignores it). */
 export const GPU_POWER_PREFERENCE = "high-performance";
 
-/** The address's renderer choice (`?gpu=webgpu`); a bench loop carries it to every step. */
+/** The Renderer setting's key in the page's `#`; a bench page, which reads no `#`, takes it as a query like its other arms. */
 export const GPU_PARAM = "gpu";
-const WEBGPU_VALUE = "webgpu";
 
-/** `webgpu` only when the page asks for it (`?gpu=webgpu`) and an adapter answered; everything else draws as the game always has. */
-export function pickRendererKind(search: string, hasAdapter: boolean): RendererKind {
-  return hasAdapter && new URLSearchParams(search).get(GPU_PARAM) === WEBGPU_VALUE ? "webgpu" : "webgl";
+/** The renderer `text` names (an address's, this browser's saved pick), null for none. */
+export function rendererNamed(text: string | null): RendererKind | null {
+  return RENDERER_KINDS.find((kind) => kind === text) ?? null;
 }
 
-/** Device losses a page answers by building the WebGPU renderer again on a new device; the next one draws with WebGL instead. */
+/** Why WebGPU cannot be picked, as the player reads it. */
+export const WEBGPU_REFUSED = {
+  absent: "This browser has no WebGPU",
+  noDevice: "The browser gave no WebGPU device",
+  failed: "WebGPU did not start",
+  lost: "The WebGPU device was lost twice",
+} as const;
+
+/** What the page builds its engine on. `asked` null: not read yet; `refused`: why WebGPU is out for the rest of the visit; `turn`: a new one is a new canvas, since a canvas keeps its first context. */
+type RendererBuild = { readonly asked: RendererKind | null; readonly refused: string | null; readonly losses: number; readonly turn: number };
+
+export const FIRST_BUILD: RendererBuild = { asked: null, refused: null, losses: 0, turn: 0 };
+
+/** Lost devices answered by WebGPU on a new one; the next is answered by WebGL. */
 const DEVICE_LOSSES_REBUILT = 1;
 
-/** Whether the page, after `losses` lost devices, draws with WebGPU (a new device each time) rather than WebGL. */
-export function drawsWithWebGpuAfter(losses: number): boolean {
-  return losses <= DEVICE_LOSSES_REBUILT;
+export function buildOn(build: RendererBuild, asked: RendererKind): RendererBuild {
+  return { ...build, asked, turn: build.turn + 1 };
 }
 
-/**
- * The loss count a page takes on after a boot that threw, null when it has no other renderer to try (the error shows). A WebGPU boot that fails is no lost
- * device, and the next one would fail alike: the page goes straight to WebGL.
- */
-export function lossesAfterFailedBoot(search: string, losses: number): number | null {
-  return pickRendererKind(search, true) === "webgpu" && drawsWithWebGpuAfter(losses) ? DEVICE_LOSSES_REBUILT + 1 : null;
+export function buildAfterLoss(build: RendererBuild): RendererBuild {
+  const losses = build.losses + 1;
+  return { ...build, losses, refused: losses > DEVICE_LOSSES_REBUILT ? WEBGPU_REFUSED.lost : null, turn: build.turn + 1 };
+}
+
+/** The next try after a boot that threw: WebGL, since WebGPU would fail alike. Null when it was WebGL's: there is no other renderer, and the error shows. */
+export function buildAfterFailure(build: RendererBuild): RendererBuild | null {
+  if (build.asked !== RENDERER.webgpu || build.refused !== null) return null;
+  return { ...build, refused: WEBGPU_REFUSED.failed, turn: build.turn + 1 };
 }
 
 const reportedGaps = new Set<string>();

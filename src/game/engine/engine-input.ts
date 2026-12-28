@@ -19,6 +19,8 @@ import { CANDY_STRENGTH } from "../vehicle/car-candy.ts";
 import { finishForTier } from "../vehicle/car-finish.ts";
 import type { SkyMode } from "../present/sky-dome.ts";
 import type { DrawDistance, RenderScale, ShadowQuality } from "../present/player-quality.ts";
+import { RENDERER, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
+import { requestGpuAdapter } from "../present/gpu-adapter.ts";
 import { stationIdOrDefault } from "../present/music-manifest.ts";
 import { KNOBS, type KnobId } from "../hud/knobs.ts";
 import { loadUltra as fetchUltra } from "../present/ultra/load.ts";
@@ -46,6 +48,9 @@ const PICK_NEAR = 0.03;
 
 /** The panel `Stats` opens on (its panels in order: 0 frames per second, 1 ms per frame, 2 heap MB; a click on the panel cycles them). */
 const STATS_FPS_PANEL = 0;
+
+/** The page the engine runs in: it builds the engine again on another renderer, and tells the player why one cannot be had. */
+type RendererPage = { build(kind: RendererKind): void; refuse(reason: string): void };
 
 /**
  * Player input: keyboard, gamepad, pointer picks and the HUD's commands and settings.
@@ -166,6 +171,33 @@ export abstract class EngineInput extends EngineRigs {
     this.ultraWanted = false;
     this.autoFx.resume(this.cine.tier);
     this.emitHud();
+  }
+
+  protected rendererPage: RendererPage | null = null;
+  onRendererPick(page: RendererPage): void {
+    this.rendererPage = page;
+  }
+
+  /** Takes `kind` as the pick where the engine can be built again on it; not in a room, which would end with this engine. */
+  protected takeRenderer(kind: RendererKind): boolean {
+    if (kind === this.rendererPick || this.net.role !== "off") return false;
+    if (kind === RENDERER.webgpu && this.webgpuRefused !== null) {
+      this.rendererPage?.refuse(this.webgpuRefused);
+      return false;
+    }
+    this.rendererPick = kind;
+    return true;
+  }
+
+  /** The player's Renderer; whether `kind` is the one in force after it. The browser is asked for an adapter here and not at load, so a WebGL player's start asks nothing and a pick it cannot give costs no scene. */
+  async setRenderer(kind: RendererKind): Promise<boolean> {
+    if (kind === RENDERER.webgpu && this.rendererPick !== kind && this.webgpuRefused === null && (await requestGpuAdapter()) === null) this.webgpuRefused = WEBGPU_REFUSED.noDevice;
+    if (this.disposed) return false;
+    const taken = this.takeRenderer(kind);
+    // The `#` names the pick before the page builds the engine that reads it.
+    this.emitHud();
+    if (taken) this.rendererPage?.build(kind);
+    return this.rendererPick === kind;
   }
 
   /** The player's Draw distance (Auto: the scene's own far plane and fog); the FX tier's Auto and the governors keep running. */
@@ -703,6 +735,9 @@ export abstract class EngineInput extends EngineRigs {
       case "bzoom":
         this.setBoostZoom(D.boostZoom);
         break;
+      case SETTING_KEY.renderer:
+        void this.setRenderer(D.renderer);
+        break;
       case "refl":
         this.setReflections(D.reflections);
         break;
@@ -822,7 +857,7 @@ export abstract class EngineInput extends EngineRigs {
         fxTier: s.fxTier,
         fxAuto: this.autoFx.auto,
         glErrors: this.cine.post.glErrors.count, glError: this.cine.post.glErrors.last,
-        renderer: this.webgpu !== null ? "webgpu" : "webgl",
+        renderer: this.rendererPick,
         loop: s.loop,
         autoSlomo: s.autoSlomo,
         userTimeScale: s.userTimeScale,

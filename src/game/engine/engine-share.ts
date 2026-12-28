@@ -53,6 +53,7 @@ export abstract class EngineShare extends EngineReel {
       real: HANDLING.realism,
       rumble: this.rumble,
       bzoom: this.boostZoom,
+      gpu: this.rendererPick,
       refl: this.reflections,
       puddle: this.puddles,
       // Automatic: the machine chose the tier (`AutoFx`), so the URL does not pin it.
@@ -303,6 +304,9 @@ export abstract class EngineShare extends EngineReel {
 
   /** The `#` was edited or pasted (our own `replaceState` fires no event). */
   private onShareHash = (): void => {
-    this.arrive(decodeShare(window.location.hash), false);
+    const t = decodeShare(window.location.hash);
+    // The engine built on the other renderer reads the whole `#` itself.
+    if (this.takeRenderer(t.gpu)) this.rendererPage?.build(t.gpu);
+    else this.arrive(t, false);
   };
 }
