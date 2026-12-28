@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -40,6 +41,8 @@ export class NuisanceWatch {
     for (let resident = 0; resident < state.capacity; resident++) {
       const base = resident * RESIDENT_INT_STRIDE;
       if (poses.shown[resident] === 0 || !isActing(state, resident, tick) || state.ints[base + RESIDENT_INT.pathCount] === 0) continue;
+      // Phoning for an ambulance is nobody's nuisance.
+      if (state.ints[base + RESIDENT_INT.act] === ACTIVITY.phoneCall) continue;
       const began = state.ints[base + RESIDENT_INT.actTick]!;
       if (this.toldTick[resident] === began || tick - began < PATIENCE_TICKS) continue;
       const called = (state.ints[base + RESIDENT_INT.cue]! & ACT_FLAG.complainedOf) !== 0;

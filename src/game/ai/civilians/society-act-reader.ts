@@ -51,6 +51,7 @@ export function readStreetAct(state: CityState, resident: number, seconds: numbe
   out.fixed = true;
   out.yaw = ((bearing > WALKER_BEARING_STEPS / 2 ? bearing - WALKER_BEARING_STEPS : bearing) / WALKER_BEARING_STEPS) * 2 * Math.PI;
   playAct(state, resident, seconds, there, out);
+  if (act === ACTIVITY.phoneCall) out.partner = intAt(state, resident, RESIDENT_INT.alarmVictim);
   if (act === ACTIVITY.asleep) out.surfaceY = BENCH_TOP;
   else if (act === ACTIVITY.dance && !onCar) out.feetY = BENCH_TOP;
 }
