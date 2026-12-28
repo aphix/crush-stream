@@ -11,12 +11,12 @@ import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
 const map = buildOpenWorldMap(layOutLots());
 /** An odd number of corners a step, so steps end inside pieces and inside triangles. */
 const STEP = 997;
-/** FNV-1a over the bytes of a room's baked light, by plan: its envelope's and its furnishing's, as made when every corner was lit by itself against every wall. Re-pinned when a room changed (last: the rowhome lost a back door that led nowhere, the office lists its lamps in another order), each time the same number one corner at a time and all in one step. */
+/** FNV-1a over the bytes of a room's baked light, by plan: its envelope's and its furnishing's, as made when every corner was lit by itself against every wall. Re-pinned when a room changed (last: a cat lies on the corner store's counter; the rowhome lost a back door that led nowhere, the office lists its lamps in another order), each time the same number one corner at a time and all in one step. */
 const DIGESTS = {
   "bar:bar:11.2:15:4:2": { shell: 1254560685, detail: 2609584326 },
   "coffee:coffee:5.6:15:4:2": { shell: 431054597, detail: 4280193210 },
   "office:office:11.2:15:4:0": { shell: 1703227350, detail: 1448113369 },
-  "store:cornerstore:11.2:15:4:2": { shell: 506315858, detail: 1915573926 },
+  "store:cornerstore:11.2:15:4:2": { shell: 506315858, detail: 3520137286 },
   "rowhome:rowbrick:5.6:15:5:2": { shell: 3695990888, detail: 2837698311 },
 } as const;
 

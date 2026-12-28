@@ -15,9 +15,9 @@ const BODY_CLEAR = 0.45;
 /** He walks at the stone for this many bursts of the keys (`pushToward`; three seconds), toward a spot this far (m) behind it. */
 const PUSHES = 15;
 const BEYOND_M = 4;
-/** A car driven at a stone's back, from the rows nobody lies in yet, `RUN_UP_M` off (its middle; its nose is half of that): its speed (m/s, enough to cross the spot with its brakes on) and how long it is watched. */
+/** A car driven at a stone's back, from the rows nobody lies in yet, `RUN_UP_M` off (its middle; its nose is half of that): its speed (m/s, enough to cross the spot though a car with nobody at its wheel brakes itself to a stand in a few metres) and how long it is watched. */
 const RUN_UP_M = 4.5;
-const DRIVEN_MPS = 10;
+const DRIVEN_MPS = 20;
 const DRIVES_S = 1.5;
 /** Where he waits meanwhile: this far (m) back along the row, out of the car's way. */
 const ASIDE_M = 5;
