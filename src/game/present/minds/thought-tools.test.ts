@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { STIMULUS } from "../civilian-gaze.ts";
-import { THINK, THOUGHT, Thought, VERDICT, readCall } from "./thought-tools.ts";
+import { THINK, THOUGHT, Thought, VERDICT, calledName, readCall } from "./thought-tools.ts";
 
 /** A completion as Needle writes one: a think line, then the call. */
 const said = (call: string): string => `<think>Something is going on.</think><tool_call>${call}`;
@@ -23,6 +23,15 @@ describe("given a model's completion", () => {
     expect(readCall(said('{"name":"look_at","arguments":{"stimulus":"car","time":"now"}}'), new Thought()), "an extra argument").toBe(VERDICT.badArgs);
     expect(readCall(said('{"name":"ignore","arguments":{"stimulus":"car"}}'), new Thought()), "an argument to ignore").toBe(VERDICT.badArgs);
     expect(readCall(said('{"name":"look_at","arguments":{}}'), new Thought()), "no argument").toBe(VERDICT.badArgs);
+  });
+
+  // mutation: in thought-tools.ts, `CALLED_NAME` without its `^`
+  it("when only the tool's name is wanted, then it is the first call's, whole or broken off, and never one from the thinking or from talk", () => {
+    expect(calledName(said('[{"name":"a_meal","arguments":{}},{"name":"rest","arguments":{}}]')), "two calls").toBe("a_meal");
+    expect(calledName(said('[{"name":"a_meal","arguments":{"')), "broken off").toBe("a_meal");
+    expect(calledName(said("[]")), "none").toBe(VERDICT.abstained);
+    expect(calledName('<think>[{"name":"rest"}]</think><tool_call>[{"nam'), "one in the thinking").toBe(VERDICT.malformed);
+    expect(calledName('Perhaps {"name":"rest"} then.'), "one in talk").toBe(VERDICT.malformed);
   });
 
   it("when its call is not whole JSON, then it is malformed", () => {
