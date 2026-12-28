@@ -84,6 +84,8 @@ export const FURNISHING = {
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
   screen: { ...LIGHT, ...size(1, 0.05, 0.6) },
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
+  ladder: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.06, 2.6) },
+  hatchway: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.9, 0.9, 0.04) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
 

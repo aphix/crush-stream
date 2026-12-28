@@ -3,7 +3,7 @@ import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
 import { bayFloorsOf, buildingHeight, DEFAULT_STOREYS, levelsOf } from "./interior-kinds.ts";
 import type { Lots } from "./openworld-layout.ts";
-import { PLACE_KIND, type Place } from "./walk-graph.ts";
+import { PLACE_KIND, WAY, type Place } from "./walk-graph.ts";
 
 /** A rowhome's frontage (m): the lot width the kit's cornice and bay stack are cut for. */
 export const LOT_WIDTH = 5.6;
@@ -110,8 +110,8 @@ export function bayOutline(offset = 0): readonly BayCorner[] {
   ];
 }
 
-/** A rowhome's front as the kit stands it: a point on the drawn facade at the lot's middle, the building's yaw (its front is local +x), its depth (m), its facade style, its storeys and a number that picks the house's accent. */
-export type Frontage = { x: number; z: number; yaw: number; depth: number; style: string; storeys: number; variant: number };
+/** A rowhome's front as the kit stands it: a point on the drawn facade at the lot's middle, the building's yaw (its front is local +x), its depth (m), its facade style, its storeys, a number that picks the house's accent, and whether its roof hatch stands open over the ladder in its top room. */
+export type Frontage = { x: number; z: number; yaw: number; depth: number; style: string; storeys: number; variant: number; hatchOpen?: boolean };
 
 /** A pseudo-random number from the lot's place: the same on every peer, whatever the order the places come in. */
 function variantOf(x: number, z: number): number {
@@ -134,7 +134,7 @@ export function homeFrontages(places: readonly Place[]): Frontage[] {
   for (const place of places) {
     if (!isRowhome(place)) continue;
     const face = drawnHalf(place.depth);
-    frontages.push({ x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw: place.yaw, depth: place.depth, style: place.style, storeys: place.storeys, variant: variantOf(place.x, place.z) });
+    frontages.push({ x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw: place.yaw, depth: place.depth, style: place.style, storeys: place.storeys, variant: variantOf(place.x, place.z), hatchOpen: place.wayUp === WAY.hatch });
   }
   return frontages;
 }
