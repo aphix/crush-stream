@@ -440,6 +440,11 @@ export abstract class RaceField {
     return this.obstacles;
   }
 
+  /** Survival's hunters on the loaded course for the open world's police: `units` cars after `racers` hunted, in a list of their own. Null on a course with no survival anchors. */
+  courseHunters(racers: number, units: number): HunterBrain | null {
+    return this.track?.survival ? new HunterBrain(this.track, this.colliders, racers, racers, units, this.seed, this.knocked) : null;
+  }
+
   /** The loaded course's solids for the spectator cams' sight lines (built once per course); null off a race. */
   courseSight(): Sight | null {
     if (!this.track) return null;

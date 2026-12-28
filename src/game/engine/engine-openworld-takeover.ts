@@ -25,8 +25,8 @@ export type CityWheel = {
   behave(car: number, manner: number, seconds: number): void;
   /** Player `actor` staggers back along (dirX, dirZ). */
   shove(actor: number, dirX: number, dirZ: number): void;
-  /** The law hears that player `actor` took car `car`, or sat down in one of its own. */
-  crime(actor: number, car: number): void;
+  /** The law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: at its wheel (somebody's car, or one of the law's own), or beside a cop. */
+  crime(actor: number, car: number, seat: number): void;
   /** Whether a cop sees what happens at (x, z). */
   copSees(x: number, z: number): boolean;
   /** Resident `resident` goes for whoever stands at (x, z), if she is within `reach` m of him and on her feet. */
@@ -67,10 +67,9 @@ const NERVOUS_S = 1.2;
 const PATIENCE_S = 12;
 /** A car this slow (m/s) stands. */
 const STANDS_SPEED = 0.6;
-/** One hauled out is up and may go for him after this long (s) if he is still within reach (m); the call to the police takes this long (s). */
+/** One hauled out is up and may go for him after this long (s) if he is still within reach (m). */
 const FISTS_S = 3;
 const FISTS_REACH_M = 6;
-const CALL_S = 8;
 /** How long (s) he stops for one who wants to get out. */
 const LETS_OUT_S = 6;
 
@@ -91,11 +90,9 @@ export class Takeovers {
   private readonly gain = new Float64Array(MAX_ACTORS);
   private readonly since = new Float64Array(MAX_ACTORS);
   private readonly pressed = new Float64Array(MAX_ACTORS);
-  /** Per player: the resident he had out of a car (-1: none), the car, and when she goes for him and when the police hear of it. */
+  /** Per player: the resident he hauled out of a car, and when she goes for him (Infinity: she does not). */
   private readonly victim = new Int32Array(MAX_ACTORS).fill(NONE);
-  private readonly tookCar = new Int8Array(MAX_ACTORS).fill(NONE);
   private readonly fistsAt = new Float64Array(MAX_ACTORS).fill(Infinity);
-  private readonly callAt = new Float64Array(MAX_ACTORS).fill(Infinity);
   /** Per car: until when its doors are locked and its driver's mind is made up, whether players ride with the city's driver, and when he leaves it to them. */
   private readonly lockedUntil = new Float64Array(MAX_CARS);
   private readonly mindedUntil = new Float64Array(MAX_CARS);
@@ -142,7 +139,7 @@ export class Takeovers {
     return this.grip[actor]! >= 1 ? this.win(actor, car, OUT_HOW.pulled) : holdsOnNotice(this.grip[actor]!);
   }
 
-  /** The driver is out of `car`, and whoever of the city's rode with him: it is the player's. What the driver does about it comes later (`settleScores`). */
+  /** The driver is out of `car`, and whoever of the city's rode with him: it is the player's. The law hears of it when a cop sees it or the driver is one to call (it is after the car once she has); one with a temper goes for him (`settleScore`). */
   private win(actor: number, car: number, how: number): number {
     const { city } = this.ports;
     this.fight[actor] = NONE;
@@ -150,11 +147,9 @@ export class Takeovers {
     const riders = city.riders(car);
     for (let seat = 1; seat < MAX_SEATS; seat++) if ((riders & (1 << seat)) !== 0) city.putOut(car, seat, OUT_HOW.fled);
     this.victim[actor] = city.putOut(car, SEAT_DRIVER, how);
-    this.tookCar[actor] = car;
-    const now = this.ports.now();
-    this.fistsAt[actor] = how === OUT_HOW.pulled && goesForHim(_nerve) ? now + FISTS_S : Infinity;
+    this.fistsAt[actor] = how === OUT_HOW.pulled && goesForHim(_nerve) ? this.ports.now() + FISTS_S : Infinity;
     const at = this.ports.cars()[car]!.group.position;
-    this.callAt[actor] = city.copSees(at.x, at.z) ? now : callsPolice(_nerve) ? now + CALL_S : Infinity;
+    if (callsPolice(_nerve) || city.copSees(at.x, at.z)) city.crime(actor, car, SEAT_DRIVER);
     this.leavesAt[car] = Infinity;
     return SEATS_NOTICE.none;
   }
@@ -217,7 +212,6 @@ export class Takeovers {
     this.fight.fill(NONE);
     this.victim.fill(NONE);
     this.fistsAt.fill(Infinity);
-    this.callAt.fill(Infinity);
     this.lockedUntil.fill(0);
     this.mindedUntil.fill(0);
     this.riding.fill(0);
@@ -229,7 +223,7 @@ export class Takeovers {
     const now = this.ports.now();
     for (let actor = 0; actor < MAX_ACTORS; actor++) {
       if (this.fight[actor]! !== NONE) this.tendFight(actor, now, dt);
-      if (this.victim[actor]! !== NONE || this.callAt[actor]! < Infinity) this.settleScores(actor, now);
+      if (now >= this.fistsAt[actor]!) this.settleScore(actor);
     }
     for (let car = 0; car < MAX_CARS; car++) if (this.riding[car] === 1) this.tendRide(car, now);
     this.looksIn -= dt;
@@ -278,17 +272,10 @@ export class Takeovers {
     return NONE;
   }
 
-  /** She goes for him if he is still there, and calls the police. */
-  private settleScores(actor: number, now: number): void {
-    if (now >= this.fistsAt[actor]!) {
-      this.fistsAt[actor] = Infinity;
-      if (this.ports.place(actor, _place)) this.ports.city.goFor(this.victim[actor]!, _place.x, _place.z, FISTS_REACH_M);
-    }
-    if (now >= this.callAt[actor]!) {
-      this.callAt[actor] = Infinity;
-      this.ports.city.crime(actor, this.tookCar[actor]!);
-    }
-    if (this.fistsAt[actor] === Infinity && this.callAt[actor] === Infinity) this.victim[actor] = NONE;
+  /** She goes for him if he is still there. */
+  private settleScore(actor: number): void {
+    this.fistsAt[actor] = Infinity;
+    if (this.ports.place(actor, _place)) this.ports.city.goFor(this.victim[actor]!, _place.x, _place.z, FISTS_REACH_M);
   }
 
   /** The drivers who see player `actor` (at `_place`) make for their doors make up their minds, once each: some lock them, some are off, whatever the light says. */

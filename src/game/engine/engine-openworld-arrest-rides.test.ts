@@ -3,13 +3,15 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { FRAME_SECONDS } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { EVENT_KIND, playerSubject } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, NO_CAR_COMES, playerSubject } from "../ai/civilians/civilian-constants.ts";
 import { queueEvents } from "../ai/civilians/civilian-events.ts";
 import { createCityState } from "../ai/civilians/society.ts";
+import type { DoorSpot } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_AWAITED } from "../ai/openworld-crime/arrests.ts";
 import { PAIR_SECONDS } from "../ai/openworld-crime/car-boarding.ts";
 import { ESCORT_TO, SUBJECT_MODE } from "../ai/openworld-crime/case-table.ts";
 import { CRIME_HZ } from "../ai/openworld-crime/crime-constants.ts";
-import { harness, IDLE_FOOT_ARREST, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness, type Ride } from "../ai/openworld-crime/crime-fixture.test-util.ts";
+import { harness, IDLE_FOOT_ARREST, runFor, runUntil, STATION_X, type Harness, type Ride } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import type { FakeStreet } from "../ai/openworld-crime/crime-street.test-util.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -24,13 +26,15 @@ import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 const map = buildFixtureMap();
 const CRIMINAL = 1;
 const CRIME_X = 60;
-const STATION_X = STATION_NODE * NODE_SPACING;
+/** On the fixture's zebra crossing. */
+const CROSSING_X = 65;
 /** How far (m) short of the station's door the guest's car stands, so the pair have some way to walk in. */
 const CAR_SHORT_OF_DOOR_M = 12;
 /** The longest any stage of the arrest takes in these rows (s). */
 const STAGE_LIMIT_SECONDS = 120;
 /** The car's index in the engine's list: the one patrol car of the host's street, the one car of the guest's. */
 const CAR = 0;
+const blankDoor = (): DoorSpot => ({ x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 });
 /** A car this peer does not have. */
 const MISSING_CAR = 7;
 
@@ -124,6 +128,76 @@ describe("given the player on foot held by a cop and taken to the station in the
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
     runUntil(run, STAGE_LIMIT_SECONDS, () => run.rodes.length > 0);
     expect(run.rodes[0]?.resident, "no resident").toBe(playerSubject(0));
+  });
+});
+
+describe("given a client whose own law waits with an arrested civilian for the host's patrol car", () => {
+  // mutation: sed -i 's/^    return CAR_AWAITED;/    return -1;/' src/game/engine/engine-openworld-arrest-rides.ts
+  it("when it hears which car has come, then all the way from the cuffs to that car her cop is where the host's is: he does not set off for the station and jump back", () => {
+    const host = harness([CRIME_X, 0, 0], { station: true, withCars: true });
+    const street = streetOf(host);
+    street.homeCars = 1;
+    street.leaseAt = { x: -100, z: 0, yaw: Math.PI / 2 };
+    host.signals.against = true;
+    host.offences.x[CRIMINAL] = CROSSING_X;
+    const walked: { seconds: number; x: number; z: number }[] = [];
+    const holderOf = (run: Harness): number => run.scene.foot.table.holder[0]!;
+    runUntil(host, STAGE_LIMIT_SECONDS, () => {
+      const { table, walkers, seconds } = host.scene.foot;
+      if (table.mode[0] === SUBJECT_MODE.escorted) walked.push({ seconds, x: walkers.x[holderOf(host)]!, z: walkers.z[holderOf(host)]! });
+      return host.rodes.length > 0;
+    });
+    expect(host.carsCame, "told once which car").toHaveLength(1);
+    expect(host.carsCame[0]!.seconds - walked[0]!.seconds, "seconds they waited").toBeGreaterThan(2);
+    // The guest's car stands with its door where the fake street has the host's.
+    const door = blankDoor();
+    const guestDoor = blankDoor();
+    street.doorSpot(host.carsCame[0]!.car, door);
+    const car = pooledCar(0);
+    const rides = new ArrestRides(() => [car]);
+    launch(car, 0, 0, 0, 0, 0);
+    rides.doorSpot(CAR, guestDoor);
+    launch(car, door.x - guestDoor.x, door.z - guestDoor.z, 0, 0, 0);
+    const guest = harness([CRIME_X, 0, 0], { station: true, authority: false, rides });
+    guest.signals.against = true;
+    guest.offences.x[CRIMINAL] = CROSSING_X;
+    let furthest = 0;
+    for (const at of walked) {
+      runUntilLawSecond(guest, at.seconds);
+      hear(guest, rides, logOf(EVENT_KIND.arrestCar, { ...host.carsCame[0]!, car: CAR }));
+      const { walkers } = guest.scene.foot;
+      furthest = Math.max(furthest, hypot2(walkers.x[holderOf(guest)]! - at.x, walkers.z[holderOf(guest)]! - at.z));
+    }
+    expect(furthest, "the farthest the two machines' cops are apart (m)").toBeLessThan(0.3);
+  });
+
+  // mutation: sed -i 's/^    if (carIndex === NO_CAR_COMES) this.walkToStation/    if (carIndex === -9) this.walkToStation/' src/game/ai/openworld-crime/arrests.ts
+  it("when it hears that no car comes, then they walk to the station there and then", () => {
+    const { guest, rides } = guestArrest(carAtStation());
+    const { table } = guest.scene.foot;
+    runUntil(guest, STAGE_LIMIT_SECONDS, () => table.mode[0] === SUBJECT_MODE.escorted);
+    expect(table.escortTo[0], "they wait").toBe(ESCORT_TO.car);
+    hear(guest, rides, logOf(EVENT_KIND.arrestCar, { resident: CRIMINAL, car: NO_CAR_COMES, seconds: guest.scene.foot.seconds }));
+    expect(table.escortTo[0], "they walk").toBe(ESCORT_TO.station);
+  });
+
+  // mutation: sed -i 's/if (table.mode\[slot\] === SUBJECT_MODE.conveyed \&\& cars.carIndexOf/if (table.mode[slot]! >= SUBJECT_MODE.boarding \&\& cars.carIndexOf/' src/game/ai/openworld-crime/arrests.ts
+  it("when the two have got in and later out, then she is either drawn on the street or named as the car's rider, never both and never neither", () => {
+    const { rode, alighted } = hostTold();
+    const { guest, rides } = guestArrest(carAtStation());
+    runUntilLawSecond(guest, rode.seconds);
+    hear(guest, rides, logOf(EVENT_KIND.arrestRide, rode));
+    let rideSteps = 0;
+    for (let step = 0; step < 400 && guest.scene.foot.table.mode[0] !== SUBJECT_MODE.escorted; step++) {
+      runFor(guest, 0.1);
+      const { seconds, arrests } = guest.scene.foot;
+      if (seconds >= alighted.seconds) hear(guest, rides, logOf(EVENT_KIND.arrestAlight, alighted));
+      runFor(guest, 0.1);
+      const rider = arrests.riderOf(CAR);
+      if (rider === CRIMINAL) rideSteps++;
+      expect(Number(rider === CRIMINAL) + guest.poses.shown[CRIMINAL]!, `${seconds.toFixed(1)} s: places she is in`).toBe(1);
+    }
+    expect(rideSteps, "control: she rode").toBeGreaterThan(5);
   });
 });
 
@@ -255,7 +329,7 @@ describe("given a client whose own law is walking an arrested civilian to the st
     runUntilLawSecond(guest, rode.seconds);
     hear(guest, rides, logOf(EVENT_KIND.arrestRide, { ...rode, car: MISSING_CAR }, { ...rode, resident: playerSubject(0) }));
     expect(table.mode[0], "still led on foot").toBe(SUBJECT_MODE.escorted);
-    expect(table.carOf[0], "in no car").toBe(-1);
+    expect(table.carOf[0], "in no car: they wait for the host's word").toBe(CAR_AWAITED);
   });
 });
 

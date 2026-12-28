@@ -10,6 +10,7 @@ import type { TrafficPorts } from "../ai/openworld-traffic/traffic-ports.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
+import { idleDrive } from "../vehicle/car-drive.ts";
 import { activeGround, setGround } from "../world/ground.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -134,7 +135,7 @@ describe("given a patrol car sent across a block of the open world's course", ()
       return leased;
     };
     const arrivals: { x: number; z: number }[] = [];
-    const patrol = new PatrolCars(new TrafficPatrolPorts(traffic, () => {}), { arrived: (_caseIndex, x, z) => void arrivals.push({ x, z }), busted: () => {}, delivered: () => {} }, null, 12, CAREFUL_SEED);
+    const patrol = new PatrolCars(new TrafficPatrolPorts(traffic, () => {}), { arrived: (_caseIndex, x, z) => void arrivals.push({ x, z }), busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true }, null, 12, CAREFUL_SEED);
     expect(patrol.dispatchToScene(0, spots.x[targetSpot]!, spots.z[targetSpot]!, 0), "a patrol car was leased").toBe(true);
     const index = leased!.index;
     let touched = 0;

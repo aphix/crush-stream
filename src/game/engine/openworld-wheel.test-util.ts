@@ -34,7 +34,7 @@ export class FakeCity {
     },
     behave: (car, manner) => void this.manners.push(`car ${car} ${wordFor(MANNER, manner)}`),
     shove: (actor) => void this.shoved.push(actor),
-    crime: (actor, car) => void this.crimes.push(`player ${actor} car ${car}`),
+    crime: (actor, car, seat) => void this.crimes.push(`player ${actor} car ${car} seat ${seat}`),
     copSees: () => this.copNear,
     goFor: (resident) => void this.wentFor.push(resident),
   };

@@ -111,6 +111,9 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   takenIn: { signs: [raise("movingBoxes")] },
   pulledFromCar: act("recoil"),
   leftCar: act("recoil"),
+  ranFromPolice: { signs: [raise("wanted", "there")] },
+  gotAway: { signs: [raise("blinds")] },
+  foughtPolice: mark("blackEye"),
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */

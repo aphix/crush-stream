@@ -4,14 +4,13 @@ import { must } from "../../kernel/must.test-util.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { BESIDE_COP, CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH } from "./crime-constants.ts";
-import { harness, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
+import { BESIDE_COP, CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH, MAX_PATROL_CARS } from "./crime-constants.ts";
+import { harness, kerbCar, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
 const PLAYER_X = 65;
 /** The station's door on the line city, and the least a cop takes to walk a prisoner from the player's spot to it (s). */
-const STATION_X = STATION_NODE * NODE_SPACING;
 const walkSeconds = (fromX: number): number => (STATION_X - fromX - ESCORT_ARRIVE) / ESCORT_SPEED;
 /** The longest any stage of the custody takes in these rows (s). */
 const STAGE_LIMIT_SECONDS = 60;
@@ -24,19 +23,20 @@ function streetOf(run: Harness): FakeStreet {
   return street;
 }
 
-/** The car of the cop who holds the player: the street leases the cops' cars in cop order, so cop `k`'s is car `k` of its list (not the slot `MAX_PATROL_CARS + k` the law keeps it in). */
-function holdersCar(run: Harness): number {
-  return run.scene.foot.table.holder[0]!;
+/** The cop's car that takes the player: the street leases the cops' cars in cop order, so the one in slot `MAX_PATROL_CARS + k` of the law is car `k` of its list. */
+function ridesIn(run: Harness): number {
+  return run.scene.foot.table.carOf[0]! - MAX_PATROL_CARS;
 }
 
-/** The player standing on the crossing at x = 65 against the signal, a foot cop at x = 40 who sees him; `homeCars` of the cops have a patrol car of their own, which appears 300 m west. */
+/** The player standing on the crossing at x = 65 against the signal, a foot cop at x = 40 who sees him; `homeCars` of the cops have a patrol car of their own, which appears 300 m west (0: the police have no cars at all). */
 function standingBeforeCop(options: { station: boolean; homeCars: number }): Harness {
-  const run = harness([40, 0, 0], { station: options.station, withCars: true });
+  const run = harness([40, 0, 0], { station: options.station, withCars: options.homeCars > 0 });
+  run.signals.against = true;
+  run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
+  if (options.homeCars === 0) return run;
   const street = streetOf(run);
   street.homeCars = options.homeCars;
   street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
-  run.signals.against = true;
-  run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
   return run;
 }
 
@@ -85,7 +85,7 @@ describe("given the player on foot held the whole hold beside a cop with a patro
     // By then the two have taken their places by the door from where they came to it.
     runFor(run, 0.5);
     const street = streetOf(run);
-    const car = street.snaps[holdersCar(run)]!;
+    const car = street.snaps[ridesIn(run)]!;
     const first = run.footLed[0]!;
     const last = run.footLed.at(-1)!;
     expect(first.x, "led from where he stood").toBeGreaterThan(PLAYER_X - FOOT_HOLD_REACH * 2);
@@ -113,10 +113,10 @@ describe("given the player on foot and his cop who have just got into the cop's 
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.boarding);
     const { table, cops } = run.scene.foot;
-    const car = holdersCar(run);
+    const car = ridesIn(run);
     expect(run.footTaken, "not aboard yet").toHaveLength(0);
     runUntil(run, PAIR_SECONDS.boarding, () => run.footTaken.length > 0);
-    expect(run.footTaken[0], "the car that has him, by its place in the engine's list: the cop's own, past the cars a case calls").toBe(car);
+    expect(run.footTaken[0], "the car that has him, by its place in the engine's list").toBe(car);
     expect(cops.onStreet(table.holder[0]!), "his cop is still outside").toBe(true);
     runFor(run, 0.2);
     expect(run.scene.copPoses.activity[table.holder[0]!], "his cop stands clear of the door").toBe(ACTIVITY.none);
@@ -133,7 +133,7 @@ describe("given the player on foot and his cop who have just got into the cop's 
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.conveyed);
     const street = streetOf(run);
-    const car = holdersCar(run);
+    const car = ridesIn(run);
     street.tripX[car] = 1e6;
     runUntil(run, CONVEY_GIVE_UP_SECONDS + 10, () => run.scene.foot.table.mode[0] === SUBJECT_MODE.alighting);
     const snap = street.snaps[car]!;
@@ -213,7 +213,7 @@ describe("given the patrol car that has the player on foot, come to the station"
     const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.alighting);
-    const car = streetOf(run).snaps[holdersCar(run)]!;
+    const car = streetOf(run).snaps[ridesIn(run)]!;
     const alightedAt = run.now;
     untilDelivered(run);
     const { table, cops } = run.scene.foot;
@@ -229,7 +229,7 @@ describe("given the patrol car that has the player on foot, come to the station"
   });
 });
 
-describe("given the player on foot held by a cop who has no patrol car to take him in", () => {
+describe("given the player on foot held by a cop where the police have no cars", () => {
   it("when the cop walks him to the station's door, then nobody takes him by car, and he is set down at the door after a walk's time, with no shortcut", () => {
     const run = standingBeforeCop({ station: true, homeCars: 0 });
     untilBusted(run);
