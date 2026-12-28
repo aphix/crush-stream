@@ -80,7 +80,7 @@ function watchDay(seed: number): Day {
       const isGrown = ageOf(state, resident, dayOf(tick, state.startHour)) >= WALK_AGE;
       if (isGrown && !isOutdoorPurpose(purpose) && of(RESIDENT_INT.seat) === NO_SEAT) day.spotless.push(who);
     }
-    here.forEach((count, place) => (day.most[place] = Math.max(day.most[place]!, count)));
+    for (const [place, count] of here.entries()) day.most[place] = Math.max(day.most[place]!, count);
     if (step % 20 === 0) day.pile = Math.max(day.pile, biggestPile(crowd));
   }
   return day;
@@ -111,7 +111,7 @@ describe("given a day of three hundred people in four cities, the lights and the
   /** `pick` of every city's day in one list. */
   const all = (pick: (day: Day) => string[]): string[] => days.flatMap(pick);
 
-  // mutation: sed -i 's/^    if (state.map.places\[place\]!.openAir === undefined) return;/    return;/' src/game/ai/civilians/society-activity.ts
+  // mutation: sed -i 's/^  const isOnSpot = .*/  const isOnSpot = false;/' src/game/ai/civilians/civilian-plan.ts
   it("when anybody is at the park, its court, the garden, the graveyard, a yard, an alley or the bus stop, then nobody vanishes there and nobody appears: they come and go on foot, by car or by bus", () => {
     expect(all((day) => day.vanished)).toEqual([]);
     expect(all((day) => day.appeared)).toEqual([]);
@@ -120,12 +120,12 @@ describe("given a day of three hundred people in four cities, the lights and the
 
   // mutation: sed -i 's/^    if (isGrown \&\& takesSpot(purpose)) claimSpot(state, resident, place, purpose);//' src/game/ai/civilians/civilian-plan.ts
   it("when they stay there, then each is drawn for nineteen parts in twenty of it, on a spot of her own, and all kinds of places have somebody", () => {
-    map.places.forEach((place, at) => {
+    for (const [at, place] of map.places.entries()) {
       if (isOpen[at]) for (const day of days) expect(day.most[at], `${place.name}: the most at once`).toBeLessThanOrEqual(place.openAir!.length);
       const there = days.reduce((sum, day) => sum + day.there[at]!, 0);
-      if (there < TICKS_PER_GAME_DAY / 10) return;
+      if (there < TICKS_PER_GAME_DAY / 10) continue;
       expect(days.reduce((sum, day) => sum + day.drawn[at]!, 0) / there, `${place.name}: the share of ${there} person-steps she is drawn`).toBeGreaterThan(0.94);
-    });
+    }
     const [there, drawn] = [days.flatMap((day) => day.there), days.flatMap((day) => day.drawn)].map((counts) => counts.reduce((sum, count) => sum + count, 0));
     expect(drawn! / there!, "the share over all the places").toBeGreaterThan(0.95);
     expect(all((day) => day.spotless).slice(0, 4), "drawn there with no spot of her own").toEqual([]);

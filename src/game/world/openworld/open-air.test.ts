@@ -66,7 +66,7 @@ describe("given the places of the city that lie in the open", () => {
   // mutation: sed -i 's/^const STATUE_CLEAR = 1;/const STATUE_CLEAR = 0;/' src/game/world/openworld/open-air.ts
   it("when the city's solids are held against them, then nobody stands in one, whoever sits has nothing before her chest, and no way to a spot goes through one", () => {
     for (const place of open) {
-      spotsOf(place).forEach(({ x, z, top }, spot) => expect(top > 0 ? roomAt(x, z, [top + 0.6, top + 0.8]) : roomAt(x, z), `${place.name}: room about spot ${spot} (m)`).toBeGreaterThan(top > 0 ? 0 : BODY_HALF));
+      for (const [spot, { x, z, top }] of spotsOf(place).entries()) expect(top > 0 ? roomAt(x, z, [top + 0.6, top + 0.8]) : roomAt(x, z), `${place.name}: room about spot ${spot} (m)`).toBeGreaterThan(top > 0 ? 0 : BODY_HALF);
       const aisle = place.aisle!;
       for (let node = 1; node * AISLE_STRIDE < aisle.length; node++) {
         const [x, z, parent] = aisle.subarray(node * AISLE_STRIDE, node * AISLE_STRIDE + 3) as unknown as [number, number, number];
@@ -84,7 +84,7 @@ describe("given the places of the city that lie in the open", () => {
     const parking = buildParkingSpots(buildRoadNetwork(geometry));
     const { streetX, streetZ, carriageway } = geometry;
     for (const place of open) {
-      spotsOf(place).forEach(({ x, z }, spot) => {
+      for (const [spot, { x, z }] of spotsOf(place).entries()) {
         const name = `${place.name}: spot ${spot}`;
         const fromCurb = Math.min(...Array.from(streetX, (middle) => Math.abs(x - middle)), ...Array.from(streetZ, (middle) => Math.abs(z - middle))) - carriageway / 2;
         expect(fromCurb, `${name} from the curb (m)`).toBeGreaterThan(0.3);
@@ -97,7 +97,7 @@ describe("given the places of the city that lie in the open", () => {
           const across = Math.abs(dx * HEADING_DZ[heading]! - dz * HEADING_DX[heading]!);
           expect(along < CAR_HALF.along && across < CAR_HALF.across + BODY_HALF, `${name} in parking space ${space}`).toBe(false);
         }
-      });
+      }
       for (let owner = 0; owner < 4; owner++) {
         const space = residentSpotAt(parking, place.doorX, place.doorZ, owner);
         const node = place.kerbNodes![owner % place.kerbNodes!.length]!;
@@ -109,9 +109,9 @@ describe("given the places of the city that lie in the open", () => {
   // mutation: sed -i 's/^  layOpenAir(lots);/  layOpenAir(lots); lots.places.forEach((place) => place.openAir?.fill(Math.floor(Math.random() * 8)));/' src/game/world/openworld/openworld-lots.ts
   it("when the city is laid out again, then every spot is the same: they are part of the layout, the same on every machine", () => {
     const again = layOutLots().places;
-    lots.places.forEach((place, at) => {
+    for (const [at, place] of lots.places.entries()) {
       for (const field of ["seats", "aisle", "openAir"] as const) if (place.openAir !== undefined) expect(Buffer.from(place[field]!.buffer).equals(Buffer.from(again[at]![field]!.buffer)), `${place.name}: its ${field}`).toBe(true);
-    });
+    }
   });
 
   // mutation: sed -i 's/side \* (GRAVE_PATH_HALF - PATH_EDGE)/side * (GRAVE_PATH_HALF + 2)/' src/game/world/openworld/graveyard.ts
