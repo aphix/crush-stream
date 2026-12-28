@@ -22,6 +22,7 @@ import { hasTimeBeforeShift } from "./society-children.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { walkMetres } from "./society-cars.ts";
 import { isFuneralDay } from "./society-funerals.ts";
+import { isSweeping } from "./society-litter.ts";
 import { VENUE } from "./society-venues.ts";
 
 /** Pupils are at the door this long before school starts, and a household up to this much earlier by its number, so they do not all come at once. Whoever would miss all but this many hours of the day stays at home. */
@@ -98,7 +99,7 @@ function childToFetch(state: CityState, home: number, school: number, tick: numb
 /** The tick `grownUp` has to leave `from` at (or, there already, go to the door) to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift to go to, or nobody is to be fetched. */
 export function fetchLeaveTick(state: CityState, grownUp: number, from: number, tick: number): number {
   const school = state.venues.byVenue[VENUE.school]![0];
-  if (school === undefined || from === intAt(state, grownUp, RESIDENT_INT.work)) return NEVER_TICK;
+  if (school === undefined || from === intAt(state, grownUp, RESIDENT_INT.work) || isSweeping(state, grownUp, tick)) return NEVER_TICK;
   const day = dayOf(tick, state.startHour);
   // Nobody is at school then: the household is not looked through.
   const allOut = schoolStart(state, school, day) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + LEAVING_SPREAD_TICKS;

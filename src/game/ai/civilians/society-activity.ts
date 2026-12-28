@@ -37,7 +37,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
-import { noteNeuroticism } from "./civilian-temperament.ts";
+import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
@@ -46,6 +46,7 @@ import { BED_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isAsleep } from "./society-awake.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
+import { goesByBus, readBusStop } from "./society-bus.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -159,16 +160,21 @@ function companionIsHere(state: CityState, resident: number): number {
 }
 
 /** The tick `resident`'s fight is over: the end of her stay at the door, or of what holds her walk. */
-function fightEndTick(state: CityState, resident: number): number {
+export function fightEndTick(state: CityState, resident: number): number {
   return intAt(state, resident, intAt(state, resident, RESIDENT_INT.pathCount) > 0 ? RESIDENT_INT.asideTick : RESIDENT_INT.nextDecisionTick);
+}
+
+/** Whether `resident`, in a fight with `partner`, is the one who swings: who started it (the lower id of a pair), who takes on the player or a driver, or who joined in, since the one they went for fights somebody else. */
+function isStriker(state: CityState, resident: number, partner: number): boolean {
+  return partner < 0 || resident < partner || intAt(state, partner, RESIDENT_INT.fightPartner) !== resident;
 }
 
 /** A fight's clips from its first blow on, `FIGHT_TICKS` before its end; until then she comes back for it along her walk, or waits at her door for the one who does. `seconds` is `scratch.clock` as the caller was handed it. */
 function readFight(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const partner = intAt(state, resident, RESIDENT_INT.fightPartner);
   // The other one knocked out or arrested is gone at once, her row's fight a few seconds later.
-  const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK && !(partner >= 0 && isOffStreet(state, partner, scratch.tick));
-  const starter = partner < 0 || resident < partner;
+  const fighting = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK && scratch.tick < intAt(state, resident, RESIDENT_INT.fightPartedTick) && !(partner >= 0 && isOffStreet(state, partner, scratch.tick));
+  const starter = isStriker(state, resident, partner);
   const since = scratch.clock - (fightEndTick(state, resident) - FIGHT_TICKS) / DECISION_HZ;
   const slot = Math.floor(since / FIGHT_SLOT_SECONDS) % FIGHT_SLOTS;
   const inSlot = since % FIGHT_SLOT_SECONDS;
@@ -418,7 +424,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     readWatcher(state, resident, purpose, out);
     return;
   }
-  const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit);
+  const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight);
   out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
@@ -672,16 +678,18 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   if (leaveTick !== NEVER_TICK) {
     const leaveSeconds = leaveTick / DECISION_HZ;
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
+    const byBus = goesByBus(state, resident);
+    if (byBus && readBusStop(state, resident, seconds, leaveSeconds, parkSeconds, out)) return;
     const gotInSeconds = leaveSeconds - ACTIVITY_SECONDS.carIn;
     const gotOutSeconds = parkSeconds + ACTIVITY_SECONDS.carOut;
-    if (seconds >= gotInSeconds && seconds < leaveSeconds) {
+    if (!byBus && seconds >= gotInSeconds && seconds < leaveSeconds) {
       out.code = ACTIVITY.carIn;
       out.sinceSeconds = seconds - gotInSeconds;
       out.leftSeconds = leaveSeconds - seconds;
       return;
     }
     if (seconds >= leaveSeconds && seconds < parkSeconds) return;
-    if (seconds >= parkSeconds && seconds < gotOutSeconds) {
+    if (!byBus && seconds >= parkSeconds && seconds < gotOutSeconds) {
       out.code = ACTIVITY.carOut;
       out.sinceSeconds = seconds - parkSeconds;
       out.leftSeconds = gotOutSeconds - seconds;
@@ -763,14 +771,14 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }
 
-/** The latest moment a fighter whose fight is over at tick `endTick` lands a swing in (fromSeconds, toSeconds], or -1: the one who started (or turned on the player) swings every other slot. */
-function swingLandingIn(endTick: number, fromSeconds: number, toSeconds: number): number {
+/** The latest moment a fighter whose fight is over at tick `endTick`, or parted at tick `partedTick`, lands a swing in (fromSeconds, toSeconds], or -1: the one who started (or turned on the player) swings every other slot. */
+function swingLandingIn(endTick: number, partedTick: number, fromSeconds: number, toSeconds: number): number {
   const blowsSeconds = (endTick - FIGHT_TICKS) / DECISION_HZ;
   let slot = Math.floor((toSeconds - blowsSeconds - SWING_LAND_SECONDS) / FIGHT_SLOT_SECONDS);
   if (slot >= 0 && STARTER_SLOTS[slot % FIGHT_SLOTS] !== ACTIVITY.swing) slot--;
   if (slot < 0) return -1;
   const landing = blowsSeconds + slot * FIGHT_SLOT_SECONDS + SWING_LAND_SECONDS;
-  return landing > fromSeconds && landing < endTick / DECISION_HZ ? landing : -1;
+  return landing > fromSeconds && landing < Math.min(endTick, partedTick) / DECISION_HZ ? landing : -1;
 }
 
 /**
@@ -782,7 +790,7 @@ export function findWalkerStrike(state: CityState, fromSeconds: number, toSecond
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.fightPartner] !== FIGHT_PLAYER || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
-    if (swingLandingIn(fightEndTick(state, resident), fromSeconds, toSeconds) < 0 || isOffStreet(state, resident, toSeconds * DECISION_HZ)) continue;
+    if (swingLandingIn(fightEndTick(state, resident), ints[base + RESIDENT_INT.fightPartedTick]!, fromSeconds, toSeconds) < 0 || isOffStreet(state, resident, toSeconds * DECISION_HZ)) continue;
     const towardX = walkerX - ints[base + RESIDENT_INT.fightX]! / CENTIMETRES_PER_METRE;
     const towardZ = walkerZ - ints[base + RESIDENT_INT.fightZ]! / CENTIMETRES_PER_METRE;
     const reach = hypot2(towardX, towardZ);
@@ -815,8 +823,8 @@ export function findCivilianBlow(state: CityState, firstResident: number, out: C
   for (let resident = firstResident; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     const partner = ints[base + RESIDENT_INT.fightPartner]!;
-    if (ints[base + RESIDENT_INT.alive] === 0 || partner < 0 || partner <= resident || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
-    const landing = swingLandingIn(fightEndTick(state, resident), out.fromSeconds, out.toSeconds);
+    if (ints[base + RESIDENT_INT.alive] === 0 || partner < 0 || !isStriker(state, resident, partner) || ints[base + RESIDENT_INT.fightTick] === NEVER_TICK) continue;
+    const landing = swingLandingIn(fightEndTick(state, resident), ints[base + RESIDENT_INT.fightPartedTick]!, out.fromSeconds, out.toSeconds);
     if (landing < 0 || isOffStreet(state, resident, landing * DECISION_HZ)) continue;
     out.striker = resident;
     out.victim = partner;

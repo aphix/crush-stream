@@ -93,8 +93,8 @@ export type BodyHost = {
   shift(slot: number, dx: number, dy: number, dz: number): void;
   /** The body in `slot` is not drawn while `veiled` (a figure is, in its place); the slot's next body is. */
   veil(slot: number, veiled: boolean): void;
-  /** The body in `slot` holds a cup in its right hand (`Walker.holdCup`). */
-  holdCup(slot: number, grip: number): void;
+  /** What is in the hands of the body in `slot`, and how far through a use of it (`Walker.holds`). */
+  hold(slot: number, id: number, use: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
 };
@@ -339,6 +339,7 @@ export class OpenWorldBodies {
     // A body the hook holds (or is about to tie) stays wherever the cable keeps her.
     const kept = roped || this.seconds < this.hookedUntil[body]!;
     if (!this.host.torso(slot, _torso)) return this.release(body);
+    this.host.hold(slot, poses.held[civilian]!, poses.use[civilian]!);
     if (!this.eligible(poses, civilian, eyeX, eyeZ, kept ? Infinity : KEEP_RADIUS, kept)) {
       if (!roped) return this.release(body);
       this.host.steer(slot, poses.yaw[civilian]!, 0);

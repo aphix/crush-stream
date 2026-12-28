@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { World } from "@dimforge/rapier3d-simd";
 import { activeGround, fellOffRim } from "../world/ground.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { BARRIER_HALF } from "../contact/sat.ts";
@@ -186,6 +187,7 @@ export abstract class RagdollStepper extends RagdollPool {
     if (steps > 0) this.props.gate();
     if (steps > 0) this.meetWalkers(steps * step);
     if (steps > 0) for (let s = 0; s < this.dolls.length; s++) this.walkers[s]!.control(steps * step, this.untangle.carry, s * 3);
+    if (steps > 0) this.goDown(world, steps * step);
     for (let j = 1; j <= steps; j++) {
       // Per step: a lying dummy a car or prop wakes inside this frame's loop gets the finer solver from the next step on.
       const thrown = this.thrownOut();
@@ -268,6 +270,16 @@ export abstract class RagdollStepper extends RagdollPool {
     for (let k = 0; k < d.bodies.length; k++) {
       const c = d.bodies[k]!.collider(0);
       if (c.collisionGroups() === before) c.setCollisionGroups(now);
+    }
+  }
+
+  /** The figures struck where they stood go down as people do (`Fall`); a walker's fall is his walker's to drive. */
+  private goDown(world: World, dt: number): void {
+    for (let s = 0; s < this.dolls.length; s++) {
+      const d = this.dolls[s]!;
+      if (!d.live || d.driven || !d.fall.active) continue;
+      const ground = activeGround().heightAt(d.cur[0]!, d.cur[2]!, d.cur[1]!);
+      d.fall.drive(world, d, dt, d.cur[1]! - (Number.isFinite(ground) ? ground : 0));
     }
   }
 

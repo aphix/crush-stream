@@ -1,5 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { dayOf } from "./civilian-clock.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   AFRAID_FEAR,
   CAST_NAME_BASE,
@@ -16,7 +16,9 @@ import {
   SPECIES,
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
+import { goesByBus } from "./society-bus.ts";
 import {
+  BUS_WORD,
   DRIVING_WORD,
   EVENT_CODE,
   KIND_WORDS,
@@ -35,8 +37,14 @@ import {
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
+import { signLines } from "./feed-signs.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
+import { stressOf } from "./civilian-body.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+
+/** Stress from this level on shows: the quarrelsome are annoyed by everything, the others worry. */
+const STRESS_SHOWS = 0.7;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -46,7 +54,7 @@ function placeName(state: CityState, place: number): string {
   return place === NO_PLACE ? "nowhere" : state.map.places[place]!.name;
 }
 
-/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, an urgent need's, else by where they are. A pure function of the row and the time. */
+/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
 export function moodOf(state: CityState, resident: number, tick: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (flags & FLAG.hurt) return MOOD.hurt;
@@ -55,6 +63,7 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const code = intAt(state, resident, RESIDENT_INT.moodEvent);
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
   if (state.fear[state.index.doorNode[place]!]! >= AFRAID_FEAR) return MOOD.afraid;
+  if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   const current = intAt(state, resident, RESIDENT_INT.place);
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, state.index.kindOf[current]!, state.scratchNeeds);
   const top = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
@@ -80,7 +89,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
-  const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   // A fight holds the walk she was on: its place is not where she fights.
   const destination = legPurpose === PURPOSE.fight ? "" : ` -> ${placeName(state, intAt(state, resident, RESIDENT_INT.place))}`;
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return `${name}, ${CAST[first - CAST_NAME_BASE]?.description ?? "an animal"} - ${purpose}${destination}, feeling ${mood}`;
@@ -92,7 +101,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   return `${name}, ${age}${job}${family} - ${purpose}${destination}, feeling ${mood}`;
 }
 
-function historyText(state: CityState, code: number, subject: number): string {
+export function historyText(state: CityState, code: number, subject: number): string {
   const place = () => placeName(state, subject);
   if (code >= VISIT_BASE) return `${PURPOSE_LOG_TEXT[code - VISIT_BASE]!} ${place()}`;
   switch (code) {
@@ -139,6 +148,12 @@ function historyText(state: CityState, code: number, subject: number): string {
     case EVENT_CODE.leftSchool: return "finished school";
     case EVENT_CODE.leftHome: return `moved out of the parents' home to ${place()}`;
     case EVENT_CODE.takenIn: return `was taken in by ${packedNameText(subject)}`;
+    case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
+    case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
+    case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
+    case EVENT_CODE.hungover: return "woke with a hangover";
+    case EVENT_CODE.partedFight: return `broke up a fight outside ${place()}`;
+    case EVENT_CODE.keptAwake: return `was kept up by the party at ${place()}`;
     default: return "";
   }
 }
@@ -183,6 +198,7 @@ export function buildingLines(state: CityState, place: number, tick: number): { 
   const lines: string[] = [KIND_WORDS[entry.kind]!];
   if (here.length > 0) lines.push(`${entry.kind === PLACE_KIND.home ? "lives here" : "works here"}: ${namesOf(state, here)}`);
   if (!(state.closedUntilTick[place]! <= tick)) lines.push("closed after a wreck");
+  lines.push(...signLines(state, place, tick, hourOfDay(tick, state.startHour)));
   visits.sort((first, second) => second.tick - first.tick);
   for (const visit of visits.slice(0, LISTED_VISITS)) lines.push(visit.text);
   return { title: entry.name, lines };

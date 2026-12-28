@@ -4,7 +4,7 @@ import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import { rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
-import { BOOKKEEPING_SECONDS, KERB_EVICT_MARGIN, KERB_JITTER_SIDE, KERB_JITTER_YAW, KERB_KEEP, KERB_REACH, PRIME_PASSES, SIGHT_RADIUS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, KERB_EVICT_MARGIN, KERB_JITTER_SIDE, KERB_JITTER_YAW, KERB_KEEP, KERB_REACH, OFF_SPACE_M, PRIME_PASSES, SIGHT_RADIUS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
 import { heldByHuman, RESIDENT_CAPACITY, spotBlocked, spotUnseen, STANDING, type TrafficContext } from "./traffic-ports.ts";
 import type { ParkedResidentCars } from "./traffic-sight.ts";
@@ -79,6 +79,15 @@ export class KerbCars {
   carAt(spot: number): number {
     const slot = this.slotOfSpot[spot]!;
     return slot < 0 ? -1 : this.first + slot;
+  }
+
+  /** The car of `spot` is on the hook, or was dragged off by it: nobody drives off in it. */
+  dragged(spot: number): boolean {
+    const slot = this.slotOfSpot[spot]!;
+    if (slot < 0) return false;
+    const { ports, spots } = this.context;
+    const { x, z } = ports.cars()[this.first + slot]!.group.position;
+    return ports.roped(this.first + slot) || hypot2(x - spots.x[spot]!, z - spots.z[spot]!) > OFF_SPACE_M;
   }
 
   /** The car in `spot` leaves it (a resident drives off in a car that stood there). */

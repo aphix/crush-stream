@@ -61,7 +61,8 @@ export function isArgOf(tool: number, arg: number): boolean {
   return tool === THOUGHT.ignore ? arg === 0 : ARG_CODES[tool]!.includes(arg);
 }
 
-type ToolJson = { name: string; description: string; parameters: { type: "object"; properties: Record<string, { type: "string"; description: string; enum: readonly string[] }>; required: readonly string[] } };
+/** One thought tool as the model is given it. */
+export type ToolJson = { name: string; description: string; parameters: { type: "object"; properties: Record<string, { type: "string"; description: string; enum: readonly string[] }>; required: readonly string[] } };
 
 /**
  * The thought tools as the model is given them, sorted by name, each with one string argument of closed values. `keep` narrows the values to
@@ -108,8 +109,13 @@ export function thoughtLine(tool: number, arg: number, purpose: number): string 
   return LINES[tool]![arg] ?? LINES[THOUGHT.ignore]![0]!;
 }
 
-/** What became of a model's answer: taken, a deliberate "no tool" (`[]`), rejected (the fallback stands: `absent` names a thought that does not fit the moment), or too late. */
-export const VERDICT = { taken: 0, abstained: 1, malformed: 2, unknownTool: 3, badArgs: 4, absent: 5, late: 6 } as const;
+/** What became of a model's answer: taken, a deliberate "no tool" (`[]`), rejected (the fallback stands: `absent` names a thought that does not fit the moment), too late, or `overtaken` (it fitted, but she has had another thought since). */
+export const VERDICT = { taken: 0, abstained: 1, malformed: 2, unknownTool: 3, badArgs: 4, absent: 5, late: 6, overtaken: 7 } as const;
+
+const WORD_OF: Readonly<Record<keyof typeof VERDICT, string>> = { taken: "taken", abstained: "abstained", malformed: "malformed", unknownTool: "no such tool", badArgs: "bad argument", absent: "not fitting", late: "late", overtaken: "overtaken" };
+/** A verdict in the debug view's words, by `VERDICT` code. */
+// The cast holds: Object.keys lists exactly the table's keys.
+export const VERDICT_WORDS: readonly string[] = (Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((verdict) => WORD_OF[verdict]);
 
 /** A picked thought: a `THOUGHT` tool and its argument code. */
 export class Thought {

@@ -5,10 +5,12 @@ import { cn } from "@/lib/utils";
 const PLACE = "bottom-[22%] pointer-coarse:portrait:bottom-[calc(min(36vh,280px)_+_8.5rem_+_env(safe-area-inset-bottom))]";
 const WIDTH = "max-w-md phone-landscape:max-w-80";
 
-/** On foot in the open world: what the interact control does now, and what somebody just said to him. `button`: the control's name (null on a touch screen, whose own button says it); `pad`: it is the pad's. */
-export function FootPrompt({ foot, button, pad }: { foot: FootHud | null; button: string | null; pad: boolean }) {
+/** On foot in the open world: what the interact control does now, else how to put down what he holds, and what somebody just said to him. `button`, `letGo`: the two controls' names (null on a touch screen, whose own buttons say it); `pad`: they are the pad's. */
+export function FootPrompt({ foot, button, letGo, pad }: { foot: FootHud | null; button: string | null; letGo: string | null; pad: boolean }) {
   const said = foot?.said ?? null;
   const act = foot !== null && button !== null && (!pad || foot.act?.onPad === true) ? foot.act : null;
+  const thing = foot?.thing ?? null;
+  const [key, text] = act !== null ? [button, act.text] : thing !== null && !thing.aiming ? [letGo, `Set down the ${thing.name.toLowerCase()}`] : [null, ""];
   return (
     <div className={cn("pointer-events-none fixed inset-x-0 z-10 flex flex-col items-center gap-2 px-4 text-center", PLACE)}>
       {/* Always there: a screen reader speaks what comes into a status it knows, not one that arrives with its words. */}
@@ -19,10 +21,10 @@ export function FootPrompt({ foot, button, pad }: { foot: FootHud | null; button
           </>
         ) : null}
       </p>
-      {act !== null ? (
+      {key !== null ? (
         <p className="rounded-md bg-surface/85 px-3 py-1.5 text-sm text-fg">
-          <kbd className="mr-2 rounded border border-fg/40 px-1.5 font-semibold">{button}</kbd>
-          {act.text}
+          <kbd className="mr-2 rounded border border-fg/40 px-1.5 font-semibold">{key}</kbd>
+          {text}
         </p>
       ) : null}
     </div>

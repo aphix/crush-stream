@@ -1,0 +1,33 @@
+import type { NeedleAsk, ThoughtNow } from "../present/minds/ask-log.ts";
+import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
+import { VERDICT, VERDICT_WORDS } from "../present/minds/thought-tools.ts";
+
+/** Needle's part in the society panel: whether it can answer and why not, its totals, and its latest asks. */
+export type NeedleHud = { status: string; totals: string; asks: NeedleAsk[] };
+
+/** Needle's part in one person's mind: her thought and whose it is, and the newest ask of each kind about her. */
+export type MindNeedleHud = { status: string; thought: ThoughtNow | null; asks: NeedleAsk[] };
+
+const ASKS_SHOWN = 5;
+
+/** The middle time (s) of the asks that were answered; null when none was. */
+function medianSeconds(asks: readonly NeedleAsk[]): number | null {
+  const times = asks.flatMap((ask) => (ask.answer === null ? [] : [ask.seconds])).sort((first, second) => first - second);
+  return times.length === 0 ? null : (times[Math.floor((times.length - 1) / 2)]! + times[Math.floor(times.length / 2)]!) / 2;
+}
+
+function totalsText(minds: CrowdMinds): string {
+  const { asked, verdicts, log } = minds;
+  const refused = VERDICT_WORDS.flatMap((word, verdict) => (verdict === VERDICT.taken || verdicts[verdict] === 0 ? [] : [`${verdicts[verdict]} ${word}`]));
+  const median = medianSeconds(log.asks);
+  const took = median === null ? [] : [`median ${median.toFixed(1)} s`];
+  return [`${asked} asked`, `${verdicts[VERDICT.taken]} taken, ${log.differed} unlike the rules`, ...refused, ...took].join(" · ");
+}
+
+export function needleReport(minds: CrowdMinds, status: string): NeedleHud {
+  return { status, totals: totalsText(minds), asks: minds.log.asks.slice(0, ASKS_SHOWN) };
+}
+
+export function needleOn(minds: CrowdMinds, status: string, resident: number): MindNeedleHud {
+  return { status, thought: minds.thoughtNow(resident), asks: minds.log.latestOf(resident) };
+}

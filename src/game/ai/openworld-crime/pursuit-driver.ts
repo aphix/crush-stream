@@ -8,6 +8,8 @@ import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
 import { Pedals } from "../pedals.ts";
 import { arcSpeed, brakeOver, turnRate } from "../race-ai.ts";
+import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
+import type { PatrolCarPorts } from "./patrol-cars.ts";
 import { AVOID_TURN_COST, AVOID_TURNS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, MAX_PATROL_CARS } from "./crime-constants.ts";
 
 const PATROL_CLASS = classStats("sedan");
@@ -23,18 +25,22 @@ const REACH_MIN = 8;
 const REACH_MAX = 24;
 /** A car slowed for a solid on its line still rolls this fast (m/s), so it can steer round it; a touch at a walking pace throws nobody. Tuned by feel. */
 const SOLID_CREEP = 3;
+/** He sees people this long (s) before he has to brake for them: the pedal's ramp and the car's own pace meanwhile. */
+const BRAKE_SECONDS = 0.6;
 /** A car this slow (m/s) that wants to stand still is held on the brake. */
 const STANDING_SPEED = 1;
 
 /** The police's open-ground pursuit for one car at a time of `MAX_PATROL_CARS`: pure pursuit (`pursuitSteer`) at where the aim will be, bent round the course's solids when `obstacles` are given, held to the speed its turn allows (`arcSpeed`) and brought to a stop short of the aim on request, with the wedge back-off the police share (`Backoff`). */
 export class PursuitDriver {
   private readonly obstacles: Obstacles | null;
+  private readonly street: Pick<PatrolCarPorts, "clearOfPeople">;
   private readonly pedals = new Pedals();
   private readonly backoff = new Backoff(MAX_PATROL_CARS);
   private readonly side = new Int8Array(MAX_PATROL_CARS).fill(1);
 
-  constructor(obstacles: Obstacles | null) {
+  constructor(obstacles: Obstacles | null, street: Pick<PatrolCarPorts, "clearOfPeople">) {
     this.obstacles = obstacles;
+    this.street = street;
   }
 
   /** Writes into `out` what car `self` (patrol slot `slot`) does over `dt` s to drive at (aimX, aimZ) moving at (aimVx, aimVz), at most `maxSpeed` m/s; it stops `stopGap` m short of the aim (0: never stops). */
@@ -59,7 +65,7 @@ export class PursuitDriver {
     out.steer = pursuitSteer(alpha, Math.min(leadDistance, clamp(speed * REACH_PER_SPEED, REACH_MIN, REACH_MAX)), speed, turnRate(PATROL_CLASS, speed, GROUND));
     const turnSpeed = arcSpeed(PATROL_CLASS, Math.max(4, leadDistance), Math.min(Math.abs(alpha), Math.PI / 2), GROUND);
     const stopSpeed = stopGap > 0 ? Math.sqrt(2 * CAR_STOP_DECEL * Math.max(0, distance - stopGap)) : Infinity;
-    const wanted = Math.min(turnSpeed, stopSpeed, maxSpeed, this.carLimit(self, others, targetId), this.solidLimit(self, speed));
+    const wanted = Math.min(turnSpeed, stopSpeed, maxSpeed, this.carLimit(self, others, targetId), this.solidLimit(self, speed), this.peopleLimit(self, speed));
     const brake = brakeOver(this.pedals, self.id, speed - wanted);
     if (brake > 0) out.brake = brake;
     else out.throttle = Math.min(1, wanted / PATROL_CLASS.topSpeed);
@@ -84,6 +90,13 @@ export class PursuitDriver {
       limit = Math.min(limit, along + Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, ahead - CAR_AVOID_GAP)));
     }
     return limit;
+  }
+
+  /** The speed (m/s) that stops short of the first person on the car's line, as the traffic does: a hothead's run through the park met the bystanders of the fight it was called to at 60 km/h. */
+  private peopleLimit(self: AiCar, speed: number): number {
+    const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL);
+    const clear = this.street.clearOfPeople(self.x, self.z, self.yaw, look, CAR_AVOID_SWATH);
+    return clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP));
   }
 
   /** The speed (m/s) that stops short of the first solid on the line the car is going now: a bend round it (`openHeading`) is not taken at once, so a car at speed with a tree a few metres down its line brakes while it turns (a hothead had met a street tree at 19 m/s and thrown his driver). */

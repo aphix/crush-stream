@@ -46,6 +46,14 @@ export class OpenWorldMinds {
     return text === null || thought === null ? text : { title: text.title, lines: [...text.lines, thought] };
   }
 
+  /** Whether Needle can answer and if not why, for the debug view; `setting` is the HUD's Minds (null: Auto). */
+  status(setting: boolean | null): string {
+    const running = this.minds.status();
+    if (running !== null) return running;
+    if (typeof Worker === "undefined") return "off: this browser has no workers";
+    return setting === false ? "off: Minds is set to Off" : "off: Minds is on Auto, which asks for a desktop at FX high";
+  }
+
   /** The worker goes with the crowd. */
   dispose(): void {
     this.minds.setOn(false);

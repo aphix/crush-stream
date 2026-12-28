@@ -52,8 +52,11 @@ import { buildMapIndex } from "./civilian-map-index.ts";
 import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
 import { ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
+import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
+import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
 import { claimBed } from "./society-family.ts";
 import { digGrave } from "./society-funerals.ts";
@@ -130,6 +133,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alive] = 1;
   ints[base + RESIDENT_INT.species] = spec.species;
   ints[base + RESIDENT_INT.firstName] = spec.firstName;
+  ints[base + RESIDENT_INT.bornName] = spec.familyName;
   ints[base + RESIDENT_INT.familyName] = spec.familyName;
   ints[base + RESIDENT_INT.gender] = spec.gender;
   ints[base + RESIDENT_INT.birthDay] = spec.birthDay;
@@ -158,6 +162,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
   ints[base + RESIDENT_INT.fightBearing] = NO_BEARING;
+  ints[base + RESIDENT_INT.fightPartedTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.carPlace] = NO_PLACE;
   ints[base + RESIDENT_INT.carTo] = NO_PLACE;
   ints[base + RESIDENT_INT.carLeaveTick] = NEVER_TICK;
@@ -168,6 +173,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.driveLeaveTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.driveParkTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
+  ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
   ints[base + RESIDENT_INT.bed] = NO_SEAT;
   ints[base + RESIDENT_INT.expecting] = NO_PLACE;
@@ -176,6 +182,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.funeral] = NO_PLACE;
   if (person) {
     giveTraits(state, id, spec, tick);
+    giveBody(state, id, tick);
     claimBed(state, id);
   }
   rollNeeds(floats, floatBase, draw);
@@ -324,7 +331,7 @@ function startingHouseholds(seed: number, homes: Int32Array, people: number): { 
  * The people of the neighbourhood from a seed and the map, at crowd time 0: the named cast (animals too), then `playableResidents` people in all (the cast counts among them) spread
  * over the homes, adults in work at the start in the proportion `EMPLOYMENT_RATE`. Nobody lives, works or goes beyond the walls.
  */
-export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null): CityState {
+export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null, transit: CityTransit | null = null): CityState {
   const index = buildMapIndex(map);
   const cast = resolveCast(index);
   const castHomes = castHomesOf(cast);
@@ -335,6 +342,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   const startWeekday = Math.floor(residentDraws(seed, 0, STREAM.week, 0)() * DAYS_PER_WEEK);
   const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity);
   state.signals = signals;
+  state.transit = transit;
   state.targetPopulation = castPeople + generated;
   createCastMembers(state);
   let id = cast.length;
@@ -342,5 +350,6 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
   layOldStones(state);
+  raiseStandingSigns(state);
   return state;
 }

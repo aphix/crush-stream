@@ -1,18 +1,22 @@
 import * as THREE from "three";
-import { applyDrive, COAST, DRIVE, type DriveInput } from "../vehicle/car-drive.ts";
+import { applyDrive, COAST, type DriveInput } from "../vehicle/car-drive.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { stepGridRev } from "../vehicle/vehicle-classes.ts";
+import { carClass, classStats, stepGridRev } from "../vehicle/vehicle-classes.ts";
 import type { ContactHit } from "../scenes/engine-props.ts";
 import { propContact } from "../contact/prop-contact.ts";
 import { snapshotAiCar } from "../match/derby.ts";
-import { clamp } from "../kernel/scalar.ts";
+import { clamp, wrapPi } from "../kernel/scalar.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { Campaign } from "../match/campaign.ts";
 import { PoliceBrain } from "../ai/police.ts";
 import { HunterBrain } from "../ai/hunter.ts";
 import type { AiCar } from "../ai/derby-ai.ts";
 import { applyAiDrive, InputFade } from "../ai/input-fade.ts";
-import { copyDrive } from "../ai/race-ai.ts";
+import { copyDrive, turnRate } from "../ai/race-ai.ts";
+import { pursuitSteer } from "../ai/cop-brain.ts";
+import { SURFACES } from "../world/catalog.ts";
+import { SURFACE } from "../world/constants.ts";
+import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { AI_DIFFICULTIES, COOL_DOWN_THROTTLE } from "../ai/constants.ts";
 import { DRAFT, RaceSession } from "../match/session.ts";
 import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
@@ -23,6 +27,9 @@ import type { GroundsHost, ReelPeople } from "../present/grounds-art.ts";
 import type { Track } from "../world/track.ts";
 import type { GuardSpec } from "../world/track-schema.ts";
 
+/** Where the cable goes that leads a towed car, and what that car does. */
+const _lead = new THREE.Vector3();
+const _led: DriveInput = { ...COAST };
 /** Seconds between traffic-bubble passes. */
 const BUBBLE_EVERY = 0.25;
 /** The most m/s a guest runs a car's distance bar on at: a bit above the fastest car's top speed, so a respawn's jump back or a teleport forward is not read as a speed. */
@@ -607,6 +614,15 @@ export class RaceDirector extends RaceHudLayer {
     else if (this.mayAsk(id)) this.session!.holdReset(id);
   }
 
+  /** What a car led by a cable to `_lead` does: it rolls, and its front wheels turn after the pull, as a towed car's do. */
+  private follow(car: DeformableCar): DriveInput {
+    const dx = _lead.x - car.group.position.x;
+    const dz = _lead.z - car.group.position.z;
+    const speed = hypot2(car.velocity.x, car.velocity.z);
+    _led.steer = pursuitSteer(wrapPi(detAtan2(dx, dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
+    return _led;
+  }
+
   /** Start of a physics slice: every car's input from its controller slot. */
   drive(dt: number): void {
     const cars = this.host.live();
@@ -620,13 +636,17 @@ export class RaceDirector extends RaceHudLayer {
         const own = i === this.self && this.host.seat.mode === "drive" && this.host.seat.carIndex === i;
         const peer = this.peerDriving(i);
         const driven = !own && car.driverOut === null && peer < 0 && !this.seats.has(i) ? (this.freeDrivers?.inputOf(i, dt) ?? null) : null;
-        // One the hook has a cable on holds nobody back, or no car could tow it: with nobody in it it rolls, and somebody of the city at its wheel gives gas only to go faster than it does.
-        const rolls = this.host.roped(i) && (driven === null || driven.throttle * DRIVE.maxFwd <= car.velocity.length());
-        if (driven !== null && !rolls) {
+        // One the hook's cable has pulled on holds nobody back, or no car could tow it: with nobody in it it rolls, and so does one led from the front with somebody of the city at its wheel (he would steer round the car that tows him), its front wheels turned after the cable. With a load behind him he drives as ever.
+        const human = own || peer >= 0 || this.seats.has(i) || car.driverOut !== null;
+        if (!human && this.host.led(i, _lead)) {
+          applyDrive(car, this.follow(car), dt);
+          continue;
+        }
+        if (driven !== null) {
           applyAiDrive(car, driven, dt);
           continue;
         }
-        const input = car.driverOut !== null ? COAST : own ? this.host.seat.input(car, dt) : peer >= 0 ? this.remote[peer]! : rolls ? COAST : this.hold;
+        const input = car.driverOut !== null ? COAST : own ? this.host.seat.input(car, dt) : peer >= 0 ? this.remote[peer]! : this.host.roped(i) ? COAST : this.hold;
         applyDrive(car, input, dt);
       }
       return;

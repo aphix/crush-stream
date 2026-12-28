@@ -118,6 +118,8 @@ export const MAX_PATROL_CARS = 2;
 export const HOME_CARS = PATROL_COPS;
 export const PATROL_SLOTS = MAX_PATROL_CARS + HOME_CARS;
 export const CAR_ARRIVE_DISTANCE = 14;
+/** A patrol car kept off the scene by the people round it has come when it is this near (m). */
+export const CROWD_ARRIVE_DISTANCE = 35;
 export const CAR_CHASE_GIVE_UP_SECONDS = 60;
 export const CAR_LOST_DISTANCE = 220;
 export const CAR_LOST_SECONDS = 10;

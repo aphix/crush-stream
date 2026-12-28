@@ -1,5 +1,5 @@
 import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
-import { THINK, THOUGHT, Thought, EVENT_IDS, NEED_IDS, STIMULUS_IDS, isArgOf, thoughtTools } from "./thought-tools.ts";
+import { THINK, THOUGHT, Thought, EVENT_IDS, NEED_IDS, STIMULUS_IDS, isArgOf, thoughtTools, type ToolJson } from "./thought-tools.ts";
 
 /** At most this many stimuli and recent events go into a situation (the nearest and freshest); a short list keeps the prompt short. */
 const SEEN_MAX = 4;
@@ -198,14 +198,24 @@ export function situationQuery(sit: Situation): string {
   return `${who}${need}, at ${sit.hour}:00${around.length > 0 ? `; sees ${around.join(", ")}` : ""}${lately.length > 0 ? `; heard about ${lately.join(", ")}` : ""}.`;
 }
 
-/** The thought tools narrowed to what fits `sit`, as the JSON the model is given with its query. */
-export function situationTools(sit: Situation): string {
+/** The thought tools narrowed to what fits `sit`. */
+function fittingTools(sit: Situation): ToolJson[] {
   const probe = new Thought();
-  return JSON.stringify(
-    thoughtTools((tool, arg) => {
-      probe.tool = tool;
-      probe.arg = arg;
-      return fitsSituation(sit, probe);
-    }),
-  );
+  return thoughtTools((tool, arg) => {
+    probe.tool = tool;
+    probe.arg = arg;
+    return fitsSituation(sit, probe);
+  });
+}
+
+/** `fittingTools` as the JSON the model is given with its query. */
+export function situationTools(sit: Situation): string {
+  return JSON.stringify(fittingTools(sit));
+}
+
+/** `fittingTools` in a line for a person to read: each tool with the values it may name. */
+export function situationChoices(sit: Situation): string {
+  return fittingTools(sit)
+    .map(({ name, parameters }) => [name, ...Object.values(parameters.properties).map((value) => value.enum.join(", "))].join(": "))
+    .join("; ");
 }

@@ -42,9 +42,19 @@ describe("given the real engine in the open world, its player out of his car wit
     return best;
   }
 
+  /** No bus and no rubbish truck today: one waiting for him in the lane stands between him and the kerb car's door. */
+  function keepServicesIn(): void {
+    const services = world()["traffic"]!.services!;
+    for (const duty of services["duties"]) {
+      if (duty.handle !== null) services["putAway"](duty);
+      duty.downUntil = Infinity;
+    }
+  }
+
   beforeAll(async () => {
     rig = await OnFootRig.boot(LINK);
     rig.run(SETTLE_S);
+    keepServicesIn();
   });
   beforeEach(() => {
     rig.engine.pace.reset();

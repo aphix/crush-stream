@@ -20,16 +20,25 @@ import {
   RESIDENT_INT_STRIDE,
   SPECIES,
 } from "./civilian-constants.ts";
+import type { CityTransit } from "./city-transit.ts";
 import { LegPose } from "./civilian-leg.ts";
 import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
+import { LitterTable } from "./litter-table.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
 /** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
 export type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
+
+/** A candidate a decision weighed: what for, where, the interaction row that offered it (-1: a need) and its utility. */
+export type WeighedOption = { purpose: number; place: number; row: number; score: number };
+
+/** What a replayed decision notes for the debug view (`weighLastDecision`); `dwelt` is how long (ticks) she had been where she was, which her row no longer says. */
+type Weighing = { options: WeighedOption[]; dwelt: number };
 
 /** The whole society and crowd of the city as typed arrays; the worker and the main thread each hold one and keep it equal by the same pure steps. */
 export class CityState {
@@ -83,6 +92,15 @@ export class CityState {
   readonly closureChanges: Int32Array;
   closureCount = 0;
   fearDirty = false;
+  /** The feed signs: per place and spot (`signSlot`), the sign (`SIGN`, 0 none) and the tick it is taken down. */
+  readonly signOf: Uint8Array;
+  readonly signUntil: Int32Array;
+  /** Counts the changes to the signs, so a reader looks at them only when it moved. */
+  signVersion = 0;
+  /** The slots changed in this step, each once. */
+  readonly signChanges: Int32Array;
+  readonly signMark: Uint8Array;
+  signChangeCount = 0;
   /** Search scratch: no fear (for walking-time estimates), a path, and the needs of the resident being decided. */
   readonly finder: PathFinder;
   readonly noFear: Float32Array;
@@ -91,6 +109,11 @@ export class CityState {
   readonly carPath: Uint16Array;
   /** The city's lights for its crossings, or none: walkers wait at kerbs only with them. */
   signals: PedestrianSignals | null = null;
+  /** The bus and the rubbish truck, or none. */
+  transit: CityTransit | null = null;
+  /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
+  busSeen: Float64Array | null = null;
+  readonly litter: LitterTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -103,12 +126,15 @@ export class CityState {
   chosenRow = -1;
   chosenPartner = NO_PLACE;
   scratchPartner = NO_PLACE;
+  /** Set only while a decision is replayed for the debug view: the candidates are noted here. */
+  weighing: Weighing | null = null;
 
   constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number) {
     this.seed = seed;
     this.map = map;
     this.index = index;
     this.venues = buildVenueIndex(map);
+    this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);
@@ -133,6 +159,11 @@ export class CityState {
     this.dirty = new Int32Array(capacity);
     this.dirtyMark = new Uint8Array(capacity);
     this.closureChanges = new Int32Array(this.index.placeCount * 2);
+    const signSlots = this.index.placeCount * SIGN_SPOT_COUNT;
+    this.signOf = new Uint8Array(signSlots);
+    this.signUntil = new Int32Array(signSlots);
+    this.signChanges = new Int32Array(signSlots);
+    this.signMark = new Uint8Array(signSlots);
     this.finder = new PathFinder(map.graph);
     this.noFear = new Float32Array(this.index.nodeCount);
     this.scratchPath = new Uint16Array(MAX_PATH_NODES);
@@ -203,7 +234,7 @@ export function setClosedUntil(state: CityState, place: number, tick: number): v
   state.closureCount++;
 }
 
-/** Adds a line to a resident's life log ring (the newest overwrites the oldest after `LOG_LINES`). */
+/** Adds a line to a resident's life log ring (the newest overwrites the oldest after `LOG_LINES`) and puts up what it leaves in the street. */
 export function logHistory(state: CityState, resident: number, code: number, subject: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
@@ -213,6 +244,7 @@ export function logHistory(state: CityState, resident: number, code: number, sub
   ints[line + HISTORY_FIELD.subject] = subject;
   ints[line + HISTORY_FIELD.tick] = tick;
   ints[base + RESIDENT_INT.historyHead] = head + 1;
+  raiseFeedSigns(state, resident, code, subject, tick);
 }
 
 /**
@@ -231,13 +263,6 @@ export function setMoodEvent(state: CityState, resident: number, code: number, t
   const base = resident * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.moodEvent] = code;
   state.ints[base + RESIDENT_INT.moodTick] = tick;
-}
-
-/** One event in a resident's life: a line in the log, the mood it leaves, and the row goes out in the answer. */
-export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
-  logHistory(state, resident, code, subject, tick);
-  setMoodEvent(state, resident, code, tick);
-  markDirty(state, resident);
 }
 
 /** A resident's age in years on a game day: a named resident's is fixed, everyone else's grows by `YEARS_PER_DAY`. */

@@ -2,6 +2,7 @@ import type { DriveInput } from "../../vehicle/car-drive.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CarDriver } from "./patrol-cars.ts";
+import { clearAhead } from "../openworld-traffic/traffic-sight.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 /** A bare car's pace (m/s2, m/s), and how fast its nose turns at full lock above `STEER_SPEED_REFERENCE` m/s (rad/s). */
@@ -33,6 +34,8 @@ export class FakeStreet {
   readonly redirects: { handle: number; x: number; z: number }[] = [];
   /** Per car: the patrol car (its handle) its driver runs from, -1 when none. */
   readonly evading: number[] = [];
+  /** The people on the street: set `count` and their places. */
+  readonly people = { count: 0, x: new Float32Array(8), z: new Float32Array(8) };
   /** Where the next leased car appears. */
   leaseAt = { x: 0, z: 0, yaw: 0 };
   leases = 0;
@@ -146,6 +149,10 @@ export class FakeStreet {
 
   driverOf(index: number): number {
     return this.residents[index] ?? -1;
+  }
+
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    return clearAhead(this.people, null, x, z, yaw, look, side);
   }
 
   step(dt: number): void {

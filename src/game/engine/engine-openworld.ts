@@ -37,7 +37,7 @@ import { hasStoop, homeFrontages } from "../world/openworld/openworld-facade-sol
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
-import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
+import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { carPoseAtSpot } from "../ai/openworld-traffic/traffic-look.ts";
 import type { TrafficPorts } from "../ai/openworld-traffic/traffic-ports.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
@@ -58,10 +58,21 @@ import { AmbulanceStages, newestCalled } from "./engine-openworld-ambulance.ts";
 import { OpenWorldClientDoors } from "./engine-openworld-door-clips.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
 import { BODY_COUNT, copyLook, OpenWorldBodies, type BodyHost } from "./openworld-bodies.ts";
+import { litterSubject } from "../ai/civilians/civilian-events.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
+import { NO_FLOOR } from "../world/ground.ts";
+import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
+import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
+import { type Bodies, type Holder, poseHeld } from "../present/hand-grips.ts";
+import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
+import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
+import { ServiceCars } from "./engine-openworld-services.ts";
+import type { LitterTable } from "../ai/civilians/litter-table.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -98,6 +109,20 @@ const BUST_HOLD_STEPS = 100;
 /** A player on foot: where he stands and his velocity (m, m/s). */
 type FootBody = { x: number; z: number; velocityX: number; velocityZ: number };
 
+/** What each kind of litter is in the hand of whoever picks it up, by `LITTER` code. */
+// The cast holds: Object.keys lists exactly the table's keys.
+const ITEM_OF_LITTER = (Object.keys(LITTER) as LitterName[]).map(itemOfLitter);
+
+/** The city's rows hear of a piece picked up this long (s) after it was: its event's lead, and what a room adds. */
+export const CITY_HEARS_S = EVENT_LEAD_TICKS / DECISION_HZ + 3;
+/** Pieces picked up at once that the city's rows still have: past them the oldest is seen again until they catch up. */
+const LIFTED_PIECES = 16;
+/** A piece within this far (m) of where one was picked up is that one. */
+const LIFTED_NEAR = 0.3;
+
+/** Something lying about: what it is (`HELD`) and where. */
+export type LyingThing = { id: number; x: number; y: number; z: number };
+
 /** The drawn crowd: `update` once a frame after the crowd's step. */
 type CrowdArt = {
   /** The stoops the crowd's walkers climb, so a foot on a tread is drawn on it: set once the crowd has them; art that draws no feet leaves it. */
@@ -110,6 +135,9 @@ type CrowdArt = {
   dressOf?: ((row: number, out: DriverLook) => void) | null;
   /** Where a point of a row's part was last posed (`CivilianArt.partPoint`); art that poses no bodies leaves it. */
   partPoint?(row: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean;
+  /** A row's hand closes round what it holds (`CivilianArt.closeHand`). */
+  closeHand?(row: number, id: number, axis: THREE.Vector3): void;
+  palmRest?(row: number, out: THREE.Vector3): void;
   update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, held?: Uint8Array | null): void;
   dispose(): void;
 };
@@ -135,6 +163,14 @@ type PlaceSigns = {
   update(eyeX: number, eyeZ: number, namesOn: boolean, sight: SignSight | null, closed: Uint8Array | null): void;
   /** The day cycle's step: how far into the night (0-1, the day's lamps) the shops' signs glow. */
   setNight(night: number): void;
+  dispose(): void;
+};
+
+/** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
+type FeedSigns = {
+  /** How near the eye is to a party's music (0-1). */
+  readonly music: number;
+  update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
   dispose(): void;
 };
 
@@ -213,6 +249,8 @@ export type OpenWorldPorts = {
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
   makeSigns(places: readonly Place[]): PlaceSigns;
+  /** The signs people's feeds leave, in the scene; absent: they stand unseen (a harness without art). */
+  makeFeedSigns?(places: readonly Place[]): FeedSigns;
   /** What the police need of the engine (the course's solids, a busted player, the light bars, sight lines past the buildings); absent: no police. */
   law?: Pick<LawEnginePorts, "solids" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest">;
   /** What culling reads of the engine. */
@@ -227,6 +265,8 @@ export type OpenWorldPorts = {
   setDayHour(hour: number | null): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
+  /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
+  makeServices?(litter: LitterTable, isLifted: (x: number, z: number) => boolean): ServiceArt;
   /** Absent in a director that draws no interiors (the tests'). */
   makeInteriors?(map: OpenWorldMap): InteriorArt;
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
@@ -269,6 +309,9 @@ export type OpenWorldPorts = {
   propMet(ray: LookRay, limit: number): number;
 };
 
+/** The city's services as drawn: each body on the car it is now (`ServiceCars.carOf`), and the litter near the eye. */
+type ServiceArt = { update(cars: readonly DeformableCar[], carOf: Int32Array, eyeX: number, eyeZ: number): void; lifted(): void; dispose(): void };
+
 /**
  * The open world's society and crowd in the engine: made when the course is up and a map is given (`startOpenWorld`), stepped with the sim (host and solo) or by the host's clock (a client), drawn each frame, and gone when the
  * course is left. It is the crowd's end of the netplay crowd message (`CrowdLink`) and answers the look-at panel.
@@ -282,11 +325,15 @@ export class OpenWorldDirector {
   private animals: AnimalDrawing | null = null;
   private life: LifeDrawing | null = null;
   private signs: PlaceSigns | null = null;
+  private feedSigns: FeedSigns | null = null;
   private facades: FacadeArt | null = null;
   private law: OpenWorldLaw | null = null;
   private medics: OpenWorldMedics | null = null;
   /** Where the ambulance is: noted in the log by the host, read from it by a client (which has no traffic). */
   private readonly stages = new AmbulanceStages();
+  /** Which cars are the bus and the rubbish truck, and their bodies and the litter as drawn. */
+  private readonly serviceCars = new ServiceCars();
+  private serviceArt: ServiceArt | null = null;
   /** Whether a client has put its medics at the scene of the call it is hearing. */
   private sceneHeard = false;
   /** Where each resident was last run down (the strike's spot), for a client's medics to kneel at: the call names the resident, the host's alone knows where he lay. */
@@ -339,6 +386,16 @@ export class OpenWorldDirector {
   gaze: OpenWorldGaze | null = null;
   /** What the drawn crowd thinks (`CrowdMinds` inside), made with the crowd: presentation only. */
   minds: OpenWorldMinds | null = null;
+  /** The Debug views' look into the society, off until its switches are on. */
+  readonly thoughts = new OpenWorldThoughts({
+    crowd: () => this.crowd,
+    minds: () => this.minds?.minds ?? null,
+    needleStatus: () => this.minds?.status(this.mindsSetting) ?? "off",
+    seen: (x, z) => this.culling.sight.seen(x, z, 1),
+    spot: (civilian, out) => this.personSpot(civilian, out),
+    foot: (out) => this.ports.foot(out),
+    aimed: () => this.aimedPerson(),
+  });
   /** The HUD's Minds setting (null = Auto), written by the engine each frame: whether Needle may refine thoughts. */
   mindsSetting: boolean | null = null;
   /** What Auto means for this crowd: off at its start, on from the first frame `OpenWorldPorts.mindsAuto` says so, for good. */
@@ -472,15 +529,88 @@ export class OpenWorldDirector {
     return true;
   }
 
-  /** The point `rest` of part `part` of this machine's own player as his figure is drawn, into `out`; false while none is. */
-  ownFigurePoint(part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean {
-    const own = this.ports.ownCarIndex();
-    return own >= 0 && this.playerPoint(own, part, rest, out);
+  /** The players drawn as figures (this machine's own too), by their car, for a hand's place. */
+  readonly playerFigures: Bodies = {
+    partPoint: (car, part, rest, out) => this.playersArt?.partPoint?.(car, part, rest, out) === true,
+    closeHand: (car, id, axis) => this.playersArt?.closeHand?.(car, id, axis),
+    palmRest: (car, out) => this.playersArt?.palmRest?.(car, out),
+  };
+
+  /** The crowd's figures, for a hand's place. */
+  private readonly figures: Bodies = {
+    partPoint: (row, part, rest, out) => this.art?.partPoint?.(row, part, rest, out) === true,
+    closeHand: (row, id, axis) => this.art?.closeHand?.(row, id, axis),
+    palmRest: (row, out) => this.art?.palmRest?.(row, out),
+  };
+
+  private readonly holder: Holder = { yaw: 0, use: 0 };
+
+  /** What resident `resident` holds as she is drawn, by her body in `pool` where she has one, into `out`; false for empty hands or nobody drawn. */
+  heldBy(resident: number, pool: Bodies, out: THREE.Matrix4): boolean {
+    const poses = this.crowd!.poses;
+    const id = poses.held[resident]!;
+    if (id === HELD.none || poses.shown[resident] === 0) return false;
+    const slot = this.bodies?.slotOf(resident) ?? -1;
+    this.holder.yaw = poses.yaw[resident]!;
+    this.holder.use = poses.use[resident]!;
+    return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
   }
 
-  /** The same of player `car`, while he is drawn as a figure. */
-  playerPoint(car: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): boolean {
-    return this.playersArt?.partPoint?.(car, part, rest, out) === true;
+  /** Authority: thing `id` a player let go of lies with its foot at (x, foot, z): it is the city's litter, if it is any. */
+  littered(id: number, x: number, foot: number, z: number): void {
+    const { litter } = heldItem(id);
+    if (litter === null) return;
+    const ground = activeGround().heightAt(x, z, foot);
+    this.crowd?.raiseLitter(EVENT_KIND.litterDown, litterSubject(LITTER[litter], foot - (ground === NO_FLOOR ? 0 : ground)), x, z);
+  }
+
+  /** Where and until when (crowd seconds) a piece the city's rows still have is no longer there: (x, z, until) each. */
+  private readonly lifted = new Float64Array(3 * LIFTED_PIECES);
+  private nextLifted = 0;
+
+  /** The litter at (x, z) is there no more: not seen on this machine from now on, and the authority tells the city, whose rows follow `CITY_HEARS_S` later at most. */
+  unlittered(x: number, z: number): void {
+    if (this.crowd === null) return;
+    const at = 3 * (this.nextLifted++ % LIFTED_PIECES);
+    this.lifted[at] = x;
+    this.lifted[at + 1] = z;
+    this.lifted[at + 2] = this.crowd.crowdSeconds + CITY_HEARS_S;
+    this.serviceArt?.lifted();
+    this.crowd.raiseLitter(EVENT_KIND.litterUp, 0, x, z);
+  }
+
+  /** Whether the piece the city's rows have at (x, z) has been picked up already: it is not drawn, nor picked up again. */
+  isLifted(x: number, z: number): boolean {
+    const now = this.crowd?.crowdSeconds ?? 0;
+    for (let at = 0; at < this.lifted.length; at += 3) if (this.lifted[at + 2]! > now && hypot2(this.lifted[at]! - x, this.lifted[at + 1]! - z) < LIFTED_NEAR) return true;
+    return false;
+  }
+
+  /** The city's own piece nearest (x, z) within `reach` m that a hand would pick up, into `out`. */
+  litterAt(x: number, z: number, reach: number, out: LyingThing): boolean {
+    if (this.crowd === null) return false;
+    const { state } = this.crowd;
+    const slot = litterNear(state, x, z, reach);
+    if (slot < 0) return false;
+    const base = state.litter.pieceBase + slot * PIECE_INTS;
+    out.id = ITEM_OF_LITTER[litterKindAt(state, slot)]!;
+    out.x = state.litter.ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
+    out.z = state.litter.ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
+    const ground = activeGround().heightAt(out.x, out.z);
+    out.y = (ground === NO_FLOOR ? 0 : ground) + state.litter.ints[base + PIECE.y]! / CENTIMETRES_PER_METRE;
+    return out.id !== HELD.none && !this.isLifted(out.x, out.z);
+  }
+
+  /** How far (m) along `ray`, within `range`, a thing `actor` threw gets before a wall, the ground, a car or somebody is in its way. At the authority whoever it hits takes it as a shove. */
+  thrownAt(actor: number, ray: LookRay, range: number): number {
+    const crowd = this.crowd;
+    if (crowd === null || this.map === null) return range;
+    const nearest = this.lookAlong(actor, ray, range);
+    if (nearest >= this.lookReach || nearest === this.pickedCar.along || this.ports.isClient()) return nearest;
+    const hit = this.pickedDoll.along === nearest ? (this.bodies?.civilianOf(this.pickedDoll.slot) ?? -1) : this.personMet.along === nearest ? this.personMet.index : -1;
+    if (hit >= 0) crowd.punched(hit, ray.eyeX, ray.eyeZ, this.seconds);
+    if (hit >= 0 || this.copShot.along === nearest) this.law?.playerStruck(this.seconds, false, actor);
+    return nearest;
   }
 
   /** What the other players on foot do; null where there is no crowd. */
@@ -725,6 +855,10 @@ export class OpenWorldDirector {
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
+    this.serviceCars.hear(crowd.eventLog());
+    this.serviceCars.watchBus(crowd, this.ports.cars());
+    this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ);
+    if (this.medics !== null) this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
@@ -734,6 +868,14 @@ export class OpenWorldDirector {
       this.lookAcc = 0;
       this.text = this.keepIfSame(this.autoWanted && this.auto !== null ? this.auto.text() : this.lookText(crowd));
     }
+    this.thoughts.frame(this.ray.eyeX, this.ray.eyeZ, wallDt);
+  }
+
+  /** The civilian the Auto camera follows, else the one the look panel is about; -1 for none. */
+  private aimedPerson(): number {
+    const subject = this.autoWanted ? this.auto?.subject : null;
+    if (subject) return subject.kind === SUBJECT.civilian ? subject.id : -1;
+    return this.minds?.shown.index ?? -1;
   }
 
   private standInOwn(players: OpenWorldPlayers, art: CrowdArt): void {
@@ -760,6 +902,8 @@ export class OpenWorldDirector {
     this.stopCrowd();
     this.signs?.dispose();
     this.signs = null;
+    this.feedSigns?.dispose();
+    this.feedSigns = null;
     this.interiors?.dispose();
     this.interiors = null;
   }
@@ -782,8 +926,11 @@ export class OpenWorldDirector {
     this.life?.dispose();
     this.law?.dispose();
     this.medics?.dispose();
+    this.serviceArt?.dispose();
+    this.serviceArt = null;
     this.clientDoors.release(this.ports.cars());
     this.crowd.dispose();
+    this.thoughts.clear();
     this.unhook = null;
     this.art = null;
     this.players = null;
@@ -1069,6 +1216,11 @@ export class OpenWorldDirector {
     this.players?.noteSip();
   }
 
+  /** This machine's player put a thing down at (x, y, z), or took one from there: they carry it too. */
+  handAt(x: number, y: number, z: number): void {
+    this.players?.noteSpot(x, y, z);
+  }
+
   /** This machine's player fired, his tracer ending at (x, y, z): his record and his `MSG.foot` carry one more shot. */
   shotMade(x: number, y: number, z: number): void {
     this.players?.noteShot(x, y, z);
@@ -1243,6 +1395,11 @@ export class OpenWorldDirector {
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 
+  /** How near a party's music is (0-1), for the background sound. */
+  partyMusic(): number {
+    return this.feedSigns?.music ?? 0;
+  }
+
   /** The game clock for the HUD, whole minutes since midnight; null until the crowd's first frame. A client reads the host's clock. */
   gameMinute(): number | null {
     const crowd = this.crowd;
@@ -1345,6 +1502,8 @@ export class OpenWorldDirector {
   private frameSigns(map: OpenWorldMap): void {
     this.signs ??= this.ports.makeSigns(map.places);
     this.signs.update(this.ray.eyeX, this.ray.eyeZ, this.ports.signsOn(), this.sight, this.crowd === null ? null : this.closedPlaces);
+    this.feedSigns ??= this.ports.makeFeedSigns?.(map.places) ?? null;
+    if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
 
   private start(map: OpenWorldMap, key: number, client: boolean): void {
@@ -1360,6 +1519,8 @@ export class OpenWorldDirector {
     this.ownSeed = this.ports.seed() & CROWD_SEED_MASK;
     this.seconds = 0;
     this.stages.reset();
+    this.serviceCars.reset();
+    this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
     this.knockZ = new Float32Array(this.crowd.state.capacity);
@@ -1453,7 +1614,8 @@ export class OpenWorldDirector {
       legs: { count: 0, resident: new Int32Array(capacity), fromPlace: new Int32Array(capacity), toPlace: new Int32Array(capacity), arriveSeconds: new Float64Array(capacity) },
       parked: { count: 0, resident: new Int32Array(capacity), place: new Int32Array(capacity) },
     };
-    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, phone ? { movers: MOVER_CARS.phone, kerb: KERB_CARS.phone, patrol: PATROL_CARS.phone, ambulance: AMBULANCE_CARS.phone } : { movers: MOVER_CARS.desktop, kerb: KERB_CARS.desktop, patrol: PATROL_CARS.desktop, ambulance: AMBULANCE_CARS.desktop }, this.feed);
+    const device = phone ? "phone" : "desktop";
+    this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd));
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));

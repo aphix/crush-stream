@@ -44,8 +44,11 @@ import {
   WOUND_DEATH_CHANCE,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
+import { noteEvent, setInPlaster } from "./civilian-body.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
-import { ageOf, CityState, markDirty, noteEvent, residentName, retractResident } from "./civilian-state.ts";
+import { ageOf, CityState, markDirty, residentName, retractResident } from "./civilian-state.ts";
+import { SIGN } from "./feed-shown.ts";
+import { raiseSign } from "./feed-signs.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { claimBed, foster, isExpecting, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
@@ -274,6 +277,7 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
     noteEvent(state, resident, EVENT_CODE.cured, NO_PLACE, tick);
   } else if (!injured && roll < (INJURY_BASE + age) / ROLL_RANGE) {
     setFlag(state, resident, FLAG.injured, true);
+    setInPlaster(state, resident, tick);
     noteEvent(state, resident, EVENT_CODE.injured, NO_PLACE, tick);
   }
 }

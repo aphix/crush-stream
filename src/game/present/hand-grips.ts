@@ -1,0 +1,123 @@
+import * as THREE from "three";
+import { detCos, detSin } from "../kernel/physics-core.js";
+import { heldItem, isWeapon, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { SIP } from "./civilian-anim-rig.ts";
+import { HOLDING } from "./hand-close.ts";
+import { PARTS } from "./ragdoll-body.ts";
+import { smoothstep } from "./walker-math.ts";
+
+/** What poses bodies: the ragdoll pool's dummies, the crowd or the players drawn as figures. False: nothing draws that body. */
+export type Bodies = {
+  partPoint(body: number, part: number, rest: THREE.Vector3, out: THREE.Vector3): unknown;
+  /** `DummyMesh.closeHand` and `DummyMesh.palmRest`. */
+  closeHand(body: number, id: number, axis: THREE.Vector3): void;
+  palmRest(body: number, out: THREE.Vector3): void;
+};
+
+/** The other hand's part (`PARTS`). */
+const OTHER = 3;
+/** Somebody nothing draws has his hand this far (m) ahead of him. Tuned by feel. */
+const UNSEEN_AHEAD = 0.3;
+/** A broom leans this far (rad) from who holds it, its head before his feet. */
+const POLE_LEAN = 0.25;
+
+const _rest = new THREE.Vector3();
+const _left = new THREE.Vector3();
+const _at = new THREE.Vector3();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _euler = new THREE.Euler(0, 0, 0, "YXZ");
+const _turn = new THREE.Quaternion();
+const _basis = new THREE.Matrix4();
+const ONE = new THREE.Vector3(1, 1, 1);
+
+/** Where the origin of thing `id`'s shape is in the hands of body `body` of `bodies` as it is posed now, facing `yaw`, into `out`: the one place a grip becomes a point. False while nothing draws the body. */
+export function palmOf(bodies: Bodies, body: number, id: number, yaw: number, out: THREE.Vector3): boolean {
+  const { hands, grip } = heldItem(id);
+  if (hands === 1) {
+    // A weapon's grip is where the man's hand has it in every hand.
+    if (isWeapon(id)) _rest.set(PALM_OUT, PALM_UP, 0);
+    else bodies.palmRest(body, _rest);
+    _rest.x -= grip[0];
+    _rest.y += grip[1];
+    _rest.z += grip[2];
+    return bodies.partPoint(body, HOLDING, _rest, out) !== false;
+  }
+  if (bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), out) === false || bodies.partPoint(body, OTHER, _rest.set(-PALM_OUT, PALM_UP, 0), _left) === false) return false;
+  out.add(_left).multiplyScalar(0.5);
+  out.x += grip[2] * detSin(yaw);
+  out.y += grip[1];
+  out.z += grip[2] * detCos(yaw);
+  return true;
+}
+
+/** The unit way the arm that holds things points in body `body`, elbow to hand, into `out`; false while nothing draws it. */
+export function forearmOf(bodies: Bodies, body: number, out: THREE.Vector3): boolean {
+  if (bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), out) === false) return false;
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PARTS[HOLDING].c[1], 0), _left);
+  out.sub(_left).normalize();
+  return true;
+}
+
+/** `palmOf` and `forearmOf` for somebody nothing draws: his hand held out ahead of his torso, which `place` has. */
+export function unseenPalm(id: number, place: { x: number; y: number; z: number; heading: number }, palm: THREE.Vector3, forearm: THREE.Vector3): void {
+  const { grip } = heldItem(id);
+  const sin = detSin(place.heading);
+  const cos = detCos(place.heading);
+  palm.x = place.x + cos * (PALM_OUT - grip[0]) + sin * UNSEEN_AHEAD;
+  palm.y = place.y + PALM_UP + grip[1] - PARTS[0].c[1];
+  palm.z = place.z - sin * (PALM_OUT - grip[0]) + cos * UNSEEN_AHEAD;
+  forearm.x = sin;
+  forearm.y = 0;
+  forearm.z = cos;
+}
+
+/** How somebody stands who holds a thing: the way he faces (rad), and how far through a use of it he is (`ActivityPose.use`). Kept by who asks: a double handed across a call is boxed. */
+export type Holder = { yaw: number; use: number };
+
+/** Thing `id` as it is in the hand of body `body`, who stands as `holder` says, into `out`, the hand closed round it; false while nothing draws the body. */
+export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holder, out: THREE.Matrix4): boolean {
+  if (!palmOf(bodies, body, id, 0, _at)) return false;
+  const { carry, round } = heldItem(id);
+  if (carry === "ear") turnWithHand(bodies, body, id);
+  else {
+    // Written by branches: a lean chosen among them would be boxed for everybody who holds something, every frame.
+    _euler.x = 0;
+    _euler.y = holder.yaw;
+    if (carry === "upright") _euler.x = -SIP.tilt * raisedAt(holder.use) ** 2;
+    else if (carry === "pole") _euler.x = -POLE_LEAN;
+    _turn.setFromEuler(_euler);
+  }
+  // Round things have their own up as their axis; what hangs hangs from a bar across the hand.
+  if (round > 0) bodies.closeHand(body, id, (carry === "hanging" ? _y.set(0, 0, 1) : _y.set(0, 1, 0)).applyQuaternion(_turn));
+  out.compose(_at, _turn, ONE);
+  return true;
+}
+
+/** Into `_turn`: the thing's up axis where its row has it in the hand, its face (+z) away from the palm. */
+function turnWithHand(bodies: Bodies, body: number, id: number): void {
+  const { up } = heldItem(id);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT, PALM_UP, 0), _left);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - up[0], PALM_UP + up[1], up[2]), _y);
+  bodies.partPoint(body, HOLDING, _rest.set(PALM_OUT - 1, PALM_UP, 0), _z);
+  _y.sub(_left);
+  _z.sub(_left);
+  _x.crossVectors(_y, _z);
+  _turn.setFromRotationMatrix(_basis.makeBasis(_x, _y, _z));
+}
+
+/** The parts of a sip or a bite: on its way up until the first, on its way down from the second. */
+const UP_BY = 0.25;
+const DOWN_FROM = 2 / 3;
+
+/** How near the mouth (0 as it is held, 1 at the lips) a thing is `use` through a sip or a bite (`ActivityPose.use`). */
+export function raisedAt(use: number): number {
+  return smoothstep(Math.max(0, Math.min(1, use / UP_BY, (1 - use) / (1 - DOWN_FROM))));
+}
+
+/** How far through a use of `id` somebody is `seconds` after he began it (`CrowdPoses.use`): 0 once it is over. */
+export function throughUse(id: number, seconds: number): number {
+  const { useSeconds } = heldItem(id);
+  return seconds < useSeconds ? seconds / useSeconds : 0;
+}

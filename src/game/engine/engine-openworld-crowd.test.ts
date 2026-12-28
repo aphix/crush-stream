@@ -58,8 +58,9 @@ describe("given the real engine booted on the open world's course with a map giv
       recorded.push(closing);
       heard(car, closing, x, z);
     };
+    const before = director().eventLog().length;
     engine["race"].onWallHit(0, WRECK_SPEED, house.x, house.z);
-    expect(firstMismatch(Array.from(director().eventLog()).slice(0, 2), [EVENT_KIND.wreck, map.places.indexOf(house)]), "the crowd's first event: a wreck at some place").toBeUndefined();
+    expect(firstMismatch(Array.from(director().eventLog()).slice(before, before + 2), [EVENT_KIND.wreck, map.places.indexOf(house)]), "the crowd's next event: a wreck at that place").toBeUndefined();
     expect(firstMismatch(recorded, [WRECK_SPEED]), "closing speeds the recorder heard").toBeUndefined();
   });
 

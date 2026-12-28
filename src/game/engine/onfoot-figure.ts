@@ -6,8 +6,8 @@ import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
+import { HELD, isWeapon } from "../world/openworld/held-items.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
-import type { CupGrip } from "./cup-grip.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** A seat's are `stepIn` to `stepOut`; a clip is knelt or bought through, then he straightens. */
@@ -32,12 +32,10 @@ const STROKE_HZ = 1.2;
 /** The `buy` clip's length (s), and how fast he breaks it off (s). */
 const BUY_S = ACTIVITY_SECONDS.buy;
 const BUY_BLEND_S = 0.35;
-/** A cup this faintly held keeps the hand it goes to free of the clip's main limbs (`ActivityPose.cup`). */
-const HAND_KEPT = 1e-5;
 
 /** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
 export class ActFigure {
-  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, cup: 0 };
+  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0 };
   phase: Phase = "none";
   /** The seconds the next `step` takes (a double handed across a call is boxed; a field is written in place). */
   dt = 0;
@@ -116,9 +114,10 @@ export class ActFigure {
     }
   }
 
-  /** His right hand holds `cup`, or is free for the one he is handed. */
-  holdCup(cup: CupGrip): void {
-    this.pose.cup = cup.held ? cup.grip() : this.pose.activity === ACTIVITY.buy ? HAND_KEPT : 0;
+  /** Thing `id` is in his hand, `use` through a use of it; a weapon is put by while he sits or kneels. */
+  holds(id: number, use: number): void {
+    this.pose.held = isWeapon(id) ? HELD.none : id;
+    this.pose.use = use;
   }
 
   /** It is over this instant: his own body is drawn. */

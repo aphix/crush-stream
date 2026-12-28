@@ -1,10 +1,14 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE, OLD_AGE } from "./civilian-ages.ts";
+import { noteEvent } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
+import { isLoud } from "./feed-signs.ts";
 
 /**
  * Who is awake in each home: what the open world's night windows read. The society has no sleep state of its own; it has rest. A resident who came home for rest (`legPurpose` rest) dwells there to
@@ -114,7 +118,31 @@ export function isAsleep(state: CityState, resident: number, tick: number): bool
   return sleepsAt(night.weight, resident);
 }
 
-/** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep; capped at 255. */
+/** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */
+const QUIET_HOUR = 23;
+const MUSIC_REACH = 25;
+/** A house with a party on has this many more awake: its windows are lit. */
+const PARTY_AWAKE = 3;
+
+/** At `QUIET_HOUR` everyone at home within `MUSIC_REACH` of a party is kept up by it. One look at the places a day, and at the people only for a party. */
+export function keepNeighboursUp(state: CityState, tick: number): void {
+  if (hourOfDay(tick, state.startHour) !== QUIET_HOUR) return;
+  const { kindOf, placeX, placeZ } = state.index;
+  for (let party = 0; party < state.index.placeCount; party++) {
+    if (!isLoud(state, party, tick, QUIET_HOUR)) continue;
+    for (let resident = 0; resident < state.capacity; resident++) {
+      const base = resident * RESIDENT_INT_STRIDE;
+      const home = state.ints[base + RESIDENT_INT.home]!;
+      if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.species] !== SPECIES.person || state.ints[base + RESIDENT_INT.place] !== home) continue;
+      const away = hypot2(placeX[home]! - placeX[party]!, placeZ[home]! - placeZ[party]!);
+      // A roof deck's own house stands under it, 0 m away: its people are the hosts.
+      if (away === 0 || away > MUSIC_REACH || kindOf[home] !== PLACE_KIND.home || state.ints[base + RESIDENT_INT.arriveTick]! > tick) continue;
+      if (state.ints[base + RESIDENT_INT.moodEvent] !== EVENT_CODE.keptAwake || state.ints[base + RESIDENT_INT.moodTick] !== tick) noteEvent(state, resident, EVENT_CODE.keptAwake, party, tick);
+    }
+  }
+}
+
+/** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
 export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array): void {
   out.fill(0);
   const ints = state.ints;
@@ -125,5 +153,9 @@ export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array
     if (place === NO_PLACE || tick < ints[base + RESIDENT_INT.arriveTick]! || state.index.kindOf[place] !== PLACE_KIND.home) continue;
     if (isAsleep(state, resident, tick)) continue;
     if (out[place]! < 255) out[place]!++;
+  }
+  const hour = hourOfDay(tick, state.startHour);
+  for (let place = 0; place < state.index.placeCount; place++) {
+    if (state.index.kindOf[place] === PLACE_KIND.home && isLoud(state, place, tick, hour)) out[place] = Math.min(255, out[place]! + PARTY_AWAKE);
   }
 }

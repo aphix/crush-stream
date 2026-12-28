@@ -32,6 +32,11 @@ export function lightPhase(junction: number, seconds: number): number {
   return (PHASE_COUNT - 1) * STAGE_COUNT + STAGE.allRed;
 }
 
+/** How long (s) a phase's green lasts. */
+export function greenSeconds(phase: number): number {
+  return PHASE_GREEN[phase]!;
+}
+
 /** The phase that serves a car on approach `heading`: its through phase, or its left phase when it turns left. */
 export function phaseOfApproach(heading: number, leftTurn: boolean): number {
   const through = alongX(heading) ? SIGNAL_PHASE.eastWestThrough : SIGNAL_PHASE.northSouthThrough;

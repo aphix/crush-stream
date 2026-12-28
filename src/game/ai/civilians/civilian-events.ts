@@ -1,6 +1,6 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { hourOfDay, tickAt } from "./civilian-clock.ts";
+import { dayOf, hourOfDay, tickAt } from "./civilian-clock.ts";
 import {
   CENTIMETRES_PER_METRE,
   CLOSED_DAYS,
@@ -19,6 +19,7 @@ import {
   MECHANIC_REACH,
   NEED,
   NEED_COUNT,
+  NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
@@ -36,17 +37,44 @@ import {
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, noteEvent, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
-import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
+import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
+import { ageOf, CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
+import { LITTER } from "./litter-table.ts";
+import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
+import { applyServiceOut } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** An event's subject is a u16 on the wire: a spot's axis goes in centimetres from the map's middle, and a piece's kind and height (cm) share one. */
+const WORD = 65536;
+const LITTER_KINDS = 8;
+/** The host's piece and a peer's lie within this far (m) of each other. */
+const PICKED_WITHIN = 0.3;
+
+/** The subject of a `spotX` or `spotZ` event for `metres`. */
+export function spotSubject(metres: number): number {
+  return Math.max(0, Math.min(WORD - 1, Math.round(metres * CENTIMETRES_PER_METRE) + WORD / 2));
+}
+
+/** The subject of a `litterDown` event: a piece of `kind` (`LITTER`) lying `height` m over the ground. */
+export function litterSubject(kind: number, height: number): number {
+  return kind + LITTER_KINDS * Math.max(0, Math.min(WORD / LITTER_KINDS - 1, Math.round(height * CENTIMETRES_PER_METRE)));
+}
+
+/** The subject of the event at `at` when it is a `kind` of second `seconds`, else -1. */
+function partyAt(events: ArrayLike<number>, at: number, kind: number, seconds: number): number {
+  const named = events[at + 1]!;
+  return at + EVENT_TRIPLE <= events.length && events[at] === kind && events[at + 2] === seconds && Number.isInteger(named) && named >= 0 && named < WORD ? named : -1;
 }
 
 function nextHourTick(tick: number): number {
@@ -75,6 +103,13 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       if (!subjectInRange(state, EVENT_KIND.knock, subject)) continue;
       if (party === EVENT_KIND.alongside && subjectInRange(state, EVENT_KIND.knock, named)) subject += state.capacity * (named + 1);
     }
+    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) {
+      const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
+      const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
+      if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
+      at += 2 * EVENT_TRIPLE;
+      subject += WORD * (x + WORD * z);
+    }
     if (!subjectInRange(state, kind, subject)) continue;
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
@@ -91,6 +126,8 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
+  if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
+  if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   return (kind === EVENT_KIND.knock || kind === EVENT_KIND.crime || kind === EVENT_KIND.bust || kind === EVENT_KIND.jaywalk || kind === EVENT_KIND.ambulance) && subject < state.capacity;
 }
@@ -100,8 +137,12 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return;
-  endFight(state, resident);
   const struck = tickAt(seconds);
+  settleBody(state, resident, struck);
+  if (ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK) bruise(state, resident, struck);
+  bandage(state, resident, struck + HOSPITAL_TICKS);
+  addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
+  endFight(state, resident);
   const onLeg = legPose(state, resident, seconds, state.pose);
   dropCarLeg(state, resident, struck);
   const at = placeNow(state, resident, struck);
@@ -122,9 +163,23 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(struck + HOSPITAL_TICKS, tick + 1);
   for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = HOSPITAL_NEEDS[need]!;
-  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state, spotX, spotZ, NO_PLACE), struck);
+  noteSleep(state, resident, ageOf(state, resident, dayOf(tick, state.startHour)));
+  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state.index, spotX, spotZ, NO_PLACE), struck);
   setMoodEvent(state, resident, EVENT_CODE.knocked, struck);
   markDirty(state, resident);
+}
+
+/** A player's litter event (`subject` as `queueEvents` packs it): the piece lies there from now on, or the one there is gone. */
+function applyLitter(state: CityState, kind: number, subject: number, tick: number): void {
+  const what = subject % WORD;
+  const x = ((Math.floor(subject / WORD) % WORD) - WORD / 2) / CENTIMETRES_PER_METRE;
+  const z = (Math.floor(subject / (WORD * WORD)) - WORD / 2) / CENTIMETRES_PER_METRE;
+  if (kind === EVENT_KIND.litterDown) {
+    dropLitter(state, what % LITTER_KINDS, x, z, tick, Math.floor(what / LITTER_KINDS) / CENTIMETRES_PER_METRE);
+    return;
+  }
+  const slot = litterNear(state, x, z, PICKED_WITHIN);
+  if (slot >= 0) takeLitter(state, slot);
 }
 
 /** A crash near the garage gets the mechanic out to look: from the garage, to the wreck (or the next door over when the garage itself was hit). */
@@ -138,7 +193,7 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
     const base = resident * RESIDENT_INT_STRIDE;
     const dwellingAtGarage = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.place] === garage && tick >= state.ints[base + RESIDENT_INT.arriveTick]! && tick < state.ints[base + RESIDENT_INT.nextDecisionTick]!;
     if (!dwellingAtGarage || (state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) continue;
-    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state, placeX[garage]!, placeZ[garage]!, garage);
+    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state.index, placeX[garage]!, placeZ[garage]!, garage);
     sendResidentTo(state, resident, tick, destination, PURPOSE.mechanicOut, MECHANIC_LOOK_MINUTES * TICKS_PER_GAME_MINUTE);
   }
 }
@@ -155,6 +210,8 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+  else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */

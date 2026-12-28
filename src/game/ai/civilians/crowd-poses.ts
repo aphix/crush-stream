@@ -10,6 +10,8 @@ export type CrowdPoses = {
   stride: Float32Array;
   speed: Float32Array;
   look: Uint32Array;
+  /** What shows on her (`civilian-marks.ts`); 0 a plain sober adult of the usual build. */
+  marks: Uint32Array;
   shown: Uint8Array;
   /** 1 for someone asleep in bed: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress spot (`surfaceY` its top, `feetY` the floor), her head at the yaw's back. */
   abed: Uint8Array;
@@ -25,8 +27,10 @@ export type CrowdPoses = {
   surfaceY: Float32Array;
   /** World y of her soles in the car she gets into or out of (m): `DoorSpot.floorY`. */
   floorY: Float32Array;
-  /** How a player's figure holds a cup (`OnFootCoffee.grip`): 0 none, 1 in the hand, 2 at the mouth. No resident holds one. */
-  cup: Float32Array;
+  /** What is in her hand (`HELD`). */
+  held: Uint8Array;
+  /** How far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
+  use: Float32Array;
   /** The civilian (an index into these rows) a bump, fight or talk is with, -1 for none. */
   partner: Int32Array;
   /** World y her feet stand on (m): the floor, a stoop step. */
@@ -54,6 +58,7 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     stride: new Float32Array(capacity),
     speed: new Float32Array(capacity),
     look: new Uint32Array(capacity),
+    marks: new Uint32Array(capacity),
     shown: new Uint8Array(capacity),
     abed: new Uint8Array(capacity),
     age: new Uint8Array(capacity).fill(GROWN_AGE),
@@ -66,6 +71,7 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     lying: new Uint8Array(capacity),
     surfaceY: new Float32Array(capacity),
     floorY: new Float32Array(capacity),
-    cup: new Float32Array(capacity),
+    held: new Uint8Array(capacity),
+    use: new Float32Array(capacity),
   };
 }

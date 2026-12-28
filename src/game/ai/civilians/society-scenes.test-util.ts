@@ -13,8 +13,8 @@ import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, intAt, needsWith, placeI
 
 export const societyMap = buildSocietyMap();
 const SEED = 5;
-/** Scenes run on the first day from this one that is not a Friday (Friday evening has the rooftop party). */
-const FIRST_DAY = 2;
+/** Scenes run on the first day from this one that is not a Friday (Friday evening has the rooftop party): a day on which nobody staged stays away from work (`staysAway`; the day before this one the scene's resident does). */
+const FIRST_DAY = 3;
 /** A shift that starts late, so a resident at home by day has no work on their mind. */
 const EVENING_SHIFT = 18;
 const OLD_AGE = 70;

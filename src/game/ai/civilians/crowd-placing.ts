@@ -8,6 +8,7 @@ import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-const
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
+import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import type { ActivityReading, readActivity } from "./society-activity.ts";
@@ -27,6 +28,8 @@ export class CrowdPlacing {
   readonly spurLeft: Float32Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
+  /** The tick each resident's marks were last read at: they are asked for once a tick, not every frame. */
+  private readonly marksTick: Int32Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
   private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0, floorY: 0, hidden: false };
@@ -37,6 +40,7 @@ export class CrowdPlacing {
     this.wayZ = new Float32Array(capacity);
     this.spurLeft = new Float32Array(capacity);
     this.doorStanding = new Uint8Array(capacity);
+    this.marksTick = new Int32Array(capacity).fill(-1);
   }
 
   /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `stoops` and `activityReader` are the crowd's. */
@@ -128,6 +132,10 @@ export class CrowdPlacing {
       present[resident] = 1;
       fixed[resident] = reading.fixed || atCar ? 1 : 0;
       this.describe(resident, atCar, state, poses);
+      const tick = Math.floor(seconds * DECISION_HZ);
+      if (this.marksTick[resident] === tick) continue;
+      this.marksTick[resident] = tick;
+      poses.marks[resident] = marksWord(state, resident, tick);
     }
   }
 

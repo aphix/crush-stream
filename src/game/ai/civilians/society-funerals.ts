@@ -19,7 +19,8 @@ import {
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, markDirty, noteEvent, residentName, type CityState } from "./civilian-state.ts";
+import { noteEvent } from "./civilian-body.ts";
+import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
 import { walkMetres } from "./society-cars.ts";

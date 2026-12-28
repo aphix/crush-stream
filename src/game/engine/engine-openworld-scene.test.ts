@@ -221,6 +221,23 @@ describe("given the open world in play on the real engine", () => {
     runSeconds(engine, 0.3);
     expect(hud.get().openworld, "the flag follows the course").toBe(true);
   });
+
+  it("when he joins a room with a cable out, then the cable goes, and one he ties there stays through the host's race messages (each cleared the hook, and a shot fired just before one was lost)", () => {
+    engine["setScene"]("openworld");
+    const { tethers } = engine["world"];
+    tethers.open(0);
+    engine.net.role = "client";
+    try {
+      engine.net["game"].enterRace(false, true);
+      expect(tethers.count, "cables after joining").toBe(0);
+      tethers.open(0);
+      engine.net["game"].enterRace(false, true);
+      expect(tethers.count, "cables after the next message").toBe(1);
+    } finally {
+      engine.net.role = "off";
+      tethers.clear();
+    }
+  });
 });
 
 describe("given the number pad's plus and minus in the open world", () => {

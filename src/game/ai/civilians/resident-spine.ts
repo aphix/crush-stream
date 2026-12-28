@@ -101,6 +101,11 @@ export const PURPOSES = {
   fight: { about: "gets into a fight in the street", label: "a fight", log: "got into a fight outside", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#enterFight"] },
   lookOn: { about: "stands at the door looking at trouble", label: "looking on", log: "stood looking at the trouble outside", mood: M.afraid, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#alarmAt"] },
   callAmbulance: { about: "calls an ambulance for someone down", label: "calling an ambulance", log: "called an ambulance from", mood: M.worried, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-alarm.ts#callAmbulanceFor"] },
+  // PersonCore
+  stormOut: { about: "walks out of a job she has had enough of", label: "walking out of the job", log: "walked out of the job at", mood: M.angry, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-work.ts#walkOut"] },
+  partFight: { about: "steps in between two who fight", label: "breaking up a fight", log: "broke up a fight outside", mood: M.busy, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-reactions.ts#stepIn"] },
+  // CityServices
+  sweep: { about: "sweeps the streets, a job", label: "sweeping the street", log: "swept the street to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#sweepOn"] },
   // LifeCycle
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
   schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
@@ -143,12 +148,22 @@ export const ACTIVITIES = {
   recoil: { about: "flinching back from danger", words: "flinching back", clip: 0.9, launch: [`${READ}readFlinch`, `${READ}readWatcher`] },
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
   carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
-  // LifeCycle
-  asleep: { about: "asleep in bed at home", words: "asleep", clip: 0, launch: [`${READ}readAsleep`] },
-  mourn: { about: "standing at a grave", words: "standing at a grave", clip: 0, launch: [`${READ}readGraveside`] },
-  leadChild: { about: "walking with a child by the hand", words: "walking with a child", clip: 0, launch: [`${READ}readHand`] },
-  ledByHand: { about: "a child walking by a grown-up's hand", words: "walking by the hand", clip: 0, launch: [`${READ}readHand`] },
-  pushPram: { about: "pushing a baby in a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readHand`] },
+  // PeopleMotion
+  asleep: { about: "lying asleep in bed", words: "asleep", clip: 0, launch: [`${READ}readAsleep`] },
+  mourn: { about: "standing with bowed head", words: "paying respects", clip: 0, launch: [`${READ}readGraveside`] },
+  leadChild: { about: "leading a small child by the hand", words: "out with a child", clip: 0, launch: [`${READ}readHand`] },
+  ledByHand: { about: "a small child led by the hand", words: "holding a grown-up's hand", clip: 0, launch: [`${READ}readHand`] },
+  pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readHand`] },
+  pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
+  tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
+  stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${READ}readActivity`] },
+  dance: { about: "dancing to the music", words: "dancing", clip: 0, launch: [`${READ}readActivity`] },
+  cheers: { about: "raising a glass to the others", words: "raising a glass", clip: 2.8, launch: [`${READ}readActivity`] },
+  sweep: { about: "sweeping with a broom", words: "sweeping up", clip: 0, launch: [`${READ}readActivity`] },
+  sing: { about: "singing out loud in the street", words: "singing", clip: 0, launch: [`${READ}readActivity`] },
+  howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${READ}readActivity`] },
+  hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${READ}readActivity`] },
+  wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${READ}readActivity`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -182,57 +197,76 @@ export const EVENT_KINDS = {
   spared: { about: "the hook took a suspect out of the police's hands", remark: null, brain: [] },
   footChase: { about: "the cops were sent after a player on foot", remark: null, brain: [] },
   footArrest: { about: "a cop has a player on foot in custody", remark: null, brain: [] },
+  // CityServices
+  serviceCar: { about: "which car is the bus or the rubbish truck", remark: null, brain: [] },
+  serviceOut: { about: "the bus or the rubbish truck came to grief", remark: null, brain: ["ai/civilians/society-outage.ts#applyServiceOut"] },
+  // Hands
+  litterDown: { about: "a player left something lying", remark: null, brain: [`${EVENTS}applyLitter`] },
+  litterUp: { about: "a player picked something up", remark: null, brain: [`${EVENTS}applyLitter`] },
+  spotX: { about: "where the litter is, west to east", remark: null, brain: SECOND_PARTY },
+  spotZ: { about: "where the litter is, north to south", remark: null, brain: SECOND_PARTY },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
-/** The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. */
-type LogRow = Row & { readonly mood: number };
+/**
+ * The life log's codes and the mood code each leaves; walks are logged from `VISIT_BASE` on, coded after these. `stress` is what it does to her nerves: the share of the way to the end of her rope (over 0), or back to
+ * calm (under 0); none: nothing.
+ */
+type LogRow = Row & { readonly mood: number; readonly stress?: number };
 
 export const LOG_EVENTS = {
   none: { about: "no event", mood: M.fine },
   arrived: { about: "moved into the neighbourhood", mood: M.happy },
   born: { about: "was born", mood: M.happy },
-  gotJob: { about: "got a job", mood: M.proud },
-  retired: { about: "retired from work", mood: M.fine },
-  fired: { about: "lost a job", mood: M.sad },
-  promoted: { about: "was promoted", mood: M.proud },
-  relationship: { about: "started seeing someone", mood: M.busy },
-  breakup: { about: "broke up", mood: M.sad },
-  married: { about: "got married", mood: M.happy },
-  baby: { about: "had a baby", mood: M.exhausted },
-  moved: { about: "moved house", mood: M.happy },
-  injured: { about: "was injured", mood: M.hurt },
-  cured: { about: "got better", mood: M.happy },
-  knocked: { about: "was knocked down by a car", mood: M.hurt },
+  gotJob: { about: "got a job", mood: M.proud, stress: -0.25 },
+  retired: { about: "retired from work", mood: M.fine, stress: -0.3 },
+  fired: { about: "lost a job", mood: M.sad, stress: 0.3 },
+  promoted: { about: "was promoted", mood: M.proud, stress: -0.1 },
+  relationship: { about: "started seeing someone", mood: M.busy, stress: -0.15 },
+  breakup: { about: "broke up", mood: M.sad, stress: 0.25 },
+  married: { about: "got married", mood: M.happy, stress: -0.25 },
+  baby: { about: "had a baby", mood: M.exhausted, stress: 0.1 },
+  moved: { about: "moved house", mood: M.happy, stress: 0.05 },
+  injured: { about: "was injured", mood: M.hurt, stress: 0.2 },
+  cured: { about: "got better", mood: M.happy, stress: -0.1 },
+  knocked: { about: "was knocked down by a car", mood: M.hurt, stress: 0.3 },
   backFromHospital: { about: "came back from hospital", mood: M.happy },
-  workplaceClosed: { about: "the workplace shut", mood: M.sad },
-  workplaceReopened: { about: "the workplace reopened", mood: M.happy },
-  lostSomeone: { about: "lost someone close", mood: M.sad },
-  familyKnocked: { about: "family was knocked down", mood: M.sad },
-  stoopWrecked: { about: "a car wrecked the stoop", mood: M.angry },
-  staticComplaint: { about: "the midnight radio's static", mood: M.annoyed },
+  workplaceClosed: { about: "the workplace shut", mood: M.sad, stress: 0.15 },
+  workplaceReopened: { about: "the workplace reopened", mood: M.happy, stress: -0.1 },
+  lostSomeone: { about: "lost someone close", mood: M.sad, stress: 0.4 },
+  familyKnocked: { about: "family was knocked down", mood: M.sad, stress: 0.3 },
+  stoopWrecked: { about: "a car wrecked the stoop", mood: M.angry, stress: 0.15 },
+  staticComplaint: { about: "the midnight radio's static", mood: M.annoyed, stress: 0.03 },
   backOnBus: { about: "came back on the bus", mood: NO_MOOD },
-  shoplifted: { about: "lifted something from a shop", mood: M.worried },
-  muggedSomeone: { about: "mugged someone", mood: M.worried },
-  brokeIntoCar: { about: "broke into a car", mood: M.worried },
-  wasMugged: { about: "was mugged", mood: M.afraid },
-  carBrokenInto: { about: "the car was broken into", mood: M.angry },
-  shopRobbed: { about: "the shop was robbed", mood: M.angry },
+  shoplifted: { about: "lifted something from a shop", mood: M.worried, stress: 0.05 },
+  muggedSomeone: { about: "mugged someone", mood: M.worried, stress: 0.05 },
+  brokeIntoCar: { about: "broke into a car", mood: M.worried, stress: 0.05 },
+  wasMugged: { about: "was mugged", mood: M.afraid, stress: 0.3 },
+  carBrokenInto: { about: "the car was broken into", mood: M.angry, stress: 0.15 },
+  shopRobbed: { about: "the shop was robbed", mood: M.angry, stress: 0.1 },
   reportedCrime: { about: "reported a crime", mood: M.busy },
-  fledDanger: { about: "ran home from trouble", mood: M.afraid },
-  arrested: { about: "was arrested", mood: M.sad },
+  fledDanger: { about: "ran home from trouble", mood: M.afraid, stress: 0.1 },
+  arrested: { about: "was arrested", mood: M.sad, stress: 0.25 },
   released: { about: "was let out of custody", mood: M.annoyed },
-  fought: { about: "got into a fight", mood: M.angry },
-  foughtStranger: { about: "fought a stranger", mood: M.angry },
-  foughtWalker: { about: "fought someone on foot", mood: M.angry },
-  jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed },
-  sawDanger: { about: "saw trouble outside", mood: M.afraid },
-  calledAmbulance: { about: "called an ambulance", mood: M.worried },
+  fought: { about: "got into a fight", mood: M.angry, stress: 0.15 },
+  foughtStranger: { about: "fought a stranger", mood: M.angry, stress: 0.1 },
+  foughtWalker: { about: "fought someone on foot", mood: M.angry, stress: 0.15 },
+  jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed, stress: 0.1 },
+  sawDanger: { about: "saw trouble outside", mood: M.afraid, stress: 0.05 },
+  calledAmbulance: { about: "called an ambulance", mood: M.worried, stress: 0.05 },
+  // PersonCore
+  walkedOut: { about: "had enough and walked out of the job", mood: M.angry, stress: -0.5 },
+  sawWalkout: { about: "saw a workmate walk out", mood: M.busy, stress: 0.05 },
+  stayedAway: { about: "stayed away from work", mood: M.fine, stress: -0.1 },
+  hungover: { about: "woke with a hangover", mood: M.exhausted, stress: 0.03 },
+  partedFight: { about: "broke up a fight", mood: M.proud },
+  // VisibleFeed
+  keptAwake: { about: "a neighbour's party kept the house awake", mood: M.annoyed, stress: 0.05 },
   // LifeCycle
   expecting: { about: "is expecting a baby", mood: M.happy },
   startedSchool: { about: "started school", mood: M.proud },
   leftSchool: { about: "finished school", mood: M.proud },
-  leftHome: { about: "moved out of the parents' home", mood: M.proud },
-  takenIn: { about: "an orphan taken in by another household", mood: M.sad },
+  leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
+  takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open). */
@@ -253,3 +287,80 @@ export const VENUES = {
   school: { about: "the school, its pupils at their desks", hours: [9, 15], seated: true, counter: false },
   graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;
+
+/** Where on a place a feed sign stands; a spot holds one sign, the newest. */
+export const SIGN_SPOTS = {
+  roof: { about: "on the roof" },
+  roofLamp: { about: "at the top of the mast" },
+  roofEdge: { about: "along the roof's front edge" },
+  wall: { about: "hung across the front, over the sidewalk" },
+  line: { about: "on a line over the door" },
+  door: { about: "on the door" },
+  steps: { about: "on the landing beside the door" },
+  rail: { about: "tied to the stoop's rail" },
+  window: { about: "in the front window" },
+  paint: { about: "sprayed low on the front" },
+  yard: { about: "the bed at the foot of the front" },
+  front: { about: "on the sidewalk against the front" },
+  kerb: { about: "at the kerb" },
+} as const satisfies Readonly<Record<string, Row>>;
+
+export const SIGN_SPOT = codesOf(SIGN_SPOTS);
+
+/** What a sign draws from the neighbours who live near it. */
+export const SIGN_CALL = { none: 0, visit: 1, anger: 2 } as const;
+
+/** `words` is the look-at panel's line, `hours` how long it is up (game hours; 0: for good), `by` the hours of the day it shows ([from, to); null: all). */
+type SignRow = Row & { readonly words: string; readonly spot: number; readonly hours: number; readonly by: readonly [number, number] | null; readonly call: number };
+
+/** What an entry of somebody's feed leaves in the street, on a home or at a workplace; `feed-signs.ts` says which entry leaves which. */
+export const SIGNS = {
+  none: { about: "no sign", words: "", spot: SIGN_SPOT.front, hours: 0, by: null, call: SIGN_CALL.none },
+  mast: { about: "the pirate radio's mast and dish", words: "a radio mast and a dish on the roof", spot: SIGN_SPOT.roof, hours: 0, by: null, call: SIGN_CALL.none },
+  coop: { about: "Sal's pigeon coop", words: "a pigeon coop on the roof", spot: SIGN_SPOT.roof, hours: 0, by: null, call: SIGN_CALL.none },
+  onAir: { about: "the mast's red lamp while the radio is on the air", words: "the red lamp on the mast is lit: on the air", spot: SIGN_SPOT.roofLamp, hours: 5, by: null, call: SIGN_CALL.anger },
+  deckLights: { about: "strings of lights over a roof deck's party", words: "music and lights on the roof", spot: SIGN_SPOT.roof, hours: 6, by: [18, 3], call: SIGN_CALL.anger },
+  pigeons: { about: "pigeons lined up along the roof", words: "pigeons lined up on the roof", spot: SIGN_SPOT.roofEdge, hours: 4, by: null, call: SIGN_CALL.none },
+  girlBanner: { about: "a pink banner for a girl", words: "a banner: IT'S A GIRL", spot: SIGN_SPOT.wall, hours: 48, by: null, call: SIGN_CALL.visit },
+  boyBanner: { about: "a blue banner for a boy", words: "a banner: IT'S A BOY", spot: SIGN_SPOT.wall, hours: 48, by: null, call: SIGN_CALL.visit },
+  weddingBanner: { about: "a wedding banner", words: "a banner: JUST MARRIED", spot: SIGN_SPOT.wall, hours: 48, by: null, call: SIGN_CALL.visit },
+  welcomeBanner: { about: "a banner for someone who comes home", words: "a banner: WELCOME HOME", spot: SIGN_SPOT.wall, hours: 24, by: null, call: SIGN_CALL.visit },
+  party: { about: "a party's coloured lights and music", words: "a party: lights and music", spot: SIGN_SPOT.line, hours: 27, by: [18, 3], call: SIGN_CALL.anger },
+  laundry: { about: "washing on a line", words: "washing out on the line", spot: SIGN_SPOT.line, hours: 10, by: [8, 19], call: SIGN_CALL.none },
+  wreath: { about: "a mourning wreath", words: "a black-ribboned wreath on the door", spot: SIGN_SPOT.door, hours: 72, by: null, call: SIGN_CALL.visit },
+  roses: { about: "roses left by an admirer", words: "roses on the step", spot: SIGN_SPOT.steps, hours: 20, by: null, call: SIGN_CALL.none },
+  getWell: { about: "get-well flowers and a card", words: "get-well flowers on the step", spot: SIGN_SPOT.steps, hours: 48, by: null, call: SIGN_CALL.visit },
+  candles: { about: "candles and lilies for the dead", words: "candles and lilies on the step", spot: SIGN_SPOT.steps, hours: 48, by: null, call: SIGN_CALL.visit },
+  deskBox: { about: "a cleared desk in a box", words: "a box of desk things on the step", spot: SIGN_SPOT.steps, hours: 24, by: null, call: SIGN_CALL.none },
+  empties: { about: "last night's bottles", words: "empty bottles on the step", spot: SIGN_SPOT.steps, hours: 10, by: null, call: SIGN_CALL.none },
+  rubble: { about: "broken stone from a wrecked stoop", words: "broken stone where a car hit the stoop", spot: SIGN_SPOT.steps, hours: 48, by: null, call: SIGN_CALL.none },
+  fishBones: { about: "what the cat left of a fish", words: "fish bones by the door", spot: SIGN_SPOT.steps, hours: 8, by: null, call: SIGN_CALL.none },
+  balloons: { about: "balloons for good news at work", words: "balloons on the rail", spot: SIGN_SPOT.rail, hours: 16, by: null, call: SIGN_CALL.visit },
+  helpWanted: { about: "a job is going", words: "a sign in the window: HELP WANTED", spot: SIGN_SPOT.window, hours: 72, by: null, call: SIGN_CALL.none },
+  forRent: { about: "an empty home", words: "a sign in the window: FOR RENT", spot: SIGN_SPOT.window, hours: 72, by: null, call: SIGN_CALL.none },
+  freeHim: { about: "the family of a man under arrest", words: "a sign in the window: FREE HIM", spot: SIGN_SPOT.window, hours: 24, by: null, call: SIGN_CALL.none },
+  freeHer: { about: "the family of a woman under arrest", words: "a sign in the window: FREE HER", spot: SIGN_SPOT.window, hours: 24, by: null, call: SIGN_CALL.none },
+  turnItDown: { about: "a household the noise kept up", words: "a sign in the window: TURN IT DOWN", spot: SIGN_SPOT.window, hours: 24, by: null, call: SIGN_CALL.none },
+  camera: { about: "a shop after a theft", words: "a sign in the window: SMILE, YOU'RE ON CAMERA", spot: SIGN_SPOT.window, hours: 48, by: null, call: SIGN_CALL.none },
+  planks: { about: "a window boarded up after a wreck", words: "the window is boarded up", spot: SIGN_SPOT.window, hours: 48, by: null, call: SIGN_CALL.none },
+  graffiti: { about: "a tag sprayed by somebody angry or bored", words: "a tag sprayed on the wall", spot: SIGN_SPOT.paint, hours: 72, by: null, call: SIGN_CALL.none },
+  flowerBed: { about: "a bed somebody has time for", words: "a well-kept flower bed", spot: SIGN_SPOT.yard, hours: 120, by: null, call: SIGN_CALL.none },
+  weeds: { about: "a bed nobody looks after", words: "the flower bed has gone wild", spot: SIGN_SPOT.yard, hours: 96, by: null, call: SIGN_CALL.none },
+  pram: { about: "a baby's pram", words: "a pram by the front", spot: SIGN_SPOT.front, hours: 72, by: [7, 21], call: SIGN_CALL.visit },
+  lawnChair: { about: "a chair out for somebody with the day off", words: "a lawn chair out front", spot: SIGN_SPOT.front, hours: 48, by: [8, 21], call: SIGN_CALL.none },
+  openAgain: { about: "a workplace open again", words: "a board outside: OPEN AGAIN", spot: SIGN_SPOT.front, hours: 24, by: null, call: SIGN_CALL.none },
+  suitcase: { about: "luggage off the bus", words: "a suitcase just off the bus", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },
+  groceries: { about: "shopping dropped by someone who ran", words: "shopping dropped on the sidewalk", spot: SIGN_SPOT.front, hours: 4, by: null, call: SIGN_CALL.none },
+  movingBoxes: { about: "a household's boxes on moving day", words: "moving boxes at the kerb", spot: SIGN_SPOT.kerb, hours: 12, by: null, call: SIGN_CALL.visit },
+  binBags: { about: "an ex's things put out", words: "bin bags and a guitar at the kerb", spot: SIGN_SPOT.kerb, hours: 24, by: null, call: SIGN_CALL.none },
+  crutches: { about: "crutches nobody needs any more", words: "a pair of crutches put out at the kerb", spot: SIGN_SPOT.kerb, hours: 24, by: null, call: SIGN_CALL.none },
+  cones: { about: "a wreck fenced off", words: "traffic cones round the damage", spot: SIGN_SPOT.kerb, hours: 36, by: null, call: SIGN_CALL.none },
+  glass: { about: "a car window broken by a thief", words: "broken car glass in the gutter", spot: SIGN_SPOT.kerb, hours: 24, by: null, call: SIGN_CALL.none },
+  wanted: { about: "the police look for a mugger", words: "a poster on a post: WANTED", spot: SIGN_SPOT.kerb, hours: 48, by: null, call: SIGN_CALL.none },
+  witnesses: { about: "the police ask for witnesses", words: "a police board: DID YOU SEE IT?", spot: SIGN_SPOT.kerb, hours: 16, by: null, call: SIGN_CALL.none },
+  crosswalk: { about: "a warning after a jaywalker's arrest", words: "a police board: USE THE CROSSWALK", spot: SIGN_SPOT.kerb, hours: 16, by: null, call: SIGN_CALL.none },
+  lostCat: { about: "Jamal's posters for Pepper", words: "a poster on a post: LOST CAT", spot: SIGN_SPOT.kerb, hours: 48, by: null, call: SIGN_CALL.none },
+  toolbox: { about: "a car being mended in the street", words: "a toolbox and tyres at the kerb", spot: SIGN_SPOT.kerb, hours: 5, by: null, call: SIGN_CALL.none },
+  blinds: { about: "somebody inside who does not want to be seen", words: "the blinds are down", spot: SIGN_SPOT.window, hours: 6, by: null, call: SIGN_CALL.none },
+  tippedBin: { about: "what the cats and the dog left of a bin", words: "a bin knocked over", spot: SIGN_SPOT.kerb, hours: 6, by: null, call: SIGN_CALL.none },
+} as const satisfies Readonly<Record<string, SignRow>>;

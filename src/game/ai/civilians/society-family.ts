@@ -3,6 +3,8 @@ import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { FLAG, HOME_CAPACITY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ageOf, commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
+import { SIGN } from "./feed-shown.ts";
+import { raiseSign } from "./feed-signs.ts";
 import { moveCarHome } from "./society-cars.ts";
 import { releaseSeat } from "./society-seats.ts";
 
@@ -66,6 +68,7 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
   const { ints } = state;
   const old = ints[row + RESIDENT_INT.home]!;
   retractResident(state, resident);
+  if (state.occupants[old] === 0) raiseSign(state, old, SIGN.forRent, tick);
   moveCarHome(state, resident, old, home, tick);
   ints[row + RESIDENT_INT.home] = home;
   commitResident(state, resident);

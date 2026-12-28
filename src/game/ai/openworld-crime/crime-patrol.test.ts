@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { describe, expect, it } from "vitest";
-import { CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
+import { CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
@@ -67,6 +67,43 @@ describe("patrol cars mostly drive like city police", () => {
     expect(run.street!.drivers[0], "the traffic drove it").toBeNull();
     expect(run.street!.tripDone[0], "at its kerb space").toBe(true);
     expect(run.scene.foot.table.copAt(0, 2), "its cop joined the case").toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("given a hothead's run at a scene 120 m down his line", () => {
+  const SCENE_X = 60;
+  /** The nearest a car's middle may come to a person on its line (m): half its length and a hand's breadth. */
+  const TOUCH_M = 2.5;
+
+  /** The run with somebody standing at each of `atX`: how near his car's middle came to any of them (m), and where his cop stepped out (NaN: he never did). */
+  function run(atX: readonly number[], seconds = 30): { nearest: number; copX: number } {
+    const run = harness([0, 0, 0], { withCars: true, seed: HOTHEAD_SEED });
+    const street = run.street!;
+    street.leaseAt = { x: -SCENE_X, z: 0, yaw: EAST };
+    street.people.count = atX.length;
+    street.people.x.set(atX);
+    run.offences.x[1] = SCENE_X;
+    run.offences.commitCrime(1);
+    let nearest = Infinity;
+    for (let step = 0; step < seconds / CRIME_STEP_SECONDS; step++) {
+      runFor(run, CRIME_STEP_SECONDS);
+      const car = street.snaps[0];
+      if (car === undefined) continue;
+      for (const x of atX) nearest = Math.min(nearest, hypot2(car.x - x, car.z));
+      const cop = run.scene.foot.table.copAt(0, 2);
+      if (cop >= 0) return { nearest, copX: car.x };
+    }
+    return { nearest, copX: Number.NaN };
+  }
+
+  it("when bystanders stand 16 m short of it, then he stops for them and his cop walks the rest (seven were run down at 60 km/h in the park)", () => {
+    const { nearest, copX } = run([SCENE_X - 16, SCENE_X - 14]);
+    expect(nearest, "metres between his car's middle and the first of them").toBeGreaterThan(TOUCH_M);
+    expect(copX, "where his cop stepped out").toBeGreaterThan(SCENE_X - CROWD_ARRIVE_DISTANCE);
+  });
+
+  it("when nobody is on his line, then he drives up to it (guard)", () => {
+    expect(run([]).copX, "where his cop stepped out").toBeGreaterThan(SCENE_X - CAR_ARRIVE_DISTANCE - 0.5);
   });
 });
 
@@ -241,7 +278,7 @@ describe("given a hothead's patrol car at 19 m/s with a street tree 12 m down it
   const SPEED = 19;
 
   it("when it drives at the scene, then it brakes for the tree while it turns: a hothead's run met a tree at 19 m/s and threw its driver", () => {
-    const driver = new PursuitDriver(new Obstacles([TREE]));
+    const driver = new PursuitDriver(new Obstacles([TREE]), new FakeStreet());
     const self = { ...blankAiCar(0), vz: SPEED };
     const out = idleDrive();
     driver.drive(0, self, [self], -1, 0, 80, 0, 0, 0, Infinity, 1 / FRAME_HZ, out);
@@ -250,7 +287,7 @@ describe("given a hothead's patrol car at 19 m/s with a street tree 12 m down it
   });
 
   it("when the tree stands 3 m off its line instead, then it keeps its speed (guard)", () => {
-    const driver = new PursuitDriver(new Obstacles([{ ...TREE, x: 3 }]));
+    const driver = new PursuitDriver(new Obstacles([{ ...TREE, x: 3 }]), new FakeStreet());
     const self = { ...blankAiCar(0), vz: SPEED };
     const out = idleDrive();
     driver.drive(0, self, [self], -1, 0, 80, 0, 0, 0, Infinity, 1 / FRAME_HZ, out);

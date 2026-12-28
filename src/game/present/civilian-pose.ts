@@ -23,6 +23,7 @@ const pose: ActivityPose = {
   hasPartner: false,
   bearing: 0,
   variant: 0,
+  marks: 0,
   nerve: 0,
   onSpur: false,
   stoops: null,
@@ -30,7 +31,8 @@ const pose: ActivityPose = {
   gazeYaw: 0,
   gazePitch: 0,
   gazeTorso: 0,
-  cup: 0,
+  held: 0,
+  use: 0,
 };
 
 const liftX = new Float32Array(1);
@@ -57,6 +59,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
   pose.onSpur = poses.onSpur[civilian] === 1;
+  pose.variant = poses.look[civilian]!;
+  pose.marks = poses.marks[civilian]!;
   smoothing.walk(civilian, pose);
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
@@ -65,8 +69,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;
   pose.floor = poses.floorY[civilian]! - pose.y;
-  pose.cup = poses.cup[civilian]!;
-  pose.variant = poses.look[civilian]!;
+  pose.held = poses.held[civilian]!;
+  pose.use = poses.use[civilian]!;
   smoothing.refreshNerve(poses.look, civilian);
   pose.nerve = smoothing.nerve[civilian]!;
   pose.gazed = gaze !== null;

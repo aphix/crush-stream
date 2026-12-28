@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { hypot3 } from "../kernel/physics-core.js";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { BODY_POSTURE, CUP_SLOT, SHOT_COUNT_MASK } from "../net/body-codec.ts";
+import { BODY_POSTURE, SHOT_COUNT_MASK } from "../net/body-codec.ts";
+import { HELD, isWeapon } from "../world/openworld/held-items.ts";
 import { WEAPONS, weaponAt } from "./engine-onfoot-arms.ts";
 import { RemoteGuns } from "./engine-remote-guns.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
@@ -11,7 +12,6 @@ const PLAYER = 3;
 const PISTOL_SLOT = 1;
 const FRAME_S = 1 / FRAME_HZ;
 const RIFLE_SLOT = 3;
-const HOOK_SLOT = 4;
 /** The way a body's forearm points in the rows below (up and away), and the most (degrees) the gun at rest may lie off it: the bore sits a few centimetres over the grip, tipping the barrel by a fraction of a degree at 25 m. */
 const FOREARM = new THREE.Vector3(0.3, 0.2, 0.9).normalize();
 const REST_GAP_DEG = 1;
@@ -31,21 +31,19 @@ function tableWith(slot: number, posture: number = BODY_POSTURE.stand): OpenWorl
   return table;
 }
 
-function gunsWith(hand: THREE.Vector3 | null, raised: boolean[] = [], heard: string[] = []): RemoteGuns {
+function gunsWith(hand: THREE.Vector3 | null, heard: string[] = []): RemoteGuns {
   const guns = new RemoteGuns(
     new THREE.MeshBasicMaterial(),
-    (_car, at, forearm) => hand !== null && at.copy(hand) === at && forearm.copy(FOREARM) === forearm,
-    (_car, held) => void raised.push(held),
+    (_car, _id, at, forearm) => hand !== null && at.copy(hand) === at && forearm.copy(FOREARM) === forearm,
     (weapon) => void heard.push(weapon),
   );
   guns.dt = FRAME_S;
   return guns;
 }
 
-describe("given the arms' weapon list and the wire's slot for a cup", () => {
-  it("when the slots are read as weapons, then the one before the cup's is the last weapon of the list and the cup's is fists: the two agree", () => {
-    expect(weaponAt(CUP_SLOT - 1), "the last weapon slot").toBe("hook");
-    expect(weaponAt(CUP_SLOT), "the cup's").toBe("fists");
+describe("given the arms' weapon list and the table of what hands hold", () => {
+  it("when each thing of the table is read as a weapon, then the weapons are the arms' own under their own codes, and everything else is fists", () => {
+    for (const [name, id] of Object.entries(HELD)) expect(weaponAt(id), name).toBe(isWeapon(id) && id !== HELD.none ? name : "fists");
   });
 });
 
@@ -73,16 +71,6 @@ describe("given another player on foot in a table the host's frame filled", () =
     const e = guns["meshes"][PLAYER]!.matrix.elements;
     const barrel = new THREE.Vector3(-e[4]!, -e[5]!, -e[6]!);
     expect((barrel.angleTo(FOREARM) * 180) / Math.PI, "degrees between the barrel and his forearm").toBeLessThanOrEqual(REST_GAP_DEG);
-  });
-
-  it("when his record says the rifle, the hook, fists or a lying body, then his body's arm is told to be held out for the first two and to hang for the others", () => {
-    const raised: boolean[] = [];
-    const guns = gunsWith(null, raised);
-    for (const [slot, posture] of [[RIFLE_SLOT, BODY_POSTURE.stand], [HOOK_SLOT, BODY_POSTURE.stand], [0, BODY_POSTURE.stand], [RIFLE_SLOT, BODY_POSTURE.down]] as const) guns.frame(tableWith(slot, posture));
-    expect(raised[0], "rifle").toBe(true);
-    expect(raised[1], "hook").toBe(true);
-    expect(raised[2], "fists").toBe(false);
-    expect(raised[3], "lying").toBe(false);
   });
 
   it("when he is drawn as a figure, then the pistol is held 0.2 to 0.6 m from his torso", () => {
@@ -118,7 +106,7 @@ describe("given a record whose shot counter the table reads every drawn frame, t
   /** Shots drawn in `seconds` of frames, the counter stepping when `steps(seconds so far, frames so far)` says so. */
   function drawnIn(seconds: number, steps: (time: number, frame: number) => boolean): number {
     const heard: string[] = [];
-    const guns = gunsWith(null, [], heard);
+    const guns = gunsWith(null, heard);
     const table = tableWith(RIFLE_SLOT);
     guns.frame(table);
     for (let frame = 1; frame <= Math.round(seconds * FRAME_HZ); frame++) {
