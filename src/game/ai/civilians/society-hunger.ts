@@ -35,7 +35,7 @@ export function canPayForMeal(state: CityState, resident: number): boolean {
 }
 
 /** The kindest of those at work at `place` at `tick` who gives leftovers away; -1 for none. */
-export function kindCookAt(state: CityState, place: number, tick: number): number {
+function kindCookAt(state: CityState, place: number, tick: number): number {
   let kindest = -1;
   let most = KIND;
   for (let other = 0; other < state.capacity; other++) {

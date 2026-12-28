@@ -12,7 +12,7 @@ import { TRAIT } from "./civilian-traits.ts";
 import { ladderShare, rungOf } from "./needs.ts";
 import { bondOf, clearFriends } from "./society-friends.ts";
 import { closingKitchen, endHungryStay, wantsCell } from "./society-hunger.ts";
-import { intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 import { mulberry32 } from "../../world/placements.ts";
 
@@ -36,7 +36,7 @@ const hungerOf = (state: CityState, resident: number, tick: number): number => {
 describe("given the needs of somebody with no home", () => {
   // mutation: sed -i 's/if (RUNGS\[below\]! < rung) share/if (RUNGS[below]! < 0) share/' src/game/ai/civilians/needs.ts
   it("when each is weighed, then food and sleep always count, and for more than to others, and company, work and errands only as far as what stands below them is met", () => {
-    const share = (needs: Partial<Record<number, number>>, need: number): number => ladderShare(Float32Array.from({ length: NEED_COUNT }, (_, at) => needs[at] ?? 0.2), rungOf(need));
+    const share = (needs: Readonly<Record<number, number>>, need: number): number => ladderShare(Float32Array.from({ length: NEED_COUNT }, (_, at) => needs[at] ?? 0.2), rungOf(need));
     const starving = { [NEED.food]: 1 };
     expect([NEED.food, NEED.rest].map((need) => share(starving, need)).join(), "food and sleep while starving").toBe("1.7,1.7");
     expect([NEED.solitude, NEED.social, NEED.work, NEED.errand].map((need) => share(starving, need)).join(), "a quiet corner, company, work, errands while starving").toBe("0,0,0,0");
@@ -47,7 +47,7 @@ describe("given the needs of somebody with no home", () => {
 });
 
 /** How often in 60 decisions at `hour` somebody living at `home` with `needs` goes for each purpose; `inBins`: the pieces in every bin. */
-function choices(home: number, hour: number, needs: Partial<Record<number, number>>, purse = 0, inBins = 0): Map<number, number> {
+function choices(home: number, hour: number, needs: Readonly<Record<number, number>>, purse = 0, inBins = 0): Map<number, number> {
   const count = new Map<number, number>();
   for (let day = 1; day <= 60; day++) {
     const state = createCityState(5, map, 60);

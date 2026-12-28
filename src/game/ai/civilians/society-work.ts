@@ -1,7 +1,7 @@
 import { noteEvent, strainOf, stressOf } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { tickAtHour } from "./society-awake.ts";
-import { isHeld } from "./society-custody.ts";
+import { isHeld, shiftsBetween } from "./society-custody.ts";
 import { shiftStartOf } from "./society-hours.ts";
 import { FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -72,24 +72,13 @@ const SACK_A_SHIFT = 0.23;
 /** A title this high up counts as much for her as it can. */
 const TITLE_TOP = 2;
 
-/** How many shifts of `resident` started from tick `from` until `to`. */
-export function shiftsBetween(state: CityState, resident: number, from: number, to: number): number {
-  const start = shiftStartOf(state, resident);
-  let count = 0;
-  for (let day = dayOf(from, state.startHour); day <= dayOf(to, state.startHour); day++) {
-    const at = tickAtHour(state, day, start);
-    if (at >= from && at < to) count++;
-  }
-  return count;
-}
-
 /** Whether `resident`, held at `tick`, a day's end, was so when her shift of that day started. */
 export function hasMissedShift(state: CityState, resident: number, tick: number): boolean {
   return isHeld(state, resident, tick - 1) && tickAtHour(state, dayOf(tick - 1, state.startHour), shiftStartOf(state, resident)) >= intAt(state, resident, RESIDENT_INT.arriveTick);
 }
 
 /** Who has the say at `place` over `resident`: the one highest up who is about; -1 when nobody else works there. */
-export function bossAt(state: CityState, place: number, resident: number, tick: number): number {
+function bossAt(state: CityState, place: number, resident: number, tick: number): number {
   let boss = -1;
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.work) !== place || isHeld(state, other, tick)) continue;

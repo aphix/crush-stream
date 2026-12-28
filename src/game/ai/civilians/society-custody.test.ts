@@ -34,7 +34,7 @@ function takeIn(state: CityState, resident: number, tick: number): void {
 }
 
 describe("given people taken in by the police one after another", () => {
-  // mutation: sed -i 's/ || (intAt(state, resident, RESIDENT_INT.flags) \& FLAG.custody) === 0) return false;/) return false;/' src/game/ai/civilians/society-custody.ts
+  // mutation: sed -i 's/ || (intAt(state, resident, RESIDENT_INT.flags) \& FLAG.custody) === 0 || isAway(state, resident)) return false;/) return false;/' src/game/ai/civilians/society-custody.ts
   it("when one is asked about, then she is held from her arrest until she is let out, in a cell for as long, and nobody else is", () => {
     const { state, tick, people } = wanted(2);
     const [taken, free] = people as [number, number];
@@ -105,7 +105,7 @@ function heldFor(kind: number, before: number, more: { ran?: boolean; flags?: nu
 }
 
 describe("given somebody taken in by the police at noon", () => {
-  // mutation: sed -i 's/ + intAt(state, resident, RESIDENT_INT.holds) \* Math.max(1, first)//' src/game/ai/civilians/society-custody.ts
+  // mutation: sed -i 's/ + before \* Math.max(1, first)//' src/game/ai/civilians/society-custody.ts
   it("when what she did and how often she was held before are read, then the first theft or fight costs her some hours, and each thing worse or more often costs more days, up to a week", () => {
     const { none, theft, breakIn, mugging } = CRIME_KIND;
     const cases: readonly [name: string, kind: number, before: number, nights: number][] = [

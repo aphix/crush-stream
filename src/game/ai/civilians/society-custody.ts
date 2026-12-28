@@ -1,3 +1,4 @@
+import { shiftStartOf } from "./society-hours.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
@@ -7,7 +8,6 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { tickAtHour } from "./society-awake.ts";
 import { foster, hasHousemates, isNeededAtHome, moveHome } from "./society-family.ts";
-import { shiftsBetween } from "./society-work.ts";
 import { setWork } from "./society.ts";
 
 /** Days in a cell for what somebody did, the first time; 0: `JAIL_TICKS`, some hours. Each time held before adds as much again, and a day at least. Nobody is held for longer than the most. */
@@ -92,6 +92,17 @@ export function leaveChildren(state: CityState, resident: number, struck: number
     moveHome(state, child, intAt(state, minder, RESIDENT_INT.home), struck);
     noteEvent(state, child, EVENT_CODE.takenIn, residentName(state, minder), struck);
   }
+}
+
+/** How many shifts of `resident` started from tick `from` until `to`. */
+export function shiftsBetween(state: CityState, resident: number, from: number, to: number): number {
+  const start = shiftStartOf(state, resident);
+  let count = 0;
+  for (let day = dayOf(from, state.startHour); day <= dayOf(to, state.startHour); day++) {
+    const at = tickAtHour(state, day, start);
+    if (at >= from && at < to) count++;
+  }
+  return count;
 }
 
 /** `resident` is let out at `tick`: slept and fed, and her children who were taken in come home again, as many as her home has room for. */

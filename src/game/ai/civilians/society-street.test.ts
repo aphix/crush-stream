@@ -7,7 +7,7 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import { isHomeless, type CityState } from "./civilian-state.ts";
+import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
@@ -26,8 +26,9 @@ function purseOf(state: CityState, resident: number): number {
 }
 
 function metresToBench(x: number, z: number): number {
+  const benches = map.benches!;
   let least = Infinity;
-  for (let at = 0; at < map.benches.length; at += 2) least = Math.min(least, hypot2(map.benches[at]! - x, map.benches[at + 1]! - z));
+  for (let at = 0; at < benches.length; at += 2) least = Math.min(least, hypot2(benches[at]! - x, benches[at + 1]! - z));
   return least;
 }
 

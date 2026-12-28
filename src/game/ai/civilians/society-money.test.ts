@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
-import { DECISION_HZ, EVENT_KIND, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
@@ -13,7 +13,6 @@ import { applyAnswer } from "./civilian-wire.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { isHeld } from "./society-custody.ts";
 import { collectRents, findHome, payDay } from "./society-money.ts";
-import { DEPOSIT_RENTS, RENT } from "./society-street.ts";
 import { judgeAbsence } from "./society-work.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
@@ -172,7 +171,7 @@ describe("given a clerk held by the police at midnight", () => {
 });
 
 describe("given a city of 60 on the host and its guest's copy, which only hears the answers, with everybody arrested who commits a crime", () => {
-  // mutation: sed -i '/^  state.ints\[at\] = value;$/{n;s/.*//;}' src/game/ai/civilians/society-money.ts
+  // A guard with no mutation: every row is sent once a day anyway, so one missing `markDirty` does not show here.
   it("when ten days have gone by, then every row of the two is the same at every look, with somebody held and somebody warned about the rent on the way", () => {
     const [host, guest] = [createCityState(2, map, 60), createCityState(2, map, 60)];
     const desk = new CrimeDesk(host.capacity);

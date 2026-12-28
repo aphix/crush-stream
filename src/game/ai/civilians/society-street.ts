@@ -1,17 +1,13 @@
 import { eat, noteEvent, noteMoment, workOutNeeds } from "./civilian-body.ts";
-import { NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
+import { NEED, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { isHomeless, residentName, type CityState } from "./civilian-state.ts";
+import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { takeBottles } from "./society-litter.ts";
 import { moneyOf } from "./society-meals.ts";
 import { VENUE } from "./society-venues.ts";
 
-/** A home's rent for a week, in coins. */
-export const RENT = 12;
-/** What a room asks of somebody without a job or an address: so many rents at once. */
-export const DEPOSIT_RENTS = 3;
 /** So many cans and bottles are worth one coin. */
 const BOTTLES_A_COIN = 2;
 /** The share of the kindest who give when they pass; at most this many do. */

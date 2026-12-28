@@ -26,6 +26,8 @@ import {
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   SPECIES,
+  DEPOSIT_RENTS,
+  RENT,
 } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { pendingEvent, subjectInRange } from "./civilian-events.ts";
@@ -39,7 +41,6 @@ import { LEFT_ROOF } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
-import { RENT } from "./society-street.ts";
 import { PURSE_MOST } from "./society-tenants.ts";
 
 /** The arrays the city's tables are kept and sent in. */
@@ -179,7 +180,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   funeral: upTo(NEVER_TICK, -1),
   funeralSpot: upTo(MOURNER_SPOTS - 1),
   mournUntil: TICK,
-  purse: EITHER_WAY,
+  purse: upTo(DEPOSIT_RENTS * RENT, -PURSE_MOST),
   cell: { least: NO_CELL, most: (state) => state.capacity - 1 },
   holds: COUNT,
   rentMissed: COUNT,

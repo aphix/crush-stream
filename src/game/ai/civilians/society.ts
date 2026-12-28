@@ -1,7 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, birthDayFor, paceShareOf } from "./civilian-ages.ts";
-import { startingPurse } from "./society-money.ts";
 import { CAST } from "./civilian-cast.ts";
 import { dayOf, startHourOf } from "./civilian-clock.ts";
 import {
@@ -48,6 +47,7 @@ import {
   STREAM,
   TICKS_PER_GAME_DAY,
   WALK_SPEED_SPREAD,
+  RENT,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
@@ -128,6 +128,11 @@ function giveTraits(state: CityState, id: number, spec: ResidentSpec, tick: numb
   if (draw() >= CAR_SHARE || age < JOB_AGE || (spec.flags & FLAG.cast) !== 0) return;
   state.ints[base + RESIDENT_INT.flags] |= FLAG.hasCar;
   state.ints[base + RESIDENT_INT.carPlace] = spec.home;
+}
+
+/** What a grown-up who comes to live here has put by: from a quarter of a rent to one and a half. */
+function startingPurse(seed: number, resident: number): number {
+  return Math.round(RENT * (0.25 + 1.25 * residentDraws(seed, resident, STREAM.money, 0)()));
 }
 
 /** Writes a whole new row for resident `id` (a start resident, a birth or a newcomer) at `tick`, living at home with a first decision soon; the slot's old row is gone. */

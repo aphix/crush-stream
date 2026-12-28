@@ -511,5 +511,5 @@ export const SIGNS = {
   bedroll: { about: "somebody sleeps in the doorway", words: "cardboard and a blanket in the doorway", spot: SIGN_SPOT.front, hours: 8, by: null, call: SIGN_CALL.none },
   crate: { about: "somebody asks passers-by for change", words: "a crate, a blanket and a paper cup", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },
   // CityServices
-  rentDue: { about: "a household behind with the rent", words: "a notice on the door: RENT OVERDUE", spot: SIGN_SPOT.door, hours: 168, by: null, call: SIGN_CALL.none },
+  rentDue: { about: "a household behind with the rent", words: "a notice on the door: THE RENT IS LATE", spot: SIGN_SPOT.door, hours: 168, by: null, call: SIGN_CALL.none },
 } as const satisfies Readonly<Record<string, SignRow>>;

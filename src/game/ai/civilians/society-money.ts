@@ -1,13 +1,11 @@
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
-import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, STREAM } from "./civilian-constants.ts";
-import { residentDraws } from "./civilian-draws.ts";
+import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState, isHomeless } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { homeFor, isOnWayHome, moveHome } from "./society-family.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
-import { DEPOSIT_RENTS, RENT } from "./society-street.ts";
 import { hasMissedShift, staysAway } from "./society-work.ts";
 
 /** Coins for a day at work, and a day's pension. A week of either is more than the `RENT` a home costs a week. */
@@ -35,11 +33,6 @@ function setInt(state: CityState, resident: number, field: number, value: number
 }
 
 const isPerson = (state: CityState, resident: number): boolean => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
-
-/** What a grown-up who comes to live here has put by: from a quarter of a rent to one and a half. */
-export function startingPurse(seed: number, resident: number): number {
-  return Math.round(RENT * (0.25 + 1.25 * residentDraws(seed, resident, STREAM.money, 0)()));
-}
 
 /** `resident`'s wage for the day that ended at `tick`, or her pension: into her purse, as far as she is one to put money by. Nothing for a shift she was not at. */
 export function payDay(state: CityState, resident: number, age: number, tick: number): void {

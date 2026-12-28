@@ -508,7 +508,7 @@ Each step follows from the one before; none is drawn for its own sake.
 - **Held.** `isHeld` and `cellOf` answer for everybody, from the arrest until she is let out; the cell (the lowest free one) is kept in her row. A hold is one stay: from `arriveTick` to `nextDecisionTick`. How long depends on what she did (`HOLD_DAYS`), how often she was held before, and whether she ran or fought (`RAN_DAYS`), at most `HOLD_DAYS_MOST` days; a first small thing is `JAIL_TICKS`, and so is anything for a parent whose children nobody could take. A hold of days ends at nine in the morning, so she is seen walking home. Her children stay with the nearest who has room and come back when she does.
 - **Sent away.** The `AWAY_HOLDS`th hold is one night; then she is taken to a bus stop at the edge of the map and is gone for `AWAY_DAYS` or more. Her home and her job are gone. She counts as alive, and comes back by the stop she left from; one in four (`STAYS_ON`) stays as long again.
 - **Not at work.** Each morning whoever missed a shift in a cell is judged by the boss (`judgeAbsence`): the more shifts and the lower the post, the likelier the sack; a generous boss who is not strict and a disciplined worker make it less likely. The place is filled as any other.
-- **Rent.** `purse` is what somebody has put by, in coins: a shift brings `WAGE`, a pension `PENSION`, and what is above the week's rent is saved by thrift. Every home pays `RENT` once in `RENT_DAYS` days, each on its own day, out of what its grown-ups have together. Without it they get a warning (RENT OVERDUE on the door) and `DAYS_ALLOWED` days; then whoever has no child there is out. A relative or a friend with room and rent of their own takes them in first (`hostFor`).
+- **Rent.** `purse` is what somebody has put by, in coins: a shift brings `WAGE`, a pension `PENSION`, and what is above the week's rent is saved by thrift. Every home pays `RENT` once in `RENT_DAYS` days, each on its own day, out of what its grown-ups have together. Without it they get a warning (THE RENT IS LATE on the door) and `DAYS_ALLOWED` days; then whoever has no child there is out. A relative or a friend with room and rent of their own takes them in first (`hostFor`).
 - **Without a home** the same needs are weighed from the bottom up (`RUNGS`, `ladderShare` in `needs.ts`): food and sleep pull `BASE_PULL` times as hard as on others, and safety, company, then work and errands count only as far as what stands below them is met.
 - **Food** comes from the shelter's soup (`SOUP_HOURS`), change and bottles, a kitchen's back door in its last hour where somebody generous is at work (`closingKitchen`; the two know each other better each time, and she comes back there), a bin with something in it, or a shop without paying. Whoever is caught may not mind: with no home, and having been in a cell before, `RATHER_IN` of them do not run (`wantsCell`).
 
@@ -516,9 +516,9 @@ Thirty game days in plain Node, three seeds each, with **everybody arrested who 
 
 | People | Held at noon, mean (most) | Longest hold | Sacked for it | Evicted | Taken in | Sent away | No home, first day | No home, day 30 |
 |---|---|---|---|---|---|---|---|---|
-| 60 | 0.1 to 0.3 (2) | 3.1 days | 0 to 1 | 0 | 0 to 1 | 0 | 1 | 0 to 1 (1.7 %) |
-| 150 | 0.5 to 1.2 (3) | 5.4 days | 2 to 3 | 1 to 2 | 1 to 3 | 0 to 2 | 3 | 0 to 1 (0.7 %) |
-| 300 | 0.9 to 1.7 (4) | 5.4 days | 2 to 8 | 1 to 3 | 1 to 9 | 0 | 5 to 6 | 0 to 2 (0.7 %) |
+| 60 | 0 to 0.3 (1) | 2.2 days | 0 to 1 | 0 to 1 | 1 to 3 | 0 | 1 | 0 to 1 (1.6 %) |
+| 150 | 0.4 to 0.9 (3) | 3.4 days | 1 to 3 | 1 to 3 | 3 to 5 | 0 to 1 | 3 | 0 to 1 (0.7 %) |
+| 300 | 1.5 to 1.7 (5) | 3.4 days | 4 to 7 | 1 to 3 | 4 to 11 | 0 | 6 | 0 to 1 (0.3 %) |
 
 ## What a client sees of the host's scenes
 
@@ -665,7 +665,7 @@ In the real engine (High, Tasker Street, seed 1, the same frame with the signs h
 | lost the job for not turning up | nothing | a sign in the window: HELP WANTED (the place), a box of desk things on the step (home) |
 | kept the job after days in a cell | she goes to work | nothing more |
 | had to let somebody go | nothing | a sign in the window: HELP WANTED (the place) |
-| could not pay the rent | nothing | a notice on the door: RENT OVERDUE (home, 168 h) |
+| could not pay the rent | nothing | a notice on the door: THE RENT IS LATE (home, 168 h) |
 | took somebody in | they talk | nothing more |
 | was given what a kitchen had left | waits by the door, cheers | nothing more |
 | gave what the kitchen had left | stands with them | nothing more |
