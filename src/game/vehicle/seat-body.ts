@@ -1,7 +1,7 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { frontNeighbour, MAX_SEATS, SEAT_DRIVER, seatCount, seatDoorSide, seatHip } from "./car-seats.ts";
 import type { BodyStyle } from "./car-variants.ts";
-import { driverSeat, HEAD } from "./interior.ts";
+import { benchPlace, driverSeat, HEAD } from "./interior.ts";
 
 /** How somebody holds himself in a seat: upright, ducked under the windows, or slumped with a bullet in him. */
 export const BEARING = { upright: 0, ducked: 1, slumped: 2 } as const;
@@ -18,19 +18,20 @@ const BESIDE_TURNS: Turns = { ducked: { forward: 0.8, inward: 0.1, down: 0.08 },
 /** In the back the seat ahead leaves no room to bend forward: he slides down out of sight, or sags sideways. */
 const BACK_TURNS: Turns = { ducked: { forward: -0.35, inward: 0.35, down: 0.28 }, slumped: { forward: -0.3, inward: 0.5, down: 0.08 } };
 
-/** How whoever sits in `seat` of `style` is turned by `bearing`, into `out`. */
+/** How a grown-up in `seat` of `style` is turned by `bearing`, into `out`: on a bench he leans back no further and sits no higher than its roof and back glass let him (`benchPlace`). */
 export function seatTurn(style: BodyStyle, seat: number, bearing: number, out: SeatTurn): SeatTurn {
+  const bench = frontNeighbour(seat) < 0 ? benchPlace(style) : null;
   if (bearing === BEARING.upright) {
-    out.forward = -driverSeat(style).recline;
+    out.forward = bench === null ? -driverSeat(style).recline : -bench.lean;
     out.inward = 0;
-    out.down = 0;
+    out.down = bench === null ? 0 : Math.max(0, bench.over);
     return out;
   }
-  const turns = seat === SEAT_DRIVER ? DRIVER_TURNS : frontNeighbour(seat) >= 0 ? BESIDE_TURNS : BACK_TURNS;
+  const turns = seat === SEAT_DRIVER ? DRIVER_TURNS : bench === null ? BESIDE_TURNS : BACK_TURNS;
   const { forward, inward, down } = bearing === BEARING.ducked ? turns.ducked : turns.slumped;
-  out.forward = forward;
+  out.forward = bench === null ? forward : Math.max(forward, -bench.lean);
   out.inward = inward;
-  out.down = down;
+  out.down = bench === null ? down : Math.max(down, bench.over);
   return out;
 }
 

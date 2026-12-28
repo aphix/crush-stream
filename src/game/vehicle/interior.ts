@@ -79,6 +79,46 @@ export function driverSeat(style: BodyStyle): DriverPlace {
   return seat;
 }
 
+/** How a grown-up sits on a bench: his back's lean from upright (rad), and how far (m) he has to slide down in it to keep his head clear of the roof and the back glass (below 0: the room left over it). */
+interface BenchPlace {
+  lean: number;
+  over: number;
+}
+
+const benchPlaces = new WeakMap<BodyStyle, BenchPlace>();
+/** The upper half of a head's round is read at this many places and one more. */
+const HEAD_PLACES = 8;
+
+/** How far (m) a head, with `HEAD_CLEAR` of air all round it, on a back leaned `lean` from the bench's H-point (`y`, `z`) stands over what `style` leaves it: the roof line, behind the roof's end the back glass. */
+function headOver(style: BodyStyle, [y, z]: readonly [number, number], lean: number): number {
+  const { base, top } = style.rearGlass;
+  let over = -Infinity;
+  for (let place = 0; place <= HEAD_PLACES; place++) {
+    const round = (place * Math.PI) / HEAD_PLACES;
+    const at = z - HEAD.up * detSin(lean) + (HEAD.r + HEAD_CLEAR) * detCos(round);
+    const glass = at < top[1] ? top[0] + ((at - top[1]) / (base[1] - top[1])) * (base[0] - top[0]) : Infinity;
+    over = Math.max(over, y + HEAD.up * detCos(lean) + (HEAD.r + HEAD_CLEAR) * detSin(round) - Math.min(roofAt(at, style).y, glass));
+  }
+  return over;
+}
+
+/** Where a grown-up sits on `style`'s bench, built once per style: leaned back as far as the driver, or less where his head would come through the back glass or a roof that falls off behind him. */
+export function benchPlace(style: BodyStyle): BenchPlace {
+  const known = benchPlaces.get(style);
+  if (known) return known;
+  const { recline } = driverSeat(style);
+  const bench = style.seats.rear;
+  const best: BenchPlace = { lean: recline, over: bench === null ? 0 : headOver(style, bench, recline) };
+  for (let lean = recline - RECLINE_STEP; bench !== null && lean >= 0; lean -= RECLINE_STEP) {
+    const over = headOver(style, bench, lean);
+    if (over >= best.over) continue;
+    best.lean = lean;
+    best.over = over;
+  }
+  benchPlaces.set(style, best);
+  return best;
+}
+
 /** Seat `seat` at `p`, leaned back `lean` past the seat's own recline (rad), scaled `sx` across and `sz` deep. */
 function place(seat: PartSeat, x: number, y: number, z: number, lean = 0, sx = 1, sz = 1): void {
   seat.position.set(x, y, z);

@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
-import { roofAt } from "../vehicle/car-mesh.ts";
+import { roofAt, sampleSlice } from "../vehicle/car-mesh.ts";
+import { seatCount } from "../vehicle/car-seats.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { carInState, flattenRoof } from "../vehicle/drawn-body.test-util.ts";
 import { driverSeat } from "../vehicle/interior.ts";
@@ -187,20 +188,12 @@ function meshNearRays(mesh: THREE.Mesh, points: readonly THREE.Vector3[], direct
 }
 
 /**
- * The least room (m) between slot 0's head (every build's, hair and cap too) and the drawn roof's inner face over it along the car's
+ * The least room (m) between the head in `slot` (every build's, hair and cap too) and the drawn roof's inner face over it along the car's
  * up, and where. A head with no roof skin over it is measured from above against everything the car draws outside its cabin (the
  * glass too): minus how far under the first face met it stands, so a head through the roof counts against it.
  */
-function headRoom(car: DeformableCar, drivers: SeatedDrivers): { least: number; at: string } {
-  const geo = seatedGeometry();
-  const bones = geo.getAttribute(BONES_ATTRIBUTE);
-  const shapes = ["position", SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE].map((name) => geo.getAttribute(name));
-  const heads: THREE.Vector3[] = [];
-  const rest = new THREE.Vector3();
-  for (let i = 0; i < bones.count; i++) {
-    if (bones.getX(i) !== HEAD_BONE) continue;
-    for (const shape of shapes) heads.push(drivers.mesh.partPoint(0, HEAD_BONE, rest.set(shape.getX(i), shape.getY(i), shape.getZ(i)), new THREE.Vector3()));
-  }
+function headRoom(car: DeformableCar, drivers: SeatedDrivers, slot = 0): { least: number; at: string; underRoof: number } {
+  const heads = headPoints(drivers, slot);
   const e = car.group.matrixWorld.elements;
   const up = new THREE.Vector3(e[4], e[5], e[6]).normalize();
   const down = up.clone().negate();
@@ -211,6 +204,7 @@ function headRoom(car: DeformableCar, drivers: SeatedDrivers): { least: number; 
   });
   const ray = new THREE.Raycaster();
   let least = Infinity;
+  let underRoof = Infinity;
   let at = "";
   for (const v of heads) {
     // Up, the first face met is the headliner's (it faces in).
@@ -218,9 +212,45 @@ function headRoom(car: DeformableCar, drivers: SeatedDrivers): { least: number; 
     const over = ray.intersectObject(roofSkin, false)[0];
     ray.set(v.clone().addScaledVector(up, 3), down);
     const room = over ? over.distance : 3 - (ray.intersectObjects(shell, false)[0]?.distance ?? Infinity);
+    if (over) underRoof = Math.min(underRoof, room);
     if (room < least) [least, at] = [room, v.toArray().map((x) => x.toFixed(3)).join()];
   }
-  return { least, at };
+  return { least, at, underRoof };
+}
+
+/** Every point of every build's head, hair and cap in `slot` (world). */
+function headPoints(drivers: SeatedDrivers, slot: number): THREE.Vector3[] {
+  const geo = seatedGeometry();
+  const bones = geo.getAttribute(BONES_ATTRIBUTE);
+  const shapes = ["position", SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE].map((name) => geo.getAttribute(name));
+  const heads: THREE.Vector3[] = [];
+  const rest = new THREE.Vector3();
+  for (let i = 0; i < bones.count; i++) {
+    if (bones.getX(i) !== HEAD_BONE) continue;
+    for (const shape of shapes) heads.push(drivers.mesh.partPoint(slot, HEAD_BONE, rest.set(shape.getX(i), shape.getY(i), shape.getZ(i)), new THREE.Vector3()));
+  }
+  return heads;
+}
+
+/** How many of the outermost points of the upper head in `slot` (its crown, and up and to the back, the front and the sides) are cut off from between the front heads by something the car draws outside its cabin, its roof, a pane or a pillar: 0 when the head is in the car. His nape may rest on the parcel shelf. */
+function headOutside(car: DeformableCar, drivers: SeatedDrivers, slot: number): number {
+  const heads = headPoints(drivers, slot);
+  const toCabin = car.interior.matrixWorld.clone().invert();
+  const between = drivers.mesh.partPoint(0, HEAD_BONE, new THREE.Vector3(...PARTS[HEAD_BONE]!.c), new THREE.Vector3()).applyMatrix4(toCabin).setX(0).applyMatrix4(car.interior.matrixWorld);
+  const shell: THREE.Object3D[] = [];
+  car.group.traverseVisible((o) => {
+    if (o instanceof THREE.Mesh && !car.interior.getObjectById(o.id)) shell.push(o);
+  });
+  const ray = new THREE.Raycaster();
+  let outside = 0;
+  for (const [across, along] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, -1]] as const) {
+    const way = new THREE.Vector3(across, 1, along);
+    const outermost = heads.reduce((best, point) => (point.dot(way) > best.dot(way) ? point : best));
+    ray.set(between, outermost.clone().sub(between).normalize());
+    ray.far = outermost.distanceTo(between);
+    if (ray.intersectObjects(shell, false).length > 0) outside++;
+  }
+  return outside;
 }
 
 describe("given the seated driver's drawn figure", () => {
@@ -316,7 +346,8 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     // The hips say which seat she is on: a child's chest leans back less far from them than a grown-up's.
     const { front, rear } = CAR_STYLES.sedan.seats;
     expect(front[2] - rear![1], "control: the bench is behind the front seats (m)").toBeGreaterThan(0.4);
-    for (const [slot, who, across, along] of [[0, "the driver", front[0], front[2]], [1, "beside her", -front[0], front[2]], [2, "the child on the bench, on the far side", -front[0], rear![1]]] as const) {
+    // The bench is 5 cm narrower a side than the front row.
+    for (const [slot, who, across, along] of [[0, "the driver", front[0], front[2]], [1, "beside her", -front[0], front[2]], [2, "the child on the bench, on the far side", 0.05 - front[0], rear![1]]] as const) {
       const hips = drivers.mesh.partPoint(slot, 0, joint(5).add(joint(7)).multiplyScalar(0.5), new THREE.Vector3()).applyMatrix4(toCabin);
       expect(hips.x, `${who}: across the car (m)`).toBeCloseTo(across, 2);
       expect(hips.z, `${who}: along the car (m)`).toBeCloseTo(along, 2);
@@ -328,7 +359,7 @@ describe("given a car of the open world's with one of the city's at its wheel, o
   });
 
   // mutation: sed -i '/^    this.mesh.sizeAbout(s, _p.x, _p.y, _p.z);/d' src/game/present/seated-drivers.ts
-  test("when one of them is a child, then she is drawn as small as she is on foot, sat on the same cushion, and a grown-up who sits there after her is not", () => {
+  test("when one of them is a child, then she is drawn as small as she is on foot, sat on a booster on the same cushion, and a grown-up who sits there after her is not", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
     car.spawn(0, 0, 0);
     car.group.updateMatrixWorld(true);
@@ -346,10 +377,55 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     expect(CHILD_SIZE, "control: a four-year-old is far from grown").toBeLessThan(0.7);
     expect(child.size, "the child's size").toBeCloseTo(CHILD_SIZE, 5);
     expect(grown.size, "the grown-up's after her").toBe(1);
-    // The hip joint is 7.5 cm over the cushion on a grown-up, her share of that on her.
-    expect(grown.hip - child.hip, "her hip is this much lower (m)").toBeCloseTo((1 - CHILD_SIZE) * 0.075, 2);
+    // The hip joint is 7.5 cm over the cushion on a grown-up, her share of that on her, and the booster is 12 cm high.
+    const cushion = new THREE.Vector3(0, CAR_STYLES.sedan.seats.rear![0] - 0.075, 0).applyMatrix4(car.interior.matrixWorld).y;
+    expect(child.hip - cushion, "her hip is this far over the cushion (m)").toBeCloseTo(CHILD_SIZE * 0.075 + 0.12, 2);
+    expect(grown.hip - cushion, "a grown-up's (m)").toBeLessThan(0.08);
     drivers.dispose();
   });
+});
+
+describe("given a car of every body with somebody in each seat but the driver's", () => {
+  /** `id`'s car at rest with somebody `age` years old in every seat but the driver's, from slot 1 on. */
+  const withPassengers = (id: (typeof CAR_STYLE_IDS)[number], age: number): { car: DeformableCar; drivers: SeatedDrivers } => {
+    const { car } = seated(CAR_STYLES[id]);
+    const drivers = new SeatedDrivers(() => false);
+    const city = { occupantAt: (_car: number, seat: number) => 60 + seat, lookOf: (resident: number) => ({ ...driverLook(3, resident), age }) };
+    drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(3, 1.5, 0));
+    expect(drivers.mesh.count, "control: every seat is taken").toBe(seatCount(CAR_STYLES[id]));
+    return { car, drivers };
+  };
+  const GROWN = 35;
+  /** A child of four is about 1.05 m tall: on a booster the top of her skull is over the window sill (at least this far, m; her hair comes on top), her eyes are not. */
+  const CHILD = 4;
+  const SEEN = 0.01;
+
+  for (const id of CAR_STYLE_IDS) {
+    // mutation: sed -i '/^    if (isOnBench) drop.down = /d' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/bench === null ? -driverSeat(style).recline : -bench.lean;/-driverSeat(style).recline;/' src/game/vehicle/seat-body.ts
+    // mutation: sed -i 's/^const BENCH_INBOARD = 0.05;/const BENCH_INBOARD = 0;/' src/game/vehicle/car-seats.ts
+    test(`when grown-ups sit in the ${id}, then every build's crown, cap and hair stand at least ${ROOF_CLEAR * 100} cm under the drawn roof's inner face, on the bench too: none through the roof or the back glass`, () => {
+      const { car, drivers } = withPassengers(id, GROWN);
+      for (let slot = 1; slot < drivers.mesh.count; slot++) {
+        expect(headRoom(car, drivers, slot).underRoof, `seat ${slot}: his head under the drawn roof (m)`).toBeGreaterThanOrEqual(ROOF_CLEAR);
+        expect(headOutside(car, drivers, slot), `seat ${slot}: points of his head outside the car`).toBe(0);
+      }
+      drivers.dispose();
+    });
+
+    // mutation: sed -i 's/^const BOOSTER = { under: 0.75, high: 0.12 } as const;/const BOOSTER = { under: 0.75, high: 0 } as const;/' src/game/present/seated-drivers.ts
+    test(`when children of four sit in the ${id}, then the top of each one's head shows over the window sill, and it is under the roof`, () => {
+      const { car, drivers } = withPassengers(id, CHILD);
+      const { toCabin } = seated(CAR_STYLES[id]);
+      const [, height] = PARTS[HEAD_BONE]!.h;
+      for (let slot = 1; slot < drivers.mesh.count; slot++) {
+        const crown = drivers.mesh.partPoint(slot, HEAD_BONE, new THREE.Vector3(...PARTS[HEAD_BONE]!.c).add(new THREE.Vector3(0, height, 0)), new THREE.Vector3()).applyMatrix4(toCabin);
+        expect(crown.y - sampleSlice(crown.z, CAR_STYLES[id].profile).yBelt, `seat ${slot}: her head over the sill (m)`).toBeGreaterThan(SEEN);
+        expect(headRoom(car, drivers, slot).underRoof, `seat ${slot}: under the drawn roof (m)`).toBeGreaterThanOrEqual(ROOF_CLEAR);
+      }
+      drivers.dispose();
+    });
+  }
 });
 
 describe("given the seated drivers' batch and two cars", () => {
