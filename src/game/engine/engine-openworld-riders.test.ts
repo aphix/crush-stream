@@ -13,13 +13,15 @@ import { OnFootRig } from "./engine-onfoot.test-util.ts";
 /** Seconds the traffic needs to stand its first cars, and the longest until one of them sets out about town. */
 const SETTLE_S = 3;
 const SETS_OUT_WITHIN_S = 120;
-/** How far (m) ahead of the player's own car, in its lane, the car with people in it is stood. */
+/** Each row's car with people in it is stood this far (m) ahead of the last one's, the first of the player's own, in his lane: a wreck stays where it is. */
 const AHEAD_M = 9;
 const GROWN_UP = 18;
 /** The people of a sedan's four seats leave it within this long (s) once it stands. */
 const ALL_OUT_S = 4;
 
 let rig: OnFootRig;
+/** Cars `carWith` has stood. */
+let stoodCars = 0;
 const world = () => rig.engine["openWorld"];
 const traffic = () => world()["traffic"]!;
 const crowd = () => world()["crowd"]!;
@@ -48,8 +50,8 @@ function carWith(count: number): { id: number; inside: number[] } {
   const inside = somebodies(count);
   const own = rig.cars()[0]!.group;
   const { index } = traffic().spawnDrivenCar(inside[0]!, traffic().nearestSpot(own.position.x, own.position.z), traffic().nearestSpot(own.position.x + 80, own.position.z))!;
-  const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
-  rig.cars()[index]!.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
+  const ahead = new THREE.Vector3(0, 0, AHEAD_M * ++stoodCars).applyQuaternion(own.quaternion);
+  rig.cars()[index]!.spawnFacing(own.position.x + ahead.x, own.position.z + ahead.z, Math.atan2(ahead.x, ahead.z), 0);
   const gone = new Set<number>();
   people().at = (owner, seat) => {
     const who = owner === inside[0] ? (inside[seat] ?? -1) : -1;
@@ -76,8 +78,9 @@ function crash(id: number): void {
   rig.engine["throwDriver"](e, rig.cars());
 }
 
-function figures(): number {
-  return rig.engine["ragdolls"]["dolls"].filter((doll) => doll?.live).length;
+/** Dummies out that car `id` threw or ran down. */
+function dummiesOf(id: number): number {
+  return rig.engine["ragdolls"]["dolls"].filter((doll) => doll?.live && doll.car === id).length;
 }
 
 /** How often the log has an event of `kind` about `subject`. */
@@ -93,12 +96,11 @@ describe("given a resident's car with three people in it", () => {
   it("when a crash throws its driver out, then he lies there run down, as the one dummy that flew, and the two others get out by themselves and walk away", () => {
     const { id, inside } = carWith(3);
     const [driver, beside, behind] = inside as [number, number, number];
-    const before = figures();
     crash(id);
     rig.run(0.1);
     expect(people().occupantAt(id, SEAT_DRIVER), "at the wheel").toBe(-1);
     expect(told(EVENT_KIND.knock, driver), "he is told of as run down").toBe(1);
-    expect(figures(), "figures that fly").toBe(before + 1);
+    expect(dummiesOf(id), "dummies that flew out of it").toBe(1);
     expect(world()["shared"]!.dummy(driver), "the dummy is his").toBe(rig.engine["ragdolls"].thrownSlot(id));
     rig.run(ALL_OUT_S);
     for (const rider of [beside, behind]) {
