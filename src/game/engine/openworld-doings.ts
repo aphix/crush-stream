@@ -31,7 +31,7 @@ type DoingsWorld = {
   crowdSeconds(): number;
   /** The pool slot of the body that stands for player `car`, -1 for none, and that body's world. */
   slotOf(car: number): number;
-  host: Pick<BodyHost, "torso" | "veil"> | null;
+  host: Pick<BodyHost, "torso" | "veil" | "leap"> | null;
   /** A hand is on animal `civilian` for `seconds` (0: it lets go) from (x, z), and it likes it or not. */
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
 };
@@ -64,7 +64,7 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none) return true;
+    if (doing === DOING.none || doing === DOING.leap) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
@@ -111,6 +111,7 @@ export class OpenWorldDoings {
         continue;
       }
       this.hold(car);
+      this.leaps(car);
       this.act(car);
       this.seen[car] = 1;
     }
@@ -141,12 +142,21 @@ export class OpenWorldDoings {
     use[car] = isTasted(id) ? throughUse(id, this.usedFor[car]!) : 0;
   }
 
+  /** His body goes through the leap his record has him in, and comes down when it has him in none. */
+  private leaps(car: number): void {
+    const { players, host } = this.world;
+    const slot = this.world.slotOf(car);
+    if (slot < 0 || host === null) return;
+    const place = players.armsPlace[car]!;
+    host.leap(slot, place, players.doing[car] === DOING.leap && place.posture === BODY_POSTURE.stand ? players.doingAt[car]! : -1);
+  }
+
   /** His figure begins what his record says he does, carries it on, and gets up once the record says another thing. */
   private act(car: number): void {
     const { players } = this.world;
     const place = players.armsPlace[car]!;
     const doing = place.posture === BODY_POSTURE.stand ? players.doing[car]! : DOING.none;
-    const now = doing === DOING.none || doing === DOING.claim ? -1 : doing * TARGETS + players.doingAt[car]!;
+    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap ? -1 : doing * TARGETS + players.doingAt[car]!;
     const figure = this.figures[car]!;
     if (now < 0) this.ran[car] = -1;
     if (!figure.active && now >= 0 && now !== this.ran[car]) this.begin(car, doing, players.doingAt[car]!, now);

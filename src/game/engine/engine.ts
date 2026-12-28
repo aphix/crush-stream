@@ -83,7 +83,7 @@ import { LitterArt } from "../present/litter-art.ts";
 import { ServiceShells } from "../present/service-shells.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING, type BodyMotion } from "../net/body-codec.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
@@ -1586,7 +1586,9 @@ export class CrashEngine extends EngineGarage {
   private poseHandGun(dt: number): void {
     const { arms, hands, interact } = this.onFoot;
     this.openWorld.armsHeld(hands.held);
-    this.openWorld.ownDoes(interact.does(), interact.at);
+    const { walker } = this.ragdolls;
+    const leaps = walker.state === "leap";
+    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
     const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;

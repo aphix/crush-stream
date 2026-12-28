@@ -91,6 +91,8 @@ const HOLD_RATE = Math.sqrt(HOLD.stiffness / TOTAL_MASS);
 const HOP_ON = 0.5;
 /** A floor the walk knows and one the dummies' world has are the same within this (m). */
 const SAME_FLOOR = 0.15;
+/** A course's wall stops him this far (m) off, his chest's depth and a hand, when his body does not meet it. */
+const WALL_CLEAR = 0.25;
 /** The first of his limbs' parts (`PARTS`): the torso and the head come before. */
 const FIRST_LIMB = 2;
 /** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
@@ -154,6 +156,8 @@ export class Walker {
   /** What he does off the ground, and how he holds himself there. */
   readonly leap = new Leap(this.reach);
   private readonly leapPose = new LeapPose();
+  /** He has been off the ground since he was stood up. */
+  private leapt = false;
   /** A leap is asked for: the next frame starts it. */
   private leaping = false;
   /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
@@ -161,6 +165,9 @@ export class Walker {
   /** His limbs meet nothing now (`limbsPass`). */
   private passing = false;
   private landing = 0;
+  /** Another player's walker in a leap of his: the leap (`Leap.word`, -1: none) and where his own machine has him (x, y, z and velocity). */
+  private told = -1;
+  private readonly toldAt = new Float64Array(6);
   private readonly ride = new Float64Array(2);
   private readonly feet = new FootLocks();
   private doll: Doll | null = null;
@@ -310,6 +317,20 @@ export class Walker {
     this.leaves();
   }
 
+  /** Another player's walker: on his own machine he is in the leap `word` (`Leap.word`) at `to`, or, -1, in none any more: then he comes down here by himself. */
+  mirrors(to: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, word: number): void {
+    if (this.doll === null || (word < 0 && this.told < 0)) return;
+    if (word < 0) this.leap.comesDown();
+    else if (this.state === "stand") this.fall(to.vx, to.vz);
+    this.told = this.state === "leap" ? word : -1;
+    this.toldAt[0] = to.x;
+    this.toldAt[1] = to.y;
+    this.toldAt[2] = to.z;
+    this.toldAt[3] = to.vx;
+    this.toldAt[4] = to.vy;
+    this.toldAt[5] = to.vz;
+  }
+
   /** What his hands are free to do (`HANDS`). */
   private get freeHands(): number {
     if (this.held === HELD.none) return HANDS.both;
@@ -333,6 +354,7 @@ export class Walker {
   /** Off the ground: `leap` has him from here. */
   private leaves(): void {
     this.state = "leap";
+    this.told = -1;
     this.leaping = this.gripping = false;
     this.leapPose.begin(this.loco.pitch, this.loco.roll);
   }
@@ -368,7 +390,7 @@ export class Walker {
     if (this.state === "stand") this.leavesGround();
     if (this.state === "leap") this.fly(doll, step);
     // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
-    if (this.up && this.state === "stand") this.walk(doll, step, out, at);
+    if (this.state === "stand") this.walk(doll, step, out, at);
     this.steer(step);
     this.driveGimbal(upright);
     this.driveMotors(step);
@@ -422,10 +444,20 @@ export class Walker {
     this.feet.shift(ride[0]! * dt, 0, ride[1]! * dt, dt);
   }
 
+  /** He has leapt since he was stood up, so he may stand higher than a course's wall, where nothing his body meets keeps him in: he stops at it. */
+  private staysIn(dt: number): void {
+    if (!this.leapt || this.loco.speed === 0) return;
+    const x = this.anchorPos[0]!;
+    const z = this.anchorPos[2]!;
+    const way = WALL_CLEAR + this.loco.speed * dt;
+    if (this.reach.walled(x, z, x + detSin(this.loco.yaw) * way, z + detCos(this.loco.yaw) * way)) this.loco.speed = this.loco.accel = 0;
+  }
+
   /** Off the ground: the frame follows the leap, his limbs its pose, until he has a floor under his feet or his legs give. */
   private fly(doll: Doll, dt: number): void {
     const { leap } = this;
-    const end = leap.step(dt, doll.cur, this.heading, this.command);
+    if (this.told >= 0) leap.mirror(dt, this.toldAt, this.told, this.floor.level);
+    const end = this.told >= 0 ? LEAP_END.none : leap.step(dt, doll.cur, this.heading, this.command);
     if (end === LEAP_END.felled) {
       this.drop();
       return;
@@ -435,8 +467,7 @@ export class Walker {
       return;
     }
     this.limbsPass(leap.rounds);
-    this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets);
-    this.gait.rates.fill(0);
+    this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets, this.gait.rates);
     if (this.hold !== null) this.heldArm();
     this.moveAnchor(dt, leap.at);
   }
@@ -454,6 +485,7 @@ export class Walker {
     this.gait.touchDown(-leap.speed[1]!, pitch, loco.speed, leap.lead);
     this.anchorVel.set(leap.speed);
     this.landing = LANDING_S;
+    this.leapt = true;
     this.stagger(left);
   }
 
@@ -594,6 +626,7 @@ export class Walker {
     this.rides(dt);
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
+    this.staysIn(dt);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);

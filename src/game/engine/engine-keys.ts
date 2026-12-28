@@ -15,6 +15,8 @@ export const SEAT_KEYS = {
   onFoot: "Enter",
   /** GTA's get in / get out, also the walker's control in the open world (the quality key `KeyF` goes there). */
   onFootOpenWorld: "KeyF",
+  /** On foot in any scene: a jump, a vault or a climb by what is ahead (the pad's is RB). At the wheel the key is the handbrake. */
+  jump: "Space",
   stepOut: "Escape",
   lookBack: "Backquote",
   mouseLook: "Semicolon",

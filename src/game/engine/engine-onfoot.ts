@@ -3,7 +3,7 @@ import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { DriverSeat } from "../vehicle/car-drive.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
-import { blankStrike, fell, runsDown } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, footing, runsDown } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
@@ -81,7 +81,7 @@ interface OnFootHost extends InteractHost {
 /** The control that gets him out and in: F or Enter on the keyboard (F only in the open world; `SEAT_KEYS.onFoot`), Y (Triangle) on the pad. Neither drives, steers or switches a scene. */
 const ON_FOOT_BUTTON = 1 << PAD_BUTTON.north;
 /** Keys the car's seat uses that mean nothing on foot (and would pause, reset or switch cars under his feet). */
-const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar, ...SEAT_KEYS.camera];
+const SWALLOWED_KEYS: readonly string[] = [SEAT_KEYS.jump, SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar, ...SEAT_KEYS.camera];
 const BACK_BUTTON = 1 << PAD_BUTTON.back;
 /** The pad's View button (Back, Share, Create: GTA's): the on-foot views out of the seat. In a race Back pauses, so there B (Circle) is View. */
 const VIEW_BUTTON = 1 << PAD_BUTTON.back;
@@ -94,6 +94,9 @@ const SWALLOWED_BUTTONS = BACK_BUTTON | RACE_VIEW_BUTTON | (1 << PAD_BUTTON.lb) 
 /** The touch strip's View and Weapon buttons raise B and RB; no pad is asked for them. */
 const TOUCH_VIEW_BUTTON = RACE_VIEW_BUTTON;
 const TOUCH_WEAPON_BUTTON = 1 << PAD_BUTTON.rb;
+/** The jump: the pad's RB, and a button of its own on a touch screen, whose Weapon raises RB. */
+const JUMP_BUTTON = 1 << PAD_BUTTON.rb;
+const TOUCH_JUMP_BUTTON = 1 << PAD_BUTTON.r3;
 /** Let go is the pad's B while there is an object to let go of (else B is View), and a button of its own on a touch screen, whose View raises B. */
 const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
 const TOUCH_LET_GO_BUTTON = 1 << PAD_BUTTON.lt;
@@ -431,9 +434,17 @@ export class OnFootDirector {
       this.cycleView();
       return true;
     }
+    if (e.code === SEAT_KEYS.jump) this.jump();
     if (e.code === SEAT_KEYS.reset && this.resetsToCar) return false;
     if (!this.flow.active || !SWALLOWED_KEYS.includes(e.code)) return false;
     return e.code !== SEAT_KEYS.stepOut || !this.host.racing();
+  }
+
+  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
+  private jump(): void {
+    if (this.flow.phase !== "onFoot" || this.interact.busy) return;
+    const { walker } = this.host.ragdolls;
+    if (!walker.jump()) walker.ask();
   }
 
   /** Whether the let-go control is among the buttons `pressed`: the pad's B or the touch strip's own. */
@@ -448,6 +459,7 @@ export class OnFootDirector {
     // The poll has already consumed the touch pad's `tapped`: only a finger still down marks a press as the touch strip's.
     const touched = this.host.touch.held;
     if (this.armed() && (pressed & touched & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
+    if ((pressed & ~touched & JUMP_BUTTON) !== 0 || (pressed & touched & TOUCH_JUMP_BUTTON) !== 0) this.jump();
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
     const interacts = this.armed() && (pressed & INTERACT_BUTTON) !== 0 && !this.host.cableOut();
     if (interacts) this.interact.press();
@@ -607,8 +619,9 @@ export class OnFootDirector {
     const ground = activeGround().heightAt(_torso.x, _torso.z, _torso.y);
     if (ground === NO_FLOOR) return;
     const cars = this.host.cars();
+    const feet = footing(_torso.y, ground);
     for (let i = 0; i < cars.length; i++) {
-      if (!runsDown(cars[i]!, _torso.x, _torso.z, ground)) continue;
+      if (!runsDown(cars[i]!, _torso.x, _torso.z, feet)) continue;
       ragdolls.knockWalker(fell(cars[i]!, i, -1, _torso.x, ground, _torso.z, detSin(walker.facing), detCos(walker.facing), this.strike));
       return;
     }
