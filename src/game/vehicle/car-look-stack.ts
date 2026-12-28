@@ -199,9 +199,12 @@ export function carLookOf(node: NodeMaterial): CarLook {
   return look;
 }
 
-/** The mesh's attribute `name` as an interpolated varying, or 0 where the geometry has none (an unbound attribute reads 0 in WebGL). */
+/**
+ * The mesh's attribute `name` as an interpolated varying, or 0 where the geometry has none (an unbound attribute reads 0 in WebGL). That 0 is a variable: a sum of literals round a `smoothstep` has no
+ * type for Firefox, which refuses the shader and leaves the mesh undrawn.
+ */
 export function geometryFloat(name: string): Scalar {
-  return Fn((builder) => (builder.geometry.hasAttribute(name) ? varying(attribute(name, "float")) : float(0)))();
+  return Fn((builder) => (builder.geometry.hasAttribute(name) ? varying(attribute(name, "float")) : float(0).toVar()))();
 }
 
 export function geometryVec2(name: string): Value<"vec2"> {
