@@ -240,6 +240,22 @@
     }
   },
   {
+    "name": "activity_handsUp",
+    "description": "standing with both hands up before a cop. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_hit",
     "description": "taking a hit (a 0.9 s clip). Read by ai/civilians/society-activity.ts#readFight, ai/civilians/civilian-crowd.ts#writeActivity.",
     "parameters": {
@@ -729,6 +745,27 @@
     }
   },
   {
+    "name": "event_arrestCar",
+    "description": "the patrol car for an arrested resident and her cop has come, or none does.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_arrestRide",
     "description": "an arrested resident and her cop start getting into a patrol car.",
     "parameters": {
@@ -918,6 +955,27 @@
     }
   },
   {
+    "name": "event_gotAway",
+    "description": "the police lost a suspect. Applied by ai/civilians/society-chase.ts#applyGotAway.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_jaywalk",
     "description": "the police arrested a jaywalker. Applied by ai/civilians/society-reactions.ts#applyJaywalk.",
     "parameters": {
@@ -1002,8 +1060,92 @@
     }
   },
   {
+    "name": "event_outOfCar",
+    "description": "someone was put out of a car, or left it in the road. Applied by ai/civilians/society-out-of-car.ts#applyOutOfCar, ai/civilians/society-alarm.ts#alarmAt.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_outWay",
+    "description": "the walk node someone out of a car makes for. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_ran",
+    "description": "a suspect ran from the police. Applied by ai/civilians/society-chase.ts#applyRan, ai/civilians/society-reactions.ts#releaseFightPartner.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_resisted",
+    "description": "a suspect fought the cop who laid hands on her. Applied by ai/civilians/society-chase.ts#applyResisted.",
     "parameters": {
       "type": "object",
       "properties": {

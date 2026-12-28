@@ -510,7 +510,7 @@ export class OpenWorldDirector {
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
-    this.people = new CarPeople(() => ports.seatTable());
+    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1);
     this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({

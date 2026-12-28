@@ -135,6 +135,17 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   });
 });
 
+describe("given a patrol car that drives somebody under arrest to the station", () => {
+  // mutation: sed -i 's/^    if (seat === CUSTODY_SEAT \&\& this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);/    void CUSTODY_SEAT;/' src/game/engine/engine-openworld-car-people.ts
+  it("when its seats are asked about, then she has the one behind on the far side, that seat is taken, and no other seat and no other car has anybody", () => {
+    const table = new SeatTable();
+    const people = new CarPeople(() => table, (car) => (car === 12 ? 88 : -1));
+    expect([0, 1, 2, 3].map((seat) => people.occupantAt(12, seat)), "the patrol car's seats").toEqual([-1, -1, -1, 88]);
+    expect(people.takenMask(12), "its taken seats").toBe(0b1000);
+    expect(people.takenMask(13), "another car's").toBe(0);
+  });
+});
+
 describe("given a car with somebody of the city's in the back and one beside the wheel", () => {
   /** A stand-in for the car: how fast it goes, whether it still runs, and who in it cannot get out by herself. */
   function scene(speed: number, wrecked: boolean, slumped = -1) {

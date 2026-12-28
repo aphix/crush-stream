@@ -5,8 +5,7 @@ import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
 import { CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, JAYWALK_GIVE_UP_SECONDS, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FLEE_SPEED_MIN, FLEE_SPEED_SPAN, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, PATROL_COPS, HIDE_ARRIVE, HIDE_SEARCH_REACH, MAX_SUBJECTS, POLL_EVERY_STEPS, SEARCH_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
-import { crimeDraw } from "./crime-draw.ts";
+import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
@@ -15,6 +14,7 @@ import { Flight } from "./flight.ts";
 import { COP_MODE, FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { FootWalkers } from "./foot-walkers.ts";
+import { Suspects } from "./suspects.ts";
 import type { CrossingSignals, FootArrestPorts, LawPorts, LawSenses, LineOfSight, OffenceSource, OtherCopsSee, Spot, Walk } from "./offence-source.ts";
 
 /** What the patrol cars need of the cases: to hear of them, to be let go when their case no longer needs them, and the cars themselves (null: the law is on foot) for the arrested to be driven to the station in. */
@@ -24,12 +24,14 @@ interface LawHooks {
   cars(): PatrolCars | null;
   /** The cars an arrest rides in: the patrol cars, or on a client the host's (`ArrestRides`); null: none. */
   rides(): ArrestCars | null;
+  /** A suspect put foot cop `cop` down in a fight, along (dirX, dirZ). */
+  copBeaten(cop: number, dirX: number, dirZ: number): void;
 }
 
 /**
  * The law on foot. Cops patrol the sidewalks; when the society holds a crime or a fight against someone (`OffenceSource`) the nearest free cops are called, run to the suspect (radio keeps them on
- * the suspect's trail), and a suspect who sees a cop (a clear sight line, not through a building) runs for a hiding place; a cop who reaches one lays hands on them and, the cuffs on, takes them to the police station, where the host's bust event is raised. Fighters get a warning
- * and a draw each whether they keep attacking: the ones who do are taken down. A free cop who sees a walker cross against the signal stops and takes them off the street. Nobody a car has run down is arrested. It advances on a fixed grid of crowd time, a pure function of (seed, society rows, clock), so peers agree.
+ * the suspect's trail while somebody has them in sight), and a suspect who sees a cop (a clear sight line, not through a building) does what is in them (`Suspects`): some run for a hiding place; a cop who reaches one lays hands on them and, the cuffs on, takes them to the police station, where the host's bust event is raised. Fighters get a warning
+ * first: the ones who fight on are taken down. A free cop who sees a walker cross against the signal stops and takes them off the street. Nobody a car has run down is arrested. It advances on a fixed grid of crowd time, a pure function of (seed, society rows, clock), so peers agree.
  */
 export class FootLaw {
   readonly walkers: FootWalkers;
@@ -43,8 +45,8 @@ export class FootLaw {
   private readonly source: OffenceSource;
   private readonly ports: LawPorts;
   private readonly hooks: LawHooks;
-  private readonly seed: number;
-  private readonly flight: Flight;
+  private readonly suspects: Suspects;
+  private readonly facing: Spot = { x: 0, z: 0 };
   private readonly graph: WalkGraph;
   private readonly lineOfSight: LineOfSight | null;
   private readonly signals: CrossingSignals | null;
@@ -64,12 +66,10 @@ export class FootLaw {
     this.walkers = new FootWalkers(map.graph, FOOT_COP_COUNT + MAX_SUBJECTS, senses.lineOfSight);
     this.cops = new FootCops(this.walkers, map.graph, finder, seed);
     this.table = new CaseTable(source.residentCount);
-    this.flight = new Flight(map, this.walkers, finder, this.table);
     this.graph = map.graph;
     this.source = source;
     this.ports = ports;
     this.hooks = hooks;
-    this.seed = seed;
     this.lineOfSight = senses.lineOfSight;
     this.signals = senses.signals;
     this.crossings = new CrossingWatch(map.graph);
@@ -78,10 +78,39 @@ export class FootLaw {
     this.arrests = new Arrests(this.walkers, this.cops, this.table, map.graph, stationOf(map), {
       raise: (caseIndex, slot) => this.raiseArrest(caseIndex, slot),
       cars: () => hooks.rides(),
-      rode: (slot, carIndex) => this.noteRide(slot, carIndex, true),
-      alighted: (slot, carIndex) => this.noteRide(slot, carIndex, false),
+      carComes: (slot, carIndex) => {
+        if (this.authority) this.ports.carComes(this.subjectOf(slot), carIndex, this.seconds);
+      },
+      rode: (slot, carIndex) => {
+        if (this.authority) this.ports.rode(this.subjectOf(slot), carIndex, this.seconds);
+      },
+      alighted: (slot, carIndex) => {
+        if (this.authority) this.ports.alighted(this.subjectOf(slot), carIndex, this.seconds);
+      },
     });
-    this.fights = new FightRules(this.table, this.cops, this.walkers, source, seed, this.stats);
+    this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
+    this.suspects = new Suspects(
+      { table: this.table, walkers: this.walkers, cops: this.cops, graph: map.graph, source, flight: new Flight(map, this.walkers, finder, this.table, source), fights: this.fights, arrests: this.arrests },
+      {
+        seconds: () => this.seconds,
+        stepIndex: () => this.stepIndex,
+        seen: (caseIndex, x, z) => this.caseCopSees(caseIndex, x, z) || (this.otherCopsSee?.(x, z, COP_SIGHT) ?? false),
+        ran: (resident) => {
+          if (this.authority) this.ports.ran(resident, this.seconds);
+        },
+        gotAway: (resident) => {
+          this.table.handledSpell[resident] = this.source.spellOf(resident);
+          if (this.authority) this.ports.gotAway(resident, this.seconds);
+        },
+        resisted: (resident) => {
+          if (this.authority) this.ports.resisted(resident, this.seconds);
+        },
+        copBeaten: (cop, dirX, dirZ) => hooks.copBeaten(cop, dirX, dirZ),
+        letGo: (slot) => this.letGo(slot),
+        lose: (slot) => this.lose(slot),
+      },
+      seed,
+    );
   }
 
   /** The foot walker of subject slot `slot`. */
@@ -298,15 +327,15 @@ export class FootLaw {
     table.kind[caseIndex] = kind;
     table.offenceTick[caseIndex] = spell;
     table.searched[caseIndex] = 0;
+    table.ranAt[caseIndex] = -Infinity;
     table.carHere[caseIndex] = 0;
     for (let index = 0; index < COPS_PER_CASE; index++) table.setCop(caseIndex, index, -1);
     this.stats.cases++;
   }
 
-  /** Takes up `resident` last seen at `spot`, running at a pace drawn from their own seed. */
+  /** Takes up `resident` last seen at `spot`. */
   private takeSubject(slot: number, resident: number, spot: Spot): void {
     this.table.take(slot, resident, this.seconds, spot.x, spot.z);
-    this.table.fleeSpeed[slot] = FLEE_SPEED_MIN + FLEE_SPEED_SPAN * crimeDraw(this.seed, CRIME_STREAM.flee, resident, 0);
   }
 
   /** The case's first subject's spot is where its foot cops are called to. */
@@ -372,7 +401,7 @@ export class FootLaw {
     this.aimCops(caseIndex);
     for (let index = 0; index < SUBJECTS_PER_CASE; index++) this.stepSubject(caseIndex, table.slotOf(caseIndex, index));
     if (table.phase[caseIndex] === CASE_PHASE.free) return;
-    if (table.kind[caseIndex] === CASE_KIND.fight) this.fights.step(caseIndex, this.seconds);
+    if (table.kind[caseIndex] === CASE_KIND.fight) this.fights.step(caseIndex, this.seconds, this.suspects);
     if (!table.active(table.slotOf(caseIndex, 0)) && !table.active(table.slotOf(caseIndex, 1))) this.closeCase(caseIndex);
   }
 
@@ -390,7 +419,7 @@ export class FootLaw {
       wanted = wanted || source.wanted(resident, tick);
     }
     if (table.kind[caseIndex] === CASE_KIND.fight && !brawling && wanted) table.kind[caseIndex] = CASE_KIND.crime;
-    return !wanted && !brawling;
+    return !wanted && !brawling && this.seconds - table.ranAt[caseIndex]! > RAN_HEARD_SECONDS;
   }
 
   /** A suspect a car ran down is in hospital: they are let go (the society has them), never arrested for it. */
@@ -432,10 +461,17 @@ export class FootLaw {
         if (!table.active(slot)) continue;
         const mode = table.mode[slot]!;
         const hide = table.hideNode[slot]!;
-        if (mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.gripped) {
-          cops.aimX[cop] = walkers.x[this.walkerOf(slot)]!;
-          cops.aimZ[cop] = walkers.z[this.walkerOf(slot)]!;
-        } else if (mode === SUBJECT_MODE.hidden && hide >= 0) {
+        if (mode === SUBJECT_MODE.fleeing && this.seconds - table.since[slot]! < STARTLED_SECONDS) {
+          cops.aimX[cop] = walkers.x[cop]!;
+          cops.aimZ[cop] = walkers.z[cop]!;
+          break;
+        }
+        const inSight = mode === SUBJECT_MODE.fleeing && this.seconds - table.seenAt[slot]! <= TRAIL_SECONDS;
+        if (inSight || mode === SUBJECT_MODE.gripped || mode === SUBJECT_MODE.surrendered || mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {
+          this.suspects.facingSpot(mode, walkers.x[this.walkerOf(slot)]!, walkers.z[this.walkerOf(slot)]!, walkers.x[cop]!, walkers.z[cop]!, this.facing);
+          cops.aimX[cop] = this.facing.x;
+          cops.aimZ[cop] = this.facing.z;
+        } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === 0) {
           cops.aimX[cop] = nodeX[hide]!;
           cops.aimZ[cop] = nodeZ[hide]!;
         } else {
@@ -448,102 +484,8 @@ export class FootLaw {
   }
 
   private stepSubject(caseIndex: number, slot: number): void {
-    switch (this.table.mode[slot]) {
-      case SUBJECT_MODE.atLarge:
-        this.stepAtLarge(caseIndex, slot);
-        break;
-      case SUBJECT_MODE.fleeing:
-        this.stepFleeing(caseIndex, slot);
-        break;
-      case SUBJECT_MODE.hidden:
-        this.stepHidden(caseIndex, slot);
-        break;
-      case SUBJECT_MODE.seizing:
-        this.stepSeizing(caseIndex, slot);
-        break;
-      case SUBJECT_MODE.gripped:
-        if (this.seconds - this.table.since[slot]! >= GRIP_SECONDS) this.completeBust(caseIndex, slot);
-        break;
-      default:
-    }
-  }
-
-  /** A suspect going about their day: a cop at arm's length takes them, a cop who has them in sight sends a criminal running. */
-  private stepAtLarge(caseIndex: number, slot: number): void {
-    const { table } = this;
-    const kind = table.kind[caseIndex]!;
-    if (kind === CASE_KIND.fight) return;
-    if (kind === CASE_KIND.jaywalk && (this.seconds - table.since[slot]! > JAYWALK_GIVE_UP_SECONDS || !this.source.onStreet(table.resident[slot]!, this.walk))) {
-      this.letGo(slot);
-      return;
-    }
-    const cop = this.cops.nearestOfCase(this.table, caseIndex, table.spotX[slot]!, table.spotZ[slot]!);
-    if (cop < 0) return;
-    if (this.cops.nearestGap <= BUST_REACH) {
-      this.placeAtSpot(slot);
-      this.startGrip(slot, cop);
-    } else if (kind === CASE_KIND.crime && this.caseCopSees(caseIndex, table.spotX[slot]!, table.spotZ[slot]!)) this.startFlee(caseIndex, slot);
-  }
-
-  private startFlee(caseIndex: number, slot: number): void {
-    this.placeAtSpot(slot);
-    this.table.mode[slot] = SUBJECT_MODE.fleeing;
-    this.table.since[slot] = this.seconds;
-    this.flight.plan(caseIndex, slot);
-  }
-
-  private stepFleeing(caseIndex: number, slot: number): void {
-    const { table, walkers } = this;
-    const walker = this.walkerOf(slot);
-    const hide = table.hideNode[slot]!;
-    if (hide >= 0 && hypot2(this.graph.nodeX[hide]! - walkers.x[walker]!, this.graph.nodeZ[hide]! - walkers.z[walker]!) <= HIDE_ARRIVE) {
-      table.mode[slot] = SUBJECT_MODE.hidden;
-      table.since[slot] = this.seconds;
-      walkers.place(walker, this.graph.nodeX[hide]!, this.graph.nodeZ[hide]!);
-      return;
-    }
-    if (!walkers.hasRoute(walker) || (this.stepIndex + slot) % FLEE_REPLAN_STEPS === 0) this.flight.plan(caseIndex, slot);
-    walkers.advance(walker, table.fleeSpeed[slot]! * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
-    const cop = this.cops.nearestOfCase(this.table, caseIndex, walkers.x[walker]!, walkers.z[walker]!);
-    if (cop >= 0 && this.cops.nearestGap <= BUST_REACH) this.startGrip(slot, cop);
-    else if (this.seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.lose(slot);
-  }
-
-  /** A hider is searched for once, when the first cop reaches the door; a find brings them out into that cop's hands, else the cops give up after `SEARCH_SECONDS`. */
-  private stepHidden(caseIndex: number, slot: number): void {
-    const { table, walkers } = this;
-    const walker = this.walkerOf(slot);
-    if (table.searched[caseIndex] === 0) {
-      for (let index = 0; index < COPS_PER_CASE; index++) {
-        const cop = table.copAt(caseIndex, index);
-        if (cop < 0 || this.cops.gapTo(cop, walkers.x[walker]!, walkers.z[walker]!) > HIDE_SEARCH_REACH) continue;
-        table.searched[caseIndex] = 1;
-        if (crimeDraw(this.seed, CRIME_STREAM.find, table.resident[slot]!, table.offenceTick[caseIndex]!) < FIND_CHANCE) {
-          this.startGrip(slot, cop);
-          return;
-        }
-        break;
-      }
-    }
-    if (this.seconds - table.since[slot]! >= SEARCH_SECONDS) this.lose(slot);
-  }
-
-  /** A fighter picked for arrest: the cop comes to them; one who keeps attacking is taken down at contact. */
-  private stepSeizing(caseIndex: number, slot: number): void {
-    const { table } = this;
-    const cop = this.cops.nearestOfCase(this.table, caseIndex, table.spotX[slot]!, table.spotZ[slot]!);
-    if (cop < 0 || this.cops.nearestGap > BUST_REACH) return;
-    this.placeAtSpot(slot);
-    if (table.forced[slot] === 1 && table.tookDown[slot] === 0) this.fights.takeDown(slot, cop);
-    this.startGrip(slot, cop);
-  }
-
-  private placeAtSpot(slot: number): void {
-    this.walkers.place(this.walkerOf(slot), this.table.spotX[slot]!, this.table.spotZ[slot]!);
-  }
-
-  private startGrip(slot: number, cop: number): void {
-    this.arrests.grip(slot, cop, this.seconds);
+    if (this.table.mode[slot] !== SUBJECT_MODE.gripped) this.suspects.step(caseIndex, slot);
+    else if (this.seconds - this.table.since[slot]! >= GRIP_SECONDS) this.completeBust(caseIndex, slot);
   }
 
   /** The cuffs are on: the cop leads the suspect away (a fighter thrown down is taken off the street at once). The host's arrest is raised at the station where the map has one, else here. */
@@ -572,11 +514,8 @@ export class FootLaw {
   }
 
   /** The host's word that the arrested of subject slot `slot` and her cop got into (`boarding`) or out of patrol car `carIndex`; a player on foot is named by `playerSubject`. */
-  private noteRide(slot: number, carIndex: number, boarding: boolean): void {
-    if (!this.authority) return;
-    const resident = this.table.isPlayerSlot(slot) ? playerSubject(this.table.actorOfSlot(slot)) : this.table.resident[slot]!;
-    if (boarding) this.ports.rode(resident, carIndex, this.seconds);
-    else this.ports.alighted(resident, carIndex, this.seconds);
+  private subjectOf(slot: number): number {
+    return this.table.isPlayerSlot(slot) ? playerSubject(this.table.actorOfSlot(slot)) : this.table.resident[slot]!;
   }
 
   /** Patrol car `carSlot` has come to the station: its riders get out at its door. */
@@ -604,7 +543,7 @@ export class FootLaw {
     for (let index = 0; index < SUBJECTS_PER_CASE; index++) {
       const slot = table.slotOf(caseIndex, index);
       const mode = table.mode[slot]!;
-      if (mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.hidden || mode === SUBJECT_MODE.gripped || isHeldMode(mode)) table.hold(table.resident[slot]!, this.seconds);
+      if (isHeldMode(mode) || (table.active(slot) && mode !== SUBJECT_MODE.atLarge && mode !== SUBJECT_MODE.seizing)) table.hold(table.resident[slot]!, this.seconds);
       table.free(slot);
     }
     for (let index = 0; index < COPS_PER_CASE; index++) {

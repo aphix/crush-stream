@@ -1,10 +1,10 @@
-import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS } from "./crime-constants.ts";
+import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import type { FootLaw } from "./foot-law.ts";
 
 /** The driver's door of a patrol car on the flat street the law walks: its seat's height and its floor's are what a cop and his suspect get in and out by. */
@@ -20,10 +20,15 @@ export function newCopPoses(): CrowdPoses {
   return poses;
 }
 
-/** Whether a suspect in `mode` is drawn by the law (running, gripped and not thrown down, led, boarding or alighting), where she is not the crowd's. */
+/** Whether a suspect in `mode` stands before the cop: her hands out, talking back, or fighting him. */
+function facesCop(mode: number): boolean {
+  return mode === SUBJECT_MODE.surrendered || mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting;
+}
+
+/** Whether a suspect in `mode` is drawn by the law (running, before the cop, gripped and not thrown down, led, boarding or alighting), where she is not the crowd's. */
 function drawnByLaw(mode: number, tookDown: number): boolean {
   if (mode === SUBJECT_MODE.gripped) return tookDown !== 1;
-  return mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.escorted || mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
+  return mode === SUBJECT_MODE.fleeing || facesCop(mode) || mode === SUBJECT_MODE.escorted || mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
 }
 
 /** Suspect `index` is given the patrol car's seat and floor, for the ride she may get into, and stands at the height of the stoop under her (`stoops`: none, the street's). The law walks her along the walk graph, where only a door's spur meets a stoop, so she is marked `onSpur`: the crowd keeps her on the steps and does not move her off them as it does a lane walker. */
@@ -45,7 +50,7 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
     const resident = table.resident[slot]!;
     if (resident < 0) continue;
     const mode = table.mode[slot]!;
-    if (mode === SUBJECT_MODE.hidden || mode === SUBJECT_MODE.conveyed || (mode === SUBJECT_MODE.gripped && table.tookDown[slot] === 1)) {
+    if (mode === SUBJECT_MODE.hidden || mode === SUBJECT_MODE.fallen || mode === SUBJECT_MODE.conveyed || (mode === SUBJECT_MODE.gripped && table.tookDown[slot] === 1)) {
       poses.shown[resident] = 0;
       continue;
     }
@@ -59,6 +64,7 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
     poses.speed[resident] = walkers.speed[walker]!;
     poses.partner[resident] = -1;
     if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, true, law.seconds + share * CRIME_STEP_SECONDS, poses, resident);
+    else if (mode === SUBJECT_MODE.fighting) writeBlow(law, slot, true, poses, resident);
     else writeArrestActivity(law, slot, suspectActivity(mode), poses, resident);
     standOnStoop(poses, resident, stoops);
   }
@@ -80,10 +86,25 @@ function atCarDoor(mode: number): boolean {
   return mode === SUBJECT_MODE.boarding || mode === SUBJECT_MODE.alighting;
 }
 
-/** What a suspect in `mode` acts away from the car: being cuffed, or cuffed. */
+/** What a suspect in `mode` acts away from the car: being cuffed, cuffed, holding out her hands or talking back. */
 function suspectActivity(mode: number): number {
   if (mode === SUBJECT_MODE.gripped) return ACTIVITY.cuffing;
+  if (mode === SUBJECT_MODE.surrendered) return ACTIVITY.handsUp;
+  if (mode === SUBJECT_MODE.arguing) return ACTIVITY.talk;
   return mode === SUBJECT_MODE.escorted ? ACTIVITY.cuffed : ACTIVITY.none;
+}
+
+/** The blows of a struggle, one every clip of `ACTIVITY.swing`: she (`suspect`) hits, he blocks, he hits, she takes it. */
+const BLOWS = { hers: [ACTIVITY.swing, ACTIVITY.block, ACTIVITY.swing, ACTIVITY.hit], his: [ACTIVITY.block, ACTIVITY.swing, ACTIVITY.block, ACTIVITY.swing] } as const;
+
+/** Pose `index` acts its side of the struggle of subject slot `slot` with a cop. */
+function writeBlow(law: FootLaw, slot: number, suspect: boolean, poses: CrowdPoses, index: number): void {
+  const clock = Math.max(0, law.seconds - law.table.since[slot]!);
+  const blow = Math.floor(clock / ACTIVITY_SECONDS.swing);
+  const side = suspect ? BLOWS.hers : BLOWS.his;
+  poses.activity[index] = side[blow % side.length]!;
+  poses.activityClock[index] = clock - blow * ACTIVITY_SECONDS.swing;
+  poses.activityLeft[index] = ACTIVITY_SECONDS.swing - poses.activityClock[index]!;
 }
 
 /** Pose `index` acts `activity` on the clock of subject slot `slot`'s phase (the grip, or the walk away): the grip's clips end with the cuffs, the walk's loop. */
@@ -110,6 +131,14 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
   }
   for (let slot = 0; slot < table.mode.length; slot++) {
     const mode = table.mode[slot]!;
+    if (mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {
+      const walker = law.walkerOf(slot);
+      const facer = cops.nearestOfCase(table, Math.floor(slot / SUBJECTS_PER_CASE), walkers.x[walker]!, walkers.z[walker]!);
+      if (facer < 0 || cops.nearestGap > BUST_REACH) continue;
+      if (mode === SUBJECT_MODE.fighting) writeBlow(law, slot, false, poses, facer);
+      else writeArrestActivity(law, slot, ACTIVITY.talk, poses, facer);
+      continue;
+    }
     const holder = table.holder[slot]!;
     if (holder < 0 || table.tookDown[slot] === 1) continue;
     if (mode === SUBJECT_MODE.gripped) writeArrestActivity(law, slot, ACTIVITY.arresting, poses, holder);

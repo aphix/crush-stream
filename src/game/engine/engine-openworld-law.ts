@@ -116,6 +116,10 @@ export class OpenWorldLaw {
         bust: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.bust, resident, seconds),
         jaywalked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.jaywalk, resident, seconds),
         copDown: (cop, seconds) => crowd.raiseEvent(EVENT_KIND.copDown, cop, seconds),
+        ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
+        gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
+        resisted: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.resisted, resident, seconds),
+        carComes: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestCar, resident, carIndex, seconds),
         rode: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestRide, resident, carIndex, seconds),
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
@@ -353,6 +357,11 @@ export class OpenWorldLaw {
   /** Draws the foot cops. */
   frame(eyeX: number, eyeZ: number, sight: SightField, wallDt: number): void {
     this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
+  }
+
+  /** The arrested resident on the back seat of police car `carIndex`, on her way to the station; -1 for none. She is drawn on foot again in the step it turns -1. */
+  riderOf(carIndex: number): number {
+    return this.scene.foot.arrests.riderOf(carIndex);
   }
 
   /** The pursuit strip's numbers for player `actor` on foot into `out`: see `PlayerLaw.chaseOf`. */

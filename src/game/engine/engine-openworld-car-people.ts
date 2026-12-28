@@ -19,6 +19,8 @@ import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
 const NAMELESS = -2;
+/** The seat of a patrol car somebody under arrest rides in: behind, on the far side from the driver. */
+const CUSTODY_SEAT = 3;
 /** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides; one after the other this far apart (s). */
 const STANDS_SPEED = 1;
 const LONGEST_SLIDE = 4;
@@ -33,6 +35,7 @@ type GetOut = (carIndex: number, seat: number) => boolean;
  */
 export class CarPeople {
   private readonly table: () => SeatTable;
+  private readonly inCustody: (carIndex: number) => number;
   private crowd: CivilianCrowd | null = null;
   private seats: CarsAboard | null = null;
   /** Host: by car, who drives it about town. */
@@ -44,8 +47,10 @@ export class CarPeople {
   /** By resident, her dress and what it was made from: another object once either changes (`SeatedDrivers` tells two looks apart by them). */
   private readonly dresses = new Map<number, { look: number; marks: number; dress: DriverLook }>();
 
-  constructor(table: () => SeatTable) {
+  /** `inCustody`: the resident a patrol car drives to the station, -1 for none (`OpenWorldLaw.riderOf`). */
+  constructor(table: () => SeatTable, inCustody: (carIndex: number) => number = () => NOBODY) {
     this.table = table;
+    this.inCustody = inCustody;
   }
 
   start(crowd: CivilianCrowd): void {
@@ -94,6 +99,7 @@ export class CarPeople {
 
   /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
   occupantAt(carIndex: number, seat: number): number {
+    if (seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);
     const table = this.table();
     const code = table.cityCar(carIndex);
     if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;

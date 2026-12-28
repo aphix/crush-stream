@@ -79,7 +79,7 @@ export class CrimeScene {
     this.ports = ports;
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
-    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
+    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
     this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot) }, ports.obstacles, ports.playerBustSeconds, seed);
   }
 
@@ -235,6 +235,15 @@ export class CrimeScene {
     this.law.knockCop(cop, seconds);
     this.copPoses.shown[cop] = 0;
     this.ports.copDown(cop, seconds);
+  }
+
+  /** A suspect put foot cop `cop` down with his fists, along (dirX, dirZ): the host's knock of him; a peer hears it. */
+  private beatCop(cop: number, dirX: number, dirZ: number): void {
+    if (!this.authority) return;
+    const { walkers } = this.law;
+    const x = walkers.x[cop]!;
+    const z = walkers.z[cop]!;
+    this.downCop(cop, felled(cop, x, Math.max(activeGround().heightAt(x, z), this.copPoses.feetY[cop]!), z, dirX, dirZ, blankStrike()), this.law.seconds);
   }
 
   /** Player `actor`'s punch from (x, z) along (dirX, dirZ): the nearest shown foot cop in reach and arc takes it, the law knows of the fight at once, and his `COP_KO_BLOWS`th blow puts the cop down. False when no cop was hit, or without authority. */

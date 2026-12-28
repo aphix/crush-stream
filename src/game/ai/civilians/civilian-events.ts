@@ -44,6 +44,7 @@ import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
+import { applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { clearCues } from "./society-cues.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -164,7 +165,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 }
 
 /** The kinds whose subject is a resident. */
-const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar]);
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 function subjectInRange(state: CityState, kind: number, subject: number): boolean {
@@ -261,6 +262,11 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
   else if (kind === EVENT_KIND.outOfCar) applyOutOfCar(state, subject, tick);
+  else if (kind === EVENT_KIND.ran) {
+    applyRan(state, subject, seconds);
+    releaseFightPartner(state, subject);
+  } else if (kind === EVENT_KIND.gotAway) applyGotAway(state, subject, seconds);
+  else if (kind === EVENT_KIND.resisted) applyResisted(state, subject, seconds);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */

@@ -66,8 +66,10 @@ function heldDoorOf(style: BodyStyle): HeldDoor {
 /** The doors of the bodies residents drive; a patrol car's is the sedan's. A pose names no body: her seat's height, 3 cm or more apart between these, tells whose door she is at. */
 export const HELD_DOORS: readonly HeldDoor[] = EVERYDAY_BODIES.map((id) => heldDoorOf(CAR_STYLES[id]));
 
-/** The far front seat of a patrol car is this far (m) across the cabin from its driver's: where a suspect rides beside her cop. */
-export const FAR_SEAT = 2 * CAR_STYLES.police.seats.front[0];
+/** The cabin is narrower at the back: a suspect sits this far (m) in from the bench's seat, or a stout one's arm is 11 cm through the side window. */
+const BENCH_IN = 0.11;
+/** Where a suspect rides: the far seat of a patrol car's back bench (seat 3), this far (m) across the cabin from its driver's seat and this far behind it. */
+export const FAR_BACK_SEAT = { across: 2 * CAR_STYLES.police.seats.front[0] - BENCH_IN, behind: CAR_STYLES.police.seats.front[2] - CAR_STYLES.police.seats.rear![1] } as const;
 
 /** Seconds into the clip (`ACTIVITY.carIn`, `ACTIVITY.carOut`) the door starts and stops opening, and starts and stops closing. */
 const DOOR_TIMES = {

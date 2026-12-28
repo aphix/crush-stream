@@ -19,6 +19,7 @@ import { FootWalkers } from "./foot-walkers.ts";
 import type { OffenceSource, Spot, Walk } from "./offence-source.ts";
 import { IDLE_FOOT_ARREST } from "./crime-fixture.test-util.ts";
 import { realMap, type RealMap } from "./real-map.test-util.ts";
+import { WILL } from "./suspect-will.ts";
 
 const real: RealMap = realMap();
 const station = stationOf(real.map);
@@ -76,12 +77,16 @@ class Scene {
       },
       knocked: () => false,
       reportDoneTick: () => 0,
+      nerveOf: () => {},
+      willOf: () => WILL.runs,
+      homeNode: () => -1,
+      isOpen: () => false,
     };
     this.law = new FootLaw(
       real.map,
       source,
-      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, rode: () => {}, alighted: () => {}, footChased: () => {}, footArrested: () => {}, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
-      { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null },
+      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, footChased: () => {}, footArrested: () => {}, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
+      { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null, copBeaten: () => {} },
       seed,
       { lineOfSight: sight ? real.sight : null, signals: null, otherCopsSee: null },
       12,
