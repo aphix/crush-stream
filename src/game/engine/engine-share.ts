@@ -307,8 +307,8 @@ export abstract class EngineShare extends EngineReel {
     const { search, hash } = window.location;
     const t = decodeShare(hash);
     const otherRoom = joinsRoom(t, this.shareState());
-    // A room's link names the room alone: whoever opens it keeps the renderer he has, unless the link names one.
-    const kind = otherRoom && rendererOfAddress(search, hash) === null ? this.rendererPick : t.gpu;
+    // A `#` that names no renderer keeps the one he has, as at a page load: Back to a scene he left before his pick, a room's link, a friend's on WebGL.
+    const kind = rendererOfAddress(search, hash) ?? this.rendererPick;
     // The engine built on the other renderer reads the whole `#` itself, its room too.
     if (this.takeRenderer(kind, otherRoom)) this.rendererPage?.build(kind);
     else this.arrive(t, false);

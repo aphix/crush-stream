@@ -101,16 +101,26 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
     expect(page.built[1]?.bar, "the bar at the second").toBe("#scene=press");
   });
 
-  it("when the bar is edited to name WebGPU and then to name none, then the page builds the engine on each, with the bar as it was typed", () => {
+  it("when the bar is edited to name WebGPU and then WebGL, then the page builds the engine on each, with the bar as it was typed", () => {
     for (const { typed, kind } of [
       { typed: "#scene=doors&gpu=webgpu", kind: RENDERER.webgpu },
-      { typed: "#scene=doors", kind: RENDERER.webgl },
+      { typed: "#scene=doors&gpu=webgl", kind: RENDERER.webgl },
     ]) {
       globalThis.location.hash = typed;
       page.engine["onShareHash"]();
       expect(page.built.at(-1)?.kind, `built on after ${typed}`).toBe(kind);
       expect(page.built.at(-1)?.bar, `the bar after ${typed}`).toBe(typed);
     }
+  });
+
+  it("when he has picked WebGPU and Back lands on a scene he left before the pick, whose entry names no renderer, then the engine stands, takes that scene, and the bar names his pick", () => {
+    page.engine["rendererPick"] = RENDERER.webgpu;
+    globalThis.location.hash = "#scene=doors";
+    page.engine["onShareHash"]();
+    expect(page.built, "builds").toHaveLength(0);
+    expect(page.hud.get().renderer, "the setting").toBe(RENDERER.webgpu);
+    expect(`${barNames("scene")} ${barNames("gpu")}`, "the bar").toBe("doors webgpu");
+    page.engine["rendererPick"] = RENDERER.webgl;
   });
 
   it("when the browser's adapter is gone by the time WebGPU is picked, then the pick is refused with the reason and the scene stands", async () => {
