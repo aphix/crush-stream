@@ -69,7 +69,7 @@ function glassBehind(building: Place, x: number, z: number, yaw: number): { glas
   let glass = 0;
   let seen = 0;
   for (let along = -STREET_DOOR.half + STEP / 2; along < STREET_DOOR.half; along += STEP) {
-    for (let up = STEP / 2; up < STREET_DOOR.height; up += STEP) {
+    for (let up = STEP / 2; up < STREET_DOOR.top; up += STEP) {
       ray.set(new THREE.Vector3(x - out.z * along, up, z + out.x * along).addScaledVector(out, 1), out.clone().negate());
       const [hit] = ray.intersectObjects(walls.get(building)!, false);
       if (hit?.uv === undefined) continue;
@@ -82,7 +82,7 @@ function glassBehind(building: Place, x: number, z: number, yaw: number): { glas
 }
 
 describe("given the flats and trades in the shops' buildings that have a street door of their own", () => {
-  // mutation: sed -i 's/ \&\& window.y0 < STREET_DOOR.height) spans.push/ \&\& window.y0 < 0) spans.push/' src/game/world/openworld/street-doors.ts
+  // mutation: sed -i 's/ \&\& window.y0 < STREET_DOOR.top) spans.push/ \&\& window.y0 < 0) spans.push/' src/game/world/openworld/street-doors.ts
   it("when the picture of the wall behind each door is read, then there is wall behind all of it and no pane of a window, while a door at the end of the coffee shop's front, where one hung before, covers its window", () => {
     expect(own.length, "control: doors read").toBeGreaterThan(10);
     const wrong = own.flatMap(({ place, building }) => {

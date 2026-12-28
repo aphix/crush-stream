@@ -142,6 +142,21 @@ describe("given the dummies' world in a worker", () => {
     expect(boxesPosted(RecordingWorker.last).length, "one list posted at open").toBe(1);
   });
 
+  // mutation: sed -i '/^    this.remote?.standProp(index, stands);/d' src/game/present/ragdoll-pool.ts
+  it("when a solid prop is not there yet and later stands, then the worker is told both, and one that is absent as the worker opens is told to it then", async () => {
+    Object.assign(globalThis, { Worker: RecordingWorker });
+    const told = (): string => RecordingWorker.last.posted.flatMap((message) => (message.type === "stand" ? [`${message.prop} ${message.stands}`] : [])).join(", ");
+    const sys = await flat();
+    sys.standProp(3, false);
+    sys.standProp(3, true);
+    expect(told()).toBe("3 false, 3 true");
+    const early = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
+    open.push(early);
+    early.standProp(5, false);
+    await early.preload();
+    expect(told(), "told as it opens").toBe("5 false");
+  });
+
   it("when the worker's own world is given the list it was sent, then a dummy thrown there lies on the box, and it is gone after the empty list", async () => {
     const hosted = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
     open.push(hosted);

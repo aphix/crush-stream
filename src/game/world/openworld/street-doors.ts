@@ -3,8 +3,8 @@ import { streetDoorways } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import type { Place } from "./walk-graph.ts";
 
-/** A street door of the flats or a trade in a shop's building, its surround and its transom with it: half its width and its height (m). */
-export const STREET_DOOR = { half: 0.6, height: 2.4 } as const;
+/** A street door of the flats or a trade in a shop's building, its surround and its transom with it: half its width and its top (m). */
+export const STREET_DOOR = { half: 0.6, top: 2.4 } as const;
 /** A solid piece of wall may be this much (m) narrower than the door: the pictures' windows are measured in whole texels. */
 const FIT_SLACK = 1e-3;
 
@@ -43,7 +43,7 @@ function openingsOn(building: Building, face: (typeof FACADE_FACE)[keyof typeof 
   const painted = PAINTED[style];
   const spans: Span[] = [];
   if (isOpenStyle(style)) {
-    for (const window of facadeWindows({ style, storeys, openSides: building.openSides ?? 0, foot })) if (window.face === face && window.y0 < STREET_DOOR.height) spans.push([window.along0 - SILL_REACH, window.along1 + SILL_REACH]);
+    for (const window of facadeWindows({ style, storeys, openSides: building.openSides ?? 0, foot })) if (window.face === face && window.y0 < STREET_DOOR.top) spans.push([window.along0 - SILL_REACH, window.along1 + SILL_REACH]);
   } else if ((isStreet ? painted?.street : painted?.side) === undefined) return null;
   if (isStreet && interior !== undefined) for (const { centre, width: wide } of streetDoorways(interior, width)) spans.push([centre - wide / 2 - DOORWAY_FRAME, centre + wide / 2 + DOORWAY_FRAME]);
   const bays = isOpenStyle(style) ? faceBands(style, face, storeys).bays : painted!.bays!;

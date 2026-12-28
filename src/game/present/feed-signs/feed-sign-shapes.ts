@@ -455,7 +455,7 @@ const shade = (colour: number, share: number): number => [16, 8, 0].reduce((sum,
 function flatDoor(look: DoorLook): SignPiece[] {
   const bells = [STREET_DOOR.half - JAMB / 2, 1.45] as const;
   return [
-    ...streetDoor(look, STREET_DOOR.height),
+    ...streetDoor(look, STREET_DOOR.top),
     ...[1.5, 0.62].map((y) => box([0.56, 0.68, 0.015], [0, y, 0.045], shade(look.leaf, 0.8))),
     box([2 * (STREET_DOOR.half - JAMB), 0.05, 0.08], [0, LEAF_TOP + 0.025, 0.04], look.stone),
     box([2 * (STREET_DOOR.half - JAMB) - 0.02, 0.14, 0.02], [0, LEAF_TOP + 0.12, 0.02], 0xffd9a0, NO_TURN, 0.35),

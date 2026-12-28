@@ -392,6 +392,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.course = { ground: track.ground(), track, placed, arm };
     this.solids = null;
     this.tiles.broken.clear();
+    this.tiles.absent.clear();
     this.away.clear();
     this.setFlights(placed);
     this.freeScenePatch();
@@ -410,6 +411,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.course = { ground, track: null, placed, arm: SCENERY_ARM.on };
     this.solids = solids;
     this.tiles.broken.clear();
+    this.tiles.absent.clear();
     this.away.clear();
     this.setFlights(placed);
     this.freeScenePatch();

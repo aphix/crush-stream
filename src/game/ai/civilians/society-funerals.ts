@@ -77,6 +77,13 @@ export function funeralEnd(begins: number): number {
   return begins + FUNERAL_MINUTES * TICKS_PER_GAME_MINUTE;
 }
 
+/** Whether a stone stands on spot `grave` (0 to `GRAVE_MAX` - 1) at `tick`: a grave is there and its funeral is over. */
+export function stoneStands(state: CityState, grave: number, tick: number): boolean {
+  if (grave >= state.graveCount) return false;
+  const begins = state.graves[grave * GRAVE_FIELDS + GRAVE_FIELD.funeralTick]!;
+  return begins < 0 || tick >= funeralEnd(begins);
+}
+
 /** Decision ticks a mourner takes from the graveyard's gate to her spot at the grave, at her own pace. */
 function graveWalkTicks(state: CityState, resident: number, graveyard: number): number {
   const ways = mournerWays(state.map.places[graveyard]!);

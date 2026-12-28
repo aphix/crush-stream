@@ -405,6 +405,15 @@ export class Surface {
     if (this.rasterShort) this.rasterBuilt = false;
   }
 
+  /**
+   * Prism `i` of a prop that never moves is on its spot or not there (yet): what is not there takes the knocked prop's role, which every query passes over (`solidContact` tells it by its having no mass).
+   * The height raster is built with it standing first, so one that comes later needs no new one.
+   */
+  standPrism(i: number, stands: boolean): void {
+    if (!this.rasterBuilt) buildRaster(this);
+    this.p[i * P_STRIDE + PR_WALL] = stands ? PROP : KNOCK;
+  }
+
   /** Whether a body that collides by shape (the ragdoll's world) meets patch `i`; false: it answers height queries only. */
   setSolid(i: number, solid: boolean): void {
     this.q[i * Q_STRIDE + Q_SOLID] = solid ? 1 : 0;

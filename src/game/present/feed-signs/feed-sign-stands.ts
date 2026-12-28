@@ -139,7 +139,7 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
       stand.spots = { ...stand.spots, entrance: [door, 0, 0], door: [door, 1.7, 0.15] };
     } else stand.spots.door = [door + (door > 0 ? -1 : 1) * BESIDE_DOOR, 1.7, 0.07];
     // Its board hangs right over its door: the church's own is beside it.
-    if (place.sector === SECTOR.shelter) stand.spots.wall = [door, STREET_DOOR.height + 0.52, 0.2];
+    if (place.sector === SECTOR.shelter) stand.spots.wall = [door, STREET_DOOR.top + 0.52, 0.2];
     if (place.level! >= 0) stand.spots.upper = upperWindow(place, building, door);
     return stand;
   });
