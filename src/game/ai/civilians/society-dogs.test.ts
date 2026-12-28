@@ -10,10 +10,11 @@ import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { createCrowdPoses } from "./crowd-poses.ts";
@@ -23,6 +24,7 @@ import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { walkTicks } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
+import { mindsChildren } from "./society-children.ts";
 import { eatFromPlayer, handFedSubject, keepDogWalk } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
 import { shiftStartOf } from "./society-hours.ts";
@@ -219,8 +221,10 @@ describe("given somebody whose dog has been in all night, beside the shop she wo
     const state = createCityState(TAMING_SEED, map, PEOPLE);
     computeTick(state, 0);
     const { dogs } = state;
-    const owner = dogs.get(0, DOG.owner);
-    const home = dogs.get(0, DOG.home);
+    // One whose owner minds no small child: with one she does not go for the dog.
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at).find((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && ageOf(state, dogs.get(at, DOG.owner), 0) >= ADULT_AGE && !mindsChildren(state, dogs.get(at, DOG.owner), 0))!;
+    const owner = dogs.get(dog, DOG.owner);
+    const home = dogs.get(dog, DOG.home);
     // No counter is empty without her there: no dog comes before one.
     const work = placeIn(map, "Moore Fresh Market");
     const far = walkTicks(state, owner, home, work, tickOfHour(state, 1, 12));
@@ -233,7 +237,7 @@ describe("given somebody whose dog has been in all night, beside the shop she wo
     const homeAt: number[] = [];
     for (let tick = starts - 4 * TICKS_PER_GAME_HOUR; tick < starts; tick += TICKS_PER_GAME_HOUR / 12) {
       stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick, nextDecision: tick });
-      dogs.set(0, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
+      dogs.set(dog, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
       if (keepDogWalk(state, owner, tick, cafe)) homeAt.push(intAt(state, owner, RESIDENT_INT.arriveTick));
     }
     expect(homeAt.length, "with time for both she goes").toBeGreaterThan(0);

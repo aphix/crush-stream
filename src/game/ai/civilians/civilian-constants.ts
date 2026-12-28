@@ -168,9 +168,9 @@ export const RESIDENT_INT = {
   funeral: 101,
   funeralSpot: 102,
   mournUntil: 103,
-  /** Tenants. What she has put by beyond a day's wages (over 0) or owes (under 0), in evenings at cards. */
+  /** What she has put by (over 0) or owes at cards (under 0), in coins (`RENT`, `PURSE_MOST`). */
   purse: 104,
-  /** CityServices. The cell she is in while she is held (`cellOf`), -1: none. */
+  /** The cell she is in while she is held (`cellOf`), -1: none. */
   cell: 105,
   /** How often she has been held for something she did (`holdTicks`). */
   holds: 106,
