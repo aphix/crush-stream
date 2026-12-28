@@ -16,7 +16,8 @@ function fakeTraffic() {
   const driven: LeasedCar = { index: TRAFFIC_CAR_INDEX, arrived: false, driver: null, onCall: false, lost: false };
   const sirens = (carIndex: number, on: boolean): void => void calls.push(`sirens ${carIndex} ${on}`);
   const traffic: TrafficApi = {
-    parkingSpots: { count: 5, x: [0, 40, PATROL_START_DISTANCE, 200, 300], z: [0, 0, 0, 0, 0] },
+    parkingSpots: { count: 5, x: [0, 40, PATROL_START_DISTANCE, 200, 300], z: [0, 0, 0, 0, 0], yaw: [0, 0, 0, 0, 0], stays: [0, 0, 0, 0, 0] },
+    network: { laneOffset: 2, parkingOffset: 5 },
     spotIsFree: (spot) => !occupied.has(spot),
     snaps: [blankAiCar(0), blankAiCar(1), blankAiCar(2)],
     patrolPool: 2,
