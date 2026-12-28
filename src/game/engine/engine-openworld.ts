@@ -85,6 +85,7 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
+import { CityAwaited } from "./engine-openworld-joining.ts";
 import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
@@ -485,6 +486,9 @@ export class OpenWorldDirector {
   private heardKey = 0;
   private heardEvents: Float64Array = NO_EVENTS;
   private hasHeard = false;
+  /** A guest's way into the host's city, and the crowd second it was packed at: his clock runs a little behind the host's and may have yet to reach it. */
+  private readonly awaited = new CityAwaited();
+  private cityFrom = 0;
   private readonly ray = new LookRay();
   private text: LookText | null = null;
   private bust: ChaseHud | null = null;
@@ -748,6 +752,23 @@ export class OpenWorldDirector {
     if (this.crowd !== null && this.crowdKey === seed) this.crowd.hear(events);
   }
 
+  packedCity(): Uint8Array<ArrayBuffer> | null {
+    return this.crowd !== null && this.crowdHosted ? this.crowd.packed() : null;
+  }
+
+  wantsCity(): boolean {
+    return this.ports.isClient() && this.hasHeard && !this.isUp(this.heardKey, true) && this.awaited.ask(this.heardKey);
+  }
+
+  hearCity(city: Uint8Array): void {
+    this.awaited.hear(city);
+  }
+
+  /** Whether the crowd of key `key` is up, as a guest's of the host's city (`client`) or this machine's own. */
+  private isUp(key: number, client: boolean): boolean {
+    return this.crowd !== null && this.crowdKey === key && this.crowdHosted !== client;
+  }
+
   /** Car `id` has nobody in it and the player may get into it: host and solo only (the cars are ours). */
   canEnter(id: number): boolean {
     return this.traffic !== null && this.traffic.isEmptyCar(id);
@@ -982,6 +1003,9 @@ export class OpenWorldDirector {
       this.dropDay();
       this.stop();
       this.setAuto(false);
+      // Back in the open world he hears of the host's city anew, and asks for it as it stands then.
+      this.hasHeard = false;
+      this.awaited.forget();
       return;
     }
     this.culling.frame(this.ports.cars(), wallDt);
@@ -1003,14 +1027,22 @@ export class OpenWorldDirector {
     if (client && !this.hasHeard) return;
     if (!client) {
       this.hasHeard = false;
+      this.awaited.forget();
       if (this.crowd !== null && !this.crowdHosted) this.takeOver(this.map, this.crowd);
     }
     const key = client ? this.heardKey : this.hostKey();
-    if (this.crowd === null || this.crowdKey !== key || this.crowdHosted === client) this.start(this.map, key, client);
+    const isUp = this.isUp(key, client);
+    if (client && !isUp && this.awaited.isWaiting(wallDt)) {
+      // His own city, or the last host's: not a frame of it once he has heard of this one.
+      this.stopCrowd();
+      return;
+    }
+    const city = client ? this.awaited.take() : null;
+    if (!isUp || city !== null) this.start(this.map, key, client, city);
     const crowd = this.crowd!;
     if (client) {
       this.feedWalkers(crowd);
-      crowd.step(this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY), this.ports.cars(), false);
+      crowd.step(Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY)), this.ports.cars(), false);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1750,11 +1782,13 @@ export class OpenWorldDirector {
     if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
 
-  private start(map: OpenWorldMap, key: number, client: boolean): void {
+  /** `city`: the host's as it came over the wire, which a guest's crowd goes on from. */
+  private start(map: OpenWorldMap, key: number, client: boolean, city: Uint8Array | null = null): void {
     this.stopCrowd();
     const tier = Math.floor(key / CROWD_TIER_SCALE);
     const remote = CivilianRemote.open((err) => console.error("Crush Stream civilian worker failed", err));
-    this.crowd = new CivilianCrowd(map, key & CROWD_SEED_MASK, POPULATION[tier] ?? POPULATION[0], remote, true);
+    this.crowd = new CivilianCrowd(map, key & CROWD_SEED_MASK, POPULATION[tier] ?? POPULATION[0], remote, true, city);
+    this.cityFrom = this.crowd.crowdSeconds;
     this.crowd.aftermath.onAmbulanceCall = (x, z, seconds, victim) => {
       this.traffic?.callAmbulance(x, z, seconds, victim);
     };

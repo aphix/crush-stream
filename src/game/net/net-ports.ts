@@ -76,6 +76,12 @@ export interface CrowdLink {
   crowdTime(): number;
   eventLog(): Float64Array;
   hear(seed: number, hostTime: number, crowdTime: number, events: Float64Array): void;
+  /** Host: the city as it stands, for a guest who joins now (`CivilianCrowd.packed`); null while there is none. */
+  packedCity(): Uint8Array<ArrayBuffer> | null;
+  /** Guest: whether he has heard of a city he has no crowd of and has not asked for it yet; asked, it is answered true once. */
+  wantsCity(): boolean;
+  /** Guest: the host's city, as far as the wire can tell a whole one. */
+  hearCity(city: Uint8Array): void;
   /** Host: `out` is the frame of people its guests are sent (`MSG.bodies`, every second snapshot): what its bodies and hook hold now. */
   writeBodies(out: BodyFrame): void;
   /** Guest: the host's frame of people, newer than any heard before. */

@@ -55,8 +55,9 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
+/** "nowhere" for none, and for a number in a peer's life log that is no place. */
 function placeName(state: CityState, place: number): string {
-  return place === NO_PLACE ? "nowhere" : state.map.places[place]!.name;
+  return state.map.places[place]?.name ?? "nowhere";
 }
 
 /** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */

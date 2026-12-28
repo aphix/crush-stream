@@ -171,7 +171,7 @@ lies on the footprint (grown by `WRECK_MARGIN`) of a place inside the walls is a
 
 | Piece | Where it is decided |
 |---|---|
-| Society rows, needs, decisions, legs | deterministic: seed + crowd clock + event log; the worker computes, the main thread mirrors and computes any tick whose answer is late |
+| Society rows, needs, decisions, legs | deterministic: seed + crowd clock + event log, from the city's first tick or from the host's city as he sent it (`MSG.city`); the worker computes, the main thread mirrors and computes any tick whose answer is late |
 | A civilian's position at time `t` | pure function of the leg and `t` on the main thread |
 | Knock, wreck | host-authoritative events: the host detects in its sim step, gives them to its brain at once and sends them |
 | Game clock and seed | the host's: a client runs the host's crowd time on its own clock |
@@ -190,16 +190,27 @@ their ticks were taken, with a knock and a wreck heard at fixed frames: poses an
 ## Wire
 
 `MSG.crowd` (`net/crowd-codec.ts`) carries `{seed, hostTime, crowdTime, events}`, reliably, with every keyframe and at once when the
-host's log grew. The **seed** is the crowd's key: the population tier (phone 60, desktop 150, ultra 300 residents, `POPULATION`) above
+host's log has a new event. The **seed** is the crowd's key: the population tier (phone 60, desktop 150, ultra 300 residents, `POPULATION`) above
 the 24-bit scene seed, so a client builds the host's city size without a new field. The event log is the newest 512 (kind, subject,
 crowd seconds) triples (`EVENT_LOG_CAPACITY`, equal to the wire's cap). A push or fight names its victim, and a civilian on the other side
 in an `alongside` triple of the same seconds right after it (none: a player's walker or car), so a subject stays under 16 bits.
 
 A client has no crowd until it hears a message. It runs the host's crowd time on its own clock the way the snapshot clock does (the
-least local-minus-host gap seen, a 1 ms creep up per message), `INTERP_DELAY` behind, where the cars it draws are. A client that
-joins late replays the log's events at the ticks they happened in, so its society equals the host's; an event ahead of its clock waits
+least local-minus-host gap seen, a 1 ms creep up per message), `INTERP_DELAY` behind, where the cars it draws are. An event ahead of its clock waits
 for it. The brain is told of an event ahead of the next tick it has not planned (`CivilianRemote.tell`), and is asked for no tick with it: a burst of
 events would run the plans on past the tick its last ones are due.
+
+**Who joins late.** The log alone cannot bring a guest up to date once it is full: at 150 people that is after about three game days with nobody playing, sooner with players. So he gets the city as it stands between two ticks
+(`civilians/city-snapshot.ts`): `packCity` puts the fields that `CITY_FIELDS` (`city-fields.ts`) calls sent one after the other, then the event log; `takeCity` puts them into a new city of the same seed, map and size,
+on the main thread and in the brain's worker alike, and works out what follows from them (who holds which seat, how many live where). 60, 150 and 300 people are about 135, 205 and 320 KB, deflated 23, 45 and 77 KB; packing takes the host 0.1 to 0.2 ms, the
+new city and the taking a guest 7 to 25 ms.
+
+- **What the state is, is said in one place.** `CITY_FIELDS` has every field of `CityState`: sent, or why it need not be (made from the seed, derived, scratch between ticks, a machine's own). Every column of a resident's row has its range beside it. A field or a
+  column that is missing there does not build; one named wrongly makes the two cities differ, which the rows look for in every field. What is called scratch is filled with rubbish after every step in one row, and the city must live the same day: whoever plans
+  a walk or a stay (`planLeg`, `stayPut`) works out that person's needs first (`workOutNeeds`), as the plan keeps whatever was worked out last.
+- **The bytes are a peer's.** Lengths, ranges, finite numbers, that no two people hold one seat and that whoever is alive is at a place with a door are looked at before the first number is written; one fault drops all of it.
+- **From then on** the guest hears the log as everybody does. `CrowdEventLog.firstNew` finds where it goes on by laying the two logs over each other, so an event that was in the city is not taken again, a twin of one is not missed, and a log older than the city adds nothing.
+- **On the screen** (`engine-openworld-joining.ts`): from the frame he hears of the host's city his own is gone and he sees nobody until the host's is there, usually a few frames; after 4 s he works it out from the log, as before. A city that comes later than that is still taken.
 
 ## Look-at
 
