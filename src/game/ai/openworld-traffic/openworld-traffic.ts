@@ -557,7 +557,8 @@ export class OpenWorldTraffic {
     const { residentSpot, standing } = this.context;
     for (let index = 0; index < feed.parked.count; index++) {
       const resident = feed.parked.resident[index]!;
-      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
+      // One whose car is still under way (on the hook, or late) gets no second one: it takes its space when it parks.
+      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1 && !this.movers.hasTripFor(resident)) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
     }
     for (let index = 0; index < feed.legs.count; index++) {
       const resident = feed.legs.resident[index]!;

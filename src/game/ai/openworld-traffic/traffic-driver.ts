@@ -155,8 +155,9 @@ export class TrafficDriver {
     const ahead = (self.x - aim.x) * aim.tx + (self.z - aim.z) * aim.tz;
     if (ahead * this.stroke[id]! > SHUFFLE.room) this.stroke[id] = -this.stroke[id]!;
     const way = this.stroke[id]!;
-    const yaw = way > 0 ? self.yaw : self.yaw + Math.PI;
-    if (along * way < -0.05 || along * way > 2 * SHUFFLE.speed || clearAhead(this.walkers, null, self.x, self.z, yaw, clearAhead(this.people, this.people?.shown ?? null, self.x, self.z, yaw, PERSON_GAP, LINE_W), LINE_W) < PERSON_GAP) {
+    // Along the space, not along the car: its nose points over the kerb, and whoever stands on the sidewalk is not in its way.
+    const yaw = detAtan2(way * aim.tx, way * aim.tz);
+    if (along * way < -0.05 || along * way > 2 * SHUFFLE.speed || clearAhead(this.walkers, null, self.x, self.z, yaw, clearAhead(this.people, this.people?.shown ?? null, self.x, self.z, yaw, PERSON_GAP, PERSON_REACH), PERSON_REACH) < PERSON_GAP) {
       out.brake = 1;
       return true;
     }
@@ -186,6 +187,8 @@ export class TrafficDriver {
     const id = self.id;
     if (!self.alive) return out;
     if (self.crashed) {
+      // Hit while it straightened up, it stays as it stands and counts as parked.
+      this.stroke[id] = 0;
       out.brake = 1;
       return out;
     }

@@ -160,10 +160,10 @@ export class MoverFleet {
     return false;
   }
 
-  /** Every ordinary car is put away at once, seen or not, but the hook's and a human's, and the pool fills the streets as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
+  /** Every ordinary car is put away at once, seen or not, but the hook's, a human's and one a patrol car is after, and the pool fills the streets as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
   clearStreets(): void {
     for (let slot = 0; slot < this.size; slot++) {
-      if (this.state[slot] === MOVER.free || this.kindOf(slot) !== LEASE.ambient || this.hookedFor[slot]! > 0 || this.context.ports.roped(this.first + slot) || heldByHuman(this.context, this.first + slot)) continue;
+      if (this.state[slot] === MOVER.free || this.kindOf(slot) !== LEASE.ambient || this.chaser[slot]! >= 0 || this.hookedFor[slot]! > 0 || this.context.ports.roped(this.first + slot) || heldByHuman(this.context, this.first + slot)) continue;
       this.tow(slot);
     }
     this.passes = 0;
