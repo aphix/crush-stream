@@ -188,8 +188,6 @@ const THING_HIGH = 1.35;
 /** The car a thing came to rest on is felt for from this far (m) over it, and this far (m) down. */
 const OVER_CAR = 0.1;
 const DOWN_TO_CAR = 0.5;
-/** WebGPU: the longest (s) the scene opens behind black while its last shaders build. */
-const OPENING_WAIT_S = 15;
 
 function ragdollsFailed(err: unknown): void {
   console.error("Crush Stream ragdoll load failed", err);
@@ -778,7 +776,7 @@ export class CrashEngine extends EngineGarage {
       ragdollsFailed(err);
     }
     if (this.disposed) return;
-    this.sceneFade.cover(OPENING_WAIT_S);
+    this.sceneFade.cover();
     this.layingOut = this.skipDraw = true;
     try {
       // No time passes in it.

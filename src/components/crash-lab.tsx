@@ -35,8 +35,8 @@ export function CrashLab() {
   const [bootError, setBootError] = useState<string | null>(null);
   /** Which build's engine runs (its turn; null: none yet). Not whether one does: a build that replaces another within one render would look the same, and its engine be handed nothing. */
   const [running, setRunning] = useState<number | null>(null);
-  /** The engine's warm-up is over; until then the canvas is black. */
-  const [drawn, setDrawn] = useState(false);
+  /** The player is told that a renderer is starting: until its warm-up is over the page is black. */
+  const [starting, setStarting] = useState(false);
   /** The engine's build: another renderer picked, a lost device or a failed boot replaces it, on a new canvas. */
   const [build, setBuild] = useState(FIRST_BUILD);
   /** Why the renderer asked for is not the one that draws, until the player dismisses it. */
@@ -56,7 +56,6 @@ export function CrashLab() {
     const veil = veilRef.current;
     if (!canvas || !veil) return;
     setRunning(null);
-    setDrawn(false);
     setBootError(null);
     // If `ready` never comes, let the page (and the error UI) show.
     const bootTimeout = window.setTimeout(dismissBootLoader, START_LIMIT_MS);
@@ -64,6 +63,7 @@ export function CrashLab() {
     const { audioOn } = hudStore.get();
     const asked = build.asked === null ? firstBuild(window.location.search, window.location.hash) : Promise.resolve({ ...build, asked: build.asked });
     const cancel = buildEngine(asked, {
+      starts: setStarting,
       open: async ({ asked: kind, refused: why }, wanted) => {
         const { CrashEngine } = await import("@/game/engine/engine");
         // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.
@@ -78,12 +78,13 @@ export function CrashLab() {
         if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
       },
       draws: () => {
-        setDrawn(true);
+        setStarting(false);
         dismissBootLoader();
       },
       rebuild: setBuild,
       refuse: setRefused,
       fails: (message) => {
+        setStarting(false);
         dismissBootLoader();
         setBootError(message);
       },
@@ -138,7 +139,7 @@ export function CrashLab() {
         <div ref={veilRef} aria-hidden className="pointer-events-none fixed inset-0 z-[100] bg-black opacity-0" />
         <BuildLabel />
         <UpdateNotice newer={deployed} />
-        <RendererNotice starting={build.turn > 0 && !drawn && bootError === null} refused={refused} onDismiss={() => setRefused(null)} />
+        <RendererNotice starting={starting} refused={refused} onDismiss={() => setRefused(null)} />
         <SubmissionToast />
         {benchPage ? null : <RoomNotice engine={engineRef} />}
         <NowPlaying store={hudStore} />

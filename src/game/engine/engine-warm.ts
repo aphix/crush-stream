@@ -32,6 +32,8 @@ const ULTRA_STEP_FRAMES = 2;
 const ULTRA_PASSES = 2;
 /** WebGPU: the frames drawn behind black before the player sees the scene, enough for each to have asked for what it still lacks. */
 const OPENING_FRAMES = 3;
+/** WebGPU: the longest (s) those frames and the shaders they ask for may keep the page black, and the start unfinished. */
+const OPENING_WAIT_S = 15;
 /** The fewest vertices any primitive draws (a triangle's): what an idle particle system's geometry draws in the warm-up. */
 const EMPTY_DRAW_VERTICES = 3;
 
@@ -224,10 +226,14 @@ export abstract class EngineWarm extends EngineCore {
    */
   protected abstract layOut(): Promise<void>;
 
-  /** WebGPU: the first frames are drawn behind the scene fade's black, its sim held, until they ask for nothing more: a first draw still sends what no compile does (a picture's mips, a pool's buffers). */
+  /**
+   * WebGPU: the first frames are drawn behind the scene fade's black, its sim held, until they ask for nothing more: a first draw still sends what no compile does (a picture's mips, a pool's buffers).
+   * `OPENING_WAIT_S` ends the wait by the clock, not by the fade's frames: one of half a second counts as a tenth there, and a hidden tab draws none.
+   */
   protected async openBehindBlack(): Promise<void> {
-    await this.framesPass(OPENING_FRAMES);
-    await this.warmsIdle();
+    const drawn = this.framesPass(OPENING_FRAMES).then(() => this.warmsIdle());
+    await Promise.race([drawn, sleep(OPENING_WAIT_S * 1000)]);
+    this.sceneFade.lift();
   }
 
   /** WebGPU: the look a switch of FX tier would give a material: a car paint's finish on or off and, with `ultra`, a surface's photographs on or off. */

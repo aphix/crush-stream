@@ -72,7 +72,10 @@ const asks = (asked: RendererKind, more: Partial<RendererBuild> = {}): RendererA
 /** `engine` built for a page that writes down what it is told; `open` in place of handing the engine over at once. */
 function onPage(build: RendererAsked, engine: StandInEngine, open: () => Promise<StandInEngine | null> = () => Promise.resolve(engine)) {
   const told: string[] = [];
+  /** Whether the player is told that a renderer starts, as the page shows it. */
+  const notice = { shown: false };
   const cancel = buildEngine(Promise.resolve(build), {
+    starts: (shown) => void (notice.shown = shown),
     open,
     runs: (_, { turn: nth }) => told.push(`runs ${nth}`),
     draws: () => told.push("draws"),
@@ -80,7 +83,7 @@ function onPage(build: RendererAsked, engine: StandInEngine, open: () => Promise
     refuse: (reason) => told.push(`refused ${reason}`),
     fails: (message) => told.push(`fails ${message.split("\n")[0]}`),
   });
-  return { told, cancel };
+  return { told, cancel, notice };
 }
 
 beforeEach(() => {
@@ -98,6 +101,19 @@ describe("given a page whose engine is built", () => {
     await settled();
     expect(told.join(), "after it").toBe("runs 0,draws");
   });
+
+  for (const { it: when, build, told } of [
+    { it: "a page load starts WebGPU", build: asks(RENDERER.webgpu), told: true },
+    { it: "a page load starts WebGL", build: asks(RENDERER.webgl), told: false },
+    { it: "a page load is refused WebGPU and starts WebGL", build: asks(RENDERER.webgpu, { refused: WEBGPU_REFUSED.died }), told: false },
+    { it: "WebGL takes WebGPU's place", build: asks(RENDERER.webgl, { turn: 1 }), told: true },
+  ]) {
+    it(`when ${when}, then before its engine is even made the player is ${told ? "" : "not "}told that a renderer starts`, async () => {
+      const { notice } = onPage(build, new StandInEngine(), () => new Promise(() => {}));
+      await settled();
+      expect(notice.shown).toBe(told);
+    });
+  }
 
   it("when a build replaces another, then the page is told which one runs, so it hands the new engine the name, car, quality and station too", async () => {
     const first = onPage(asks(RENDERER.webgpu), new StandInEngine());
