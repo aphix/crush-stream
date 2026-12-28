@@ -19,7 +19,8 @@ export function rendererNamed(text: string | null): RendererKind | null {
 
 /** Why WebGPU cannot be picked, as the player reads it. */
 export const WEBGPU_REFUSED = {
-  absent: "This browser has no WebGPU",
+  // A page over plain http has none either, whatever the browser.
+  absent: "No WebGPU here (it takes a new browser and an https page)",
   noDevice: "The browser gave no WebGPU device",
   failed: "WebGPU did not start",
   lost: "The WebGPU device was lost twice",
