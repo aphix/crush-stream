@@ -445,6 +445,21 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     expect(backed, "metres he backed first").toBeLessThan(5);
   });
 
+  it("when a careful driver stands behind one of traffic's that is stuck and creeps on 4 m in 100 s, the other lane shut beside it, then he turns back within two game hours all the same: he has not moved on", () => {
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const beside = standing(CAR_ID + 3, MID_STREET_X, ONCOMING_Z, -Math.PI / 2);
+    stander.vx = 0.04;
+    let waited = 0;
+    for (; waited < 160 && Math.sin(car.yaw) > -0.7; waited += STEP_SECONDS) {
+      beside.x = stander.x;
+      // It is on its trip: whoever stands behind it counts on its going on.
+      driver.think(stander, route, sedan, [stander], waited, STEP_SECONDS, false);
+      driveAmong(route, car, [stander, beside], STEP_SECONDS, waited);
+    }
+    expect(waited, "seconds until he had turned").toBeLessThan(120);
+    expect(waited, "control: he counted on its going on first").toBeGreaterThan(GIVE_UP.careful + 20);
+  });
+
   it("when it stands side by side with an oncoming car, each behind a car nobody drives and in the other's way round, then one of the two backs off and turns round", () => {
     const ONCOMING_ID = CAR_ID + 2;
     const { route, car, stander } = heldUp(MID_STREET_X);

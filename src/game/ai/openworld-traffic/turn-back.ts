@@ -14,8 +14,8 @@ import { laneAt } from "./trip-route.ts";
 
 /** What a car that turns back does now: nothing of the kind, backs down its lane to where it can turn, turns in the road, or is done, turned or not, and waits for a new way. */
 const PHASE = { none: 0, backing: 1, turning: 2, done: 3 } as const;
-/** Farther than this (m) from where it came to a stand, a car has moved on: its wait begins again. */
-const MOVED_ON_M = 3;
+/** Farther than this (m) from where it came to a stand, a car has moved on and its wait begins again: less than a place in a queue, more than it creeps after a jam that gives a little. */
+const MOVED_ON_M = 5;
 /** Speed (m/s) in the turn and backing down the lane. */
 const TURN_SPEED = 2;
 const BACK_SPEED = 3;
