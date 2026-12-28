@@ -78,13 +78,13 @@ import { comeOut, goAway, isAway, isDueAway } from "./society-custody.ts";
 import { canPayForMeal, SOUP_HOURS } from "./society-hunger.ts";
 import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
-import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
+import { holdOnSpot, inHandOnSpot, isSweeping, nextToSweep, packHands, sweptNext } from "./society-litter.ts";
 import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
-import { claimFloor, claimSeat, claimSpot, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, STRANGERS_TALK } from "./society-seats.ts";
+import { claimFloor, claimSeat, claimSpot, claimSpotNear, claimStand, claimTable, hasSpots, isFull, isStaffIn, joinBeside, releaseSeat, STRANGERS_TALK } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { isAtEasel } from "./society-easel.ts";
-import { isOnRoof, LEFT_EASEL, LEFT_ROOF } from "./society-roof.ts";
+import { isOnRoof, LEFT_EASEL, roofSpotLeft } from "./society-roof.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
@@ -344,7 +344,7 @@ export function leftSpotOf(state: CityState, resident: number, place: number, ti
   if (tick < ints[base + RESIDENT_INT.arriveTick]! || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return NO_SEAT;
   // Read a tick before: her stay ends at `tick`, and the hour with it.
   if (tick > ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.species] === SPECIES.person && !isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) {
-    if (isOnRoof(state, resident, place, tick - 1)) return LEFT_ROOF;
+    if (isOnRoof(state, resident, place, tick - 1)) return roofSpotLeft(state, resident, place, tick - 1);
     if (isAtEasel(state, resident, place, tick - 1)) return LEFT_EASEL;
   }
   if (state.map.places[place]!.aisle === undefined) return NO_SEAT;
@@ -424,6 +424,7 @@ export function stayPut(state: CityState, resident: number, tick: number, place:
   const base = resident * RESIDENT_INT_STRIDE;
   const wasFighting = state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.fight;
   const isFromElsewhere = isElsewhere(state, resident, tick);
+  const inHand = inHandOnSpot(state, resident, tick);
   // A customer's another round where she is keeps the seat or spot she holds: she does not move to another each time.
   const here = placeNow(state, resident, tick) === place;
   const isOpenAir = state.map.places[place]!.openAir !== undefined;
@@ -445,8 +446,14 @@ export function stayPut(state: CityState, resident: number, tick: number, place:
   state.ints[base + RESIDENT_INT.pathCount] = 0;
   clearDriveLeg(state, resident);
   beginAnew(state, resident, tick, purpose);
+  if (isOpenAir) holdOnSpot(state, resident, inHand);
   if (keeps && isOpenAir) joinBeside(state, resident, place, purpose);
   if (!keeps && !(spot === STAY_SPOT.floor && claimFloor(state, resident, place))) takeSeat(state, resident, place, purpose);
+  if (isOpenAir && isFromElsewhere && purpose !== PURPOSE.fight && state.ints[base + RESIDENT_INT.seat] === NO_SEAT) {
+    // One of the mourners stops where she is to report what she saw: she does not go back to the gate for it.
+    claimSpotNear(state, resident, place, fought.x, fought.z);
+    state.ints[base + RESIDENT_INT.leftSpot] = NO_SEAT;
+  }
   if (isFromElsewhere) goOnFrom(state, resident, wasFighting, tick);
   else clearAside(state, resident);
   markDirty(state, resident);
@@ -526,6 +533,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   if (count === 0) return false;
   const wasFighting = state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.fight;
   const isFromElsewhere = isElsewhere(state, resident, tick);
+  const inHand = inHandOnSpot(state, resident, tick);
   // Still walking out of a room (a reaction re-plans her): that walk goes on to the door, and the new leg sets off from it.
   const out = street === undefined ? walkingOutUntil(state, resident, tick) : -1;
   const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : street === undefined ? leftSpotOf(state, resident, current, tick) : NO_SEAT;
@@ -535,7 +543,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   clearDriveLeg(state, resident);
   const owner = rides ? NO_PLACE : carFor(state, resident, current, destination, purpose, metres, tick, company);
   const stand = owner === NO_PLACE ? NO_PLACE : carStandsAt(state, owner, tick);
-  const byCar = owner !== NO_PLACE && planCarPath(state, resident, current, stand, destination, fearWeight);
+  const byCar = owner !== NO_PLACE && planCarPath(state, resident, owner, current, stand, destination, fearWeight);
   if (byCar) metres = measurePath(state, resident);
   if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
@@ -572,7 +580,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   if (stay > 0) takeSeat(state, resident, destination, purpose);
   if (isFromElsewhere) goOnFrom(state, resident, wasFighting, tick);
   else clearAside(state, resident);
-  packHands(state, resident, tick);
+  packHands(state, resident, tick, inHand);
   if (purpose === NEED.rest && destination === state.ints[base + RESIDENT_INT.home]) wakeToEat(state, resident);
   markDirty(state, resident);
   return true;
@@ -582,12 +590,24 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
 const SWEEP_MINUTES = 4;
 const DEPOT_MINUTES = 15;
 
+/** At a place in the open a sweeper goes on to the spot nearest what he has come for, and stays as much longer. */
+function goSweepSpot(state: CityState, resident: number, place: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  if (state.map.places[place]!.openAir === undefined || state.ints[base + RESIDENT_INT.seat] !== NO_SEAT) return;
+  claimSpotNear(state, resident, place, sweptNext.x, sweptNext.z);
+  state.ints[base + RESIDENT_INT.nextDecisionTick]! += walkOutTicks(state, resident, place, state.ints[base + RESIDENT_INT.seat]!);
+}
+
 /** A sweeper on his shift goes on to the oldest litter in the city, or waits at the bus stop, his depot, while there is none; false for anyone else. */
 function sweepOn(state: CityState, resident: number, current: number, tick: number): boolean {
   if (!isSweeping(state, resident, tick)) return false;
   state.scratchNeeds[NEED.work] = 0;
-  const next = nextToSweep(state, current);
-  if (next !== NO_PLACE) return planLeg(state, resident, tick, next, PURPOSE.sweep, SWEEP_MINUTES * TICKS_PER_GAME_MINUTE);
+  const next = nextToSweep(state, resident, current);
+  if (next !== NO_PLACE) {
+    if (!planLeg(state, resident, tick, next, PURPOSE.sweep, SWEEP_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
+    goSweepSpot(state, resident, next);
+    return true;
+  }
   const depot = intAt(state, resident, RESIDENT_INT.work);
   if (depot !== current) return planLeg(state, resident, tick, depot, NEED.work, DEPOT_MINUTES * TICKS_PER_GAME_MINUTE);
   stayPut(state, resident, tick, depot, DEPOT_MINUTES * TICKS_PER_GAME_MINUTE, NEED.work);

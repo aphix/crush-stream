@@ -37,7 +37,7 @@ import { detCos, detSin } from "../../kernel/physics-core.js";
 import { drawnHalf, homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
 import { roofsOf } from "./openworld-roofs.ts";
-import { roofSpotsOf, waysUp } from "./openworld-ways-up.ts";
+import { roofSpotsOf, roofWaysOf, waysUp } from "./openworld-ways-up.ts";
 import { streetDoorOf, type StreetDoor } from "./street-doors.ts";
 import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
 
@@ -417,6 +417,7 @@ export function layOutLots(): Lots {
     const above = laid.places.find((other) => other.onRowhomeRoof === true && other.x === place.x && other.z === place.z);
     const spots = roofSpotsOf(roofs[way.roof]!, above !== undefined);
     (above ?? place).roofSpots = spots;
+    (above ?? place).roofWays = roofWaysOf(roofs[way.roof]!, spots);
     if (above !== undefined) above.seats = Float32Array.from(Array.from({ length: spots.length / ROOF_SPOT_STRIDE }, (_, spot) => [...spots.subarray(spot * ROOF_SPOT_STRIDE, spot * ROOF_SPOT_STRIDE + SEAT_STRIDE)]).flat());
   }
   const lots: Lots = { geometry, blocks: plans.playable, backdropStart, ways, ...laid };

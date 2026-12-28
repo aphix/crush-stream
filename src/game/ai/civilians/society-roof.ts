@@ -19,8 +19,12 @@ const FIRST_CHAIR = 0;
 const LOOKOUT = 2;
 
 /** `RESIDENT_INT.leftSpot` of someone who was up on the roof, and of an artist who was at the easel in the top room of her house. */
-export const LEFT_ROOF = -4;
 export const LEFT_EASEL = -5;
+export const LEFT_ROOF = -6;
+/** The most spots a roof has: the least `leftSpot` is `LEFT_ROOF` less one under this. */
+export const ROOF_SPOTS_MOST = 8;
+/** Ticks she takes over the roof from its hatch to her spot, and back: getting up from a chair is in them. */
+export const ROOF_WALK_TICKS = 10;
 /** Where a row of `Place.roofSpots` has the roof's height. */
 const ROOF_HEIGHT = 4;
 /** The inner stairs take a second for each metre of the house. */
@@ -39,6 +43,11 @@ export function easelStairTicks(state: CityState, place: number): number {
   return studio !== true || posts === undefined ? 0 : Math.ceil((posts[3]! - FURNISHING.easel.height) * STAIR_TICKS_A_METRE);
 }
 
+/** `RESIDENT_INT.leftSpot` of `resident`, who is in at `place` and up on its roof at `tick`. */
+export function roofSpotLeft(state: CityState, resident: number, place: number, tick: number): number {
+  return LEFT_ROOF - roofSpotOf(state, resident, place, tick);
+}
+
 /** A stay on a roof as `readRoofStay` found it: her spot, the tick she comes out up there and the tick she goes in again. */
 export const ROOF_STAY = { spot: -1, upTick: 0, downTick: 0 };
 
@@ -50,7 +59,7 @@ export function readRoofStay(state: CityState, resident: number, place: number, 
   if (spot < 0) return false;
   const base = resident * RESIDENT_INT_STRIDE;
   const stairs = roofStairTicks(state, place);
-  const staysOn = state.ints[base + RESIDENT_INT.leftSpot] === LEFT_ROOF && state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place;
+  const staysOn = state.ints[base + RESIDENT_INT.leftSpot]! <= LEFT_ROOF && state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place;
   let from = state.ints[base + RESIDENT_INT.arriveTick]! - (staysOn ? TICKS_PER_GAME_HOUR : 0);
   let until = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
   if (entry.onRowhomeRoof !== true) {

@@ -57,7 +57,7 @@ import { readFidget } from "./society-idle.ts";
 import { getsUp, readOpenAir } from "./society-open-air.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { comesFromEasel, isAtEasel } from "./society-easel.ts";
-import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY } from "./society-roof.ts";
+import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY, ROOF_WALK_TICKS } from "./society-roof.ts";
 import { VENUE, hasDoor, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -511,13 +511,27 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
   out.leftSeconds = scratch.rest;
 }
 
+/** A way to the side longer than this (m) is gone on foot, not in a step. */
+const RUNS_OVER = 1.2;
+
 /** Someone at a place who comes from where a fight had her, or to it (`setAside`), is drawn on the way. */
 function stepAside(state: CityState, resident: number, out: ActivityReading): void {
   const since = scratch.clock - intAt(state, resident, RESIDENT_INT.asideTick) / DECISION_HZ;
   if (since >= ASIDE_SECONDS) return;
-  const share = (1 - Math.max(0, since) / ASIDE_SECONDS) / CENTIMETRES_PER_METRE;
-  out.x += share * intAt(state, resident, RESIDENT_INT.asideX);
-  out.z += share * intAt(state, resident, RESIDENT_INT.asideZ);
+  const wayX = intAt(state, resident, RESIDENT_INT.asideX) / CENTIMETRES_PER_METRE;
+  const wayZ = intAt(state, resident, RESIDENT_INT.asideZ) / CENTIMETRES_PER_METRE;
+  const share = 1 - Math.max(0, since) / ASIDE_SECONDS;
+  out.x += share * wayX;
+  out.z += share * wayZ;
+  const metres = Math.sqrt(wayX * wayX + wayZ * wayZ);
+  if (metres < RUNS_OVER || since < 0) return;
+  // Farther than a step or two: she runs over.
+  out.code = ACTIVITY.none;
+  out.yaw = detAtan2(-wayX, -wayZ);
+  out.speed = metres / ASIDE_SECONDS;
+  out.walked = metres * (1 - share);
+  out.surfaceY = 0;
+  out.fixed = false;
 }
 
 /** Where `spot` of the owner table of `place` is (a customer's standing spot or a clerk's), into `into`. */
@@ -610,7 +624,14 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
     out.code = ACTIVITY.idle;
     return;
   }
-  if (left === LEFT_ROOF || left === LEFT_EASEL) {
+  const { roofSpots, roofWays } = state.map.places[place]!;
+  if (left <= LEFT_ROOF && roofWays !== undefined && since < ROOF_WALK_TICKS / DECISION_HZ) {
+    scratch.age = ACTIVITY_OPEN_ENDED;
+    scratch.rest = ROOF_WALK_TICKS / DECISION_HZ - Math.max(0, since);
+    readRoofSpot(roofSpots!, roofWays, (LEFT_ROOF - left) * ROOF_SPOT_STRIDE, true, out);
+    return;
+  }
+  if (left <= LEFT_ROOF || left === LEFT_EASEL) {
     out.hidden = true;
     return;
   }
@@ -742,6 +763,45 @@ function readIndoors(state: CityState, resident: number, place: number, out: Act
   readSitting(state, place, spot, out, ACTIVITY.sit);
 }
 
+/** She goes over the roof by `ways` between its hatch and the spot whose row (x, z, yaw) starts at `at` in `spots`, `WALK.share` of the way there, or (`back`) to the hatch, in `WALK.seconds`. */
+function walkRoof(ways: Float32Array, spots: Float32Array, at: number, back: boolean, out: ActivityReading): void {
+  doorway.x = ways[0]!;
+  doorway.z = ways[1]!;
+  doorway.yaw = spots[at + 2]!;
+  target.x = spots[at]!;
+  target.z = spots[at + 1]!;
+  target.yaw = spots[at + 2]!;
+  if (back) aimWalk(target, doorway);
+  else aimWalk(doorway, target);
+  walkRoom(ways, out);
+}
+
+/** On a roof, `scratch.age` seconds since she came out of its hatch and `scratch.rest` until she goes in by it (`goesIn`; else she stays on past that): walking to the spot whose row starts at `at`, there, or walking back. */
+function readRoofSpot(spots: Float32Array, ways: Float32Array | undefined, at: number, goesIn: boolean, out: ActivityReading): void {
+  const top = spots[at + 3]!;
+  const walk = ROOF_WALK_TICKS / DECISION_HZ - (top > 0 ? ACTIVITY_SECONDS.standUp : 0);
+  if (ways !== undefined && scratch.age < walk) {
+    AISLE_WALK[WALK.seconds] = walk;
+    AISLE_WALK[WALK.share] = scratch.age / walk;
+    walkRoof(ways, spots, at, false, out);
+  } else if (ways !== undefined && goesIn && scratch.rest < walk) {
+    AISLE_WALK[WALK.seconds] = walk;
+    AISLE_WALK[WALK.share] = 1 - scratch.rest / walk;
+    walkRoof(ways, spots, at, true, out);
+  } else {
+    if (ways !== undefined) scratch.age -= walk;
+    scratch.rest = goesIn ? scratch.rest - walk : ACTIVITY_OPEN_ENDED;
+    readSeatAt(spots, at, out, ACTIVITY.sit);
+    if (top === 0) {
+      out.surfaceY = 0;
+      out.code = ACTIVITY.idle;
+      out.sinceSeconds = scratch.age;
+      out.leftSeconds = scratch.rest;
+    }
+  }
+  out.feetY = spots[at + 4]!;
+}
+
 /** She is up on the roof (`readRoofStay`): in a chair there, or at the parapet; on the inner stairs, up or down, nobody sees her. */
 function readOnRoof(state: CityState, resident: number, place: number, out: ActivityReading): boolean {
   if (!readRoofStay(state, resident, place, Math.floor(scratch.tick))) return false;
@@ -751,16 +811,9 @@ function readOnRoof(state: CityState, resident: number, place: number, out: Acti
     out.hidden = true;
     return true;
   }
-  const spots = state.map.places[place]!.roofSpots!;
-  const at = ROOF_STAY.spot * ROOF_SPOT_STRIDE;
-  readSeatAt(spots, at, out, ACTIVITY.sit);
-  if (spots[at + 3] === 0) {
-    out.surfaceY = 0;
-    out.code = ACTIVITY.idle;
-    out.sinceSeconds = scratch.age;
-    out.leftSeconds = scratch.rest;
-  }
-  out.feetY = spots[at + 4]!;
+  const { roofSpots, roofWays } = state.map.places[place]!;
+  // At her stay's end she may stay on: her way back is part of her leaving (`readLeaving`).
+  readRoofSpot(roofSpots!, roofWays, ROOF_STAY.spot * ROOF_SPOT_STRIDE, ROOF_STAY.downTick !== intAt(state, resident, RESIDENT_INT.nextDecisionTick), out);
   return true;
 }
 
@@ -962,7 +1015,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   }
   if (out.code === ACTIVITY.idle) {
     if (isOutdoorPurpose(purpose) && !isOpenAir && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
-    readFidget(state, resident, seconds, out);
+    if (!isOpenAir || tick >= ints[base + RESIDENT_INT.handTick]! || ints[base + RESIDENT_INT.handTick] === NEVER_TICK) readFidget(state, resident, seconds, out);
   }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }

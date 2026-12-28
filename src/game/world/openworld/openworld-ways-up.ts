@@ -6,7 +6,7 @@ import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-soli
 import type { Lots, Rect } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { IRON_BAR, LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
-import { SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
+import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
 
 /** A fire escape's landing (m): its run along the wall from the ladder's middle, how far out it reaches, its floor's and bars' thickness and its rail's height. */
 export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, bar: IRON_BAR } as const;
@@ -135,6 +135,35 @@ export function roofSpotsOf(roof: Roof, guests = false): Float32Array {
     const at = roofPoint(roof, face - back, -x);
     return [at.x, at.z, detAtan2(roof.cos, -roof.sin), seat, roof.top];
   }));
+}
+
+/** The way over a roof from its hatch to its spots: she steps out this far (m) from its middle, and goes round the chairs by either side of them, turning this far back from the front and again before them. */
+const HATCH_STEP = 0.8;
+const ROUND_CHAIRS = { across: 1.25, behind: 2.7, before: 1.1 } as const;
+/** Whoever sits stands this far (m) before the chair first. */
+const CHAIR_BEFORE = 0.55;
+
+/** The ways from the hatch of `roof` to its `spots` (`roofSpotsOf`) as a tree (`Place.roofWays`). */
+export function roofWaysOf(roof: Roof, spots: Float32Array): Float32Array {
+  const face = drawnHalf(2 * roof.halfDepth);
+  const { hatch, chairs } = ROOF_KIT;
+  const nodes: number[] = [];
+  const add = (x: number, back: number, parent: number): number => {
+    const at = roofPoint(roof, face - back, -x);
+    const up = parent * AISLE_STRIDE;
+    nodes.push(at.x, at.z, parent, parent < 0 ? 0 : detAtan2(nodes[up]! - at.x, nodes[up + 1]! - at.z));
+    return nodes.length / AISLE_STRIDE - 1;
+  };
+  const out = add(hatch.x, hatch.back - HATCH_STEP, -1);
+  const [left, right] = [-1, 1].map((side) => add(side * ROUND_CHAIRS.across, ROUND_CHAIRS.before, add(side * ROUND_CHAIRS.across, ROUND_CHAIRS.behind, out)));
+  for (let at = 0; at < spots.length; at += ROOF_SPOT_STRIDE) {
+    const dx = spots[at]! - roof.x;
+    const dz = spots[at + 1]! - roof.z;
+    const x = -(dx * roof.sin + dz * roof.cos);
+    const back = face - (dx * roof.cos - dz * roof.sin);
+    add(x, spots[at + 3]! > 0 ? chairs.back - CHAIR_BEFORE : back, x < 0 ? left! : right!);
+  }
+  return Float32Array.from(nodes);
 }
 
 /** Which face of its building (`FACADE_FACE`) an outside way hangs on. */

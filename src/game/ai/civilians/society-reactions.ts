@@ -171,15 +171,24 @@ function stepIn(state: CityState, resident: number, anchor: number, distance: nu
   return true;
 }
 
-/** Everyone standing at a door within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
+/** Where `resident`, at a place, is out of doors at `tick`, into `drawn`: on her spot of a place in the open, else at its door. */
+function standsAt(state: CityState, resident: number, tick: number): void {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  if (state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
+  drawn.x = state.index.placeX[place]!;
+  drawn.z = state.index.placeZ[place]!;
+}
+
+/** Everyone standing at a door, or in the open, within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
 function witnessAll(state: CityState, place: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
-  const { placeX, placeZ } = state.index;
+  standsAt(state, partyA, tick);
+  const { x, z } = drawn;
   let settled = !fight;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === partyA || resident === partyB || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     if (!isOutOfDoors(state, resident) || intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) continue;
-    const at = intAt(state, resident, RESIDENT_INT.place);
-    const distance = hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!);
+    standsAt(state, resident, tick);
+    const distance = hypot2(drawn.x - x, drawn.z - z);
     if (distance > WITNESS_RADIUS) continue;
     const draw = residentDraws(state.seed, resident, STREAM.crime, tick);
     if (!settled && distance <= STEP_IN_METRES && stepIn(state, resident, place, distance, tick, partyA, partyB, draw())) {

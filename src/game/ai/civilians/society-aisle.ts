@@ -4,7 +4,7 @@ import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_I
 import type { CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { laneOf, roomPoints, SPOT_FLOATS, spotTable, StandSpot } from "./society-seats.ts";
-import { easelStairTicks, LEFT_EASEL, LEFT_ROOF, roofStairTicks } from "./society-roof.ts";
+import { easelStairTicks, LEFT_EASEL, LEFT_ROOF, ROOF_WALK_TICKS, roofStairTicks } from "./society-roof.ts";
 import { isCounterVenue } from "./society-venues.ts";
 
 /** Slots of `AISLE_WALK`: the walk's ends and the share of it walked (in), its point, heading, metres walked and length (out), what the steps below hand each other, and a stay's seconds for `planRoom` (in). */
@@ -263,7 +263,7 @@ const doorAt = new StandSpot();
 
 /** Decision ticks she takes to get from `leftSpot` of `place` out to its door (a seat's standing up first), at her own pace (not a leg's speed, which a re-plan during the walk out changes); 0 where the place has no aisle or she held nothing there. The brain delays her leg by it and the reader draws it, so both work it out here. */
 export function walkOutTicks(state: CityState, resident: number, place: number, leftSpot: number): number {
-  if (leftSpot === LEFT_ROOF) return roofStairTicks(state, place);
+  if (leftSpot <= LEFT_ROOF) return roofStairTicks(state, place) + ROOF_WALK_TICKS;
   if (leftSpot === LEFT_EASEL) return easelStairTicks(state, place);
   const entry = state.map.places[place]!;
   if (entry.aisle === undefined || leftSpot === NO_SEAT || leftSpot === LEFT_DOOR) return 0;
@@ -396,6 +396,6 @@ function farthestFromDoor(state: CityState, place: number): number {
 
 /** The most decision ticks a walk out of `place` to its door can take her: from its roof, or from its farthest aisle point or seat, a seat's standing up first. For timing a leg out of a place before she holds anything in it. */
 export function longestWalkOutTicks(state: CityState, resident: number, place: number): number {
-  if (state.map.places[place]!.aisle === undefined) return Math.max(roofStairTicks(state, place), easelStairTicks(state, place));
+  if (state.map.places[place]!.aisle === undefined) return Math.max(state.map.places[place]!.roofSpots === undefined ? 0 : roofStairTicks(state, place) + ROOF_WALK_TICKS, easelStairTicks(state, place));
   return Math.ceil((farthestFromDoor(state, place) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! + ACTIVITY_SECONDS.standUp) * DECISION_HZ);
 }

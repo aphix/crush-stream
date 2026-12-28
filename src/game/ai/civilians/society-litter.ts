@@ -12,6 +12,7 @@ import {
   MAX_PATH_NODES,
   NEVER_TICK,
   NO_PLACE,
+  NO_SEAT,
   PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
@@ -20,6 +21,7 @@ import {
   SPECIES,
   STREAM,
 } from "./civilian-constants.ts";
+import { drawnAt } from "./civilian-aside.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { boardTicks, legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
@@ -27,7 +29,7 @@ import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { readTruck, TruckClock } from "./city-transit.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
-import { VENUE } from "./society-venues.ts";
+import { openAirSpot, VENUE } from "./society-venues.ts";
 
 /** How far (m) from her walk a bin and a bench are still in reach, and a piece she bends for: the bins stand by the curb, 1.5 to 2 m from the path, and she walks up to 1 m off it. */
 const BIN_ARM = 3.6;
@@ -221,6 +223,11 @@ function setHands(state: CityState, resident: number, tick: number, what: number
   markDirty(state, resident);
 }
 
+/** Whether `resident` holds a spot of a place in the open to stay on. */
+function isOnSpot(state: CityState, resident: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.busAway && state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.openAir !== undefined;
+}
+
 /** Who she is and how much she has drunk decide whether it goes in a bin, is left on a bench or falls; her way decides which bin. She keeps it while a bin is still to come. */
 function discard(state: CityState, resident: number, kind: number, x: number, z: number, tick: number): void {
   const { litter } = state;
@@ -243,6 +250,10 @@ function discard(state: CityState, resident: number, kind: number, x: number, z:
       setHands(state, resident, pass.tick, kind + 1);
       return;
     }
+    if (tick >= intAt(state, resident, RESIDENT_INT.arriveTick)) {
+      holdOnSpot(state, resident, kind + 1);
+      return;
+    }
     if (discipline >= TAKES_IT_IN) return;
   }
   const bench = pointNear(litter.benches, x, z, BENCH_ARM);
@@ -250,9 +261,21 @@ function discard(state: CityState, resident: number, kind: number, x: number, z:
   else dropLitter(state, kind, x + besideX, z + besideZ, tick);
 }
 
-/** The tick her hands were set to (`RESIDENT_INT.handTick`) has come. */
+/** What `resident`, about to do something else at `tick`, still has in her hand on her spot at a place in the open (`RESIDENT_INT.handWhat`), 0 for nothing. */
+export function inHandOnSpot(state: CityState, resident: number, tick: number): number {
+  const done = intAt(state, resident, RESIDENT_INT.handTick);
+  if (done === NEVER_TICK || done < tick || intAt(state, resident, RESIDENT_INT.arriveTick) > tick || state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.openAir === undefined) return 0;
+  return Math.max(0, intAt(state, resident, RESIDENT_INT.handWhat));
+}
+
+/** She holds on to `what` for as long as she stays: there is no bin by her spot. */
+export function holdOnSpot(state: CityState, resident: number, what: number): void {
+  if (what > 0) setHands(state, resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick) + 1, what);
+}
+
+/** The tick her hands were set to (`RESIDENT_INT.handTick`) has come: on her way, or on her spot at a place in the open. */
 export function handsDue(state: CityState, resident: number, tick: number): void {
-  if (!legPose(state, resident, tick / DECISION_HZ, state.pose)) return;
+  if (!legPose(state, resident, tick / DECISION_HZ, state.pose) && !(isOnSpot(state, resident) && drawnAt(state, resident, tick / DECISION_HZ, state.pose))) return;
   const { x, z } = state.pose;
   const what = intAt(state, resident, RESIDENT_INT.handWhat);
   if (what > 0) {
@@ -270,14 +293,18 @@ export function handsDue(state: CityState, resident: number, tick: number): void
   }
 }
 
-/** On a leg just planned: what she carries out of the place she leaves and when she is done with it, or, a tidy person with free hands, the piece she will pick up on her way. */
-export function packHands(state: CityState, resident: number, tick: number): void {
+/** On a leg just planned: what she carries out of the place she leaves and when she is done with it (`has`: what she had in her hand on her spot there, for the first bin on her way), or, a tidy person with free hands, the piece she will pick up on her way. */
+export function packHands(state: CityState, resident: number, tick: number, has = 0): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints, litter } = state;
   ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   if (litter.bins.length === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   if (ints[base + RESIDENT_INT.legPurpose] === PURPOSE.sweep) {
     reachForNextPiece(state, resident, tick);
+    return;
+  }
+  if (has > 0) {
+    setHands(state, resident, nextBin(state, resident, tick) >= 0 ? pass.tick : ints[base + RESIDENT_INT.arriveTick]! - 1, has);
     return;
   }
   const from = ints[base + RESIDENT_INT.fromPlace]!;
@@ -290,7 +317,7 @@ export function packHands(state: CityState, resident: number, tick: number): voi
     const done = ints[base + RESIDENT_INT.departTick]! + Math.round((FINISH_SECONDS.least + (FINISH_SECONDS.most - FINISH_SECONDS.least) * draw()) * DECISION_HZ);
     // Before she rides off or goes in: nobody is seen with it then.
     const boards = ints[base + RESIDENT_INT.driveLeaveTick]! === NEVER_TICK ? NEVER_TICK : tickAtMetres(state, resident, state.pathDistance[resident * MAX_PATH_NODES + ints[base + RESIDENT_INT.driveFirst]!]!);
-    const at = Math.min(done, boards - 1, ints[base + RESIDENT_INT.arriveTick]! - 1);
+    const at = Math.min(done, boards - 1, (isOnSpot(state, resident) ? ints[base + RESIDENT_INT.nextDecisionTick]! : ints[base + RESIDENT_INT.arriveTick]!) - 1);
     if (at > ints[base + RESIDENT_INT.departTick]!) setHands(state, resident, at, kind + 1);
   } else if (traitOf(state, resident, TRAIT.discipline) >= PICKS_UP && draw() < PICKS_UP_SHARE) reachForNextPiece(state, resident, tick);
 }
@@ -302,10 +329,13 @@ export function isSweeping(state: CityState, resident: number, tick: number): bo
   return (hourOfDay(tick, state.startHour) - intAt(state, resident, RESIDENT_INT.shiftStart) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY < SWEEP_SHIFT_HOURS;
 }
 
-/** The place by the oldest litter a sweeper at a door can reach, for one at `current`, who has swept round its door; none when there is no such piece. */
-export function nextToSweep(state: CityState, current: number): number {
-  takeAllNear(state, state.index.placeX[current]!, state.index.placeZ[current]!, DOORSTEP);
-  return doorOfOldest(state, current, ANYTHING);
+/** The place by the oldest litter a sweeper at a door, or on a spot in the open, can reach, for `resident` at `current`, who has swept round where he stands; none when there is no such piece. Where it lies is in `sweptNext`. */
+export function nextToSweep(state: CityState, resident: number, current: number): number {
+  stood.x = state.index.placeX[current]!;
+  stood.z = state.index.placeZ[current]!;
+  if (intAt(state, resident, RESIDENT_INT.place) === current) openAirSpot(state, resident, stood);
+  takeAllNear(state, stood.x, stood.z, DOORSTEP);
+  return doorOfOldest(state, current, ANYTHING, OPEN_AIR_REACH);
 }
 
 /** The place by the oldest can or bottle somebody at `current` can reach, none when there is no such piece. */
@@ -331,7 +361,14 @@ export function binToEatFrom(state: CityState, current: number): number {
   return door;
 }
 
-function doorOfOldest(state: CityState, current: number, kinds: number): number {
+/** The spots of a place in the open are up to this far (m) from its point on the walk graph. */
+const OPEN_AIR_REACH = 24;
+const stood = { x: 0, z: 0 };
+/** Where the piece `doorOfOldest` found lies. */
+export const sweptNext = { x: 0, z: 0 };
+
+/** The place whose door is by the oldest piece of `kinds` (within `DOORSTEP`; of a place in the open `openReach`). */
+function doorOfOldest(state: CityState, current: number, kinds: number, openReach = DOORSTEP): number {
   const { ints, pieceBase } = state.litter;
   let oldest = Infinity;
   let door = NO_PLACE;
@@ -341,8 +378,10 @@ function doorOfOldest(state: CityState, current: number, kinds: number): number 
     const x = ints[base + PIECE.x]! / CENTIMETRES_PER_METRE;
     const z = ints[base + PIECE.z]! / CENTIMETRES_PER_METRE;
     const place = nearestPlaceTo(state.index, x, z, current);
-    if (hypot2(state.index.placeX[place]! - x, state.index.placeZ[place]! - z) > DOORSTEP) continue;
+    if (hypot2(state.index.placeX[place]! - x, state.index.placeZ[place]! - z) > (state.map.places[place]!.openAir === undefined ? DOORSTEP : openReach)) continue;
     oldest = ints[base + PIECE.tick]!;
+    sweptNext.x = x;
+    sweptNext.z = z;
     door = place;
   }
   return door;

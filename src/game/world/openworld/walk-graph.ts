@@ -93,6 +93,8 @@ export type Place = {
   seats?: Float32Array;
   /** A place in the open, with no room: what each of its spots is like (`OPEN_AIR` bits). Its `aisle` leads to them from its point on the walk graph. */
   openAir?: Uint8Array;
+  /** With `openAir`: the nodes of the walk graph by the four kerb spaces its visitors' cars take (`residentSpotAt`), in their order. */
+  kerbNodes?: Int32Array;
   /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
@@ -125,6 +127,8 @@ export type Place = {
   backDoor?: boolean;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
+  /** With `roofSpots`: the ways to them over the roof as a tree from its hatch, as `aisle` has a room's. */
+  roofWays?: Float32Array;
   /** The police station's holding cells. */
   cells?: readonly Cell[];
   /** How its roof is reached (`WAY`). Absent: it is not. */
@@ -176,6 +180,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     backDoor: place.backDoor,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
+    roofWays: place.roofWays,
     cells: place.cells,
     hours: place.hours,
     host: place.host,
