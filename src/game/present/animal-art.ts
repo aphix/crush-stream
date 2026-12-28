@@ -7,7 +7,7 @@ import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { LeashArt } from "./leash-art.ts";
@@ -22,6 +22,10 @@ const LIE_AFTER_SECONDS: Readonly<Record<number, number>> = { [SPECIES.cat]: 8, 
 const POSTURE_TAU = 0.4;
 /** A petted animal turns its head at most this far (rad), and its tail swings this far (rad) this often (Hz): a dog wags, a cat swishes. Tuned by feel. */
 const HEAD_TURN = 1;
+/** Sniffing at something, its nose is down by this much (rad), and goes up and down by this much this often (Hz). */
+const NOD = 0.95;
+const SNIFF_NOD = 0.09;
+const SNIFF_HZ = 2.2;
 const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPECIES.dog]: 0.7 };
 const TAIL_HZ: Readonly<Record<number, number>> = { [SPECIES.cat]: 1, [SPECIES.dog]: 3 };
 /** Figures per species at once: a city of 300 has some thirty dogs, most of them indoors. */
@@ -112,7 +116,7 @@ type Kind = { species: number; figures: AnimalFigures; coats: Float32Array; coat
 export class AnimalArt {
   readonly group = new THREE.Group();
   private readonly kinds: readonly Kind[];
-  private readonly leashes = new LeashArt();
+  private readonly leashes: LeashArt;
   private readonly unseenSeconds: Float32Array;
   private readonly sit: Float32Array;
   private readonly lie: Float32Array;
@@ -128,6 +132,9 @@ export class AnimalArt {
   private readonly petLiked: Uint8Array;
   private readonly headTurn: Float32Array;
   private readonly tailShare: Float32Array;
+  private readonly noseDown: Float32Array;
+  /** The rows being drawn that sniff at something (1), none among the residents. */
+  private sniffs: Uint8Array | null = null;
   private downedNext = 0;
   private clock = 0;
   /** How many of the per-animal rows are residents'; the dogs' come after them. */
@@ -166,6 +173,7 @@ export class AnimalArt {
       { species: SPECIES.dog, figures: animalFigures(SPECIES.dog, ANIMAL_SLOTS + DOWNED_SLOTS), coats: linearCoats(DOG_COATS), coatCount: Object.keys(DOG_COAT).length, drawn: 0 },
     ];
     for (const kind of this.kinds) this.group.add(kind.figures.mesh);
+    this.leashes = new LeashArt(dogs);
     this.group.add(this.leashes.mesh);
     this.unseenSeconds = new Float32Array(capacity).fill(HIDE_GRACE);
     this.bodyState = new Float32Array(capacity * LIFT_FLOATS).fill(NaN);
@@ -173,6 +181,7 @@ export class AnimalArt {
     this.cacheOn = new Uint8Array(capacity);
     this.cacheKey = new Float64Array(capacity * KEY_FLOATS);
     this.cacheOut = new Float64Array(capacity * OUT_FLOATS);
+    this.noseDown = new Float32Array(capacity);
     this.sit = new Float32Array(capacity);
     this.lie = new Float32Array(capacity);
     this.petUntil = new Float64Array(capacity).fill(-Infinity);
@@ -222,13 +231,27 @@ export class AnimalArt {
     }
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
     sight.probe.radius = SIGHT_RADIUS;
+    this.sniffs = null;
     this.drawRows(poses, 0, Math.min(poses.count, this.residents), sight);
     if (dogs !== null) {
+      this.sniffs = dogs.sniffs;
       this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
+      this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
       this.leashes.update(poses, dogs);
     }
     this.drawDowned();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
+  }
+
+  /** Where the leashes of the first `count` dogs end: on their necks as they were just drawn. */
+  private placeNecks(count: number): void {
+    const { necks } = this.leashes;
+    for (let dog = 0; dog < count; dog++) {
+      const row = this.residents + dog;
+      neckTop(ANIMAL_SHAPES[SPECIES.dog]!, this.sit[row]!, this.lie[row]!, necks, dog * NECK_FLOATS);
+      const lift = this.bodyState[row * LIFT_FLOATS + 1]!;
+      if (!Number.isNaN(lift)) necks[dog * NECK_FLOATS + 1] = necks[dog * NECK_FLOATS + 1]! + lift;
+    }
   }
 
   /** The first `count` rows of `poses`, whose per-animal state starts at `first`. */
@@ -285,7 +308,7 @@ export class AnimalArt {
     return this.kinds[species === SPECIES.cat ? 0 : 1]!;
   }
 
-  /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, eased in and out. */
+  /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, and its nose down where it sniffs, eased in and out. */
   private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const liked = this.petLiked[resident] === 1;
@@ -302,13 +325,16 @@ export class AnimalArt {
     this.tailShare[resident] = this.tailShare[resident]! + ((petted && liked ? 1 : 0) - this.tailShare[resident]!) * this.ease;
     TURNS[0] = this.headTurn[resident]!;
     TURNS[1] = this.tailShare[resident]! * TAIL_SWING[species]! * Math.sin(2 * Math.PI * TAIL_HZ[species]! * this.clock);
+    const isSniffing = this.sniffs !== null && this.sniffs[row] === 1;
+    this.noseDown[resident] = this.noseDown[resident]! + ((isSniffing ? 1 : 0) - this.noseDown[resident]!) * this.ease;
+    TURNS[2] = this.noseDown[resident]! * (NOD + SNIFF_NOD * Math.sin(2 * Math.PI * SNIFF_HZ * this.clock));
   }
 
   /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for twice as fast; moving: standing. Eased toward it. */
   private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? this.ease * (2 - this.ease) : this.ease;
-    const still = poses.speed[row]! < STILL_SPEED;
+    const still = poses.speed[row]! < STILL_SPEED && (this.sniffs === null || this.sniffs[row] === 0);
     const lying = still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!;
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;

@@ -1,20 +1,22 @@
 import * as THREE from "three";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { hypot3 } from "../kernel/physics-core.js";
 import { MAT } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { ANIMAL_SHAPES, NECK_FLOATS, neckTop } from "./animal-figure.ts";
 import { LEASH_HAND } from "./civilian-anim-clips-daily.ts";
 
 /** A city leash (m), and the cord's width drawn thick enough to be seen from across the street. */
 const LENGTH = 2.1;
 const THICK = 0.014;
 const RED = 0xa8322a;
-/** The collar on a standing dog, ahead of its middle and over the ground (m). */
-const COLLAR = { ahead: 0.26, up: 0.44 } as const;
-/** The cord never lies lower than this (m) over the ground: it would flicker in it. */
-const CLEAR = 0.03;
+/** Her palm is this far (m) behind and over her fingertips, which `LEASH_HAND` has. */
+const PALM = { back: 0.1, over: 0.07 } as const;
+/** She gathers it in her hand to this share more than the way to the dog, so it hangs over the dog's back and not through it. */
+const SLACK = 0.02;
 /** More dogs than this are never out on a leash at once. */
 const LEASHES = 12;
 const SEGMENTS = 8;
@@ -26,12 +28,18 @@ const cord = new Float64Array((SEGMENTS + 1) * 3);
 /** Every leash in the city, one instanced draw: a cord hanging from its person's hand to the dog's collar by the slack it has. */
 export class LeashArt {
   readonly mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  /** Per dog, how far ahead of its middle and how high over the ground (m) the top of its neck is: a standing dog's, till its drawing says otherwise. */
+  readonly necks: Float32Array;
 
-  constructor() {
+  constructor(dogs: number) {
+    this.necks = new Float32Array(dogs * NECK_FLOATS);
+    for (let dog = 0; dog < dogs; dog++) neckTop(ANIMAL_SHAPES[SPECIES.dog]!, 0, 0, this.necks, dog * NECK_FLOATS);
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(THICK, THICK, 1), tagMaterial(new THREE.MeshStandardMaterial({ color: RED, roughness: 0.8 }), MAT.GENERIC), LEASHES * SEGMENTS);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
+    this.mesh.visible = false;
+    this.mesh.name = "openworld-leashes";
   }
 
   update(people: CrowdPoses, dogs: DogPlacing): void {
@@ -59,19 +67,21 @@ export class LeashArt {
     const sin = Math.sin(people.yaw[person]!);
     const cos = Math.cos(people.yaw[person]!);
     const ground = people.feetY[person]!;
-    const handX = people.x[person]! + (cos * LEASH_HAND.out + sin * LEASH_HAND.ahead) * size;
-    const handY = ground + LEASH_HAND.up * size;
-    const handZ = people.z[person]! + (cos * LEASH_HAND.ahead - sin * LEASH_HAND.out) * size;
-    const wayX = dogs.poses.x[dog]! + Math.sin(dogs.poses.yaw[dog]!) * COLLAR.ahead - handX;
-    const wayY = COLLAR.up - handY;
-    const wayZ = dogs.poses.z[dog]! + Math.cos(dogs.poses.yaw[dog]!) * COLLAR.ahead - handZ;
+    const before = LEASH_HAND.ahead - PALM.back;
+    const handX = people.x[person]! + (cos * LEASH_HAND.out + sin * before) * size;
+    const handY = ground + (LEASH_HAND.up + PALM.over) * size;
+    const handZ = people.z[person]! + (cos * before - sin * LEASH_HAND.out) * size;
+    const ahead = this.necks[dog * NECK_FLOATS]!;
+    const wayX = dogs.poses.x[dog]! + Math.sin(dogs.poses.yaw[dog]!) * ahead - handX;
+    const wayY = this.necks[dog * NECK_FLOATS + 1]! - handY;
+    const wayZ = dogs.poses.z[dog]! + Math.cos(dogs.poses.yaw[dog]!) * ahead - handZ;
     const straight = hypot3(wayX, wayY, wayZ);
     // A shallow parabola over `straight` is longer than it by 8 sag² / (3 straight).
-    const sag = Math.min(Math.sqrt((3 / 8) * straight * Math.max(0, LENGTH - straight)), (handY + COLLAR.up) / 2 - CLEAR);
+    const sag = Math.sqrt((3 / 8) * straight * Math.max(0, Math.min(LENGTH - straight, SLACK * straight)));
     for (let point = 0; point <= SEGMENTS; point++) {
       const share = point / SEGMENTS;
       cord[point * 3] = handX + wayX * share;
-      cord[point * 3 + 1] = Math.max(CLEAR, handY + wayY * share - 4 * sag * share * (1 - share));
+      cord[point * 3 + 1] = handY + wayY * share - 4 * sag * share * (1 - share);
       cord[point * 3 + 2] = handZ + wayZ * share;
     }
   }

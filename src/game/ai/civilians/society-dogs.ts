@@ -232,11 +232,22 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   dogs.set(dog, DOG.messTick, draw() < MESS_SHARE ? tick + Math.round(way * (0.3 + 0.5 * draw())) : NEVER_TICK);
 }
 
+/** Whether stray `dog` trusts its friend, a resident with no dog at home, enough to go with her: she need not wait until it is hungry again. */
+function isWonOver(state: CityState, dog: number): boolean {
+  const friend = state.dogs.get(dog, DOG.friend);
+  return friend >= 0 && state.dogs.get(dog, DOG.trust) >= TRUSTS_AT && !hasDog(state, intAt(state, friend, RESIDENT_INT.home));
+}
+
+/** Whether `resident` is on a way on which a dog can go home with her. */
+function isHomeward(state: CityState, resident: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.place) === intAt(state, resident, RESIDENT_INT.home) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.seekStray;
+}
+
 /** The stray's friend goes to where it is with something to eat, if it is hungry and she has the time. */
 function goToStray(state: CityState, dog: number, tick: number): void {
   const { dogs } = state;
   const friend = dogs.get(dog, DOG.friend);
-  if (friend < 0 || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS || !hasTimeForDog(state, friend, tick)) return;
+  if (friend < 0 || (tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS && !isWonOver(state, dog)) || !hasTimeForDog(state, friend, tick)) return;
   const place = nearestPlaceTo(state.index, dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE, dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE, intAt(state, friend, RESIDENT_INT.home));
   if (place !== NO_PLACE) sendResidentTo(state, friend, tick, place, PURPOSE.seekStray, LINGER_TICKS.least);
 }
@@ -347,7 +358,8 @@ function isAloneOnFoot(state: CityState, resident: number, tick: number): boolea
 /** Whoever walks by, likes animals and has the time crouches by the stray and holds out food: its friend before anybody else. */
 function meetSomebody(state: CityState, dog: number, tick: number): boolean {
   const { dogs, pose } = state;
-  if (tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return false;
+  const isHungry = tick - dogs.get(dog, DOG.fedTick) >= HUNGRY_AFTER_TICKS;
+  if (!isHungry && !isWonOver(state, dog)) return false;
   const x = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
   const z = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
   const friend = dogs.get(dog, DOG.friend);
@@ -356,7 +368,8 @@ function meetSomebody(state: CityState, dog: number, tick: number): boolean {
   let kindX = 0;
   let kindZ = 0;
   for (let resident = state.cast.length; resident < state.capacity; resident++) {
-    if (resident !== friend && (waitsForFriend || traitOf(state, resident, ANIMAL_LOVE) < FOND)) continue;
+    if (resident !== friend && (!isHungry || waitsForFriend || traitOf(state, resident, ANIMAL_LOVE) < FOND)) continue;
+    if (!isHungry && !isHomeward(state, resident)) continue;
     if (!isAloneOnFoot(state, resident, tick) || !isPersonOf(state, resident, tick, ADULT_AGE)) continue;
     if (!legPose(state, resident, tick / DECISION_HZ, pose) || pose.evading || pose.waiting || hypot2(pose.x - x, pose.z - z) > NOTICES || isCrossingBetween(state, pose.from, pose.to)) continue;
     if (kind !== NOBODY && resident !== friend) continue;
@@ -424,8 +437,7 @@ function hasEaten(state: CityState, dog: number, tick: number): void {
   const isWon = trustsMore(state, dog, feeder, !hasDog(state, home), tick);
   const x = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
   const z = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
-  const canBringIt = intAt(state, feeder, RESIDENT_INT.place) === home || intAt(state, feeder, RESIDENT_INT.legPurpose) === PURPOSE.seekStray;
-  if (!isWon || !canBringIt || hasDog(state, home)) {
+  if (!isWon || !isHomeward(state, feeder) || hasDog(state, home)) {
     noteMoment(state, feeder, EVENT_CODE.fedStray, nearestPlaceTo(state.index, x, z, NO_PLACE), tick);
     return;
   }

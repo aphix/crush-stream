@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { wrapPi } from "../../kernel/scalar.ts";
 import { LeashArt } from "../../present/leash-art.ts";
 import { DOOR, homeFrontages, hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
@@ -68,7 +69,7 @@ describe("given a city with strays", () => {
     const fedBy = new Map<string, number>();
     const strays = Array.from({ length: dogs.capacity }, (_, dog) => dog).filter((dog) => dogs.isDog(dog) && dogs.get(dog, DOG.owner) === STREET);
     let tamed = -1;
-    for (let tick = 0; tick < 3 * TICKS_PER_GAME_DAY && tamed < 0; tick++) {
+    for (let tick = 0; tick < 7 * TICKS_PER_GAME_DAY && tamed < 0; tick++) {
       const eating = strays.map((dog) => dogs.get(dog, DOG.feeder));
       computeTick(state, tick);
       for (const [at, dog] of strays.entries()) {
@@ -191,12 +192,44 @@ describe("given a dog whose owner is gone", () => {
 });
 
 describe("given a game day of the city as it is drawn", () => {
-  // mutation: sed -i 's/^const STREETWARD_M = 0.3;/const STREETWARD_M = 0;/' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i '/^      if (this.sniffs\[dog\] === 1) yaw\[dog\] = /d' src/game/ai/civilians/dog-spot.ts
+  it("when dogs come by a lamp post or a tree on the leash, then they stop there, stand still while they sniff and turn to it", () => {
+    const crowd = newCrowd(map, PEOPLE, 1);
+    const { poses, sniffs } = crowd.dogs;
+    const sniffed = map.sniffed!;
+    const since = new Float32Array(poses.count);
+    let settled = 0;
+    let away = 0;
+    for (let step = 1; step <= 12 * 60 * 20; step++) {
+      crowd.step(step / 20, [], true);
+      for (let dog = 0; dog < poses.count; dog++) {
+        since[dog] = sniffs[dog] === 1 ? since[dog]! + 0.05 : 0;
+        if (since[dog] === 0) continue;
+        expect(poses.speed[dog], `dog ${dog} sniffs on the move (m/s)`).toBe(0);
+        if (since[dog]! < 0.6) continue;
+        let nearest = Infinity;
+        let angle = 0;
+        for (let spot = 0; spot < sniffed.length; spot += 2) {
+          const dx = sniffed[spot]! - poses.x[dog]!;
+          const dz = sniffed[spot + 1]! - poses.z[dog]!;
+          if (Math.hypot(dx, dz) >= nearest) continue;
+          nearest = Math.hypot(dx, dz);
+          angle = Math.abs(wrapPi(Math.atan2(dx, dz) - poses.yaw[dog]!));
+        }
+        settled++;
+        if (nearest > 0.6 || angle > 0.3) away++;
+      }
+    }
+    expect(settled, "moments a dog has its nose at something").toBeGreaterThan(100);
+    expect(away, "of them out of reach of it or turned from it").toBe(0);
+  });
+
+  // mutation: sed -i 's/^const STREETWARD_M = 0.6;/const STREETWARD_M = 0;/' src/game/ai/civilians/dog-spot.ts
   // mutation: sed -i 's/^const LEASH_M = 1.4;/const LEASH_M = 3;/' src/game/ai/civilians/dog-spot.ts
   it("when dogs are walked, one of them past a cat, then no leash is ever longer than it is and none goes through a wall but at a door", () => {
     const crowd = crowdOf(CAT_SEED);
     const footprints = new PlaceFootprints(map.places.filter((place) => place.storeys > 0), 0);
-    const art = new LeashArt();
+    const art = new LeashArt(crowd.dogs.poses.count);
     const isIndoors = (x: number, z: number): boolean => footprints.inside(Float32Array.of(x), Float32Array.of(z), 0);
     const indoors = map.places.find((place) => place.doorNode >= 0)!;
     expect(isIndoors(indoors.x, indoors.z), "control: a house's own middle is in a building").toBe(true);

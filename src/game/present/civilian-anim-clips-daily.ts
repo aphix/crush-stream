@@ -5,8 +5,8 @@ import { armPart, armHeld, type ArmPose, armThrough, BLEND, bothArms, breath, ty
 /** What people do with themselves all day: stand about, talk, sing, dance, sleep. Tuned by eye on pose sheets. */
 
 /** Arms folded over the chest, the main one on top. */
-const FOLDED_OVER: ArmPose = [-0.3, 0.23, -1.2, -1.88];
-const FOLDED_UNDER: ArmPose = [-0.15, 0.31, -1.23, -1.81];
+const FOLDED_OVER: ArmPose = [-0.4, -0.1, -1.36, -1.68];
+const FOLDED_UNDER: ArmPose = [-0.36, -0.05, -1.47, -1.58];
 const ON_HIP: ArmPose = [0.37, 0.88, -1.19, -1.9];
 /** Hands joined low in front of her. */
 const JOINED: ArmPose = [-0.2, 0.02, -0.82, -0.72];
@@ -52,8 +52,8 @@ const stood = (period: number, side: number, ...tracks: TrackSpec[]): ClipSpec =
   tracks: [...weightShift(period, [0, side], [period / 2, -side], [period, side]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()],
 });
 
-/** The thumb hooked over the pocket's edge, the elbow out behind. */
-const IN_POCKET: ArmPose = [0.3, 0.3, -0.35, -0.72];
+/** The hand down in the trouser pocket to the wrist, the elbow out behind. */
+const IN_POCKET: ArmPose = [0.56, 0.39, -0.81, -1.32];
 const HANDS_IN_POCKETS = stood(
   15, 0.03,
   ...armHeld(MAIN, IN_POCKET),
@@ -88,13 +88,13 @@ const CHECK_WATCH: ClipSpec = {
 };
 
 const SHIVER_S = 0.17;
-/** Arms wrapped round herself, the head drawn in, shaking and shifting from foot to foot. */
+/** Arms wrapped round herself, a hand on each upper arm, hunched, the head drawn in, shaking and shifting from foot to foot. */
 const SHIVER = stood(
   2.4, 0.03,
-  ...armHeld(MAIN, [-0.38, 0.16, -1.25, -1.98]),
-  ...armHeld(OTHER, [-0.24, 0.2, -1.3, -1.92]),
-  hold(CHANNEL.torsoPitch, 0.1),
-  hold(CHANNEL.headPitch, 0.18),
+  ...armHeld(MAIN, [-0.43, -0.11, -1.39, -1.63]),
+  ...armHeld(OTHER, [-0.41, -0.07, -1.5, -1.56]),
+  hold(CHANNEL.torsoPitch, 0.17),
+  hold(CHANNEL.headPitch, 0.26),
   loop(CHANNEL.torsoTwist, SHIVER_S, 0, 0.012, SHIVER_S / 2, -0.012, SHIVER_S, 0.012),
 );
 

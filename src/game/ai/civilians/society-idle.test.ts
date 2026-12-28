@@ -82,7 +82,9 @@ describe("given a host and a guest who steps four times less often", () => {
       guest.hear(host.eventLog());
       guest.step(step / 16, [], false);
       for (let person = 0; person < host.poses.count; person++) {
-        if (host.poses.shown[person] === 0 || (host.poses.held[person] === HELD.none && !HABITS.has(host.poses.activity[person]!))) continue;
+        // Two who brush past each other is each machine's own to see (`noteBump`), with the thing in hand as it was.
+        const isBumped = host.poses.activity[person] === ACTIVITY.bump || guest.poses.activity[person] === ACTIVITY.bump;
+        if (host.poses.shown[person] === 0 || isBumped || (host.poses.held[person] === HELD.none && !HABITS.has(host.poses.activity[person]!))) continue;
         compared++;
         if (guest.poses.held[person] !== host.poses.held[person] || guest.poses.activity[person] !== host.poses.activity[person]) differs++;
       }
