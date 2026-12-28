@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import * as THREE from "three";
 import { afterEach, describe, expect, it, type TestContext, vi } from "vitest";
 import { DriverSeat, type DriveInput } from "../vehicle/car-drive.ts";
@@ -9,8 +10,9 @@ import * as codec from "./codec.ts";
 import { MSG } from "./codec.ts";
 import { NetPlay } from "./net-play.ts";
 import { carLayout } from "./car-pose.ts";
-import type { CrowdLink, HostRoom, NetStatus, NetTx } from "./net-ports.ts";
+import type { HostRoom, NetStatus, NetTx } from "./net-ports.ts";
 import { publicRoomName } from "./matchmaking.ts";
+import { idleCrowdLink } from "./crowd-link.test-util.ts";
 import { Hub, FRAME_MS, RELAY_MSG_MAX } from "./net-hub.test-util.ts";
 import { packReel } from "./reel-codec.ts";
 import { messageParts } from "./message-parts.ts";
@@ -638,7 +640,7 @@ for (const testCase of hostModeCases) {
 
 describe("given a guest in its host's open-world city", () => {
   /** The city's crowd as a guest has it: up, and asked nothing. */
-  const CITY: CrowdLink = { seed: 0, crowdTime: () => 0, eventLog: () => new Float64Array(0), hear: () => {}, packedCity: () => null, wantsCity: () => false, hearCity: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  const CITY = idleCrowdLink();
   function inTheCity() {
     const guest = guestInHostMode("race");
     Object.assign(guest.s.cg, { crowdLink: () => CITY });
@@ -909,6 +911,27 @@ describe("given a guest whose host sends the highlight reel", () => {
     s.cg.playing = false;
     s.step(20);
     expect(Math.abs(s.cg.cars()[0]!.group.position.x - 5), "snapshots draw again once it ends").toBeLessThan(0.01);
+  });
+
+  // mutation: sed -i 's/^    if (this.isReelUnpacking) return;/    void part;/' src/game/net/net-play-client.ts
+  it("when twenty reels come at once, then one is unpacked and played, and the next that comes after it", async () => {
+    const s = session();
+    const played: number[] = [];
+    s.cg.playReel = (reel) => void played.push(reel.seed);
+    const send = async (seed: number): Promise<void> => {
+      for (const part of messageParts(MSG.reelPart, await packReel({ seed, clips: [] }, 1))) s.host.sendReliable(part);
+    };
+    /** Every message delivered, and time for more to be unpacked than there are. */
+    const settle = async (): Promise<void> => {
+      s.hub.flush();
+      for (let turn = 0; turn < 200; turn++) await setImmediate();
+    };
+    for (let seed = 1; seed <= 20; seed++) await send(seed);
+    await settle();
+    expect(played.join(), "played of twenty").toBe("1");
+    await send(21);
+    await settle();
+    expect(played.join(), "with the next").toBe("1,21");
   });
 
   it("when a reel larger than the relay's message cap is sent, then it reaches the guest with every clip", { timeout: 20000 }, async () => {

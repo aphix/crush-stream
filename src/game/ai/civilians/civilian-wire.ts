@@ -119,7 +119,8 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     releaseSeat(state, resident);
     for (let field = 0; field < RESIDENT_INT_STRIDE; field++) state.ints[intBase + field] = answer.ints[at * RESIDENT_INT_STRIDE + field]!;
     const seat = state.ints[intBase + RESIDENT_INT.seat]!;
-    if (seat !== NO_SEAT) state.seatOwner[state.venues.seatBase[state.ints[intBase + RESIDENT_INT.place]!]! + seat] = resident;
+    // A row nobody lives in is all zeros, and says seat 0 of place 0.
+    if (seat !== NO_SEAT && state.ints[intBase + RESIDENT_INT.alive] === 1) state.seatOwner[state.venues.seatBase[state.ints[intBase + RESIDENT_INT.place]!]! + seat] = resident;
     for (let field = 0; field < RESIDENT_FLOAT_STRIDE; field++) state.floats[floatBase + field] = answer.floats[at * RESIDENT_FLOAT_STRIDE + field]!;
     const nodes = state.ints[intBase + RESIDENT_INT.pathCount]!;
     for (let step = 0; step < nodes; step++) state.pathNodes[resident * MAX_PATH_NODES + step] = answer.paths[pathAt + step]!;

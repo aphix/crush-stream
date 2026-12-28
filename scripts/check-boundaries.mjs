@@ -216,7 +216,7 @@ const HOT = {
   "src/game/ai/civilians/civilian-leg.ts": ["legPose", "legPoseAtClock", "legPositionAt", "waitedWalk", "evadeAlarm", "keepBend", "cornerMiter"],
   "src/game/world/openworld/openworld-facade-solids.ts": ["hasStoop", "isRowhome"],
   "src/game/world/openworld/openworld-stoops.ts": ["liftFeet", "leadsToDoor", "keepOut", "leadOut", "keepOn"],
-  "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "noteContacts", "startBump", "writeActivity", "writeHeld", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "raiseCrimes", "findHits", "findPunches", "isAnimal"],
+  "src/game/ai/civilians/civilian-crowd.ts": ["step", "separate", "noteContacts", "startBump", "writeActivity", "writeHeld", "mayPush", "raisePush", "raiseBearingPush", "advanceBrain", "catchUp", "takeTicks", "raiseCrimes", "findHits", "findPunches", "isAnimal"],
   "src/game/ai/civilians/crowd-placing.ts": ["fillPoses", "layAbed", "liftOntoCar", "describe", "liftWalkers", "keepOverlaidOut"],
   "src/game/ai/civilians/crowd-poses.ts": ["isSmall"],
   "src/game/ai/civilians/crowd-aftermath.ts": ["watchApproach", "raiseDangers", "raiseAmbulanceCalls"],

@@ -31,7 +31,7 @@ export class Machine {
   private readonly world = makeWorld();
   private readonly clock = { acc: 0 };
 
-  constructor(room: LateRoom, name: string, seed: number) {
+  constructor(room: LateRoom, name: string, seed: number, tier: number) {
     const now = (): number => room.now;
     this.net = new NetPlay(worldGame(this.world, name, () => this.director.link()).game, { connect: room.hub.connect, now });
     this.director = new OpenWorldDirector({
@@ -39,7 +39,7 @@ export class Machine {
       isClient: () => this.net.client,
       inRoom: () => this.net.role !== "off",
       seed: () => seed,
-      tier: () => POPULATION_TIER.phone,
+      tier: () => tier,
       now: () => now() / 1000,
       livedSeconds: LIVED_SECONDS,
     });
@@ -73,8 +73,8 @@ export class LateRoom {
   now = 1000;
   machines: Machine[] = [];
 
-  add(name: string, seed: number): Machine {
-    const machine = new Machine(this, name, seed);
+  add(name: string, seed: number, tier: number = POPULATION_TIER.phone): Machine {
+    const machine = new Machine(this, name, seed, tier);
     this.machines.push(machine);
     return machine;
   }

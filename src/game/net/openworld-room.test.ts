@@ -5,6 +5,7 @@ import { setGround } from "../world/ground.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
 import { course, frame, makeWorld, type World } from "../world/race-world.test-util.ts";
 import { MSG, NET_VERSION, type GameKind } from "./codec.ts";
+import { idleCrowdLink } from "./crowd-link.test-util.ts";
 import { publicRoomName, openRooms } from "./matchmaking.ts";
 import { FRAME_MS, Hub } from "./net-hub.test-util.ts";
 import { NetPlay } from "./net-play.ts";
@@ -30,23 +31,11 @@ const NEXT_EVENT = [1, 9, 77];
 type HeardCrowd = { seed: number; hostTime: number; crowdTime: number; events: number[] };
 
 function hostLink(log: number[]): CrowdLink {
-  return { seed: CROWD_SEED, crowdTime: () => CROWD_CLOCK, eventLog: () => Float64Array.from(log), hear: () => {}, packedCity: () => null, wantsCity: () => false, hearCity: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  return idleCrowdLink({ seed: CROWD_SEED, crowdTime: () => CROWD_CLOCK, eventLog: () => Float64Array.from(log) });
 }
 
 function guestLink(heard: HeardCrowd[]): CrowdLink {
-  return {
-    seed: 0,
-    crowdTime: () => 0,
-    eventLog: () => new Float64Array(0),
-    hear: (seed, hostTime, crowdTime, events) => void heard.push({ seed, hostTime, crowdTime, events: [...events] }),
-    packedCity: () => null,
-    wantsCity: () => false,
-    hearCity: () => {},
-    writeBodies: () => {},
-    hearBodies: () => {},
-    writeFoot: () => false,
-    hearFoot: () => {},
-  };
+  return idleCrowdLink({ hear: (seed, hostTime, crowdTime, events) => void heard.push({ seed, hostTime, crowdTime, events: [...events] }) });
 }
 
 const open: NetPlay[] = [];

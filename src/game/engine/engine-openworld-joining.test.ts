@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
-import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
+import { EVENT_LOG_CAPACITY, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import { course, LateRoom, type Machine } from "./late-room.test-util.ts";
@@ -10,6 +10,9 @@ const HOST_SEED = 0x1234;
 const JOIN_FRAMES = 60;
 /** Net frames a guest waits for the host's city: 4 s. */
 const WAIT_FRAMES = 120;
+/** A second a host's clock may claim, a real day away: far enough to tell a part of the way from all of it, near enough to live to if it comes to that. And the age of an old city: six game days. */
+const FAR_SECONDS = 86_400;
+const OLD_SECONDS = 6 * 1440;
 /** People the players run down in the host's city before anybody joins. */
 const RUN_DOWN = [3, 9, 14, 22] as const;
 
@@ -81,6 +84,48 @@ describe("given a room whose host's city is a game day old, some of its people r
     });
     expect(Math.abs(empty - WAIT_FRAMES), `frames with nobody (${empty}) against 4 s`).toBeLessThanOrEqual(2);
     expect(room.difference(host, guest), "his city and the host's").toBe(null);
+  });
+
+  // mutation: sed -i 's/^      if (!crowd.catchUp(seconds)) return;/      crowd.catchUp(seconds);/' src/game/engine/engine-openworld.ts
+  it("when no city comes and the host's clock names a second a day away, then no frame of the guest's takes more than 240 ticks of it, and he sees nobody on the way", () => {
+    vi.spyOn(host.director, "packedCity").mockReturnValue(null);
+    vi.spyOn(host.director, "crowdTime").mockReturnValue(FAR_SECONDS);
+    const guest = room.add("Zed", 5);
+    guest.net.join("R", "bc");
+    let taken = 0;
+    let most = 0;
+    let shown = 0;
+    room.step(JOIN_FRAMES + WAIT_FRAMES + 30, () => {
+      const { city } = guest.director;
+      if (city === null) return;
+      most = Math.max(most, city.state.nextTick - taken);
+      taken = city.state.nextTick;
+      shown += city.poses.shown.filter((is) => is === 1).length;
+    });
+    expect(taken, "control: he is on his way (ticks)").toBeGreaterThan(1000);
+    expect(most, "the most ticks in a frame").toBeLessThanOrEqual(240);
+    expect(shown, "people seen on the way").toBe(0);
+  });
+
+  // mutation: sed -i 's/^const REBUILD_SECONDS = .*/const REBUILD_SECONDS = 1e9;/' src/game/engine/engine-openworld.ts
+  it("when the host leaves and the heir's device is another size, then he goes on in a young city at his own size and in an old one at the host's, at the same second", async () => {
+    const heirOf = async (name: string): Promise<Machine> => {
+      const heir = room.add(name, 5, POPULATION_TIER.desktop);
+      heir.net.join("R", "bc");
+      room.step(JOIN_FRAMES);
+      expect(await room.comesThrough(() => hasGot(heir)), "control: the city came").toBe(true);
+      room.step(30);
+      heir.net.leave();
+      room.step(5);
+      return heir;
+    };
+    const { capacity } = host.city.state;
+    expect((await heirOf("Zed")).city.state.capacity, "rows of the young city, against the host's").toBeGreaterThan(capacity);
+    host.city.skipThrough(OLD_SECONDS);
+    host.director["seconds"] = OLD_SECONDS;
+    const heir = await heirOf("Bo");
+    expect(heir.city.state.capacity, "rows of the old city").toBe(capacity);
+    expect(Math.abs(heir.city.crowdSeconds - host.city.crowdSeconds), "between his clock and the host's (s)").toBeLessThan(1);
   });
 
   // mutation: sed -i 's/^    if (fault !== null) return `${name}: ${fault}`;/    if (fault !== null \&\& name === "") return fault;/' src/game/ai/civilians/city-snapshot.ts
