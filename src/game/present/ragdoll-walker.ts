@@ -93,6 +93,8 @@ const HOP_ON = 0.5;
 const SAME_FLOOR = 0.15;
 /** A course's wall stops him this far (m) off, his chest's depth and a hand, when his body does not meet it. */
 const WALL_CLEAR = 0.25;
+/** Half a shin's breadth (m). */
+const SHIN = 0.04;
 /** The first of his limbs' parts (`PARTS`): the torso and the head come before. */
 const FIRST_LIMB = 2;
 /** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
@@ -162,6 +164,9 @@ export class Walker {
   private leapt = false;
   /** A leap is asked for: the next frame starts it. */
   private leaping = false;
+  /** He sprints this frame (`sprints`), and a car's door is offered to him. */
+  private sprinting = false;
+  private atDoor = false;
   /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
   private gripping = false;
   /** His limbs meet nothing now (`limbsPass`). */
@@ -309,9 +314,14 @@ export class Walker {
     return true;
   }
 
-  /** He leaps from the next frame on, by what is ahead of him (`Leap`): false when he cannot (not on his feet, too weak from a blow, a punch under way). */
+  /** Whether he can leap: on his feet, not too weak from a blow, no punch under way. */
+  private get mayLeap(): boolean {
+    return this.doll !== null && this.state === "stand" && this.strength >= LEAP_STRENGTH && this.punchFor >= PUNCH_SECONDS;
+  }
+
+  /** He leaps from the next frame on, by what is ahead of him (`Leap`): false when he cannot (`mayLeap`). */
   jump(): boolean {
-    if (this.doll === null || this.state !== "stand" || this.strength < LEAP_STRENGTH || this.punchFor < PUNCH_SECONDS) return false;
+    if (!this.mayLeap) return false;
     this.leaping = true;
     return true;
   }
@@ -372,6 +382,12 @@ export class Walker {
     this.gait.targets.fill(0);
     this.gait.rates.fill(0);
     this.moveAnchor(dt, hung);
+  }
+
+  /** He sprints, which holds the jump down: for the next frame he takes what he runs at, if a press would and it is not to hurt him (`LeapPlan.planSprint`). `atDoor`: a car's door is offered to him. */
+  sprints(atDoor: boolean): void {
+    this.sprinting = true;
+    this.atDoor = atDoor;
   }
 
   /** What holds him up is gone or let go of: he falls from where his torso is, going (vx, vz) m/s over the ground. */
@@ -454,6 +470,7 @@ export class Walker {
     this.feelHits(doll, step);
     this.decideState(doll, upright, doll.cur[1]!, step);
     if (this.state === "stand") this.leavesGround();
+    this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
     // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
@@ -468,10 +485,10 @@ export class Walker {
   /** On his feet: a leap that was asked for starts, or he goes over the edge of what he stands on (`EDGE_DROP`). */
   private leavesGround(): void {
     const { yaw, speed } = this.loco;
-    if (this.leaping) {
-      const at = this.anchorPos;
+    const at = this.anchorPos;
+    if (this.leaping) this.leap.begin(at[0]!, at[1]!, at[2]!, yaw, this.floor.level, speed, this.command, this.freeHands);
+    if (this.leaping || (this.sprinting && this.mayLeap && this.leap.takes(at[0]!, at[1]!, at[2]!, yaw, this.floor.level, speed, this.freeHands, this.atDoor))) {
       this.leap.lead = this.gait.planted[0] === 1 ? 1 : 0;
-      this.leap.begin(at[0]!, at[1]!, at[2]!, yaw, this.floor.level, speed, this.command, this.freeHands);
       this.leaves();
       return;
     }
@@ -479,18 +496,34 @@ export class Walker {
     const z = this.gait.pathZ;
     const under = this.floor.under(x, z);
     if (under === NO_FLOOR || under > this.floor.level - EDGE_DROP) return;
+    // What stands up beside him on a car is its own cabin, which keeps him from nothing.
+    const onCar = this.floor.perch !== null;
     // A car or a crate stands where the floor he knows ends: he walks on onto it.
-    if (this.perches(x, z, this.floor.level + WALK_STEP)) return;
+    if (this.perches(x, z, yaw, this.floor.level + WALK_STEP, onCar) !== NO_FLOOR) return;
+    if (!onCar && this.keptFrom(x, z)) {
+      this.loco.speed = this.loco.accel = 0;
+      return;
+    }
     this.fall(detSin(yaw) * speed, detCos(yaw) * speed);
   }
 
-  /** Whether something the walk does not know (a car, a crate) holds him at (x, z) under height `from`: its tops are his floor from here. */
-  private perches(x: number, z: number, from: number): boolean {
+  /** Whether something his foot does not step over (a parapet) stands between the foot he is on and (x, z): his chest leans out over it, he does not go. */
+  private keptFrom(x: number, z: number): boolean {
+    const { plant, planted } = this.gait;
+    const foot = planted[0] === 1 ? 0 : 3;
+    const fromX = plant[foot]!;
+    const fromZ = plant[foot + 2]!;
+    return this.reach.sweep(fromX, this.floor.level + WALK_STEP + 2 * SHIN, fromZ, 0, SHIN, SHIN, SHIN, x - fromX, 0, z - fromZ) < 1;
+  }
+
+  /** The top (m) of something the walk does not know (a car, a crate) that holds his feet at (x, z), facing `yaw`, under height `from`: its tops are his floor from here. `NO_FLOOR` where nothing does. `feet`: his heel or his toe on it is enough. */
+  private perches(x: number, z: number, yaw: number, from: number, feet: boolean): number {
     this.floor.perch = null;
-    const top = this.reach.top(x, z, from, Math.max(this.floor.level - EDGE_DROP, this.floor.under(x, z) + SAME_FLOOR));
-    if (!Number.isFinite(top)) return false;
+    const to = Math.max(this.floor.level - EDGE_DROP, this.floor.under(x, z) + SAME_FLOOR);
+    const top = feet ? this.reach.footing(x, z, yaw, from, to) : this.reach.top(x, z, from, to);
+    if (!Number.isFinite(top)) return NO_FLOOR;
     this.floor.perch = this.reach;
-    return true;
+    return top;
   }
 
   /** What he stands on moves (a car): it takes him along, or, faster than `RIDE_MOST`, its going throws him off his feet. Off it, the floors he knows are enough again. */
@@ -671,7 +704,8 @@ export class Walker {
     this.hopUp = 0;
     this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
-    if (this.perches(at.x, at.z, at.y - HIPS)) this.floor.reset(at.x, at.y, at.z);
+    const held = this.perches(at.x, at.z, yaw, at.y - HIPS, true);
+    if (held !== NO_FLOOR) this.floor.reset(at.x, at.y, at.z, held);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;
     this.anchorPos[1] = at.y;

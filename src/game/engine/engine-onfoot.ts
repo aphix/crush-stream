@@ -458,7 +458,10 @@ export class OnFootDirector {
       this.cycleView();
       return true;
     }
-    if (e.code === SEAT_KEYS.jump) this.jump();
+    if (e.code === SEAT_KEYS.jump && this.flow.phase === "onFoot") {
+      this.jump();
+      return true;
+    }
     if (e.code === SEAT_KEYS.reset && this.resetsToCar) return false;
     if (!this.flow.active || !SWALLOWED_KEYS.includes(e.code)) return false;
     return e.code !== SEAT_KEYS.stepOut || !this.host.racing();
@@ -466,7 +469,7 @@ export class OnFootDirector {
 
   /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
   private jump(): void {
-    if (this.flow.phase !== "onFoot" || this.interact.busy) return;
+    if (this.interact.busy) return;
     const { walker } = this.host.ragdolls;
     if (!walker.jump()) walker.ask();
   }
@@ -484,7 +487,7 @@ export class OnFootDirector {
     const byTouch = pressed & this.host.touch.held;
     const byPad = pressed & ~byTouch;
     if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
-    if (((byPad & JUMP_BUTTON) | (byTouch & TOUCH_JUMP_BUTTON)) !== 0) this.jump();
+    if (this.flow.phase === "onFoot" && ((byPad & JUMP_BUTTON) | (byTouch & TOUCH_JUMP_BUTTON)) !== 0) this.jump();
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
     const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (interacts) this.interact.press();
@@ -623,6 +626,7 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     if (!this.armed()) this.interact.release();
     this.steer.laden = this.hands.load.index >= 0;
+    this.steer.atDoor = this.reach;
     // Both hands on whoever holds on to his wheel.
     this.host.ragdolls.walker.holds(this.fights() ? HELD.litterBin : this.armed() || this.steer.laden ? this.hands.held : HELD.none, this.hands.use);
     this.overhear(wallDt);

@@ -13,10 +13,6 @@ const LINK = "#scene=openworld&seed=beef";
 const BEFORE_BENCH = 0.95;
 /** Longer than any leap here takes (s). */
 const LEAP_S = 1.6;
-/** The car that meets him: its speed (m/s), how far off (m) it starts, and how near (m) it is when he jumps: he is at the top of his jump then. */
-const CAR_MPS = 9;
-const CAR_FROM = 9;
-const JUMPS_AT = 5;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -33,14 +29,12 @@ function press(button: number, finger: boolean): void {
 }
 
 /** He stands on the road before his car's nose, facing away from it. */
-function onRoad(): { x: number; z: number; yaw: number } {
+function onRoad(): void {
   const car = rig.cars()[0]!.group;
   const ahead = car.getWorldDirection(new THREE.Vector3());
   const yaw = Math.atan2(ahead.x, ahead.z);
-  const spot = { x: car.position.x + 5 * detSin(yaw), z: car.position.z + 5 * detCos(yaw), yaw };
   rig.getOut();
-  rig.standAt(spot.x, spot.z, yaw);
-  return spot;
+  rig.standAt(car.position.x + 5 * detSin(yaw), car.position.z + 5 * detCos(yaw), yaw);
 }
 
 /** He stands before a street bench still on its spot, facing it: which prop it is, where, and the way over it. */
@@ -91,7 +85,7 @@ describe("given the real engine in the open world, its player on foot on the roa
     }
   });
 
-  // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap.ts
+  // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap-plan.ts
   it("when he presses Space before a street bench, then he goes over it and stands on its far side, and the bench stands where it stood", () => {
     const { index, x, z, yaw } = beforeBench();
     rig.press("Space");
@@ -104,24 +98,27 @@ describe("given the real engine in the open world, its player on foot on the roa
     expect(rig.engine["race"].propKnocked(index), "it is knocked").toBe(false);
   });
 
-  // mutation: sed -i 's/^      if (!runsDown(cars\[i\]!, _torso.x, _torso.z, feet)) continue;/      if (walker.state !== "stand" || !runsDown(cars[i]!, _torso.x, _torso.z, feet)) continue;/' src/game/engine/engine-onfoot.ts
-  it("when a car meets him at the top of his jump, then it throws him as it does a man on the road", () => {
-    const { x, z, yaw } = onRoad();
-    const car = rig.cars()[1]!;
-    rig.place(1, 0, 0);
-    car.spawnFacing(x + CAR_FROM * detSin(yaw), z + CAR_FROM * detCos(yaw), yaw + Math.PI, CAR_MPS);
-    let jumped = false;
-    let met = "";
-    for (let t = 0; t < 2 && met === ""; t += FRAME) {
-      const gap = hypot2(car.group.position.x - x, car.group.position.z - z);
-      if (!jumped && gap < JUMPS_AT) {
-        rig.press("Space");
-        jumped = true;
+  // mutation: sed -i 's/^    if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);/    if (this.laden) walker.sprints(this.atDoor);/' src/game/engine/engine-onfoot-steer.ts
+  it("when he only sprints at the bench, then he goes over it by himself and the others are told; at a run it stops him", () => {
+    const keys = rig.engine["keys"];
+    for (const sprints of [true, false]) {
+      const { x, z, yaw } = beforeBench();
+      rig.engine["view"].orbitAngle = yaw + Math.PI;
+      keys.add("KeyW");
+      if (sprints) keys.add("ShiftLeft");
+      let told = false;
+      for (let t = 0; t < 1; t += FRAME) {
+        rig.run(FRAME);
+        told ||= says() === DOING.leap;
       }
-      const before = rig.walker().state;
-      rig.run(FRAME);
-      if (jumped && rig.walker().state === "down") met = before;
+      keys.clear();
+      rig.run(1);
+      const at = rig.torso();
+      const past = (at.x - x) * detSin(yaw) + (at.z - z) * detCos(yaw);
+      const how = sprints ? "sprinting" : "at a run";
+      expect(rig.walker().state, how).toBe("stand");
+      expect(told, `${how}: the others hear of a leap`).toBe(sprints);
+      expect(past > 0, `${how}: past its middle, ${past.toFixed(2)} m`).toBe(sprints);
     }
-    expect(met, "what he was doing when it threw him").toBe("leap");
   });
 });

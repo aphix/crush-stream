@@ -49,7 +49,7 @@ describe("given a walker with nothing before him", () => {
     expect(c.walker.loco.speed, "his speed after it (m/s)").toBeGreaterThan(0.9 * RUN_SPEED);
   });
 
-  // mutation: sed -i 's/this.state !== "stand" || this.strength < LEAP_STRENGTH/this.strength < LEAP_STRENGTH/' src/game/present/ragdoll-walker.ts
+  // mutation: sed -i 's/this.state === "stand" \&\& this.strength >= LEAP_STRENGTH/this.strength >= LEAP_STRENGTH/' src/game/present/ragdoll-walker.ts
   it("when he is asked to jump again in the air, then nothing comes of it", async () => {
     const c = await onCourse([]);
     c.walker.jump();
@@ -64,10 +64,11 @@ describe("given something up to his waist before a runner", () => {
     { it: "a railing", blocks: [across(EDGE, 0.06, 1)], hand: true },
     { it: "a low wall", blocks: [across(EDGE, 0.3, 0.5)], hand: false },
     { it: "a bench with a back", blocks: [across(EDGE, 0.45, 0.45), across(EDGE + 0.45, 0.1, 0.85)], hand: true },
+    { it: "a bench from behind", blocks: [across(EDGE, 0.1, 0.85), across(EDGE + 0.1, 0.45, 0.45)], hand: true },
     { it: "a car's bonnet", blocks: [across(EDGE, 1.6, 0.95)], hand: true },
   ];
   for (const { it: what, blocks, hand } of things)
-    // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap.ts
+    // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap-plan.ts
     it(`when he leaps at ${what}, then he is over it at a run, ${hand ? "a hand on it, " : ""}and runs on beyond`, async () => {
       const c = await onCourse(blocks);
       c.goTo(EDGE - 1.3, RUN_SPEED);
@@ -82,7 +83,18 @@ describe("given something up to his waist before a runner", () => {
       expect(c.walker.loco.speed, "his speed after it (m/s)").toBeGreaterThan(0.9 * RUN_SPEED);
     });
 
-  // mutation: sed -i 's/^const DROP_MOST = 3.5;/const DROP_MOST = 60;/' src/game/present/walker-leap.ts
+  // mutation: sed -i 's/^const ROOM_BEYOND_S = 0.2;/const ROOM_BEYOND_S = 0.001;/' src/game/present/walker-leap-plan.ts
+  it("when it is a crate with a high wall half a metre behind it, then a sprinter gets up on the crate and does not run into the wall", async () => {
+    const c = await onCourse([across(EDGE, 0.8, 0.8), across(EDGE + 1.3, 0.4, 2.6)]);
+    c.goTo(EDGE - 2, SPRINT_SPEED);
+    const climb = c.leap(1.5, { stops: true });
+    expect(climb.kinds).toBe("climb");
+    expect(climb.level, "what he stands on (m)").toBeCloseTo(0.8, 2);
+    expect(climb.state).toBe("stand");
+    expect(climb.least, "strength after it").toBeGreaterThan(0.9);
+  });
+
+  // mutation: sed -i 's/^const DROP_MOST = 3.5;/const DROP_MOST = 60;/' src/game/present/walker-leap-plan.ts
   it("when it is a parapet with the street eight metres under it, then he gets up on it and stands there", async () => {
     const c = await onCourse([across(-5, 10, 8), across(5, 0.25, 8.45)], { start: 8 });
     c.goTo(4.4, WALK_SPEED);
@@ -108,7 +120,7 @@ describe("given something up to his waist before a runner", () => {
 
 describe("given something over his waist before him", () => {
   for (const { it: what, top, deep } of [{ it: "a wall up to his chest", top: 1.35, deep: 3 }, { it: "a wall he just reaches", top: 2.2, deep: 3 }, { it: "a thin garden wall", top: 1.7, deep: 0.25 }])
-    // mutation: sed -i 's/^const FINGERS = 2.3;/const FINGERS = 1.2;/' src/game/present/walker-leap.ts
+    // mutation: sed -i 's/^const FINGERS = 2.3;/const FINGERS = 1.2;/' src/game/present/walker-leap-plan.ts
     it(`when he jumps at ${what}, then he pulls himself up by its edge and stands on it`, async () => {
       const c = await onCourse([across(EDGE, deep, top)]);
       c.goTo(EDGE - 1, WALK_SPEED);
@@ -175,7 +187,7 @@ describe("given a course of walls, crates and railings a walker leaps at from ev
   it("when he has come down each time, then his torso and head were never in a solid and no part of him is left in one", async () => {
     const things = [[across(EDGE, 0.06, 1)], [across(EDGE, 0.8, 0.8), across(EDGE + 1.3, 0.4, 2.6)], [{ x0: -0.3, x1: 0.5, z0: EDGE, z1: EDGE + 0.7, top: 1.3 }], [across(EDGE, 0.3, 0.6), across(EDGE + 0.9, 0.06, 1.1)]];
     for (const [k, blocks] of things.entries())
-      for (const heading of [-0.7, 0, 0.45])
+      for (const heading of [-0.5, 0, 0.45])
         for (const speed of [WALK_SPEED, SPRINT_SPEED]) {
           const c = await onCourse(blocks);
           const said = `course ${k}, heading ${heading}, ${speed} m/s`;

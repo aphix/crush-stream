@@ -32,7 +32,7 @@ export function solveArm(out: Float64Array, dx: number, dy: number, dz: number):
   const elbow = Math.max(ELBOW_MOST, detAcos((UPPER * UPPER + FORE * FORE - reach * reach) / (2 * UPPER * FORE)) - Math.PI);
   // The palm in the upper arm's frame: along it, and before it by the elbow's bend. The roll takes only the first out to a side.
   const along = UPPER + FORE * detCos(elbow);
-  const side = far > 1e-9 ? (dx * reach) / (far * along) : 0;
+  const side = far > 0 ? (dx * reach) / (far * along) : 0;
   const roll = Math.max(-ROLL_MOST, Math.min(ROLL_MOST, detAsin(Math.max(-1, Math.min(1, side)))));
   out[ARM.SWING] = Math.max(SWING_UP, Math.min(SWING_BACK, wrapped + detAtan2(-FORE * detSin(elbow), along * detCos(roll))));
   out[ARM.ROLL] = roll;

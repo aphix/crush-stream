@@ -10,6 +10,7 @@ import { WALKER_SLOT } from "./ragdoll-pool.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import type { FloorBox } from "./walker-floor.ts";
 import { LEAP } from "./walker-leap-moves.ts";
+import { SPRINT_SPEED } from "./walker-locomotion.ts";
 
 export const FRAME = 1 / FRAME_HZ;
 /** The middle of the left palm from its forearm's middle (m), in the forearm's own frame. */
@@ -33,6 +34,9 @@ export class LeapCourse {
   readonly blocks: readonly Block[];
   readonly cars: DeformableCar[] = [];
   held = 0;
+  /** He sprints (`Walker.sprints`), and a car's door is offered to him. */
+  sprints = false;
+  atDoor = false;
   private readonly sys: RagdollSystem;
 
   private constructor(sys: RagdollSystem, blocks: readonly Block[]) {
@@ -90,6 +94,7 @@ export class LeapCourse {
     for (let f = 0; f < Math.round(seconds * FRAME_HZ); f++) {
       this.walker.holds(this.held, 0);
       each?.();
+      if (this.sprints) this.walker.sprints(this.atDoor);
       this.sys.update(FRAME, this.cars, true, true, null);
     }
   }
@@ -99,6 +104,14 @@ export class LeapCourse {
     this.walker.heading = heading;
     this.walker.command = speed;
     for (let f = 0; f < 15 * FRAME_HZ && this.part(0).z < z; f++) this.run(FRAME, () => this.walker.ask());
+  }
+
+  /** From where he stands he sprints along `heading` for `seconds`, nothing pressed: what came of it. */
+  sprint(seconds: number, heading = 0): Leaped {
+    this.sprints = true;
+    this.walker.heading = heading;
+    this.walker.command = SPRINT_SPEED;
+    return this.leap(seconds, { jumps: false });
   }
 
   /** He leaps (`false`: walks on) and goes on for `seconds` as he was asked to, stopping once he is down again when `stops`. */
