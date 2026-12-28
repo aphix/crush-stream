@@ -117,5 +117,5 @@ export function placeRecord(place: Place, doorNode: number): Place {
   };
 }
 
-/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`: where the street's and the park's stand (x, z pairs; absent: it has none). */
-export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array };
+/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`, `posts` (street lamps): where the street's and the park's stand (x, z pairs; absent: it has none). */
+export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array };

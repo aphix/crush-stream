@@ -145,7 +145,7 @@
   },
   {
     "name": "activity_cheers",
-    "description": "raising a glass to the others (a 2.8 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "raising a glass to the others (a 2.8 s clip). Read by ai/civilians/society-act-reader.ts#readRoomAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -193,7 +193,7 @@
   },
   {
     "name": "activity_dance",
-    "description": "dancing to the music. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "dancing in a bar, on a bench or on a car. Read by ai/civilians/society-act-reader.ts#readRoomAct, ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -257,7 +257,7 @@
   },
   {
     "name": "activity_howl",
-    "description": "howling at the moon. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "howling at the moon. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -273,7 +273,7 @@
   },
   {
     "name": "activity_hugPost",
-    "description": "hugging a post. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "hugging a post. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -449,7 +449,7 @@
   },
   {
     "name": "activity_sing",
-    "description": "singing out loud in the street. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "singing out loud in the street. Read by ai/civilians/society-act-reader.ts#readWalkingAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -513,7 +513,7 @@
   },
   {
     "name": "activity_stagger",
-    "description": "reeling drunk. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "reeling drunk. Read by ai/civilians/society-act-reader.ts#readWalkingAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -609,7 +609,7 @@
   },
   {
     "name": "activity_wearBin",
-    "description": "walking about with a bin over the head. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "walking about with a bin over the head. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -668,6 +668,27 @@
   {
     "name": "event_ambulanceStage",
     "description": "where the ambulance is.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_antics",
+    "description": "a player does something silly in the street. Applied by ai/civilians/society-antics.ts#catchOn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -983,6 +1004,27 @@
   {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_sentHome",
+    "description": "a cop sent someone making a fool of themselves home. Applied by ai/civilians/society-antics.ts#applySentHome.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1357,6 +1399,22 @@
     }
   },
   {
+    "name": "purpose_homeward",
+    "description": "the way home: walks home from an evening or a meal out (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#breakUp.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_jamalFlyers",
     "description": "looking for Pepper: Jamal puts up flyers for Pepper, a lost cat (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
@@ -1421,6 +1479,22 @@
     }
   },
   {
+    "name": "purpose_mealOut",
+    "description": "a meal out with the family: the household eats out together (ends at a door, on foot). Launched by ai/civilians/society-invitations.ts#takeHouseholdOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_mechanicOut",
     "description": "looking at the wreck: the mechanic comes out to look at a wreck (ends at a door, on foot). Launched by ai/civilians/civilian-events.ts#sendMechanicOut.",
     "parameters": {
@@ -1437,8 +1511,40 @@
     }
   },
   {
+    "name": "purpose_meetUp",
+    "description": "meeting friends: waits at a door for the friends she is going out with (ends standing outdoors, on foot). Launched by ai/civilians/society-outings.ts#goToMeeting.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_mug",
     "description": "looking for someone to mug: looks for someone to mug (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_nightOut",
+    "description": "a night out with friends: an evening out with friends (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#setOut, ai/civilians/society-outings.ts#leadOn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1487,6 +1593,22 @@
   {
     "name": "purpose_partyGuest",
     "description": "the Friday party: a guest goes up to the Friday party (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#candidateFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_race",
+    "description": "a race down the street: races the others there down the street (ends standing outdoors, on foot). Launched by ai/civilians/society-outings.ts#callItANight.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -26,7 +26,7 @@ import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
-import { clientCarSpot, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
+import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
 import { CarLook } from "./engine-openworld-car-look.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
@@ -1579,6 +1579,7 @@ export class OpenWorldDirector {
     if (host === undefined) return;
     this.lights = host.makeLights();
     const spots = buildParkingSpots(buildRoadNetwork(openWorldGeometry(LAYOUT)));
+    this.crowd!.bonnets = makeBonnets(() => this.ports.cars());
     // The traffic builds the same table from the same layout, so its space numbers are these.
     this.crowd!.driverDoors = makeDriverDoors(map.places, this.crowd!.state, spots, groundUnderCars, (owner, pose, door) => {
       // The machine that runs the cars reads the one that stands for her, whose body may not be hers.

@@ -40,6 +40,7 @@ import { isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
@@ -52,6 +53,10 @@ export class ActivityReading {
   leftSeconds = ACTIVITY_OPEN_ENDED;
   partner = -1;
   surfaceY = 0;
+  /** How high (m) a placed body's feet are over the ground: she is up on a bench. */
+  feetY = 0;
+  /** How far (0..1) a placed body is up on the bonnet of the car nearest her, where one stands. */
+  onCar = 0;
   /** A placed body walking (inside a room): how fast (m/s) and how far she has walked (m), for her stride. 0 when she stands. */
   speed = 0;
   walked = 0;
@@ -379,7 +384,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     readWatcher(state, resident, purpose, out);
     return;
   }
-  const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight);
+  const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight || purpose === PURPOSE.meetUp || purpose === PURPOSE.race);
   out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
@@ -621,6 +626,8 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.leftSeconds = ACTIVITY_OPEN_ENDED;
   out.partner = -1;
   out.surfaceY = 0;
+  out.feetY = 0;
+  out.onCar = 0;
   out.speed = 0;
   out.walked = 0;
   out.placed = false;
@@ -636,12 +643,14 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.asideTick]!) {
-    readFight(state, resident, seconds, out);
+    if (ints[base + RESIDENT_INT.act] === ACTIVITY.none) readFight(state, resident, seconds, out);
+    else readStreetAct(state, resident, seconds, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
+    if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {
@@ -659,7 +668,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
-  else readIndoors(state, resident, place, out);
+  else {
+    readIndoors(state, resident, place, out);
+    if (out.placed) readRoomAct(state, resident, place, seconds, out);
+  }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }
 

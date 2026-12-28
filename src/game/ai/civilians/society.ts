@@ -43,6 +43,7 @@ import {
   SPECIES,
   SPECIES_SPEED,
   STREAM,
+  TICKS_PER_GAME_DAY,
   WALK_SPEED_SPREAD,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -56,6 +57,7 @@ import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
+import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
 type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
@@ -171,6 +173,12 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
+  clearFriends(state, id);
+  ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupPlace] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupTick] = tick - 2 * TICKS_PER_GAME_DAY;
+  ints[base + RESIDENT_INT.cueTick] = NEVER_TICK;
   if (person) giveTraits(state, id, spec, tick);
   if (person) giveBody(state, id, tick);
   rollNeeds(floats, floatBase, draw);
@@ -301,6 +309,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   }
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
+  giveStartingFriends(state, cast.length, id);
   raiseStandingSigns(state);
   return state;
 }

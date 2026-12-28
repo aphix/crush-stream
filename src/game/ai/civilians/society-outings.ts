@@ -1,0 +1,453 @@
+import { hypot2 } from "../../kernel/physics-core.js";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { drunkOf, settleBody, workOutNeeds } from "./civilian-body.ts";
+import { hourOfDay } from "./civilian-clock.ts";
+import { DECISION_HZ, DISTANCE_SCALE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { residentDraws } from "./civilian-draws.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { doorTick, planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks, type Company } from "./civilian-plan.ts";
+import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { cueWayHome } from "./society-antics.ts";
+import { isAngry } from "./society-crime.ts";
+import { CUE, setCue, startAct } from "./society-cues.ts";
+import { befriend, noteMoment } from "./society-day.ts";
+import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } from "./society-groups.ts";
+import { eatOnNightOut, servesMeals, settleBill } from "./society-meals.ts";
+import { cueStay } from "./society-nightlife.ts";
+import { isFreePerson } from "./society-reactions.ts";
+import { freeSeats, freeStands } from "./society-seats.ts";
+import { VENUE, isOutdoorPurpose } from "./society-venues.ts";
+
+/** While somebody is late they ask about her every this many ticks. */
+const WAIT_STEP = 12;
+/** Those who follow decide this many ticks after the one who leads, and one after the other: he has moved them by then. */
+const FOLLOW_TICKS = 4;
+/** An evening is over this long after they set out, and so is whatever became of it `LONGEST_TICKS` after. */
+const EVENING_HOURS = 8;
+const LONGEST_TICKS = (EVENING_HOURS + 6) * TICKS_PER_GAME_HOUR;
+/** A round at the bar and a meal, shortest and longest (game minutes); half of the shortest left before closing is not worth going in for. */
+const ROUND = [45, 90] as const;
+const MEAL = [50, 85] as const;
+/** What they do at a round's end by a unit draw: another here, on to another bar, or home. */
+const ANOTHER_ROUND = 0.5;
+const ON_TO_THE_NEXT = 0.8;
+/** The hours a night is called: nobody orders another round between them. */
+const LATE_HOUR = 1;
+const MORNING_HOUR = 11;
+/** People dance from this hour on. */
+const DANCE_HOUR = 20;
+/** When the wildest two are this wild between them (thrill and drink), this share of evenings ends in a race down the street, to a door this near and far (m) on the way home, where they get their breath back (ticks). */
+const RACE_WILD = 1.3;
+const RACE_SHARE = 0.4;
+const RACE_METRES = [45, 150] as const;
+const BREATH_TICKS = 36;
+/** What an evening together does for a friendship. */
+const EVENING_BOND = 9;
+/** Whoever would be with the others for less than this (ticks) does not go after them. */
+const WORTH_FOLLOWING = 45;
+/** A place nobody can be seen in counts this many times as far. */
+const UNSEEN_DISTANCE = 2.5;
+/** Once home from an evening they sit down this long (game minutes) before they think of anything else. */
+const HOME_MINUTES = 20;
+
+/** The people in a group, whoever leads first; those of them who are there; and those of these who live together. */
+const members = new Int32Array(GROUP_MOST);
+const present = new Int32Array(GROUP_MOST);
+const household = new Int32Array(GROUP_MOST);
+const company: Company = { start: 0, pace: 0, lead: -1 };
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+function setInt(state: CityState, resident: number, field: number, value: number): void {
+  state.ints[resident * RESIDENT_INT_STRIDE + field] = value;
+}
+
+/** A purpose that has them out together somewhere. */
+function isOutTogether(purpose: number): boolean {
+  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.race;
+}
+
+const STATUS = { gone: 0, coming: 1, here: 2 } as const;
+
+/** Where `resident` is for those of `lead`'s group who are at `place` at `tick`: with them, still coming (on the way, or not away from home yet, until nobody waits any more), or not coming. */
+function statusAt(state: CityState, resident: number, lead: number, place: number, tick: number): number {
+  if (!isFreePerson(state, resident) || intAt(state, resident, RESIDENT_INT.groupLead) !== lead || intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.sentHome) return STATUS.gone;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (intAt(state, resident, RESIDENT_INT.place) === place && (purpose === PURPOSE.meetUp || isOutTogether(purpose))) return intAt(state, resident, RESIDENT_INT.arriveTick) <= tick ? STATUS.here : STATUS.coming;
+  return tick < intAt(state, resident, RESIDENT_INT.groupTick) + WAIT_TICKS ? STATUS.coming : STATUS.gone;
+}
+
+function paceOf(state: CityState, resident: number): number {
+  return state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+}
+
+/** `resident` is at `place` for `purpose` for `dwell` ticks more. */
+function stayOn(state: CityState, resident: number, tick: number, place: number, purpose: number, dwell: number, spot: number = STAY_SPOT.keep): void {
+  settleBody(state, resident, tick);
+  workOutNeeds(state, resident, tick);
+  stayPut(state, resident, tick, place, dwell, purpose, spot);
+}
+
+/** The first `count` of `party`, who are at one place, walk to `place` side by side at the pace of the slowest, or race there each at her own; whoever finds no way is out of the group. */
+function walkTogether(state: CityState, party: Int32Array, count: number, tick: number, place: number, purpose: number, dwell: number): void {
+  const races = purpose === PURPOSE.race;
+  company.start = tick;
+  let slowest = Infinity;
+  for (let at = 0; at < count; at++) {
+    company.start = Math.max(company.start, doorTick(state, party[at]!, tick));
+    slowest = Math.min(slowest, paceOf(state, party[at]!));
+  }
+  for (let at = 0; at < count; at++) {
+    const resident = party[at]!;
+    company.pace = races ? paceOf(state, resident) : slowest;
+    company.lead = at === 0 || races ? -1 : party[0]!;
+    settleBody(state, resident, tick);
+    workOutNeeds(state, resident, tick);
+    if (!planLeg(state, resident, tick, place, purpose, dwell, purpose !== PURPOSE.homeward && !races, company)) leaveGroup(state, resident);
+  }
+}
+
+/** Those of the first `count` of `members` who are at `place` into `present`: how many. */
+function gatherPresent(state: CityState, count: number, lead: number, place: number, tick: number): number {
+  let there = 0;
+  for (let at = 0; at < count; at++) if (statusAt(state, members[at]!, lead, place, tick) === STATUS.here) present[there++] = members[at]!;
+  return there;
+}
+
+/**
+ * Where `count` people led by `lead` go from `from` at `tick`: a place with room for them that stays open long enough once they are there, the nearest but for a seeded draw. For a `meal` one whose kitchen is open and that has a
+ * seat for each. `NO_PLACE`: nowhere.
+ */
+export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number): number {
+  const { placeX, placeZ } = state.index;
+  const { seatCount, byVenue } = state.venues;
+  const ticks = (meal ? MEAL[0] : ROUND[0]) * TICKS_PER_GAME_MINUTE;
+  let best = NO_PLACE;
+  let bestScore = 0;
+  for (const venue of meal ? [VENUE.bar!, VENUE.coffee!, VENUE.diner!] : [VENUE.bar!]) {
+    const list = byVenue[venue]!;
+    for (let at = 0; at < list.length; at++) {
+      const place = list[at]!;
+      const metres = hypot2(placeX[place]! - placeX[from]!, placeZ[place]! - placeZ[from]!);
+      const score = (0.6 + 0.8 * draw()) / (1 + ((seatCount[place] === 0 ? UNSEEN_DISTANCE : 1) * metres) / DISTANCE_SCALE);
+      if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick) continue;
+      const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
+      if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
+      if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
+      best = place;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function spanTicks(span: readonly [number, number], unit: number): number {
+  return Math.round((span[0] + (span[1] - span[0]) * unit) * TICKS_PER_GAME_MINUTE);
+}
+
+/** The first `count` of `party` (who leads first), one household, go out from home to eat at `place`, and stay a meal and the `wait` ticks for whoever comes there from elsewhere (`follow`). */
+export function eatOut(state: CityState, party: Int32Array, count: number, tick: number, place: number, unit: number, wait: number): void {
+  present.set(party);
+  goTogether(state, count, tick, place, PURPOSE.mealOut, spanTicks(MEAL, unit) + wait);
+}
+
+/** The first `count` of `present` (who leads first) go to `place` together for `purpose` and stay `dwell` ticks: everyone in the group knows where they went. */
+function goTogether(state: CityState, count: number, tick: number, place: number, purpose: number, dwell: number): void {
+  walkTogether(state, present, count, tick, place, purpose, dwell);
+  const known = gatherMembers(state, present[0]!, members);
+  for (let at = 0; at < known; at++) setInt(state, members[at]!, RESIDENT_INT.groupPlace, place);
+  settleIn(state, count);
+}
+
+/** Those who follow decide after whoever leads (who holds no spot has been cut short, and leaves on her own); each talks with the next, and may have something in mind for the round. */
+function settleIn(state: CityState, count: number): void {
+  const until = intAt(state, present[0]!, RESIDENT_INT.nextDecisionTick);
+  for (let at = 0; at < count; at++) {
+    const resident = present[at]!;
+    const place = intAt(state, resident, RESIDENT_INT.place);
+    const neighbour = at % 2 === 0 && at + 1 < count ? at + 1 : at - 1;
+    if (neighbour >= 0) setInt(state, resident, RESIDENT_INT.companion, present[neighbour]!);
+    if (at > 0 && (state.venues.standCount[place] === 0 || intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT)) setInt(state, resident, RESIDENT_INT.nextDecisionTick, Math.max(until, intAt(state, resident, RESIDENT_INT.arriveTick)) + FOLLOW_TICKS + at);
+    if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.nightOut) cueStay(state, resident);
+    markDirty(state, resident);
+  }
+}
+
+/** Whether `resident`, who would be at the door of `meet` more than `WAIT_TICKS` before they set out at `sets`, stays where she is until it is time to go: in, at home, and elsewhere as she was, on a stoop too; not at work, or in a place that shuts or has no spot for her. */
+function staysTillThen(state: CityState, resident: number, meet: number, sets: number, tick: number): boolean {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const purpose = place === home ? NEED.rest : intAt(state, resident, RESIDENT_INT.legPurpose);
+  const calm = !isOutdoorPurpose(purpose) || purpose === PURPOSE.stoopTalk || purpose === PURPOSE.stoopSit;
+  const early = sets - tick - (place === meet ? 0 : walkTicks(state, resident, place, meet, tick)) - FOLLOW_TICKS;
+  if (early <= WAIT_TICKS || purpose === NEED.work || !calm || (!isOutdoorPurpose(purpose) && isCrowdedOut(state, resident, place, tick))) return false;
+  if (stayOnArrival(state, resident, place, tick, early, place !== home && !isOutdoorPurpose(purpose)) < early) return false;
+  stayOn(state, resident, tick, place, purpose, early);
+  return true;
+}
+
+/** `resident` leaves for the place they meet at, or steps out to its door when she is there, once it is time; she waits there till they set out. */
+function goToMeeting(state: CityState, resident: number, tick: number): boolean {
+  const meet = intAt(state, resident, RESIDENT_INT.groupMeet);
+  const sets = intAt(state, resident, RESIDENT_INT.groupTick);
+  if (staysTillThen(state, resident, meet, sets, tick)) return true;
+  if (intAt(state, resident, RESIDENT_INT.place) === meet) stayOn(state, resident, tick, meet, PURPOSE.meetUp, Math.max(1, sets - tick));
+  else if (!planLeg(state, resident, tick, meet, PURPOSE.meetUp, 1)) {
+    leaveGroup(state, resident);
+    return false;
+  }
+  const follows = intAt(state, resident, RESIDENT_INT.groupLead) === resident ? 0 : FOLLOW_TICKS;
+  setInt(state, resident, RESIDENT_INT.nextDecisionTick, Math.max(intAt(state, resident, RESIDENT_INT.arriveTick) + 1, sets + follows));
+  return true;
+}
+
+/** Who leads those at `place`: whoever did while he is with them or may still come, else the lowest numbered of those there, whom the rest follow from now on. */
+function leadAt(state: CityState, resident: number, place: number, tick: number): number {
+  const lead = intAt(state, resident, RESIDENT_INT.groupLead);
+  if (lead === resident || statusAt(state, lead, lead, place, tick) !== STATUS.gone) return lead;
+  const count = gatherMembers(state, lead, members);
+  let next = resident;
+  for (let at = 1; at < count; at++) if (members[at]! < next && statusAt(state, members[at]!, lead, place, tick) === STATUS.here) next = members[at]!;
+  for (let at = 0; at < count; at++) {
+    if (intAt(state, members[at]!, RESIDENT_INT.groupLead) !== lead) continue;
+    if (members[at] === lead) {
+      if (intAt(state, lead, RESIDENT_INT.groupKind) !== GROUP.sentHome) leaveGroup(state, lead);
+    } else setInt(state, members[at]!, RESIDENT_INT.groupLead, next);
+    markDirty(state, members[at]!);
+  }
+  return next;
+}
+
+/** Those who are not coming to `place` are out of `lead`'s group: who is ill or in trouble is missed. How many are still on the way. */
+function dropTheGone(state: CityState, count: number, lead: number, place: number, tick: number): number {
+  let coming = 0;
+  for (let at = 1; at < count; at++) {
+    const resident = members[at]!;
+    const status = statusAt(state, resident, lead, place, tick);
+    if (status === STATUS.coming) coming++;
+    if (status !== STATUS.gone) continue;
+    if (isKeptAway(state, resident)) noteMoment(state, lead, EVENT_CODE.missedFriend, residentName(state, resident), tick);
+    leaveGroup(state, resident);
+  }
+  return coming;
+}
+
+/** Whether one of the first `count` of `members` after the first is at `place` at `tick`, whatever holds her there: she did come. */
+function isAnybodyBy(state: CityState, count: number, place: number, tick: number): boolean {
+  for (let at = 1; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.place) === place && intAt(state, members[at]!, RESIDENT_INT.arriveTick) <= tick) return true;
+  return false;
+}
+
+/** `lead` at the meeting place when they were to set out: somebody late is waited for, a while; then they go, and whoever is still on the way follows. False: nobody came. */
+function setOut(state: CityState, lead: number, tick: number): boolean {
+  const meet = intAt(state, lead, RESIDENT_INT.groupMeet);
+  const count = gatherMembers(state, lead, members);
+  const coming = dropTheGone(state, count, lead, meet, tick);
+  const there = gatherPresent(state, count, lead, meet, tick);
+  const giveUp = intAt(state, lead, RESIDENT_INT.groupTick) + WAIT_TICKS;
+  if (coming > 0 && tick < giveUp) {
+    for (let at = 0; at < there; at++) stayOn(state, present[at]!, tick, meet, PURPOSE.meetUp, Math.min(WAIT_STEP, giveUp - tick) + (at === 0 ? 0 : FOLLOW_TICKS));
+    settleIn(state, there);
+    return true;
+  }
+  const draw = residentDraws(state.seed, lead, STREAM.group, tick);
+  const place = there < 2 ? NO_PLACE : pickPlace(state, lead, meet, there, tick, false, draw);
+  if (place === NO_PLACE) {
+    if (there < 2 && !isAnybodyBy(state, count, meet, tick)) noteMoment(state, lead, EVENT_CODE.stoodUp, meet, tick);
+    for (let at = 0; at < count; at++) if (intAt(state, members[at]!, RESIDENT_INT.groupLead) === lead) leaveGroup(state, members[at]!);
+    return false;
+  }
+  for (let at = 1; coming > 0 && at < count; at++) {
+    if (statusAt(state, members[at]!, lead, meet, tick) !== STATUS.coming) continue;
+    noteMoment(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
+    break;
+  }
+  goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
+  return true;
+}
+
+/** `resident`, who is not with them, goes after those who set out without her, or back in to them; not when they are about to leave, nor in a temper. */
+function follow(state: CityState, resident: number, lead: number, tick: number): boolean {
+  const place = intAt(state, lead, RESIDENT_INT.place);
+  const current = intAt(state, resident, RESIDENT_INT.place);
+  const walk = place === current ? 0 : walkTicks(state, resident, current, place, tick);
+  const left = intAt(state, lead, RESIDENT_INT.nextDecisionTick) - tick - walk;
+  const purpose = intAt(state, lead, RESIDENT_INT.legPurpose);
+  const joins = walk >= 0 && left >= WORTH_FOLLOWING && !isAngry(state, resident, tick) && stayOnArrival(state, resident, place, tick + walk, left, true) >= left;
+  if (joins && place === current) stayOn(state, resident, tick, place, purpose, left + FOLLOW_TICKS, STAY_SPOT.table);
+  else if (!joins || !planLeg(state, resident, tick, place, purpose, left + FOLLOW_TICKS, true)) {
+    leaveGroup(state, resident);
+    return false;
+  }
+  setInt(state, resident, RESIDENT_INT.groupPlace, place);
+  setInt(state, resident, RESIDENT_INT.companion, lead);
+  return true;
+}
+
+/** Whether `resident` gets up and dances for the next round by the unit draw `unit`: the wild and the merry, from the evening on. */
+function dances(state: CityState, resident: number, tick: number, unit: number): boolean {
+  const hour = hourOfDay(tick, state.startHour);
+  if (hour >= MORNING_HOUR && hour < DANCE_HOUR) return false;
+  return unit < 0.25 * traitOf(state, resident, TRAIT.thrill) + 0.8 * drunkOf(state, resident, tick);
+}
+
+/** How wild (thrill and drink) the wildest two of the first `count` of `present` are between them. */
+function wildest(state: CityState, count: number, tick: number): number {
+  let first = 0;
+  let second = 0;
+  for (let at = 0; at < count; at++) {
+    const wild = traitOf(state, present[at]!, TRAIT.thrill) + drunkOf(state, present[at]!, tick);
+    if (wild > first) {
+      second = first;
+      first = wild;
+    } else if (wild > second) second = wild;
+  }
+  return first + second;
+}
+
+/** They part: an evening made them better friends, and each household walks home together. They stay a group till they are home, so whoever is near sees what one of them gets up to on the way. */
+function breakUp(state: CityState, count: number, tick: number, family: boolean): void {
+  for (let one = 0; one < count && !family; one++) for (let two = 0; two < count; two++) if (one !== two) befriend(state, present[one]!, present[two]!, EVENING_BOND, tick);
+  for (let at = 0; at < count; at++) {
+    const home = intAt(state, present[at]!, RESIDENT_INT.home);
+    let first = at;
+    for (let earlier = at - 1; earlier >= 0; earlier--) if (intAt(state, present[earlier]!, RESIDENT_INT.home) === home) first = earlier;
+    if (first !== at) continue;
+    let together = 0;
+    for (let other = at; other < count; other++) if (intAt(state, present[other]!, RESIDENT_INT.home) === home) household[together++] = present[other]!;
+    walkTogether(state, household, together, tick, home, PURPOSE.homeward, HOME_MINUTES * TICKS_PER_GAME_MINUTE);
+  }
+  if (!family) cueWayHome(state, present, count, tick);
+}
+
+/** Another round for the first `count` of `present` at `place`: some get up and dance; who danced takes a seat at the table. */
+function orderAgain(state: CityState, count: number, tick: number, place: number, round: number, draw: () => number): void {
+  const { seatCount } = state.venues;
+  for (let at = 0; at < count; at++) {
+    const resident = present[at]!;
+    const floor = dances(state, resident, tick, draw());
+    const seat = intAt(state, resident, RESIDENT_INT.seat);
+    stayOn(state, resident, tick, place, PURPOSE.nightOut, round, floor ? STAY_SPOT.floor : seat >= seatCount[place]! ? STAY_SPOT.table : STAY_SPOT.keep);
+  }
+  settleIn(state, count);
+  for (let at = 0; at < count; at++) {
+    const resident = present[at]!;
+    if (intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT && intAt(state, resident, RESIDENT_INT.seat) >= seatCount[place]!) startAct(state, resident, ACTIVITY.dance, tick, intAt(state, resident, RESIDENT_INT.nextDecisionTick));
+  }
+}
+
+/** The door the first `count` of `present` race to from `place`: a home's, near enough, nearest to where whoever leads lives. `NO_PLACE`: none. */
+function finishLine(state: CityState, place: number): number {
+  const { placeX, placeZ, kindOf } = state.index;
+  const home = intAt(state, present[0]!, RESIDENT_INT.home);
+  let best = NO_PLACE;
+  let bestGap = Infinity;
+  for (let other = 0; other < state.map.places.length; other++) {
+    if (kindOf[other] !== PLACE_KIND.home) continue;
+    const metres = hypot2(placeX[other]! - placeX[place]!, placeZ[other]! - placeZ[place]!);
+    const gap = hypot2(placeX[other]! - placeX[home]!, placeZ[other]! - placeZ[home]!);
+    if (metres < RACE_METRES[0] || metres > RACE_METRES[1] || gap >= bestGap) continue;
+    bestGap = gap;
+    best = other;
+  }
+  return best;
+}
+
+/** The evening is over at `place`: the bill, then home, or first a race down the street when they are wild. */
+function callItANight(state: CityState, count: number, tick: number, place: number, draw: () => number): void {
+  settleBill(state, present, count, place, false, tick);
+  const finish = wildest(state, count, tick) >= RACE_WILD && draw() < RACE_SHARE ? finishLine(state, place) : NO_PLACE;
+  if (finish === NO_PLACE) {
+    breakUp(state, count, tick, false);
+    return;
+  }
+  goTogether(state, count, tick, finish, PURPOSE.race, BREATH_TICKS);
+  cueRaceWon(state, count);
+}
+
+/** `lead` where they are out at the end of a round, a meal or a race: another round, on to the next bar, or home. */
+function leadOn(state: CityState, lead: number, tick: number): boolean {
+  const place = intAt(state, lead, RESIDENT_INT.groupPlace);
+  const family = intAt(state, lead, RESIDENT_INT.groupKind) === GROUP.family;
+  const known = gatherMembers(state, lead, members);
+  dropTheGone(state, known, lead, place, tick);
+  const count = gatherPresent(state, known, lead, place, tick);
+  if (count < 2 && !family) {
+    leaveGroup(state, lead);
+    return false;
+  }
+  if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {
+    if (family) settleBill(state, present, count, place, true, tick);
+    breakUp(state, count, tick, family);
+    return true;
+  }
+  for (let at = 0; at < count; at++) eatOnNightOut(state, present[at]!, place, tick);
+  const draw = residentDraws(state.seed, lead, STREAM.group, tick);
+  const hour = hourOfDay(tick, state.startHour);
+  const round = spanTicks(ROUND, draw());
+  const late = (hour >= LATE_HOUR && hour < MORNING_HOUR) || tick - intAt(state, lead, RESIDENT_INT.groupTick) > EVENING_HOURS * TICKS_PER_GAME_HOUR;
+  const choice = draw();
+  if (!late && choice < ANOTHER_ROUND && state.closedUntilTick[place]! <= tick && stayOnArrival(state, lead, place, tick, round, true) >= round / 2) {
+    orderAgain(state, count, tick, place, round, draw);
+    return true;
+  }
+  const next = !late && choice < ON_TO_THE_NEXT ? pickPlace(state, lead, place, count, tick, false, draw) : NO_PLACE;
+  if (next === NO_PLACE) {
+    callItANight(state, count, tick, place, draw);
+    return true;
+  }
+  settleBill(state, present, count, place, false, tick);
+  goTogether(state, count, tick, next, PURPOSE.nightOut, round);
+  cueWayHome(state, present, count, tick);
+  return true;
+}
+
+/** Whoever of the first `count` of `present`, off on a race, gets there first has won it: she says so once she is there. */
+function cueRaceWon(state: CityState, count: number): void {
+  let winner = present[0]!;
+  for (let at = 1; at < count; at++) if (intAt(state, present[at]!, RESIDENT_INT.arriveTick) < intAt(state, winner, RESIDENT_INT.arriveTick)) winner = present[at]!;
+  setCue(state, winner, CUE.raceWon, intAt(state, winner, RESIDENT_INT.arriveTick) + 1);
+}
+
+/** Whether she has no spot of her own in a room that has them, or its doors are closing: she does not wait in it for the others. */
+function isCrowdedOut(state: CityState, resident: number, place: number, tick: number): boolean {
+  if (state.venues.standCount[place]! > 0 && intAt(state, resident, RESIDENT_INT.seat) === NO_SEAT) return true;
+  return state.closedUntilTick[place]! > tick || stayOnArrival(state, resident, place, tick, WAIT_STEP, true) === 0;
+}
+
+/** `resident`, at the end of a stay at `tick`, does what the people she is out with do; false when she is out with nobody (any more) and decides for herself. Her needs and body are worked out. */
+export function keepCompany(state: CityState, resident: number, tick: number): boolean {
+  const lead = intAt(state, resident, RESIDENT_INT.groupLead);
+  if (lead === NO_PLACE) return false;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const sent = intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.sentHome;
+  if (sent && place !== home && planLeg(state, resident, tick, home, PURPOSE.homeward, HOME_MINUTES * TICKS_PER_GAME_MINUTE)) return true;
+  const sets = intAt(state, resident, RESIDENT_INT.groupTick);
+  if (sent || purpose === PURPOSE.homeward || tick > sets + LONGEST_TICKS || !isFreePerson(state, resident)) {
+    leaveGroup(state, resident);
+    return false;
+  }
+  const out = isOutTogether(purpose) && place === intAt(state, resident, RESIDENT_INT.groupPlace);
+  if (!out) {
+    const theyAreOut = lead !== resident && isFreePerson(state, lead) && intAt(state, lead, RESIDENT_INT.groupLead) === lead && isOutTogether(intAt(state, lead, RESIDENT_INT.legPurpose));
+    if (theyAreOut) return follow(state, resident, lead, tick);
+    if (purpose !== PURPOSE.meetUp || place !== intAt(state, resident, RESIDENT_INT.groupMeet)) {
+      if (tick < sets + WAIT_TICKS) return goToMeeting(state, resident, tick);
+      leaveGroup(state, resident);
+      return false;
+    }
+  }
+  if (leadAt(state, resident, place, tick) === resident) return out ? leadOn(state, resident, tick) : setOut(state, resident, tick);
+  if (out && isCrowdedOut(state, resident, place, tick)) {
+    leaveGroup(state, resident);
+    return false;
+  }
+  stayOn(state, resident, tick, place, purpose, WAIT_STEP);
+  return true;
+}

@@ -49,13 +49,13 @@ export function packedNameText(packed: number): string {
 /** Job titles from junior to senior (a promotion is one step up) by the sector a place names; a place of another sector gets its kind's. */
 const TITLES_BY_SECTOR: Readonly<Record<string, readonly string[]>> = {
   Commercial: ["Cashier", "Clerk", "Sales Associate", "Shift Lead", "Store Manager"],
-  Food: ["Dishwasher", "Line Cook", "Cook", "Sous Chef", "Chef"],
+  Food: ["Waiter", "Line Cook", "Cook", "Sous Chef", "Chef"],
   Office: ["Intern", "Receptionist", "Analyst", "Account Manager", "Director"],
   Industrial: ["Loader", "Worker", "Electrician", "Foreman", "Plant Manager"],
   Storage: ["Attendant", "Valet", "Clerk", "Supervisor", "Garage Manager"],
   Transport: ["Street Sweeper", "Street Cleaner", "Senior Street Cleaner", "Cleaning Foreman", "Head of Street Cleaning"],
   Fitness: ["Front Desk", "Trainer", "Senior Trainer", "Coach", "Gym Manager"],
-  Nightlife: ["Barback", "Bartender", "Bouncer", "Head Bartender", "Bar Owner"],
+  Nightlife: ["Waiter", "Cook", "Bartender", "Head Bartender", "Bar Owner"],
 };
 const TITLES_BY_KIND: readonly (readonly string[])[] = [
   ["Housekeeper"],

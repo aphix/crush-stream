@@ -1,11 +1,12 @@
-import { hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { carDoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
-import type { DriverDoors } from "../ai/civilians/crowd-placing.ts";
+import type { Bonnets, DriverDoors } from "../ai/civilians/crowd-placing.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { residentBody, residentCarPose, type ResidentCarPose } from "../ai/openworld-traffic/traffic-look.ts";
 import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
 import { KERB_CANDIDATES, kerbSpotsNear, spotAt, type ParkingSpots } from "../world/openworld/openworld-parking.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -54,6 +55,37 @@ export function clientCarSpot(cars: readonly (HostCar & { style: { id: CarStyleI
     if (carStandsNear(cars, spots.x[spot]!, spots.z[spot]!, body)) return spot;
   }
   return -1;
+}
+
+/** Somebody up on a car is on the one parked at most this far (m) from where she climbed it. */
+const BONNET_REACH = 7;
+
+/** Where one stands on the bonnet of the car parked nearest a spot (`Bonnets`): the middle of its lid. */
+export function makeBonnets(cars: () => readonly DeformableCar[]): Bonnets {
+  return (x, z, out) => {
+    const all = cars();
+    let nearest: DeformableCar | null = null;
+    let nearestGap = BONNET_REACH;
+    for (let at = 0; at < all.length; at++) {
+      const car = all[at]!;
+      if (car.stored || hypot2(car.velocity.x, car.velocity.z) > PARKED_SPEED) continue;
+      const gap = hypot2(car.group.position.x - x, car.group.position.z - z);
+      if (gap >= nearestGap) continue;
+      nearestGap = gap;
+      nearest = car;
+    }
+    if (nearest === null) return false;
+    const { position, quaternion: turn } = nearest.group;
+    const { hood } = nearest.style;
+    const ahead = (hood.z0 + hood.z1) / 2;
+    const forwardX = 2 * (turn.x * turn.z + turn.w * turn.y);
+    const forwardZ = 1 - 2 * (turn.x * turn.x + turn.y * turn.y);
+    out.x = position.x + forwardX * ahead;
+    out.z = position.z + forwardZ * ahead;
+    out.feetY = position.y + hood.origin[0];
+    out.yaw = detAtan2(forwardX, forwardZ);
+    return true;
+  };
 }
 
 /** Whether `spot` is one of the four spaces nearest `door`. */
