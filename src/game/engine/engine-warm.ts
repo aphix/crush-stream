@@ -104,10 +104,15 @@ export abstract class EngineWarm extends EngineCore {
         );
     await env;
     if (this.disposed) return;
-    if (this.webgpu !== null) {
+    let linking: Promise<unknown> | null = null;
+    if (this.webgpu !== null) await this.layOut();
+    else if (this.showOpenWorld) {
+      // The GPU process links what stands already while the page builds the city; sent with the city's, those links kept the start waiting after it.
+      linking = this.linkScene();
+      this.glRenderer.getContext().flush();
       await this.layOut();
-      if (this.disposed) return;
     }
+    if (this.disposed) return;
     const glass = makeGlassMaterial();
     glass.map = getCrackMap();
     // WebGPU keys a shader by its geometry's attributes too: some panes have a tone, some none.
@@ -131,7 +136,7 @@ export abstract class EngineWarm extends EngineCore {
     // WASM skin: its first calls and each style's tables land here, not on the first real crash.
     await kernel;
     if (crashWarmWanted()) warmCrashPath();
-    await scene;
+    await Promise.all([scene, linking]);
     this.ragdolls.debug.set(this.showRig, this.showParticles);
     for (const car of this.live()) {
       car.setRigVisible(this.showRig);
@@ -172,22 +177,27 @@ export abstract class EngineWarm extends EngineCore {
       return;
     }
     const before = new Set(this.glRenderer.info.programs ?? []);
-    this.scene.unparkAll();
-    const post = this.cine.post;
-    const jobs: Promise<unknown>[] = [];
-    this.eachFinish(
-      this.scene,
-      () => jobs.push(post.warm(this.scene, this.camera, [[this.cine.marks.scene, this.cine.marks.camera]])),
-      () => jobs.push(post.warmHdr(this.scene, this.camera, this.scene)),
-    );
-    this.notePaint(finishMeshes(this.scene));
-    await Promise.all(jobs);
+    await this.linkScene();
     if (this.disposed) return;
     // After boot every known program has drawn; a whole scene's draw costs the GPU process 0.2–1 s, so only the meshes
     // whose material gained a program draw (the purse pool, a course's art), and content that brought none skips it.
     const gained = this.warming ? null : this.materialsWithNewPrograms(this.scene, before);
     if (gained?.size === 0) return;
     this.drawWarm(gained);
+  }
+
+  /** WebGL: asks for every program of the scene as it stands, for both outputs and both car finishes, the post passes' and the mark map's; resolves once they have linked. */
+  private linkScene(): Promise<unknown> {
+    this.scene.unparkAll();
+    const { post, marks } = this.cine;
+    const jobs: Promise<unknown>[] = [];
+    this.eachFinish(
+      this.scene,
+      () => jobs.push(post.warm(this.scene, this.camera, [[marks.scene, marks.camera]])),
+      () => jobs.push(post.warmHdr(this.scene, this.camera, this.scene)),
+    );
+    this.notePaint(finishMeshes(this.scene));
+    return Promise.all(jobs);
   }
 
   /**
@@ -221,8 +231,8 @@ export abstract class EngineWarm extends EngineCore {
   }
 
   /**
-   * WebGPU: puts into the scene what its first frame adds to it (the open world's people, signs, rooms and litter; the street the paint mirrors; the dummies' world), so the boot's compile has it in its list
-   * of draws. Built in the frames that first drew it, that was ten seconds of play at nine frames a second.
+   * Puts into the scene what its first frame adds to it (the open world's people, signs, rooms and litter; on WebGPU also the street the paint mirrors and the dummies' world), so the boot's warm-up has it.
+   * Built in the frames that first drew it, that was ten seconds of play at nine frames a second on WebGPU, and on WebGL a freeze of 0.1 to 0.7 s as the loading screen went.
    */
   protected abstract layOut(): Promise<void>;
 

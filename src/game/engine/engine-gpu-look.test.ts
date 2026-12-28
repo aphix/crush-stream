@@ -11,7 +11,7 @@ import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
 import { COURSE_LOOK } from "../world/openworld/openworld-constants.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
+import { cityMissing, element, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 stubBrowser();
 
@@ -71,9 +71,6 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 });
 
 describe("given a page booting with WebGPU into the open world, whose first frame makes its people, signs, rooms and litter, and whose empty pools hide themselves", () => {
-  /** What the city's first frame puts into the scene. */
-  const CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs", "service-bus", "service-truck"] as const;
-
   it("when the boot warm-up compiles the scene, then all of it stands there behind a black page with no time gone, the pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
     provideFountainNodes();
@@ -102,7 +99,7 @@ describe("given a page booting with WebGPU into the open world, whose first fram
           // As three's compile asks the scene before it lists it.
           engine["scene"].onBeforeRender(engine["renderer"] as THREE.WebGLRenderer, engine["scene"], engine["camera"], null as never, null as never, null as never);
           atCompile = pools(engine).map(drawsSome);
-          opening = { missing: CITY.filter((name) => engine!["scene"].getObjectByName(name) === undefined), veil: veil.style.opacity, seconds: engine["elapsedWall"] };
+          opening = { missing: cityMissing(engine["scene"]), veil: veil.style.opacity, seconds: engine["elapsedWall"] };
         });
         return Promise.resolve();
       },
