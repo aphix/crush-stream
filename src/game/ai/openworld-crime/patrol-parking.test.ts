@@ -16,9 +16,11 @@ const RUN_SECONDS = 40;
 const SCENES = [31, 111, 178, 214, 303, 365, 410];
 /** Some whose lane he comes along right to the scene. */
 const SCENES_DOWN_THE_LANE = [100, 131, 162];
+/** Some he overshoots, and is straight in his lane again only in the next crossing: 13 of the map's 450 spaces. */
+const SCENES_BEFORE_A_CROSSING = [70, 99, 149, 245];
 
-/** A hothead's run to the scene beside kerb space `scene` of the city's own traffic: how the car stands at the end, and how near (m) its middle came to somebody in the lane beside that space, who is there if `isSomeoneThere`. */
-function hotheadsRun(scene: number, isSomeoneThere: boolean): { slant: number; speed: number; nearest: number; cameOut: boolean } {
+/** A hothead's run to the scene beside kerb space `scene` of the city's own traffic: how the car stands at the end, whether in a crossing, and how near (m) its middle came to somebody in the lane beside that space, who is there if `isSomeoneThere`. */
+function hotheadsRun(scene: number, isSomeoneThere: boolean): { slant: number; speed: number; nearest: number; cameOut: boolean; isInCrossing: boolean } {
   const field = new FakeField();
   const traffic = makeTraffic(field, { movers: 2, kerb: 0, patrol: 2 });
   const clock = new Clock();
@@ -45,7 +47,7 @@ function hotheadsRun(scene: number, isSomeoneThere: boolean): { slant: number; s
   const gapTo = (spot: number): number => hypot2(x[spot]! - car.group.position.x, z[spot]! - car.group.position.z);
   let beside = 0;
   for (let spot = 1; spot < count; spot++) if (gapTo(spot) < gapTo(beside)) beside = spot;
-  return { slant: (Math.asin(Math.abs(Math.sin(car.yaw - yaw[beside]!))) * 180) / Math.PI, speed: Math.abs(car.speed), nearest, cameOut };
+  return { slant: (Math.asin(Math.abs(Math.sin(car.yaw - yaw[beside]!))) * 180) / Math.PI, speed: Math.abs(car.speed), nearest, cameOut, isInCrossing: ports.inCrossing(car.group.position.x, car.group.position.z) };
 }
 
 describe("given a hothead who drives his police car straight at a scene in the city's own streets", () => {
@@ -56,6 +58,16 @@ describe("given a hothead who drives his police car straight at a scene in the c
       expect(cameOut, `scene ${scene}: his cop is out`).toBe(true);
       expect(speed, `scene ${scene}: metres a second`).toBeLessThan(0.1);
       expect(slant, `scene ${scene}: degrees off the kerb's line`).toBeLessThan(10);
+    }
+  });
+
+  // mutation: sed -i 's/^    if (comesToStand \&\& !this.wouldBlockCrossing(car)) {/    if (comesToStand) {/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when he has overshot the scene and is straight in his lane only in the next crossing, then he drives on through it before he stops", () => {
+    for (const scene of SCENES_BEFORE_A_CROSSING) {
+      const { speed, cameOut, isInCrossing } = hotheadsRun(scene, false);
+      expect(isInCrossing, `scene ${scene}: stands in a crossing`).toBe(false);
+      expect(speed, `scene ${scene}: metres a second`).toBeLessThan(0.1);
+      expect(cameOut, `scene ${scene}: his cop is out`).toBe(true);
     }
   });
 

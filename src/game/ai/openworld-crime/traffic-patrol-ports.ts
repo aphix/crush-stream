@@ -7,6 +7,8 @@ import type { CarDriver, KerbSpace } from "./patrol-cars.ts";
 /** So much more road (m) a car needs to line up for each metre it is off the lane, and to come round from the opposite way. */
 const RUN_PER_ASIDE = 0.4;
 const RUN_TO_TURN = 10;
+/** From a car's middle to its nose or tail (m). */
+const CAR_HALF_LENGTH = 2.5;
 
 /** A car the traffic leased: its engine index, the driver slot the traffic applies when it is set (null: its own trip driver), whether it is on a call, so it leaves a kerb without waiting for a gap, and whether it is the law's no more. */
 export type LeasedCar = { readonly index: number; readonly arrived: boolean; driver: CarDriver | null; onCall: boolean; readonly lost: boolean };
@@ -14,8 +16,8 @@ export type LeasedCar = { readonly index: number; readonly arrived: boolean; dri
 /** What the law uses of the open world's traffic (`OpenWorldTraffic` has all of it). */
 export type TrafficApi = {
   readonly parkingSpots: { readonly count: number; readonly x: ArrayLike<number>; readonly z: ArrayLike<number>; readonly yaw: ArrayLike<number>; readonly stays: ArrayLike<number> };
-  /** How far (m) from the street's middle its lane's and its kerb spaces' lines are. */
-  readonly network: { readonly laneOffset: number; readonly parkingOffset: number };
+  /** How far (m) from the street's middle its lane's and its kerb spaces' lines are, and the crossings' middles and how far the carriageways reach from them. */
+  readonly network: { readonly laneOffset: number; readonly parkingOffset: number; readonly junctionCount: number; readonly junctionX: ArrayLike<number>; readonly junctionZ: ArrayLike<number>; readonly boxHalf: number };
   readonly snaps: readonly AiCar[];
   /** How many pool cars the law may lease. */
   readonly patrolPool: number;
@@ -87,6 +89,15 @@ export class TrafficPatrolPorts {
   redirect(handle: number, toX: number, toZ: number): boolean {
     const to = this.traffic.nearestSpot(toX, toZ);
     return to >= 0 && this.traffic.redirect(this.leased[handle]!, to);
+  }
+
+  inCrossing(x: number, z: number): boolean {
+    const { network } = this.traffic;
+    const half = network.boxHalf + CAR_HALF_LENGTH;
+    for (let junction = 0; junction < network.junctionCount; junction++) {
+      if (Math.abs(x - network.junctionX[junction]!) < half && Math.abs(z - network.junctionZ[junction]!) < half) return true;
+    }
+    return false;
   }
 
   /** The space nearest (x, z) no car stands in or holds, `CROWD_ARRIVE_DISTANCE` m off at most, with road enough before it for the car to line up on its lane from where it is; with none, the space beside whose lane the car comes to stand nearest (x, z), if that is no more than `pastMost` m past it. */

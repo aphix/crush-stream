@@ -26,6 +26,8 @@ export interface PatrolCarPorts {
   redirect(handle: number, toX: number, toZ: number): boolean;
   /** The kerb space nearest (x, z) that the leased car can line up for from where it is, a free one before a full one, coming to stand `pastMost` m past it at most, into `out`; false with none about. */
   kerbAhead(handle: number, x: number, z: number, pastMost: number, out: KerbSpace): boolean;
+  /** Whether a car at (x, z) stands in a crossing, its nose and tail counted: nobody else gets through it. */
+  inCrossing(x: number, z: number): boolean;
   /** The leased car is the law's no more: the traffic had it towed (a wreck, a jam), or a player drives it. */
   lost(handle: number): boolean;
   /** The leased car's place in the engine's list of cars. */
@@ -69,6 +71,8 @@ interface PatrolHooks {
 const YIELD = { none: 0, stopping: 1, refused: 2 } as const;
 /** How a car that has driven itself comes to stand: nothing yet, lining up with its lane, handed to the traffic to park, or braking where it is. */
 const PARKS = { no: 0, linesUp: 1, handedOver: 2, stops: 3 } as const;
+/** Braking from its line-up speed a car comes to stand about as far on as it goes in this long (s). */
+const STOP_SECONDS = 0.6;
 /** A car is along its lane when it points within this sine of the way the lane goes and is this near (m) to the lane's line. */
 const ALONG_SINE = 0.06;
 const ALONG_ASIDE = 0.8;
@@ -495,7 +499,8 @@ export class PatrolCars {
     const noseZ = detCos(car.yaw);
     const aside = Math.abs((laneX - car.x) * dirZ - (laneZ - car.z) * dirX);
     const isAlong = noseX * dirX + noseZ * dirZ > 0 && Math.abs(noseX * dirZ - noseZ * dirX) < ALONG_SINE && aside < ALONG_ASIDE;
-    if (seconds >= this.lineUpUntil[slot]! || (!space.free && isAlong && before < LINE_UP_LEAD)) {
+    const comesToStand = seconds >= this.lineUpUntil[slot]! || (!space.free && isAlong && before < LINE_UP_LEAD);
+    if (comesToStand && !this.wouldBlockCrossing(car)) {
       this.parks[slot] = PARKS.stops;
       this.ports.setDriver(this.handle[slot]!, this.stopDriver);
     } else if (space.free && this.ports.redirect(this.handle[slot]!, x, z)) {
@@ -509,6 +514,11 @@ export class PatrolCars {
   private laneBefore(slot: number, car: AiCar): number {
     const { laneX, laneZ, dirX, dirZ } = this.space[slot]!;
     return (laneX - car.x) * dirX + (laneZ - car.z) * dirZ;
+  }
+
+  /** Whether `car`, on its brakes from now on, stands in a crossing, or comes to: it drives on through that first. */
+  private wouldBlockCrossing(car: AiCar): boolean {
+    return this.ports.inCrossing(car.x, car.z) || this.ports.inCrossing(car.x + car.vx * STOP_SECONDS, car.z + car.vz * STOP_SECONDS);
   }
 
   private stepToScene(slot: number, seconds: number): void {
