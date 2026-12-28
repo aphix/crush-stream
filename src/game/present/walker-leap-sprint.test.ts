@@ -126,11 +126,20 @@ describe("given a walker who sprints, nothing pressed", () => {
   });
 
   // mutation: sed -i 's/(this.sprinting \&\& this.mayLeap \&\& /(this.sprinting \&\& /' src/game/present/ragdoll-walker.ts
-  it("when a blow has left him too weak for a press, then the railing stops him", async () => {
+  it("when blows keep him too weak for a press, then the railing stops him", async () => {
     const c = await onCourse([across(FAR, 0.06, 1)]);
-    c.goTo(FAR - 2.5, SPRINT_SPEED);
-    c.walker.stagger(0.2);
-    expect(c.sprint(0.8).kinds).toBe("");
+    c.sprints = true;
+    c.walker.command = SPRINT_SPEED;
+    let leaps = false;
+    c.run(RUN_S, () => {
+      c.walker.ask();
+      // His strength is back in 0.6 s: one blow would be over before he is there.
+      c.walker.stagger(0.4);
+      leaps ||= c.walker.state === "leap";
+    });
+    expect(c.walker.jump(), "a press").toBe(false);
+    expect(c.part(0).z, "how far he came (m)").toBeGreaterThan(FAR - 1);
+    expect(leaps, "he leaps").toBe(false);
   });
 
   // mutation: sed -i 's/^    return atDoor || hypot2(/    return hypot2(/' src/game/present/walker-leap-plan.ts
