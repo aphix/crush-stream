@@ -10,6 +10,7 @@ import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-cla
 import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, NEARER_TRIES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
+import { WAY_OUT } from "./pull-out.ts";
 import { ShotWheels, WHEEL } from "./shot-wheel.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
@@ -110,6 +111,8 @@ export class MoverFleet {
   /** The space a car told to leave still stands in and holds while it waits for a gap (`wayClear`), -1 when it waits for none; and the crowd second it was told. */
   private readonly leaves: Int32Array;
   private readonly waitsFrom: Float64Array;
+  /** Per slot, 1 while a car stands right ahead of the space it leaves and it has yet to roll back for room, or has none (`PullOut`). */
+  private readonly boxed: Uint8Array;
   /** The engine id of the patrol car chasing a slot's car (-1: none), and whether the car has noticed it and runs. */
   private readonly chaser: Int16Array;
   private readonly fleeing: Uint8Array;
@@ -154,6 +157,7 @@ export class MoverFleet {
     this.readyAt = new Float64Array(size);
     this.dueAt = new Float64Array(size).fill(Infinity);
     this.leaves = new Int32Array(size).fill(-1);
+    this.boxed = new Uint8Array(size);
     this.waitsFrom = new Float64Array(size);
     this.chaser = new Int16Array(size).fill(-1);
     this.fleeing = new Uint8Array(size);
@@ -227,11 +231,23 @@ export class MoverFleet {
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
     const scared = this.wheels.mode[slot] === WHEEL.flee;
+    const pushes = handle.onCall || scared;
     if (this.leaves[slot]! >= 0) {
-      if (this.wheels.holds(slot) || (!handle.onCall && !scared && !this.wayClear(slot))) return null;
+      if (this.wheels.holds(slot)) return null;
+      const { network, spots } = this.context;
+      const space = this.leaves[slot]!;
+      const yaw = spots.yaw[space]!;
+      const { exit } = this.driver;
+      const way = exit.look(snaps[id]!, yaw, snaps, this.seconds);
+      this.boxed[slot] = way === WAY_OUT.boxed || way === WAY_OUT.back ? 1 : 0;
+      if (way === WAY_OUT.back) return this.driver.rollBack(snaps[id]!, yaw, this.classes[slot]!);
+      if (!pushes && (way === WAY_OUT.boxed || !this.wayClear(slot))) return null;
       this.quitSpace(slot);
+      if (way !== WAY_OUT.free) exit.begin(id, spots.x[space]!, spots.z[space]!, yaw, network.parkingOffset - network.laneOffset);
     }
     if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
+    const swing = this.driver.exit.isSwinging(id) ? this.driver.swingOut(snaps[id]!, this.classes[slot]!, snaps, pushes) : null;
+    if (swing !== null) return swing;
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
     // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
     if (handle.driver !== null) this.driver.back.forget(id);
@@ -610,7 +626,7 @@ export class MoverFleet {
     const id = this.first + slot;
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    this.stillFor[slot] = speed < STANDING_SPEED && this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;
+    this.stillFor[slot] = speed < STANDING_SPEED && (this.leaves[slot]! < 0 || this.boxed[slot] === 1) ? this.stillFor[slot]! + passDt : 0;
     // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and only one who has no room for that either is towed. Where no eye sees it the jam is cleared.
     if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car)) || this.driver.back.isStuck(id, this.context.snaps[id]!, this.seconds)) {
       this.tow(slot);
@@ -696,6 +712,7 @@ export class MoverFleet {
     taken[from] = 0;
     standing[from] = STANDING.none;
     this.leaves[slot] = -1;
+    this.boxed[slot] = 0;
   }
 
   /** Whether no car on the lane's line, from behind or oncoming, stands beside the waiting car or reaches it at its own speed (one held up close behind may start any moment: at `MOVING_SPEED` at least) within the gap it asks for (`PULL_OUT_GAP`); one going its way in the oncoming lane passes somebody and is coming back. */

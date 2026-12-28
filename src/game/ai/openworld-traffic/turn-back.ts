@@ -50,7 +50,7 @@ const BACK_LEAN_PER_M = 0.25;
 /** It turns only from its own lane, its middle no farther than this (m) off the lane's line. */
 const IN_LANE = 0.8;
 
-type Pose = { x: number; z: number; yaw: number };
+export type Pose = { x: number; z: number; yaw: number };
 
 /** A driver who gets no further gives up after a time and goes another way: he turns in the road, or, where there is no room for it, backs down his lane to where there is. The last of a queue goes first. State per car id; allocates nothing after construction. */
 export class TurnBack {
@@ -342,7 +342,7 @@ function pointGap(car: Pose, x: number, z: number): number {
 }
 
 /** How far (m) the corners of each of two cars are outside the other's body; under 0 where one is in it. */
-function bodyGap(a: Pose, b: Pose): number {
+export function bodyGap(a: Pose, b: Pose): number {
   return Math.min(cornersFrom(a, b), cornersFrom(b, a));
 }
 

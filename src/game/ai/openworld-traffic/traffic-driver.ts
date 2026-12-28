@@ -52,9 +52,10 @@ import {
 import { ShutStreets } from "./shut-streets.ts";
 import { carInBox, sideReach, StandingPass } from "./standing-pass.ts";
 import { TrafficCables } from "./traffic-cables.ts";
+import { PullOut } from "./pull-out.ts";
 import { TurnBack } from "./turn-back.ts";
 import { LIGHT, lightState } from "./traffic-lights.ts";
-import { clearAhead, type PeopleField, type WalkerField } from "./traffic-sight.ts";
+import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { blankRouteProjection, pointAtArc, projectOnRoute, type TripRoute } from "./trip-route.ts";
 
 /** The streets run along x and z: where the product of a route's direction components is under this, it is on a street's straight, not in a turn or swinging into a space (a car parked in line beside one stands across it). */
@@ -77,6 +78,7 @@ export class TrafficDriver {
   readonly cables = new TrafficCables();
   readonly pass: StandingPass;
   readonly back: TurnBack;
+  readonly exit: PullOut;
   /** The lanes nobody gets through, and who knows of them. */
   readonly streets: ShutStreets;
   /** What held the last car driven back on its route (`leadLimit`): the car (null: none), how far (m) ahead a cable of its crosses the lane (0: the car itself is in the way), or else whether somebody on foot did. */
@@ -112,12 +114,14 @@ export class TrafficDriver {
     this.pass = new StandingPass(network, this);
     this.streets = new ShutStreets(network.junctionCount * HEADING_COUNT);
     this.back = new TurnBack(network, this, this.pass, this.streets);
+    this.exit = new PullOut(this);
   }
 
   /** Car `id` sets off or was put somewhere new: it has no history. */
   forget(id: number): void {
     this.newRoute(id);
     this.back.forget(id);
+    this.exit.forget(id);
   }
 
   /** Car `id`, on its trip, starts a new route from where it is: it has no history on it. */
@@ -155,7 +159,7 @@ export class TrafficDriver {
 
   /**
    * Car `self` stands in its space: turned from the space's line it goes ahead and back by turns, its wheels over, as one does who parks between two others, and waits while a person is in its way.
-   * True (with `out` set) while it does; it turns only as far as it rolls, `applyDrive` would turn it on the spot.
+   * True (with `out` set) while it does (`PullOut.stroke`).
    */
   private straighten(self: AiCar, route: TripRoute, cls: ClassStats, along: number, dt: number, out: DriveInput): boolean {
     const id = self.id;
@@ -181,14 +185,26 @@ export class TrafficDriver {
     const way = this.stroke[id]!;
     // Along the space, not along the car: its nose points over the kerb, and whoever stands on the sidewalk is not in its way.
     const yaw = detAtan2(way * aim.tx, way * aim.tz);
-    if (along * way < -0.05 || along * way > 2 * SHUFFLE.speed || clearAhead(this.walkers, null, self.x, self.z, yaw, clearAhead(this.people, this.people?.shown ?? null, self.x, self.z, yaw, PERSON_GAP, PERSON_REACH), PERSON_REACH) < PERSON_GAP) {
-      out.brake = 1;
-      return true;
-    }
-    const pace = Math.abs(along);
-    out.throttle = way * clamp(SHUFFLE.speed / DRIVE.maxFwd + (SHUFFLE.speed - pace) * 0.4, 0, 1);
-    out.steer = clamp((-Math.sign(turned) * Math.min(3 * Math.abs(turned), pace / SHUFFLE.tightest)) / Math.max(0.2, turnRate(cls, pace, SURFACES[SURFACE.asphalt])), -1, 1);
+    this.exit.stroke(self, cls, way, yaw, SHUFFLE.speed, -Math.sign(turned) * Math.min(3 * Math.abs(turned), Math.abs(along) / SHUFFLE.tightest), out);
     return true;
+  }
+
+  /** One step of car `self` rolling back in its space along a street of yaw `yaw`, before it swings out (`PullOut`). */
+  rollBack(self: AiCar, yaw: number, cls: ClassStats): DriveInput {
+    const out = clearDrive(this.out);
+    this.exit.back(self, yaw, cls, out);
+    this.pedals.follow(self.id, out);
+    return out;
+  }
+
+  /** One step of car `self` as it swings out past the one ahead of its space (`PullOut`); null once it is in its lane and its route has it. */
+  swingOut(self: AiCar, cls: ClassStats, others: readonly AiCar[], pushes: boolean): DriveInput | null {
+    const out = clearDrive(this.out);
+    if (self.crashed) this.exit.forget(self.id);
+    else this.exit.swing(self, cls, others, pushes, out);
+    if (!this.exit.isSwinging(self.id)) return null;
+    this.pedals.follow(self.id, out);
+    return out;
   }
 
   /** How far (m) from (x, z) the point of `route` is that car `id` had come to at its last step. */
