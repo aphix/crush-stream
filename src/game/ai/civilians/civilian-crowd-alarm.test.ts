@@ -5,7 +5,8 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS, AMBULANCE_RETRIES, AMBULANCE_RETRY_SECONDS, CRASH_LOCKOUT_SECONDS, DANGER_CONFIRM_SECONDS, DANGER_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
-import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "./civilian-crowd.test-util.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { carAtWalker, FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 
@@ -56,14 +57,28 @@ function passingCar(crowd: CivilianCrowd, resident: number, behind: number, besi
   return { car, place: (seconds) => car.group.position.set(startX + dirX * mps * seconds, car.group.position.y, startZ + dirZ * mps * seconds) };
 }
 
+/** Steps `crowd` until somebody is out and stands or sits still, so that how far a car misses her by stays what it was reckoned to: who she is, and the crowd second. */
+function stepUntilStill(crowd: CivilianCrowd): { resident: number; seconds: number } {
+  let seconds = stepUntilShown(crowd);
+  const { shown, speed, activity, count } = crowd.poses;
+  const { ints } = crowd.state;
+  while (seconds < 3600) {
+    for (let resident = 0; resident < count; resident++) {
+      if (shown[resident] === 1 && speed[resident] === 0 && activity[resident] !== ACTIVITY.door && ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person) return { resident, seconds };
+    }
+    seconds += FRAME_SECONDS;
+    crowd.step(seconds, [], true);
+  }
+  throw new Error("nobody stood still out in the street in an hour of crowd time");
+}
+
 /** A crowd with a civilian out, a car passing them at `mps` (`beside` m to the side, `behind` m back at first) for `WATCH_SECONDS`: the crowd, the civilian, and the time and place of the civilian when each new danger event came. */
 function watchPass(authority: boolean, mps: number, beside: number, brakeAfter = Infinity): { crowd: CivilianCrowd; resident: number; start: number; seen: { seconds: number; node: number }[] } {
   const crowd = newCrowd(map);
-  let seconds = stepUntilShown(crowd);
-  const resident = shownResident(crowd);
+  const { resident, seconds: first } = stepUntilStill(crowd);
+  let seconds = first;
   const { car, place } = passingCar(crowd, resident, BEHIND, beside, mps, 0);
   const seen: { seconds: number; node: number }[] = [];
-  const first = seconds;
   while (seconds - first < WATCH_SECONDS) {
     place(seconds - first + FRAME_SECONDS);
     if (seconds - first >= brakeAfter) car.velocity.set(0, 0, 0);
@@ -136,8 +151,9 @@ function runDown(): RunDown {
   const crowd = newCrowd(map);
   const calls: { x: number; z: number; seconds: number }[] = [];
   crowd.aftermath.onAmbulanceCall = (x, z, seconds) => calls.push({ x, z, seconds });
-  let seconds = stepUntilShown(crowd);
-  const resident = shownResident(crowd);
+  const still = stepUntilStill(crowd);
+  const { resident } = still;
+  let { seconds } = still;
   const { car, place } = carAtWalker(crowd, resident, CAR_RUN_UP, FAST);
   let travelled = 0;
   while (crowd.takeStrikes().length === 0 && travelled < WATCH_SECONDS) {
