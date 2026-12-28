@@ -8,6 +8,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut, STAY_SPOT } from "./civilian-plan.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { longestWalkOutTicks } from "./society-aisle.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
 import { staffTicksLeft, stayOnArrival } from "./society-hours.ts";
@@ -93,7 +94,7 @@ function isShowDay(state: CityState, tick: number): boolean {
   return (dayOf(tick, state.startHour) + state.startWeekday) % SHOW_EVERY_DAYS === 0;
 }
 
-/** While `place` is open one of its staff stands at its door: the first of those inside, to the end of his shift. */
+/** While `place` is open one of its staff stands at its door, to the end of his shift: of those who have come to their spots inside, the one with the last of them, so whoever plays or receives and the bar keep theirs. */
 function keepDoor(state: CityState, place: number, tick: number): void {
   if (staffTicksLeft(state, place, tick, 1) === 0) return;
   let inside = -1;
@@ -101,9 +102,15 @@ function keepDoor(state: CityState, place: number, tick: number): void {
     if (intAt(state, resident, RESIDENT_INT.work) !== place || intAt(state, resident, RESIDENT_INT.place) !== place || !isDwelling(state, resident, tick) || !isFreePerson(state, resident)) continue;
     const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
     if (purpose === PURPOSE.keepDoor) return;
-    if (purpose === NEED.work && inside === -1) inside = resident;
+    if (purpose !== NEED.work || tick < intAt(state, resident, RESIDENT_INT.arriveTick) + longestWalkOutTicks(state, resident, place)) continue;
+    if (inside === -1 || intAt(state, resident, RESIDENT_INT.seat) > intAt(state, inside, RESIDENT_INT.seat)) inside = resident;
   }
-  if (inside !== -1) standOutside(state, inside, tick, PURPOSE.keepDoor, intAt(state, inside, RESIDENT_INT.nextDecisionTick) - tick);
+  if (inside === -1) return;
+  const until = intAt(state, inside, RESIDENT_INT.nextDecisionTick);
+  standOutside(state, inside, tick, PURPOSE.keepDoor, until - tick);
+  // The walk out to the door is part of the shift, not added to it.
+  const row = inside * RESIDENT_INT_STRIDE;
+  state.ints[row + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[row + RESIDENT_INT.arriveTick]! + 1, until);
 }
 
 /** The studio's big window is lit while somebody is in. */

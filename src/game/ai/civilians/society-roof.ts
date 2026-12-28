@@ -1,3 +1,4 @@
+import { FURNISHING } from "../../world/openworld/interior-kinds.ts";
 import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
 import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { residentPick } from "./civilian-draws.ts";
@@ -17,8 +18,9 @@ const FIRST_CHAIR = 0;
 /** The spot at the parapet, after the two chairs. */
 const LOOKOUT = 2;
 
-/** `RESIDENT_INT.leftSpot` of someone who was up on the roof. */
+/** `RESIDENT_INT.leftSpot` of someone who was up on the roof, and of an artist who was at the easel in the top room of her house. */
 export const LEFT_ROOF = -4;
+export const LEFT_EASEL = -5;
 /** Where a row of `Place.roofSpots` has the roof's height. */
 const ROOF_HEIGHT = 4;
 /** The inner stairs take a second for each metre of the house. */
@@ -29,6 +31,12 @@ export function roofStairTicks(state: CityState, place: number): number {
   const { roofSpots } = state.map.places[place]!;
   // Not `?? 0`: V8 boxes a number that might have been none.
   return roofSpots === undefined ? 0 : Math.ceil(roofSpots[ROOF_HEIGHT]! * STAIR_TICKS_A_METRE);
+}
+
+/** Ticks of the inner stairs between `place`'s door and the easel in its top room, which nobody sees her climb either; 0 in a house without one. */
+export function easelStairTicks(state: CityState, place: number): number {
+  const { studio, posts } = state.map.places[place]!;
+  return studio !== true || posts === undefined ? 0 : Math.ceil((posts[3]! - FURNISHING.easel.height) * STAIR_TICKS_A_METRE);
 }
 
 /** A stay on a roof as `readRoofStay` found it: her spot, the tick she comes out up there and the tick she goes in again. */

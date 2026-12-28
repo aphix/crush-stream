@@ -55,7 +55,8 @@ import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
 import { readFidget } from "./society-idle.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
-import { LEFT_ROOF, readRoofStay, ROOF_STAY } from "./society-roof.ts";
+import { comesFromEasel, isAtEasel } from "./society-easel.ts";
+import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY } from "./society-roof.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -627,7 +628,7 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
   const ticks = walkOutTicks(state, resident, place, left);
   const since = scratch.clock - (doorTick - ticks) / DECISION_HZ;
   if (ticks === 0) return;
-  if (left === LEFT_ROOF) {
+  if (left === LEFT_ROOF || left === LEFT_EASEL) {
     out.hidden = true;
     return;
   }
@@ -677,11 +678,10 @@ function standOnOwnFloor(state: CityState, place: number, out: ActivityReading):
   out.feetY = stair[STAIR_ENDS.streetY]! + (stair[STAIR_ENDS.roomY]! - stair[STAIR_ENDS.streetY]!) * share;
 }
 
-/** An artist who is up and in at her own house with a studio paints at its easel; nobody else awake at home is drawn. */
+/** An artist in at her own house with a studio paints at its easel (`isAtEasel`); nobody else awake at home and not at a meal is drawn. */
 function readAtEasel(state: CityState, resident: number, place: number, out: ActivityReading): void {
-  const { studio, posts } = state.map.places[place]!;
-  const work = intAt(state, resident, RESIDENT_INT.work);
-  if (studio !== true || posts === undefined || work === NO_PLACE || state.venues.venueOf[work] !== VENUE.studio || intAt(state, resident, RESIDENT_INT.home) !== place) return;
+  if (!isAtEasel(state, resident, place, Math.floor(scratch.tick))) return;
+  const posts = state.map.places[place]!.posts!;
   out.placed = true;
   out.fixed = true;
   out.x = posts[0]!;
@@ -947,6 +947,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
+  else if (comesFromEasel(state, resident, place, tick)) return;
   else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
   else if (!readOnRoof(state, resident, place, out)) {
     if (state.venues.venueOf[place] === VENUE.home && readMeal(state, resident, tick)) readAtTable(state, place, out);

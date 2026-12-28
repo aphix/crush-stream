@@ -214,7 +214,7 @@ describe("given someone with a car at home far from the coffee shop she works at
 });
 
 describe("given someone without a car who works at the coffee shop from its opening at 6, at each home in turn", () => {
-  // mutation: sed -i 's/Math.max(0, walkMetres(state, from, work, state.fear, .*));$/distanceBetween(state, from, work) * 1.3;/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/Math.max(0, wayMetres(state, from, work, tick));$/distanceBetween(state, from, work) * 1.3;/' src/game/ai/civilians/civilian-plan.ts
   it("when she decides what to do at each hour from 1 to 6, then wherever and whenever she sets out for work she is let in", () => {
     const homes = [...societyMap.places.keys()].filter((place) => societyMap.places[place]!.kind === PLACE_KIND.home);
     const turnedAway: string[] = [];

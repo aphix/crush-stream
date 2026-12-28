@@ -14,10 +14,10 @@ const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "s
 
 const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, at) => MIN_STOREYS + at);
 
-/** Every kind of interior at every storey count: the first place of the kind, planned as if it stood that many storeys. */
+/** Every kind of interior at every storey count: the first place of the kind, planned as if it stood that many storeys and no room of somebody else's was in it (`Place.sideDoor`: `interior-night.test.ts`). */
 const variants = KINDS.flatMap((kind) =>
   STOREY_COUNTS.map((storeys) => {
-    const place: Place = { ...firstOf(kind), storeys };
+    const place: Place = { ...firstOf(kind), storeys, sideDoor: undefined };
     return { label: `${kind} x${storeys}`, kind, storeys, place, plan: planInterior(place) };
   }),
 );

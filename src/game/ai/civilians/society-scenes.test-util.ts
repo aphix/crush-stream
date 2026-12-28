@@ -264,8 +264,9 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     stage: (cast) => stageCaller(cast, PLACE_NAMES.redLamp, TRAIT.discipline, true),
     purpose: PURPOSE.redLamp,
     place: PLACE_NAMES.redLamp,
-    activity: ACTIVITY.none,
-    readAfter: 1,
+    // Up the stair first, and over to a sofa.
+    activity: ACTIVITY.sit,
+    readAfter: 30,
   },
   "an artist's open studio": {
     hour: 18,
