@@ -4,7 +4,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { ANIMAL_STILL_SPEED, LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { AnimalPoses, CrowdPoses } from "./crowd-poses.ts";
@@ -46,7 +46,6 @@ const FASTEST = 2.6;
 const FASTEST_AT_HEEL = 7.5;
 const HEEL_M = 0.9;
 const APPEARS_M = 6;
-const STILL_SPEED = 0.05;
 
 type City = { readonly poses: CrowdPoses; readonly dogs: DogPlacing };
 
@@ -288,7 +287,7 @@ export class DogPlacing {
     const step = Math.min(gap * Math.min(1, KEENNESS * dt), fastest * dt);
     const pace = step / dt;
     const turned = Math.min(1, TURNS_ROUND * dt);
-    if (pace < STILL_SPEED) {
+    if (pace < ANIMAL_STILL_SPEED) {
       if (this.sniffs[dog] === 1) yaw[dog] = wrapPi(yaw[dog]! + wrapPi(detAtan2(faceX[0]! - x[dog]!, faceZ[0]! - z[dog]!) - yaw[dog]!) * turned);
       speed[dog] = 0;
       activityClock[dog] = activityClock[dog]! + dt;

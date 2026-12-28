@@ -2,7 +2,7 @@ import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { noteEvent, noteMoment } from "./civilian-body.ts";
-import { dayOf, hourOfDay, isDayTick } from "./civilian-clock.ts";
+import { hourOfDay, isDayTick } from "./civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -10,8 +10,9 @@ import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { sendResidentTo, shiftIsDue } from "./civilian-plan.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
+import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, WALK_EVERY_TICKS, whelp } from "./dog-homes.ts";
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER } from "./litter-table.ts";
 import { hasTimeBeforeShift, isInAt, mindsChildren } from "./society-children.ts";
@@ -24,7 +25,6 @@ import { isHourIn } from "./society-venues.ts";
 
 /** Tuned for two or three walks a day: people are home from getting up to the early afternoon and again late at night. */
 const WALK_HOURS = [5, 1] as const;
-const WALK_EVERY_TICKS = 3 * TICKS_PER_GAME_HOUR;
 const LONG_INDOORS_TICKS = 7 * TICKS_PER_GAME_HOUR;
 /** The game's clock runs sixty times as fast as her legs: 45 m there and back is more than a game hour. */
 const WALK_NEAR = 15;
@@ -40,7 +40,7 @@ const ASK_STEP = 23;
 
 /** A stray trots at a dog's walk (m/s) and rests between two corners this long. */
 const STRAY_PACE = 1.1;
-const REST_TICKS = { least: 16, most: 110 } as const;
+const REST_TICKS = { least: 8 * DECISION_HZ, most: 55 * DECISION_HZ } as const;
 /** How near (m) a stray lets somebody come before she stops for it, and how fond of animals she has to be: about a third of people are. */
 const NOTICES = 9;
 const FOND = 0.56;
@@ -54,8 +54,6 @@ const BAG_TICKS = 4;
 const CARELESS = 0.42;
 /** A `handFed` subject is the dog plus this many times the player; there are never as many dogs. */
 const PLAYER_AT = 64;
-/** Fed this lately a stray does not come again. */
-const HUNGRY_AFTER_TICKS = 3 * TICKS_PER_GAME_HOUR;
 /** The feedings by one friend after which it goes home with her, and how long it remembers one who has stopped coming. */
 const TRUSTS_AT = 4;
 const REMEMBERS_TICKS = TICKS_PER_GAME_DAY;
@@ -67,77 +65,6 @@ const SPARE_TICKS = 6;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
-}
-
-function isPersonOf(state: CityState, resident: number, tick: number, age: number): boolean {
-  return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && ageOf(state, resident, dayOf(tick, state.startHour)) >= age;
-}
-
-/** Whether the home `home` has a dog already: one is enough for a rowhome. */
-function hasDog(state: CityState, home: number): boolean {
-  const { dogs } = state;
-  for (let dog = 0; dog < dogs.capacity; dog++) if (dogs.isDog(dog) && dogs.get(dog, DOG.owner) !== STREET && dogs.get(dog, DOG.home) === home) return true;
-  return false;
-}
-
-function giveHome(state: CityState, dog: number, owner: number): void {
-  const { dogs } = state;
-  dogs.set(dog, DOG.owner, owner);
-  dogs.set(dog, DOG.home, intAt(state, owner, RESIDENT_INT.home));
-  dogs.set(dog, DOG.friend, NOBODY);
-  dogs.set(dog, DOG.trust, 0);
-}
-
-function putOnStreet(state: CityState, dog: number, node: number, tick: number): void {
-  const { dogs } = state;
-  const { nodeX, nodeZ } = state.map.graph;
-  dogs.set(dog, DOG.owner, STREET);
-  dogs.set(dog, DOG.home, NO_PLACE);
-  dogs.set(dog, DOG.out, NOBODY);
-  dogs.set(dog, DOG.friend, NOBODY);
-  dogs.set(dog, DOG.trust, 0);
-  dogs.set(dog, DOG.feeder, NOBODY);
-  dogs.set(dog, DOG.node, node);
-  dogs.set(dog, DOG.before, node);
-  for (const field of [DOG.fromX, DOG.toX]) dogs.set(dog, field, Math.round(nodeX[node]! * CENTIMETRES_PER_METRE));
-  for (const field of [DOG.fromZ, DOG.toZ]) dogs.set(dog, field, Math.round(nodeZ[node]! * CENTIMETRES_PER_METRE));
-  dogs.set(dog, DOG.departTick, tick);
-  dogs.set(dog, DOG.arriveTick, tick);
-  dogs.set(dog, DOG.nextTick, tick + 1);
-}
-
-/** Fills slot `dog` with one that nobody is out with or feeding; the draws its name and place go on from. */
-function whelp(state: CityState, dog: number): () => number {
-  const { dogs } = state;
-  const draw = residentDraws(state.seed, dog, STREAM.pets, 0);
-  dogs.set(dog, DOG.coat, 1 + Math.floor(draw() * 65535));
-  dogs.set(dog, DOG.out, NOBODY);
-  dogs.set(dog, DOG.feeder, NOBODY);
-  return draw;
-}
-
-/** The city's dogs at its start, among the residents from `first` to `end`: the fondest grown-ups of different homes have one each, and the strays are at corners of the seed's choosing. */
-export function giveStartingDogs(state: CityState, first: number, end: number): void {
-  const { dogs, index } = state;
-  const fondest = Array.from({ length: end - first }, (_, at) => first + at)
-    .filter((resident) => isPersonOf(state, resident, 0, ADULT_AGE))
-    .sort((one, other) => traitOf(state, other, ANIMAL_LOVE) - traitOf(state, one, ANIMAL_LOVE) || one - other);
-  let dog = 0;
-  for (let at = 0; at < fondest.length && dog < dogs.homed; at++) {
-    const owner = fondest[at]!;
-    if (hasDog(state, intAt(state, owner, RESIDENT_INT.home))) continue;
-    const draw = whelp(state, dog);
-    dogs.set(dog, DOG.name, 1 + Math.floor(draw() * DOG_NAME_COUNT));
-    dogs.set(dog, DOG.walkedTick, -Math.floor(draw() * WALK_EVERY_TICKS));
-    giveHome(state, dog, owner);
-    dog++;
-  }
-  for (let stray = 0; stray < dogs.strays; stray++, dog++) {
-    const draw = whelp(state, dog);
-    dogs.set(dog, DOG.fedTick, -HUNGRY_AFTER_TICKS);
-    const home = index.homes[Math.floor(draw() * index.homes.length)];
-    if (home !== undefined) putOnStreet(state, dog, index.carNode[home]!, 0);
-  }
 }
 
 /** The dog `walker` is out with, -1 for none. */

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { blankStrike, felled, stood } from "../scenes/figure-strike.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { emptyPoses } from "./civilian-art.test-util.ts";
@@ -84,7 +84,7 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     const body = span(sys.pickMesh, WALKER_SLOT);
     sys.stopWalker();
     const slot = sys.throwFigure(stood(-1, -1, 0, 0, 0, 0, 1, blankStrike()), [], look(age), 5);
-    sys.update(1 / 240, [], true, true, null);
+    sys.update(1 / FINE_HZ, [], true, true, null);
     const thrown = span(sys.pickMesh, slot);
     expect(Math.abs(body.crown - body.soles - (drawn.crown - drawn.soles)), "the body's height off the figure's (m)").toBeLessThan(CLOSE_M);
     expect(Math.abs(thrown.crown - drawn.crown), "the ragdoll's crown off the figure's (m)").toBeLessThan(CLOSE_M);

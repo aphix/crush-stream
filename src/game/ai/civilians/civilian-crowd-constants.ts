@@ -104,6 +104,8 @@ export const CAR_NUDGE_GAP = 0.5;
 export const CAR_NUDGE_SPEED = 1;
 /** A player's shove names the way to him from the victim in this many steps a turn (a power of two, under the wire's 16-bit subject): a third of a degree each. */
 export const WALKER_BEARING_STEPS = 1024;
+/** An animal slower than this (m/s) is still: it sits, then lies down. */
+export const ANIMAL_STILL_SPEED = 0.05;
 /** A resident is in at most one push event per this many crowd seconds (a game hour): the log is 512 triples on the wire. */
 export const PUSH_LOCKOUT_SECONDS = 60;
 /** The pusher, striker or partner of an event that was no civilian: a player's walker, a car, or nobody. */
