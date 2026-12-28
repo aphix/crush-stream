@@ -110,7 +110,7 @@ import { MINUTES_PER_GAME_DAY, PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/c
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
-import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
+import { backFrontages, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { ChaseHud, CrashHudState, LookAtHud } from "../hud/hud-store.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { TetherDirector } from "./engine-tether.ts";
@@ -829,7 +829,8 @@ export class CrashEngine extends EngineGarage {
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
       makeFacades: (map) => {
-        const kit = new FacadeBays(homeFrontages(map.places.filter((place) => place.doorNode >= 0)));
+        const places = map.places.filter((place) => place.doorNode >= 0);
+        const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
         this.scene.add(kit.group);
         this.queueWarm();
         return kit;

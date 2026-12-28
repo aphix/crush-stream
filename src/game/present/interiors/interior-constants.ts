@@ -21,7 +21,7 @@ export const SOLIDS_NEAR = 25;
 export const DOOR_REACH = 1.2;
 export const DOOR_SWING_SECONDS = 0.6;
 export const DOOR_RANGE = SHELL_NEAR;
-/** The player's walker within this of a street door (m) is given the vestibule's floor and walls while the room behind is not built: a stoop's run and a step. */
+/** The player's walker within this of a door (m) is given the vestibule's floor and walls while the room behind is not built: a stoop's run and a step. */
 export const VESTIBULE_REACH = 3;
 /** The rooms of a street's businesses are furnished for their windows while one of their fronts is in view within `INTERIOR_NEAR`; homes (a door open and seen, a player inside) are left this many slots of the facade's list of `FACADE_OPEN_MAX`, the businesses the rest. */
 const HOME_OPEN_SLOTS = 6;

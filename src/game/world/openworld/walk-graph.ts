@@ -95,6 +95,8 @@ export type Place = {
   standRoom?: Uint16Array;
   /** Its building's sides with no building against them (`OPEN_SIDE` bits), whose facade shows windows a room behind must look out of. Absent: none. */
   openSides?: number;
+  /** A rowhome with a back door, down steps into its yard: nothing is built against its back wall. Absent: that wall is whole, inside and out. */
+  backDoor?: boolean;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
   /** How its roof is reached (`WAY`). Absent: it is not. */
@@ -132,6 +134,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     standRoom: place.standRoom,
     standSpots: place.standSpots,
     openSides: place.openSides,
+    backDoor: place.backDoor,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
     hours: place.hours,

@@ -9,7 +9,8 @@ import { FRAME_HZ } from "../../kernel/constants.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { interiorSolids, planInterior, vestibuleSolids, type InteriorSolid } from "../../world/openworld/interior-plan.ts";
-import { FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
+import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
+import { FACADE_BACK_AT, FACADE_GLOW, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS } from "../facades.ts";
 import { HIDE_GRACE, SIGHT_ID_CAPACITY, SightField, type SightPlayer } from "../openworld-sight.ts";
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DOOR_SWING_SECONDS, FIRST_ENVELOPE_CORNERS, INTERIOR_FAR, INTERIOR_LINGER, INTERIOR_NEAR, OPEN_FADE_SECONDS, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS } from "./interior-constants.ts";
@@ -23,6 +24,8 @@ const lone = { ...map, places: [coffee] };
 /** A home, and the map with it alone: its rooms follow its doors, not its front. */
 const house = map.places.find((place) => place.interior === "rowhome" && place.doorNode >= 0)!;
 const loneHouse = { ...map, places: [house] };
+/** A home with a back door. */
+const backed = map.places.find((place) => place.backDoor === true && place.doorNode >= 0)!;
 const FRAME = 1 / FRAME_HZ;
 /** Frames enough for the budgeted builds to cover the whole map (seventeen houses, the most a row builds, at about seven frames each), for a door to swing, and for the hide grace to pass. */
 const SETTLE_FRAMES = 200;
@@ -41,6 +44,8 @@ const blind = () => new SightField([], SIGHT_ID_CAPACITY);
 
 /** The point `out` m out of a place's door (the coffee shop's, or another's; negative: in through it). */
 const fromDoor = (out: number, place: Place = coffee): { x: number; z: number } => ({ x: place.doorX + detCos(place.yaw) * out, z: place.doorZ - detSin(place.yaw) * out });
+/** The point `out` m out of a house's back wall, on its back door's line. */
+const fromBack = (out: number, place: Place): { x: number; z: number } => ({ x: place.x - detCos(place.yaw) * (drawnHalf(place.depth) + out), z: place.z + detSin(place.yaw) * (drawnHalf(place.depth) + out) });
 /** A civilian standing just out of the door opens it; one who has gone is hidden. */
 const AT_DOOR = 0.5;
 const STREET_EYE = 30;
@@ -67,13 +72,13 @@ function standAtDoor(crowd: Civilians, place: Place = coffee, who = 0): void {
   crowd.poses.shown[who] = 1;
 }
 
-/** A player's eye `out` m from a place's door, looking at it (or straight away from it, `look(true)`), the sight field, the players inside it (read each frame) and a clock. */
-function scene(set: InteriorSet, out: number, who: DoorOpeners, players: SightPlayer[] = [], lookAway = false, place: Place = coffee) {
-  const eye = fromDoor(out, place);
+/** A player's eye `out` m from a place's door (its street door's, or its back door's: `from`), looking at it (or straight away from it, `look(true)`), the sight field, the players inside it (read each frame) and a clock. */
+function scene(set: InteriorSet, out: number, who: DoorOpeners, players: SightPlayer[] = [], lookAway = false, place: Place = coffee, from = fromDoor) {
+  const eye = from(out, place);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
   camera.position.set(eye.x, 1.7, eye.z);
   const look = (away: boolean): void => {
-    const target = away ? fromDoor(out + 10, place) : fromDoor(0, place);
+    const target = away ? from(out + 10, place) : from(0, place);
     camera.lookAt(target.x, 1.7, target.z);
   };
   look(lookAway);
@@ -234,6 +239,52 @@ describe("given a house with its door shut and the player's walker on the sidewa
     expect(last(heard), "a spot outside any house holds nothing").toBe(0);
     set.holdFloorAt(house.x, house.z);
     expect(last(heard), "solids handed over before the next update").toBe(interiorSolids(house, planInterior(house)).length);
+    set.dispose();
+  });
+});
+
+describe("given a house with a back door and the player in its yard", () => {
+  /** The player `out` m behind the house, his eye behind him looking at the door. */
+  function yard(out: number) {
+    const set = new InteriorSet({ ...map, places: [backed] });
+    const heard = listen(set);
+    const walker = fromBack(out, backed);
+    const who: DoorOpeners = { ...openers(), walker };
+    const { frames } = scene(set, SIDEWALK + 2, who, [{ group: { position: walker } }], false, backed, fromBack);
+    return { set, heard, walker, frames };
+  }
+  /** Whether the facade leaves the wall out of the house's back doorway. */
+  const isCut = (): boolean => FACADE_BACK_AT.value[0] === Math.fround(backed.x) && FACADE_BACK_AT.value[1] === Math.fround(backed.z);
+
+  // mutation: sed -i 's/^      if (hypot2(walker.x - leaf.x, walker.z - leaf.z) <= VESTIBULE_REACH)/      if (leaf.face === DOOR_FACE.street \&\& hypot2(walker.x - leaf.x, walker.z - leaf.z) <= VESTIBULE_REACH)/' src/game/present/interiors/interior-art.ts
+  it("when he comes to the foot of its steps, then the door is shut in a whole wall, no room is built, and the physics has the floor behind the door for him", () => {
+    const { set, heard, frames } = yard(SIDEWALK);
+    frames(SETTLE_FRAMES);
+    expect(set.openDoors(), "doors open").toBe(0);
+    expect(isCut(), "the wall left out").toBe(false);
+    expect(built(set), "rooms built").toBe(NOTHING_BUILT);
+    expect(last(heard), "solids held").toBe(vestibuleSolids(backed).length);
+    set.dispose();
+  });
+
+  // mutation: sed -i 's/leaf.face === DOOR_FACE.street ? FACE.front : FACE.back/FACE.front/' src/game/present/interiors/interior-art.ts
+  it("when he stands at it, then it opens and the rooms he looks into are built", () => {
+    const { set, frames } = yard(AT_DOOR);
+    frames(SETTLE_FRAMES);
+    expect(set.openDoors(), "doors open").toBe(1);
+    expect(set.stats().details, "furnished, seen from the yard").toBe(1);
+    set.dispose();
+  });
+
+  // mutation: sed -i '/^    this.showOpenBacks();/d' src/game/present/interiors/interior-art.ts
+  it("when it is open, then the facade leaves the wall out of the doorway, and once he has gone and it is shut the wall is whole", () => {
+    const { set, walker, frames } = yard(AT_DOOR);
+    frames(2);
+    expect(isCut(), "from the first of its swing").toBe(true);
+    Object.assign(walker, fromBack(8, backed));
+    frames(SWING_FRAMES);
+    expect(set.openDoors(), "control: it is shut").toBe(0);
+    expect(isCut(), "shut").toBe(false);
     set.dispose();
   });
 });

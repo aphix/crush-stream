@@ -43,7 +43,7 @@ export type DrawnPose = { yaw: number; scale: number };
 /** A prefab's part. `light`: what it is of a lamp, its glowing `head`, or its `pool` of light on the ground, which stays there while the post leans; both go out when the post breaks. */
 export type PrefabPart = { geometry: THREE.BufferGeometry; material: THREE.Material; shared: boolean; shadow?: boolean; light?: "head" | "pool" };
 
-/** Which layer of a layered texture a piece reads (negative: the roof covering, picked per building), how much of its normal map it keeps (1: all), and whether its uv is laid in the instance's own metres (1) or the block's (0, default). */
+/** Which layer of a layered texture a piece reads (negative: the roof covering, picked per building), how much of its normal map it keeps (1: all), and whether its uv is laid in the instance's own metres (1) or the block's (0, default); -1: the block's, and the piece fills a rowhome's back doorway (`facades.ts` `BACK_DOORWAY`). */
 export type SurfaceRegion = readonly [layer: number, relief: number, metres: number];
 
 /** A coloured piece: geometry already in prefab space, its sRGB colour, its `MaterialId` (unset: the material's own) and its texture region (unset: layer 0, full relief). */
