@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeCar, launch } from "../../contact/crash-scenarios.test-util.ts";
+import { allocatedBytes, untilQuiet } from "../../kernel/alloc-sample.test-util.ts";
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { runsDown } from "../../scenes/figure-strike.ts";
 import { STATURE_OF_AGE, birthDayFor } from "./civilian-ages.ts";
@@ -141,10 +142,28 @@ describe("given somebody of 3, 7, 14, 30 or 95 standing 8 m down a level line of
     expect(metAt(age, CHEST_HEIGHT * STATURE_OF_AGE[age]!)).toBe(0);
   });
 
-  // mutation: sed -i 's/ ? radius \* sizeOf(poses, figure) : radius;/ ? 3 * radius : radius;/' src/game/ai/civilians/civilian-look.ts
+  // mutation: sed -i 's/(isPerson ? sizeOf(poses, figure) : 1)/3/' src/game/ai/civilians/civilian-look.ts
   it.each([3, 7])("when it is level with a grown-up's chest, then it passes over the head of a child of %i", (age) => {
     expect(metAt(30, CHEST_HEIGHT), "control: a grown-up is met").toBe(0);
     expect(metAt(age, CHEST_HEIGHT)).toBe(-1);
+  });
+
+  // mutation: sed -i 's/ = radius \* (isPerson ? sizeOf(poses, figure) : 1);/ = isPerson ? radius * sizeOf(poses, figure) : radius;/' src/game/ai/civilians/civilian-look.ts
+  it("when it is asked for 2000 times among 96 people of every age, then all of the asks together allocate under 8 KB (the sampling profiler's own cost is 4-5 KB)", () => {
+    const poses = createCrowdPoses(96);
+    poses.shown.fill(1);
+    for (let age = 0; age < 96; age++) {
+      poses.age[age] = age;
+      poses.x[age] = 3;
+      poses.z[age] = age;
+    }
+    const ray = Object.assign(new LookRay(), { eyeX: 0, eyeY: CHEST_HEIGHT, eyeZ: 0, dirX: 0, dirY: 0, dirZ: 1 });
+    const met = { index: -1, along: 0 };
+    const ask = (): void => {
+      for (let call = 0; call < 2000; call++) chestMet(poses, 96, null, ray, SHOT_WITHIN, 50, met);
+    };
+    expect(untilQuiet(() => allocatedBytes(ask), 8192), "bytes").toBeLessThanOrEqual(8192);
+    expect(met.index, "control: the line passes everybody").toBe(-1);
   });
 });
 

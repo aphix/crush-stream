@@ -202,7 +202,8 @@ export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" |
     if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1)) continue;
     const isPerson = poses.look[figure]! >>> LOOK.speciesShift === SPECIES.person;
     if (peopleOnly && !isPerson) continue;
-    const wide = isPerson ? radius * sizeOf(poses, figure) : radius;
+    // `radius` in neither branch: a double that is either it or a product is boxed for every person.
+    const wide = radius * (isPerson ? sizeOf(poses, figure) : 1);
     const px = poses.x[figure]! - ray.eyeX;
     const py = chestY(poses, figure) - ray.eyeY;
     const pz = poses.z[figure]! - ray.eyeZ;
