@@ -25,6 +25,7 @@ import {
   NEED,
   NEED_COUNT,
   NEVER_TICK,
+  NO_CELL,
   NO_IDEA,
   NIGHT_FEAR_WEIGHT,
   NIGHT_FROM_HOUR,
@@ -696,6 +697,7 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
     setMoodEvent(state, resident, EVENT_CODE.backFromHospital, tick);
   } else if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
     state.ints[base + RESIDENT_INT.flags] &= ~FLAG.custody;
+    state.ints[base + RESIDENT_INT.cell] = NO_CELL;
     if (residentDraws(state.seed, resident, STREAM.crime, tick)() < RELEASE_REFORM_CHANCE) state.ints[base + RESIDENT_INT.flags] &= ~FLAG.criminal;
     logHistory(state, resident, EVENT_CODE.released, current, tick);
     setMoodEvent(state, resident, EVENT_CODE.released, tick);

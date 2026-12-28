@@ -29,6 +29,7 @@ import {
   NEED,
   NEVER_TICK,
   NO_BEARING,
+  NO_CELL,
   NO_INDEX,
   NO_PLACE,
   NO_SEAT,
@@ -182,6 +183,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.guardian] = NO_PLACE;
   ints[base + RESIDENT_INT.charge] = NO_PLACE;
   ints[base + RESIDENT_INT.funeral] = NO_PLACE;
+  ints[base + RESIDENT_INT.cell] = NO_CELL;
   clearFriends(state, id);
   ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
   ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;
