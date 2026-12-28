@@ -52,6 +52,8 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
 const NO_STRIKES: readonly FigureStrike[] = [];
+/** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, 5 to 10 ms with 300 people on a desktop. */
+const CATCH_UP_TICKS = 120;
 
 /**
  * The drawn crowd on the main thread: the brain's civilians (`CivilianRemote`) placed on their legs at the sim's crowd time, the cars' hits on them and the buildings' wrecks as host events, and the host's events heard on a client.
@@ -305,16 +307,31 @@ export class CivilianCrowd {
     return true;
   }
 
+  /**
+   * A guest's way to crowd second `crowdSeconds`, a part a frame: whether the next `step` may take what is left. More than `CATCH_UP_TICKS` behind, that many are taken, with the events the log has for them, and the answer is no.
+   * He may have missed days, and then he gets there; or the host's clock names a second nobody lives to, and then it costs him no more a frame than that.
+   */
+  catchUp(crowdSeconds: number): boolean {
+    if (tickAt(crowdSeconds) - this.advancedThrough <= CATCH_UP_TICKS) return true;
+    this.takeTicks(this.advancedThrough + CATCH_UP_TICKS);
+    this.seconds = this.advancedThrough / DECISION_HZ;
+    return false;
+  }
+
   private advanceBrain(tick: number): void {
+    this.takeTicks(tick);
+    if (!this.started) {
+      this.started = true;
+      this.log.queueUnreplayed();
+    }
+  }
+
+  private takeTicks(tick: number): void {
     while (this.advancedThrough < tick) {
       const next = this.advancedThrough + 1;
       this.remote.advance(next, this.started ? NO_EVENTS : this.log.replayDue(next));
       this.advancedThrough = next;
       if (this.authority) this.raiseCrimes(next);
-    }
-    if (!this.started) {
-      this.started = true;
-      this.log.queueUnreplayed();
     }
   }
 

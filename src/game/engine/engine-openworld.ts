@@ -115,6 +115,8 @@ export type DollPick = { slot: number; x: number; y: number; z: number; along: n
 export type CarPick = { car: number; x: number; y: number; z: number; along: number; pane: GlassName | null };
 
 const NO_EVENTS = new Float64Array(0);
+/** A guest who goes on in the city as its host has it made again at his own device's size only up to this age (s): five game days, about 0.6 s of work for 300 people. */
+const REBUILD_SECONDS = secondsOfGameMinutes(5 * MINUTES_PER_GAME_DAY);
 /** Every kind of person a host's frame has records of, as `OpenWorldShared.bodyRecords` takes them. */
 const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
@@ -1047,8 +1049,11 @@ export class OpenWorldDirector {
     if (!isUp || city !== null) this.start(this.map, key, client, city);
     const crowd = this.crowd!;
     if (client) {
+      const seconds = Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY));
+      // What he would see on the way is the city's past: nobody is placed until he is there.
+      if (!crowd.catchUp(seconds)) return;
       this.feedWalkers(crowd);
-      crowd.step(Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY)), this.ports.cars(), false);
+      crowd.step(seconds, this.ports.cars(), false);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1750,7 +1755,8 @@ export class OpenWorldDirector {
     const seed = this.crowdKey & CROWD_SEED_MASK;
     const key = (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;
     const ambulance = this.stages.state;
-    if (key !== this.crowdKey) {
+    // An older one he keeps at the size he had it in as a guest: it would have to be lived through again in one go.
+    if (key !== this.crowdKey && crowdSeconds <= REBUILD_SECONDS) {
       this.heardEvents = followed.eventLog();
       this.start(map, key, true);
       // As a guest: with authority the crimes the log already has would be raised again.

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
-import { BusyCity, cityOf, DAY_SECONDS } from "./busy-city.test-util.ts";
+import { BusyCity, cityOf, DAY_SECONDS, STEP_SECONDS } from "./busy-city.test-util.ts";
 import { cityDifference } from "./city-compare.test-util.ts";
 import { CITY_FIELDS } from "./city-fields.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
-import { EVENT_KIND, EVENT_TRIPLE, MAX_PATH_NODES, NO_BEARING, NO_SEAT, RESIDENT_FLOAT, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, MAX_PATH_NODES, NO_BEARING, NO_SEAT, RESIDENT_FLOAT, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_LOG_CAPACITY } from "./civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { pendingEvent } from "./civilian-events.ts";
@@ -109,6 +109,21 @@ describe("given what a city's state is", () => {
         expect(cityDifference(city.host.state, taken.state), `seed ${seed}, part ${part}`).toBe(null);
       }
     }
+  });
+});
+
+describe("given a host's busy city in which somebody has turned on a player who hit him", () => {
+  // mutation: sed -i 's/^  fightPartner: { ...SOMEBODY, least: FIGHT_PLAYER },/  fightPartner: SOMEBODY,/' src/game/ai/civilians/city-fields.ts
+  it("when it is packed while they fight, then it is not refused, and comes out as it went in", () => {
+    const city = new BusyCity(60, SEED);
+    const { state } = city.host;
+    const fighter = (): number => Array.from({ length: state.capacity }, (_, resident) => resident).findIndex((resident) => intAt(state, resident, RESIDENT_INT.fightPartner) === FIGHT_PLAYER);
+    while (fighter() < 0 && city.seconds < DAY_SECONDS) city.live(STEP_SECONDS);
+    expect(fighter(), "control: who fights a player").toBeGreaterThanOrEqual(0);
+    const taken = cityOf(60, SEED);
+    const log = takeCity(taken.state, city.host.packed()!);
+    expect(typeof log === "string" ? log : "", "what is wrong with it").toBe("");
+    expect(cityDifference(state, taken.state)).toBe(null);
   });
 });
 

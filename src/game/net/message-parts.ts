@@ -13,7 +13,7 @@ const GATHERED_MOST = 4 << 20;
 /** `msg` as the frames of type `type` to send, in order. */
 export function messageParts(type: number, msg: Uint8Array): Uint8Array<ArrayBuffer>[] {
   const out: Uint8Array<ArrayBuffer>[] = [];
-  for (let at = 0; at === 0 || at < msg.length; at += PART_BYTES) {
+  for (let at = 0; at < msg.length; at += PART_BYTES) {
     const body = msg.subarray(at, at + PART_BYTES);
     const part = new Uint8Array(2 + body.length);
     part[0] = type;
@@ -31,11 +31,13 @@ export class MessageParts {
 
   /** The whole message when `part` completes it, else null (more to come, or a part that does not belong, which drops what was gathered). */
   take(part: Uint8Array): Uint8Array | null {
-    if (part.length < 2) return null;
-    const flags = part[1]!;
-    if (flags & FIRST) this.reset();
-    else if (this.parts.length === 0) return null;
-    this.bytes += part.length - 2;
+    const flags = part[1] ?? 0;
+    const body = part.length - 2;
+    // As `messageParts` cuts them: every one full but the last, and none empty. Smaller ones would make a list without end out of next to no bytes.
+    const isCut = body === PART_BYTES || (body > 0 && body < PART_BYTES && (flags & LAST) !== 0);
+    if (flags & FIRST || !isCut) this.reset();
+    if (!isCut || (this.parts.length === 0 && !(flags & FIRST))) return null;
+    this.bytes += body;
     if (this.bytes > GATHERED_MOST) {
       this.reset();
       return null;
