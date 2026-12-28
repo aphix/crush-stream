@@ -72,7 +72,7 @@ class Harness {
   now = 100;
   cars: DeformableCar[] = [];
   /** Where the player on foot stands and how fast he moves, null while he is in a car. */
-  footAt: { x: number; z: number; velocityX: number; velocityZ: number } | null = null;
+  footAt: { x: number; y?: number; z: number; velocityX: number; velocityZ: number } | null = null;
   readonly eye = new LookRay();
   readonly thrown: FigureStrike[] = [];
   readonly strikes: { dirX: number; dirZ: number }[] = [];
@@ -337,7 +337,7 @@ function pushedByWalker(log: Float64Array, resident: number): boolean {
 /** The player's punch from a metre short of `resident`'s drawn spot, along +x at her. */
 function punchAt(harness: Harness, resident: number): void {
   const poses = harness.crowd().poses;
-  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.z[resident]!, 1, 0);
+  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.feetY[resident]!, poses.z[resident]!, 1, 0);
 }
 
 describe("given the player on foot in the open world", () => {
@@ -351,6 +351,18 @@ describe("given the player on foot in the open world", () => {
     harness.footAt = null;
     harness.frame();
     expect(harness.crowd().walkers.count, "walkers after he is back in a car").toBe(0);
+  });
+
+  // mutation: sed -i 's/ => y > OFF_THE_STREET \&\& !underARoof/ => y > 99 \&\& !underARoof/' src/game/engine/engine-openworld.ts
+  it("when he hangs 8 m up a ladder over the street, then nobody down there has him for a body: no one steps round him, no car stops for him, no swing reaches him", () => {
+    const harness = hostWithMap();
+    harness.frame();
+    harness.footAt = { x: 5, y: 8, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers with him up the ladder").toBe(0);
+    harness.footAt = { x: 5, y: 1, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers once he is down").toBe(1);
   });
 
   it("when the crowd is a client's, then it has him the same way", () => {

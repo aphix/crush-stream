@@ -1,6 +1,6 @@
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
-import { armPart, type ClipSpec, hold, legPart, loop, PLANTED_THROUGHOUT, type TrackSpec } from "./civilian-anim-tracks.ts";
+import { armPart, BLEND, type ClipSpec, hold, legPart, loop, PLANTED_THROUGHOUT, type TrackSpec } from "./civilian-anim-tracks.ts";
 
 /** One turn of the climb lifts him two rungs (m), so each hand and foot takes every other one; its clock is a turn a second and starts this many turns in, so it counts up however far under the top he hangs. */
 export const CLIMB_CYCLE = { rise: 2 * LADDER.rung, ahead: 64 } as const;
@@ -44,8 +44,8 @@ const foot = (group: number, start: number): TrackSpec[] => limb(legPart(group, 
 
 /** Up or down a ladder, one hand and the other side's foot at a time. */
 export const CLIMB: ClipSpec = {
-  blendIn: 0.2,
-  blendOut: 0.2,
+  blendIn: BLEND.usual,
+  blendOut: BLEND.usual,
   side: "left",
   tracks: [
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),

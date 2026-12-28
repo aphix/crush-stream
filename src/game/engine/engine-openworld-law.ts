@@ -442,8 +442,8 @@ export class OpenWorldLaw {
   }
 
   /** Player `actor`'s punch lands on a foot cop (the scene refuses without authority). */
-  punchCop(x: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
-    return this.scene.punchCop(x, z, dirX, dirZ, seconds, actor);
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
+    return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor);
   }
 
   /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */

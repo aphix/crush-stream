@@ -554,6 +554,8 @@ export const PUNCH_LIFT = 0.3;
 /** The player's punch: its reach (m), the cosine of its half-arc about his facing, the seconds between punches, the seconds from the press to the blow, and the speed (m/s) it gives the body it lands on. */
 export const PLAYER_PUNCH_REACH = 1.4;
 export const PLAYER_PUNCH_ARC = 0.5;
+/** Whoever stands this far (m) or less over or under his own feet can be punched: a stoop's or a van's step apart, not a storey. */
+export const PLAYER_PUNCH_UP = 1.2;
 export const PLAYER_PUNCH_COOLDOWN = 0.6;
 export const PLAYER_PUNCH_LAND = 0.18;
 export const PLAYER_PUNCH_SPEED = 3;

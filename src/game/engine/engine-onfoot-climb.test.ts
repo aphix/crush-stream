@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
@@ -7,7 +8,7 @@ import { OnFootClimb } from "./engine-onfoot-climb.ts";
 
 const lots = layOutLots();
 const ways = [lots.ways, waysUp(lots, 1), waysUp(lots, 2), waysUp(lots, 3)].flat();
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 /** Longer (s) than the highest ladder of the city takes. */
 const PATIENCE_S = 30;
 

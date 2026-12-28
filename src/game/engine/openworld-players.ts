@@ -351,13 +351,13 @@ export class OpenWorldPlayers {
     return at;
   }
 
-  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` is a body the crowd steps round, never a shove. */
-  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number): void {
+  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` and whoever `isOverStreet` is a body the crowd steps round, never a shove. */
+  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number, isOverStreet: (x: number, y: number, z: number) => boolean): void {
     if (frame === null) return;
     for (let at = 0; at < frame.count; at++) {
       if (frame.kind[at] !== BODY_KIND.player || frame.id[at] === ownCar) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
-      walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
+      if (!isOverStreet(_target.x, _target.y, _target.z)) walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
     }
   }
 

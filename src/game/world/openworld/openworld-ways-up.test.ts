@@ -13,7 +13,7 @@ import { openWorldCourse } from "./openworld-course.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { LADDER, overRoof, roofPoint, roofsOf, type RoofBox } from "./openworld-roofs.ts";
-import { faceOf, LANDING, landingSpot, type RoofSolids, roofSolidsOf, wayPoint, waysUp, type WayUp } from "./openworld-ways-up.ts";
+import { faceOf, LANDING, landingSpot, type RoofSolids, roofSolidsOf, underARoof, wayPoint, waysUp, type WayUp } from "./openworld-ways-up.ts";
 import { WAY } from "./walk-graph.ts";
 
 const lots = layOutLots();
@@ -118,6 +118,20 @@ describe("given the ways up the roofs of the shipped city and of three other see
 });
 
 describe("given every roof inside the walls", () => {
+  // mutation: sed -i 's/ if (y < roofs\[at\]!.roof.top \&\& overRoof/ if (y < 0 \&\& overRoof/' src/game/world/openworld/openworld-ways-up.ts
+  it("when somebody stands in the room under it, on it, or on the ladder outside it, then only the first of them is said to have a roof over him", () => {
+    const solids = roofs.map((roof) => ({ roof, boxes: [] }));
+    const chest = 1;
+    const wrong: string[] = [];
+    for (const way of lots.ways) {
+      const roof = roofs[way.roof]!;
+      if (!underARoof(solids, roof.x, way.top - 3 + chest, roof.z)) wrong.push(`${lots.places[way.place]!.name}: the top room`);
+      if (underARoof(solids, way.topX, way.top + chest, way.topZ)) wrong.push(`${lots.places[way.place]!.name}: on the roof`);
+      const line = wayPoint(way, 0, LADDER.climber);
+      if (way.kind !== WAY.hatch && underARoof(solids, line.x, way.top / 2, line.z)) wrong.push(`${lots.places[way.place]!.name}: half way up the ladder`);
+    }
+    expect(wrong.slice(0, 4)).toEqual([]);
+  });
   // mutation: sed -i 's/^export const WALL_HEIGHT = 12;/export const WALL_HEIGHT = 3;/' src/game/world/openworld/openworld-constants.ts
   it("when a sprinter leaps off it at the city's walls, then he is below their top before he gets there, so nobody gets out over them", () => {
     const { halfX, halfZ } = lots.geometry;

@@ -25,7 +25,7 @@ import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
-import { onARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { underARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
@@ -303,7 +303,7 @@ export type OpenWorldPorts = {
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
-  punchProp(x: number, z: number, dirX: number, dirZ: number): void;
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
   staggerWalker(dirX: number, dirZ: number): void;
   /** The first dummy of the ragdoll pool that the ray meets within `range` m, into `out`, skipping the walker of actor `actor` when he is this machine's own player. */
@@ -978,7 +978,7 @@ export class OpenWorldDirector {
       const afoot = this.ports.foot(this.foot);
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
-      this.openers.walker = afoot && !(this.openers.high && this.map.roofs !== undefined && onARoof(this.map.roofs, this.foot.x, up, this.foot.z)) ? this.foot : null;
+      this.openers.walker = afoot && !this.isOverStreet(this.foot.x, up, this.foot.z) ? this.foot : null;
       this.pinned.count = this.bodies?.hookedSpots(this.pinned.x, this.pinned.z) ?? 0;
       this.interiors.update(this.ray.eyeX, this.ray.eyeZ, wallDt, this.sight, this.openers);
     }
@@ -1127,12 +1127,15 @@ export class OpenWorldDirector {
     this.bust = null;
   }
 
+  /** Whether somebody whose torso is at (x, y, z) is up over the street, on a roof, a ladder or a landing (not on the upper floor of a room): nobody down there steps round him or brakes for him. */
+  private readonly isOverStreet = (x: number, y: number, z: number): boolean => y > OFF_THE_STREET && !underARoof(this.map?.roofs ?? [], x, y, z);
+
   /** The player on foot is a body the crowd makes room round and can shove, as the ragdoll world's step has him: the same for every frame rate. */
   private feedWalkers(crowd: CivilianCrowd): void {
     crowd.walkers.clear();
-    if (this.ports.foot(this.foot)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ);
+    if (this.ports.foot(this.foot) && !this.isOverStreet(this.foot.x, this.foot.y ?? 0, this.foot.z)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ);
     this.law?.feedCops(crowd.walkers);
-    this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds);
+    this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds, this.isOverStreet);
     this.medics?.feed(crowd.walkers);
   }
 
@@ -1161,7 +1164,8 @@ export class OpenWorldDirector {
   /** A civilian the player shoved and who turned on him lands a swing while he is in reach: the walker's knockdown. The host's own walker only: a client's player is in none of the host's fights. */
   private landWalkerStrike(crowd: CivilianCrowd, dt: number): void {
     const { walkers } = crowd;
-    if (walkers.count === 0 || !findWalkerStrike(crowd.state, this.seconds - dt, this.seconds, walkers.x[0]!, walkers.z[0]!, this.walkerStrike)) return;
+    // The first of them is this player only while he is in reach of the street: else it is a cop or a medic.
+    if (walkers.count === 0 || walkers.shoves[0] === 0 || !findWalkerStrike(crowd.state, this.seconds - dt, this.seconds, walkers.x[0]!, walkers.z[0]!, this.walkerStrike)) return;
     if (this.seconds - this.walkerBlowAt > 4) this.walkerBlows = 0;
     this.walkerBlowAt = this.seconds;
     this.walkerBlows++;
@@ -1171,16 +1175,16 @@ export class OpenWorldDirector {
     } else this.ports.staggerWalker(this.walkerStrike.dirX, this.walkerStrike.dirZ);
   }
 
-  /** Actor `actor`'s punch lands from (x, z) going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
-  punch(actor: number, x: number, z: number, dirX: number, dirZ: number): void {
+  /** Actor `actor`'s punch lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void {
     const crowd = this.crowd;
     if (crowd === null || this.ports.isClient()) return;
-    if (this.law?.punchCop(x, z, dirX, dirZ, this.seconds, actor) === true) return;
-    let c = this.bodies?.punch(x, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
-    if (c < 0) c = crowd.punchTarget(x, z, dirX, dirZ, this.bodies?.held ?? null);
-    if (c < 0 && this.blows.punch(actor, x, z, dirX, dirZ, this.seconds)) return;
+    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor) === true) return;
+    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
+    if (c < 0) c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
+    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds)) return;
     if (c < 0) {
-      this.ports.punchProp(x, z, dirX, dirZ);
+      this.ports.punchProp(x, feet, z, dirX, dirZ);
       return;
     }
     crowd.punched(c, x, z, this.seconds);

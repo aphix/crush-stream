@@ -55,7 +55,7 @@ const HOT = {
   "src/game/present/roof-floors.ts": ["update"],
   "src/game/present/roof-works.ts": ["update"],
   "src/game/ai/civilians/society-roof.ts": ["roofSpotOf"],
-  "src/game/world/openworld/openworld-ways-up.ts": ["wayDown", "onARoof", "onLadder"],
+  "src/game/world/openworld/openworld-ways-up.ts": ["wayDown", "underARoof", "onLadder"],
   "src/game/engine/onfoot-figure.ts": ["hang", "stand", "sit", "settle", "kneel", "buy", "leave", "holds", "end", "drop", "step", "stepSeat", "takeSeat", "stepTo", "turnTo", "sinkTo"],
   "src/game/engine/engine-remote-hands.ts": ["frame", "change", "isThing"],
   "src/game/engine/engine-onfoot-hands.ts": ["frame", "sheathe", "feetUnder"],

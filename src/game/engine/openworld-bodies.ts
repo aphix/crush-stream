@@ -206,12 +206,12 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** The player's punch from (x, z) along (dirX, dirZ): the first body on its feet in its reach and arc is blown at `speed` and staggered; its civilian, or -1. */
-  punch(x: number, z: number, dirX: number, dirZ: number, speed: number): number {
+  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the first body on its feet in its reach and arc is blown at `speed` and staggered; its civilian, or -1. */
+  punch(x: number, feet: number, z: number, dirX: number, dirZ: number, speed: number): number {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z) < 0) continue;
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET - feet) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, speed);
       return this.resident[body]!;
     }
