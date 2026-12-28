@@ -1,5 +1,5 @@
 import { ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts";
-import { CAR_DOOR, FAR_SEAT } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, FAR_BACK_SEAT } from "../ai/civilians/civilian-car-door.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { DAILY_CLIPS, tableTalk } from "./civilian-anim-clips-daily.ts";
@@ -277,6 +277,21 @@ const CUFFED: ClipSpec = {
   tracks: [...cuffedArms(), hold(CHANNEL.headPitch, CUFFED_HEAD), loop(CHANNEL.headYaw, 6.4, 0, 0, 2, 0, 2.8, 0.25, 4, 0.25, 4.8, 0, 6.4, 0)],
 };
 
+/** Before a cop: both hands up beside her head, open to him, the head a little down, a look at him. */
+const HANDS_UP: ClipSpec = {
+  blendIn: 0.35,
+  blendOut: BLEND.usual,
+  stands: true,
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => loop(channel, 3.4, 0, 1.6, 1.7, 1.57, 3.4, 1.6)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.2)),
+    hold(CHANNEL.headPitch, 0.12),
+    ...breath(),
+  ],
+};
+
 /** The cop behind her works the cuffs: both hands on her wrists, his main one turning them. */
 const ARRESTING: ClipSpec = {
   blendIn: 0.25,
@@ -307,6 +322,8 @@ const ESCORTING: ClipSpec = {
 /** Seated, she has stepped `SEAT_FORWARD` toward the car and `SEAT_ASIDE` to her left of the door spot, turned `TURN_TO_FRONT` to face the car's nose. */
 const SEAT_FORWARD = CAR_DOOR.outFromSeat;
 const SEAT_ASIDE = DRIVER_SIDE * CAR_DOOR.behindSeat;
+/** Along the car to the far back seat of a patrol car. */
+const BENCH_ASIDE = SEAT_ASIDE - DRIVER_SIDE * FAR_BACK_SEAT.behind;
 const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 /** While the door swings and stands open she keeps to the car's rear of her spot. */
 const BEHIND_DOOR = -DRIVER_SIDE * CAR_DOOR.behindDoor;
@@ -404,7 +421,7 @@ const LED_IN_FROM = 0.83;
 const LED_OUT_FROM = 0.15;
 
 /**
- * Led into a patrol car: she comes along it to the door her cop has opened, gets in with no hand on anything and moves over to the far seat, out of his way. Her cuffed hands come round to her lap on the way: behind
+ * Led into a patrol car: she comes along it to the door her cop has opened, gets in with no hand on anything and goes on between the front seats to the far back one, out of his way (the car has one door a side). Her cuffed hands come round to her lap on the way: behind
  * her back they are wider than the door's opening and went 18 to 35 cm past it, through the post.
  */
 const CAR_IN_LED: ClipSpec = {
@@ -413,8 +430,8 @@ const CAR_IN_LED: ClipSpec = {
   side: "right",
   tracks: [
     ...stepIn().map((spec) => later(-LED_IN_FROM, spec)),
-    track(CHANNEL.shiftForward, 0, 0, 0.08, 0, 1.17, SEAT_FORWARD, 1.75, SEAT_FORWARD + FAR_SEAT),
-    track(CHANNEL.shiftSide, 0, BEHIND_DOOR, 0.3, BEHIND_DOOR, 0.86, SEAT_ASIDE),
+    track(CHANNEL.shiftForward, 0, 0, 0.08, 0, 1.17, SEAT_FORWARD, 1.6, SEAT_FORWARD + FAR_BACK_SEAT.across),
+    track(CHANNEL.shiftSide, 0, BEHIND_DOOR, 0.3, BEHIND_DOOR, 0.86, SEAT_ASIDE, 1.27, SEAT_ASIDE, 1.78, BENCH_ASIDE),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.34, ALONG_DOOR, 0.6, ALONG_DOOR, 1.29, TURN_TO_FRONT),
     track(CHANNEL.torsoPitch, 0, 0, 0.22, 0.1, 0.57, SEATED_PITCH, 1.12, SEATED_PITCH, 1.52, RECLINED),
     track(CHANNEL.headPitch, 0, CUFFED_HEAD, 0.18, CUFFED_HEAD, 0.67, DUCK_HEAD, 1.17, DUCK_HEAD, 1.52, HEAD_LEVEL),
@@ -427,7 +444,7 @@ const CAR_IN_LED: ClipSpec = {
   ],
 };
 
-/** Led out of a patrol car: over from the far seat as her cop leaves the near one, and out by the door he left open, on her feet to the car's rear of the door spot at the end, her hands behind her back again. */
+/** Led out of a patrol car: from the far back seat between the front ones as her cop leaves the near one, and out by the door he left open, on her feet to the car's rear of the door spot at the end, her hands behind her back again. */
 const CAR_OUT_LED: ClipSpec = {
   blendIn: 0,
   blendOut: 0,
@@ -435,8 +452,8 @@ const CAR_OUT_LED: ClipSpec = {
   tracks: [
     ...stepOut().map((spec) => later(-LED_OUT_FROM, spec)),
     // All the way across in one go: she reaches the near seat as he is out of the doorway.
-    track(CHANNEL.shiftForward, 0, SEAT_FORWARD + FAR_SEAT, 1.48, 0),
-    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.63, SEAT_ASIDE, 1.32, BEHIND_DOOR),
+    track(CHANNEL.shiftForward, 0, SEAT_FORWARD + FAR_BACK_SEAT.across, 0.2, SEAT_FORWARD + FAR_BACK_SEAT.across, 1.45, 0),
+    track(CHANNEL.shiftSide, 0, BENCH_ASIDE, 0.55, SEAT_ASIDE, 0.63, SEAT_ASIDE, 1.32, BEHIND_DOOR),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.55, TURN_TO_FRONT, 0.93, ALONG_DOOR, 1.4, ALONG_DOOR, 1.6, 0),
     track(CHANNEL.torsoPitch, 0, RECLINED, 0.6, SEATED_PITCH, 1.3, SEATED_PITCH, 1.6, 0),
     track(CHANNEL.headPitch, 0, HEAD_LEVEL, 0.35, DUCK_HEAD, 0.9, DUCK_HEAD, 1.55, CUFFED_HEAD),
@@ -554,4 +571,5 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   recoil: RECOIL,
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,
+  handsUp: HANDS_UP,
 };

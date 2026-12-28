@@ -5,11 +5,12 @@ import type { SceneId } from "../scenes/scene-id.ts";
  * (`KeyboardEvent.code`s). A scene key must be none of these or of `DRIVE_KEYS` (`engine-keys.test.ts`).
  */
 export const SEAT_KEYS = {
-  camera: ["KeyV", "KeyT", "KeyC"],
+  camera: "KeyV",
+  /** With a cable of his out the key reels it in (`TETHER_KEYS.retract`) and switches no car. */
   previousCar: "KeyQ",
   nextCar: "KeyE",
   reset: "KeyR",
-  /** On foot in the open world, act on the nearest thing (the pad's is D-pad right); at the wheel the key is `nextCar`. */
+  /** On foot in the open world, act on the nearest thing (the pad's is X); at the wheel the key is `nextCar`. */
   interact: "KeyE",
   /** Get out of the car, and into one: the walker's control (the pad's is Y). */
   onFoot: "Enter",
@@ -18,7 +19,7 @@ export const SEAT_KEYS = {
   /** On foot in any scene: a jump, a vault or a climb by what is ahead (the pad's is RB). At the wheel the key is the handbrake. */
   jump: "Space",
   stepOut: "Escape",
-  lookBack: "Backquote",
+  lookBack: "KeyC",
   mouseLook: "Semicolon",
   raceView: "KeyH",
   /** The open world's clock and light to the previous or next game hour, solo only (the number pad's minus and plus; the scene keys are the top row's `-` and `=`). */
@@ -29,11 +30,11 @@ export const SEAT_KEYS = {
   flyDown: "PageDown",
 };
 
-/** The hook's keys (`KeyboardEvent.code`s): call off the first end he holds, retract (held) and cut every cable; fire is the weapon's fire. No scene key may be one of them (`engine-keys.test.ts`). */
+/** The hook's keys (`KeyboardEvent.code`s), the same on foot and at the wheel: call off the first end he holds, retract (held) and cut every cable; fire is the weapon's fire. No scene key may be one of them (`engine-keys.test.ts`). */
 export const TETHER_KEYS = {
   letGo: "KeyG",
-  retract: "BracketRight",
-  cut: "Delete",
+  retract: "KeyQ",
+  cut: "KeyX",
 };
 
 /** The scene picks by key: the code, the label the key list shows, and the scene. The same key again goes back to the fleet. */

@@ -1,12 +1,16 @@
 import { actorOfSubject } from "../civilians/civilian-constants.ts";
 import { COPS_PER_CASE, MAX_CASES, MAX_HELD, MAX_SUBJECTS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import type { Nerve } from "./offence-source.ts";
+
+/** An average person, sober. */
+export const blankNerve = (): Nerve => ({ thrill: 0.5, neuroticism: 0.5, aggression: 0.5, discipline: 0.5, sociability: 0.5, strength: 0.5, fitness: 0.5, weight: 0.5, drunk: 0 });
 
 /** A crime or a fight the society holds against someone, a walk across a crossing against the signal a cop saw (the law's own, no society event), or the player on foot chased for one (no suspect slot: `PlayerLaw` keeps it). */
 export const CASE_KIND = { crime: 1, fight: 2, jaywalk: 3, player: 4 } as const;
 /** A fight case warns the fighters, then seizes the ones to arrest. */
 export const CASE_PHASE = { free: 0, open: 1, warning: 2, seizing: 3 } as const;
-/** Where a suspect stands in a case: free slot, still about their day (not yet running), running, hiding, a fighter a cop is closing on, in a cop's hands, let go, cuffed and led away, or cuffed and driven to the station in the case's patrol car. */
-export const SUBJECT_MODE = { free: 0, atLarge: 1, fleeing: 2, hidden: 3, seizing: 4, gripped: 5, spared: 6, escorted: 7, conveyed: 8, boarding: 9, alighting: 10 } as const;
+/** Where a suspect stands in a case: free slot, still about their day (not yet running), running, hiding, a fighter a cop is closing on, in a cop's hands, let go, cuffed and led away, cuffed and driven to the station in the case's patrol car, standing with her hands out for the cop, talking back to him, fighting him, or fallen over drunk as she ran. */
+export const SUBJECT_MODE = { free: 0, atLarge: 1, fleeing: 2, hidden: 3, seizing: 4, gripped: 5, spared: 6, escorted: 7, conveyed: 8, boarding: 9, alighting: 10, surrendered: 11, arguing: 12, fighting: 13, fallen: 14 } as const;
 /** Where a cuffed suspect is led: along the street a few metres (a map with no police station), to the case's patrol car, or on foot to the station's door. */
 export const ESCORT_TO = { street: 0, car: 1, station: 2 } as const;
 
@@ -22,8 +26,12 @@ export class CaseTable {
   /** The wanted spell the case answers (the first suspect's): its draws key on it. */
   readonly offenceTick = new Int32Array(MAX_CASES);
   readonly warnUntil = new Float64Array(MAX_CASES);
+  /** The crowd second a suspect of the case last took to her heels: the society knows her as wanted for it a few seconds later. */
+  readonly ranAt = new Float64Array(MAX_CASES);
   /** 1 once a cop at the hiding door has searched (one draw per case). */
   readonly searched = new Uint8Array(MAX_CASES);
+  /** 1 once a patrol car has been sent for: with the case, or when the chase came to that step. */
+  readonly carCalled = new Uint8Array(MAX_CASES);
   /** Whether the case's patrol car has come, and where its cop stepped out (a cuffed suspect is led to it). */
   readonly carHere = new Uint8Array(MAX_CASES);
   readonly carX = new Float64Array(MAX_CASES);
@@ -38,7 +46,15 @@ export class CaseTable {
   readonly since = new Float64Array(MAX_SUBJECTS);
   /** The crowd second each slot was taken for its suspect (`take`) and never changed after: a release older than it is of an earlier case (`FootLaw.spare`), where `since` moves with every change of mode. */
   readonly openedAt = new Float64Array(MAX_SUBJECTS);
+  /** What each suspect does about the police (`WILL`), asked once, and the nerve it came from, which her run and her fists go by too. */
+  readonly will = new Uint8Array(MAX_SUBJECTS);
+  readonly nerve: readonly Nerve[] = Array.from({ length: MAX_SUBJECTS }, blankNerve);
   readonly fleeSpeed = new Float64Array(MAX_SUBJECTS);
+  /** The crowd second a cop last had each runner in sight, and the door she was seen making for, which is no use to her now (-1: none). */
+  readonly seenAt = new Float64Array(MAX_SUBJECTS);
+  readonly spoiltNode = new Int32Array(MAX_SUBJECTS).fill(-1);
+  /** 1 for one who got indoors with nobody looking: the cops have no door to search. */
+  readonly indoors = new Uint8Array(MAX_SUBJECTS);
   readonly hideNode = new Int32Array(MAX_SUBJECTS).fill(-1);
   /** The corner a suspect with no hiding place runs for, kept until reached or a cop is near it (-1: none yet). */
   readonly fleeNode = new Int32Array(MAX_SUBJECTS).fill(-1);
@@ -47,8 +63,7 @@ export class CaseTable {
   readonly carOf = new Int8Array(MAX_SUBJECTS).fill(-1);
   /** The cop a suspect is in the hands of. */
   readonly holder = new Int8Array(MAX_SUBJECTS).fill(-1);
-  /** A fighter who keeps attacking is taken down; the takedown is thrown once. */
-  readonly forced = new Uint8Array(MAX_SUBJECTS);
+  /** 1 for one thrown to the ground (a fighter the cop took down, a runner who fell): a figure lies there in her place. */
   readonly tookDown = new Uint8Array(MAX_SUBJECTS);
   /** Where the suspect was last seen. */
   readonly spotX = new Float64Array(MAX_SUBJECTS);
@@ -87,11 +102,14 @@ export class CaseTable {
     this.mode[slot] = SUBJECT_MODE.atLarge;
     this.since[slot] = seconds;
     this.openedAt[slot] = seconds;
+    this.will[slot] = 0;
+    this.seenAt[slot] = seconds;
+    this.spoiltNode[slot] = -1;
+    this.indoors[slot] = 0;
     this.hideNode[slot] = -1;
     this.fleeNode[slot] = -1;
     this.carOf[slot] = -1;
     this.holder[slot] = -1;
-    this.forced[slot] = 0;
     this.tookDown[slot] = 0;
     this.spotX[slot] = x;
     this.spotZ[slot] = z;
@@ -169,8 +187,8 @@ export class CaseTable {
     let held = false;
     for (let index = 0; index < SUBJECTS_PER_CASE; index++) {
       const mode = this.mode[this.slotOf(caseIndex, index)]!;
-      if (mode === SUBJECT_MODE.atLarge || mode === SUBJECT_MODE.fleeing || mode === SUBJECT_MODE.hidden || mode === SUBJECT_MODE.seizing) return false;
-      held = held || isHeldMode(mode);
+      if (isHeldMode(mode)) held = true;
+      else if (mode !== SUBJECT_MODE.free && mode !== SUBJECT_MODE.spared) return false;
     }
     return held;
   }

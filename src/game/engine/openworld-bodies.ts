@@ -248,6 +248,14 @@ export class OpenWorldBodies {
     return this.slot[body]!;
   }
 
+  /** Civilian `civilian`, hauled out of a car, lands on the street: a body stood for her at her drawn spot goes down by `strike`, gets up by itself and runs after her spot. Without one to spare she is only drawn. */
+  tumble(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, strike: FigureStrike): void {
+    const slot = this.stand(poses, civilian, eyeX, eyeZ);
+    if (slot < 0) return;
+    this.hookedUntil[this.bodyOf[civilian]!] = -Infinity;
+    this.host.knock(slot, strike);
+  }
+
   /** Whether the hook could stand a body for a civilian who has none now: a body and a pool slot are free (thrown figures may fill the slots), or a body can be let go for her. When not, her reticle must not light. */
   canStand(eyeX: number, eyeZ: number): boolean {
     return this.count() < this.size ? this.nextSlot() >= 0 : this.farthestToRelease(eyeX, eyeZ) !== NOBODY;
@@ -554,8 +562,8 @@ export class OpenWorldBodies {
     this.cap[body] = cap;
   }
 
-  /** The host's frame no longer has `person`: a civilian's body is this machine's own again and runs back to her spot, any other kind's goes. */
-  unfollow(person: number): void {
+  /** No record leads `person`'s body any more: a civilian's is this machine's own again and runs back to her spot, any other kind's goes, and so does one struck down whom a fresh frame has `gone` (the host's ragdoll went, with the ambulance or its time). */
+  unfollow(person: number, gone: boolean): void {
     const body = this.bodyOf[person]!;
     if (body === NOBODY) return;
     if (person >= this.held.length) return this.release(body);
@@ -564,6 +572,7 @@ export class OpenWorldBodies {
     this.recovering[body] = 1;
     this.wayCount[body] = 0;
     this.downFor[body] = 0;
+    if (gone && this.struckAt[body]! > -Infinity) this.remove(person);
   }
 
   /** Person `person`'s body, followed or this machine's own, is let go whole: its dummy-world slot is freed and she has none (the host's record has her past `KEEP_RADIUS`, drawn as a figure). */

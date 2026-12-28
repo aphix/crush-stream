@@ -4,7 +4,7 @@ import { MAX_CARS } from "./fleet.ts";
 /** Actors are roster seats: a player's own car index, host 0 and guests 1 on. */
 export const MAX_ACTORS = MAX_CARS;
 
-/** Who sits where: the one truth of a room's seats. The host decides it, every peer holds a copy of it (`MSG.seats`). */
+/** Who sits where: the one truth of a room's seats, and whose the city's cars are. The host decides it, every peer holds a copy of it (`MSG.seats`). */
 export class SeatTable {
   /** Counts each change, so the host knows when to tell its peers. */
   version = 0;
@@ -12,6 +12,8 @@ export class SeatTable {
   private readonly seatOfActor = new Int8Array(MAX_ACTORS).fill(-1);
   private readonly holders = new Int8Array(MAX_CARS * MAX_SEATS).fill(-1);
   private seated = 0;
+  /** By car: what it is to the city (`cityCar`). */
+  private readonly cityCars = new Int16Array(MAX_CARS).fill(-1);
 
   /** The car actor `actor` sits in, -1 when he sits in none. */
   carOf(actor: number): number {
@@ -38,6 +40,18 @@ export class SeatTable {
     let mask = 0;
     for (let seat = 0; seat < MAX_SEATS; seat++) if (this.holderOf(car, seat) >= 0) mask |= 1 << seat;
     return mask;
+  }
+
+  /** What car `car` is to the city: twice the resident whose car it is, or twice the one who drives it about town, and one; -1 for neither. */
+  cityCar(car: number): number {
+    return car >= 0 && car < MAX_CARS ? this.cityCars[car]! : -1;
+  }
+
+  /** Car `car` is `code` to the city from now on (`cityCar`). */
+  setCityCar(car: number, code: number): void {
+    if (car < 0 || car >= MAX_CARS || this.cityCars[car] === code) return;
+    this.cityCars[car] = code;
+    this.version++;
   }
 
   /** How many players sit anywhere. */
