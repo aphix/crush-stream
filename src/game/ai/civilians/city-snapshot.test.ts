@@ -97,6 +97,7 @@ describe("given what a city's state is", () => {
 
   // mutation: sed -i 's/^  hiddenUntilTick: table.*/  hiddenUntilTick: DERIVED,/' src/game/ai/civilians/city-fields.ts
   // mutation: sed -i 's/^  events,/  events: DERIVED,/' src/game/ai/civilians/city-fields.ts
+  // mutation: sed -i 's/return dogOfSubject(subject) < state.dogs.capacity;/return state.dogs.isDog(dogOfSubject(subject));/' src/game/ai/civilians/civilian-events.ts
   it("when busy cities of two seeds are packed every six game hours for four days, then not one is refused, and each comes out as it went in", () => {
     for (const seed of [3, 23]) {
       const city = new BusyCity(60, seed);

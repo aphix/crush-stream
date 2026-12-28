@@ -4,7 +4,7 @@ import { clearAside } from "./civilian-aside.ts";
 import { workOutNeeds } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CRIME_KIND, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { CRIME_KIND, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
@@ -71,7 +71,7 @@ function bringAlong(state: CityState, grownUp: number, child: number, tick: numb
 
 /** `child` goes the leg `grownUp` has just been given at `tick`, in seat `seat` if it is by car, for a stay of her own until tick `until`. */
 function goWith(state: CityState, grownUp: number, child: number, tick: number, purpose: number, until: number, seat: number): void {
-  const { ints, floats } = state;
+  const { ints } = state;
   const base = child * RESIDENT_INT_STRIDE;
   const lead = grownUp * RESIDENT_INT_STRIDE;
   const left = leftSpotOf(state, child, placeNow(state, child, tick), tick);
@@ -87,7 +87,6 @@ function goWith(state: CityState, grownUp: number, child: number, tick: number, 
   ints[base + RESIDENT_INT.decisionCount]!++;
   ints[base + RESIDENT_INT.flags] = (ints[base + RESIDENT_INT.flags]! & ~FLAG.fromOutside) | (ints[lead + RESIDENT_INT.flags]! & FLAG.fromOutside);
   rideAlong(state, child, grownUp, seat);
-  floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   logHistory(state, child, VISIT_BASE + purpose, ints[base + RESIDENT_INT.place]!, tick);
   takeSeat(state, child, ints[base + RESIDENT_INT.place]!, purpose);
   markDirty(state, child);

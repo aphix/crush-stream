@@ -193,9 +193,10 @@ export function clearDriveLeg(state: CityState, resident: number): void {
   state.ints[base + RESIDENT_INT.flags] &= ~(SEAT_MASK | FLAG.takesTurns);
 }
 
-/** `resident` goes the way `lead` goes, step by step, in seat `seat` of the car if `lead` drives one. */
+/** `resident` goes the way `lead` goes, step by step and at his pace, in seat `seat` of the car if `lead` drives one. */
 export function rideAlong(state: CityState, resident: number, lead: number, seat: number): void {
-  const { ints } = state;
+  const { floats, ints } = state;
+  floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = floats[lead * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const base = resident * RESIDENT_INT_STRIDE;
   const leadBase = lead * RESIDENT_INT_STRIDE;
   const nodes = lead * MAX_PATH_NODES;

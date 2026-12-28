@@ -92,6 +92,8 @@ export class KinematicCar {
   style: { id: CarStyleId } = { id: "sedan" };
   crashed = false;
   stored = false;
+  /** Rolls backwards under a throttle below 0, as the field's cars do. Off for a driver's rows: this car pulls away so gently that `Backoff` takes it for stuck and backs it off, which the engine's never is. */
+  reverses = false;
   yaw = 0;
   speed = 0;
 
@@ -181,6 +183,7 @@ export class FakeField {
     ensureCars: (count, bodyOf) => {
       while (this.cars.length < count) {
         const car = new KinematicCar();
+        car.reverses = true;
         car.style = { id: bodyOf?.(this.cars.length) ?? fleetStyle(this.cars.length) };
         this.cars.push(car);
       }
