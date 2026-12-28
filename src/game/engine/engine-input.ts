@@ -68,6 +68,7 @@ export abstract class EngineInput extends EngineRigs {
    * cannot interleave). Only the last frame (or every frame with `render`) draws, so a screenshot after it shows the state.
    */
   advance(seconds: number, opts: { frameDt?: number; render?: boolean } = {}): void {
+    this.mustStand();
     const dt = (opts.frameDt ?? 1 / FRAME_HZ) * 1000;
     const frames = Math.max(1, Math.round((seconds * 1000) / dt));
     const real = this.last;
@@ -86,8 +87,17 @@ export abstract class EngineInput extends EngineRigs {
     }
   }
 
+  /**
+   * Throws once this engine is disposed. A bench outlives the engine it drives when a lost device puts another in its place: it would time frames that do nothing, post them,
+   * and load its course under the new engine's cars, as the ground is the page's.
+   */
+  private mustStand(): void {
+    if (this.disposed) throw new Error("Crush Stream: this engine was replaced");
+  }
+
   /** The protected parts the `?bench=` pages time (`engine-bench.ts`). */
   benchParts(): BenchParts {
+    this.mustStand();
     return { renderer: this.renderer, adapterName: this.webgpu?.adapterName ?? null, cine: this.cine, scene: this.scene, camera: this.camera, sun: this.sun, race: this.race, seat: this.seat, live: () => this.live(), detail: this.detail, governor: this.detailGov, quality: this.quality, world: this.world, ragdoll: this.ragdolls, sky: this.stage.sky };
   }
 

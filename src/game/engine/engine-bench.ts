@@ -362,6 +362,8 @@ async function extendedTail(engine: BenchEngine, parts: BenchParts, plan: BenchP
       if (typeof clip === "string") replayWhy = clip;
       else replayRun = { ...(await replayTiers(engine, parts, t, beat, ui, clip, fxTiers)), clip };
     } catch (err) {
+      // Throws for an engine that was replaced in the replay: its bench ends, and is no replay that failed.
+      engine.benchParts();
       engine.stopBenchReel();
       replayWhy = err instanceof Error ? err.message : String(err);
     }

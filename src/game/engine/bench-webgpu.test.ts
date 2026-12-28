@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
@@ -9,6 +9,7 @@ import { PostFX } from "../present/engine-post.ts";
 import { GpuFrame, type FramePipeline } from "../present/gpu-frame.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
+import { activeGround, setGround } from "../world/ground.ts";
 import { frame, newBeat, type Beat } from "./bench-frame.ts";
 import { deviceOf, settingsOf, tap, windowGpuMs, WINDOW_BLOCK, type BenchParts, type Tap } from "./bench-measure.ts";
 import { frameCalls, programCount, rendererKind } from "./bench-renderer.ts";
@@ -187,6 +188,48 @@ describe("given the bench's counters and timer on a page drawing with WebGPU, on
     expect(saysMsaa(false), "native").toBe(true);
     expect(saysMsaa(true), "upscaled").toBe(false);
   });
+});
+
+/** A quick bench step on `on`: "over" when it ends, why when it throws, or what `stuck` says first; and the cards it posted. */
+async function stepEnds(on: CrashEngine, stuck: Promise<string>[] = []): Promise<{ end: string; posts: number }> {
+  let posts = 0;
+  const step = runBench(on, () => hud.get(), "?bench=strip", { auto: true, loopProgress: null, wake: null, stepOfPage: 0, options: null, submit: async () => ({ id: `TEST-${++posts}` }) });
+  const end = await Promise.race([step.then(() => "over", (err: unknown) => String(err)), ...stuck]);
+  return { end, posts };
+}
+
+describe("given a bench page whose engine is replaced after its device was lost", () => {
+  const REPLACED = "Error: Crush Stream: this engine was replaced";
+  const display = globalThis.requestAnimationFrame;
+  afterEach(() => {
+    globalThis.requestAnimationFrame = display;
+    setGround(null);
+  });
+
+  it("when that is in the step's frames, then the old bench ends there and posts no card", async () => {
+    const replaced = await bootStubEngine(new HudStore());
+    let frames = 0;
+    const stuck = new Promise<string>((resolve) => {
+      globalThis.requestAnimationFrame = (callback) => {
+        if (++frames === 20) replaced.dispose();
+        if (frames < 60) return display(callback);
+        // No frame comes any more: a bench still running would draw on into the next rows.
+        resolve("still running 40 frames later");
+        return 0;
+      };
+    });
+    const { end, posts } = await stepEnds(replaced, [stuck]);
+    expect(`${end}; cards ${posts}`).toBe(`${REPLACED}; cards 0`);
+  }, STEP_TIMEOUT_MS);
+
+  it("when that is in the warm-up, then the old bench ends without loading its course: the ground stays the new engine's", async () => {
+    const replaced = await bootStubEngine(new HudStore());
+    replaced.dispose();
+    setGround(null);
+    const ground = activeGround();
+    expect((await stepEnds(replaced)).end).toBe(REPLACED);
+    expect(activeGround() === ground, "the page's ground").toBe(true);
+  }, STEP_TIMEOUT_MS);
 });
 
 describe("given a quick bench step run on that page", () => {

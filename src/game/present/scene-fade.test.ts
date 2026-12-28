@@ -124,16 +124,19 @@ describe("given a scene fade (the dip to black with a cel-shaded pulse the scree
     expect(g.black).toBeLessThan(1);
   });
 
-  it("when a scene opens covered, then the screen is black and its sim held at once with no switch, for as long as it waits up to the limit it was given, and the black then lifts", () => {
-    const LIMIT_S = 15;
-    for (const { waits, lifts } of [{ waits: 8, lifts: 8 }, { waits: 60, lifts: LIMIT_S }]) {
+  it("when a scene opens covered, then the screen is black and its sim held at once with no switch, whether it warms up or not, until the cover is lifted; the black then goes, though a warm-up still runs", () => {
+    for (const warms of [true, false]) {
       const f = new SceneFade<string>();
-      f.cover(LIMIT_S);
-      expect(f.black === 1 && f.holding && f.pending === null, "black and held").toBe(true);
-      let held = 0;
-      while (f.holding && held < 100 * FRAME_HZ) expect(f.frame(DT, false, held++ * DT < waits), "a switch").toBe(null);
-      expect(held * DT, `held (s) when it waits ${waits} s`).toBeCloseTo(lifts + FADE.hold, 0);
-      expect(settle(f, false) * DT, "fades up (s)").toBeLessThan(1);
+      f.cover();
+      for (let frame = 0; frame < 60 * FRAME_HZ; frame++) expect(f.frame(DT, false, warms), "a switch").toBe(null);
+      expect(f.black === 1 && f.holding, `black and held after a minute, warming up: ${warms}`).toBe(true);
+      f.lift();
+      let frames = 0;
+      while (f.black > 0 && frames < 10 * FRAME_HZ) {
+        f.frame(DT, false, warms);
+        frames++;
+      }
+      expect(frames * DT, `gone after the lift (s), warming up: ${warms}`).toBeLessThan(0.5);
     }
   });
 
