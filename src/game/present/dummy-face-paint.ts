@@ -1,26 +1,32 @@
 import { FABRIC, FABRIC_ENV, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { restFits } from "./dummy-fit.ts";
 import { herHairEdgeGlsl, hisHairEdgeGlsl } from "./dummy-hair.ts";
-import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN, LIP_AT, measureHead } from "./dummy-head.ts";
+import { EYE_U, FACE_HALF_WIDTH, hisFace, measureHead, printTall, printV } from "./dummy-head.ts";
 import { DRUNK_GLSL, MARK, SPIRITS_GLSL, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { BUILD, FACE_AT, FLAGS_AT, ON_BODY_MESH, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "./dummy-rig.ts";
 import { FACE_OVER_SKIN } from "./dummy-texture.ts";
 
 /**
- * A face drawn by the shader where the face picture has too few texels: features as shapes in metres from between the eyes (x toward her left, y up),
+ * A face drawn by the shader where the face picture has too few texels: features as shapes in metres from the bridge of the nose (x toward her left, y up),
  * each softened over a pixel, so they stay sharp at any distance. Her row's face texels (`FACE_AT`) say whose they are.
  */
 
 const n = (value: number): string => value.toFixed(5);
 
 const head = measureHead(restFits().man);
-const TALL = head.top - head.chin;
-/** Metres a face cell spans, up and across. */
-const FACE_METRES = [2 * FACE_HALF_WIDTH, FACE_SPAN * TALL] as const;
-const EYE_V = EYES_AT / FACE_SPAN;
-/** The eyes' middles, out from the face's, and the mouth's line under them (m). */
+const face = hisFace();
+/** Metres a face cell spans, across and up. */
+const FACE_METRES = [2 * FACE_HALF_WIDTH, printTall()] as const;
+/** The nose is drawn hanging from the paint's origin: its tip's light and its nostrils this far under it (m). */
+const TIP_Y = -0.0375;
+const NOSTRIL_Y = -0.0492;
+const ORIGIN = face.tip.print - TIP_Y;
+const ORIGIN_V = printV(ORIGIN);
+/** The eyes' middles, out from the face's and over the origin, the brows' crest and the mouth's line (m). */
 const EYE_X = 2 * FACE_HALF_WIDTH * EYE_U;
-const MOUTH_Y = (LIP_AT - EYES_AT) * TALL;
+const EYE_Y = face.eyes.print - ORIGIN;
+const BROW_Y = face.brows.print - ORIGIN;
+const MOUTH_Y = face.mouth.print - ORIGIN;
 /** The paint is whole where a pixel is under the first (m) and gone over the second: there the picture has a texel a pixel, so nobody pays for it down the street. */
 const PAINT_WHOLE = 0.0024;
 const PAINT_GONE = 0.0042;
@@ -40,8 +46,12 @@ const asPrinted = (value: number): number => Number(n(value));
 /** What the node graph of the paint (`dummy-paint-nodes.ts`) reads of this file's GLSL, as it prints them. */
 export const PAINT_LOOK = {
   metres: FACE_METRES.map(asPrinted),
-  eyeV: asPrinted(EYE_V),
+  originV: asPrinted(ORIGIN_V),
   eyeX: asPrinted(EYE_X),
+  eyeY: asPrinted(EYE_Y),
+  browY: asPrinted(BROW_Y),
+  tipY: TIP_Y,
+  nostrilY: NOSTRIL_Y,
   mouthY: asPrinted(MOUTH_Y),
   whole: PAINT_WHOLE,
   gone: PAINT_GONE,
@@ -80,14 +90,14 @@ ${herHairEdgeGlsl()}
 // The bruise round a struck eye, over a face of bare skin colour skin.
 vec3 bruiseFace(vec3 colour, vec3 skin, vec2 p, int word) {
   if ((word & ${MARK.blackEye}) == 0) return colour;
-  float bruise = faceSpot(vec2(p.x * ${STRUCK_SIDE_GLSL}, p.y), vec2(0.0385, -0.0015), vec2(0.0225, 0.0165));
+  float bruise = faceSpot(vec2(p.x * ${STRUCK_SIDE_GLSL}, p.y - ${n(EYE_Y)}), vec2(0.0385, -0.0015), vec2(0.0225, 0.0165));
   colour = mix(colour, colour * vec3(0.80, 0.72, 0.34), smoothstep(0.08, 0.35, bruise) * 0.8);
   return mix(colour, skin * vec3(0.20, 0.09, 0.19), smoothstep(0.22, 0.75, bruise) * 0.88);
 }
 // The sticking plaster over the brow that goes with a bandage.
 vec3 plasterFace(vec3 colour, vec2 p, float t, int word) {
   if ((word & ${MARK.bandage}) == 0) return colour;
-  vec2 q = vec2(p.x * ${STRUCK_SIDE_GLSL}, p.y) - vec2(0.0360, 0.0310);
+  vec2 q = vec2(p.x * ${STRUCK_SIDE_GLSL}, p.y - ${n(BROW_Y)}) - vec2(0.0360, 0.0112);
   q = vec2(0.94 * q.x - 0.34 * q.y, 0.34 * q.x + 0.94 * q.y);
   float edge = length(max(abs(q) - vec2(0.0120, 0.0024), 0.0)) - 0.0038;
   colour *= 1.0 - 0.35 * faceIn(0.0012 - edge, 0.0012 + t);
@@ -112,52 +122,55 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   float side = p.x < 0.0 ? -1.0 : 1.0;
   float struck = (word & ${MARK.blackEye}) != 0 && side == ${STRUCK_SIDE_GLSL} ? 1.0 : 0.0;
   vec2 q = vec2(abs(p.x), p.y);
+  // The same point from the eyes' line, and from the brows'.
+  vec2 atEyes = vec2(q.x, q.y - ${n(EYE_Y)});
+  vec2 atBrows = vec2(q.x, q.y - ${n(BROW_Y)});
   float hers = woman ? 1.0 : 0.0;
   float wide = (0.8 + 0.5 * made.z) * (1.0 - 0.1 * hers - 0.1 * child);
   FacePaint face = FacePaint(skin, 0.0, 0.0);
 
   // Light and shade: sockets, the nose's sides, its tip and wings, the hollow over the chin.
   float shade = 1.0;
-  shade *= 1.0 - (0.2 - 0.08 * hers) * faceSpot(q, vec2(0.031, 0.007), vec2(0.021, 0.0095));
-  shade *= 1.0 - 0.17 * faceSpot(q, vec2(0.0145, 0.004), vec2(0.0065, 0.015));
+  shade *= 1.0 - (0.2 - 0.08 * hers) * faceSpot(atEyes, vec2(0.031, 0.007), vec2(0.021, 0.0095));
+  shade *= 1.0 - 0.17 * faceSpot(atEyes, vec2(0.0145, 0.004), vec2(0.0065, 0.015));
   shade *= 1.0 - 0.15 * exp(-pow((q.x - 0.0125 * wide) / 0.0048, 2.0)) * faceBand(q.y, -0.040, -0.004, 0.008);
   shade *= 1.0 + 0.07 * exp(-pow(q.x / 0.0042, 2.0)) * faceBand(q.y, -0.042, 0.004, 0.008);
-  shade *= 1.0 + 0.10 * faceSpot(q, vec2(0.0, -0.0375), vec2(0.0055, 0.0045));
+  shade *= 1.0 + 0.10 * faceSpot(q, vec2(0.0, ${n(TIP_Y)}), vec2(0.0055, 0.0045));
   shade *= 1.0 - 0.30 * faceSpot(q, vec2(0.0, -0.0505), vec2(0.0125 * wide, 0.0036));
   shade *= 1.0 - 0.09 * exp(-pow(q.x / 0.0024, 2.0)) * faceBand(q.y, -0.068, -0.055, 0.002);
   shade *= 1.0 - 0.20 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.0175)}), vec2(0.0150, 0.0042));
   shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y - 0.030)}), vec2(0.0120, 0.0080));
-  shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.046, -0.024), vec2(0.0150, 0.0090));
+  shade *= 1.0 + 0.05 * faceSpot(q, vec2(0.046, -0.035), vec2(0.0150, 0.0090));
   shade *= 1.0 - 0.10 * faceSpot(q, vec2(0.056, -0.050), vec2(0.0140, 0.0200));
   float wing = length((q - vec2(0.0098 * wide, -0.0440)) * vec2(1.0, 0.9)) - 0.0066;
   shade *= 1.0 - 0.42 * faceLine(wing, 0.0011, t) * smoothstep(0.0098, 0.0130, q.x / wide);
 
   // Lines the years draw: across the brow, between the brows, from the eyes' corners, from the nose to the mouth and under it, and the bags.
   float lines = 0.0;
-  for (int k = 0; k < 3; k++) lines += 0.30 * old * faceLine(q.y - 0.0385 - 0.0085 * float(k) - 0.0011 * sin(p.x * 95.0 + 1.7 * float(k)), 0.0008, t) * (1.0 - smoothstep(0.022, 0.044, q.x));
-  lines += (0.05 + 0.24 * old) * faceLine(q.x - 0.0062 - 0.09 * (q.y - 0.018), 0.0009, t) * faceBand(q.y, 0.011, 0.025, 0.003);
-  for (int k = -1; k < 2; k++) lines += 0.32 * old * faceLine(q.y - 0.001 - 0.55 * float(k) * (q.x - 0.0520), 0.0007, t) * faceBand(q.x, 0.0570, 0.0690, 0.003);
+  for (int k = 0; k < 3; k++) lines += 0.30 * old * faceLine(atBrows.y - 0.0187 - 0.0085 * float(k) - 0.0011 * sin(p.x * 95.0 + 1.7 * float(k)), 0.0008, t) * (1.0 - smoothstep(0.022, 0.044, q.x));
+  lines += (0.05 + 0.24 * old) * faceLine(q.x - 0.0062 - 0.09 * (atBrows.y + 0.0018), 0.0009, t) * faceBand(atBrows.y, -0.0088, 0.0052, 0.003);
+  for (int k = -1; k < 2; k++) lines += 0.32 * old * faceLine(atEyes.y - 0.001 - 0.55 * float(k) * (q.x - 0.0520), 0.0007, t) * faceBand(q.x, 0.0570, 0.0690, 0.003);
   float down = clamp((-0.044 - q.y) / 0.036, 0.0, 1.0);
   float fold = q.x - 0.0165 * wide - 0.0150 * pow(down, 0.7);
   lines += (0.05 + 0.15 * old + 0.2 * max(0.0, person.x - 0.5)) * (1.0 - child) * (faceLine(fold, 0.0032, t) + 0.6 * old * faceLine(fold, 0.0010, t)) * faceBand(q.y, -0.070, -0.047, 0.007);
   lines += 0.11 * old * faceLine(q.x - 0.0290 - 0.12 * (${n(MOUTH_Y)} - q.y), 0.0022, t) * faceBand(q.y, ${n(MOUTH_Y - 0.020)}, ${n(MOUTH_Y - 0.006)}, 0.006);
-  lines += (0.05 + 0.24 * old + 0.12 * drunk) * faceLine(q.y + 0.0125 - 7.0 * pow(q.x - 0.0360, 2.0), 0.0011, t) * faceBand(q.x, 0.0240, 0.0480, 0.004);
+  lines += (0.05 + 0.24 * old + 0.12 * drunk) * faceLine(atEyes.y + 0.0125 - 7.0 * pow(q.x - 0.0360, 2.0), 0.0011, t) * faceBand(q.x, 0.0240, 0.0480, 0.004);
   face.colour *= shade * (1.0 - min(lines, 0.75));
-  float bag = faceSpot(q, vec2(0.0345, -0.0095), vec2(0.0120, 0.0034)) * (0.06 + 0.22 * old + 0.2 * drunk);
+  float bag = faceSpot(atEyes, vec2(0.0345, -0.0095), vec2(0.0120, 0.0034)) * (0.06 + 0.22 * old + 0.2 * drunk);
   face.colour *= mix(vec3(1.0), vec3(0.74, 0.62, 0.74), bag);
 
   // Blood under the skin: cheeks, nose, ears of the nose; rouge and drink add to it.
-  float cheeks = faceSpot(q, vec2(0.0440, -0.0320), vec2(0.0190, 0.0130));
+  float cheeks = faceSpot(q, vec2(0.0440, -0.0420), vec2(0.0190, 0.0130));
   float flush = cheeks * (0.28 + 0.30 * child + 0.42 * lips.w + 0.9 * drunk) + faceSpot(q, vec2(0.0, -0.0400), vec2(0.0100, 0.0080)) * (0.22 + 0.9 * drunk);
   face.colour *= mix(vec3(1.0), vec3(1.10, 0.76, 0.74), min(flush, 1.0));
-  float freckled = iris.w * faceSpot(q, vec2(0.0240, -0.0230), vec2(0.0340, 0.0180));
+  float freckled = iris.w * faceSpot(q, vec2(0.0240, -0.0340), vec2(0.0340, 0.0180));
   if (freckled > 0.02) face.colour *= mix(vec3(1.0), vec3(0.72, 0.56, 0.47), min(1.0, 1.4 * freckled) * max(faceSpots(p, 0.0029, 0.75, t), faceSpots(p.yx + 0.0171, 0.0043, 0.8, t)));
   if (old > 0.3) face.colour *= mix(vec3(1.0), vec3(0.80, 0.68, 0.58), old * faceBand(q.y, -0.085, 0.055, 0.02) * smoothstep(0.025, 0.05, q.x) * faceSpots(p + 0.0071, 0.0095, 0.45, t));
 
   face.colour = bruiseFace(face.colour, skin, p, word);
 
   // Nostrils.
-  vec2 hole = (q - vec2(0.0066 * wide, -0.0492 - 0.1 * (q.x - 0.0066 * wide))) / vec2(0.0043 * wide, 0.0021);
+  vec2 hole = (q - vec2(0.0066 * wide, ${n(NOSTRIL_Y)} - 0.1 * (q.x - 0.0066 * wide))) / vec2(0.0043 * wide, 0.0021);
   face.colour = mix(face.colour, skin * vec3(0.16, 0.10, 0.09), 0.85 * (1.0 - smoothstep(1.0 - t / 0.002, 1.25 + t / 0.002, length(hole))));
 
   // Beard or stubble: along the jaw from the temples, over the lip and round the mouth.
@@ -169,17 +182,17 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   }
 
   // Brows: an arch, thick at the nose and thin at the temple, its hairs leaning outward.
-  float arch = 0.0186 + (0.0012 + 0.0008 * hers) - 7.0 * pow(q.x - 0.0420, 2.0) - 0.42 * max(0.0, q.x - 0.0505) + 0.0012 * (made.y - 0.5);
+  float arch = 0.0008 * hers - 7.0 * pow(q.x - 0.0420, 2.0) - 0.42 * max(0.0, q.x - 0.0505) + 0.0012 * (made.y - 0.5);
   float taper = smoothstep(0.0085, 0.0170, q.x) * (1.0 - 0.8 * smoothstep(0.0400, 0.0640, q.x));
   float thick = mix(0.0022, 0.0048, made.x) * (1.0 - 0.42 * hers) * (0.35 + 0.65 * taper) * (1.0 + 0.2 * old * (1.0 - hers));
   float lean = mix(0.9, 0.18, smoothstep(0.012, 0.045, q.x));
   vec2 along = vec2(q.x * lean - q.y, q.x + q.y * lean) / sqrt(1.0 + lean * lean);
   float strand = faceStrand(along * vec2(1.7, 1.2), t);
-  float brow = 1.12 * (1.0 - smoothstep(0.35, 1.30, abs(q.y - arch) / max(thick, 0.7 * t) + 1.0 * (0.5 - strand))) * faceBand(q.x, 0.0105, 0.0630, 0.0030);
+  float brow = 1.12 * (1.0 - smoothstep(0.35, 1.30, abs(atBrows.y - arch) / max(thick, 0.7 * t) + 1.0 * (0.5 - strand))) * faceBand(q.x, 0.0105, 0.0630, 0.0030);
   face.colour = mix(face.colour, min(hair, vec3(0.40)) * vec3(1.04, 0.84, 0.72) * (0.34 + 0.6 * strand), min(brow, 1.0) * (0.76 + 0.16 * made.x));
 
   // Eyes: the opening between two lids, white, iris, pupil and a glint; the lash line, the crease over it.
-  vec2 e = q - vec2(${n(EYE_X)}, 0.0);
+  vec2 e = atEyes - vec2(${n(EYE_X)}, 0.0);
   e.y -= (0.03 + 0.06 * hers) * e.x;
   float open = (0.90 + 0.18 * hers + 0.24 * child - 0.12 * old - 0.34 * drunk) * (1.0 - 0.55 * struck);
   float reach = 1.0 - pow(e.x / 0.0152, 2.0);
@@ -237,7 +250,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
  */
 export const FACE_FRAGMENT = /* glsl */ `
   vec3 faceSkin = diffuseColor.rgb;
-  vec2 faceAt = (printUv - vec2(0.5, ${n(EYE_V)})) * vec2(${FACE_METRES.map(n).join(", ")});
+  vec2 faceAt = (printUv - vec2(0.5, ${n(ORIGIN_V)})) * vec2(${FACE_METRES.map(n).join(", ")});
   vec3 faceSeen = bruiseFace(faceSkin * mix(vec3(1.0), ink.rgb * ${n(1 / FACE_OVER_SKIN)}, ink.a * vPrint.w), faceSkin, faceAt, vDollWord);
   float faceNearness = faceNear(dollPixel.x);
   if (faceNearness > 0.0) {

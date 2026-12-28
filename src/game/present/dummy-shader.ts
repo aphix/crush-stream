@@ -1,9 +1,9 @@
 import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
-import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
+import { EYE_U, FACE_HALF_WIDTH, hisFace, printV } from "./dummy-head.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
 import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
@@ -201,8 +201,8 @@ vec3 dollCut(int slot, vec3 p, float neckHeight, vec4 region, out int pick) {
 /** The fragment's tables and helpers: fabric by pick and by role, and the bump (three's `perturbNormalArb`, from a height's screen slopes). */
 /** The parts (`PARTS`: the torso 0, the head 1) a first-person eye inside the body does not see: `applyDolls`' `viewHidden` slot draws its skin only where it rides other parts more. */
 const VIEW_HIDDEN_LAST_PART = 1;
-/** The eyes' middle row in a face cell's v; the baked pupils sit within 2 texels of it and of `EYE_U` (measured on the atlas). */
-const EYE_V = EYES_AT / FACE_SPAN;
+/** The eyes' middle row in a face cell's v; the baked pupils sit within a texel of it and 2 of `EYE_U` (measured on the atlas). */
+const EYE_V = printV(hisFace().eyes.print);
 /** The iris warp's spread (a Gaussian's sigma) across and up a face cell: 3 and 1.5 texels, about half an eye's opening, so the lids barely move. Tuned by feel against the atlas. */
 const EYE_SPREAD_U = 3 / PRINT_TEXELS;
 const EYE_SPREAD_V = 1.5 / PRINT_TEXELS;
@@ -524,7 +524,9 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
         .replace(
           "#include <begin_vertex>",
           `#include <begin_vertex>
-vPrint = vec4(${PRINT_ATTRIBUTE}.xy, ${PRINT_ATTRIBUTE}.z < -0.5 ? dollTexel(${FLAGS_AT}).y : ${PRINT_ATTRIBUTE}.z, ${PRINT_ATTRIBUTE}.w);
+vec4 dollFlags = dollTexel(${FLAGS_AT});
+bool dollFace = ${PRINT_ATTRIBUTE}.z < -0.5;
+vPrint = vec4(${PRINT_ATTRIBUTE}.x, dollFace && (int(dollFlags.x + 0.5) & ${BUILD.WOMAN}) != 0 ? -1.0 - ${PRINT_ATTRIBUTE}.z : ${PRINT_ATTRIBUTE}.y, dollFace ? dollFlags.y : ${PRINT_ATTRIBUTE}.z, ${PRINT_ATTRIBUTE}.w);
 int dollRole = int(roleKind.x + 0.5);
 float dollBodyMesh = bones.w;
 vDollRole = dollRole + ${ON_BODY_MESH} * int(dollBodyMesh);
