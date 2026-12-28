@@ -550,6 +550,7 @@ describe("given a dog that stands at a post", () => {
 });
 
 describe("given somebody with a dog on the leash a step ahead of her", () => {
+  const AHEAD = 0.9;
   /** The cord's middles and its far end as drawn, once the dog has stood or sat for three seconds. */
   function cordOf(speed: number): { middles: THREE.Vector3[]; end: THREE.Vector3 } {
     const art = new AnimalArt(0, 1);
@@ -559,8 +560,8 @@ describe("given somebody with a dog on the leash a step ahead of her", () => {
     const dogs = new DogPlacing(1);
     dogs.poses.shown[0] = 1;
     dogs.poses.look[0] = lookWord(SPECIES.dog, 0);
-    dogs.poses.z[0] = 1.3;
-    dogs.poses.x[0] = 0.3;
+    dogs.poses.z[0] = AHEAD;
+    dogs.poses.x[0] = -0.3;
     dogs.poses.speed[0] = speed;
     dogs.holder[0] = 0;
     for (let frame = 0; frame < Math.round(3 / FRAME_SECONDS); frame++) art.update(people, 0, 0, IN_SIGHT, FRAME_SECONDS, dogs);
@@ -573,19 +574,19 @@ describe("given somebody with a dog on the leash a step ahead of her", () => {
     return { middles, end: new THREE.Vector3(0, 0, 0.5).applyMatrix4(matrix) };
   }
 
-  // mutation: sed -i 's/^const SLACK = 0.02;/const SLACK = 1;/' src/game/present/leash-art.ts
+  // mutation: sed -i 's/^    if (under <= 0 || within/    if (under <= 9 || within/' src/game/present/leash-art.ts
   it("when it is drawn, then it runs over the dog's back to the top of its neck, and to where the neck is when it sits", () => {
     const shape = ANIMAL_SHAPES[SPECIES.dog]!;
     const back = shape.leg + 2 * shape.bodyHalfHeight;
     const standing = cordOf(1);
-    const overDog = standing.middles.filter((point) => point.z > 1.3 - shape.bodyLength / 2);
+    const overDog = standing.middles.filter((point) => point.z > AHEAD - shape.bodyLength / 2);
     expect(overDog.length, "segments over the dog").toBeGreaterThan(1);
     for (const point of overDog) expect(point.y, "over its back (m)").toBeGreaterThan(back);
-    expect(standing.end.z - 1.3, "ends at the neck, ahead of its middle (m)").toBeGreaterThan(0.2);
+    expect(standing.end.z - AHEAD, "ends at the neck, ahead of its middle (m)").toBeGreaterThan(0.2);
     expect(standing.end.y, "on top of it").toBeLessThan(back + 0.05);
     const neck = new THREE.Vector3();
     animalPoint(0, back, shape.bodyLength / 2, PART.body, 0, 0, { phase: 0, gait: 0, sit: 1, lie: 0 }, shape, neck);
-    expect(Math.hypot(cordOf(0).end.z - 1.3 - neck.z, cordOf(0).end.y - neck.y), "from a sitting dog's neck (m)").toBeLessThan(0.06);
+    expect(Math.hypot(cordOf(0).end.z - AHEAD - neck.z, cordOf(0).end.y - neck.y), "from a sitting dog's neck (m)").toBeLessThan(0.06);
   });
 });
 

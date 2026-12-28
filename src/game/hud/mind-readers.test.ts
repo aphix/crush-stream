@@ -15,6 +15,8 @@ import { mindOf, subjectOf, type MindHud } from "./mind-readers.ts";
 
 const DOG_WAITS = "The dog has been in for hours: home to it";
 const SEED = 5;
+/** On its first day some who are out have the time to go home and round the block with the dog. */
+const DOG_SEED = 4;
 const PEOPLE = 60;
 
 /** Whether `resident`, not a named one, has just set out for `need`. */
@@ -84,7 +86,7 @@ describe("given the minds of people as they set out", () => {
 
   // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isDogWaiting`
   it("when a dog has been in all night and she goes home to it, then the panel says so", () => {
-    const state = createCityState(SEED, societyMap, PEOPLE);
+    const state = createCityState(DOG_SEED, societyMap, PEOPLE);
     const poses = createCrowdPoses(state.capacity);
     const told: (string | null)[] = [];
     while (state.nextTick < TICKS_PER_GAME_DAY) {

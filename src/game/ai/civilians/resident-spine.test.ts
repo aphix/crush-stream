@@ -47,6 +47,8 @@ const TENANT_PURPOSE_MOODS = [-1, M.happy, -1, -1, -1, -1, M.happy, M.happy, -1,
 const TENANT_EVENT_CODE = { turnedAway: 84, wonCards: 85, lostCards: 86, raided: 87, lostHome: 88, foundHome: 89, gotChange: 90, gaveChange: 91, upAllNight: 92 };
 const TENANT_EVENT_MOODS = [M.annoyed, M.proud, M.sad, M.afraid, M.sad, M.proud, M.happy, M.happy, M.exhausted];
 const TENANT_VENUE = { studio: 12, club: 13, cardRoom: 14, redLamp: 15 };
+// The shops that got rooms of their own, after those.
+const SHOP_VENUE = { laundry: 16, barber: 17 };
 const TENANT_HOURS = [[11, 23], [21, 4], [20, 4], [19, 3]];
 // Held, sacked, behind with the rent, fed out of kitchens and bins, sent away: after those.
 const STREET_PURPOSE = { leftovers: 57, binFood: 58, sentAway: 59 };
@@ -62,7 +64,7 @@ const BREAK_EVENT_MOODS = [M.worried, M.annoyed];
 const GETAWAY_EVENT_CODE = { getaway: 106, carStolen: 107 };
 const GETAWAY_EVENT_MOODS = [M.worried, M.angry];
 const P = OLD_PURPOSE;
-const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
+const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink, 35, 36, 37, 38, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.lift];
 const OLD_DEFAULT_HOURS = [null, null, null, [6, 15], [16, 3], [7, 23], [7, 22], [8, 21], null, null];
 const V = OLD_VENUE;
@@ -91,7 +93,7 @@ const codeCases = [
   { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: { ...OLD_CRIME_KIND, gambling: 4 } },
   { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23, asleep: 24, mourn: 25, leadChild: 26, ledByHand: 27, pushPram: 28, pickUp: 29, tossLitter: 30, stagger: 31, dance: 32, cheers: 33, sweep: 34, sing: 35, howl: 36, hugPost: 37, wearBin: 38, handsUp: 39, climb: 40, feedDog: 41, leadDog: 42, handsInPockets: 43, stretch: 44, checkWatch: 45, shiver: 46, wipeSweat: 47, sway: 48 } },
   { it: "when the mood codes are derived, then they are the hand-kept ones", derived: "MOOD", expected: OLD_MOOD },
-  { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE, ...TENANT_VENUE } },
+  { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE, ...TENANT_VENUE, ...SHOP_VENUE } },
   { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ranFromPolice: 78, gotAway: 79, foughtPolice: 80, ...DOG_EVENT_CODE, ...TENANT_EVENT_CODE, ...STREET_EVENT_CODE, ...BREAK_EVENT_CODE, ...GETAWAY_EVENT_CODE } },
   { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6, asleep: 0, mourn: 0, leadChild: 0, ledByHand: 0, pushPram: 0, pickUp: 1.6, tossLitter: 1.3, stagger: 0, dance: 0, cheers: 2.8, sweep: 0, sing: 0, howl: 0, hugPost: 0, wearBin: 0, handsUp: 0, climb: 0, feedDog: 0, leadDog: 0, handsInPockets: 0, stretch: 4.5, checkWatch: 3.5, shiver: 0, wipeSweat: 4, sway: 0 } },
 ] as const;
@@ -107,7 +109,7 @@ describe("given the spine's rows, the code maps the brain reads", () => {
 describe("given the spine's rows, the words and moods the look-at panel and the life log show", () => {
   it("when a walk's purpose is named, then its label, log line and mood are the hand-kept ones", () => {
     expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral", "a ride home for friends", "walking the dog", "looking for a stray dog", ...TENANT_PURPOSE_LABELS, ...STREET_PURPOSE_LABELS]), "purpose labels").toBeUndefined();
-    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a ride to", "walked the dog to", "went to feed a stray dog by", ...TENANT_PURPOSE_LOG_TEXT, ...STREET_PURPOSE_LOG_TEXT]), "purpose log lines").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a ride to", "walked the dog from", "went to feed a stray dog by", ...TENANT_PURPOSE_LOG_TEXT, ...STREET_PURPOSE_LOG_TEXT]), "purpose log lines").toBeUndefined();
     expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "purpose moods").toBeUndefined();
   });
 

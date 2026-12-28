@@ -132,20 +132,25 @@ warned of a car or held as a physical body (`CivilianCrowd.isAnimal`); a car run
 knock (and its push) is logged and heard like a person's, the brain sends it "to hospital", and nobody calls it an ambulance. The
 cast's animals belong to nobody.
 
-**Dogs with a home, and strays** (`society-dogs.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
+**Dogs with a home, and strays** (`society-dogs.ts`, `society-dog-walks.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
 one table (`DogTable.ints`, a dog every 13 people and a stray every 45), which a tick that changed it sends whole in its answer, as litter is.
 - **A home.** The people fondest of animals (`ANIMAL_LOVE`) have one each at the city's start. Three hours after its last walk somebody of the household who is
-  home takes it round the block (`takeOut`; half the time to where a cat sits) if the whole round, there, a while there and back, is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), else round the corner, else not at all, nor while a counter stands empty for want of her (`isMissedAtWork`); and whoever is out with nothing to do goes home to one that has
-  been in for seven (`keepDogWalk`): about one and a half walks a day. On three walks in five it does its business: a person of any discipline
+  home takes it out (`takeOut`), if the whole round is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), nor while a counter stands empty for want of her
+  (`isMissedAtWork`); and whoever is out with nothing to do goes home to one that has been in for seven (`keepDogWalk`): about one walk a day.
+- **A walk** is one leg from her door to her door (`planRound`): there the shortest way, back another if one is not much longer, over two to six blocks (`BLOCKS`) by her fitness and the hour, by the nearest cat, through the park, or by the
+  corner that comes nearest to the length she likes; one block when it has waited long and she is short of time. A leg waits at `MAX_WAITS` lights at most, so no round has more crossings. By a post, a tree, a hydrant, a stray at rest or another dog on a leash she
+  stops and waits while it sniffs (`stopOnTheWay`: 3 to 10 s, at least 8 s apart), now and then with her phone out; about a tenth of the time. The purpose ends with the walk (`bringIn`): nobody walks a dog that is not with her. On three walks in five it does its business: a person of any discipline
   bends down and bags it, a careless one leaves it (`LITTER.mess`), for the sweepers.
 - **Strays** trot from corner to corner near where they are and rest there. Somebody fond of animals who passes one that is hungry crouches and holds out food
   (`meetSomebody`). It takes one person for its friend; after four meals out of her hand (`TRUSTS_AT`), at least three hours apart, it goes home with her if there is no dog yet, with a
   name and a line in her log; once it trusts her that much she fetches it when she is next free, hungry or not. A city of 150 takes in one or two a game week. A new stray comes in at the edge of the map a day later. A player's meals count the same (`handFed` on the event log), and a dog he has won over keeps by him on foot and rides along when he drives.
 - **An owner who dies or moves out** leaves the dog to a grown-up of the home it lives in, else it is a stray by that door (`passOn`). Nothing in these rules hurts a dog, and cars, shots and fists do not know they are there.
-- **Where one is drawn** (`DogPlacing`, on every machine from the rows and the crowd's clock): on the leash 0.9 s ahead of its person on her own way, at a lamp post
-  or a street tree within 1.7 m of her (`OpenWorldMap.sniffed`), or toward a cat within 7 m, never farther from her than the leash is long. At a post or a tree it stands with its nose down (`DogPlacing.sniffs`) for up to 3 s; it sits when she stops. The leash comes off her hand while she works a door, and the dog waits outside, 0.6 m from it, while she is in.
+- **Where one is drawn** (`DogPlacing`, on every machine from the rows and the crowd's clock): on the leash about 0.7 s ahead of its person on her own way and 0.4 m to her right, where the leash hand is.
+  Two slow swings of its own (`roam`) have it run on, lag beside her or pull to a side now and then. It passes between her and a post, a tree or somebody who comes by on its side (`passInside`), goes before her where a wall is near (`WALL_CLEAR`), round her legs (`LEGS_M`) and never farther from her than `LEASH_M`; it pulls toward a cat within 7 m.
+  Where she waits for it (`stopOnTheWay`) it stands with its nose down (`DogPlacing.sniffs`) at the thing itself (`OpenWorldMap.sniffed`) or the other dog. The leash comes off her hand while she works a door, and the dog waits outside, 0.6 m from it, while she is in.
 
-All the leashes are one more instanced draw (`LeashArt`, there only while a dog is on one: 8 boxes a leash, 12 leashes at most, 1,152 triangles), each a cord from her palm over the dog's back to the top of its neck (`neckTop`), with the slack gathered in her hand.
+All the leashes are one more instanced draw (`LeashArt`, there only while a dog is on one: 8 boxes a leash, 12 leashes at most, 1,152 triangles), each a small rope of 9 points from her right palm as she is drawn, by a body or by the crowd's art (`leashHand`), over the dog's back to the top of its neck (`neckTop`). It falls and swings, in steps of at most 1/120 s so that it hangs alike at any frame rate,
+goes round her legs, and is let out and taken in slowly (`HAND_OVER_HAND`), so a dog that runs on pulls it straight and one that falls back lets it hang; one wound round her is hung anew (`WOUND_M`). About 14 µs a frame for ten. It is no rapier rope as the hook's cables are: nothing in the game meets a leash, and each machine swings its own.
 
 Each species is one instanced draw (`AnimalArt`, `ANIMAL_SLOTS` each): a flat-shaded figure of boxes (body, head, ears, a dog's snout,
 nose, tail, four legs with paws, about 170 triangles) built in code (`ANIMAL_SHAPES`: a domestic cat, a medium dog). The vertex
@@ -977,7 +982,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | The engine's end: crowd, link, look-at, wall hook | `engine/engine-openworld.ts` (`OpenWorldDirector`, held by `CrashEngine`) |
 | Drawing | `present/civilian-art.ts`, `civilian-dress.ts`, `civilian-pose.ts`, `civilian-figure.ts` |
 | Cats and dogs | placed `ai/civilians/animal-spot.ts`; drawn `present/animal-art.ts`, `animal-figure.ts` |
-| Dogs with a home, strays, leashes | decided `ai/civilians/society-dogs.ts`, `dog-table.ts`; placed `dog-spot.ts`; drawn `present/animal-art.ts`, `leash-art.ts` |
+| Dogs with a home, strays, leashes | decided `ai/civilians/society-dogs.ts`, `society-dog-walks.ts`, `dog-table.ts`; placed `dog-spot.ts`; drawn `present/animal-art.ts`, `leash-art.ts` |
 | Small habits and phones | `ai/civilians/society-idle.ts`, `society-phone.ts`; clips `present/civilian-anim-clips-daily.ts` |
 | Trees and greenery: street trees, park trees, stoop plants | `world/openworld/openworld-{greenery,park-trees}.ts`, `present/street-trees.ts`, `DrawnPose` in `present/prop-tumble.ts` |
 | What a feed leaves in the street | rows `ai/civilians/feed-{shown,signs}.ts`, `SIGNS` in `resident-spine.ts`; drawn `present/feed-signs/` |

@@ -932,6 +932,7 @@ export class CrashEngine extends EngineGarage {
       },
       makeAnimals: (residents, dogs) => {
         const animals = new AnimalArt(residents, dogs);
+        animals.leashes.hands = (person, palm, hips) => this.openWorld.leashHand(person, this.ragdolls.pickMesh, palm, hips);
         this.scene.add(animals.group);
         this.queueWarm();
         return animals;

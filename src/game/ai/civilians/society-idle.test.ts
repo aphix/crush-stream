@@ -21,6 +21,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 describe("given a game day of the city as it is drawn", () => {
   // mutation: sed -i 's/^  const isHeadDown = (flags \& FLAG.headDown) !== 0;/  const isHeadDown = true;/' src/game/ai/civilians/society-phone.ts
+  // mutation: sed -i 's/^const READS_WHILE_IT_SNIFFS = 0.4;/const READS_WHILE_IT_SNIFFS = 0;/' src/game/ai/civilians/society-phone.ts
   it("when people read their phones as they walk, then they are slower than their pace, and look up at a kerb and on the road, but for the few who keep their heads down and read on", () => {
     const crowd = newCrowd(map, PEOPLE, SEED);
     const { poses, state } = crowd;
@@ -29,10 +30,16 @@ describe("given a game day of the city as it is drawn", () => {
     let onTheRoad = 0;
     let headDown = 0;
     let atFullPace = 0;
+    let besideDog = 0;
     for (let tick = 1; tick <= TICKS_PER_GAME_DAY; tick++) {
       crowd.step(tick / DECISION_HZ, [], true);
       for (let person = state.cast.length; person < poses.count; person++) {
         if (poses.shown[person] === 0 || poses.held[person] !== HELD.screen || tick >= intAt(state, person, RESIDENT_INT.arriveTick) || !legPose(state, person, tick / DECISION_HZ, pose)) continue;
+        // She stands and reads while her dog sniffs at something.
+        if (intAt(state, person, RESIDENT_INT.act) === ACTIVITY.leadDog) {
+          besideDog++;
+          continue;
+        }
         reading++;
         if (pose.waiting || isCrossingBetween(state, pose.from, pose.to)) {
           if ((intAt(state, person, RESIDENT_INT.flags) & FLAG.headDown) !== 0) headDown++;
@@ -46,6 +53,7 @@ describe("given a game day of the city as it is drawn", () => {
     expect(onTheRoad, "of them at a kerb or on the road, of those who look up").toBe(0);
     expect(headDown, "on the road with their heads down").toBeGreaterThan(0);
     expect(atFullPace, "of them at full pace").toBe(0);
+    expect(besideDog, "moments somebody reads while the dog sniffs").toBeGreaterThan(0);
   });
 
   // mutation: sed -i 's/^  const first = stay.from + SETTLES_TICKS + (resident % OWN_TICKS);/  const first = 0;/; s/^  const every = ROUND_TICKS + ((resident >> 1) % OWN_TICKS);/  const every = ROUND_TICKS;/' src/game/ai/civilians/society-idle.ts

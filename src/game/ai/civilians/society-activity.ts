@@ -504,7 +504,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     return;
   }
   const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight || purpose === PURPOSE.meetUp || purpose === PURPOSE.race);
-  out.code = purpose === PURPOSE.walkDog ? ACTIVITY.leadDog : talking ? ACTIVITY.talk : ACTIVITY.idle;
+  out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
 }

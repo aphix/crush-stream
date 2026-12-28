@@ -79,7 +79,7 @@ import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
-import { type Bodies, type Holder, NO_TABLE, poseHeld } from "../present/hand-grips.ts";
+import { type Bodies, type Holder, leashHandOf, NO_TABLE, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
@@ -649,13 +649,24 @@ export class OpenWorldDirector {
     const poses = this.crowd!.poses;
     const id = poses.held[resident]!;
     if (id === HELD.none || (poses.shown[resident] === 0 && (poses.abed[resident] === 0 || poses.tableAhead[resident] === 0))) return false;
-    const slot = this.bodies?.drawn[resident] === 1 ? this.bodies.slotOf(resident) : -1;
+    const slot = this.drawnSlot(resident);
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;
     this.holder.left = poses.left[resident]!;
     this.holder.table = NO_TABLE;
     if (atTable(poses, resident)) this.holder.table = poses.tableTop[resident]!;
     return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
+  }
+
+  /** The slot of the body in the dummies' pool that resident `resident` is drawn by, -1 for one the crowd's art draws. */
+  private drawnSlot(resident: number): number {
+    return this.bodies?.drawn[resident] === 1 ? this.bodies.slotOf(resident) : -1;
+  }
+
+  /** Where resident `resident` has the leash, and her hips, as she is drawn, by her body in `pool` where she has one; false when nobody draws her near by. */
+  leashHand(resident: number, pool: Bodies, palm: THREE.Vector3, hips: THREE.Vector3): boolean {
+    const slot = this.drawnSlot(resident);
+    return slot >= 0 ? leashHandOf(pool, slot, palm, hips) : leashHandOf(this.figures, resident, palm, hips);
   }
 
   /** Authority: thing `id` a player let go of lies with its foot at (x, foot, z): it is the city's litter, if it is any. */

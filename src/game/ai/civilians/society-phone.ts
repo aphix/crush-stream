@@ -23,6 +23,9 @@ const CALLS = 0.06;
 const READS_ROUND = 1 << 24;
 const CALLS_ROUND = 1 << 25;
 const HEAD_DOWN_ROUND = 1 << 26;
+const DOG_STOP_ROUND = 1 << 27;
+/** The share of the stops her dog makes at which she looks at her phone. */
+const READS_WHILE_IT_SNIFFS = 0.4;
 /** The phone is put away this long (ticks) before a door and taken out as long after one. */
 export const DOOR_TICKS = 5;
 /** Up and down on the phone: this far (m) each way from where she stood, there and back in this long (s): a call is a whole number of times. */
@@ -79,7 +82,9 @@ function phoneOnTheWay(state: CityState, resident: number, tick: number): number
 export function phoneOf(state: CityState, resident: number, tick: number): number {
   if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return HELD.none;
   if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0 || isOffStreet(state, resident, tick)) return HELD.none;
-  if (intAt(state, resident, RESIDENT_INT.act) !== ACTIVITY.none || intAt(state, resident, RESIDENT_INT.asideTick) > tick) return HELD.none;
+  const act = intAt(state, resident, RESIDENT_INT.act);
+  if (act === ACTIVITY.leadDog) return isDrawnUnder(state, resident, DOG_STOP_ROUND + intAt(state, resident, RESIDENT_INT.actTick), READS_WHILE_IT_SNIFFS) ? HELD.screen : HELD.none;
+  if (act !== ACTIVITY.none || intAt(state, resident, RESIDENT_INT.asideTick) > tick) return HELD.none;
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   const isThere = tick >= intAt(state, resident, RESIDENT_INT.arriveTick);
   if (isThere && (purpose === PURPOSE.callAmbulance || purpose === PURPOSE.report)) return tick < intAt(state, resident, RESIDENT_INT.nextDecisionTick) ? HELD.phone : HELD.none;

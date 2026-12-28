@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { allocatedBytes, COMPILE_WAIT_S, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { AnimalArt } from "./animal-art.ts";
 import { FAR_DRAW } from "./civilian-art-constants.ts";
@@ -23,7 +24,14 @@ for (let resident = 0; resident + 1 < RESIDENTS; resident += ANIMAL_EVERY) {
   poses.look[resident] = ((SPECIES.cat << LOOK.speciesShift) | resident) >>> 0;
   poses.look[resident + 1] = ((SPECIES.dog << LOOK.speciesShift) | resident) >>> 0;
 }
-const art = new AnimalArt(RESIDENTS);
+/** Ten more dogs, each on the leash of one of the first residents who are people. */
+const dogs = new DogPlacing(10);
+for (let dog = 0; dog < dogs.poses.count; dog++) {
+  dogs.poses.shown[dog] = 1;
+  dogs.poses.look[dog] = (SPECIES.dog << LOOK.speciesShift) >>> 0;
+  dogs.holder[dog] = 2 + dog;
+}
+const art = new AnimalArt(RESIDENTS, dogs.poses.count);
 let frameAt = 0;
 
 /** One frame: everyone walks along her yaw and back again, stopping between, so the crowd stays within the drawing's reach; the animals are drawn. */
@@ -38,7 +46,11 @@ function frame(): void {
     poses.z[resident] = poses.z[resident]! + Math.cos(poses.yaw[resident]!) * way;
     poses.stride[resident] = poses.stride[resident]! + STRIDE_STEP;
   }
-  art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+  for (let dog = 0; dog < dogs.poses.count; dog++) {
+    dogs.poses.x[dog] = poses.x[2 + dog]! + 0.3;
+    dogs.poses.z[dog] = poses.z[2 + dog]! + 1;
+  }
+  art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS, dogs);
 }
 
 function windowPerFrame(): number {
@@ -49,7 +61,7 @@ function windowPerFrame(): number {
   );
 }
 
-describe("given a warmed crowd of 300 with forty cats and dogs walking back and forth and stopping", () => {
+describe("given a warmed crowd of 300 with forty cats and dogs, and ten more dogs on leashes, walking back and forth and stopping", () => {
   it(`when a window of frames is drawn, then the animals' drawing allocates no more than ${BOUND_B} bytes a frame`, () => {
     for (let f = 0; f < WARM_FRAMES; f++) frame();
     const perFrame = untilQuiet(windowPerFrame, BOUND_B);

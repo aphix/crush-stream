@@ -39,8 +39,8 @@ function hasRoom(place: number): boolean {
   return home.host === undefined ? home.interior !== undefined : map.places[home.host]!.interior !== undefined;
 }
 
-/** What keeps people out at three: an evening with others that ends in a race down the street, a lift for one of them or the way home together, and having no home. */
-const REASONS_TO_BE_OUT: ReadonlySet<number> = new Set([PURPOSE.race, PURPOSE.lift, PURPOSE.homeward, PURPOSE.sleepRough]);
+/** What keeps people out at three: an evening with others that ends in a race down the street, a lift for one of them or the way home together, a night of games at a friend's, and having no home. */
+const REASONS_TO_BE_OUT: ReadonlySet<number> = new Set([PURPOSE.race, PURPOSE.lift, PURPOSE.homeward, PURPOSE.sleepRough, PURPOSE.gamerNight]);
 
 /** Whether `resident` works at the club, the card room or the red lamp door: her night is the morning (`NIGHT_SHIFT_HOURS`; society-tenants.test.ts asks for her sleep then). */
 function worksNights(state: CityState, resident: number): boolean {
@@ -352,8 +352,8 @@ describe("given a city at three in the night", () => {
           if (!works && !late.has(resident) && !hasReason) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);
           continue;
         }
-        // Just in from an evening out, and not in bed yet.
-        if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.homeward) continue;
+        // Just in from an evening out, or up with friends over their games, and not in bed yet.
+        if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.homeward || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.gamerNight) continue;
         home++;
         if (!hasRoom(house)) {
           unseen++;

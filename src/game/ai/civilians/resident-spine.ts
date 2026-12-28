@@ -123,7 +123,7 @@ export const PURPOSES = {
   // Riders
   lift: { about: "gives friends a lift home", label: "a ride home for friends", log: "gave a friend a ride to", mood: M.happy, outdoor: true, drive: true, crime: C.none, launch: ["ai/civilians/society-lifts.ts#driveOn"] },
   // IdleLife
-  walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#takeOut"] },
+  walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog from", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-dog-walks.ts#takeOut"] },
   seekStray: { about: "goes to feed the stray dog that is getting to know her", label: "looking for a stray dog", log: "went to feed a stray dog by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#goToStray"] },
   // Tenants
   clubQueue: { about: "waits at the club's door to be let in", label: "the club", log: "waited in line at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
@@ -203,7 +203,7 @@ export const ACTIVITIES = {
   climb: { about: "going up or down a ladder", words: "climbing a ladder", clip: 0, launch: ["engine/onfoot-figure.ts#hang"] },
   // IdleLife
   feedDog: { about: "crouching to hold out food to a stray", words: "feeding a stray", clip: 0, launch: [`${ACTS}readStreetAct`] },
-  leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${READ}readOutdoor`] },
+  leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${ACTS}readStreetAct`] },
   handsInPockets: { about: "standing with both hands in the pockets", words: null, clip: 0, launch: [FIDGET] },
   stretch: { about: "stretching both arms overhead", words: "having a stretch", clip: 4.5, launch: [FIDGET] },
   checkWatch: { about: "looking at the watch", words: "checking the time", clip: 3.5, launch: [FIDGET] },
