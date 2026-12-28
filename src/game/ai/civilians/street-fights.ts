@@ -17,7 +17,7 @@ const QUIET_SPAN_SECONDS = 240;
 const FIGHTERS_REACH = 2.5;
 /** The nearest player is this far (m) from them: near enough to see it, not standing in it. */
 const ONLOOKER_NEAREST = 15;
-const ONLOOKER_FARTHEST = 60;
+const ONLOOKER_FARTHEST = 70;
 
 /** Writes where the players are into `x` and `z` and says how many; none while the police are after one of them. */
 type Onlookers = (x: Float64Array, z: Float64Array) => number;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAG, NEED, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { answerDigest, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -28,9 +28,10 @@ function liveADay(ask: boolean): { answers: string; end: string; weighed: number
   return { answers: answers.join(), end: stateDigest(state), weighed };
 }
 
-/** Whether `resident` walks where her own choice sent her: not a shift that was due, a visit that called her out, a way home from a shut place, or a named resident's story. */
+/** Whether `resident` walks where her own choice sent her: not a shift that was due, a visit that called her out, others she goes along with, a hand she is led by, a way home from a shut place, or a named resident's story. */
 function walksByChoice(state: CityState, resident: number): boolean {
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 || intAt(state, resident, RESIDENT_INT.pathCount) === 0) return false;
+  if (intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.guardian) !== NO_PLACE) return false;
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   return purpose !== NEED.work && purpose !== NEED.rest && purpose !== PURPOSE.flee;
 }

@@ -6,7 +6,7 @@ import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt } from "./civilian-aside.ts";
 import { isDwelling, isFighter, isFreePerson } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
-import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { historyLines } from "./civilian-mood.ts";
@@ -19,7 +19,7 @@ import { computeTick } from "./civilian-tick.ts";
 import type { FromCivilianWorker, TickAnswer, ToCivilianWorker } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 import type { CityState } from "./civilian-state.ts";
-import { CROWD_RESIDENTS, CROWD_SEED, newCrowd, posesDigest, shownResident } from "./civilian-crowd.test-util.ts";
+import { CROWD_RESIDENTS, newCrowd, posesDigest, shownResident } from "./civilian-crowd.test-util.ts";
 
 const map = buildFixtureMap();
 const bodega = placeNamed(map, PLACE_NAMES.bodega);
@@ -31,12 +31,12 @@ function nodeNear(x: number, z: number): number {
   return best;
 }
 
-/** The shown person nearest the door of someone standing out at it (within half the street's sight, so a call for an ambulance has a caller), else the first shown: the one the host's knock runs down. */
+/** The shown person nearest the door of someone standing out at it until the ambulance is called (within half the street's sight, so the call has a caller), else the first shown: the one the host's knock runs down. */
 function victimInSight(crowd: CivilianCrowd, tick: number): number {
   const { state, poses } = crowd;
   for (let out = 0; out < state.capacity; out++) {
     const base = out * RESIDENT_INT_STRIDE;
-    if (!isFreePerson(state, out) || !isDwelling(state, out, tick) || !isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!)) continue;
+    if (!isFreePerson(state, out) || !isDwelling(state, out, tick) || state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tickAt(secondsAt(AMBULANCE_FRAME)) || !isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!)) continue;
     const door = map.places[state.ints[base + RESIDENT_INT.place]!]!;
     for (let resident = 0; resident < poses.count; resident++) {
       if (resident !== out && poses.shown[resident] === 1 && isFreePerson(state, resident) && hypot2(poses.x[resident]! - door.doorX, poses.z[resident]! - door.doorZ) < ALARM_SIGHT / 2) return resident;
@@ -67,8 +67,14 @@ function placeOf(state: CityState, resident: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
 }
 
+/** The first city in which every event below meets somebody: one inside the bodega at the wreck, two who come to blows, and one who stands out within sight of the one run down when the ambulance is called. */
+const SEED = 157;
+
 /** Frames of a sixteenth of a crowd second (a power of two: the clock sums exactly), five minutes of them; the host's knock and wreck land at these. */
 const FRAME_SECONDS = 1 / 16;
+/** Its first frame falls a game day into the city, as old as one is when it opens: at second 0 everybody is at home. */
+const START_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
+const secondsAt = (frame: number): number => START_SECONDS + frame * FRAME_SECONDS;
 const FRAMES = 300 * 16;
 const PLAYER_FIGHT_FRAME = 60 * 16;
 const JAYWALK_FRAME = 70 * 16;
@@ -149,22 +155,22 @@ function openRun(label: string, worker?: typeof CountingWorker | typeof LateWork
   if (worker === undefined) Reflect.deleteProperty(globalThis, "Worker");
   else Object.assign(globalThis, { Worker: worker });
   const remote = CivilianRemote.open(noFailure);
-  return { label, crowd: newCrowd(map, CROWD_RESIDENTS, CROWD_SEED, remote), remote };
+  return { label, crowd: newCrowd(map, CROWD_RESIDENTS, SEED, remote), remote };
 }
 
 /** The host's log as it was heard by `frame`: the wreck, a fight with the player, a jaywalk arrest, a danger at a node, the knock, an ambulance call for the one run down, a fight of two residents and the bust of one of them, each from its own frame on and in the order of those frames, as the host's log grows: `CivilianCrowd.hear` takes only what follows the last triple it has, so an event listed before one logged earlier would be inserted, never heard. */
 function logAt(frame: number, knocked: number, fighters: readonly number[], dangerNode: number, skip = -1): Float64Array {
-  const fightSeconds = FIGHT_FRAME * FRAME_SECONDS;
-  const playerFightSeconds = PLAYER_FIGHT_FRAME * FRAME_SECONDS;
+  const fightSeconds = secondsAt(FIGHT_FRAME);
+  const playerFightSeconds = secondsAt(PLAYER_FIGHT_FRAME);
   const heard: readonly { from: number; triples: readonly number[] }[] = [
-    { from: WRECK_FRAME, triples: [EVENT_KIND.wreck, bodega, WRECK_FRAME * FRAME_SECONDS] },
+    { from: WRECK_FRAME, triples: [EVENT_KIND.wreck, bodega, secondsAt(WRECK_FRAME)] },
     { from: PLAYER_FIGHT_FRAME, triples: [EVENT_KIND.fight, fighters[2]!, playerFightSeconds, EVENT_KIND.walker, EAST, playerFightSeconds] },
-    { from: JAYWALK_FRAME, triples: [EVENT_KIND.jaywalk, fighters[3]!, JAYWALK_FRAME * FRAME_SECONDS] },
-    { from: DANGER_FRAME, triples: [EVENT_KIND.danger, dangerNode, DANGER_FRAME * FRAME_SECONDS] },
-    { from: KNOCK_FRAME, triples: [EVENT_KIND.knock, knocked, KNOCK_FRAME * FRAME_SECONDS] },
-    { from: AMBULANCE_FRAME, triples: [EVENT_KIND.ambulance, knocked, AMBULANCE_FRAME * FRAME_SECONDS] },
+    { from: JAYWALK_FRAME, triples: [EVENT_KIND.jaywalk, fighters[3]!, secondsAt(JAYWALK_FRAME)] },
+    { from: DANGER_FRAME, triples: [EVENT_KIND.danger, dangerNode, secondsAt(DANGER_FRAME)] },
+    { from: KNOCK_FRAME, triples: [EVENT_KIND.knock, knocked, secondsAt(KNOCK_FRAME)] },
+    { from: AMBULANCE_FRAME, triples: [EVENT_KIND.ambulance, knocked, secondsAt(AMBULANCE_FRAME)] },
     { from: FIGHT_FRAME, triples: [EVENT_KIND.fight, fighters[0]!, fightSeconds, EVENT_KIND.alongside, fighters[1]!, fightSeconds] },
-    { from: BUST_FRAME, triples: [EVENT_KIND.bust, fighters[0]!, BUST_FRAME * FRAME_SECONDS] },
+    { from: BUST_FRAME, triples: [EVENT_KIND.bust, fighters[0]!, secondsAt(BUST_FRAME)] },
   ];
   return Float64Array.from(heard.filter((event) => frame >= event.from && event.triples[0] !== skip).flatMap((event) => event.triples));
 }
@@ -179,7 +185,7 @@ async function runAll(runs: readonly Run[], plain: Run, without: readonly { run:
   const apart: string[] = [];
   let lastTick = -1;
   for (let frame = 1; frame <= FRAMES; frame++) {
-    const seconds = frame * FRAME_SECONDS;
+    const seconds = secondsAt(frame);
     const tick = tickAt(seconds);
     if (frame === DANGER_FRAME) {
       const crowd = runs[0]!.crowd;
@@ -203,7 +209,7 @@ async function runAll(runs: readonly Run[], plain: Run, without: readonly { run:
     for (const w of without) if (w.apart < 0 && look(w.run) !== look(runs[0]!)) w.apart = frame;
     const lone = runs[0]!.crowd.state;
     if (frame === BEFORE_HOUR_FRAME) {
-      for (let resident = 0; resident < lone.capacity; resident++) if (lone.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place] === bodega && inBodega.resident < 0) inBodega.resident = resident;
+      for (let resident = 0; resident < lone.capacity; resident++) if (lone.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place] === bodega && inBodega.resident < 0 && isDwelling(lone, resident, tick) && isFreePerson(lone, resident)) inBodega.resident = resident;
       inBodega.before = inBodega.resident < 0 ? -1 : lone.ints[inBodega.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
     }
     if (frame === AFTER_HOUR_FRAME && inBodega.resident >= 0) inBodega.after = lone.ints[inBodega.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!;
@@ -238,10 +244,10 @@ describe("given the same crowd stepped five minutes with the real worker, with n
     expect(alone.remote.usingWorker, "the lone run has no worker").toBe(false);
     expect(threaded.remote.usingWorker, "the worker run still uses it").toBe(true);
     expect(threaded.remote.traffic.heardMessages, "answers the worker sent").toBeGreaterThan(300);
-    expect(threaded.remote.traffic.lateAnswers, "answers that came after their tick was taken: only the first tick").toBeLessThanOrEqual(1);
+    expect(threaded.remote.traffic.lateAnswers, "answers that came after their tick was taken: only those of the first frame, which lives through the day before").toBeLessThanOrEqual(tickAt(START_SECONDS) + 1);
     expect(late.remote.traffic.lateAnswers, "answers that came late").toBeGreaterThan(300);
     expect(alone.crowd.state.ints[knocked.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hurt, "the knocked is hurt").toBe(FLAG.hurt);
-    expect(alone.crowd.state.closedUntilTick[bodega]!, "the bodega is shut").toBeGreaterThan(tickAt(FRAMES * FRAME_SECONDS));
+    expect(alone.crowd.state.closedUntilTick[bodega]!, "the bodega is shut").toBeGreaterThan(tickAt(secondsAt(FRAMES)));
     expect(alone.crowd.state.ints[fighters[0]! * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.custody, "the busted fighter is in custody").toBe(FLAG.custody);
     expect(alone.crowd.state.ints[fighters[1]! * RESIDENT_INT_STRIDE + RESIDENT_INT.fightTick], "the other fighter's fight ended or was ended").toBe(NEVER_TICK);
     expect(alone.crowd.state.ints[fighters[2]! * RESIDENT_INT_STRIDE + RESIDENT_INT.fightBearing], "the way the one who turned on the player faced").toBe(EAST);

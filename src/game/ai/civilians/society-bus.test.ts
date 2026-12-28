@@ -182,10 +182,12 @@ describe("given somebody who counts on a bus that is wrecked", () => {
     // Three hours may pass with nobody riding anyway: out for two days, in which somebody would.
     const until = wrecked + 2 * TICKS_PER_GAME_DAY;
     state.litter.ints[SERVICE.bus] = until;
+    // Whoever had planned on it for once it was mended counted on the three hours.
+    const planned = new Set(Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => goesByBus(state, resident)));
     let during = 0;
     let after = 0;
     runUntil(state, until + 2 * TICKS_PER_GAME_DAY, (tick) => {
-      if (tick < until) during += boarding(state, tick).length;
+      if (tick < until) during += boarding(state, tick).filter((ride) => !planned.delete(ride.resident)).length;
       else after += boarding(state, tick).length;
     });
     expect([during, after > 0], "rides while it was out, and any after").toEqual([0, true]);
