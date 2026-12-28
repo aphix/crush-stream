@@ -67,7 +67,19 @@ const NAME_INK: Readonly<Record<PlaceKind, string>> = {
 /** One printed name: where it hangs, which way it faces, the height of its letters and the widest it may run. `back` marks the second copy of a label with no front, so it reads from both sides. */
 type NameSpec = { place: number; text: string; ink: string; x: number; y: number; z: number; normalX: number; normalZ: number; em: number; maxWidth: number; back: boolean };
 
-/** Every named place inside the walls: its name over its door on its front face, kept inside the face's ends, a business's over its sign band; a place whose door another already uses stacks above it. */
+/** The flats behind the door of flat `first` as one name, as a bell board has them: "921 Tasker St #2-4". */
+function flatsName(places: readonly Place[], first: Place): string {
+  const flats = places.filter((place) => isBehind(place, first));
+  const last = flats[flats.length - 1]!;
+  return last === first ? first.name : `${first.name}-${last.name.slice(last.name.lastIndexOf("#") + 1)}`;
+}
+
+/** Whether both are flats over a business that share one street door. */
+function isBehind(place: Place, other: Place): boolean {
+  return place.host !== undefined && place.kind === PLACE_KIND.home && place.doorX === other.doorX && place.doorZ === other.doorZ;
+}
+
+/** Every named place inside the walls: its name over its door on its front face, kept inside the face's ends, a business's over its sign band; the flats behind one door have one name; any other place whose door another already uses stacks above it. */
 export function nameSpecs(places: readonly Place[]): NameSpec[] {
   const specs: NameSpec[] = [];
   const tops = new Map<string, number>();
@@ -80,13 +92,15 @@ export function nameSpecs(places: readonly Place[]): NameSpec[] {
     const baseY = business ? SHOP_SIGN.bottom + SHOP_SIGN.height + em : home ? NAME.homeY : NAME.freeY;
     const doorKey = `${place.doorX},${place.doorZ}`;
     const below = tops.get(doorKey);
+    const isFlat = isBehind(place, place);
+    if (isFlat && below !== undefined) continue;
     const y = below === undefined ? baseY : below + NAME.stackGap + (NAME.plateHeightEm * em) / 2;
     tops.set(doorKey, y + (NAME.plateHeightEm * em) / 2);
     const maxWidth = Math.min(frontWallRoom(place), NAME.maxWidth);
     const atDoor = facadeFace(place, NAME.standoff);
     const doorOut = (place.doorX - place.x) * atDoor.normalX + (place.doorZ - place.z) * atDoor.normalZ;
     const face = doorOut > drawnHalf(place.depth) - DOOR_ON_FACE ? onFrontFace(place, maxWidth, NAME.standoff) : atDoor;
-    const spec: NameSpec = { place: index, text: place.name, ink: NAME_INK[place.kind], x: face.x, y, z: face.z, normalX: face.normalX, normalZ: face.normalZ, em, maxWidth, back: false };
+    const spec: NameSpec = { place: index, text: isFlat ? flatsName(places, place) : place.name, ink: NAME_INK[place.kind], x: face.x, y, z: face.z, normalX: face.normalX, normalZ: face.normalZ, em, maxWidth, back: false };
     specs.push(spec);
     if (place.storeys === 0) specs.push({ ...spec, x: place.doorX - face.normalX * NAME.standoff, z: place.doorZ - face.normalZ * NAME.standoff, normalX: -face.normalX, normalZ: -face.normalZ, back: true });
   }

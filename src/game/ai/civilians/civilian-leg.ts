@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, OFF_STREET_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
@@ -310,11 +310,23 @@ function cornerMiter(): void {
   MITER[5] = -(ux + vx) * scale;
 }
 
-/** `legPose` for a walker the crowd shows: also false while the resident is dead or off the street run down (a knock hides them from its tick on, before any answer says so). */
+/** Whether what has `resident` off the street in this tick (`isOffStreet`) has happened yet at crowd second `seconds`, for whoever draws her: a guest, whose clock runs behind the host's, hears of it before, and sees her until then. */
+export function hasLeftStreet(state: CityState, resident: number, seconds: number): boolean {
+  let isToCome = false;
+  for (let at = 0; at < state.events.length; at++) {
+    const event = state.events[at]!;
+    if (event.subject !== resident || OFF_STREET_TICKS[event.kind] === undefined) continue;
+    if (event.seconds <= seconds) return true;
+    isToCome = true;
+  }
+  return !isToCome;
+}
+
+/** `legPose` for a walker the crowd shows: also false while the resident is dead or off the street run down (a knock hides them from its second on, before any answer says so). */
 export function legPositionAt(state: CityState, resident: number, seconds: number, out: LegPose): boolean {
   if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) return false;
   const tick = seconds * DECISION_HZ;
-  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!) return false;
+  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, seconds)) return false;
   return legPose(state, resident, seconds, out);
 }
 

@@ -3,7 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { HOUR_WEIGHTS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
-import { fillAwakeAtHomes, restWeightAt, sleepsAt } from "./society-awake.ts";
+import { fillAwakeAtHomes, lastRankAt, restWeightAt, sleepsAt } from "./society-awake.ts";
 import { buildSocietyMap, stageResident } from "./society.test-util.ts";
 
 const SEED = 17;
@@ -56,7 +56,7 @@ describe("given the society's rest weight by the hour", () => {
   it("when bedtimes are read over many residents, then none sleeps below the range, all do above it, and in between they go to bed at their own pace", () => {
     const asleepShare = (weight: number): number => {
       let asleep = 0;
-      for (let resident = 0; resident < BEDTIME_SAMPLE; resident++) if (sleepsAt(weight, resident)) asleep++;
+      for (let resident = 0; resident < BEDTIME_SAMPLE; resident++) if (sleepsAt(lastRankAt(weight), resident)) asleep++;
       return asleep / BEDTIME_SAMPLE;
     };
     expect(asleepShare(0.45), "below the range").toBe(0);

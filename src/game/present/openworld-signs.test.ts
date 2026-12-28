@@ -5,6 +5,7 @@ import { drawnHalf } from "../world/openworld/openworld-facade-solids.ts";
 import type { Building } from "../world/openworld/openworld-layout.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { type Place, PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FACE_MARGIN, isBusiness, SHOP_SIGN, ShopSigns } from "./openworld-shop-signs.ts";
 import { NAME, nameSpecs, OpenWorldSigns, type SignSight } from "./openworld-signs.ts";
 
@@ -95,11 +96,15 @@ describe("given the open world's map", () => {
   const specs = nameSpecs(map.places);
   const fronts = specs.filter((spec) => !spec.back);
 
-  it("when the names are laid out, then there is one label for each named place inside the walls and none for the backdrop beyond them", () => {
+  it("when the names are laid out, then there is one label for each named place inside the walls, one for all the flats behind a door, and none for the backdrop beyond them", () => {
     expect(map.places.some((place) => place.doorNode < 0)).toBe(true);
     expect(inside.length).toBeGreaterThan(0);
-    expect(fronts.map((spec) => spec.place).join(",")).toBe(inside.map(([index]) => index).join(","));
-    expect(fronts.map((spec) => spec.text).join("|")).toBe(inside.map(([, place]) => place.name).join("|"));
+    const isFlat = (place: Place): boolean => place.host !== undefined && place.kind === PLACE_KIND.home;
+    const named = inside.filter(([, place], at) => !isFlat(place) || !inside.slice(0, at).some(([, other]) => isFlat(other) && other.doorX === place.doorX && other.doorZ === place.doorZ));
+    expect(inside.length - named.length, "control: flats that share a door with another").toBeGreaterThan(0);
+    expect(fronts.map((spec) => spec.place).join(",")).toBe(named.map(([index]) => index).join(","));
+    expect(fronts.map((spec) => spec.text.replace(/-\d+$/, "")).join("|")).toBe(named.map(([, place]) => place.name).join("|"));
+    expect(fronts.map((spec) => spec.text), "three flats over the bodega").toContain("840 Morris St #2-4");
   });
 
   it("when a building's name is placed, then it hangs on the street face with the door under it: a home's under the ground storey, a business's over its sign band", () => {

@@ -194,7 +194,8 @@ export class CrowdSeparation {
     const distance = Math.sqrt(distanceSquared);
     const relativeX = this.velocityX[first]! - this.velocityX[second]!;
     const relativeZ = this.velocityZ[first]! - this.velocityZ[second]!;
-    const relativeSpeed = hypot2(relativeX, relativeZ);
+    // No call: with few pairs in reach V8 does not inline one, and boxes its numbers every frame.
+    const relativeSpeed = Math.sqrt(relativeX * relativeX + relativeZ * relativeZ);
     const at = this.pairCount++;
     this.pairFirst[at] = first;
     this.pairSecond[at] = second;
