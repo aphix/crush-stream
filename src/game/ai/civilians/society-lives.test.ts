@@ -22,6 +22,7 @@ import { crimeKindOf } from "./society-crime.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
 import { isExpecting } from "./society-family.ts";
 import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
+import { GROUP } from "./society-groups.ts";
 import { schoolOutTick } from "./society-school.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
@@ -307,6 +308,9 @@ describe("given a city at three in the night", () => {
       runTo(state, tickOfHour(state, 1, 20));
       // Asked in the evening: the day's chances at midnight make a criminal, or an honest man of one, who is out already.
       const late = new Set(peopleOf(state).filter((resident) => keepsLateHours(state, resident, state.nextTick)));
+      // Out with friends still at one: their evening ends together, maybe with a race to the door of whoever leads, and each goes home from there.
+      runTo(state, tickOfHour(state, 2, 1));
+      for (const resident of peopleOf(state)) if (intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.friends && ageOf(state, resident, 2) >= ADULT_AGE) late.add(resident);
       runTo(state, three + 1);
       for (const resident of peopleOf(state)) if (keepsLateHours(state, resident, three)) late.add(resident);
       const reading = new ActivityReading();
