@@ -524,11 +524,11 @@ Thirty game days in plain Node, three seeds each, with **half of those arrested 
 
 | People | Held at noon, mean (most) | Longest hold | Sacked for it | Evicted | Taken in | Sent away | No home, first day | No home, day 30 |
 |---|---|---|---|---|---|---|---|---|
-| 60 | 0.1 to 0.2 (1) | 2.5 days | 0 | 0 | 0 to 1 | 0 | 1 | 0 |
-| 150 | 0.5 to 0.8 (2) | 3.3 days | 1 | 0 to 1 | 0 to 3 | 0 | 3 | 0 |
-| 300 | 1.1 to 2.3 (5) | 3.4 days | 4 to 6 | 0 to 1 | 1 to 4 | 0 | 6 | 0 to 1 (0.3 %) |
+| 60 | 0.1 to 0.2 (1) | 2.5 days | 0 | 0 to 2 | 0 to 1 | 0 | 1 | 0 to 1 (1.6 %) |
+| 150 | 0.3 to 0.8 (4) | 3.3 days | 2 | 0 to 3 | 2 to 4 | 0 | 3 | 0 to 1 (0.7 %) |
+| 300 | 1.3 to 2.4 (5) | 5.5 days | 1 to 5 | 0 to 5 | 6 to 10 | 0 | 6 | 0 to 3 (1.0 %) |
 
-The aim for the second pass: at 150 people somebody loses the flat about once in a game week; it is about once in three months now that every wage can pay a home. The knob for it is `WAGE`.
+At 150 people somebody loses the flat about once in a game week (28 times in six cities of 30 days: 8 out on the street, 20 taken in), and nobody is out of work more often for it. The knobs are `WAGE` and `DAYS_ALLOWED`: with a wage of 3 and three days it was once in a month.
 
 **Children.** With six parents a day taken in for a mugging at 150 people (30 days, three seeds) no child was alone at home for an hour, 61 to 74 stays with others began, and none was away for a day while a parent's home could have her. Before `grownUpAt` left out whoever is in custody it was 1,900 to 3,200 hours alone.
 

@@ -9,8 +9,8 @@ import { childrenElsewhere, homeFor, isOnWayHome, moveHome } from "./society-fam
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
 import { hasMissedShift, staysAway } from "./society-work.ts";
 
-/** Coins for a day at work, and a day's pension. A week of either is more than the `RENT` a home costs a week. */
-const WAGE = 3;
+/** Coins for a day at work, and a day's pension. A week of either is more than the `RENT` a home costs a week, by so little that who misses a day or two of it, or has just lost her job, may be behind. */
+const WAGE = 2;
 const PENSION = 2;
 /** What somebody puts by at most: this many rents (whoever has a wage can pay a home), and as many again as this for the most disciplined. The rest is spent. */
 const PUT_BY_RENTS = 1;
@@ -18,7 +18,7 @@ const PUT_BY_LEAN = 2;
 /** A home's rent is due once in so many days; which day is the home's own. */
 const RENT_DAYS = 7;
 /** So many days after the warning, whoever has no children at home is out. */
-const DAYS_ALLOWED = 3;
+const DAYS_ALLOWED = 2;
 /** A friend this generous has room for somebody who has lost her home; family has whatever they are like. */
 const OPEN_DOOR = 0.6;
 
