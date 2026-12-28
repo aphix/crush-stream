@@ -8,6 +8,7 @@ import { FACE_HEIGHT_M, KIND_RANGE } from "../present/civilian-gaze-constants.ts
 import { blankSenses, type GazeCar, type GazeSenses } from "../present/civilian-gaze-table.ts";
 import { activeGround } from "../world/ground.ts";
 import { PLACE_KIND, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
 
 /** A wall hit turns heads from this closing speed (m/s) and draws full interest from `CRASH_FULL_SPEED` (tuned by feel: under the brain's 8 m/s wreck, as a look costs less than an alarm). */
@@ -23,7 +24,7 @@ const GLANCED_KINDS = new Set<number>([PLACE_KIND.work, PLACE_KIND.food, PLACE_K
 /** What gaze needs of the engine: the cars, the player on foot (false in a car) and the buildings' line of sight (absent: none blocks). */
 type GazePorts = {
   cars(): readonly GazeCar[];
-  foot(out: { x: number; z: number; velocityX: number; velocityZ: number }): boolean;
+  foot(out: { x: number; y?: number; z: number; velocityX: number; velocityZ: number }): boolean;
   lineOfSight: LineOfSight | null;
 };
 
@@ -63,7 +64,7 @@ export class OpenWorldGaze {
   private readonly senses = blankSenses();
   /** The gazes of the arts that `follow` the crowd's senses: pulsed with it. */
   private readonly followers: CrowdGaze[] = [];
-  private readonly foot = { x: 0, z: 0, velocityX: 0, velocityZ: 0 };
+  private readonly foot = { x: 0, y: 0, z: 0, velocityX: 0, velocityZ: 0 };
   private readonly placeMeeting: Meeting = { index: -1, along: 0 };
   private sinceCrash = CRASH_PULSE_GAP_S;
 
@@ -94,7 +95,7 @@ export class OpenWorldGaze {
     senses.player = this.ports.foot(this.foot);
     if (senses.player) {
       senses.playerX = this.foot.x;
-      senses.playerY = activeGround().heightAt(this.foot.x, this.foot.z) + FACE_HEIGHT_M;
+      senses.playerY = this.faceY();
       senses.playerZ = this.foot.z;
     }
     this.gaze.update(poses, wallDt, senses);
@@ -118,7 +119,12 @@ export class OpenWorldGaze {
   /** The player on foot fired: everyone in earshot looks his way. */
   noteShot(): void {
     if (!this.ports.foot(this.foot)) return;
-    this.pulse(STIMULUS.gunshot, this.foot.x, activeGround().heightAt(this.foot.x, this.foot.z) + FACE_HEIGHT_M, this.foot.z, KIND_RANGE[STIMULUS.gunshot]!, 1);
+    this.pulse(STIMULUS.gunshot, this.foot.x, this.faceY(), this.foot.z, KIND_RANGE[STIMULUS.gunshot]!, 1);
+  }
+
+  /** How high (m) the face of the player on foot is: over the ground, or over his feet where they are higher (a roof, a ladder). */
+  private faceY(): number {
+    return FACE_HEIGHT_M + Math.max(activeGround().heightAt(this.foot.x, this.foot.z), this.foot.y - TORSO_ABOVE_FEET);
   }
 
   /** A pulse every gaze hears: the crowd's and its followers'. */

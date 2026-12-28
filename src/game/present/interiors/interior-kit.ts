@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FURNISHING, ROOM_LOOK, type Furnishing, type FurnishingKind } from "../../world/openworld/interior-kinds.ts";
+import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
 import { cyl, type Piece } from "../prefab-pieces.ts";
 import { brick } from "./interior-brick.ts";
@@ -132,6 +133,16 @@ const poolTable: Maker = (piece, look, _kind, out) => {
   }
 };
 
+const ladder: Maker = (piece, _look, _kind, out) => {
+  const rail = 0.05;
+  for (const side of [-1, 1]) out.solid.push([part(rail, piece.height, rail, 0, 0, side * (piece.width - rail) / 2), STEEL]);
+  for (let up = LADDER.rung; up < piece.height; up += LADDER.rung) out.solid.push([part(0.035, 0.035, piece.width - rail, 0, up - 0.0175, 0), STEEL]);
+};
+
+const hatchway: Maker = (piece, look, _kind, out) => {
+  out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.trim], [part(piece.depth - 2 * TRIM, 0.01, piece.width - 2 * TRIM, 0, -0.01, 0), BLACK]);
+};
+
 const jukebox: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.accent]);
   out.glow.push([part(0.02, 0.9, piece.width - 0.15, piece.depth / 2, 0.3, 0), 0xffb347]);
@@ -183,6 +194,8 @@ const lamp: Maker = (piece, _look, _kind, out) => {
 };
 
 const MAKERS: Record<FurnishingKind, Maker> = {
+  ladder,
+  hatchway,
   counter,
   backShelf,
   gondola,

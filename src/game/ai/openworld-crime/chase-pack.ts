@@ -4,9 +4,9 @@ import { idleDrive } from "../../vehicle/car-drive.ts";
 import type { HunterWorld } from "../cop-brain.ts";
 import { type AiCar, blankAiCar } from "../derby-ai.ts";
 import { HUNT, type HunterBrain } from "../hunter.ts";
-import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
-import { BRAKE_SECONDS, CAR_AVOID_DECEL, CAR_AVOID_SWATH, PATROL_SLOTS } from "./crime-constants.ts";
+import { PATROL_SLOTS } from "./crime-constants.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
+import { brakeForPeople } from "./pursuit-driver.ts";
 
 /** Most people the pack hunts at once. */
 export const QUARRIES = 4;
@@ -128,14 +128,7 @@ export class ChasePack {
     copyCar(self, view);
     for (let at = 0; at < QUARRIES; at++) if (this.hunted[at] === 1 && this.quarryCar[at]! >= 0) copyCar(cars[this.quarryCar[at]!]!, this.views[at]!);
     const out = this.brain.think(view, this.views, dt);
-    const speed = hypot2(self.vx, self.vz);
-    const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL);
-    const clear = this.street.clearOfPeople(self.x, self.z, self.yaw, look, CAR_AVOID_SWATH);
-    if (clear < look && speed > Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP))) {
-      out.throttle = 0;
-      out.boost = false;
-      out.brake = 1;
-    }
+    brakeForPeople(this.street, self, out);
     return out;
   }
 

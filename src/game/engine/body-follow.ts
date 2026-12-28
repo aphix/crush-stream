@@ -15,6 +15,8 @@ export const CATCH_UP = 2.5;
 export const FASTEST = 3.5;
 /** A body this far (m) from its target is not walked to it: it is stood or moved there at once. */
 export const SNAP_M = 3;
+/** Nor one this far (m) over or under it: he is on a roof or a landing. More than a stoop or a jump takes him. */
+const SNAP_UP_M = 1.8;
 /** A record is read at most this far (s) off the host's moment: the interpolation delay and one lost frame. */
 export const BODY_EXTRAPOLATE_S = 0.25;
 /** A torso stands this far (m) over its feet. */
@@ -79,7 +81,7 @@ export function followAnchor(host: BodyHost, slot: number, target: BodyMotion, c
     }
     return FOLLOW.kept;
   }
-  if (gap > SNAP_M) return FOLLOW.restand;
+  if (gap > SNAP_M || Math.abs(dy) > SNAP_UP_M) return FOLLOW.restand;
   if (!up) {
     host.getUp(slot);
     return FOLLOW.kept;

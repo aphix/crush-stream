@@ -181,12 +181,12 @@ describe("given the real engine in the open world and the player's car running a
     const crowd = world()["crowd"]!;
     const slot = world()["bodies"]!.slotOf(resident);
     expect(ragdolls().walkers[slot]!.state, "she is on her feet before").toBe("stand");
-    const thrownBefore = ragdolls().outNow().dummies.filter((out) => out.state === null).length;
     const car = rig.cars()[0]!;
     expect(aimCar(resident, RUN_UP_MPS), "the car is stood in the street, aimed").toBe(true);
     rig.hold("KeyW", RUN_S);
     expect(ragdolls().walkers[slot]!.state, "her body went down").not.toBe("stand");
-    expect(ragdolls().outNow().dummies.filter((out) => out.state === null).length, "figures thrown (dummies no walker's motors hold): none more than before the hit").toBe(thrownBefore);
+    // Whoever else the car meets on its way may fly as a figure of her own.
+    expect(world()["shared"]!.dummy(resident), "the slot of a figure thrown for her").toBe(-1);
     const torso = { x: 0, y: 0, z: 0 };
     const dummy = ragdolls().outNow().dummies.find((out) => out.slot === slot)!;
     torso.x = dummy.x;

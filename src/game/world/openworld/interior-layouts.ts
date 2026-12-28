@@ -1,5 +1,6 @@
 import { flightHead, type Draft } from "./interior-draft.ts";
 import { FURNISHING, OPENING, PARTITION, TURN, type Opening, type Rect, type Stairs } from "./interior-kinds.ts";
+import { LADDER, ROOF_KIT } from "./openworld-roofs.ts";
 
 /*
  * Positions are plan metres: `deep` from the street wall inward, `across` from the centre line. A piece's `facing` is the way its front points; a seat faces that way.
@@ -103,6 +104,15 @@ function layoutRowhomeUpper(d: Draft, level: number, left: number, right: number
     d.put("desk", level, 7, right - 0.45, toLeft);
     d.put("deskChair", level, 7, right - 1.25, toRight);
   }
+}
+
+/** The ladder in a rowhome's top room under the roof's hatch, and the dark of the open hatch in the ceiling over it. */
+export function layoutRoofLadder(d: Draft): void {
+  const { x, back, half } = ROOF_KIT.hatch;
+  const top = d.floors.length - 1;
+  const ceiling = d.ceilingOf(top) - d.floors[top]!;
+  d.put("ladder", top, back + half - LADDER.off / 2, -x, toStreet, { height: ceiling });
+  d.put("hatchway", top, back, -x, toStreet, { lift: ceiling - FURNISHING.hatchway.height });
 }
 
 /**

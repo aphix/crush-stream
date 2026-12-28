@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Undo2, Zap } from "lucide-react";
+import { ArrowUpFromLine, Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Undo2, Zap } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { PedalStrip } from "@/components/touch-strip";
@@ -127,6 +127,11 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
   const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
   return (
     <div className="flex flex-col items-center gap-2">
+      {foot.out ? (
+        <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
+          <ArrowUpFromLine />
+        </PadButton>
+      ) : null}
       {foot.arms !== null ? (
         <div className="relative">
           <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>

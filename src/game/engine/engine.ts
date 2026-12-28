@@ -86,7 +86,7 @@ import { LitterArt } from "../present/litter-art.ts";
 import { ServiceShells } from "../present/service-shells.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING, type BodyMotion } from "../net/body-codec.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
@@ -99,6 +99,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
 import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
@@ -747,6 +748,7 @@ export class CrashEngine extends EngineGarage {
       foot: (out) => {
         if (!this.ragdolls.torso(WALKER_SLOT, _v, _footVelocity)) return false;
         out.x = _v.x;
+        out.y = _v.y;
         out.z = _v.z;
         out.velocityX = _footVelocity.x;
         out.velocityZ = _footVelocity.z;
@@ -966,7 +968,7 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        const interiors = new InteriorSet(map);
+        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
         this.scene.add(interiors.group);
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
@@ -1626,7 +1628,9 @@ export class CrashEngine extends EngineGarage {
   private poseHandGun(dt: number): void {
     const { arms, hands, interact } = this.onFoot;
     this.openWorld.armsHeld(hands.held);
-    this.openWorld.ownDoes(interact.does(), interact.at);
+    const { walker } = this.ragdolls;
+    const leaps = walker.state === "leap";
+    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
     const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;

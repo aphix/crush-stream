@@ -88,11 +88,12 @@ describe("given traffic rebuilt on the same sight field (a new crowd key mid-ses
     const field = quietField();
     const before = makeTraffic(field, { movers: 2, kerb: 2 });
     const ridden = field.cars[2]!;
-    ridden.stand(0, 0, 0);
+    field.ports.place(2, 0, 0, 0, 0);
     field.ridden.add(2);
     before.dispose();
+    expect(ridden.group.visible, "on the street once the old city is gone").toBe(true);
     const after = makeTraffic(field, { movers: 2, kerb: 2 });
-    expect(ridden.stored, "put away").toBe(false);
+    expect(ridden.group.visible, "on the street once the new one has started").toBe(true);
     expect(after.owns(2), "the new pool's").toBe(false);
   });
 });
