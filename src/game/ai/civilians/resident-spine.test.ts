@@ -149,7 +149,7 @@ describe("given the spine's rows, the purpose and venue rules the society applie
 
   it("when a customer comes in, then she sits and buys at a counter where the hand-kept venue rules said, in their default hours", () => {
     const venues = codes.slice(0, 16);
-    expect(firstMismatch(venues.map((venue) => isSeatedVenue(venue)), venues.map((venue) => [V.coffee, V.bar, V.diner, LIFE_VENUE.school, TENANT_VENUE.club, TENANT_VENUE.redLamp].includes(venue))), "seated venues").toBeUndefined();
+    expect(firstMismatch(venues.map((venue) => isSeatedVenue(venue)), venues.map((venue) => [V.coffee, V.bar, V.diner, LIFE_VENUE.school, TENANT_VENUE.club, TENANT_VENUE.cardRoom, TENANT_VENUE.redLamp].includes(venue))), "seated venues").toBeUndefined();
     expect(firstMismatch(venues.map((venue) => isCounterVenue(venue)), venues.map((venue) => [V.coffee, V.bar, V.diner, V.shop, V.supermarket, TENANT_VENUE.club, TENANT_VENUE.redLamp].includes(venue))), "counter venues").toBeUndefined();
     expect(firstMismatch(Object.values(VENUES).map((row) => (row.hours === null ? "always" : row.hours.join("-"))), [...OLD_DEFAULT_HOURS, [9, 15], null, ...TENANT_HOURS, [7, 21], [9, 18], [7, 20]].map((hours) => (hours === null ? "always" : hours.join("-")))), "default hours by venue").toBeUndefined();
   });

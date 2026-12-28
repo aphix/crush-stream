@@ -148,13 +148,14 @@ describe("given the landmarks", () => {
     expect(lots.buildings.some((building) => building.style === `church${SIDE_DOOR_MARK}` && building.enterable === true), "a building of the church's style one can walk into").toBe(true);
   });
 
-  it("when the programme is read, then a modern four-storey infill two lots wide stands among the houses as a home with no interior", () => {
+  it("when the programme is read, then a modern four-storey infill two lots wide stands among the houses as a home, its flats and the studio inside, with its one street door at the end of its front", () => {
     expect(infill, "the infill").toBeDefined();
     expect(infill!.style, "style").toBe("infill");
     expect(infill!.kind, "kind").toBe(PLACE_KIND.home);
     expect(infill!.storeys, "storeys").toBe(4);
-    expect(infill!.interior, "interior").toBeUndefined();
+    expect(infill!.interior, "interior").toBe("lofts");
+    expect(infill!.sideDoor, "its street door is the one cut in the front").toBe(true);
     expect(Math.round(infill!.width / lots.geometry.lotFrontage), "lots wide").toBe(2);
-    expect(lots.buildings.find((building) => building.style === "infill")!.height, "height").toBeCloseTo(buildingHeight(4, false), 9);
+    expect(lots.buildings.find((building) => building.style === `infill${SIDE_DOOR_MARK}`)!.height, "height").toBeCloseTo(buildingHeight(4, false), 9);
   });
 });

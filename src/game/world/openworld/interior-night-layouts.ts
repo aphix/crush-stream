@@ -1,6 +1,6 @@
 import { flightHead, type Draft } from "./interior-draft.ts";
-import { FURNISHING, PARLOR_CEILING, PARTITION, PARTY_WALL, PICTURE_LIFT, SIDE_FLOOR_Y, SIDE_STRIP, STREET_SKIN, streetDoorways, STRIP_HOST_WALL, STRIP_WALL, TURN, type Rect, type Stairs } from "./interior-kinds.ts";
-import { doorway, LOW_TABLE } from "./interior-layouts.ts";
+import { CARD_ROOM, FURNISHING, PARLOR_CEILING, PARTITION, PARTY_WALL, PICTURE_LIFT, SHELL_WALL, SIDE_FLOOR_Y, SIDE_STRIP, STREET_SKIN, streetDoorways, STRIP_HOST_WALL, STRIP_WALL, TURN, type Rect, type Stairs } from "./interior-kinds.ts";
+import { doorway, LOW_TABLE, SIDE_STAIR_FOOT as LANDING } from "./interior-layouts.ts";
 
 /*
  * The rooms of their own in the shops' buildings: a side door at the far end of the front, a stair in a strip along the party wall, and the room it leads to. Positions are plan metres, as in `interior-layouts.ts`.
@@ -13,9 +13,6 @@ const STRIP_WALL_ACROSS = SIDE_STRIP.across + STRIP_HOST_WALL + STRIP_WALL / 2;
 export const LINING = 0.02;
 /** The strip's street wall: its inner face stands `LINING` and a bit past the building's (m deep). */
 export const STRIP_FRONT = 0.35;
-/** The floor inside the side door before the stair begins ends this deep (m). */
-const LANDING = 1.25;
-
 /** The strip across the plan, from its wall's shop side to the building's edge. */
 const stripRect = (d: Draft, deep0: number, deep1: number): Rect => ({ deep0, deep1, across0: SIDE_STRIP.across, across1: d.width / 2 });
 
@@ -28,6 +25,37 @@ function wallInEntry(d: Draft, end: number): void {
   d.spineWall(d.street, STRIP_WALL_ACROSS, STRIP_FRONT, end, [], true, STRIP_WALL);
   d.spineWall(d.street, d.half - LINING / 2, STRIP_FRONT, end, [], true, LINING);
   d.crossWall(d.street, end + PARTITION / 2, SIDE_STRIP.across, d.width / 2, [], true);
+}
+
+/** The card room's table, how far a player's chair stands off its two long sides and its ends (m), and the bar at the end away from the door, with the floor before it left free. */
+const CARD_TABLE = { deep: 13.45, across: 2.9, sides: 0.7, ends: 1.25 } as const;
+const CARD_CHAIRS = [-0.65, 0, 0.65] as const;
+const CARD_BAR = { deep: 13.2, across: -1.6, length: 2.2 } as const;
+const CARD_LIGHT = 0xffd08a;
+
+/** The card room behind the laundry: a bare passage from the steel door along the party wall, and at its end a long table under two low lamps, and a small bar. */
+export function layoutCards(d: Draft): void {
+  const end = d.back - LINING;
+  const { deep: front, left } = CARD_ROOM;
+  for (const rect of [stripRect(d, STREET_SKIN, front), { deep0: front, deep1: d.depth - STREET_SKIN, across0: left, across1: d.width / 2 }]) {
+    d.slab(0, SIDE_FLOOR_Y, [], true, rect);
+    d.slab(d.topCeiling, d.topCeiling + LINING, [], true, rect);
+  }
+  d.crossWall(0, (STREET_SKIN + STRIP_FRONT) / 2, SIDE_STRIP.across, d.width / 2, streetDoorways(d.kind, d.width), true, STRIP_FRONT - STREET_SKIN);
+  d.spineWall(0, STRIP_WALL_ACROSS, STRIP_FRONT, front + STRIP_WALL, [], true, STRIP_WALL);
+  d.spineWall(0, d.half - LINING / 2, STRIP_FRONT, end, [], true, LINING);
+  d.crossWall(0, front + STRIP_WALL / 2, left, STRIP_WALL_ACROSS, [], true, STRIP_WALL);
+  d.spineWall(0, left + STRIP_WALL / 2, front, end, [], true, STRIP_WALL);
+  d.crossWall(0, end + (LINING + SHELL_WALL) / 2, left, d.width / 2, [], true, SHELL_WALL + LINING);
+  d.put("cardTable", 0, CARD_TABLE.deep, CARD_TABLE.across, toStreet);
+  for (const side of [-1, 1]) {
+    for (const along of CARD_CHAIRS) d.put("chair", 0, CARD_TABLE.deep + side * CARD_TABLE.sides, CARD_TABLE.across + along, side === 1 ? toStreet : toBack);
+    d.put("chair", 0, CARD_TABLE.deep, CARD_TABLE.across + side * CARD_TABLE.ends, side === 1 ? toLeft : toRight);
+    d.put("lamp", 0, CARD_TABLE.deep, CARD_TABLE.across + side * 0.5, toStreet, { lift: 2, tint: CARD_LIGHT });
+  }
+  d.put("counter", 0, CARD_BAR.deep, CARD_BAR.across, toRight, { width: CARD_BAR.length, serves: true });
+  d.lamp(0, 1, d.half - LANE_CENTRE);
+  d.lamp(0, 7, d.half - LANE_CENTRE);
 }
 
 /** The Pit's room: its front and back walls' inner faces (m deep), as far as the sunk ground under the garage is level, and how thick they are. */

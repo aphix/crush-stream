@@ -73,7 +73,7 @@ type FacadeWindow = { face: FacadeFace; along0: number; along1: number; y0: numb
 type DrawnFootprint = { halfWidth: number; depth: number };
 
 /** A share `f` of a face's width (0 where its picture starts, u growing to the viewer's right) as a plan coordinate along it. */
-export function alongOf(face: FacadeFace, f: number, foot: DrawnFootprint): number {
+function alongOf(face: FacadeFace, f: number, foot: DrawnFootprint): number {
   if (face === FACADE_FACE.street) return foot.halfWidth - 2 * f * foot.halfWidth;
   if (face === FACADE_FACE.back) return -foot.halfWidth + 2 * f * foot.halfWidth;
   return face === FACADE_FACE.plusAcross ? foot.depth * (1 - f) : foot.depth * f;

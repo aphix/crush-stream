@@ -84,10 +84,10 @@ const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style:
 
 /**
  * Two landmarks from the owner's Philadelphia photographs (`refs/philly/02`): a rough-stone church three lots wide, and a modern four-storey infill two lots wide, white and grey with tall vertical
- * bays over a brick base. The church is a hangout with its nave inside (people sit in its pews), the infill a home with no rooms.
+ * bays over a brick base. The church is a hangout with its nave inside (people sit in its pews), the infill the lofts: flats, and a studio on the top floor.
  */
 const CHURCH: Venue = { name: "St. Brendan's Church", style: "church", kind: PLACE_KIND.hangout, sector: SECTOR.worship, lots: 3, shopGround: false, storeys: 3, hours: [7, 20], interior: "church", ownHeight: true };
-const INFILL: Venue = { name: "Moore Street Lofts", style: "infill", kind: PLACE_KIND.home, sector: SECTOR.residential, lots: 2, shopGround: false, storeys: 4 };
+const INFILL: Venue = { name: "Moore Street Lofts", style: "infill", kind: PLACE_KIND.home, sector: SECTOR.residential, lots: 2, shopGround: false, storeys: 4, ownHeight: true, interior: "lofts" };
 /** The school, across Moore St from the park, in an office's brick and glass. */
 const SCHOOL: Venue = { ...SHOP, name: PLACE_NAMES.school, style: "office", kind: PLACE_KIND.work, sector: SECTOR.education, hours: [9, 15], interior: "school" };
 
@@ -152,12 +152,10 @@ export const SIDE_PLACES: readonly SidePlace[] = [
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;
 
-/** A home or trade inside another place's building; `door` is how far (m) in from one end of the front its street door is wanted, under 0 from the other: it takes the solid wall nearest there (`streetDoorOf`). One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`), wherever `door` is. */
-export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; door: number; name?: string; hours?: Hours; interior?: InteriorKind };
+/** A home or trade inside another place's building. One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`). */
+export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; name?: string; hours?: Hours; interior?: InteriorKind };
 
-/** A door of its own is wanted this far (m) in from the end of the front. */
-const SIDE_DOOR = 0.75;
-const flatsOver = (building: string, levels: readonly number[], door = SIDE_DOOR): Unit[] => levels.map((level) => ({ in: building, kind: PLACE_KIND.home, sector: SECTOR.residential, level, door }));
+const flatsOver = (building: string, levels: readonly number[]): Unit[] => levels.map((level) => ({ in: building, kind: PLACE_KIND.home, sector: SECTOR.residential, level }));
 
 /** Upper floors, cellars and back rooms: a flat on every floor over a shop that nothing else has taken. */
 export const UNITS: readonly Unit[] = [
@@ -175,11 +173,11 @@ export const UNITS: readonly Unit[] = [
   ...flatsOver(BARBER.name, [2]),
   ...flatsOver(GARAGE.name, [1, 2]),
   ...flatsOver(INFILL.name, [0, 1, 2]),
-  { in: INFILL.name, kind: PLACE_KIND.work, sector: SECTOR.art, level: 3, door: -SIDE_DOOR, name: PLACE_NAMES.studio, hours: [11, 23] },
-  { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4], interior: "club" },
-  { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, door: -SIDE_DOOR, name: PLACE_NAMES.cardRoom, hours: [20, 4] },
-  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
-  { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter, interior: "shelter" },
+  { in: INFILL.name, kind: PLACE_KIND.work, sector: SECTOR.art, level: 3, name: PLACE_NAMES.studio, hours: [11, 23] },
+  { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, name: PLACE_NAMES.club, hours: [21, 4], interior: "club" },
+  { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, name: PLACE_NAMES.cardRoom, hours: [20, 4], interior: "cards" },
+  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
+  { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, name: PLACE_NAMES.shelter, interior: "shelter" },
 ];
 
 /** The houses with a studio in their top front room: whoever works at Top Light Studio lives in one (`findWorkplace`). */

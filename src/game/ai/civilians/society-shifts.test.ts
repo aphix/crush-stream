@@ -64,8 +64,8 @@ describe("given the neighbourhood's workplaces with opening hours (coffee from 6
 /** The share of the open quarter hours at the city's counters with a clerk at a spot, over them all and over each place's first three hours. */
 function countersServed(seed: number, days: number): { all: number; early: number } {
   const state = createCityState(seed, map, RESIDENTS);
-  // The police station has a counter and employs nobody.
-  const counters = [...map.places.keys()].filter((place) => state.venues.clerkCount[place]! > 0 && state.venues.opensAt[place]! >= 0);
+  // The police station has a counter and employs nobody; nobody is served at the church's altar, and the card room's staff play at its table and stand at its door.
+  const counters = [...map.places.keys()].filter((place) => state.venues.clerkCount[place]! > 0 && state.venues.opensAt[place]! >= 0 && !["church", "cards"].includes(map.places[place]!.interior!));
   const open = [0, 0];
   const served = [0, 0];
   for (let tick = 0; tick < days * TICKS_PER_GAME_DAY; tick++) {
@@ -107,7 +107,7 @@ describe("given five new cities of a desktop's residents", () => {
     for (const seed of [5, 7, 11, 17, 29]) {
       const state = createCityState(seed, map, RESIDENTS);
       for (let place = 0; place < map.places.length; place++) {
-        if (state.venues.clerkCount[place] === 0 || state.venues.opensAt[place]! < 0) continue;
+        if (state.venues.clerkCount[place] === 0 || state.venues.opensAt[place]! < 0 || map.places[place]!.interior === "church") continue;
         expect(state.headcount[place], `staff of ${map.places[place]!.name} (seed ${seed})`).toBeGreaterThanOrEqual(3);
       }
     }

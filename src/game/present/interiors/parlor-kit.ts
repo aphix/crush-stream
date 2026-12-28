@@ -91,4 +91,15 @@ const roomDoor: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(0.05, 0.03, 0.12, front + TRIM, 0.95, piece.width / 2 - 0.18), GOLD], ...strokeText(piece.label ?? "", 0.12, 0.16, 0.022, front + 2 * PROUD).map((stroke): [THREE.BufferGeometry, number] => [stroke.translate(0, 1.6, 0), GOLD]));
 };
 
-export const PARLOR_MAKERS = { reception, piano, chandelier, fringeLamp, sconce, drape, rug, picture, roomDoor } as const satisfies Partial<Record<FurnishingKind, Maker>>;
+/** Six brass letter boxes on a board, a name card on each. */
+const mailBoxes: Maker = (piece, look, _kind, out) => {
+  const front = piece.depth / 2;
+  const [wide, high] = [piece.width / 3, piece.height / 2];
+  out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.wood]);
+  for (let box = 0; box < 6; box++) {
+    const [y, z] = [Math.floor(box / 3) * high, ((box % 3) - 1) * wide];
+    out.solid.push([part(PROUD, high - 0.04, wide - 0.03, front + PROUD / 2, y + 0.02, z), GOLD], [part(PROUD, 0.012, wide - 0.08, front + PROUD, y + high - 0.07, z), BLACK], [part(PROUD, 0.03, 0.09, front + PROUD, y + 0.06, z), WHITE]);
+  }
+};
+
+export const PARLOR_MAKERS = { reception, piano, chandelier, fringeLamp, sconce, drape, rug, picture, roomDoor, mailBoxes } as const satisfies Partial<Record<FurnishingKind, Maker>>;

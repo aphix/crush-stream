@@ -5,7 +5,6 @@ import { drawnHalf } from "../world/openworld/openworld-facade-solids.ts";
 import type { Building } from "../world/openworld/openworld-layout.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
-import { hasOwnDoor } from "../world/openworld/street-doors.ts";
 import { type Place, PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FACE_MARGIN, isBusiness, SHOP_SIGN, ShopSigns } from "./openworld-shop-signs.ts";
 import { NAME, nameSpecs, OpenWorldSigns, type SignSight } from "./openworld-signs.ts";
@@ -117,8 +116,11 @@ describe("given the open world's map", () => {
       expect(Math.abs(doorAlong), place.name).toBeLessThanOrEqual(spec.maxWidth / 2);
       expect((spec.x - place.x) * spec.normalX + (spec.z - place.z) * spec.normalZ, place.name).toBeCloseTo(drawnHalf(place.depth) + NAME.standoff, 3);
       // Flats whose people use the building's own door have their name over the building's.
-      const isUnderBusiness = place.host !== undefined && !hasOwnDoor(place, map.places[place.host]!);
-      if (isBusiness(place) || isUnderBusiness) expect(spec.y, place.name).toBeGreaterThan(SHOP_SIGN.bottom + SHOP_SIGN.height);
+      const host = place.host === undefined ? undefined : map.places[place.host]!;
+      const isUnderBuilding = host !== undefined && place.doorX === host.doorX && place.doorZ === host.doorZ;
+      // The flats of a building that is a home itself have their name right over its own.
+      if (isUnderBuilding && !isBusiness(host)) expect(spec.y, place.name).toBeCloseTo(fronts.find((other) => other.place === place.host)!.y + NAME.stackGap + NAME.plateHeightEm * NAME.homeEm, 6);
+      else if (isBusiness(place) || isUnderBuilding) expect(spec.y, place.name).toBeGreaterThan(SHOP_SIGN.bottom + SHOP_SIGN.height);
       else {
         expect(spec.y, place.name).toBeGreaterThan(DOOR_TOP);
         expect(spec.y, place.name).toBeLessThan(GROUND_STOREY);

@@ -107,8 +107,9 @@ export function findWorkplace(state: CityState, resident: number, day: number, d
   let fewest = Infinity;
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
-    // A church's altar has a clerk's spots, but nobody waits to be served there.
-    const serves = state.venues.clerkCount[place]! > 0 && state.venues.venueOf[place] !== VENUE.church;
+    // A church's altar and the card room's bar have a clerk's spots, but nobody waits to be served there.
+    const venue = state.venues.venueOf[place]!;
+    const serves = state.venues.clerkCount[place]! > 0 && venue !== VENUE.church && venue !== VENUE.cardRoom;
     const staff = headcount[place]! + (serves ? 0 : behind);
     const isFull = headcount[place]! >= state.index.jobCapacity[place]!;
     if (state.venues.venueOf[place] === VENUE.studio) {

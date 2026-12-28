@@ -123,8 +123,8 @@ describe("given the programme's businesses on the map", () => {
   });
 
   it("when the homes inside the walls are read, then each is a one-lot building of its own with a rowhome interior and two stoop seats leading its seats, however many storeys it has", () => {
-    // The shelter is a room in the church.
-    const homes = playable.filter((place) => place.kind === PLACE_KIND.home && place.interior !== undefined && place.host === undefined);
+    // The shelter is a room in the church, and the lofts are flats in a building two lots wide.
+    const homes = playable.filter((place) => place.kind === PLACE_KIND.home && place.interior !== undefined && place.host === undefined && place.style !== "infill");
     expect(homes.length, "homes inside the walls").toBeGreaterThan(100);
     for (const home of homes) {
       expect(home.interior, `${home.name} interior`).toBe("rowhome");

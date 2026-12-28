@@ -4,7 +4,6 @@ import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/ope
 import { PREFABS } from "../../world/catalog.ts";
 import { FACADE_FACE, facadeWindows } from "../../world/openworld/facade-windows.ts";
 import { levelsOf } from "../../world/openworld/interior-kinds.ts";
-import { hasOwnDoor, STREET_DOOR } from "../../world/openworld/street-doors.ts";
 import { SECTOR, type InteriorKind, type Place } from "../../world/openworld/walk-graph.ts";
 import type { Placed } from "../../world/placements.ts";
 import { roofTopOf } from "../facade-bays.ts";
@@ -14,8 +13,8 @@ import type { Vec } from "./feed-sign-pieces.ts";
 type Spot = keyof typeof SIGN_SPOTS;
 type Spots = Partial<Record<Spot, Vec>>;
 
-/** Where a place's signs stand: a point at the foot of its front, the turn that looks out of it, and each spot from there (x to the right as you look at the front, y up, z out to the street; m). `bare`: it has no building; `wall`: the facade style of the building a street door of its own is set in. */
-export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spots: Spots; wall?: string };
+/** Where a place's signs stand: a point at the foot of its front, the turn that looks out of it, and each spot from there (x to the right as you look at the front, y up, z out to the street; m). `bare`: it has no building. */
+export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spots: Spots };
 
 /** Out from a front to the middle of the kerb's furniture strip, where a sign stands clear of the walkers (m). */
 const KERB_OUT = 3.65;
@@ -63,8 +62,11 @@ function shopSpots(door: number): Spots {
   };
 }
 
-/** A notice for a flat whose people use the building's own door hangs this far (m) beside that door's middle. */
+/** A notice hangs on the wall beside a unit's door, which swings, this far (m) from its middle: toward the front's middle, and beside a side door, which a shop's own may stand next to, toward its end. */
 const BESIDE_DOOR = 1.05;
+const BESIDE_SIDE_DOOR = -0.64;
+/** The middle of the shelter's board, over its door (m). */
+const SHELTER_BOARD_UP = 2.92;
 
 /** A window's middle is this high (m) over its floor. */
 const WINDOW_MIDDLE = 1.4;
@@ -131,15 +133,11 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     if (place.host === undefined) return stand;
     const building = places[place.host]!;
     const isFlat = place.sector === SECTOR.residential;
-    // A side wall has no board, but a trade's neon or lamp still hangs right over its door there.
-    if (isBusiness(building) && (!isFlat || place.yaw === building.yaw)) stand.spots = clearOfBoard(stand.spots, door, isFlat);
-    // Its door is drawn as a sign too: a notice or a wreath hangs on the leaf, not in it, or beside a door it shares with the building, which swings.
-    if (hasOwnDoor(place, building)) {
-      stand.wall = building.style;
-      stand.spots = { ...stand.spots, entrance: [door, 0, 0], door: [door, 1.7, 0.15] };
-    } else stand.spots.door = [door + (door > 0 ? -1 : 1) * BESIDE_DOOR, 1.7, 0.07];
+    if (isBusiness(building)) stand.spots = clearOfBoard(stand.spots, door, isFlat);
+    const isSideDoor = place.doorX !== building.doorX || place.doorZ !== building.doorZ;
+    stand.spots.door = [door + (door > 0 ? -1 : 1) * (isSideDoor ? BESIDE_SIDE_DOOR : BESIDE_DOOR), 1.7, 0.07];
     // Its board hangs right over its door: the church's own is beside it.
-    if (place.sector === SECTOR.shelter) stand.spots.wall = [door, STREET_DOOR.top + 0.52, 0.2];
+    if (place.sector === SECTOR.shelter) stand.spots.wall = [door, SHELTER_BOARD_UP, 0.2];
     if (place.level! >= 0) stand.spots.upper = upperWindow(place, building, door);
     return stand;
   });

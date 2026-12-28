@@ -7,7 +7,7 @@ import { createCityState } from "../../ai/civilians/society.ts";
 import { stubBrowser } from "../../engine/engine-headless.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { hasOwnDoor } from "../../world/openworld/street-doors.ts";
+import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { frontWallRoom, isBusiness, onFrontFace, SHOP_SIGN } from "../openworld-shop-signs.ts";
 import { FeedSignArt } from "./feed-sign-art.ts";
@@ -47,7 +47,7 @@ describe("given every place of the city and every sign an entry puts up there", 
   });
 });
 
-describe("given the flats and trades in the shops' buildings, each with a street door drawn as a sign", () => {
+describe("given the flats and trades in the shops' buildings", () => {
   const state = createCityState(3, map, 60);
   const stands = signStands(map.places, []);
   const rows = Object.values(SIGNS);
@@ -58,22 +58,27 @@ describe("given the flats and trades in the shops' buildings, each with a street
     [...Object.values(LOG_SHOWN), ...Object.values(WALK_SHOWN)].flatMap((row: Shown) => row.signs ?? []).filter(({ at }) => (at === AT.home ? map.places[place]!.kind === PLACE_KIND.home : at !== AT.radio)).map(({ sign }) => sign);
 
   // mutation: sed -i 's/^  if (hours !== 0 \&\& state.signUntil\[slot\] === NEVER_TICK) return;$//' src/game/ai/civilians/feed-signs.ts
-  it("when everything that can happen there puts its sign up, then what stands for good, the door, the shelter's board, the club's neon, is still up", () => {
+  it("when everything that can happen there puts its sign up, then what stands for good, the club's neon and rope, the red lamp, is still up", () => {
     const standing = hosted.flatMap((place) => SPOT_IDS.flatMap((id, spot) => (signOf(place, spot) === SIGN.none ? [] : [`${place} ${id} ${signOf(place, spot)}`])));
-    expect(standing.length, "control: what stands there").toBeGreaterThan(10);
+    expect(standing.length, "control: what stands there").toBeGreaterThan(2);
     for (const place of hosted) for (const sign of comesTo(place)) raiseSign(state, place, sign, 10);
     const now = new Set(hosted.flatMap((place) => SPOT_IDS.map((id, spot) => `${place} ${id} ${signOf(place, spot)}`)));
     expect(standing.filter((sign) => !now.has(sign)).join("; "), "taken down for good").toBe("");
   });
 
-  // mutation: sed -i '/^  flatDoor: /s/SIGN_SPOT.entrance/SIGN_SPOT.door/' src/game/ai/civilians/resident-spine.ts
-  it("when a notice about the rent comes to a flat, then it hangs on that door, on the leaf and not in it", () => {
+  // mutation: sed -i 's/^const BESIDE_SIDE_DOOR = -0.64;/const BESIDE_SIDE_DOOR = 0;/' src/game/present/feed-signs/feed-sign-stands.ts
+  it("when a notice about the rent comes to a flat, then it hangs on the wall beside that door, clear of the leaf, which swings", () => {
     const fresh = createCityState(3, map, 60);
-    const flat = hosted.find((place) => signOf(place, SIGN_SPOT.entrance) === SIGN.flatDoor)!;
-    raiseSign(fresh, flat, SIGN.rentDue, 20);
-    expect(fresh.signOf[flat * SPOT_IDS.length + SIGN_SPOT.door], "on the door").toBe(SIGN.rentDue);
-    const { entrance, door } = stands[flat]!.spots;
-    expect(door![2] - entrance![2], "out from the door's middle (m)").toBeGreaterThan(0.08);
+    const flats = hosted.filter((place) => map.places[place]!.sector === SECTOR.residential);
+    expect(flats.length, "control: flats over shops").toBeGreaterThan(20);
+    for (const flat of flats) {
+      raiseSign(fresh, flat, SIGN.rentDue, 20);
+      expect(fresh.signOf[flat * SPOT_IDS.length + SIGN_SPOT.door], "by the door").toBe(SIGN.rentDue);
+      const { x, z, yaw, spots } = stands[flat]!;
+      const { doorX, doorZ, name } = map.places[flat]!;
+      const leaf = (doorX - x) * -Math.sin(yaw) - (doorZ - z) * Math.cos(yaw);
+      expect(Math.abs(spots.door![0] - leaf), `${name}: beside the middle of its door (m)`).toBeGreaterThan(0.6);
+    }
   });
 
   // mutation: sed -i 's/^    if (isBusiness(building) .*stand.spots = clearOfBoard(.*$//' src/game/present/feed-signs/feed-sign-stands.ts
@@ -112,10 +117,8 @@ describe("given a city whose first home puts a banner out", () => {
     const { x, z } = map.places[home]!;
     art.update(state, 10, x, z);
     const standing = art.count;
-    const doors = new Set(map.places.flatMap((place) => (place.host !== undefined && hasOwnDoor(place, map.places[place.host]!) ? [`${place.doorX},${place.doorZ}`] : []))).size;
-    expect(doors, "control: some flats and trades have a street door of their own").toBeGreaterThan(4);
-    // The mast, the coop, the street doors, the shelter's board and the studio's window; the club's neon and the red lamp are out by day.
-    expect(standing, "what stands for good").toBe(2 + doors + 1 + 1);
+    // The mast, the coop, the shelter's board and the studio's window; the club's neon and the red lamp are out by day, and no street door is a sign.
+    expect(standing, "what stands for good").toBe(2 + 1 + 1);
     const before = art.mesh.geometry.drawRange.count;
     raiseSign(state, home, SIGN.welcomeBanner, 10);
     art.update(state, 11, x, z);

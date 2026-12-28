@@ -1,7 +1,10 @@
 import {
   BACK_DOOR,
   bayFloorsOf,
+  CARD_ROOM,
   ceilingOver,
+  hasStairHall,
+  LOFT_DOOR,
   OPENING,
   type Alcove,
   CLERK_REACH,
@@ -149,11 +152,14 @@ export class Draft {
   /** Whether the ground floor's back wall has its door (`Place.backDoor`), and its front a side door (`Place.sideDoor`). */
   private readonly backDoor: boolean;
   readonly sideDoor: boolean;
+  /** Whether what is behind that side door is this building's own: the hall and the stair of its flats. */
+  readonly hall: boolean;
 
   constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = [], backDoor = false, sideDoor = false) {
     this.windows = windows;
     this.backDoor = backDoor;
     this.sideDoor = sideDoor;
+    this.hall = hasStairHall(kind);
     this.kind = kind;
     this.width = width;
     this.depth = depth;
@@ -248,7 +254,7 @@ export class Draft {
   envelope(level: number): void {
     const ground = level === 0;
     const doors = ground ? streetDoorways(this.kind, this.width) : [];
-    if (ground && this.sideDoor) doors.push({ ...SIDE_DOORWAY, centre: sideDoorAcross(this.width) });
+    if (ground && this.sideDoor && this.kind !== "lofts") doors.push({ ...SIDE_DOORWAY, centre: sideDoorAcross(this.width) });
     const streetAt = STREET_SKIN + SHELL_WALL / 2;
     const backAt = this.depth - STREET_SKIN - SHELL_WALL / 2;
     this.crossWall(level, streetAt, -this.half, this.half, [...doors, ...this.glazed(level, FACADE_FACE.street, streetAt), ...this.bayOpening(level)], ground, SHELL_WALL);
@@ -267,19 +273,35 @@ export class Draft {
     this.slab(y0, top, holes, level === 0);
   }
 
-  /** What is behind the side door is not this building's: walled off, `sideHole` cut in the floor under it. A church's is the whole depth of it. */
+  /** The ground floor, without what another's room stands on (`sideHole`); a laundry's in two pieces that meet where the card room's side wall stands, so that nothing else stands on the seam. */
+  groundFloor(): void {
+    if (this.kind !== "laundry" || !this.sideDoor) return this.floor(0, this.sideHole());
+    const top = this.floors[0]!;
+    this.slab(0, top, [], true, { deep0: STREET_SKIN, deep1: this.depth - STREET_SKIN, across0: -this.width / 2, across1: CARD_ROOM.left });
+    this.slab(0, top, [], true, { deep0: STREET_SKIN, deep1: CARD_ROOM.deep, across0: CARD_ROOM.left, across1: SIDE_STRIP.across });
+  }
+
+  /** What is behind the side door is walled off: a church's is the whole depth of it, a laundry's leads to the card room behind. */
   wallOffSideStrip(): void {
     if (this.kind === "church") {
       this.spineWall(0, NAVE.left - NAVE_WALL / 2, this.front, this.back, [], true, NAVE_WALL);
       return;
     }
-    this.spineWall(0, SIDE_STRIP.across + STRIP_HOST_WALL / 2, this.front, SIDE_STRIP.deep, [], true, STRIP_HOST_WALL);
-    this.crossWall(0, SIDE_STRIP.deep - PARTITION / 2, SIDE_STRIP.across, this.half, [], true);
+    if (this.hall) {
+      this.spineWall(0, SIDE_STRIP.across + PARTITION / 2, this.front, SIDE_STRIP.deep, this.kind === "lofts" ? [LOFT_DOOR] : []);
+      this.crossWall(0, SIDE_STRIP.deep - PARTITION / 2, SIDE_STRIP.across, this.half);
+      return;
+    }
+    const isLaundry = this.kind === "laundry";
+    this.spineWall(0, SIDE_STRIP.across + STRIP_HOST_WALL / 2, this.front, isLaundry ? CARD_ROOM.deep : SIDE_STRIP.deep, [], true, STRIP_HOST_WALL);
+    if (isLaundry) this.spineWall(0, CARD_ROOM.left - PARTITION / 2, CARD_ROOM.deep, this.back);
+    else this.crossWall(0, SIDE_STRIP.deep - PARTITION / 2, SIDE_STRIP.across, this.half, [], true);
   }
 
+  /** The holes in this building's floors for what another's room behind the side door stands on. */
   sideHole(): Rect[] {
     if (this.kind === "church") return [{ deep0: STREET_SKIN, deep1: this.depth - STREET_SKIN, across0: -this.width / 2, across1: NAVE.left - NAVE_WALL }];
-    return this.sideDoor ? [{ deep0: STREET_SKIN, deep1: SIDE_STRIP.deep, across0: SIDE_STRIP.across, across1: this.width / 2 }] : [];
+    return this.sideDoor && !this.hall ? [{ deep0: STREET_SKIN, deep1: SIDE_STRIP.deep, across0: SIDE_STRIP.across, across1: this.width / 2 }] : [];
   }
 
   /** The ceiling over the topmost level; a shop's belongs to the shell. */

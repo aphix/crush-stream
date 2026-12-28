@@ -1,5 +1,4 @@
-import { hasOwnDoor } from "../../world/openworld/street-doors.ts";
-import { PLACE_KIND, SECTOR } from "../../world/openworld/walk-graph.ts";
+import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -83,26 +82,18 @@ export function raiseFeedSigns(state: CityState, resident: number, code: number,
 
 /** What always hangs at a trade in another's building, by its sector. */
 const TRADE_SIGNS: Readonly<Record<string, readonly number[] | undefined>> = {
-  [SECTOR.art]: [SIGN.flatDoor, SIGN.studioDark],
-  [SECTOR.club]: [SIGN.steelDoor, SIGN.clubSign, SIGN.rope],
-  [SECTOR.cards]: [SIGN.steelDoor],
-  [SECTOR.redLamp]: [SIGN.steelDoor, SIGN.redLamp],
-  [SECTOR.shelter]: [SIGN.flatDoor, SIGN.shelterBoard],
+  [SECTOR.art]: [SIGN.studioDark],
+  [SECTOR.club]: [SIGN.clubSign, SIGN.rope],
+  [SECTOR.redLamp]: [SIGN.redLamp],
+  [SECTOR.shelter]: [SIGN.shelterBoard],
 };
-const FLAT_SIGNS = [SIGN.flatDoor] as const;
 
-/** The signs that stand for good: the pirate radio's mast, Sal's coop, and the doors of the flats and trades in the shops' buildings that have one of their own. */
+/** The signs that stand for good: the pirate radio's mast, Sal's coop, and what hangs at the trades in the shops' buildings. */
 export function raiseStandingSigns(state: CityState): void {
   raiseSign(state, radioHome(state), SIGN.mast, 0);
   raiseSign(state, state.index.placeByName.get(PLACE_NAMES.salCoop) ?? NO_PLACE, SIGN.coop, 0);
-  const flats = new Set<number>();
-  for (const [place, { host, kind, sector }] of state.map.places.entries()) {
-    // The flats of a building share its door.
-    if (host === undefined || (sector === SECTOR.residential && flats.has(host))) continue;
-    if (kind === PLACE_KIND.home) flats.add(host);
-    // One with a room of its own has a real door, not a painted one.
-    const own = hasOwnDoor(state.map.places[place]!, state.map.places[host]!) && state.map.places[place]!.interior === undefined;
-    for (const sign of TRADE_SIGNS[sector] ?? FLAT_SIGNS) if (own || SIGN_ROWS[sign]!.spot !== SIGN_SPOT.entrance) raiseSign(state, place, sign, 0);
+  for (const [place, { host, sector }] of state.map.places.entries()) {
+    if (host !== undefined) for (const sign of TRADE_SIGNS[sector] ?? []) raiseSign(state, place, sign, 0);
   }
 }
 
