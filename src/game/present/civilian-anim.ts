@@ -724,14 +724,14 @@ function restHands(): void {
 
 /** The fingertips of the hand that holds something (both hands', of a load), by how it is carried (m): how far over the waist, ahead and out: a drink clear over a table, a gun held out, a phone at the ear, a broom's shaft and a load before the chest; what hangs leaves the arm to the walk. Tuned by eye, as `HOLD_ARM` holds a body's. */
 const HOLD_HAND = {
-  upright: { over: 0.28, ahead: 0.38, out: 0.2 },
-  aimed: { over: 0.47, ahead: 0.6, out: 0.22 },
-  ear: { over: EAR.up - HIP_Y, ahead: EAR.ahead, out: EAR.out },
-  pole: { over: 0.2, ahead: 0.36, out: 0.22 },
-  front: { over: 0.24, ahead: 0.44, out: 0.24 },
+  upright: { over: 0.28, ahead: 0.38, out: 0.2, turn: 0 },
+  aimed: { over: 0.47, ahead: 0.6, out: 0.22, turn: 0 },
+  ear: { over: EAR.up - HIP_Y, ahead: EAR.ahead, out: EAR.aside, turn: EAR.turn },
+  pole: { over: 0.2, ahead: 0.36, out: 0.22, turn: 0 },
+  front: { over: 0.24, ahead: 0.44, out: 0.24, turn: 0 },
   hanging: null,
-  read: { over: 0.42, ahead: 0.34, out: 0.06 },
-} as const satisfies Record<Carry, { over: number; ahead: number; out: number } | null>;
+  read: { over: 0.42, ahead: 0.34, out: 0.06, turn: 0.8 },
+} as const satisfies Record<Carry, { over: number; ahead: number; out: number; turn: number } | null>;
 const HELD_SIDE = 1;
 /** Reading, her head is down this far (rad), and the hand bobs by this much (m) as the thumb goes over the screen (`ActivityPose.use`). */
 const READING_NOD = 0.5;
@@ -768,7 +768,7 @@ function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
     channels[arm + ARM.handZ] = at.ahead;
     channels[arm + ARM.handOut] = at.out;
     channels[arm + ARM.hand] = 1;
-    channels[arm + ARM.roll] = 0;
+    channels[arm + ARM.roll] = sideSign(side) * at.turn;
   }
 }
 
