@@ -934,7 +934,7 @@ export class MoverFleet {
     let ambient = -1;
     let ambientMatch = -1;
     for (let slot = 0; slot < this.size; slot++) {
-      if (heldByHuman(this.context, this.first + slot) || this.kindOf(slot) !== kind || this.dragged(slot)) continue;
+      if (heldByHuman(this.context, this.first + slot) || this.context.ports.ridden(this.first + slot) || this.kindOf(slot) !== kind || this.dragged(slot)) continue;
       const matches = body !== null && this.context.ports.cars()[this.first + slot]!.style.id === body;
       if (this.state[slot] === MOVER.free) {
         if (free < 0) free = slot;

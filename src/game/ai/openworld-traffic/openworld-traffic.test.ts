@@ -199,6 +199,22 @@ describe("given the open world's traffic on a field with the local player's car"
     expect(shareWithin(any), "with nobody free").toBeLessThan(0.6);
   });
 
+  // mutation: sed -i 's/ || this.context.ports.ridden(this.first + slot) || this.kindOf(slot) !== kind/ || this.kindOf(slot) !== kind/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when a player sits in the passenger seat of the pool's one parked car, then no trip from another space takes it from under him", () => {
+    for (const rides of [false, true]) {
+      const field = quietField();
+      const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+      runSeconds(field, traffic, new Clock(), 1);
+      const car = field.cars.findIndex((one, id) => id > 0 && one.group.visible);
+      expect(car, "control: the pool's car stands somewhere").toBeGreaterThan(0);
+      if (rides) field.ridden.add(car);
+      const { x, z } = field.cars[car]!.group.position;
+      const trip = traffic.spawnDrivenCar(0, traffic.nearestSpot(x + 60, z), traffic.nearestSpot(WORK.x, WORK.z));
+      expect(trip === null, rides ? "refused with him in it" : "control: taken with nobody in it").toBe(rides);
+      if (rides) expect(`${field.cars[car]!.group.position.x} ${field.cars[car]!.group.position.z}`, "where it stands").toBe(`${x} ${z}`);
+    }
+  });
+
   it("when every car of the pool is leased, then a further lease is refused", () => {
     const field = quietField();
     const traffic = makeTraffic(field, { movers: 2, kerb: 0 });
