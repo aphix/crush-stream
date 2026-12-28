@@ -1,9 +1,10 @@
-import { DECISION_HZ, EVENT_LEAD_TICKS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_LEAD_TICKS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
 import { shiftIsDue } from "../../ai/civilians/civilian-plan.ts";
 import type { CityState, WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
 import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
+import { crimeKindOf } from "../../ai/civilians/society-crime.ts";
 import { isFuneralDay } from "../../ai/civilians/society-funerals.ts";
 import { IDEA_ANSWER, answerIdea, optionName, optionText } from "../../ai/civilians/society-ideas.ts";
 import { isFighter } from "../../ai/civilians/society-reactions.ts";
@@ -18,8 +19,8 @@ const REACH_METRES = 40;
 const ANSWER_SECONDS = 6;
 const SOONEST_TICKS = ANSWER_SECONDS * DECISION_HZ + EVENT_LEAD_TICKS;
 const LATEST_TICKS = 30 * TICKS_PER_GAME_MINUTE;
-/** Needle chooses among this many of the things she weighs, the best of them but for work: that is a duty and no idea. */
-const OPTIONS_MIN = 3;
+/** Needle chooses among this many of the things she weighs, the best of those she would do (`answerIdea`) but for work, a duty, and crimes, which nobody puts into her head. With one alone she has made up her mind, and somebody else is asked about. */
+const OPTIONS_MIN = 2;
 const OPTIONS_MAX = 6;
 /** Nobody, or no decision yet. */
 const NONE = -1;
@@ -57,8 +58,8 @@ function isHerOwn(state: CityState, resident: number, tick: number): boolean {
 }
 
 /**
- * Asks Needle what one person near the eye might do next, out of the things she weighs herself. Her character answers the idea (`answerIdea`),
- * and only one she takes and would not have had anyway goes to the city, as one event; so Needle decides nothing alone and the brain stays the same everywhere.
+ * Asks Needle what one person near the eye does next where it is a close call: out of the things she weighs herself, those her character would let her do (`answerIdea`).
+ * What she would not have done anyway goes to the city, as one event; so Needle decides nothing out of character and the brain stays the same everywhere.
  */
 export class IdeaAsker {
   /** Ideas asked for, and what people made of them by `IDEA_ANSWER`. */
@@ -87,7 +88,9 @@ export class IdeaAsker {
     const decision = intAt(state, resident, RESIDENT_INT.decisionCount);
     this.pickedFor[resident] = decision;
     const weighed = weighNextDecision(state, resident);
-    const options = weighed.filter(({ purpose }) => purpose !== NEED.work).slice(0, OPTIONS_MAX);
+    const at = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
+    const isOpen = (option: WeighedOption): boolean => option.purpose !== NEED.work && crimeKindOf(option.purpose) === CRIME_KIND.none && answerIdea(state, resident, at, weighed[0]!, option) !== IDEA_ANSWER.refused;
+    const options = weighed.filter(isOpen).slice(0, OPTIONS_MAX);
     if (options.length < OPTIONS_MIN) return null;
     readResident(this.sit, world, state, poses, resident);
     this.resident = resident;

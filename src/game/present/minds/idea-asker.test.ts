@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { tickAt } from "../../ai/civilians/civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT } from "../../ai/civilians/civilian-constants.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT } from "../../ai/civilians/civilian-constants.ts";
 import { newCrowd } from "../../ai/civilians/civilian-crowd.test-util.ts";
-import { optionName } from "../../ai/civilians/society-ideas.ts";
+import type { WeighedOption } from "../../ai/civilians/civilian-state.ts";
+import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
+import { crimeKindOf } from "../../ai/civilians/society-crime.ts";
+import { IDEA_ANSWER, answerIdea, optionName } from "../../ai/civilians/society-ideas.ts";
 import { societyMap } from "../../ai/civilians/society-scenes.test-util.ts";
 import { intAt } from "../../ai/civilians/society.test-util.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { CrowdMinds } from "./crowd-minds.ts";
+import { IdeaAsker } from "./idea-asker.ts";
 import { StandInWorker } from "./minds.test-util.ts";
 import { MindsWorld } from "./minds-read.ts";
 import type { ToolJson } from "./thought-tools.ts";
@@ -104,8 +110,8 @@ async function thinkingCity(): Promise<ThinkingCity> {
 }
 
 describe("given a host's city with the Minds on", () => {
-  // mutation: sed -i 's/^    this.ideaDueAt = this.seconds + IDEA_EVERY_S;/    this.ideaDueAt = 0;/' src/game/present/minds/crowd-minds.ts
-  it("when Needle answers every question at once for 40 minutes, with her best, her second and her last choice in turn, then it has 3 to 6 things to choose from, is asked no more than once in 20 s, and only what somebody took goes to the city", async () => {
+  // mutation: sed -i 's/^    this.ideaDueAt = this.seconds + IDEA_EVERY_S;/    this.ideaDueAt = 0;/' src/game/present/minds/crowd-minds.ts; and in idea-asker.ts `next`, leave out the `answerIdea` of the filter
+  it("when Needle answers every question at once for 40 minutes, with her best, her second and her last choice in turn, then it has 2 to 6 things to choose from, is asked no more than once in 20 s, nobody refuses its choice, and what she would not have done anyway goes to the city", async () => {
     const city = await thinkingCity();
     const { ideas, log } = city.minds;
     let took = 0;
@@ -119,7 +125,7 @@ describe("given a host's city with the Minds on", () => {
       sinceAsked = 0;
       const about = ideas.resident;
       const { length } = city.lastTools();
-      expect(length, "things to choose from").toBeGreaterThanOrEqual(3);
+      expect(length, "things to choose from").toBeGreaterThanOrEqual(2);
       expect(length, "things to choose from").toBeLessThanOrEqual(6);
       city.answerRanked([0, 1, 1, -1][ideas.asked % 4]!);
       words.add(log.asks[0]!.became);
@@ -128,7 +134,7 @@ describe("given a host's city with the Minds on", () => {
     });
     expect(ideas.asked, "ideas asked for").toBeGreaterThan(4);
     expect(shortest, "the shortest time (s) between two asks").toBeGreaterThanOrEqual(IDEA_EVERY);
-    expect([...words].sort().join(", "), "what became of them").toBe("agreed, too careful for that, took it");
+    expect([...words].sort().join(", "), "what became of them").toBe("agreed, took it");
     expect(took, "ideas taken").toBeGreaterThan(0);
     expect(city.raised(), "events in the city's log").toBe(took);
   });
@@ -171,6 +177,41 @@ describe("given a host's city with the Minds on", () => {
     city.answer("ignore");
     city.untilAsked();
     expect(city.workers[0]!.sent.length, "sent once it has its answer").toBe(3);
+  });
+});
+
+describe("given the city as it is played, and everybody's next decision looked at for 5 minutes", () => {
+  // mutation: in idea-asker.ts `next`, leave out `crimeKindOf(option.purpose) === CRIME_KIND.none`
+  it("when some would sooner or later commit a crime of their own accord, then Needle is offered none", () => {
+    const crowd = newCrowd(buildOpenWorldMap(layOutLots()), 150, 2);
+    const { poses, state } = crowd;
+    const world = new MindsWorld();
+    const isCrime = (option: WeighedOption): boolean => crimeKindOf(option.purpose) !== CRIME_KIND.none;
+    /** The crimes among what `resident` would do at her next decision. */
+    const crimesOf = (resident: number): number => {
+      const weighed = weighNextDecision(state, resident);
+      return weighed.filter((option) => isCrime(option) && answerIdea(state, resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick), weighed[0]!, option) !== IDEA_ANSWER.refused).length;
+    };
+    let crimes = 0;
+    let offered = 0;
+    let asked = 0;
+    for (let seconds = 20; seconds < 300; seconds += 10) {
+      crowd.step(seconds, [], true);
+      Object.assign(world, { state, poses, tick: tickAt(seconds), crowdSeconds: seconds });
+      // A new asker each time asks about everybody again.
+      const asker = new IdeaAsker(state.capacity);
+      for (let resident = 0; resident < poses.count; resident++) {
+        if (poses.shown[resident] === 0) continue;
+        crimes += crimesOf(resident);
+        Object.assign(world, { eyeX: poses.x[resident]!, eyeZ: poses.z[resident]! });
+        if (asker.next(world) === null) continue;
+        asked++;
+        offered += asker["options"].filter(isCrime).length;
+      }
+    }
+    expect(asked, "control: questions").toBeGreaterThan(50);
+    expect(crimes, "control: crimes somebody would commit").toBeGreaterThan(0);
+    expect(offered, "crimes Needle was offered").toBe(0);
   });
 });
 
