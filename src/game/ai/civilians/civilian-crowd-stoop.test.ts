@@ -21,7 +21,7 @@ import { posedOf } from "../../present/dummy-posed.test-util.ts";
 import { BONES_ATTRIBUTE } from "../../present/dummy-rig.ts";
 import { DummyMesh } from "../../present/ragdoll-mesh.ts";
 import { pooledCar } from "../../contact/crash-scenarios.test-util.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, FLAG, LATERAL_MAX, NEVER_TICK, NO_BEARING, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, FLAG, GENDER, LATERAL_MAX, NEVER_TICK, NO_BEARING, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { PACE, people, sendAlong, streetEdge } from "./civilian-crowd-contact.test-util.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -36,10 +36,14 @@ const HOUSE_YAW = detAtan2(-EDGE.dirZ, EDGE.dirX);
 const HOUSE: Frontage = { x: START.x - detSin(HOUSE_YAW) * DOOR.across, z: START.z - detCos(HOUSE_YAW) * DOOR.across, yaw: HOUSE_YAW, depth: 10, style: "federal", storeys: 3, variant: 0 };
 const STEP_3 = stoopStepRange(3);
 
+/** Who walks for these rows: a grown woman of this name and birthday. How somebody's feet swing follows from who she is (`lookOf`), so whoever a city happened to hold would float higher or lower over a tread than her neighbour. */
+const WALKER = { firstName: 34, bornName: 24, birthDay: -58, gender: GENDER.female } as const;
+
 /** A crowd whose resident `person` walks along the edge at `PACE` from the first second, the stoops in place or not: out of her door at its first node, or (`coming`) home from the far end to it. */
 function leaving(stoops: Stoops | null, coming = false): { crowd: CivilianCrowd; person: number } {
   const crowd = newCrowd(map);
   const [person] = people(crowd, 1, true) as [number];
+  for (const field of ["firstName", "bornName", "birthDay", "gender"] as const) crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT[field]] = WALKER[field];
   crowd.stoops = stoops;
   if (coming) sendAlong(crowd, person, EDGE, EDGE.to, EDGE.from);
   else sendAlong(crowd, person, EDGE, EDGE.from, EDGE.to);

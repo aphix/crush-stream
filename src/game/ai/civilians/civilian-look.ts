@@ -127,7 +127,7 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
   const blocks = PLACE_BLOCKS.get(map.places) ?? buildPlaceBlocks(map);
   for (let place = 0; place < map.places.length; place++) {
     const entry = map.places[place]!;
-    if (entry.doorNode < 0) continue;
+    if (entry.doorNode < 0 || entry.host !== undefined) continue;
     const fromX = ray.eyeX - entry.x;
     const fromZ = ray.eyeZ - entry.z;
     // The ray's level path, within `reach`, never comes within half the building's depth and width of its middle: it cannot enter, so it skips the slab test.

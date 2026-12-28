@@ -29,6 +29,7 @@ import {
 import { boardTicks } from "./civilian-leg.ts";
 import { ageOf, markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { LEG_PURPOSES, flagsOf } from "./resident-spine.ts";
+import { isHomeless } from "./society-street.ts";
 
 /** One byte per purpose, 1 for reasons that take a car: the commute, home, errands, meals, company, a coffee or a drink. The stories, the bus, crime, a fight and hiding go on foot. */
 export const DRIVE_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.drive);
@@ -73,9 +74,9 @@ export function metresBetweenNodes(state: CityState, from: number, to: number, f
 /** Somebody this drunk or more takes no wheel. */
 const SOBER_ENOUGH = 0.25;
 
-/** Whether `resident` may take a wheel at `tick`: of age, near enough sober, no arm in plaster. */
+/** Whether `resident` may take a wheel at `tick`: of age, near enough sober, no arm in plaster, and with a home (whoever has none is not a household with the others at the shelter, to share a car). */
 export function mayDrive(state: CityState, resident: number, tick: number): boolean {
-  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH;
+  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
 }
 
 /** A car with a rear bench has this many seats: no small child rides in front. */

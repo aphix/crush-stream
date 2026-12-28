@@ -171,6 +171,7 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.charge]: NO_PLACE,
     [RESIDENT_INT.funeral]: NO_PLACE,
     [RESIDENT_INT.mournUntil]: 0,
+    [RESIDENT_INT.purse]: 0,
   };
   for (const [field, value] of Object.entries(fields)) ints[base + Number(field)] = value;
   const needs = stage.needs ?? needsWith({});

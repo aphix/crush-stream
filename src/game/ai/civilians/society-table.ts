@@ -32,19 +32,22 @@ import {
 import { moodOf } from "./civilian-mood.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
-import { placeCalls } from "./feed-signs.ts";
-import { SIGN_CALL } from "./resident-spine.ts";
+import { admits, ageOf, type CityState } from "./civilian-state.ts";
+import { SIGN } from "./feed-shown.ts";
+import { placeCalls, SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
+import { SIGN_CALL, SIGN_SPOT } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
+import { nextBottle } from "./society-litter.ts";
+import { isHomeless, isPitchTaken } from "./society-street.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
-const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 32, criminal: 64, wanted: 128 } as const;
+const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 32, criminal: 64, wanted: 128, homeless: 256 } as const;
 /** Where they must be now: anywhere, at home, or at their workplace after a shift's length of dwell. */
 const FROM = { anywhere: 0, home: 1, work: 2 } as const;
 /** How a row picks its place. */
-export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11 } as const;
+export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11, club: 12, cardRoom: 13, redLamp: 14, openStudio: 15, doorway: 16, bottle: 17, pitch: 18 } as const;
 
 /** The age (years) a bar serves from. */
 export const DRINKING_AGE = 21;
@@ -95,6 +98,14 @@ export const INTERACTIONS: readonly InteractionRow[] = [
   { name: "mugging someone on their stoop", purpose: PURPOSE.mug, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: MUG_HOURS, need: -1, needLevel: 0, strength: 0.9, target: TARGET.stoopSitter, dwell: [10, 16], lean: [TRAIT.aggression, 0.8] },
   { name: "trying the parked cars", purpose: PURPOSE.breakIn, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [22, 5], need: -1, needLevel: 0, strength: 0.9, target: TARGET.parkedCar, dwell: [10, 16], lean: [TRAIT.thrill, 0.5] },
   { name: "lying low while wanted", purpose: PURPOSE.flee, jobs: JOB.wanted, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: ALL_DAY, need: -1, needLevel: 0, strength: 1.5, target: TARGET.hideout, dwell: [45, 120] },
+  // Tenants
+  { name: "a night at the club", purpose: PURPOSE.clubQueue, jobs: JOB.adult, traits: 0, moods: CALM_MOODS, from: FROM.anywhere, hours: [21, 1], need: -1, needLevel: 0, strength: 0.8, target: TARGET.club, dwell: [6, 20], lean: [TRAIT.thrill, 0.9] },
+  { name: "a game of cards for money", purpose: PURPOSE.knock, jobs: JOB.adult, traits: 0, moods: CALM_MOODS, from: FROM.anywhere, hours: [20, 1], need: -1, needLevel: 0, strength: 0.7, target: TARGET.cardRoom, dwell: [2, 4], lean: [TRAIT.thrill, 1] },
+  { name: "the red lamp door", purpose: PURPOSE.redLamp, jobs: JOB.adult, traits: 0, moods: moods(MOOD.lonely, MOOD.restless, MOOD.fine), from: FROM.anywhere, hours: [19, 1], need: -1, needLevel: 0, strength: 0.35, target: TARGET.redLamp, dwell: [30, 60], lean: [TRAIT.discipline, -0.8] },
+  { name: "an artist's open studio", purpose: PURPOSE.artShow, jobs: JOB.adult, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [17, 22], need: -1, needLevel: 0, strength: 0.9, target: TARGET.openStudio, dwell: [30, 70], lean: [TRAIT.sociability, 0.6] },
+  { name: "a doorway for the night", purpose: PURPOSE.sleepRough, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [21, 2], need: -1, needLevel: 0, strength: 1.3, target: TARGET.doorway, dwell: [360, 440], lean: [TRAIT.sociability, -0.7] },
+  { name: "cans and bottles for the deposit", purpose: PURPOSE.bottles, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [6, 21], need: -1, needLevel: 0, strength: 0.6, target: TARGET.bottle, dwell: [2, 4], lean: [TRAIT.discipline, 0.5] },
+  { name: "asking for change by a shop", purpose: PURPOSE.askChange, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [8, 20], need: -1, needLevel: 0, strength: 0.5, target: TARGET.pitch, dwell: [40, 100], lean: [TRAIT.sociability, 0.5] },
 ];
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -110,6 +121,7 @@ function jobsOf(state: CityState, resident: number, day: number): number {
   else if (intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE && (flags & FLAG.laidOff) === 0) jobs |= JOB.employed;
   else jobs |= JOB.jobless;
   if ((flags & FLAG.broke) !== 0) jobs |= JOB.broke;
+  if (isHomeless(state, resident)) jobs |= JOB.homeless;
   if ((flags & FLAG.wanted) !== 0) jobs |= JOB.wanted;
   else if ((flags & (FLAG.criminal | FLAG.custody)) === FLAG.criminal) jobs |= JOB.criminal;
   return jobs;
@@ -187,6 +199,42 @@ function neighbourDoor(state: CityState, resident: number, current: number, tick
   return neighbour === -1 ? NO_PLACE : intAt(state, neighbour, RESIDENT_INT.place);
 }
 
+/** The share of nights out that are spent on a bench in the park (`cueBench`), the others in a shop's doorway. */
+const BENCH_SHARE = 0.4;
+
+/** The nearest eatery or shop that is open (or shut for the night) at `tick` with nobody by its door yet. */
+function doorstep(state: CityState, resident: number, current: number, tick: number, hour: number, open: boolean): number {
+  let best = NO_PLACE;
+  let bestDistance = Infinity;
+  for (const kind of [PLACE_KIND.shop, PLACE_KIND.food]) {
+    const list = state.index.byKind[kind]!;
+    for (let at = 0; at < list.length; at++) {
+      const place = list[at]!;
+      const distance = distanceBetween(state, current, place);
+      if (distance >= bestDistance || isOpenAt(state, place, tick, hour) !== open || isPitchTaken(state, resident, place, tick)) continue;
+      bestDistance = distance;
+      best = place;
+    }
+  }
+  return best;
+}
+
+/** The card room has one table: with this many there or on the way, those who run it too, it is full. */
+const CARD_PLAYERS = 9;
+
+function cardTable(state: CityState, current: number, tick: number, hour: number): number {
+  const room = nearestOpenVenue(state, VENUE.cardRoom, current, tick, hour);
+  let there = 0;
+  for (let resident = 0; resident < state.capacity && room !== NO_PLACE; resident++) if (intAt(state, resident, RESIDENT_INT.place) === room) there++;
+  return there < CARD_PLAYERS ? room : NO_PLACE;
+}
+
+/** The studio on an evening its board is out. */
+function openStudio(state: CityState, current: number, tick: number, hour: number): number {
+  const studio = nearestOpenVenue(state, VENUE.studio, current, tick, hour);
+  return studio !== NO_PLACE && signAt(state, studio * SIGN_SPOT_COUNT + SIGN_SPOT.front, tick, hour) === SIGN.openStudio ? studio : NO_PLACE;
+}
+
 /** A shop or supermarket with staff on its books, the nearer of the two. */
 function staffedShop(state: CityState, current: number, tick: number, hour: number): number {
   const shop = nearestOpenVenue(state, VENUE.shop, current, tick, hour);
@@ -249,6 +297,20 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
       return parkedCar(state, resident, current, tick);
     case TARGET.hideout:
       return nearestHideout(state, current);
+    case TARGET.club:
+      return nearestOpenVenue(state, VENUE.club, current, tick, hour);
+    case TARGET.cardRoom:
+      return cardTable(state, current, tick, hour);
+    case TARGET.redLamp:
+      return intAt(state, resident, RESIDENT_INT.partner) === NO_PLACE ? nearestOpenVenue(state, VENUE.redLamp, current, tick, hour) : NO_PLACE;
+    case TARGET.openStudio:
+      return openStudio(state, current, tick, hour);
+    case TARGET.doorway:
+      return draw() < BENCH_SHARE ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
+    case TARGET.pitch:
+      return doorstep(state, resident, current, tick, hour, true);
+    case TARGET.bottle:
+      return nextBottle(state, current);
     default:
       return NO_PLACE;
   }
@@ -268,7 +330,8 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
 export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number, wanted: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (flags & (FLAG.cast | FLAG.hurt | FLAG.custody)) !== 0) return bestUtility;
-  const jobs = jobsOf(state, resident, dayOf(tick, state.startHour));
+  const day = dayOf(tick, state.startHour);
+  const jobs = jobsOf(state, resident, day);
   if ((jobs & JOB.child) !== 0) return bestUtility;
   const mood = moodOf(state, resident, tick);
   const fearWeight = hour >= NIGHT_FROM_HOUR || hour < NIGHT_TO_HOUR ? NIGHT_FEAR_WEIGHT : 1;
@@ -277,9 +340,10 @@ export function considerInteractions(state: CityState, resident: number, current
     const row = INTERACTIONS[at]!;
     if (!applies(state, resident, row, jobs, mood, current, tick, hour)) continue;
     const place = targetPlace(state, resident, row, current, tick, hour, draw);
-    if (place === NO_PLACE) continue;
+    if (place === NO_PLACE || !admits(state, resident, place, day)) continue;
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
-    const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
+    // The street outside is open all night.
+    const hours = row.jobs === JOB.homeless ? 1 : state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
     state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
     const worth = at === wanted ? Infinity : utility;

@@ -35,6 +35,7 @@ const SPOT_MOST_M = 2 * MAX_OFFSET + 0.1;
 
 describe("given the open world's own streets with 300 people about them", () => {
   // mutation: sed -i '/^        if (Math.abs(toFront) > Math.abs(along)) continue;/d' src/game/world/openworld/openworld-stoops.ts
+  // mutation: sed -i 's/^const PART_METRES = 4;/const PART_METRES = 40;/' src/game/ai/civilians/society-reactions.ts
   it("when three minutes of them are drawn frame by frame, then nobody jumps: each is drawn within a few steps' worth of where she was a frame before, and her own spot within a neighbour's push", () => {
     const crowd = peopled(300);
     const { poses } = crowd;

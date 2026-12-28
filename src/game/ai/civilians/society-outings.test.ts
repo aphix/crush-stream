@@ -3,11 +3,15 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { workOutNeeds } from "./civilian-body.ts";
+import { hourOfDay } from "./civilian-clock.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
+import { SIGN } from "./feed-shown.ts";
+import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
+import { SIGN_SPOT } from "./resident-spine.ts";
 import { createCityState } from "./society.ts";
 import { GROUP, joinGroup, WAIT_TICKS } from "./society-groups.ts";
 import { eatOnNightOut } from "./society-meals.ts";
@@ -24,7 +28,7 @@ const TILL_THEY_MEET = 3 * TICKS_PER_GAME_HOUR;
 const OVER_BY = 18 * TICKS_PER_GAME_HOUR;
 
 /** Three friends at their homes at four who have agreed to meet at the first one's at seven, everybody else staying in, so there is room in the bar; `late` leaves the third at home until the evening is over. */
-function threeFriends(late: number) {
+function threeFriends(late: number, kind: number = GROUP.friends) {
   const cast = newCast(EVENING);
   const { state, tick } = cast;
   const friends = [cast.resident, cast.neighbour, cast.victim];
@@ -32,7 +36,7 @@ function threeFriends(late: number) {
   for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
   for (const [at, friend] of friends.entries()) {
     stageResident(state, friend, { place: HOMES[at]!, tick, nextDecision: at === 2 ? tick + 1 + late : tick + 1, age: 30 + at });
-    joinGroup(state, friend, { lead: friends[0]!, kind: GROUP.friends, meet: HOME, place: NO_PLACE, tick: sets });
+    joinGroup(state, friend, { lead: friends[0]!, kind, meet: HOME, place: NO_PLACE, tick: sets });
   }
   state.nextTick = tick;
   return { state, friends, tick, sets };
@@ -77,6 +81,30 @@ describe("given three friends who have agreed to meet", () => {
     const left = leftForTheBar(state, friends[0]!, tick + OVER_BY);
     expect(left, "the tick they left for the bar").toBeGreaterThan(sets);
     expect(left, "the tick they left for the bar").toBeLessThanOrEqual(sets + WAIT_TICKS + 1);
+  });
+});
+
+describe("given three friends who have agreed to play games at the home of one of them", () => {
+  /** What hangs in the window and stands on the steps of that home at `tick`. */
+  function seenAtHome(state: CityState, tick: number): number[] {
+    const hour = hourOfDay(tick, state.startHour);
+    return [SIGN_SPOT.upper, SIGN_SPOT.steps].map((spot) => signAt(state, HOME * SIGN_SPOT_COUNT + spot, tick, hour));
+  }
+
+  // mutation: sed -i 's/^const GAMES_END = \[24, 27\] as const;/const GAMES_END = [18, 19] as const;/' src/game/ai/civilians/society-outings.ts
+  it("when the evening is run, then they stay in with a blue flicker in the window until after midnight, and pizza boxes are on the steps when they have parted", () => {
+    const { state, friends, tick } = threeFriends(0, GROUP.gamers);
+    let last = -1;
+    let flickers = 0;
+    watch(state, tick + OVER_BY, (now) => {
+      if (!friends.every((friend) => isAt(state, friend, PURPOSE.gamerNight, now) && intAt(state, friend, RESIDENT_INT.place) === HOME)) return;
+      last = now;
+      if (seenAtHome(state, now)[0] === SIGN.blueFlicker) flickers++;
+    });
+    expect(flickers, "ticks they played by a flickering window").toBeGreaterThan(2 * TICKS_PER_GAME_HOUR);
+    expect(hourOfDay(last, state.startHour), "the hour they stopped").toBeLessThan(4);
+    expect(seenAtHome(state, state.nextTick), "the window and the steps afterwards").toEqual([SIGN.none, SIGN.pizzaBoxes]);
+    for (const friend of friends) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
   });
 });
 

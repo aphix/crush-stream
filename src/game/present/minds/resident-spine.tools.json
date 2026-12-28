@@ -1412,8 +1412,56 @@
     }
   },
   {
+    "name": "purpose_artShow",
+    "description": "an artist's show: looks at an artist's show (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_askChange",
+    "description": "asking for change: someone with no home asks passers-by for change (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_biscuitSteals",
     "description": "stealing fish: Biscuit the cat steals fish (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_bottles",
+    "description": "looking for bottles: someone with no home collects cans and bottles (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1462,6 +1510,54 @@
   {
     "name": "purpose_callAmbulance",
     "description": "calling an ambulance: calls an ambulance for someone down (ends standing outdoors, on foot). Launched by ai/civilians/society-alarm.ts#callAmbulanceFor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_cards",
+    "description": "a card game: plays cards for money (ends at a door, on foot). Launched by ai/civilians/society-tenants.ts#goInside.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_clubNight",
+    "description": "a night at the club: dances the night away at the club (ends at a door, on foot). Launched by ai/civilians/society-tenants.ts#goInside.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_clubQueue",
+    "description": "the club: waits at the club's door to be let in (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1620,6 +1716,22 @@
     }
   },
   {
+    "name": "purpose_gamerNight",
+    "description": "a night of games: plays games at a friend's half the night (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#setOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_homeward",
     "description": "the way home: walks home from an evening or a meal out (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#breakUp.",
     "parameters": {
@@ -1638,6 +1750,38 @@
   {
     "name": "purpose_jamalFlyers",
     "description": "looking for Pepper: Jamal puts up flyers for Pepper, a lost cat (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_keepDoor",
+    "description": "keeping the door: keeps the door of a place at night, a job (ends standing outdoors, on foot). Launched by ai/civilians/society-tenants.ts#tendDoors.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_knock",
+    "description": "a knock at a door: knocks at the card room's door (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1860,6 +2004,22 @@
     }
   },
   {
+    "name": "purpose_redLamp",
+    "description": "a private visit: goes in at the red lamp door (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_report",
     "description": "calling the police: calls the police about a crime seen (ends standing outdoors, on foot). Launched by ai/civilians/society-reactions.ts#witnessAll.",
     "parameters": {
@@ -1942,6 +2102,22 @@
   {
     "name": "purpose_shoplift",
     "description": "shoplifting: lifts something from a shop (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_sleepRough",
+    "description": "a place to sleep: someone with no home sleeps in a doorway (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {

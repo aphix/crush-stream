@@ -53,6 +53,7 @@ import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
 import { leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
+import { isHomeless, RENT } from "./society-street.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -77,13 +78,20 @@ function firstFreeSlot(state: CityState): number {
   return -1;
 }
 
-function emptiestHome(state: CityState, draw: number): number {
-  const { homes } = state.index;
+/** A mover takes one of this many empty homes that are next to fill. */
+const EMPTY_CHOICE = 6;
+
+/** An empty home with room for `people`, one of the next to fill by the draw; the least full one with room when none is empty; or none. */
+function homeFor(state: CityState, people: number, draw: number): number {
+  const { homesByRank, homeRoom } = state.index;
+  let passed = Math.floor(draw * EMPTY_CHOICE);
   let best = NO_PLACE;
-  for (let step = 0; step < homes.length; step++) {
-    const home = homes[(Math.floor(draw * homes.length) + step) % homes.length]!;
-    if (state.occupants[home]! >= HOME_CAPACITY || state.castHomes.has(home)) continue;
-    if (best === NO_PLACE || state.occupants[home]! < state.occupants[best]!) best = home;
+  for (let turn = 0; turn < homesByRank.length; turn++) {
+    const home = homesByRank[turn]!;
+    if (state.occupants[home]! + people > homeRoom[home]! || state.castHomes.has(home)) continue;
+    const empty = state.occupants[home] === 0;
+    if (empty && passed-- === 0) return home;
+    if (empty || best === NO_PLACE || state.occupants[home]! < state.occupants[best]!) best = home;
   }
   return best;
 }
@@ -130,6 +138,12 @@ function setFlag(state: CityState, resident: number, flag: number, on: boolean):
   if (state.ints[at] !== before) markDirty(state, resident);
 }
 
+/** Who has no address finds work this much less often. */
+const NO_ADDRESS = 0.15;
+/** The chance a day that somebody out of work with no family in the home loses it, and what each evening's stakes owed adds. */
+const LOSE_HOME_CHANCE = 0.14;
+const LOSE_HOME_DEBT = 0.05;
+
 /** Work: the old retire, the jobless look for a place, the employed may be fired or promoted. */
 function rollWork(state: CityState, resident: number, age: number, rolls: { job: number; work: number; pick: number }, tick: number): void {
   const place = intAt(state, resident, RESIDENT_INT.work);
@@ -140,8 +154,8 @@ function rollWork(state: CityState, resident: number, age: number, rolls: { job:
   if (age < JOB_AGE) return;
   if (place === NO_PLACE) {
     setFlag(state, resident, FLAG.jobless, true);
-    if (rolls.job >= JOB_FIND_CHANCE) return;
-    const found = findWorkplace(state, () => rolls.pick);
+    if (rolls.job >= JOB_FIND_CHANCE * (isHomeless(state, resident) ? NO_ADDRESS : 1)) return;
+    const found = findWorkplace(state, resident, dayOf(tick, state.startHour), () => rolls.pick);
     if (found === NO_PLACE) return;
     setWork(state, resident, found, startingTitle(state, found, () => rolls.work));
     noteEvent(state, resident, EVENT_CODE.gotJob, found, tick);
@@ -218,7 +232,7 @@ function hasRoomForBaby(state: CityState): boolean {
 function makeRoomForBaby(state: CityState, mother: number, pick: number, day: number, tick: number): void {
   const partner = intAt(state, mother, RESIDENT_INT.partner);
   const together = partner !== NO_PLACE && intAt(state, partner, RESIDENT_INT.home) === intAt(state, mother, RESIDENT_INT.home) && !isNeededAtHome(state, partner, day);
-  const home = emptiestHome(state, pick);
+  const home = homeFor(state, Math.min(HOME_CAPACITY, state.occupants[intAt(state, mother, RESIDENT_INT.home)]! + 1), pick);
   if (home === NO_PLACE || !moveFamily(state, mother, home, day, tick)) return;
   noteEvent(state, mother, EVENT_CODE.moved, home, tick);
   if (!together || state.occupants[home]! >= HOME_CAPACITY - 1) return;
@@ -226,13 +240,15 @@ function makeRoomForBaby(state: CityState, mother: number, pick: number, day: nu
   noteEvent(state, partner, EVENT_CODE.moved, home, tick);
 }
 
+const isHomeFull = (state: CityState, resident: number): boolean => state.occupants[intAt(state, resident, RESIDENT_INT.home)]! >= state.index.homeRoom[intAt(state, resident, RESIDENT_INT.home)]!;
+
 /** The baby `mother` expects is born at her home the day after; while no slot is free, or no home has room for them, once there is one. */
 function bearChild(state: CityState, mother: number, day: number, tick: number): void {
   const father = intAt(state, mother, RESIDENT_INT.expecting);
   const slot = firstFreeSlot(state);
   const draw = residentDraws(state.seed, mother, STREAM.birth, day);
-  if (state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) makeRoomForBaby(state, mother, draw(), day, tick);
-  if (slot === -1 || state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) return;
+  if (isHomeFull(state, mother)) makeRoomForBaby(state, mother, draw(), day, tick);
+  if (slot === -1 || isHomeFull(state, mother)) return;
   state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = NO_PLACE;
   const gender = drawGender(draw);
   const spec = {
@@ -293,11 +309,36 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
 }
 
 function rollMove(state: CityState, resident: number, pick: number, event: number, day: number, tick: number): void {
-  if (intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0 || isNeededAtHome(state, resident, day)) return;
-  const home = emptiestHome(state, pick);
+  if (isHomeless(state, resident) || intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0 || isNeededAtHome(state, resident, day)) return;
+  const home = homeFor(state, 1, pick);
   if (home === NO_PLACE || home === intAt(state, resident, RESIDENT_INT.home)) return;
   moveHome(state, resident, home, tick);
   noteEvent(state, resident, event, home, tick);
+}
+
+/** Rent: whoever works pays off what she owes; one out of work with nobody to fall back on may lose the home; one without gets a room again with a job, or with the rent put by. */
+function rollHousing(state: CityState, resident: number, age: number, rolls: { home: number; pick: number }, day: number, tick: number): void {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const purse = state.ints[row + RESIDENT_INT.purse]!;
+  const works = state.ints[row + RESIDENT_INT.work] !== NO_PLACE;
+  if (isHomeless(state, resident)) {
+    const home = works || purse >= RENT ? homeFor(state, 1, rolls.pick) : NO_PLACE;
+    if (home === NO_PLACE) return;
+    // The rent takes what was put by; what is owed at cards stays owed.
+    state.ints[row + RESIDENT_INT.purse] = Math.min(0, purse);
+    moveHome(state, resident, home, tick);
+    noteEvent(state, resident, EVENT_CODE.foundHome, home, tick);
+    return;
+  }
+  if (works) {
+    if (purse < 0) state.ints[row + RESIDENT_INT.purse] = purse + 1;
+    return;
+  }
+  const hasFamily = state.ints[row + RESIDENT_INT.partner] !== NO_PLACE || state.ints[row + RESIDENT_INT.childCount]! > 0 || livesWithParent(state, resident) || isNeededAtHome(state, resident, day);
+  if (state.index.shelter === NO_PLACE || age >= RETIRE_AGE || hasFamily || rolls.home >= LOSE_HOME_CHANCE + LOSE_HOME_DEBT * Math.max(0, -purse)) return;
+  const home = state.ints[row + RESIDENT_INT.home]!;
+  moveHome(state, resident, state.index.shelter, tick);
+  noteEvent(state, resident, EVENT_CODE.lostHome, home, tick);
 }
 
 /** What a birthday changes: the pace, and at their ages the first day of school and the last, with (for some) a car. */
@@ -322,7 +363,7 @@ function livesWithParent(state: CityState, resident: number): boolean {
 /** One resident's day: the reference's chances, drawn from a stream keyed by (seed, resident, day) in a fixed order. */
 function rollDay(state: CityState, resident: number, mayConceive: boolean, day: number, tick: number): void {
   const draw = residentDraws(state.seed, resident, STREAM.day, day);
-  const rolls = { job: draw(), work: draw(), court: draw(), health: draw(), move: draw(), death: draw(), pick: draw(), marry: draw(), crime: draw() };
+  const rolls = { job: draw(), work: draw(), court: draw(), health: draw(), move: draw(), death: draw(), pick: draw(), marry: draw(), crime: draw(), home: draw() };
   const age = ageOf(state, resident, day);
   const injured = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.injured) !== 0;
   const yearly = injured ? ILLNESS_DEATH_CHANCE + ageDeathChance(age) * INJURED_DEATH_FACTOR : ageDeathChance(age);
@@ -339,6 +380,7 @@ function rollDay(state: CityState, resident: number, mayConceive: boolean, day: 
   rollHealth(state, resident, age, rolls.health, tick);
   if (age >= JOB_AGE && rolls.move < MOVE_CHANCE) rollMove(state, resident, rolls.pick, EVENT_CODE.moved, day, tick);
   else if (age >= LEAVE_HOME_AGE && rolls.move < LEAVE_HOME_CHANCE && livesWithParent(state, resident)) rollMove(state, resident, rolls.pick, EVENT_CODE.leftHome, day, tick);
+  if (age >= JOB_AGE) rollHousing(state, resident, age, rolls, day, tick);
 }
 
 /** Someone new moves into a free slot to keep the city near its target population: into a home a death left empty, else into the emptiest. */
@@ -346,7 +388,7 @@ function welcomeNewcomer(state: CityState, slot: number, day: number, tick: numb
   const draw = residentDraws(state.seed, slot, STREAM.arrival, day);
   const pick = draw();
   const vacated = vacatedHome(state, tick);
-  const home = vacated !== NO_PLACE ? vacated : emptiestHome(state, pick);
+  const home = vacated !== NO_PLACE ? vacated : homeFor(state, 1, pick);
   if (home === NO_PLACE) return;
   const gender = drawGender(draw);
   const age = MOVE_IN_AGE_MIN + Math.floor(draw() * (MOVE_IN_AGE_MAX - MOVE_IN_AGE_MIN));

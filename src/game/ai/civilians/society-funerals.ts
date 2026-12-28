@@ -161,7 +161,7 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
 export function vacatedHome(state: CityState, tick: number): number {
   for (let serial = Math.max(0, state.graveCount - GRAVE_MAX); serial < state.graveCount; serial++) {
     const home = state.graves[graveRow(serial) + GRAVE_FIELD.home]!;
-    if (home !== NO_PLACE && state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]! < tick && state.occupants[home] === 0 && !state.castHomes.has(home)) return home;
+    if (home !== NO_PLACE && state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick]! < tick && state.occupants[home] === 0 && state.index.homeRoom[home]! > 0 && !state.castHomes.has(home)) return home;
   }
   return NO_PLACE;
 }

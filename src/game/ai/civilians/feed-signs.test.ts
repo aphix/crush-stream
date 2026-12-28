@@ -47,9 +47,11 @@ describe("given everything a person's feed can say", () => {
     expect(unseen.join(", "), "entries nobody can see").toBe("");
   });
 
-  it("when the entries a sign stands for are counted, then no sign is drawn for nothing: each is raised by an entry, stands for good, or marks an empty home", () => {
+  it("when the entries a sign stands for are counted, then no sign is drawn for nothing: each is raised by an entry, stands for good, marks an empty home, or is seen to by the studio and a night of games", () => {
     const raised = new Set([...Object.values(LOG_SHOWN), ...Object.values(WALK_SHOWN)].flatMap((row: Shown) => (row.signs ?? []).map((raise) => raise.sign)));
-    const idle = Object.entries(SIGN).filter(([id, code]) => !raised.has(code) && !["none", "mast", "coop", "forRent"].includes(id));
+    const forGood = ["mast", "coop", "flatDoor", "steelDoor", "clubSign", "rope", "redLamp", "shelterBoard", "studioDark"];
+    const seenTo = ["forRent", "studioLit", "openStudio", "blueFlicker"];
+    const idle = Object.entries(SIGN).filter(([id, code]) => !raised.has(code) && !["none", ...forGood, ...seenTo].includes(id));
     expect(idle.map(([id]) => id).join(", ")).toBe("");
   });
 });

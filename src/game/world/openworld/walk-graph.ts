@@ -31,6 +31,12 @@ export const SECTOR = {
   police: "police",
   education: "education",
   burial: "burial",
+  // Tenants: an artist's studio, the club, the card room, the house with the red lamp, the shelter.
+  art: "art",
+  club: "club",
+  cards: "cards",
+  redLamp: "redLamp",
+  shelter: "shelter",
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
@@ -101,6 +107,10 @@ export type Place = {
   wayUp?: WayKind;
   /** Game hours the place is open, [from, to); `to` below `from` wraps past midnight. Absent: always open. */
   hours?: readonly [from: number, to: number];
+  /** The place whose building it is in, by number: a flat over a shop, a cellar, a back room, with a door of its own beside the building's. Its footprint is the building's, and nothing is drawn or solid for it. */
+  host?: number;
+  /** Which floor of that building it is on (0 the ground floor, under 0 the cellar). */
+  level?: number;
 };
 
 /**
@@ -135,6 +145,8 @@ export function placeRecord(place: Place, doorNode: number): Place {
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
     hours: place.hours,
+    host: place.host,
+    level: place.level,
   };
 }
 

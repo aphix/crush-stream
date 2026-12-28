@@ -168,9 +168,11 @@ export const RESIDENT_INT = {
   funeral: 101,
   funeralSpot: 102,
   mournUntil: 103,
+  /** Tenants. What she has put by beyond a day's wages (over 0) or owes (under 0), in evenings at cards. */
+  purse: 104,
   /** CityServices. The cell she is in while she is held (`cellOf`), -1: none. */
-  cell: 104,
-  history: 105,
+  cell: 105,
+  history: 106,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
@@ -336,6 +338,8 @@ export const PARENT_AGE_MAX = 55;
 export const PARTNER_AGE_GAP = 8;
 /** A home takes this many people before a mover looks elsewhere. */
 export const HOME_CAPACITY = 6;
+/** A flat has one double bed. */
+export const FLAT_CAPACITY = 2;
 /** Jobs: from this age; the share of adults employed at the start; retirement; a floor area per job (m2, a counter or a desk) and the least and most a place employs. */
 export const JOB_AGE = ADULT_AGE;
 export const EMPLOYMENT_RATE = 0.75;
@@ -450,7 +454,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, roof: 70 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, roof: 70 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
