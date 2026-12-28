@@ -138,10 +138,10 @@ export function isDueAway(state: CityState, resident: number, tick: number): boo
   return intAt(state, resident, RESIDENT_INT.holds) >= AWAY_HOLDS && state.index.exitStops.length > 0 && !isNeededAtHome(state, resident, dayOf(tick, state.startHour));
 }
 
-/** `resident`, at the bus stop to be sent away, leaves for the regional jail at `tick` for some weeks; her job goes to somebody else, and her home too unless somebody lives there with her. False: she is not. */
+/** `resident`, at the bus stop to be sent away, leaves for the regional jail at `tick` for some weeks; her job goes to somebody else, and her home too unless somebody lives there with her. False: she is not, or children need her at home since she set out. */
 export function goAway(state: CityState, resident: number, tick: number, current: number): boolean {
   const row = resident * RESIDENT_INT_STRIDE;
-  if (state.ints[row + RESIDENT_INT.legPurpose] !== PURPOSE.sentAway || current !== state.ints[row + RESIDENT_INT.place] || state.ints[row + RESIDENT_INT.holds]! < AWAY_HOLDS) return false;
+  if (state.ints[row + RESIDENT_INT.legPurpose] !== PURPOSE.sentAway || current !== state.ints[row + RESIDENT_INT.place] || !isDueAway(state, resident, tick)) return false;
   const draw = residentDraws(state.seed, resident, STREAM.money, tick);
   const days = (AWAY_DAYS + Math.floor(AWAY_DAYS_MORE * draw())) * (draw() < STAYS_ON ? 2 : 1);
   const work = state.ints[row + RESIDENT_INT.work]!;

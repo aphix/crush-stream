@@ -98,6 +98,21 @@ describe("given somebody who lives on her own", () => {
     expect(historyLines(flat.state, daughter)[0], "her daughter's newest line").toMatch(/^took .+ in$/);
   });
 
+  // mutation: sed -i 's/intAt(state, host, RESIDENT_INT.rentMissed) <= 0/intAt(state, host, RESIDENT_INT.rentMissed) === 0/' src/game/ai/civilians/society-money.ts
+  it("when the daughter has only just paid for a room of her own, then she takes her in all the same", () => {
+    const flat = tenant(0);
+    const daughter = flat.one + 1;
+    const { state } = flat;
+    const house = state.index.homes.find((place) => state.occupants[place] === 0 && place % 7 === (flat.day + 5) % 7 && state.index.homeRoom[place]! > 1 && !state.castHomes.has(place))!;
+    stageResident(state, daughter, { place: SHELTER, home: SHELTER, tick: flat.tick, age: 25, work: SHOP, nextDecision: flat.tick + 30 * TICKS_PER_GAME_DAY });
+    put(state, daughter, { [RESIDENT_INT.parent]: flat.one, [RESIDENT_INT.purse]: RENT });
+    for (const place of state.index.homes) if (place !== flat.home) state.occupants[place] = place === house ? 0 : state.index.homeRoom[place]!;
+    findHome(state, daughter, 0, flat.tick);
+    expect(intAt(state, daughter, RESIDENT_INT.home), "control: the daughter's room").toBe(house);
+    for (let later = 0; later < 4; later++) morning(flat, later);
+    expect(intAt(state, flat.one, RESIDENT_INT.home), "where she lives").toBe(house);
+  });
+
   // mutation: sed -i 's/^  if (purse < asked) return;$//' src/game/ai/civilians/society-money.ts
   it("when she has none and tries for a room, then with a job one rent will do, without it takes three, and what it costs is gone", () => {
     const asks = (purse: number, work: number): string => {
@@ -162,6 +177,32 @@ describe("given the least thrifty of 300 people, out at the shelter with nothing
   it("when she lives on a pension, then she has one within two weeks", () => {
     expect(dayOfARoom(70, NO_PLACE), "the day she has a room").toBeGreaterThan(0);
     expect(dayOfARoom(70, NO_PLACE), "the day she has a room").toBeLessThanOrEqual(14);
+  });
+
+  /** For a home whose rent is due 0 to 6 nights after she moves in: how many nights of the 14 after it she has a home, by what she is paid. */
+  function nightsKept(age: number, work: number, nightsToRent: number): number {
+    const { state, one } = leastDisciplined(age, work, SHELTER, 1);
+    const { homes, homeRoom } = state.index;
+    const moved = 10;
+    const home = homes.find((place) => !state.castHomes.has(place) && place % 7 === (moved + nightsToRent) % 7)!;
+    for (const place of homes) state.occupants[place] = place === home ? 0 : homeRoom[place]!;
+    put(state, one, { [RESIDENT_INT.purse]: RENT });
+    let kept = 0;
+    for (let day = moved; day <= moved + 14; day++) {
+      const tick = tickOfHour(state, day, 0);
+      if (day > moved) payDay(state, one, age, tick);
+      else findHome(state, one, 0, tick);
+      collectRents(state, day, tick);
+      if (intAt(state, one, RESIDENT_INT.home) === home) kept++;
+    }
+    return kept;
+  }
+
+  // mutation: sed -i 's/^const PAID_AHEAD = -1;/const PAID_AHEAD = 0;/' src/game/ai/civilians/society-money.ts
+  it("when she has paid for a room with her last coin, then two weeks later she still has it, whichever night its rent is due", () => {
+    const nights = [0, 1, 2, 3, 4, 5, 6];
+    expect(nights.map((night) => nightsKept(70, NO_PLACE, night)).join(), "nights of 15 with the room, on a pension").toBe("15,15,15,15,15,15,15");
+    expect(nights.map((night) => nightsKept(30, SHOP, night)).join(), "nights of 15 with the room, on a wage").toBe("15,15,15,15,15,15,15");
   });
 });
 

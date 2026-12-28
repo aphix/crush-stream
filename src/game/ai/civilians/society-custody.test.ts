@@ -6,7 +6,7 @@ import { stressOf, workOutNeeds } from "./civilian-body.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import { createCityState } from "./society.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { decideResident } from "./civilian-plan.ts";
@@ -371,6 +371,25 @@ describe("given somebody held for the fourth time who lives alone and has a job"
     takeIn(state, one, tick);
     return { state, tick, one };
   }
+
+  // mutation: sed -i 's/ || !isDueAway(state, resident, tick)) return false;/) return false;/' src/game/ai/civilians/society-custody.ts
+  it("when the father of her child is taken in while she walks to the stop, then she does not leave, and the child has her", () => {
+    const { state, one } = fourthTime();
+    const [father, girl] = [one + 1, one + 2];
+    const home = intAt(state, one, RESIDENT_INT.home);
+    const morning = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    for (const [who, age] of [[father, 40], [girl, 8]] as const) {
+      stageResident(state, who, { place: home, tick: morning - 100, age, flags: age >= 18 ? FLAG.wanted : 0, nextDecision: morning + 30 * TICKS_PER_GAME_DAY });
+      state.ints[who * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = who === girl ? one : NO_PLACE;
+    }
+    state.occupants[home] = 3;
+    decideResident(state, one, morning);
+    expect(intAt(state, one, RESIDENT_INT.legPurpose), "control: she is sent to the stop").toBe(PURPOSE.sentAway);
+    takeIn(state, father, morning + 20);
+    decideResident(state, one, intAt(state, one, RESIDENT_INT.nextDecisionTick));
+    expect(isAway(state, one), "away").toBe(false);
+    expect([one, girl].map((who) => intAt(state, who, RESIDENT_INT.home)).join(), "where the two live").toBe(`${home},${home}`);
+  });
 
   // mutation: sed -i 's/^const AWAY_HOLDS = 4;/const AWAY_HOLDS = 99;/' src/game/ai/civilians/society-custody.ts
   it("when she is let out the next morning, then she is taken to a bus stop and leaves for the regional jail for two weeks or more, her job and her home gone, in nobody's cell", () => {

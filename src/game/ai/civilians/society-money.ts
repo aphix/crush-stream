@@ -45,10 +45,12 @@ export function payDay(state: CityState, resident: number, age: number, tick: nu
   setInt(state, resident, RESIDENT_INT.purse, Math.max(purse, Math.min(most, purse + coins)));
 }
 
+/** `rentMissed` of somebody who has just paid for a room: the first rent day she cannot pay is no miss. */
+const PAID_AHEAD = -1;
 /** With a job or a pension, one rent put by is enough to get a room. */
 const JOB_DEPOSIT = 1;
 
-/** Somebody with no home gets a room again with the money put by for it: little with a job or a pension, more without; one with room for the children who stay with others, if there is any. */
+/** Somebody with no home gets a room again with the money put by for it: little with a job or a pension, more without; one with room for the children who stay with others, if there is any. What she pays covers its first rent day. */
 export function findHome(state: CityState, resident: number, pick: number, tick: number): void {
   if (isOnWayHome(state, resident, tick)) return;
   const purse = intAt(state, resident, RESIDENT_INT.purse);
@@ -61,6 +63,7 @@ export function findHome(state: CityState, resident: number, pick: number, tick:
   if (home === NO_PLACE) return;
   setInt(state, resident, RESIDENT_INT.purse, purse - asked);
   moveHome(state, resident, home, tick);
+  setInt(state, resident, RESIDENT_INT.rentMissed, PAID_AHEAD);
   noteEvent(state, resident, EVENT_CODE.foundHome, home, tick);
 }
 
@@ -129,7 +132,7 @@ function hostFor(state: CityState, resident: number, day: number): number {
   const hasRoom = (host: number): boolean => {
     if (host < 0 || host === resident || !isPerson(state, host) || ageOf(state, host, day) < ADULT_AGE || isHomeless(state, host) || (intAt(state, host, RESIDENT_INT.flags) & FLAG.custody) !== 0) return false;
     const place = intAt(state, host, RESIDENT_INT.home);
-    return place !== home && !state.castHomes.has(place) && intAt(state, host, RESIDENT_INT.rentMissed) === 0 && state.occupants[place]! < state.index.homeRoom[place]!;
+    return place !== home && !state.castHomes.has(place) && intAt(state, host, RESIDENT_INT.rentMissed) <= 0 && state.occupants[place]! < state.index.homeRoom[place]!;
   };
   for (const kin of [intAt(state, resident, RESIDENT_INT.partner), intAt(state, resident, RESIDENT_INT.parent)]) if (hasRoom(kin)) return kin;
   for (let child = state.cast.length; child < state.capacity; child++) if (intAt(state, child, RESIDENT_INT.parent) === resident && hasRoom(child)) return child;
