@@ -16,7 +16,8 @@ import { ActivityReading, readActivity } from "./society-activity.ts";
 import { keepsLateHours } from "./society-awake.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
 import { isExpecting } from "./society-family.ts";
-import { funeralEnd, graveRow, isFuneralDay } from "./society-funerals.ts";
+import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
+import { schoolOutTick } from "./society-school.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -130,6 +131,20 @@ describe("given a child of seven and one of fourteen who live together and have 
   });
 });
 
+describe("given a child of seven and one of fourteen of one home at school, who did not come there together", () => {
+  it("when school is out, then the older one leads the small one home by the hand", () => {
+    const state = createCityState(1, map, PEOPLE);
+    const day = schoolDay(state, 1);
+    const noon = tickOfHour(state, day, 12);
+    runTo(state, noon);
+    const home = state.index.homes.find((place) => state.occupants[place] === 0)!;
+    const [older, small] = peopleOf(state).slice(-2) as [number, number];
+    const out = schoolOutTick(state, older, SCHOOL, noon);
+    for (const [resident, age] of [[older, 14], [small, 7]] as const) stageResident(state, resident, { place: SCHOOL, home, tick: noon, age, dwell: 1, purpose: PURPOSE.school, nextDecision: out });
+    expect(walksLed(state, small, older, tickOfHour(state, day, 21)), "her walks by the older one's hand").toBe(`to ${map.places[home]!.name}`);
+  });
+});
+
 describe("given a child of seven whose only grown-up at home has no job", () => {
   it("when a school day has passed, then that grown-up brought her there and fetched her home, by the hand both ways", () => {
     const state = createCityState(1, map, PEOPLE);
@@ -223,6 +238,18 @@ describe("given someone with a job who lives alone and dies of their wounds", ()
     }
     expect(state.occupants[home], `people in the home on day ${day}`).toBeGreaterThan(0);
     expect(state.graves[graveRow(serial) + GRAVE_FIELD.funeralTick], "the grave's own row").toBe(begins);
+  });
+});
+
+describe("given a day on which more people die than one morning has room to bury", () => {
+  it("when their graves are dug, then each funeral begins an hour or more after the one before it, none before the next day", () => {
+    const state = createCityState(2, map, PEOPLE);
+    runTo(state, tickOfHour(state, 1, 15));
+    const first = state.graveCount;
+    for (const dead of peopleOf(state).slice(0, 12)) holdFuneral(state, dead, state.nextTick);
+    const begins = Array.from({ length: 12 }, (_, at) => state.graves[graveRow(first + at) + GRAVE_FIELD.funeralTick]!);
+    expect(begins[0], "the first").toBeGreaterThanOrEqual(tickOfHour(state, 2, 0));
+    for (const [at, begin] of begins.entries()) if (at > 0) expect(begin - begins[at - 1]!, `ticks from funeral ${at} to the next`).toBeGreaterThanOrEqual(TICKS_PER_GAME_HOUR);
   });
 });
 
