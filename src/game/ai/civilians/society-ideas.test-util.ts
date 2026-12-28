@@ -8,7 +8,7 @@ import { isFighter } from "./society-reactions.ts";
 import { societyMap } from "./society-scenes.test-util.ts";
 import { intAt } from "./society.test-util.ts";
 
-export const IDEA_SEED = 5;
+export const IDEA_SEED = 2;
 export const IDEA_PEOPLE = 60;
 /** Ten game hours, with an idea every twenty game minutes. */
 export const SPAN_SECONDS = 600;

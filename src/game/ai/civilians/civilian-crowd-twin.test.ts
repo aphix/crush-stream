@@ -87,7 +87,7 @@ function placeOf(state: CityState, resident: number): number {
 }
 
 /** A city in which every event below meets somebody within the five minutes: whom is looked up as they run (`stage`), and the controls say when it no longer does. */
-const SEED = 155;
+const SEED = 8;
 
 /** Frames of a sixteenth of a crowd second (a power of two: the clock sums exactly), five minutes of them; the host's knock and wreck land at these. */
 const FRAME_SECONDS = 1 / 16;

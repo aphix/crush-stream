@@ -120,10 +120,11 @@ describe("given the time of day choosing between a coffee shop and a bar", () =>
     // Not a Friday: that has the rooftop party.
     while (!keepsLateHours(cast.state, cast.resident, cast.tick) || weekdayOf(cast.state, dayOf(cast.tick, cast.state.startHour)) === FRIDAY) cast.tick += TICKS_PER_GAME_DAY;
     for (let count = 0; count < DECISIONS; count++) {
+      // Of this very evening, or she would have had nothing to eat for days.
+      stageResident(cast.state, cast.resident, { place: placeIn(societyMap, "Rowhome B2-1"), tick: cast.tick, flags: FLAG.coffeeFan, needs: needsWith({ [NEED.social]: 0.9 }) });
+      cast.state.ints[cast.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteHangout] = placeIn(societyMap, PLACE_NAMES.bar);
       decideAs(cast.state, cast.resident, cast.tick, count);
       expect(societyMap.places[intAt(cast.state, cast.resident, RESIDENT_INT.place)]!.name, `place chosen in decision ${count}`).toBe(PLACE_NAMES.bar);
-      cast.state.ints[cast.resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteHangout] = placeIn(societyMap, PLACE_NAMES.bar);
-      stageResident(cast.state, cast.resident, { place: placeIn(societyMap, "Rowhome B2-1"), tick: cast.tick, flags: FLAG.coffeeFan, needs: needsWith({ [NEED.social]: 0.9 }) });
     }
   });
 });

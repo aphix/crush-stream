@@ -15,12 +15,12 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** Whether `person` is in at home `home` at `tick`, theirs, and could go out from it. */
+/** Whether `person` is in at home `home` at `tick`, theirs, at a meal or with nothing on, and could go out from it. */
 export function isInAt(state: CityState, person: number, home: number, tick: number): boolean {
   const base = person * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.home] !== home || ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return false;
-  return (ints[base + RESIDENT_INT.flags]! & NOT_FREE) === 0 && ints[base + RESIDENT_INT.place] === home && tick >= ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.legPurpose] === NEED.rest;
+  return (ints[base + RESIDENT_INT.flags]! & NOT_FREE) === 0 && ints[base + RESIDENT_INT.place] === home && tick >= ints[base + RESIDENT_INT.arriveTick]! && (ints[base + RESIDENT_INT.legPurpose] === NEED.rest || ints[base + RESIDENT_INT.legPurpose] === NEED.food);
 }
 
 /** Whether `person` has no shift that starts within `hours`. */

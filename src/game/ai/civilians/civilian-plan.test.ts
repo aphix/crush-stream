@@ -216,7 +216,7 @@ describe("given a shop and a workplace that are shut, with nobody afraid of them
   it("when she found the bodega shut and sets out again from its door, then she is not drawn coming out of it; one who stayed in at noon is", () => {
     const bodega = placeNamed(map, PLACE_NAMES.bodega);
     const codeLeaving = (hour: number, walkBack: (walk: number) => number): number => {
-      const state = createCityState(5, map, 60);
+      const state = createCityState(3, map, 60);
       for (const shop of state.index.byKind[PLACE_KIND.shop]!) if (shop !== bodega) state.closedUntilTick[shop] = TICKS_PER_GAME_DAY * 1000;
       const resident = adultWhere(state, () => true);
       state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteShop] = bodega;
