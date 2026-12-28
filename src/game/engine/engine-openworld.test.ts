@@ -15,6 +15,7 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { INTERP_DELAY } from "../net/net-constants.ts";
+import { moonTurnAt } from "../present/day-cycle.ts";
 import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import { STIMULUS, type CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DriverLook } from "../present/driver-look.ts";
@@ -89,6 +90,8 @@ class Harness {
   readonly updates: { poses: CrowdPoses; eyeX: number; sight: CrowdSight; wallDt: number; held: Uint8Array | null }[] = [];
   /** The game hours the stage's day was set to, null for it being left. */
   readonly dayHours: (number | null)[] = [];
+  /** The moon's place in its month at each of them. */
+  readonly moons: (number | undefined)[] = [];
   artsMade = 0;
   artsDisposed = 0;
   unhooked = 0;
@@ -117,7 +120,7 @@ class Harness {
       return true;
     },
     now: () => this.now,
-    setDayHour: (hour) => void this.dayHours.push(hour),
+    setDayHour: (hour, moon) => void (this.dayHours.push(hour), this.moons.push(moon)),
     eye: (ray) => Object.assign(ray, this.eye),
     throwFigure: (strike, look) => {
       this.thrown.push(strike);
@@ -1347,6 +1350,15 @@ describe("given the open world's stage light following the crowd's clock", () =>
     expect(harness.dayHours.length, "calls against frames").toBeLessThan(frames / 10);
     const start = harness.crowd().state.startHour;
     for (const [minute, hour] of harness.dayHours.entries()) expect(hour, `hour at minute ${minute}`).toBeCloseTo((start + minute / MINUTES_PER_HOUR) % 24, 9);
+  });
+
+  // mutation: sed -i 's/(crowd.state.startHour \* MINUTES_PER_GAME_HOUR + this.dayMinute)/this.dayMinute/' src/game/engine/engine-openworld.ts
+  it("when the stage is told the hour, then the moon it is handed is the seed's at the city's days since its first midnight, so whoever holds the crowd's clock sees the same one", () => {
+    const harness = hostWithMap();
+    for (let at = 0; at < framesFor(3); at++) harness.frame();
+    const { seed, startHour } = harness.crowd().state;
+    expect(harness.moons.length, "a moon an hour told").toBe(harness.dayHours.length);
+    for (const [minute, moon] of harness.moons.entries()) expect(moon, `at minute ${minute}`).toBeCloseTo(moonTurnAt(seed, (startHour + minute / MINUTES_PER_HOUR) / 24), 9);
   });
 
   it("when the open world is left, then the stage gets one null and no more, and comes back to the hour when it is entered again", () => {

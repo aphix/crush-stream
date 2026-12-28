@@ -14,7 +14,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
-import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
+import { dayGradeAt, makeDayGrade, moonTurnAt } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
@@ -309,8 +309,8 @@ export type OpenWorldPorts = {
   mindsAuto?(): boolean;
   /** The facade kit for the map's homes inside the walls. */
   makeFacades(map: OpenWorldMap): FacadeArt;
-  /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. */
-  setDayHour(hour: number | null): void;
+  /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. `moon`: the moon's place in its month (`moonTurnAt`). */
+  setDayHour(hour: number | null, moon?: number): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -1768,7 +1768,7 @@ export class OpenWorldDirector {
 
   private lightDay(crowd: CivilianCrowd): void {
     const hour = gameHourAtMinute(this.dayMinute, crowd.state.startHour);
-    this.ports.setDayHour(hour);
+    this.ports.setDayHour(hour, moonTurnAt(crowd.state.seed, (crowd.state.startHour * MINUTES_PER_GAME_HOUR + this.dayMinute) / MINUTES_PER_GAME_DAY));
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 

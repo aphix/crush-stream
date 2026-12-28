@@ -38,6 +38,27 @@ export const CLOUD_SCALE = 1.3;
 export const CLOUD_DRIFT = [0.004, 0.0015] as const;
 /** Star cells per unit of direction: about 0.6° each. */
 export const STAR_CELLS = 90;
+/** The overcast's gray between the clouds' shade (0) and their lit colour (1), and how much of the clouds in it still shows, so it is not one flat gray: tuned from shots. */
+export const DECK = { light: 0.3, mottle: 0.3 } as const;
+/** A lightning flash's light (linear RGB) in the clouds, and the share of it in clear air: under the 1.6 bloom threshold, tuned from shots. */
+export const FLASH = { light: [0.45, 0.5, 0.62], clearAir: 0.35 } as const;
+
+/** The moon's angular radius (rad): 7.5x the real one's, a little over the sun's here. */
+export const MOON_RADIUS = 0.034;
+/** Its map's linear reflectance (about 0.08 in the maria, 0.4 on the highlands) times this: the highlands just under white, a crescent's limb under the 1.6 bloom threshold. */
+export const MOON_GAIN = 2;
+/** Softens the reflection law at the limb, where a thin crescent would else be a hard ring a pixel wide: tuned from shots. */
+export const MOON_LIMB = 0.06;
+/** The moonlight's tint (linear RGB) low in the sky and high, and the sines of elevation it changes between: the open world's light stands at 0.21 to 0.58. */
+export const MOON_TINTS = { low: [1.0, 0.62, 0.38], high: [1.0, 0.96, 0.9], from: 0.12, to: 0.5 } as const;
+/** The light the earth throws on the moon's dark side at new moon (linear RGB): its maria just legible. */
+export const EARTHSHINE = [0.08, 0.095, 0.14] as const;
+/** The halo hugging a full moon (linear RGB at its middle) and how far it reaches (moon radii); the disc tint's glow lobes are the wide one. */
+export const MOON_HALO = { light: [0.12, 0.13, 0.16], reach: 1.1 } as const;
+/** The stars a full moon drowns: 1 / e of its effect left this far out (moon radii). */
+export const MOON_DROWNS = 10;
+
+const glslVec3 = (channels: readonly [number, number, number]): string => `vec3(${channels.join(", ")})`;
 
 /** The procedural sky's uniforms and `proceduralSky(d, el)`, spliced into the dome's fragment shader before `main` (it reads the gradient's uniforms). */
 export const PROCEDURAL_SKY_GLSL = /* glsl */ `
@@ -49,6 +70,11 @@ uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform vec3 uDiscTint;
 uniform float uStars;
+uniform float uOvercast;
+uniform float uFlash;
+uniform float uMoon;
+uniform vec3 uMoonLight;
+uniform sampler2D uMoonMap;
 const float SUN_RADIUS = ${SUN_RADIUS};
 const float SUN_DISC = ${SUN_DISC};
 const float SUN_GLOW = ${SUN_GLOW};
@@ -72,6 +98,29 @@ vec3 sunDisc(vec3 d, vec3 sunDir, float radius) {
   float r = clamp(ang / radius, 0.0, 1.0);
   return edge * pow(vec3(sqrt(max(1.0 - r * r, 0.0))), vec3(0.397, 0.503, 0.652));
 }
+// Lommel-Seeliger, the moon's own law: no darkening toward a full moon's limb. p: the disc's plane, 1 at the limb.
+vec3 moonSurface(vec2 p, vec2 across, vec2 down) {
+  vec3 n = vec3(p, sqrt(max(1.0 - dot(p, p), 0.0)));
+  float mu0 = dot(n, uMoonLight);
+  float lit = smoothstep(-0.03, 0.06, mu0) * 2.0 * max(mu0, 0.0) / (max(mu0, 0.0) + n.z + ${MOON_LIMB});
+  vec3 tint = mix(${glslVec3(MOON_TINTS.low)}, ${glslVec3(MOON_TINTS.high)}, smoothstep(${MOON_TINTS.from}, ${MOON_TINTS.to}, uSunDir.y));
+  vec3 earthshine = ${glslVec3(EARTHSHINE)} * (0.5 - 0.5 * uMoonLight.z);
+  return textureGrad(uMoonMap, p * 0.5 + 0.5, across, down).rgb * (lit * ${MOON_GAIN.toFixed(1)} * tint + earthshine);
+}
+// The moon added to c (the air before it still glows); returns the share of the stars left beside it.
+float moonOver(vec3 d, float seen, inout vec3 c) {
+  vec3 right = vec3(-uSunDir.z, 0.0, uSunDir.x) / max(length(uSunDir.xz), 0.001);
+  vec2 p = vec2(dot(d, right), dot(d, cross(right, uSunDir))) / ${MOON_RADIUS};
+  float rim = length(p);
+  float px = max(fwidth(rim), 0.0001);
+  vec2 across = dFdx(p) * 0.5, down = dFdy(p) * 0.5;
+  float ahead = step(0.0, dot(d, uSunDir));
+  float disc = ahead * (1.0 - smoothstep(1.0 - px, 1.0 + px, rim));
+  float full = 0.5 + 0.5 * uMoonLight.z;
+  if (disc > 0.0) c += moonSurface(p, across, down) * disc * seen;
+  c += ${glslVec3(MOON_HALO.light)} * full * ahead * exp(-rim / ${MOON_HALO.reach}) * (1.0 - disc) * seen;
+  return 1.0 - uMoon * max(disc, ahead * full * exp(-rim / ${MOON_DROWNS.toFixed(1)}));
+}
 // Gradient, glow lobes and clouds after shader-skills simpleSky and coastSky (MIT); stars after its per-cell hash star field.
 vec3 proceduralSky(vec3 d, float el) {
   vec3 c = mix(mix(horizonColor, midColor, smoothstep(0.0, MID_EL, el)), zenith, smoothstep(MID_EL, zenithEl, el));
@@ -86,16 +135,23 @@ vec3 proceduralSky(vec3 d, float el) {
     float t0 = mix(0.78, 0.38, uCover);
     cloud = smoothstep(t0, t0 + 0.22, n) * smoothstep(0.0, 0.12, d.y);
     vec3 cloudCol = mix(uCloudLit, uCloudShade, smoothstep(t0 + 0.12, t0 + 0.5, n)) + uDiscTint * pow(mu, 8.0) * 0.25;
+    if (uOvercast > 0.0) {
+      cloudCol = mix(cloudCol, mix(uCloudShade, uCloudLit, ${DECK.light}), uOvercast * (1.0 - ${DECK.mottle} * cloud));
+      cloud = max(cloud, uOvercast);
+    }
     c = mix(c, cloudCol, cloud);
   }
-  c = mix(c, uDiscTint * SUN_DISC, sunDisc(d, uSunDir, SUN_RADIUS) * (1.0 - cloud));
+  if (uMoon < 1.0) c = mix(c, uDiscTint * SUN_DISC, sunDisc(d, uSunDir, SUN_RADIUS) * (1.0 - cloud) * (1.0 - uMoon));
+  float starry = 1.0;
+  if (uMoon > 0.0) starry = moonOver(d, uMoon * (1.0 - cloud), c);
   if (uStars > 0.0) {
     // One cell in 200 holds a star.
     vec3 cell = floor(d * STAR_CELLS);
     vec3 f = fract(d * STAR_CELLS) - 0.5;
     float r = hash12(cell.xy + cell.z * 131.0);
     float star = step(0.995, r) * (1.0 - smoothstep(0.0, 0.25, length(f))) * (0.6 + 0.4 * sin(uTime * (2.0 + 4.0 * fract(r * 97.0))));
-    c += vec3(star) * smoothstep(0.02, 0.2, d.y) * (1.0 - cloud) * uStars;
+    c += vec3(star) * smoothstep(0.02, 0.2, d.y) * (1.0 - cloud) * starry * uStars;
   }
+  if (uFlash > 0.0) c += ${glslVec3(FLASH.light)} * uFlash * mix(${FLASH.clearAir}, 1.0, cloud);
   return c;
 }`;
