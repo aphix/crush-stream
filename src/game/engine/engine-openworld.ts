@@ -1476,7 +1476,7 @@ export class OpenWorldDirector {
   /** What the driver of car `car` does when he is shot at (`TEMPER`): one on duty stays, an anxious one ducks, the others make off. */
   private temperOf(car: number): number {
     if (this.traffic!.isOnDuty(car)) return TEMPER.stays;
-    const driver = this.traffic!.occupantAt(car, SEAT_DRIVER);
+    const driver = this.people.occupantAt(car, SEAT_DRIVER);
     return driver >= 0 && traitOf(this.crowd!.state, driver, TRAIT.neuroticism) > ANXIOUS ? TEMPER.ducks : TEMPER.bolts;
   }
 
