@@ -52,8 +52,8 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
 const NO_STRIKES: readonly FigureStrike[] = [];
-/** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: two crowd minutes, about 10 ms with 300 people on a desktop. */
-const CATCH_UP_TICKS = 240;
+/** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, 5 to 10 ms with 300 people on a desktop. */
+const CATCH_UP_TICKS = 120;
 
 /**
  * The drawn crowd on the main thread: the brain's civilians (`CivilianRemote`) placed on their legs at the sim's crowd time, the cars' hits on them and the buildings' wrecks as host events, and the host's events heard on a client.

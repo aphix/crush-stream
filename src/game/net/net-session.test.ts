@@ -1,4 +1,3 @@
-import { setImmediate } from "node:timers/promises";
 import * as THREE from "three";
 import { afterEach, describe, expect, it, type TestContext, vi } from "vitest";
 import { DriverSeat, type DriveInput } from "../vehicle/car-drive.ts";
@@ -921,10 +920,17 @@ describe("given a guest whose host sends the highlight reel", () => {
     const send = async (seed: number): Promise<void> => {
       for (const part of messageParts(MSG.reelPart, await packReel({ seed, clips: [] }, 1))) s.host.sendReliable(part);
     };
-    /** Every message delivered, and time for more to be unpacked than there are. */
+    const under: Promise<void>[] = [];
+    const takeReel = s.client["takeReel"].bind(s.client);
+    s.client["takeReel"] = (part) => {
+      const work = takeReel(part);
+      under.push(work);
+      return work;
+    };
+    /** Every message delivered, and what was begun with them done. */
     const settle = async (): Promise<void> => {
       s.hub.flush();
-      for (let turn = 0; turn < 200; turn++) await setImmediate();
+      await Promise.all(under);
     };
     for (let seed = 1; seed <= 20; seed++) await send(seed);
     await settle();

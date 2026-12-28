@@ -1,8 +1,8 @@
-import { setImmediate } from "node:timers/promises";
 import { cityDifference } from "../ai/civilians/city-compare.test-util.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { CitiesUnderWay } from "../net/cities-under-way.test-util.ts";
 import { FRAME_MS, Hub } from "../net/net-hub.test-util.ts";
 import { NetPlay } from "../net/net-play.ts";
 import { worldGame } from "../net/net-world-game.test-util.ts";
@@ -34,6 +34,7 @@ export class Machine {
   constructor(room: LateRoom, name: string, seed: number, tier: number) {
     const now = (): number => room.now;
     this.net = new NetPlay(worldGame(this.world, name, () => this.director.link()).game, { connect: room.hub.connect, now });
+    room.cities.watch(this.net);
     this.director = new OpenWorldDirector({
       ...idleOpenWorldPorts(),
       isClient: () => this.net.client,
@@ -70,6 +71,7 @@ export class Machine {
 /** Machines in one room of the open world, whenever each of them joins it. */
 export class LateRoom {
   readonly hub = new Hub();
+  readonly cities = new CitiesUnderWay(this.hub);
   now = 1000;
   machines: Machine[] = [];
 
@@ -91,12 +93,9 @@ export class LateRoom {
     }
   }
 
-  /** Lets what is being deflated or inflated get through, without a frame going by, until `isThere`; whether it came to that. */
+  /** Lets the cities being packed or unpacked get through, without a frame going by; whether it came to `isThere`. */
   async comesThrough(isThere: () => boolean): Promise<boolean> {
-    for (let turn = 0; turn < 5000 && !isThere(); turn++) {
-      await setImmediate();
-      this.hub.flush();
-    }
+    await this.cities.settle();
     return isThere();
   }
 

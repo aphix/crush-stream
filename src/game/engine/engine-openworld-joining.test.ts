@@ -87,7 +87,7 @@ describe("given a room whose host's city is a game day old, some of its people r
   });
 
   // mutation: sed -i 's/^      if (!crowd.catchUp(seconds)) return;/      crowd.catchUp(seconds);/' src/game/engine/engine-openworld.ts
-  it("when no city comes and the host's clock names a second a day away, then no frame of the guest's takes more than 240 ticks of it, and he sees nobody on the way", () => {
+  it("when no city comes and the host's clock names a second a day away, then no frame of the guest's takes more than 120 ticks of it, and he sees nobody on the way", () => {
     vi.spyOn(host.director, "packedCity").mockReturnValue(null);
     vi.spyOn(host.director, "crowdTime").mockReturnValue(FAR_SECONDS);
     const guest = room.add("Zed", 5);
@@ -103,7 +103,7 @@ describe("given a room whose host's city is a game day old, some of its people r
       shown += city.poses.shown.filter((is) => is === 1).length;
     });
     expect(taken, "control: he is on his way (ticks)").toBeGreaterThan(1000);
-    expect(most, "the most ticks in a frame").toBeLessThanOrEqual(240);
+    expect(most, "the most ticks in a frame").toBeLessThanOrEqual(120);
     expect(shown, "people seen on the way").toBe(0);
   });
 
