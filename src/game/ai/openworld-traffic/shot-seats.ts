@@ -57,7 +57,7 @@ type ShotSeatPorts = {
 };
 
 /**
- * Those shot at in a car, at the authority: what a wound does to him, how the car is driven after it and how each gets out. Grazed, a driver ducks and stops or makes off, by character;
+ * Those shot at in a car, at the authority: what a wound does to him, how the car is driven after it and how each gets out. Everybody in it ducks. Grazed, a driver ducks and stops or makes off, by character;
  * slumped, his car rolls on without him until it stands, the others flee it and he falls out of it, a casualty like anyone shot in the street.
  */
 export class ShotSeats {
@@ -112,12 +112,11 @@ export class ShotSeats {
       this.stood[car] = 0;
       // His foot is on the gas or off it as he was hit: told by the car and the second, so no draw is spent on it.
       if (seat === SEAT_DRIVER) this.ports.takeWheel(car, (car + Math.floor(this.seconds)) % 3 === 0 ? WHEEL.stuck : WHEEL.limp, x, z);
-      else this.scareDriver(car);
-      return true;
     }
-    if (seat !== SEAT_DRIVER) this.set(car, seat, SHOT.ducked);
+    // The others first: a driver who runs from a parked car leaves them in it, and they are looked after as long as they are ducked.
+    for (let other = SEAT_DRIVER + 1; other < MAX_SEATS; other++) if (this.stateOf(car, other) === SHOT.well && this.ports.inSeat(car, other)) this.set(car, other, SHOT.ducked);
     this.scareDriver(car);
-    return false;
+    return this.state[at] === SHOT.slumped;
   }
 
   /** A step of `dt` s at crowd second `seconds`. */
@@ -136,7 +135,8 @@ export class ShotSeats {
     }
     if (this.busy[car] === 0) return;
     this.stood[car] = speed < STANDS ? this.stood[car]! + dt : 0;
-    if (this.stateOf(car, SEAT_DRIVER) === SHOT.slumped) this.tendAdrift(car, speed);
+    // Slumped at the wheel, thrown out, or run off on foot: nobody drives it.
+    if (this.stateOf(car, SEAT_DRIVER) === SHOT.slumped || !ports.inSeat(car, SEAT_DRIVER)) this.tendAdrift(car, speed);
     else this.tendDriven(car);
   }
 
@@ -191,9 +191,9 @@ export class ShotSeats {
     if (!this.ports.takeWheel(car, WHEEL.flee, this.fromX[car]!, this.fromZ[car]!)) this.leave(car, SEAT_DRIVER, "fled");
   }
 
-  /** It is over: they sit up, and he drives on as before with what wound he has. */
+  /** It is over: they sit up, and he drives on as before. A graze is forgotten with it, since the seat may be another's the next time. */
   private calm(car: number): void {
-    for (let seat = 0; seat < MAX_SEATS; seat++) if (this.stateOf(car, seat) !== SHOT.well) this.rest(car, seat);
+    for (let seat = 0; seat < MAX_SEATS; seat++) if (this.stateOf(car, seat) !== SHOT.well) this.set(car, seat, SHOT.well);
     this.ports.takeWheel(car, WHEEL.his, 0, 0);
   }
 
@@ -201,13 +201,6 @@ export class ShotSeats {
     // Well again before he is out: the seat's next occupant starts unhurt.
     this.set(car, seat, SHOT.well);
     this.ports.putOut(car, seat, how);
-  }
-
-  private rest(car: number, seat: number): void {
-    const at = car * MAX_SEATS + seat;
-    const wound = this.wound[at]!;
-    this.set(car, seat, SHOT.well);
-    this.wound[at] = wound;
   }
 
   private set(car: number, seat: number, state: number): void {

@@ -216,6 +216,8 @@ export const CAST_TITLE_BASE = 100;
 export const EVENT_KIND = codesOf(EVENT_KINDS);
 /** The subject of actor 0's arrest in a ride or alighting (the wire's subject is 16 bits: no resident is this); actor `n`'s is `n` below it. */
 const ARREST_PLAYER_RESIDENT = 65535;
+/** A `chaseStep` names a player and the step the police's chase of him is on: the actor times this and the step (0: it is over). His own machine shows it, and ends his chase on foot with it. */
+export const CHASE_STEP_STRIDE = 8;
 /** The car of an `arrestCar` when no patrol car takes the two: no car of the engine's list is this. */
 export const NO_CAR_COMES = 255;
 /** Players on foot the law tracks at once: one actor (a car index) for each seat of a room. */
@@ -457,6 +459,9 @@ export const CENTIMETRES_PER_METRE = 100;
 /** What a crime is, in `RESIDENT_INT.crimeKind` (0 none). */
 export const CRIME_KIND = codesOf(CRIME_KINDS);
 export const NO_SEAT = -1;
+/** Nobody's idea (`society-ideas.ts`), and how long (ticks) one waits for the decision it is for. */
+export const NO_IDEA = -1;
+export const IDEA_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * A drive: a trip of at least `DRIVE_MIN_BLOCKS` blocks (a block's walk is about `BLOCK_WALK_METRES`: the grid's pitch is 123 m along its long side and 75 m along the short) is made by car when one of the household's, standing

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, RESIDENT_INT } from "./civilian-constants.ts";
 import { applyReactionEvents, outSubject, queueEvents, spotSubject } from "./civilian-events.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
@@ -59,6 +60,16 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     expect(aboard.at(trip.driver, SEAT_DRIVER), "at the wheel").toBe(-1);
   });
 
+  // mutation: sed -i 's/^  out.code = hauled ? ACTIVITY.recoil : ACTIVITY.handsUp;/  out.code = ACTIVITY.recoil;/' src/game/ai/civilians/out-of-car.ts
+  it("when she gives the car up by herself, then she stands there with her hands in the air, and is off within two seconds", () => {
+    const trip = driving();
+    queueEvents(trip.state, trip.tick, outLog(trip, OUT_HOW.fled));
+    const at = trip.tick / DECISION_HZ;
+    expect(readAt(trip.state, trip.driver, at + 0.5).code).toBe(ACTIVITY.handsUp);
+    const off = readAt(trip.state, trip.driver, at + 2);
+    expect([off.code, off.speed > 1], "what she does, and that she is moving").toEqual([ACTIVITY.none, true]);
+  });
+
   // mutation: sed -i 's/^  fromTheCar.from = state.outOfCars.node\[resident\]!;/  fromTheCar.from = state.index.doorNode[home]!;/' src/game/ai/civilians/society-out-of-car.ts
   it("when her row hears of it, then she walks on from where she had got to, without a jump, and drives no more", () => {
     const trip = driving();
@@ -82,7 +93,9 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     for (const seconds of [4.5, 5.5]) {
       const at = trip.tick / DECISION_HZ + seconds;
       const [here, there] = [readAt(trip.state, trip.driver, at), readAt(late.state, late.driver, at)];
-      expect([there.x, there.z, there.code], `${seconds} s after`).toEqual([here.x, here.z, here.code]);
+      expect(there.x, `${seconds} s after: x`).toBe(here.x);
+      expect(there.z, `${seconds} s after: z`).toBe(here.z);
+      expect(there.code, `${seconds} s after: what she does`).toBe(here.code);
     }
   });
 });

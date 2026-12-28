@@ -35,8 +35,8 @@ import { PathFinder } from "./walk-path.ts";
 /** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
 export type PendingEvent = { kind: number; subject: number; seconds: number; bearing: number; byCar: boolean; reactionTick: number; societyTick: number; reactionDone: boolean };
 
-/** A candidate a decision weighed: what for, where, the interaction row that offered it (-1: a need) and its utility. */
-export type WeighedOption = { purpose: number; place: number; row: number; score: number };
+/** A candidate a decision weighed: what for, where, what offered it (a need, or an interaction row; -1 for the other) and its utility. */
+export type WeighedOption = { purpose: number; place: number; need: number; row: number; score: number };
 
 /** What a replayed decision notes for the debug view (`weighLastDecision`); `dwelt` is how long (ticks) she had been where she was, which her row no longer says. */
 type Weighing = { options: WeighedOption[]; dwelt: number };

@@ -3,7 +3,7 @@ import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STR
 import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
 import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
-import { ageOf, type CityState } from "../../ai/civilians/civilian-state.ts";
+import { ageOf, type CityState, type WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
 import { groupOf } from "../../ai/civilians/society-groups.ts";
@@ -22,6 +22,11 @@ export class MindsWorld {
   tick = 0;
   /** Crowd seconds: one is a game minute. */
   crowdSeconds = 0;
+  /** Where the eye is (m): ideas are for people near it. */
+  eyeX = 0;
+  eyeZ = 0;
+  /** Where an idea somebody takes goes: the crowd of the machine that has the city, null on a guest's, which asks for none. */
+  ideas: { raiseIdea(resident: number, idea: WeighedOption): void } | null = null;
 }
 
 /** A thought lasts the game hour it was had in: the key of `tick`'s hour since the crowd began. */

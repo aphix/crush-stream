@@ -1,5 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { fleetStyle } from "../../scenes/fleet.ts";
+import { CABLE_ROW } from "../../kernel/constants.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
@@ -24,9 +25,10 @@ export function emptyFeed(capacity: number): CommuterFeed {
 }
 
 /** A car with the figures of a sedan's drive, enough to run traffic against without the physics: forward thrust and drag that settle at a sedan's 55 m/s top, a brake, a turn that needs speed. */
-const THRUST = 3.5;
+const THRUST = 17.2;
 const DRAG = THRUST / 55;
 const BRAKE = 9;
+const REVERSE = 11;
 const TURN = 1.55;
 export const STEP_SECONDS = 1 / 30;
 
@@ -104,8 +106,11 @@ export class KinematicCar {
 
   /** One step of `dt` s under `input`. */
   run(input: DriveInput, dt: number): void {
-    this.speed = Math.max(0, this.speed + (input.throttle * THRUST - this.speed * DRAG - input.brake * BRAKE) * dt);
-    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, this.speed / 8)) * Math.min(1, this.speed / 2) * dt;
+    const rolling = Math.max(-REVERSE, this.speed + (input.throttle * THRUST - this.speed * DRAG) * dt);
+    this.speed = Math.sign(rolling) * Math.max(0, Math.abs(rolling) - input.brake * BRAKE * dt);
+    const pace = Math.abs(this.speed);
+    // The wheel turns the nose the same way whichever way the car rolls (`applyDrive`).
+    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, pace / 8)) * Math.min(1, pace / 2) * dt;
     this.velocity.x = detSin(this.yaw) * this.speed;
     this.velocity.z = detCos(this.yaw) * this.speed;
     this.group.position.x += this.velocity.x * dt;
@@ -137,8 +142,38 @@ export class FakeField {
   readonly seats = new Set<number>([0]);
   /** Another player is in the room. */
   guest = false;
-  /** The cars a cable is on. */
+  /** The cars a cable is on whose other end is nowhere in particular, and the cables between two cars. */
   readonly roped = new Set<number>();
+  readonly ridden = new Set<number>();
+  readonly ties: (readonly [number, number])[] = [];
+  /** The cars that hang on such a cable, by id, and where each was tied (`tie`). */
+  private readonly tiedAt = new Map<number, { x: number; z: number; yaw: number }>();
+  /** A cable ties cars `a` and `b` where they stand: whoever drives one gets it no farther than the cable gives, back and forth. */
+  tie(a: number, b: number): void {
+    this.ties.push([a, b]);
+    for (const id of [a, b]) this.tiedAt.set(id, { x: this.cars[id]!.group.position.x, z: this.cars[id]!.group.position.z, yaw: this.cars[id]!.yaw });
+  }
+
+  /** The cars on cables may be moved now, as one is that is towed. */
+  letTiedGo(): void {
+    this.tiedAt.clear();
+  }
+
+  holdTied(): void {
+    for (const [id, at] of this.tiedAt) {
+      const car = this.cars[id]!;
+      const [sin, cos] = [detSin(at.yaw), detCos(at.yaw)];
+      const along = (car.group.position.x - at.x) * sin + (car.group.position.z - at.z) * cos;
+      const isTaut = Math.abs(along) > CABLE_GIVES_M;
+      const speed = isTaut ? 0 : Math.max(-CABLE_GIVES_MPS, Math.min(CABLE_GIVES_MPS, car.speed));
+      const held = isTaut ? Math.sign(along) * CABLE_GIVES_M : along;
+      car.stand(at.x + held * sin, at.z + held * cos, at.yaw);
+      car.speed = speed;
+      car.velocity.x = speed * sin;
+      car.velocity.z = speed * cos;
+    }
+  }
+
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
     ensureCars: (count, bodyOf) => {
@@ -155,7 +190,28 @@ export class FakeField {
     },
     seated: (id) => this.seats.has(id),
     hasGuest: () => this.guest,
-    roped: (id) => this.roped.has(id),
+    ridden: (id) => this.ridden.has(id),
+    roped: (id) => this.roped.has(id) || this.ties.some((tie) => tie.includes(id)),
+    cables: (out) => {
+      let count = this.ties.length;
+      // One whose other end is tied to nothing on wheels: a ring in the ground under it.
+      for (const id of this.roped) {
+        const { x, z } = this.cars[id]!.group.position;
+        out.set([id, x, 0.5, z, -1, x, 0, z], count++ * CABLE_ROW);
+      }
+      for (let cable = 0; cable < this.ties.length; cable++) {
+        for (let end = 0; end < 2; end++) {
+          const id = this.ties[cable]![end]!;
+          const { x, z } = this.cars[id]!.group.position;
+          const row = cable * CABLE_ROW + 4 * end;
+          out[row] = id;
+          out[row + 1] = x;
+          out[row + 2] = 0.5;
+          out[row + 3] = z;
+        }
+      }
+      return count;
+    },
     place: (id, x, z, yaw, colour) => {
       this.colours[id] = colour;
       const car = this.cars[id]!;
@@ -216,6 +272,10 @@ export class Clock {
   seconds = 0;
 }
 
+/** How far (m) a car tied to another gets from where it was tied, and how fast (m/s) on so short a way. */
+const CABLE_GIVES_M = 0.8;
+const CABLE_GIVES_MPS = 1.5;
+
 /** One sim step as the engine runs it: the slice's start, every car's input and motion (a seated car takes `seatedInput`), then the step's bookkeeping. */
 export function stepField(field: FakeField, traffic: OpenWorldTraffic, clock: Clock, seatedInput: DriveInput = HOLD): void {
   traffic.drive(field.cars);
@@ -224,6 +284,7 @@ export function stepField(field: FakeField, traffic: OpenWorldTraffic, clock: Cl
     if (car.stored) continue;
     car.run(field.seats.has(id) ? seatedInput : (traffic.inputOf(id, STEP_SECONDS) ?? HOLD), STEP_SECONDS);
   }
+  field.holdTied();
   clock.seconds += STEP_SECONDS;
   traffic.step(clock.seconds, STEP_SECONDS);
 }

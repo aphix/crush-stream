@@ -29,6 +29,10 @@ export type TrafficPorts = {
   hasGuest(): boolean;
   /** The hook has a cable on car `id`: it is towed or dragged, so it is neither put away nor stood elsewhere meanwhile. */
   roped(id: number): boolean;
+  /** A player rides in car `id` and none drives it: it is not put away under him, and sets out on no new trip. */
+  ridden(id: number): boolean;
+  /** Every cable of the hook that has a car on it, a row of `CABLE_ROW` numbers each, into `out`; how many. */
+  cables(out: Float64Array): number;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */
@@ -120,7 +124,7 @@ export function spotUnseen(context: TrafficContext, spot: number): boolean {
   const z = spots.z[spot]!;
   for (let index = 0; index < context.snaps.length; index++) {
     const car = context.snaps[index]!;
-    if (context.ports.seated(car.id) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
+    if ((context.ports.seated(car.id) || context.ports.ridden(car.id)) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
   }
   return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS);
 }

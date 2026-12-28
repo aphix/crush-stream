@@ -240,6 +240,39 @@ describe("given the open world in play on the real engine", () => {
   });
 });
 
+describe("given a car of the city tied behind the player's, both standing", () => {
+  // mutation: in engine-race.ts `follow`, `const rolls = 1;`
+  it("when the cable has pulled and leads off to the side of its nose, then it stands still: its front wheels are held toward the cable, and it turned on the spot until something hit it", () => {
+    engine["setScene"]("openworld");
+    runSeconds(engine, 3);
+    const { tethers } = engine["world"];
+    const cars = engine["live"]();
+    const kerb = engine["openWorld"]["traffic"]!["kerb"];
+    const rear = cars.findIndex((other, id) => id > 0 && kerb.holds(id) && !other.stored);
+    expect(rear, "control: a parked car of the city is near").toBeGreaterThan(0);
+    const { x, z } = car().group.position;
+    const yaw = car().yaw;
+    // Eight metres behind the player's car, its nose 60 degrees off the line to it.
+    cars[rear]!.spawnFacing(x - Math.sin(yaw) * 8, z - Math.cos(yaw) * 8, yaw + Math.PI / 3, 0);
+    runSeconds(engine, 1);
+    const slot = tethers.open(0);
+    for (const [end, id] of [0, rear].entries()) {
+      const centre = cars[id]!.frame.centre;
+      tethers.setEnd(slot, end, id, centre.x, centre.y, centre.z);
+    }
+    try {
+      tethers.fit(slot, cars);
+      tethers.pulled(slot, 5000);
+      expect(tethers.pullsCar(rear), "control: it is towed").toBe(true);
+      const before = cars[rear]!.yaw;
+      runSeconds(engine, 3);
+      expect(Math.abs(cars[rear]!.yaw - before), "radians it turned in 3 s").toBeLessThan(0.02);
+    } finally {
+      tethers.clear();
+    }
+  });
+});
+
 describe("given the number pad's plus and minus in the open world", () => {
   /** The hour the stage lights the open world by, and the crowd's own clock. */
   const lightHour = (): number => engine["stage"]["dayHour"]!;

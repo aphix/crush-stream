@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { tickAt } from "../../ai/civilians/civilian-clock.ts";
+import { EVENT_KIND, EVENT_TRIPLE, RESIDENT_INT } from "../../ai/civilians/civilian-constants.ts";
+import { newCrowd } from "../../ai/civilians/civilian-crowd.test-util.ts";
+import { optionName } from "../../ai/civilians/society-ideas.ts";
+import { societyMap } from "../../ai/civilians/society-scenes.test-util.ts";
+import { intAt } from "../../ai/civilians/society.test-util.ts";
+import { CrowdMinds } from "./crowd-minds.ts";
+import { StandInWorker } from "./minds.test-util.ts";
+import { MindsWorld } from "./minds-read.ts";
+import type { ToolJson } from "./thought-tools.ts";
+
+const SEED = 5;
+const PEOPLE = 60;
+const FRAME = 1 / 4;
+/** The Minds ask for an idea this often at the most (s). */
+const IDEA_EVERY = 20;
+
+/** A city of `PEOPLE` with the Minds over it, whose worker (a stand-in) loads at once; `isHost`: this machine has the city. */
+class ThinkingCity {
+  readonly crowd = newCrowd(societyMap, PEOPLE, SEED);
+  readonly workers: StandInWorker[] = [];
+  readonly minds: CrowdMinds;
+  seconds = 0;
+  private readonly world = new MindsWorld();
+
+  constructor(isHost: boolean, isOn: boolean) {
+    this.world.ideas = isHost ? this.crowd : null;
+    this.minds = new CrowdMinds(this.crowd.state.capacity, this.world, () => this.startWorker());
+    this.minds.setOn(isOn);
+  }
+
+  /** `seconds` go by in the city, and for the Minds too unless they are `asleep`; `each` is called after every frame. */
+  live(seconds: number, each: () => void = () => {}, asleep = false): void {
+    for (const end = this.seconds + seconds; this.seconds < end; ) {
+      this.seconds += FRAME;
+      this.crowd.step(this.seconds, [], true);
+      Object.assign(this.world, { state: this.crowd.state, poses: this.crowd.poses, tick: tickAt(this.seconds), crowdSeconds: this.seconds, ...this.besideSomebody() });
+      if (asleep) continue;
+      this.minds.frame(FRAME);
+      each();
+    }
+  }
+
+  /** Lives on until Needle has been asked for an idea it has not answered; what it may answer with. */
+  untilAsked(): ToolJson[] {
+    for (let waited = 0; this.minds.ideas.resident < 0; waited++) {
+      if (waited > 4000) throw new Error("Needle was never asked for an idea");
+      this.live(FRAME);
+    }
+    return this.lastTools();
+  }
+
+  lastTools(): ToolJson[] {
+    const ask = this.workers[0]!.sent.at(-1)!;
+    // The cast holds: the Minds wrote it from `ToolJson`s.
+    return ask.kind === "ask" ? (JSON.parse(ask.tools) as ToolJson[]) : [];
+  }
+
+  /** Needle has the idea she ranks `rank`th herself (0: her best). */
+  answerRanked(rank: number): void {
+    const option = this.minds.ideas["options"].at(rank)!;
+    this.answer(this.lastTools().find(({ description }) => description.startsWith(`${optionName(option)} at `))!.name);
+  }
+
+  answer(tool: string): void {
+    this.workers[0]!.answer(`<tool_call>[{"name":"${tool}","arguments":{}}]`);
+  }
+
+  /** The ideas that went to the city. */
+  raised(): number {
+    const log = this.crowd.eventLog();
+    let raised = 0;
+    for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.idea) raised++;
+    return raised;
+  }
+
+  /** The eye beside somebody shown whose next decision is near, another one every few seconds, or where it was. */
+  private besideSomebody(): { eyeX: number; eyeZ: number } | null {
+    const { poses, state } = this.crowd;
+    const first = Math.floor(this.seconds / 5) * 7;
+    for (let step = 0; step < poses.count; step++) {
+      const resident = (first + step) % poses.count;
+      const ahead = intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tickAt(this.seconds);
+      if (poses.shown[resident] === 1 && ahead > 24 && ahead < 60) return { eyeX: poses.x[resident]!, eyeZ: poses.z[resident]! };
+    }
+    return null;
+  }
+
+  private startWorker(): StandInWorker {
+    const worker = new StandInWorker();
+    this.workers.push(worker);
+    queueMicrotask(() => worker.reply({ kind: "ready" }));
+    return worker;
+  }
+}
+
+/** A host's city with the Minds on and their worker loaded. */
+async function thinkingCity(): Promise<ThinkingCity> {
+  const city = new ThinkingCity(true, true);
+  city.live(IDEA_EVERY + 1);
+  await Promise.resolve();
+  return city;
+}
+
+describe("given a host's city with the Minds on", () => {
+  // mutation: sed -i 's/^    this.ideaDueAt = this.seconds + IDEA_EVERY_S;/    this.ideaDueAt = 0;/' src/game/present/minds/crowd-minds.ts
+  it("when Needle answers every question at once for 40 minutes, with her best, her second and her last choice in turn, then it has 3 to 6 things to choose from, is asked no more than once in 20 s, and only what somebody took goes to the city", async () => {
+    const city = await thinkingCity();
+    const { ideas, log } = city.minds;
+    let took = 0;
+    let sinceAsked = IDEA_EVERY;
+    let shortest = Infinity;
+    const words = new Set<string>();
+    city.live(2400, () => {
+      sinceAsked += FRAME;
+      if (ideas.resident < 0) return;
+      shortest = Math.min(shortest, sinceAsked);
+      sinceAsked = 0;
+      const about = ideas.resident;
+      const { length } = city.lastTools();
+      expect(length, "things to choose from").toBeGreaterThanOrEqual(3);
+      expect(length, "things to choose from").toBeLessThanOrEqual(6);
+      city.answerRanked([0, 1, 1, -1][ideas.asked % 4]!);
+      words.add(log.asks[0]!.became);
+      expect(city.minds.ideaNow(about)?.text, "the label over her head").toBe(`Needle's idea (${log.asks[0]!.became}): ${log.asks[0]!.pick}`);
+      if (log.asks[0]!.became === "took it") took++;
+    });
+    expect(ideas.asked, "ideas asked for").toBeGreaterThan(4);
+    expect(shortest, "the shortest time (s) between two asks").toBeGreaterThanOrEqual(IDEA_EVERY);
+    expect([...words].sort().join(", "), "what became of them").toBe("agreed, too careful for that, took it");
+    expect(took, "ideas taken").toBeGreaterThan(0);
+    expect(city.raised(), "events in the city's log").toBe(took);
+  });
+
+  // mutation: sed -i 's/!== this.decision || next - world.tick < EVENT_LEAD_TICKS ||/=== -1 ||/' src/game/present/minds/idea-asker.ts
+  it("when the answer comes after she has decided, then it is late, nobody hears of it, and nothing goes to the city", async () => {
+    const city = await thinkingCity();
+    const tools = city.untilAsked();
+    const about = city.minds.ideas.resident;
+    const decisions = intAt(city.crowd.state, about, RESIDENT_INT.decisionCount);
+    city.live(60, () => {}, true);
+    expect(intAt(city.crowd.state, about, RESIDENT_INT.decisionCount), "control: she has decided").toBeGreaterThan(decisions);
+    city.answer(tools[0]!.name);
+    expect(city.minds.log.asks[0]!.became).toBe("late");
+    expect(city.raised(), "events in the city's log").toBe(0);
+  });
+
+  // mutation: sed -i 's/if (this.failure !== null || this.isAsking || this.queued.hour !== NO_HOUR ||/if (this.failure !== null ||/' src/game/present/minds/crowd-minds.ts
+  it("when the look panel has asked about somebody just before an idea would be asked for, then none is until the panel has its answer", async () => {
+    const twin = await thinkingCity();
+    twin.untilAsked();
+    const city = await thinkingCity();
+    city.live(twin.seconds - FRAME - city.seconds);
+    city.minds.lookAt(0);
+    expect(city.workers[0]!.sent.length, "sent: the weights to load, the panel's question").toBe(2);
+    city.live(14);
+    expect(city.workers[0]!.sent.length, "sent while the panel waits").toBe(2);
+    city.answer("ignore");
+    city.untilAsked();
+    expect(city.workers[0]!.sent.length, "sent once it has its answer").toBe(3);
+  });
+});
+
+describe("given a city that is a guest's copy, or a host's with the Minds off", () => {
+  // mutation: sed -i 's/if (this.on \&\& this.world.ideas !== null \&\& /if (/' src/game/present/minds/crowd-minds.ts
+  it("when two minutes go by, then no worker is made, nothing is asked, and the city's log has no idea in it", () => {
+    for (const city of [new ThinkingCity(false, true), new ThinkingCity(true, false)]) {
+      city.live(120);
+      expect(city.workers.length, "workers").toBe(0);
+      expect(city.minds.ideas.asked, "ideas asked for").toBe(0);
+      expect(city.raised(), "events").toBe(0);
+    }
+  });
+});

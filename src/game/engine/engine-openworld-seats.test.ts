@@ -13,6 +13,7 @@ import { ASK, OpenWorldSeats } from "./engine-openworld-seats.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { doorSpot } from "./onfoot-doors.ts";
+import { FakeCity } from "./openworld-wheel.test-util.ts";
 
 /** The cars the room starts with: the host's (0), three guests' (1 to 3) and two parked ones to take (4: a sedan, 5: a regular-cab pickup), side by side, far enough apart that no door is near another car. */
 const STYLES: readonly CarStyleId[] = ["sedan", "sedan", "sedan", "sedan", "sedan", "pickup"];
@@ -66,6 +67,7 @@ function fixture(): Fixture {
     self: () => state.self,
     guest: () => false,
     canTake: (car) => state.parked.has(car),
+    city: new FakeCity().wheel,
     cityMask: (car) => state.city.get(car) ?? 0,
     spare: (_x, _z, kept) => (kept(state.spare) ? -1 : state.spare),
     taken: (car) => void taken.push(car),
@@ -268,6 +270,7 @@ describe("given players seated in a car", () => {
         Object.assign(out, place);
         return true;
       },
+      city: new FakeCity().wheel,
       active: () => true,
       peer: () => false,
       self: () => 1,
@@ -640,7 +643,7 @@ describe("given two players' cars side by side as a room starts them, 4.5 m apar
     const spot = doorSpot(second, new THREE.Vector3(), DRIVER_SIDE);
     const other = doorSpot(f.cars[0]!, new THREE.Vector3(), PASSENGER_DOOR);
     expect(spot.distanceTo(other), "control: the first car's passenger door is in his reach too (m)").toBeLessThan(1.9);
-    const pick = { car: -1, side: 0, speed: 0 };
+    const pick = { car: -1, side: 0, speed: 0, entry: 0 };
     expect(f.seats.pick(new THREE.Vector3(spot.x, spot.y + 1, spot.z), pick), "a door is in reach").toBe(true);
     expect(pick.car, "the car offered").toBe(1);
     expect(pick.side, "its door").toBe(DRIVER_SIDE);
@@ -655,6 +658,7 @@ describe("given a guest at the wheel of his own car", () => {
       cars: () => f.cars,
       poles: () => [],
       place: () => onFoot,
+      city: new FakeCity().wheel,
       active: () => true,
       peer: () => false,
       self: () => 1,

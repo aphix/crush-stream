@@ -30,6 +30,8 @@ export class CaseTable {
   readonly ranAt = new Float64Array(MAX_CASES);
   /** 1 once a cop at the hiding door has searched (one draw per case). */
   readonly searched = new Uint8Array(MAX_CASES);
+  /** 1 once a patrol car has been sent for: with the case, or when the chase came to that step. */
+  readonly carCalled = new Uint8Array(MAX_CASES);
   /** Whether the case's patrol car has come, and where its cop stepped out (a cuffed suspect is led to it). */
   readonly carHere = new Uint8Array(MAX_CASES);
   readonly carX = new Float64Array(MAX_CASES);

@@ -85,7 +85,7 @@ class Scene {
     this.law = new FootLaw(
       real.map,
       source,
-      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, footChased: () => {}, footArrested: () => {}, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
+      { bust: (resident) => this.raised(resident), jaywalked: () => {}, copDown: () => {}, ran: () => {}, gotAway: () => {}, resisted: () => {}, carComes: () => {}, rode: () => {}, alighted: () => {}, footChased: () => {}, footArrested: () => {}, chaseStep: () => {}, driverActor: () => -1, carOfActor: () => -1, driverDoor: () => false, driverOut: () => false, self: () => 0, placeCarNear: () => false, footArrest: IDLE_FOOT_ARREST },
       { opened: () => {}, closed: () => {}, cars: () => null, rides: () => null, copBeaten: () => {} },
       seed,
       { lineOfSight: sight ? real.sight : null, signals: null, otherCopsSee: null },

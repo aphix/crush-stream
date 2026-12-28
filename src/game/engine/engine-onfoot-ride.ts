@@ -4,7 +4,7 @@ import { MAX_SEATS, SEAT_DRIVER, seatDoorSide } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { SEATS_NOTICE } from "../net/seats-codec.ts";
 import type { OnFootRefusal, OnFootStep } from "../present/onfoot-flow.ts";
-import { ASK, type DoorPick } from "./engine-openworld-seats.ts";
+import { ASK, type DoorPick, ENTRY } from "./engine-openworld-seats.ts";
 
 /** What the director asks of the open world's seats (`OpenWorldSeats`). */
 export interface OnFootDesk {
@@ -25,6 +25,10 @@ export interface OnFootDesk {
   takeNotice(): number;
   /** His reset (R) seats him at the wheel of his car again, or (`spare`) of one nobody uses while others drive his; the car, -1 for none. */
   respawnMine(spare?: boolean): number;
+  /** How much of a wheel (0 to 1) he has of somebody who holds on to it, 0 while he fights for none. */
+  grip(): number;
+  /** Whether he rides beside one of the city's drivers. */
+  ridesAlong(): boolean;
   /** Whether another player is at the wheel of car `car`. */
   drivenByOther(car: number): boolean;
   /** The car a guest's host will seat him in when he resets, `last` being the one he last drove; -1 for none. */
@@ -52,9 +56,12 @@ const REFUSAL_OF: Record<number, OnFootRefusal> = {
   [SEATS_NOTICE.noCar]: "noCarInReach",
   [SEATS_NOTICE.tooFast]: "tooFast",
   [SEATS_NOTICE.doorBlocked]: "doorBlocked",
+  [SEATS_NOTICE.locked]: "locked",
+  [SEATS_NOTICE.holdsOn]: "holdsOn",
+  [SEATS_NOTICE.stopping]: "stopping",
 };
 
-const _pick: DoorPick = { car: -1, side: DRIVER_SIDE, speed: 0 };
+const _pick: DoorPick = { car: -1, side: DRIVER_SIDE, speed: 0, entry: ENTRY.free };
 
 /**
  * The seats side of the player's trip: asking the seat table for a seat or to leave one (a guest waits for the host's answer), the door the trip goes through, and the seat the
@@ -63,6 +70,8 @@ const _pick: DoorPick = { car: -1, side: DRIVER_SIDE, speed: 0 };
 export class OnFootRide {
   /** The door of the trip in hand, as its x sign. */
   side = DRIVER_SIDE;
+  /** What getting in at the door in reach means (`ENTRY`). */
+  entry: number = ENTRY.free;
   /** The climb in hand is a passenger's: not the driver's seat. Over once he is out (`gotOut`) or seated. */
   passenger = false;
   /** He is on foot out of a car he rode in as a passenger: that car is another player's, not the one he left as its driver. */
@@ -95,6 +104,7 @@ export class OnFootRide {
     const desk = this.host.desk();
     if (desk === null || !desk.pick(torso, _pick)) return -1;
     this.side = _pick.side;
+    this.entry = _pick.entry;
     speed[0] = _pick.speed;
     return _pick.car;
   }

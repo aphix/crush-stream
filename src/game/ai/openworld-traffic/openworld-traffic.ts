@@ -146,6 +146,11 @@ export class OpenWorldTraffic {
     this.context.walkers = walkers;
   }
 
+  /** How hot-headed resident `resident` is, 0 to 1 (`temperOf`): how soon he turns back where a street is shut. */
+  setTempers(temperOf: (resident: number) => number): void {
+    this.movers.temperOf = temperOf;
+  }
+
   /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
   clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
     const { people, walkers } = this.driver;
@@ -419,6 +424,25 @@ export class OpenWorldTraffic {
     return this.movers.redirect(handle, toSpot);
   }
 
+  /**
+   * The crowd's clock was moved by hand: the residents' cars leave the hour that was, seen or not, and from the next step on they stand and drive where the society of the new hour has them. What the hook or a
+   * player has stays, and its owner's claim with it; the bus and the truck find their place by the clock (`CityServices`), the law's cars by their cases.
+   */
+  clockJumped(): void {
+    const { residentSpot, standing, taken } = this.context;
+    this.movers.clearStreets();
+    this.kerb.clearResidents();
+    for (let resident = 0; resident < RESIDENT_CAPACITY; resident++) {
+      const spot = residentSpot[resident]!;
+      if (spot < 0 || standing[spot] !== STANDING.none) continue;
+      residentSpot[resident] = -1;
+      this.claimPlace[resident] = -1;
+      taken[spot] = 0;
+    }
+    this.legKey.fill(-1);
+    this.sinceFeed = FEED_SECONDS;
+  }
+
   /** Cars on a trip and kerb cars standing, for the cost probes. */
   counts(): { driving: number; kerb: number } {
     return { driving: this.movers.drivingCount(), kerb: this.kerb.shownCount() };
@@ -430,7 +454,7 @@ export class OpenWorldTraffic {
     sight.release(sightBase, this.total + 1);
     ports.markPolice(MAX_CARS, 0);
     for (let id = this.first; id < this.first + this.total; id++) {
-      if (id >= ports.cars().length || ports.seated(id)) continue;
+      if (id >= ports.cars().length || ports.seated(id) || ports.ridden(id)) continue;
       ports.sirens(id, false);
       ports.putAway(id);
       ports.release(id);
@@ -512,6 +536,11 @@ export class OpenWorldTraffic {
     for (let at = 0; at < legs.count; at++) if (legs.resident[at] === owner) this.legKey[owner] = legs.arriveSeconds[at]!;
   }
 
+  /** How the driver of car `id` drives (`MANNER`) for the next `seconds` (`MoverFleet.behave`). */
+  behave(id: number, manner: number, seconds: number): void {
+    this.movers.behave(id, manner, seconds);
+  }
+
   /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`), else one a player took and left; -1 for none. `takeCar` makes it his. `kept`: a car some player last drove, which stays his. */
   spareCar(x: number, z: number, kept: (id: number) => boolean): number {
     const parked = this.kerb.spareCar(x, z);
@@ -525,7 +554,7 @@ export class OpenWorldTraffic {
     let farthestDistance = -1;
     for (let id = this.first; id < this.first + this.total; id++) {
       const car = ports.cars()[id];
-      if (car === undefined || humans[id] !== 1 || ports.seated(id) || kept(id)) continue;
+      if (car === undefined || humans[id] !== 1 || ports.seated(id) || ports.ridden(id) || kept(id)) continue;
       const distance = hypot2(car.group.position.x - x, car.group.position.z - z);
       if (distance <= farthestDistance) continue;
       farthest = id;
@@ -606,7 +635,8 @@ export class OpenWorldTraffic {
     const { residentSpot, standing } = this.context;
     for (let index = 0; index < feed.parked.count; index++) {
       const resident = feed.parked.resident[index]!;
-      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
+      // One whose car is still under way (on the hook, or late) gets no second one: it takes its space when it parks.
+      if (resident >= 0 && resident < RESIDENT_CAPACITY && residentSpot[resident] === -1 && !this.movers.hasTripFor(resident)) residentSpot[resident] = this.claimFor(resident, feed.parked.place[index]!);
     }
     for (let index = 0; index < feed.legs.count; index++) {
       const resident = feed.legs.resident[index]!;

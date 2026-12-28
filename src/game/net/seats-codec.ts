@@ -2,10 +2,26 @@ import { MSG } from "./codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_ACTORS, SeatTable } from "../scenes/seat-table.ts";
 
-/** What the byte after the seats tells the peer it is sent to: nothing, or the host's answer to his get-in or get-out: carried out (`granted`), or why not (he shows the on-foot refusal text for it). */
-export const SEATS_NOTICE = { none: 0, noCar: 1, tooFast: 2, doorBlocked: 3, granted: 4 } as const;
+/**
+ * What the byte after the seats tells the peer it is sent to: nothing, or the host's answer to his get-in or get-out: carried out (`granted`), or why not (he shows the on-foot refusal text for it).
+ * `locked`: the driver locked the door; `holdsOn`: he fights for his wheel, and the byte's high half says how much of it the player has; `stopping`: he stops to let his passenger out.
+ */
+export const SEATS_NOTICE = { none: 0, noCar: 1, tooFast: 2, doorBlocked: 3, granted: 4, locked: 5, holdsOn: 6, stopping: 7 } as const;
 /** Notice values this build knows. */
-const NOTICES = 5;
+const NOTICES = 8;
+/** The notice's own bits, and the steps a wheel's grip is told in. */
+const NOTICE_BITS = 4;
+const NOTICE_MASK = (1 << NOTICE_BITS) - 1;
+const GRIP_STEPS = NOTICE_MASK;
+
+/** `holdsOn` with `grip` (0 to 1) of the wheel in the player's hands: never told as none while he has any. */
+export function holdsOnNotice(grip: number): number {
+  return SEATS_NOTICE.holdsOn | (Math.max(1, Math.min(GRIP_STEPS, Math.round(grip * GRIP_STEPS))) << NOTICE_BITS);
+}
+
+/** The `SEATS_NOTICE` of an answer, and the grip a `holdsOn` one tells. */
+export const noticeOf = (answer: number): number => answer & NOTICE_MASK;
+export const gripTold = (answer: number): number => (answer >> NOTICE_BITS) / GRIP_STEPS;
 
 /** The `arg` byte of a guest's get-out act: the door he will climb out by, 1 the door at x sign +1, 2 the one at -1 (0: he names none). */
 export function exitDoorArg(side: number): number {
@@ -66,7 +82,7 @@ export function answeredAct(data: Uint8Array): number {
 }
 
 /**
- * Reads a host's `MSG.seats` over `into`: the notice byte, or -1 (and `into` untouched) for a message of another length or type, a number out of range,
+ * Reads a host's `MSG.seats` over `into`: the notice byte (`noticeOf`, `gripTold`), or -1 (and `into` untouched) for a message of another length or type, a number out of range,
  * an actor seated twice, a seat held twice or a car named twice (untrusted: whatever a peer sent).
  */
 export function readSeats(data: Uint8Array, into: SeatTable): number {
@@ -74,7 +90,7 @@ export function readSeats(data: Uint8Array, into: SeatTable): number {
   const count = data[1]!;
   const notice = data[data.length - TAIL_BYTES]!;
   const cityCars = data[2]!;
-  if (data.length !== HEAD_BYTES + (count + cityCars) * ENTRY_BYTES + TAIL_BYTES || notice >= NOTICES) return -1;
+  if (data.length !== HEAD_BYTES + (count + cityCars) * ENTRY_BYTES + TAIL_BYTES || noticeOf(notice) >= NOTICES || (notice > NOTICE_MASK && noticeOf(notice) !== SEATS_NOTICE.holdsOn)) return -1;
   scratch.clear();
   for (let entry = 0; entry < count; entry++) {
     const at = HEAD_BYTES + entry * ENTRY_BYTES;

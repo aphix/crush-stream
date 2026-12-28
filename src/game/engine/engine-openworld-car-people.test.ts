@@ -77,7 +77,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   const host = machine();
   const guest = machine();
   const { traffic, parked } = trafficOf(host.crowd);
-  let apart: string[] = [];
+  const apart: string[] = [];
   let passengers = 0;
   /** By car about town, the names it had on its first trip. */
   const names = Array.from({ length: ABOUT }, () => new Set<number>());

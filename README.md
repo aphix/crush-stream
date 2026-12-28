@@ -104,9 +104,9 @@ Every key, controller button and touch control is in [`docs/CONTROLS.md`](docs/C
 | Steer | A / D | left stick |
 | Handbrake / boost | Space / Shift | X / A (Square / Cross) |
 | Recover, respawn in a race | R | D-pad ↓ |
-| Camera view | V | Y / Triangle |
+| Camera view | V | B / Circle |
 | Pause / full menu | Esc / H | Start |
-| FX tier / night / wet | F / H / X | |
+| FX tier / night | F / H | |
 
 Scenes from the bottom bar or a key (none of them a driving key): derby `=`, Survival `-`, race Z, press `[`, pistons I, doors N,
 corkscrew `,`, stack `/`; the same key again goes back to the fleet. Range, Lab and Garage are on the bar.

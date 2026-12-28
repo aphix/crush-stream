@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
+import { CHASE_STEP, RUNG } from "./chase-ladder.ts";
 import { BUST_REACH, CRIME_STREAM, FLEE_GIVE_UP_SECONDS, FOOT_COP_COUNT, SEARCH_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { bustedResidents, FAR_TICK, footX, type Harness, harness, type HarnessOptions, NODE_SPACING, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
@@ -10,6 +11,10 @@ import { WILL } from "./suspect-will.ts";
 const SUSPECT = 1;
 const SUSPECT_WALKER = FOOT_COP_COUNT;
 const SLOT = 0;
+/** Farther (m) from the nearest corner than a cop leaves his path for. */
+const OFF_CORNER = 9;
+/** So many seconds of chase bring a second cop. */
+const BACKUP_AFTER = 15;
 
 /** A suspect wanted for a crime at x = `at` who does `will`, the nearest cop at x = `cop` and the others at the west end. */
 function wanted(will: number, at: number, cop: number, nerve: Partial<Nerve> = {}, options: HarnessOptions = {}): Harness {
@@ -71,9 +76,9 @@ describe("given a suspect who fights the cop", () => {
     expect(run.poses.activity[SUSPECT], "she swings").toBe(ACTIVITY.swing);
     expect(run.scene.copPoses.activity[0], "he blocks").toBe(ACTIVITY.block);
     runUntil(run, 15, () => run.busts.length > 0);
-    expect(run.scene.takeStrikes().map((strike) => strike.guard), "thrown down").toEqual([SUSPECT]);
+    expect(run.scene.takeStrikes().map((strike) => strike.guard).join(","), "thrown down").toBe(String(SUSPECT));
     expect(bustedResidents(run)).toBe(String(SUSPECT));
-    expect(run.resisteds.map((word) => word.resident)).toEqual([SUSPECT]);
+    expect(run.resisteds.map((word) => word.resident).join(",")).toBe(String(SUSPECT));
   });
 
   // mutation: sed -i 's/^      this.hooks.copBeaten(cop, gap/      if (gap < 0) this.hooks.copBeaten(cop, gap/' src/game/ai/openworld-crime/suspects.ts
@@ -81,7 +86,7 @@ describe("given a suspect who fights the cop", () => {
     const seed = seedWhere((at) => crimeDraw(at, CRIME_STREAM.beatsCop, SUSPECT, FAR_TICK), 0.4, true);
     const run = wanted(WILL.fights, 60, 58, { strength: 1 }, { seed });
     runUntil(run, 10, () => run.copDowns.length > 0);
-    expect(run.copDowns.map((word) => word.resident), "the cop put down").toEqual([0]);
+    expect(run.copDowns.map((word) => word.resident).join(","), "the cop put down").toBe("0");
     expect(modeOf(run)).toBe(SUBJECT_MODE.fleeing);
     expect(run.scene.takeCopStrikes(), "his throw").toHaveLength(1);
   });
@@ -130,7 +135,7 @@ describe("given a runner whose own door is thirty metres on", () => {
     runUntil(run, 20, () => modeOf(run) === SUBJECT_MODE.hidden);
     expect(footX(run, SUSPECT_WALKER), "at her door").toBeCloseTo(HOME_X, 1);
     runFor(run, SEARCH_SECONDS + 1);
-    expect(run.gotAways.map((word) => word.resident)).toEqual([SUSPECT]);
+    expect(run.gotAways.map((word) => word.resident).join(",")).toBe(String(SUSPECT));
     expect(run.busts).toHaveLength(0);
     expect(run.scene.foot.table.phase[0], "the case").toBe(CASE_PHASE.free);
   });
@@ -143,29 +148,46 @@ describe("given a runner whose own door is thirty metres on", () => {
   });
 });
 
+describe("given somebody who gives up where no corner is near, in the middle of a wide crossing", () => {
+  // mutation: sed -i 's/ || this.noCornerNearer(cop, aimX, aimZ, gap))/)/' src/game/ai/openworld-crime/foot-cops.ts
+  it("when the cop has come to the kerb, then he walks straight up to her and takes her: he stood there for days, hands up before him, and the city ran out of police", () => {
+    const run = wanted(WILL.givesUp, 60, 45);
+    runUntil(run, 10, () => modeOf(run) === SUBJECT_MODE.surrendered);
+    run.scene.foot.walkers.place(SUSPECT_WALKER, 60, OFF_CORNER);
+    runUntil(run, 20, () => run.busts.length > 0);
+    expect(bustedResidents(run)).toBe(String(SUSPECT));
+  });
+});
+
 describe("given cops who have lost sight of a runner behind a building", () => {
-  // mutation: sed -i 's/    else if (seconds - table.seenAt\[slot\]! > OUT_OF_SIGHT_SECONDS || seconds/    else if (seconds/' src/game/ai/openworld-crime/suspects.ts
-  it("when nobody has seen her for eighteen seconds, then she is lost to them, long before a run is given up", () => {
-    // The wall ends where she runs from corner to corner; the cops, knocked down, never come round it.
-    const run = wanted(WILL.runs, 60, 45, { fitness: 0 }, { wall: { minX: 62, maxX: 64 } });
+  // mutation: sed -i 's/    else if (!this.hooks.chased(caseIndex, table.seenAt\[slot\] === seconds) || seconds/    else if (seconds/' src/game/ai/openworld-crime/suspects.ts
+  it("when nobody sees her on the chase's last step, then she is lost to them ten seconds later, long before a run is given up", () => {
+    // The wall ends where she runs from corner to corner; the cops, knocked down, never come round it, and she is lost before she has reached the alley at the street's end to hide in.
+    const run = wanted(WILL.runs, 70, 55, { fitness: 0 }, { wall: { minX: 72, maxX: 74 } });
     runUntil(run, 5, () => modeOf(run) === SUBJECT_MODE.fleeing);
     for (let cop = 0; cop < 3; cop++) run.scene.foot.knockCop(cop, run.now);
-    run.scene.foot.table.spoiltNode[SLOT] = 12;
+    run.scene.foot.table.spoiltNode[SLOT] = 14;
+    run.scene.foot.ladder.close(RUNG.foot);
+    run.scene.foot.ladder.open(RUNG.foot, CHASE_STEP.alone);
     const ran = run.now;
     runUntil(run, FLEE_GIVE_UP_SECONDS + 5, () => run.gotAways.length > 0);
-    expect(run.now - ran, "seconds till they gave her up").toBeLessThan(30);
+    expect(run.now - ran, "seconds till they gave her up").toBeLessThan(12);
+    expect(run.now - ran, "not at once").toBeGreaterThan(9);
   });
 });
 
 describe("given somebody stopped for crossing against the signal who runs", () => {
   // mutation: sed -i 's/    if (table.kind\[caseIndex\] === CASE_KIND.jaywalk) table.kind\[caseIndex\] = CASE_KIND.crime;//' src/game/ai/openworld-crime/suspects.ts
-  it("when she takes to her heels, then a second cop is called after her and, caught, she is arrested for that and not for the crossing", () => {
+  it("when she takes to her heels, then the one cop runs after her, a second is called when that takes long, and, caught, she is arrested for that and not for the crossing", () => {
     const run = harness([55, 50, 0], { station: true });
     run.signals.against = true;
     run.offences.x[SUSPECT] = 65;
     run.offences.wills[SUSPECT] = WILL.runs;
     run.offences.nerves[SUSPECT]!.fitness = 0;
     runUntil(run, 10, () => run.rans.length > 0);
+    runFor(run, 1);
+    expect(run.scene.foot.table.copAt(0, 1), "one cop alone at first").toBe(-1);
+    run.scene.foot.ladder.add(RUNG.foot, BACKUP_AFTER);
     runFor(run, 1);
     expect(run.scene.foot.table.copAt(0, 1), "a second cop on the case").toBeGreaterThanOrEqual(0);
     runUntil(run, 200, () => run.busts.length > 0 || run.gotAways.length > 0);

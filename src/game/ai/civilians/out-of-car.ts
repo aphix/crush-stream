@@ -7,9 +7,9 @@ import type { ActivityReading } from "./society-activity.ts";
 /** How somebody comes out of a car (`OpenWorldDirector.putOut`): hauled out by a player, out by herself and away, or fallen out (shot). */
 export const OUT_HOW = { pulled: 0, fled: 1, fell: 2 } as const;
 
-/** One who was hauled out is on the ground, and gets up, for this long (s); one who got out by herself is off at once but for this. */
+/** One who was hauled out is on the ground, and gets up, for this long (s); one who gave the car up by herself stands with her hands in the air for this long. */
 const HAULED_SECONDS = 2.4;
-const STEPS_OUT_SECONDS = 0.5;
+const GIVES_UP_SECONDS = 1.4;
 /** She backs off no slower than this (m/s): one who is at the sidewalk before her row says where she goes waits there. */
 const LEAST_PACE = 1.3;
 
@@ -22,6 +22,9 @@ export class OutOfCars {
   readonly z: Float32Array;
   readonly node: Int32Array;
   readonly how: Uint8Array;
+  /** Whoever this machine heard of last, and how many it has heard of. */
+  newest = -1;
+  heard = 0;
 
   constructor(capacity: number) {
     this.second = new Float64Array(capacity);
@@ -38,7 +41,7 @@ export function isOutOfCar(state: CityState, resident: number, seconds: number):
   return seconds * DECISION_HZ < state.outOfCars.untilTick[resident]! && seconds >= state.outOfCars.second[resident]!;
 }
 
-/** `resident` beside the car she came out of (`isOutOfCar`): on the ground and up again, or straight off, and then to the walk node her leg starts from. */
+/** `resident` beside the car she came out of (`isOutOfCar`): on the ground and up again, or with her hands up, and then to the walk node her leg starts from. */
 export function readOutOfCar(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const outs = state.outOfCars;
   const { nodeX, nodeZ } = state.map.graph;
@@ -47,7 +50,8 @@ export function readOutOfCar(state: CityState, resident: number, seconds: number
   const wayZ = nodeZ[node]! - outs.z[resident]!;
   const far = hypot2(wayX, wayZ);
   const since = seconds - outs.second[resident]!;
-  const stands = outs.how[resident] === OUT_HOW.pulled ? HAULED_SECONDS : STEPS_OUT_SECONDS;
+  const hauled = outs.how[resident] === OUT_HOW.pulled;
+  const stands = hauled ? HAULED_SECONDS : GIVES_UP_SECONDS;
   const pace = Math.max(LEAST_PACE, far / (outs.untilTick[resident]! / DECISION_HZ - outs.second[resident]! - stands));
   const walked = Math.min(far, Math.max(0, since - stands) * pace);
   const share = far > 0 ? walked / far : 0;
@@ -62,8 +66,9 @@ export function readOutOfCar(state: CityState, resident: number, seconds: number
   }
   // Facing the car, and whoever is at it, until she goes and once she is clear of it.
   out.yaw = detAtan2(-wayX, -wayZ);
-  if (since >= ACTIVITY_SECONDS.recoil) return;
-  out.code = ACTIVITY.recoil;
+  const lasts = hauled ? ACTIVITY_SECONDS.recoil : GIVES_UP_SECONDS;
+  if (since >= lasts) return;
+  out.code = hauled ? ACTIVITY.recoil : ACTIVITY.handsUp;
   out.sinceSeconds = since;
-  out.leftSeconds = ACTIVITY_SECONDS.recoil - since;
+  out.leftSeconds = lasts - since;
 }

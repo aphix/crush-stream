@@ -32,9 +32,10 @@ import { outSubject, spotSubject } from "./civilian-events.ts";
 import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
-import type { CityState } from "./civilian-state.ts";
+import type { CityState, WeighedOption } from "./civilian-state.ts";
 import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivity } from "./society-activity.ts";
 import { CrimeDesk } from "./society-crime.ts";
+import { ideaSubject } from "./society-ideas.ts";
 import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
@@ -202,6 +203,13 @@ export class CivilianCrowd {
   raisePair(kind: number, first: number, second: number, seconds = this.seconds): void {
     if (!this.authority) return;
     this.log.logPair(kind, first, second, seconds);
+    this.log.postBatch();
+  }
+
+  /** Resident `resident` takes `idea` at the decision she has next (`society-ideas.ts`); a client's call does nothing. */
+  raiseIdea(resident: number, idea: WeighedOption): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(EVENT_KIND.idea, ideaSubject(this.state, resident, idea), this.seconds);
     this.log.postBatch();
   }
 
@@ -456,6 +464,13 @@ export class CivilianCrowd {
     if (!this.authority) return;
     this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
     this.hitSince[resident] = seconds;
+    this.log.postBatch();
+  }
+
+  /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */
+  goFor(resident: number, x: number, z: number, seconds: number): void {
+    if (!this.authority) return;
+    this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
     this.log.postBatch();
   }
 

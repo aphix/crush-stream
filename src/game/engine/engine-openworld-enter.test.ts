@@ -89,7 +89,7 @@ describe("given the real engine in the open world, its player out of his car wit
     expect(rig.phase(), "F got him back in").toBe("inCar");
   });
 
-  it("when the car at the door has a driver on a trip of the traffic's, then Enter does nothing: he stays out and is told it is not his", () => {
+  it("when the car at the door has a driver on a trip of the traffic's whom nobody knows, then Enter has one of the city's out of it, and he is at its wheel", () => {
     const target = nearestEmptyCar();
     const traffic = world()["traffic"]!;
     const from = traffic.nearestSpot(rig.cars()[target]!.group.position.x, rig.cars()[target]!.group.position.z);
@@ -100,11 +100,15 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.place(held.index, own.x - TRIP_CAR_BEHIND_M, own.z);
     rig.getOut();
     rig.walkToDoor(rig.cars()[held.index]!);
+    const { outOfCars } = world().city!.state;
+    const before = outOfCars.heard;
     rig.press("Enter");
-    rig.run(1);
-    expect(rig.phase(), "he is still out").toBe("onFoot");
-    expect(rig.engine["seat"].carIndex, "the seat is still on his own car").toBe(0);
-    expect(rig.engine["race"].self, "this browser still drives car 0").toBe(0);
+    rig.run(1.5);
+    expect(outOfCars.heard, "people out of a car").toBe(before + 1);
+    expect(world().city!.poses.shown[outOfCars.newest], "he stands in the street").toBe(1);
+    expect(rig.phase(), "the player").toBe("inCar");
+    expect(rig.engine["seat"].carIndex, "the seat is on the car he took").toBe(held.index);
+    expect(rig.engine["race"].self, "this browser drives it").toBe(held.index);
   });
 
   it("when he has taken a kerb car, then it stays his for a minute (traffic does not put it away or stand it anew) and he drives it off", () => {
@@ -333,7 +337,7 @@ describe("given the real engine in the open world, its player out of his car wit
     expect(carEmpty(parked), "what a guest is told of the parked one").toBe(true);
   });
 
-  it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody in it exactly while the host says so", () => {
+  it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody at its wheel exactly while the host says so and no player is", () => {
     const parked = nearestEmptyCar();
     const { hearCarEmpty } = rig.engine["net"]["game"];
     const traffic = world()["traffic"];
@@ -344,7 +348,10 @@ describe("given the real engine in the open world, its player out of his car wit
         expect(rig.engine["parkedEmpty"](parked), `the host says ${empty}: drawn empty`).toBe(empty);
       }
       rig.engine["desk"].table.sit(2, parked, 1);
-      expect(rig.engine["parkedEmpty"](parked), "another player sits in it: drawn empty").toBe(false);
+      expect(rig.engine["parkedEmpty"](parked), "another player sits beside its wheel: nobody drawn at it").toBe(true);
+      rig.engine["desk"].table.leave(2);
+      rig.engine["desk"].table.sit(2, parked, 0);
+      expect(rig.engine["parkedEmpty"](parked), "another player at its wheel").toBe(false);
     } finally {
       rig.engine["desk"].table.leave(2);
       hearCarEmpty(parked, false);

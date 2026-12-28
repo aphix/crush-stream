@@ -24,6 +24,8 @@ const BESIDE_DOOR_M = 1.5;
 /** How far (m) out from his own car's door a parked car is set, and how far behind that door's line: the rig sets cars facing across the street, and from the start place the corner's posts stand a few metres ahead of a car set level with his door (bollards 3.4 m ahead, when this was set: two seconds of driving stopped on them at 2.2 m). Set back, the car has the street's width ahead. */
 const SIDE_M = 5;
 const BEHIND_M = 4;
+/** No other car stands nearer (m) than this to a car set beside his: a kerb car there would shut a door of it. */
+const ALONE_M = 7;
 /** How far (m) out from his driver's door a neighbour stands in a room's line of cars: inside the door's 2.6 m clearance, its body clear of his. */
 const NEIGHBOUR_OUT_M = 1.5;
 /** How far (m) up the street from his start his car is put, so that a reset to the start would show. */
@@ -54,6 +56,11 @@ describe("given the real engine in the open world, its player on foot with an em
       world().adopt(index);
       usedCars.add(index);
       const spot = rig.beside(own, SIDE_M, -BEHIND_M);
+      for (const [other, car] of rig.cars().entries()) {
+        if (other === index || other === by || other === HOST || car.stored || table().takenMask(other) !== 0 || hypot2(car.group.position.x - spot.x, car.group.position.z - spot.z) > ALONE_M) continue;
+        world().adopt(other);
+        rig.engine["storeTrafficCar"](car, other);
+      }
       rig.cars()[index]!.stored = false;
       rig.place(index, spot.x, spot.z);
       return index;
@@ -253,6 +260,21 @@ describe("given the real engine in the open world, its player on foot with an em
     expect(rig.away(), "the car he may get back into").toBe(taken);
     expect(rig.engine["seat"].carIndex, "the car the seat is on").toBe(taken);
     expect(table().driverOf(target), "who drives the car he rode in").toBe(OTHER);
+  });
+
+  // mutation: sed -i 's/^    if (!this.flow.active \&\& !this.outOfTheCar()) return;/    if (!this.flow.active) return;/' src/game/engine/engine-onfoot.ts
+  it("when the police pull him out of the car he drives and lead him off, then he is in custody on the street where his cop leads him, nobody is at the wheel, and his car is left where it stood", () => {
+    const own = rig.cars()[0]!;
+    const where = own.group.position.clone();
+    const by = rig.beside(own, 2, 0);
+    expect(rig.engine["seat"].mode, "control: he drives").toBe("drive");
+    rig.engine["onFoot"].arrest();
+    rig.engine["onFoot"].lead(by.x, by.z);
+    rig.run(0.3);
+    expect(rig.phase(), "he is in custody").toBe("arrested");
+    expect(hypot2(rig.torso().x - by.x, rig.torso().z - by.z), "how far he is from where he is led (m)").toBeLessThan(BESIDE_DOOR_M);
+    expect(table().driverOf(0), "who is at the wheel").toBe(-1);
+    expect(own.group.position.distanceTo(where), "how far his car moved (m)").toBeLessThan(HELD_CREEP_M);
   });
 
   it("when a scene reset ends his walk after a ride, then he is at the wheel of his own car where it stands, his view on it and not on the car he rode in", () => {
