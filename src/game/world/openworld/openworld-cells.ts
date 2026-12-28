@@ -126,15 +126,6 @@ export function cellsOf(station: Station): Cell[] {
   });
 }
 
-/** The cell (x, z) is in, -1 for none. */
-export function cellAt(cells: readonly Cell[], x: number, z: number): number {
-  for (let at = 0; at < cells.length; at++) {
-    const { box } = cells[at]!;
-    if (x > box.x0 && x < box.x1 && z > box.z0 && z < box.z1) return at;
-  }
-  return -1;
-}
-
 type Ray = { readonly eyeX: number; readonly eyeY: number; readonly eyeZ: number; readonly dirX: number; readonly dirY: number; readonly dirZ: number };
 
 /** How far (m) along `ray` a cell's bars or walls stop it, from outside or from in it, at most `reach`. */

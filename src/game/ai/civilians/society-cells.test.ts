@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { cellAt, type Cell } from "../../world/openworld/openworld-cells.ts";
+import { cellAt } from "../../world/openworld/openworld-cells.test-util.ts";
+import type { Cell } from "../../world/openworld/openworld-cells.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ACTIVITY } from "./civilian-activity.ts";

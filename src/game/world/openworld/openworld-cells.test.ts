@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { interiorSolids, planInterior, type InteriorSolid } from "./interior-plan.ts";
-import { barsMet, cellAt, type Cell, type CellSpot } from "./openworld-cells.ts";
+import { cellAt } from "./openworld-cells.test-util.ts";
+import { barsMet, type Cell, type CellSpot } from "./openworld-cells.ts";
 import { layOutLots } from "./openworld-lots.ts";
 
 const lots = layOutLots();
