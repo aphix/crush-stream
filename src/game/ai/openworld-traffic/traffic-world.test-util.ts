@@ -145,6 +145,8 @@ export class FakeField {
   /** The cars a cable is on whose other end is nowhere in particular, and the cables between two cars. */
   readonly roped = new Set<number>();
   readonly ridden = new Set<number>();
+  /** Kerb cars that drove on as cars of the pool, "from as to". */
+  readonly became: string[] = [];
   readonly ties: (readonly [number, number])[] = [];
   /** The cars that hang on such a cable, by id, and where each was tied (`tie`). */
   private readonly tiedAt = new Map<number, { x: number; z: number; yaw: number }>();
@@ -191,6 +193,10 @@ export class FakeField {
     seated: (id) => this.seats.has(id),
     hasGuest: () => this.guest,
     ridden: (id) => this.ridden.has(id),
+    carBecomes: (from, to) => {
+      this.became.push(`${from} as ${to}`);
+      if (this.ridden.delete(from)) this.ridden.add(to);
+    },
     roped: (id) => this.roped.has(id) || this.ties.some((tie) => tie.includes(id)),
     cables: (out) => {
       let count = this.ties.length;

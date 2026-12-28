@@ -417,7 +417,7 @@ export function eatFromPlayer(state: CityState, subject: number, tick: number): 
   const { dogs } = state;
   const dog = dogOfSubject(subject);
   const who = playerOwner(Math.floor(subject / PLAYER_AT));
-  if (dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
+  if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
   if (!trustsMore(state, dog, who, true, tick)) return;
   dogs.set(dog, DOG.owner, who);
   dogs.set(dog, DOG.name, nameFor(state, dog, tick));
