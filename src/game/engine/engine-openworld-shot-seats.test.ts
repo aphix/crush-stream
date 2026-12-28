@@ -35,7 +35,8 @@ describe("given the crowd's log with people shot at in cars", () => {
     const seats = new SeatsShotAt();
     seats.hear(Float64Array.from(event(SEAT_DRIVER, SHOT.slumped, 10)), 10);
     seats.hear(Float64Array.from([...event(SEAT_DRIVER, SHOT.slumped, 10), ...event(RIDER, SHOT.ducked, 10)]), 12);
-    expect([seats.bearingOf(CAR, SEAT_DRIVER), seats.bearingOf(CAR, RIDER)]).toEqual([BEARING.slumped, BEARING.ducked]);
+    expect(seats.bearingOf(CAR, SEAT_DRIVER), "the driver").toBe(BEARING.slumped);
+    expect(seats.bearingOf(CAR, RIDER), "the rider").toBe(BEARING.ducked);
     expect(seats.shareOf(CAR, SEAT_DRIVER), "all the way down").toBe(1);
     seats.hear(Float64Array.from([...event(RIDER, SHOT.ducked, 10), ...event(RIDER, SHOT.well, 12)]), 12.1);
     expect(seats.shareOf(CAR, RIDER), "on her way up").toBeGreaterThan(0.5);
@@ -67,7 +68,8 @@ describe("given a turned sedan on the road with a driver in it, and a shot at hi
   it("when he is asked for, then he is met about 5.5 m on; in an empty car nobody is, nor when the shot goes the other way", () => {
     const seats = new SeatsShotAt();
     seats.meet([car], ray, 100, onlyDriver);
-    expect([seats.met.car, seats.met.seat]).toEqual([0, SEAT_DRIVER]);
+    expect(seats.met.car, "his car").toBe(0);
+    expect(seats.met.seat, "his seat").toBe(SEAT_DRIVER);
     expect(Math.abs(seats.met.along - 5.5), "metres off 5.5").toBeLessThan(0.3);
     seats.meet([car], ray, 100, () => false);
     expect(seats.met.car, "empty").toBe(-1);

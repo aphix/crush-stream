@@ -128,7 +128,7 @@ function seatedPose(style: BodyStyle, seatIndex: number = SEAT_DRIVER, bearing: 
 }
 
 /** How somebody shot at in a car holds himself: `bearingOf` (`BEARING`) and how far he is into it (0 to 1). */
-export type SeatBearings = { bearingOf(car: number, seat: number): number; shareOf(car: number, seat: number): number };
+type SeatBearings = { bearingOf(car: number, seat: number): number; shareOf(car: number, seat: number): number };
 
 /** Whether `car`'s driver is in and drawn: not thrown, his seat on the car and on the camera (`CarDetail` cuts it with the cabin). */
 function seatedShown(car: DeformableCar, seat: THREE.Object3D): boolean {

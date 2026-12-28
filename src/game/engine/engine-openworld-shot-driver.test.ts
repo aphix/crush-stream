@@ -116,7 +116,8 @@ describe("given a driver at the wheel of a car on the road near the player", () 
     expect(hypot2(crowd().poses.x[driver]! - x, crowd().poses.z[driver]! - z), "he lies no farther than the car rolled (m)").toBeLessThan(120);
     rig.run(5);
     expect(knocksOf(driver), "once").toBe(1);
-    expect([stateOf(id), world().canEnter(id)], "his seat is well for the next, the car free").toEqual([SHOT.well, true]);
+    expect(stateOf(id), "his seat, for the next one in it").toBe(SHOT.well);
+    expect(world().canEnter(id), "the car is free to take").toBe(true);
   });
 
   // mutation: sed -i 's/ ? BARRIER.sheet : BARRIER.solid;/ ? BARRIER.sheet : BARRIER.sheet;/' src/game/engine/engine-openworld-shot-seats.ts
@@ -136,16 +137,18 @@ describe("given a driver at the wheel of a car on the road near the player", () 
     const { x, z } = rig.cars()[id]!.velocity;
     shootAt(id, over, LEFT);
     expect(stateOf(id)).toBe(SHOT.well);
-    expect([rig.cars()[id]!.velocity.x, rig.cars()[id]!.velocity.z], "no push").toEqual([x, z]);
+    expect(rig.cars()[id]!.velocity.x, "no push, x").toBe(x);
+    expect(rig.cars()[id]!.velocity.z, "no push, z").toBe(z);
   });
 });
 
 describe("given the player at the wheel of his own car", () => {
   // mutation: sed -i 's/^    if (car === undefined || car.stored || heldByHuman(this.context, id)) return false;/    if (car === undefined || car.stored) return false;/' src/game/ai/openworld-traffic/openworld-traffic.ts
-  it("when a shot passes through his seat, then he is no resident to be shot: nobody slumps", () => {
+  it("when a shot passes through his seat, then it strikes the car and meets none of the city's own in it", () => {
     const own = rig.cars()[0]!;
-    const chest = new THREE.Vector3(0.36, 0.75, -0.15).applyMatrix4(own.interior.matrixWorld);
-    for (let shot = 0; shot < 4; shot++) shootAt(0, chest, LEFT);
-    expect(stateOf(0)).toBe(SHOT.well);
+    own.group.updateMatrixWorld(true);
+    shootAt(0, new THREE.Vector3(0.36, 0.75, -0.15).applyMatrix4(own.interior.matrixWorld), LEFT);
+    expect(world()["pickedCar"].car, "control: the car is struck").toBe(0);
+    expect(world().seatsShotAt.met.car, "whose seat it met").toBe(-1);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { BARRIER } from "../../vehicle/seat-body.ts";
-import { SHOT, ShotSeats, TEMPER, woundOf, type ShotSeatPorts } from "./shot-seats.ts";
+import { SHOT, ShotSeats, TEMPER, woundOf } from "./shot-seats.ts";
 import { WHEEL } from "./shot-wheel.ts";
 import { TOW_SECONDS } from "./traffic-constants.ts";
 import { Clock, FakeField, makeTraffic, runSeconds } from "./traffic-world.test-util.ts";
@@ -12,7 +12,7 @@ const RIDER = SEAT_DRIVER + 1;
 const STEP = 1 / 30;
 
 /** A car with people in `seats`, at `speed`; what is told and done to it is written down. */
-class Scene implements ShotSeatPorts {
+class Scene {
   readonly seats = new Set<number>([SEAT_DRIVER]);
   speed = 10;
   onTrip = true;
@@ -64,15 +64,16 @@ describe("given a driver on the road who is shot at", () => {
   it("when he is grazed, then an anxious one ducks and stops, and makes off after a while; the other makes off at once; both drive on as ever in the end", () => {
     const anxious = new Scene();
     anxious.shot.hit(CAR, SEAT_DRIVER, 0.5, TEMPER.ducks, 0, 0);
-    expect([anxious.shot.stateOf(CAR, SEAT_DRIVER), anxious.wheel], "he ducks").toEqual([SHOT.ducked, WHEEL.stop]);
+    expectDriver(anxious, SHOT.ducked, WHEEL.stop, "he ducks");
     anxious.run(5);
-    expect([anxious.shot.stateOf(CAR, SEAT_DRIVER), anxious.wheel], "then he is off").toEqual([SHOT.fleeing, WHEEL.flee]);
+    expectDriver(anxious, SHOT.fleeing, WHEEL.flee, "then he is off");
     const bold = new Scene();
     bold.shot.hit(CAR, SEAT_DRIVER, 0.5, TEMPER.bolts, 0, 0);
     expect(bold.wheel, "the other is off at once").toBe(WHEEL.flee);
     for (const scene of [anxious, bold]) {
       scene.run(30);
-      expect([scene.shot.stateOf(CAR, SEAT_DRIVER), scene.wheel, scene.out.length], "well, driving, in his seat").toEqual([SHOT.well, WHEEL.his, 0]);
+      expectDriver(scene, SHOT.well, WHEEL.his, "in the end");
+      expect(scene.out, "he kept his seat").toHaveLength(0);
     }
   });
 
@@ -92,7 +93,9 @@ describe("given a driver on the road who is shot at", () => {
     expect(scene.out).toEqual(["0 fell"]);
     scene.run(10);
     expect(scene.out, "once").toHaveLength(1);
-    expect(scene.told.at(-1), "the seat is told well again, for whoever sits there next").toEqual([SEAT_DRIVER, SHOT.well]);
+    const [seat, state] = scene.told.at(-1)!;
+    expect(seat, "the last seat told").toBe(SEAT_DRIVER);
+    expect(state, "is well again, for whoever sits there next").toBe(SHOT.well);
   });
 
   // mutation: sed -i '/^    if (this.thrownFor\[car\]! > LANDS_SECONDS) this.leave(car, SEAT_DRIVER, "fell");/d' src/game/ai/openworld-traffic/shot-seats.ts
@@ -124,7 +127,8 @@ describe("given a cop at the wheel of a standing cruiser", () => {
     scene.shot.hit(CAR, SEAT_DRIVER, 0.5, TEMPER.stays, 0, 0);
     expect(scene.shot.stateOf(CAR, SEAT_DRIVER), "control: he ducks").toBe(SHOT.ducked);
     scene.run(8);
-    expect([scene.shot.stateOf(CAR, SEAT_DRIVER), scene.out.length]).toEqual([SHOT.well, 0]);
+    expect(scene.shot.stateOf(CAR, SEAT_DRIVER)).toBe(SHOT.well);
+    expect(scene.out, "he kept his seat").toHaveLength(0);
   });
 });
 
@@ -135,7 +139,9 @@ describe("given a room whose host left while a driver sat slumped in his car", (
     scene.shot.adopt(CAR, SEAT_DRIVER, SHOT.slumped, 0);
     scene.speed = -1;
     scene.run(0.1);
-    expect(scene.told).toEqual([[SEAT_DRIVER, SHOT.well]]);
+    expect(scene.told, "told once").toHaveLength(1);
+    expect(scene.told[0]![0], "the seat").toBe(SEAT_DRIVER);
+    expect(scene.told[0]![1], "how it is").toBe(SHOT.well);
   });
 });
 
@@ -157,7 +163,8 @@ describe("given a driver with others in the car", () => {
     const scene = new Scene();
     scene.seats.add(RIDER);
     scene.shot.hit(CAR, RIDER, 1, TEMPER.bolts, 0, 0);
-    expect([scene.shot.stateOf(CAR, RIDER), scene.wheel]).toEqual([SHOT.slumped, WHEEL.flee]);
+    expect(scene.shot.stateOf(CAR, RIDER), "the rider").toBe(SHOT.slumped);
+    expect(scene.wheel, "the driver makes off").toBe(WHEEL.flee);
     scene.run(10);
     expect(scene.wheel, "he pulls up").toBe(WHEEL.stop);
     scene.speed = 0;
@@ -179,6 +186,12 @@ describe("given a driver with others in the car", () => {
     expect(scene.out, "nobody falls out").toHaveLength(0);
   });
 });
+
+/** How the driver is, and who has the wheel. */
+function expectDriver(scene: Scene, state: number, wheel: number, when: string): void {
+  expect(scene.shot.stateOf(CAR, SEAT_DRIVER), `${when}: the driver`).toBe(state);
+  expect(scene.wheel, `${when}: the wheel`).toBe(wheel);
+}
 
 /** Traffic with one car on its way to `goal`, the space farthest from where it set off. */
 function onTheRoad() {

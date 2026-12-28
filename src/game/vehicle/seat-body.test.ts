@@ -26,9 +26,11 @@ describe("given a driver in a sedan and a level shot across the car from his sid
   // mutation: sed -i 's/      out.head = ball === 0;/      out.head = false;/' src/game/vehicle/seat-body.ts
   it("when it passes at the height of his head, then it meets him in the head; at the height of his chest, in the body; a hand over his head, nobody", () => {
     const head = met(across(headY, headZ), seated(BEARING.upright));
-    expect([head.seat, head.head], "at his head").toEqual([SEAT_DRIVER, true]);
+    expect(head.seat, "at his head: the seat").toBe(SEAT_DRIVER);
+    expect(head.head, "at his head").toBe(true);
     const chest = met(across(hip.y + 0.3, hip.z - 0.18), seated(BEARING.upright));
-    expect([chest.seat, chest.head], "at his chest").toEqual([SEAT_DRIVER, false]);
+    expect(chest.seat, "at his chest: the seat").toBe(SEAT_DRIVER);
+    expect(chest.head, "at his chest").toBe(false);
     expect(met(across(headY + HEAD.r + 0.1, headZ), seated(BEARING.upright)).seat, "over him").toBe(-1);
   });
 

@@ -5,8 +5,8 @@ import { blankAiCar, type AiCar } from "../derby-ai.ts";
 /** How a car is driven when its driver has been shot at: as ever, to a stop, away from the shot, with no hands on the wheel, or so and with his foot stuck on the gas. */
 export const WHEEL = { his: 0, stop: 1, flee: 2, limp: 3, stuck: 4 } as const;
 
-/** With nobody steering, the wheel wanders off to one side: by at least and at most this much, over this long (s). */
-const DRIFT = { least: 0.06, most: 0.2, seconds: 2.5 } as const;
+/** With nobody steering, the wheel wanders off to one side: by at least this much and up to this much more, over this long (s). */
+const DRIFT = { least: 0.06, more: 0.14, seconds: 2.5 } as const;
 const STUCK_GAS = 0.7;
 const HARD_BRAKE = 0.8;
 const DRIFT_SEED = 71;
@@ -38,7 +38,7 @@ export class ShotWheels {
     if (adrift && this.isAdrift(slot)) return;
     this.held[slot] = 0;
     const draw = hash01(slot + Math.floor(seconds), DRIFT_SEED);
-    this.side[slot] = (draw < 0.5 ? -1 : 1) * (DRIFT.least + (DRIFT.most - DRIFT.least) * Math.abs(2 * draw - 1));
+    this.side[slot] = (draw < 0.5 ? -1 : 1) * (DRIFT.least + DRIFT.more * Math.abs(2 * draw - 1));
   }
 
   /** Nobody is driving. */

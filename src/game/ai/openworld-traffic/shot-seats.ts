@@ -41,7 +41,7 @@ const LANDS_SECONDS = 2;
 const STUCK_FOOT_SECONDS = 6;
 
 /** What the shot-at need of the city; asked at the authority only. */
-export type ShotSeatPorts = {
+type ShotSeatPorts = {
   /** Somebody of the city's (no player) is in the seat. */
   inSeat(car: number, seat: number): boolean;
   /** A crash threw the driver out of the car. */
