@@ -5,6 +5,8 @@ import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { Weather } from "../world/openworld/weather.ts";
 import type { FxTier } from "../present/engine-post.ts";
 import type { WorldStage } from "../present/engine-world.ts";
+import { LampHaze } from "../present/lamp-haze.ts";
+import type { ViewDistance } from "../present/player-quality.ts";
 import { Rain, type RainLight } from "../present/rain.ts";
 import { RainCover } from "../present/rain-cover.ts";
 
@@ -13,6 +15,9 @@ type WeatherHost = {
   readonly scene: THREE.Scene;
   readonly stage: WorldStage;
   readonly camera: THREE.PerspectiveCamera;
+  readonly view: Pick<ViewDistance, "setHaze">;
+  /** WebGPU draws the page. */
+  readonly gpu: boolean;
   /** The course's props as placed: its lamps and shelters. */
   placed(): readonly Placed[];
   /** New programs came into the scene. */
@@ -22,13 +27,21 @@ type WeatherHost = {
 /** A headlamp beam starts this far (m) ahead of a car's middle and over its wheels, and dips this much. */
 const BEAM = { ahead: 1.9, up: 0.65, dip: 0.06 } as const;
 
+/** The fog density of the thickest fog (what stands 60 m off is all but gone) and of the heaviest rain. */
+const FOG_DENSITY = 0.028;
+const RAIN_DENSITY = 0.005;
+/** The heaviest rain shows a lamp's light as this share of the thickest fog does. */
+const RAIN_HAZE = 0.35;
+
 /** The open world's weather as it is seen and heard: made with the city, taken down with it. Under a clear sky it draws nothing and works nothing out. */
 export class EngineWeather {
   /** How hard it rains where the listener is (0 to 1), and whether a roof is over the eye. */
   rain = 0;
   sheltered = false;
   private readonly host: WeatherHost;
-  private art: { cover: RainCover; rain: Rain } | null = null;
+  private art: { cover: RainCover; rain: Rain; lamps: LampHaze } | null = null;
+  /** What hangs in the air for a lamp to light (0 to 1). */
+  private haze = 0;
   private readonly beam = { at: new THREE.Vector3(), along: new THREE.Vector3() };
   private readonly light: { sky: THREE.Color; lamps: number; beam: RainLight["beam"] } = { sky: new THREE.Color(), lamps: 0, beam: null };
 
@@ -40,6 +53,10 @@ export class EngineWeather {
   draw(now: Weather | null, map: OpenWorldMap | null): void {
     this.host.stage.setWeather(now);
     this.rain = now?.rain ?? 0;
+    const fog = now?.fog ?? 0;
+    this.haze = Math.max(fog, RAIN_HAZE * this.rain);
+    // By the square: the first of the fog is a haze, the last of it closes in.
+    this.host.view.setHaze(FOG_DENSITY * fog * fog + RAIN_DENSITY * this.rain);
     if (now === null || map === null) {
       this.sheltered = false;
       this.dropArt();
@@ -47,12 +64,15 @@ export class EngineWeather {
     }
     this.art ??= this.makeArt(map);
     this.art.rain.set(now.rain, now.wind);
+    this.art.lamps.set(this.haze * this.host.stage.lamps);
   }
 
   /** Once a drawn frame, after the camera has moved. `height`: the picture's (px); `inCabin`: the eye is in a car; `car`: the watched car, whose headlamps light the rain. */
   frame(dt: number, tier: FxTier, height: number, inCabin: boolean, car: THREE.Object3D | null): void {
-    if (this.art === null || this.rain === 0) return;
+    if (this.art === null || this.haze === 0) return;
     const { camera, stage } = this.host;
+    this.art.lamps.set(this.haze * stage.lamps);
+    if (this.rain === 0) return;
     const eye = camera.position;
     this.sheltered = this.art.cover.topAt(eye.x, eye.z) > eye.y;
     const { light, beam } = this;
@@ -69,16 +89,15 @@ export class EngineWeather {
     this.art.rain.frame(camera, dt, tier, stage.phone, pixel, inCabin, light);
   }
 
-  dispose(): void {
-    this.dropArt();
-  }
-
-  private makeArt(map: OpenWorldMap): { cover: RainCover; rain: Rain } {
-    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), this.host.placed());
+  private makeArt(map: OpenWorldMap): { cover: RainCover; rain: Rain; lamps: LampHaze } {
+    const { scene, gpu } = this.host;
+    const placed = this.host.placed();
+    const cover = new RainCover(map.halfX, map.halfZ, (map.roofs ?? []).map(({ roof }) => roof), placed);
     const rain = new Rain(cover);
-    this.host.scene.add(rain.mesh);
+    scene.add(rain.mesh);
+    const lamps = new LampHaze(scene, placed, gpu);
     this.host.queueWarm();
-    return { cover, rain };
+    return { cover, rain, lamps };
   }
 
   private dropArt(): void {
@@ -86,6 +105,7 @@ export class EngineWeather {
     this.host.scene.remove(this.art.rain.mesh);
     this.art.rain.dispose();
     this.art.cover.dispose();
+    this.art.lamps.dispose();
     this.art = null;
   }
 }

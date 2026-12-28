@@ -324,6 +324,18 @@ export function courseDay(light: Daylight | null, sky?: string): Day {
   return tint ? { ...base, sky: hex(tint) } : base;
 }
 
+/** What a closed cloud deck takes of each light (shares), and how far it grays the sky and the light's colours. */
+const OVERCAST = { gray: 0.85, sky: 0.3, sun: 0.92, hemi: 0.2, fill: 0.5, env: 0.35 } as const;
+/** The deck's gray by a colour's own brightness: a little blue. */
+const CLOUD_TINT = [0.94, 1, 1.07] as const;
+const _cloud = new THREE.Color();
+
+/** Tells the dome `share` through its setter `name`. shortcut: by name, for the dome may not have them yet; call them directly once `SkyDome` does. */
+function tellSky(sky: object, name: "setCover" | "setFog", share: number): void {
+  const setter: unknown = Reflect.get(sky, name);
+  if (typeof setter === "function") Reflect.apply(setter, sky, [share]);
+}
+
 const _night = new THREE.Color();
 const _sunset = new THREE.Color();
 /** `out` = the day colour moved `warm` of the way to the sunset's, then `k` of the way to the night one (linear working space). */
@@ -447,7 +459,19 @@ export class WorldStage {
 
   /** Environment-map strength for the current time of day (the studio env loads async). */
   get envIntensity(): number {
-    return mixScalar(this.lit.env, SUNSET.env, NIGHT.env, this.warm, this.depth) * this.envGain;
+    return mixScalar(this.lit.env, SUNSET.env, NIGHT.env, this.warm, this.depth) * this.envGain * this.under("env");
+  }
+
+  /** What the clouds leave of a light (0 to 1). */
+  private under(light: Exclude<keyof typeof OVERCAST, "gray">): number {
+    return this.weather === null ? 1 : 1 - OVERCAST[light] * this.weather.cover;
+  }
+
+  /** `colour` grayed as the clouds close. */
+  private clouded(colour: THREE.Color): void {
+    if (this.weather === null) return;
+    const gray = 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b;
+    colour.lerp(_cloud.setRGB(gray * CLOUD_TINT[0], gray * CLOUD_TINT[1], gray * CLOUD_TINT[2]), OVERCAST.gray * this.weather.cover);
   }
 
   /** Smoke brightness for the current time of day. */
@@ -615,6 +639,8 @@ export class WorldStage {
   /** The open world's weather, null as the course is left. The object is kept and read again on every relight. */
   setWeather(now: Weather | null): void {
     this.weather = now;
+    tellSky(this.sky, "setCover", now?.cover ?? 0);
+    tellSky(this.sky, "setFog", now?.fog ?? 0);
     this.apply();
   }
 
@@ -672,16 +698,20 @@ export class WorldStage {
     if (!cycling && this.time === TIME_OF_DAY.night) sky.set(SKY_LOOKS[TIME_OF_DAY.night].horizon);
     else if (!cycling && this.time === null && this.skyDetail === "procedural") sky.set(SANDBOX_SKY[this.night ? "night" : "day"].horizon);
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
+    this.clouded(sky);
+    sky.multiplyScalar(this.under("sky"));
     this.haze.copy(sky);
     this.scene.fog?.color.copy(sky);
     this.sky.setHaze(sky);
     this.sky.setNight(this.night);
     mixHex(this.hemi.color, day.hemi[0], NIGHT.hemi[0], k, SUNSET.hemi[0], warm);
-    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], NIGHT.hemi[1], warm, k);
+    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], NIGHT.hemi[1], warm, k) * this.under("hemi");
     mixHex(this.sun.color, day.sun[0], NIGHT.sun[0], k, SUNSET.sun[0], warm);
-    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], NIGHT.sun[1], warm, k);
+    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], NIGHT.sun[1], warm, k) * this.under("sun");
     mixHex(this.fill.color, day.fill[0], NIGHT.fill[0], k, SUNSET.fill[0], warm);
-    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k);
+    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k) * this.under("fill");
+    this.clouded(this.hemi.color);
+    this.clouded(this.fill.color);
     if (this.scene.environment) this.scene.environmentIntensity = this.envIntensity;
     const lamps = this.lamps;
     lampHead.emissiveIntensity = mixScalar(day.lamp, SUNSET.lamp, NIGHT.lamp, warm, lamps);

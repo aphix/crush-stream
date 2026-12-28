@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { WorldStage } from "../present/engine-world.ts";
+import { ViewDistance } from "../present/player-quality.ts";
+import { PREFAB } from "../world/constants.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { newWeather, weatherAt, type WeatherChoice } from "../world/openworld/weather.ts";
@@ -11,6 +13,8 @@ import { EngineWeather } from "./engine-weather.ts";
 
 stubBrowser();
 const map = buildOpenWorldMap(layOutLots());
+const COURSE_FOG = 0.0016;
+const LAMPS = [0, 40].map((x) => ({ prefab: PREFAB.acornLamp, x, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 }));
 const FRAME = [1 / FRAME_HZ, "high", 720, false, null] as const;
 
 /** The weather's drawing in a scene of its own. */
@@ -19,12 +23,14 @@ function city() {
   const stage = new WorldStage(scene);
   const camera = new THREE.PerspectiveCamera();
   const empty = scene.children.length;
-  const weather = new EngineWeather({ scene, stage, camera, placed: () => [], queueWarm: () => {} });
-  return { stage, camera, weather, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
+  scene.fog = new THREE.FogExp2(0xffffff, COURSE_FOG);
+  const view = new ViewDistance(camera, scene);
+  const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {} });
+  return { scene, stage, camera, view, weather, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
 }
 
 describe("given the city's weather as the engine draws it", () => {
-  // mutation: sed -i 's/^    if (this.art === null || this.rain === 0) return;/    if (this.art === null) return;/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/^    if (this.art === null || this.haze === 0) return;/    if (this.art === null) return;/; s/^    if (this.rain === 0) return;/    void 0;/' src/game/engine/engine-weather.ts
   it("when it is clear, then what it put in the scene is hidden and no frame works anything out", () => {
     const { weather, camera, pick, added } = city();
     pick("clear");
@@ -55,6 +61,38 @@ describe("given the city's weather as the engine draws it", () => {
       const z = map.graph.nodeZ[place.doorNode]! - Math.sin(place.yaw);
       expect(shelteredAt(x, 1.6, z), `on the sidewalk before ${place.name}`).toBe(false);
     }
+  });
+
+  // mutation: sed -i 's/this.density \/ this.reach + this.haze;/this.density \/ this.reach;/' src/game/present/player-quality.ts
+  it("when fog comes, then what stands 60 m off is nine tenths gone at every draw distance, what stands 5 m off is not, and leaving the city gives the course its own fog back", () => {
+    const { weather, view, scene, pick } = city();
+    pick("fog");
+    /** The share of a thing's own look the fog leaves at `metres`. */
+    const left = (metres: number): number => Math.exp(-((metres * (scene.fog as THREE.FogExp2).density) ** 2));
+    for (const reach of [1, 2]) {
+      view.setReach(reach);
+      expect(left(60), `60 m off at reach ${reach}`).toBeLessThan(0.1);
+      expect(left(5), `5 m off at reach ${reach}`).toBeGreaterThan(0.95);
+    }
+    view.setReach(1);
+    weather.draw(null, null);
+    expect((scene.fog as THREE.FogExp2).density, "the course's own").toBe(COURSE_FOG);
+  });
+
+  // mutation: sed -i 's/^    this.art.lamps.set(this.haze \* stage.lamps);/    void 0;/' src/game/engine/engine-weather.ts
+  it("when night falls in fog, then every lamp glows in the air in one draw; by day, and on a clear night, none does", () => {
+    const { stage, weather, pick, added } = city();
+    const glowing = () => added().filter((object): object is THREE.Points => object instanceof THREE.Points && object.visible);
+    stage.setDayHour(12);
+    pick("fog");
+    weather.frame(...FRAME);
+    expect(glowing(), "at noon in fog").toHaveLength(0);
+    stage.setDayHour(0);
+    weather.frame(...FRAME);
+    expect(glowing(), "at midnight in fog").toHaveLength(1);
+    expect(glowing()[0]!.geometry.drawRange.count, "lamps that glow").toBe(LAMPS.length);
+    pick("clear");
+    expect(glowing(), "at midnight, clear").toHaveLength(0);
   });
 
   // mutation: sed -i 's/^      this.dropArt();/      void 0;/' src/game/engine/engine-weather.ts

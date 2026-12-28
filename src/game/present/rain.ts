@@ -50,7 +50,7 @@ export const RAIN = {
 /** The block's middle is this far (m) in front of the eye. */
 const AHEAD = 6.5;
 
-export const RAIN_PORT = new ShaderPort("rain");
+export const RAIN_PORT = new ShaderPort("falling-rain");
 /** Per drop: its place in the block (0 to 1) and its length's share, or below 0 a splash. */
 export const DROP_ATTRIBUTE = "drop";
 
