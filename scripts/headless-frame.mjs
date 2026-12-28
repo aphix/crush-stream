@@ -47,6 +47,7 @@
  * `--clip <file>` plays a saved clip's text through the race menu's own Play and holds it at `--at`, the clip's own seconds, in the reel's shot unless `--free --camera` puts the eye.
  * `--clip-any-version` drops the version check; `--clip-parts` first prints a JSON line of each loose dummy's parts against his car's roof.
  * `--hour <0 up to 24>` (open world, solo) skips the city's clock to that game hour after `--at`, people and light together, then settles a framing's seconds; `--phone` answers no fine pointer, so the engine takes the phone device class. Both are in the JSON.
+ * `--stage <file.mjs>` calls that file's default export after `--hour`, with the engine, `game(path)` (imports of `src/game`), `run(seconds)` and `settle()`: who stands where, for a picture no share link can ask for.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -142,6 +143,7 @@ const { values } = parseArgs({
     hour: { type: "string" },
     time: { type: "string" },
     phone: { type: "boolean" },
+    stage: { type: "string" },
   },
 });
 const root = resolve(values.root);
@@ -362,6 +364,11 @@ await settle();
 if (values.hour !== undefined) {
   if (!engine["openWorld"].setHour(Number(values.hour))) throw new Error("--hour: needs the open world (--hash scene=openworld), solo, past its first frame");
   engine.advance(FRAMING_S, { frameDt: FRAME });
+  await settle();
+}
+if (values.stage !== undefined) {
+  const { default: stage } = await import(pathToFileURL(resolve(values.stage)).href);
+  await stage({ engine, game, settle, run: (seconds) => engine.advance(seconds, { frameDt: FRAME }) });
   await settle();
 }
 if (values.time !== undefined) {

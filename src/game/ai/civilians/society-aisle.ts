@@ -3,6 +3,7 @@ import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { laneOf, roomPoints, SPOT_FLOATS, spotTable, StandSpot } from "./society-seats.ts";
+import { LEFT_ROOF, roofStairTicks } from "./society-roof.ts";
 import { isCounterVenue } from "./society-venues.ts";
 
 /** Slots of `AISLE_WALK`: the walk's ends and the share of it walked (in), its point, heading, metres walked and length (out), what the steps below hand each other, and a stay's seconds for `planRoom` (in). */
@@ -197,7 +198,7 @@ function doorSpot(state: CityState, place: number, out: StandSpot): void {
   out.point = roomPoints(state, place) - 1;
 }
 
-/** `RESIDENT_INT.leftSpot` of someone who was at her buying lane, not a seat or spot of her own; and of someone who was out at the door. */
+/** `RESIDENT_INT.leftSpot` of someone who was at her buying lane, not a seat or spot of her own; and of someone who was out at the door (`LEFT_ROOF`: up on the roof). */
 export const LEFT_LANE = -2;
 export const LEFT_DOOR = -3;
 
@@ -237,6 +238,7 @@ const doorAt = new StandSpot();
 
 /** Decision ticks she takes to get from `leftSpot` of `place` out to its door (a seat's standing up first), at her own pace (not a leg's speed, which a re-plan during the walk out changes); 0 where the place has no aisle or she held nothing there. The brain delays her leg by it and the reader draws it, so both work it out here. */
 export function walkOutTicks(state: CityState, resident: number, place: number, leftSpot: number): number {
+  if (leftSpot === LEFT_ROOF) return roofStairTicks(state, place);
   const entry = state.map.places[place]!;
   if (entry.aisle === undefined || leftSpot === NO_SEAT || leftSpot === LEFT_DOOR) return 0;
   const seat = leftSpotAt(state, resident, place, leftSpot, leftAt);
@@ -322,7 +324,7 @@ export function planRoom(state: CityState, resident: number, place: number, work
   if (!roomEnds(state, resident, place, worker, spot)) return false;
   const base = resident * RESIDENT_INT_STRIDE;
   const left = state.ints[base + RESIDENT_INT.leftSpot]!;
-  const goesOn = state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place && left !== LEFT_DOOR;
+  const goesOn = state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place && left > LEFT_DOOR;
   if (goesOn) {
     ROOM.buy = 0;
     if (left === NO_SEAT) copySpot(ROOM.end, ROOM.lane);
@@ -366,8 +368,8 @@ function farthestFromDoor(state: CityState, place: number): number {
   return far;
 }
 
-/** The most decision ticks a walk out of `place` to its door can take her: from its farthest aisle point or seat, a seat's standing up first. For timing a leg out of a place before she holds anything in it. */
+/** The most decision ticks a walk out of `place` to its door can take her: from its roof, or from its farthest aisle point or seat, a seat's standing up first. For timing a leg out of a place before she holds anything in it. */
 export function longestWalkOutTicks(state: CityState, resident: number, place: number): number {
-  if (state.map.places[place]!.aisle === undefined) return 0;
+  if (state.map.places[place]!.aisle === undefined) return roofStairTicks(state, place);
   return Math.ceil((farthestFromDoor(state, place) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! + ACTIVITY_SECONDS.standUp) * DECISION_HZ);
 }
