@@ -382,6 +382,8 @@ export class OpenWorldDirector {
   /** Where each resident was last run down (the strike's spot), for a client's medics to kneel at: the call names the resident, the host's alone knows where he lay. */
   private knockX = new Float32Array(0);
   private knockZ = new Float32Array(0);
+  /** The floor (m) she was knocked down on: a roof's, an upper storey's or the street's. */
+  private knockY = new Float32Array(0);
   private knockKnown = new Uint8Array(0);
   /** The driver's doors swung by the clips a client sees (the host's are the sim's: `doors`). */
   private readonly clientDoors = new OpenWorldClientDoors();
@@ -1114,7 +1116,7 @@ export class OpenWorldDirector {
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
-    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
+    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
@@ -1871,6 +1873,7 @@ export class OpenWorldDirector {
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
     this.knockZ = new Float32Array(this.crowd.state.capacity);
+    this.knockY = new Float32Array(this.crowd.state.capacity);
     this.knockKnown = new Uint8Array(this.crowd.state.capacity);
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
@@ -2034,6 +2037,7 @@ export class OpenWorldDirector {
         this.law?.noteStrike(strike);
         continue;
       }
+      this.noteKnockSpot(strike);
       if (this.bodies?.knock(strike) === true) {
         this.law?.noteStrike(strike);
         continue;
@@ -2043,7 +2047,6 @@ export class OpenWorldDirector {
         dressOfRow(crowd.poses, strike.guard, look);
         this.shared?.threw(strike.guard, this.ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS));
       }
-      this.noteKnockSpot(strike.guard, strike.x, strike.z);
       this.law?.noteStrike(strike);
     }
   }
@@ -2055,10 +2058,12 @@ export class OpenWorldDirector {
     this.shared.took(victim);
   }
 
-  private noteKnockSpot(resident: number, x: number, z: number): void {
+  private noteKnockSpot(strike: FigureStrike): void {
+    const resident = strike.guard;
     if (resident < 0 || resident >= this.knockKnown.length) return;
-    this.knockX[resident] = x;
-    this.knockZ[resident] = z;
+    this.knockX[resident] = strike.x;
+    this.knockY[resident] = strike.y;
+    this.knockZ[resident] = strike.z;
     this.knockKnown[resident] = 1;
   }
 
@@ -2074,7 +2079,7 @@ export class OpenWorldDirector {
     this.sceneHeard = true;
     const resident = newestCalled(log);
     if (resident >= 0 && resident < this.knockKnown.length && this.knockKnown[resident] === 1) {
-      this.medics?.call(this.knockX[resident]!, this.knockZ[resident]!, true);
+      this.medics?.call(this.knockX[resident]!, this.knockZ[resident]!, true, this.knockY[resident]!);
       return;
     }
     const car = this.ports.cars()[this.stages.car];

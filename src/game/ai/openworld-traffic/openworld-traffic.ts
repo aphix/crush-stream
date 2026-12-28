@@ -244,6 +244,11 @@ export class OpenWorldTraffic {
     return true;
   }
 
+  /** For whom the ambulance is out, -1 for nobody known. */
+  ambulanceVictim(): number {
+    return this.ambulance.victim;
+  }
+
   /** `listener` hears the victim (-1: unknown) of each call when the ambulance has loaded and leaves; one listener (the engine's). */
   onAmbulanceLoaded(listener: ((victim: number) => void) | null): void {
     this.ambulance.onLoaded = listener;
