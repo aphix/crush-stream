@@ -18,9 +18,6 @@ const WEAPON_NAMES: Record<WeaponId, string> = { fists: "Fists", pistol: "Pistol
 /** The weapon wheel's spokes, in `WEAPON_ORDER`: what the HUD draws. */
 const WEAPON_LABELS: readonly string[] = WEAPON_ORDER.map((weapon) => WEAPON_NAMES[weapon]);
 
-/** A ray whose level part is under this is straight up or down: it has no heading. */
-export const STRAIGHT_UP = 1e-6;
-
 /** What the arms need of the on-foot director and the engine. */
 type ArmsHost = {
   armed(): boolean;

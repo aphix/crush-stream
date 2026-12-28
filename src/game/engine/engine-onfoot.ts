@@ -315,7 +315,11 @@ export class OnFootDirector {
 
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
-    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) this.standOut(x, z, 0, this.flow.car);
+    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) {
+      this.standOut(x, z, 0, this.flow.car);
+      // Pulled out of his car he had no body yet as the law took him, and nobody gets up from a rolling or a boxed-in seat by himself (`getOut`): on the street he does.
+      if (!this.ride.waiting) this.giveUpSeat();
+    }
     this.steer.lead(x, z);
   }
 

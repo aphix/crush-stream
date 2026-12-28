@@ -72,6 +72,12 @@ export class LeapCourse {
     if (this.sys.startWalker(new THREE.Vector3(x, y, 0), 0, { cop: false, look: driverLook(0, 0) }, slot) !== slot) throw new Error("no walker stood up");
   }
 
+  /** The first walker is taken away and stood up again where he set out, on the ground. */
+  restand(): void {
+    this.sys.stopWalker();
+    this.stand(WALKER_SLOT, 0);
+  }
+
   get walker() {
     return this.sys.walker;
   }

@@ -30,10 +30,11 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { pendingEvent, subjectInRange } from "./civilian-events.ts";
 import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
+import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
 import { SIGN } from "./feed-shown.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { OUT_HOW, type OutOfCars } from "./out-of-car.ts";
-import { LEFT_DOOR } from "./society-aisle.ts";
+import { LEFT_ROOF } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
@@ -61,6 +62,8 @@ const SOMEBODY: Range = { least: -1, most: (state) => state.capacity - 1 };
 const FRIEND: Range = { least: -1, most: (state) => state.capacity * BOND_STEP - 1 };
 const LOG_CODE = upTo(VISIT_BASE + PURPOSE_LABELS.length - 1);
 const NODE: Range = { least: 0, most: (state) => state.index.nodeCount - 1 };
+/** Whose a dog is (`DOG.owner`): a resident's, nobody's or a player's, whose car's number is a byte. */
+const DOG_OWNER: Range = { least: playerOwner(0xff), most: (state) => state.capacity - 1 };
 const PATH_STEP = upTo(MAX_PATH_NODES - 1, -1);
 const BEARING = upTo(WALKER_BEARING_STEPS, NO_BEARING);
 const SHARE = upTo(1);
@@ -136,7 +139,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   waitTicks0: TICK,
   waitTicks1: TICK,
   waitTicks2: TICK,
-  leftSpot: spotFrom(LEFT_DOOR),
+  leftSpot: spotFrom(LEFT_ROOF),
   fightBack: TICK,
   asideX: EITHER_WAY,
   asideZ: EITHER_WAY,
@@ -214,6 +217,32 @@ const GRAVE_RANGES = rangesOf(GRAVE_FIELDS, GRAVE_FIELD, GRAVE_COLUMNS);
 const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(highest(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
 const PIECE_RANGES = rangesOf(PIECE_INTS, PIECE, PIECE_COLUMNS);
 const BIN = upTo(BIN_ROOM);
+const DOG_COLUMNS: Readonly<Record<keyof typeof DOG, Range>> = {
+  coat: upTo(0xffff),
+  name: COUNT,
+  owner: DOG_OWNER,
+  out: SOMEBODY,
+  leashed: BIT,
+  walkedTick: EITHER_WAY,
+  home: PLACE_OR_NONE,
+  friend: DOG_OWNER,
+  trust: COUNT,
+  friendTick: EITHER_WAY,
+  fedTick: EITHER_WAY,
+  fromX: EITHER_WAY,
+  fromZ: EITHER_WAY,
+  toX: EITHER_WAY,
+  toZ: EITHER_WAY,
+  departTick: TICK,
+  arriveTick: TICK,
+  nextTick: TICK,
+  node: NODE,
+  before: NODE,
+  feeder: SOMEBODY,
+  feedUntil: TICK,
+  messTick: TICK,
+};
+const DOG_RANGES = rangesOf(DOG_INTS, DOG, DOG_COLUMNS);
 
 /** How an array is read out of the bytes it came in. */
 type Form = { readonly bytes: number; readonly view: (buffer: ArrayBuffer, from: number, length: number) => Numbers };
@@ -421,6 +450,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   signOf: table(BYTES, (state) => state.signOf, () => upTo(highest(SIGN))),
   signUntil: table(INTS, (state) => state.signUntil, () => TICK),
   litter: table(INTS, (state) => state.litter.ints, (at, { litter }) => (at < litter.binBase ? TICK : at < litter.pieceBase ? BIN : PIECE_RANGES[(at - litter.pieceBase) % PIECE_INTS]!)),
+  dogs: table(INTS, (state) => state.dogs.ints, (at) => DOG_RANGES[at % DOG_INTS]!),
   events,
 
   pathDistance: DERIVED,
@@ -434,6 +464,8 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   legBend: SCRATCH,
   jumpyLook: SCRATCH,
   jumpy: SCRATCH,
+  pastimeRound: SCRATCH,
+  pastimeDrawn: SCRATCH,
   gravesDirty: SCRATCH,
   dirty: SCRATCH,
   dirtyMark: SCRATCH,

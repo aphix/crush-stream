@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { describe, expect, it } from "vitest";
-import { PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
+import { MAX_PATROL_CARS, PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
@@ -313,6 +313,37 @@ describe("given each of the police cars, the foot cops' own too", () => {
       expect(out.steer, `car ${slot}: its wheel, towards the aim`).toBeGreaterThan(0);
       expect(out.throttle, `car ${slot}: its throttle`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("given a foot cop's own car that the pack took along and that stands where he got out after his man", () => {
+  // mutation: in patrol-cars.ts `finishCase`, count to `MAX_PATROL_CARS`
+  it("when the man gets away and the case is closed, then its siren goes off and it goes back to its own kerb: it stood there for ever with the siren on, and the cop got no other", () => {
+    const street = new FakeStreet();
+    street.homeCars = 3;
+    const left = street.addCar(30, 0, 0, 0, 5, true);
+    const patrol = new PatrolCars(street, NO_HOOKS, null, 12, CAREFUL_SEED);
+    let time = 0;
+    const run = (seconds: number): void => {
+      for (const until = time + seconds; time < until; ) {
+        time += CRIME_STEP_SECONDS;
+        patrol.step(time, CRIME_STEP_SECONDS);
+        street.step(CRIME_STEP_SECONDS);
+      }
+    };
+    street.leaseAt = { x: 20, z: 0, yaw: 0 };
+    patrol.keepHome(0, 20, 6, time);
+    run(3);
+    const parked = patrol.mode[MAX_PATROL_CARS];
+    const slot = patrol.enlist(30, 0, time);
+    const own = street.sirens.length - 1;
+    patrol.setHunted(slot, left);
+    run(1);
+    expect(patrol.stepOut(left, 0, time), "control: he gets out").toBeGreaterThanOrEqual(0);
+    expect([slot, street.sirens[own]].join(), "control: the cops' first own car, its siren on").toBe([MAX_PATROL_CARS, true].join());
+    patrol.finishCase(0, time);
+    run(5 * CAR_LINGER_SECONDS);
+    expect([patrol.mode[slot], street.sirens[own]].join(), "parked as it was before, its siren off").toBe([parked, false].join());
   });
 });
 

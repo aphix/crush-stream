@@ -1,4 +1,5 @@
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
+import { STRAIGHT_UP } from "../kernel/scalar.ts";
 import type * as THREE from "three";
 
 /** The reel's far-overhead flight between clips (docs/HIGHLIGHTS.md). */
@@ -63,7 +64,7 @@ function look(eye: Vec3, ax: number, ay: number, az: number): boolean {
   _f.y = (ay - eye.y) / len;
   _f.z = (az - eye.z) / len;
   const flat = hypot2(_f.x, _f.z);
-  if (flat < 1e-6) return false;
+  if (flat < STRAIGHT_UP) return false;
   // Right = forward x up, flat; up = right x forward.
   _r.x = -_f.z / flat;
   _r.z = _f.x / flat;
