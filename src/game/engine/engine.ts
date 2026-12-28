@@ -434,6 +434,7 @@ export class CrashEngine extends EngineGarage {
       this.lampBatch.sync(drawn);
       this.partBatch.sync(drawn);
       // In the garage the standing dummy beside the car is the driver, and the showcase's cars show their empty cabins: no one sits in the car there. A car its player left on foot has nobody in it either.
+      this.seated.bearings = this.showOpenWorld ? this.openWorld.seatsShotAt : null;
       this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
       this.coverBatch.sync(drawn);
       lapPart(PART.batches);
@@ -776,6 +777,12 @@ export class CrashEngine extends EngineGarage {
       throwFigure: (strike, look, life) => this.ragdolls.throwFigure(strike, this.live(), look, life),
       removeFigure: (slot, spawn) => this.ragdolls.removeDummy(slot, spawn),
       spawnOf: (slot) => this.ragdolls.spawnOf(slot),
+      thrownFrom: (car, out) => {
+        if (!this.ragdolls.thrownFrom(car, _p)) return false;
+        out.x = _p.x;
+        out.z = _p.z;
+        return true;
+      },
       bodies: this.bodyHost,
       footAnchor: (out) => this.onFoot.flow.active && this.bodyHost.motion(WALKER_SLOT, out),
       ownCarIndex: () => this.ownCar(),
