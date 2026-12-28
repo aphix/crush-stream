@@ -52,8 +52,8 @@ const stood = (period: number, side: number, ...tracks: TrackSpec[]): ClipSpec =
   tracks: [...weightShift(period, [0, side], [period / 2, -side], [period, side]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()],
 });
 
-/** The hand down in the trouser pocket to the wrist, the elbow out behind. */
-const IN_POCKET: ArmPose = [0.56, 0.39, -0.81, -1.32];
+/** The hand down in the trouser leg to the wrist, the elbow out behind. */
+const IN_POCKET: ArmPose = [0.42, 0.22, -0.83, -1.05];
 const HANDS_IN_POCKETS = stood(
   15, 0.03,
   ...armHeld(MAIN, IN_POCKET),
