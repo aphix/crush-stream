@@ -251,7 +251,7 @@ export class CivilianArt {
     const look = poses.look[civilian]!;
     if (this.dressOf === null) dressOfLook(look, this.dress);
     else this.dressOf(civilian, this.dress);
-    this.dress.marks = marksOf(poses, civilian);
+    this.dress.marks = poses.marks[civilian]!;
     this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
     this.slotLook[slot] = look;
     this.slotMarks[slot] = this.dress.marks;
@@ -264,7 +264,7 @@ export class CivilianArt {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
-      if (this.slotLook[slot] !== poses.look[civilian] || this.slotMarks[slot] !== marksOf(poses, civilian)) this.dressSlot(slot, poses, civilian);
+      if (this.slotLook[slot] !== poses.look[civilian] || this.slotMarks[slot] !== poses.marks[civilian]) this.dressSlot(slot, poses, civilian);
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
     }
   }
@@ -306,7 +306,7 @@ export class CivilianArt {
     const colourAt = instance * FIGURE_FLOATS.COLOUR;
     const cacheAt = civilian * FIGURE_COLOUR_CACHE_FLOATS;
     writeFigureMatrix(matrices, matrixAt, poses.x[civilian]!, FEET_Y + poses.feetY[civilian]!, poses.z[civilian]!, poses.yaw[civilian]!, poses.lying[civilian] === 1);
-    const word = marksOf(poses, civilian);
+    const word = poses.marks[civilian]!;
     const mourn = mourningDim(word);
     for (let channel = 0; channel < FIGURE_FLOATS.COLOUR; channel++) {
       shirts[colourAt + channel] = this.figureColours[cacheAt + SHIRT_AT + channel]! * mourn;
@@ -321,12 +321,6 @@ export class CivilianArt {
     gaits[gaitAt + FIGURE_GAIT.HEAD_YAW] = gaze === null ? 0 : Math.max(-FIGURE_HEAD_YAW_LIMIT, Math.min(FIGURE_HEAD_YAW_LIMIT, gaze.headYaw[civilian]! + gaze.torsoTwist[civilian]!));
     gaits[gaitAt + FIGURE_GAIT.HEAD_PITCH] = gaze === null ? 0 : gaze.headPitch[civilian]!;
   }
-}
-
-/** The crowd's marks word where its poses carry one; 0, a plain adult of the usual build, where they do not. */
-export function marksOf(poses: CrowdPoses, civilian: number): number {
-  if (!("marks" in poses) || !(poses.marks instanceof Uint32Array)) return 0;
-  return poses.marks[civilian]!;
 }
 
 /** `slots` posed dummies of `geometry` in meshes of at most `SLOTS_PER_DUMMY_MESH`, none out yet. */
