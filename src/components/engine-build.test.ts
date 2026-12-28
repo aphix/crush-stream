@@ -14,7 +14,7 @@ const store = new Map<string, string>();
 const browser = { locks: [] as string[], ms: 0, gpu: { requestAdapter() {} } as object | undefined };
 const pageShown = { hidden: false, heard: new Set<() => void>() };
 const locks = {
-  request: async (name: string, _options: object, held: () => Promise<void>): Promise<void> => {
+  request: async (name: string, held: () => Promise<void>): Promise<void> => {
     browser.locks.push(name);
     await held();
     browser.locks.splice(browser.locks.indexOf(name), 1);

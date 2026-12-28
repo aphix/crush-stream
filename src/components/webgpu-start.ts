@@ -17,7 +17,8 @@ function holdStart(): () => void {
   const ended = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void navigator.locks.request(STARTING_KEY, { mode: "shared" }, () => ended);
+  // Two pages starting at once: the second waits in the lock's queue, which `diedStarting` reads too.
+  void navigator.locks.request(STARTING_KEY, () => ended);
   return release;
 }
 

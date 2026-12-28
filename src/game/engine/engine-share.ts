@@ -1,10 +1,12 @@
 import { decodeShare, followShare, isShareableRoom, joinsRoom, LINK_RACE_OPTIONS, type ShareState } from "../hud/share-url.ts";
 import type { FreeCam } from "../present/free-cam.ts";
 import { camOf } from "../present/free-cam-pose.ts";
+import type { RendererKind } from "../kernel/renderer-kind.ts";
 import { NET_TX } from "../net/net-ports.ts";
 import { MINIGAME_MODE, THROWS_PER_SET } from "../scenes/minigame-constants.ts";
 import { OWN_FIELD_SCENES, SEEDED_SCENES } from "../scenes/scene-id.ts";
 import { HANDLING } from "../vehicle/vehicle-classes.ts";
+import type { RendererPage } from "./engine-input.ts";
 import { EngineReel } from "./engine-reel.ts";
 import { carPickText, NO_CAR_PICK, NO_PERSON_PICK, parseCarPick, parsePersonPick, personPickText, type CarPick, type PersonPick } from "../match/look-data.ts";
 import { KNOBS, knobValues } from "../hud/knobs.ts";
@@ -324,7 +326,7 @@ export abstract class EngineShare extends EngineReel {
   /** The `#` was edited or pasted, or Back or Forward landed on another entry (our own `replaceState` fires no event). */
   private onShareHash = (): void => {
     const { pathname, search, hash } = window.location;
-    if (!this.shareOn || hash === this.barKnown) return;
+    if (!this.shareOn) return;
     this.barKnown = hash;
     const state = window.history.state as Record<string, unknown> | null;
     // The router's entries and ours carry their place in the stack, one he typed or pasted none. It gets the one the router takes it for, so coming back to it later is a step too.

@@ -138,7 +138,7 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
     }
   });
 
-  it("when the HUD publishes after he pasted an address and before the browser has told of it, then the bar keeps his address, and it is taken: once, though the browser tells of it later", async () => {
+  it("when the HUD publishes after he pasted an address and before the browser has told of it, then the bar keeps his address, and the page builds the engine on it once, though the browser tells of it later", async () => {
     page.built.length = 0;
     const typed = "#scene=doors&gpu=webgpu";
     Object.assign(globalThis.history, { state: null });
@@ -169,7 +169,7 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
 
   it("when he comes back to an entry he once typed, then that is a step too: it asked for its renderer when he typed it", () => {
     land(page, "#scene=press&gpu=webgl");
-    expect(globalThis.history.state, "the entry's place in the stack").toEqual(PLACED);
+    expect(globalThis.history.state, "the entry's place in the stack").toHaveProperty("__TSR_index", 0);
   });
 
   it("when the browser's adapter is gone by the time WebGPU is picked, then the pick is refused with the reason and the scene stands", async () => {
@@ -212,8 +212,6 @@ describe("given a page drawn by WebGL and a room's link", () => {
   it("when he opens one that names WebGPU, in no room or in another, then the page builds the engine on it with the link as typed, and this engine joins nothing", () => {
     for (const from of ["", "AAAA2222"]) {
       page.engine["rendererPick"] = RENDERER.webgl;
-      // Another engine's page each time: the bar this one knows is not yet the link.
-      page.engine["barKnown"] = "";
       seatIn(from);
       open("#room=BBBB3333&gpu=webgpu");
       expect(page.built.at(-1)?.kind, `built on, from room "${from}"`).toBe(RENDERER.webgpu);

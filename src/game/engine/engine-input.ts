@@ -49,7 +49,7 @@ const PICK_NEAR = 0.03;
 const STATS_FPS_PANEL = 0;
 
 /** The page the engine runs in: it builds the engine again on another renderer, and tells the player why one cannot be had. */
-type RendererPage = { build(kind: RendererKind): void; refuse(reason: string): void };
+export type RendererPage = { build(kind: RendererKind): void; refuse(reason: string): void };
 
 /**
  * Player input: keyboard, gamepad, pointer picks and the HUD's commands and settings.

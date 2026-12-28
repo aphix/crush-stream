@@ -200,16 +200,19 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
   };
 }
 
+/** The method of three's renderer that lists one draw for the compile under way. */
+const LIST_DRAW = "_createObjectPipeline";
+
 /**
  * three's compile walks its list of draws for seconds, a shader at a time, and cannot be told to stop. Returns what ends every compile of `renderer`, one under way and any to come: its list is emptied, so it
  * ends as it does at the list's end, with the pipelines it has asked the GPU for. Freed while one walked on, the renderer built pipelines without targets and counted uses of programs it had let go.
  */
 export function endableCompiles(renderer: WebGPURenderer): () => void {
-  const list: unknown = Reflect.get(renderer, "_createObjectPipeline");
-  if (typeof list !== "function") throw new Error("three's renderer no longer lists a compile's draws in _createObjectPipeline");
+  const list: unknown = Reflect.get(renderer, LIST_DRAW);
+  if (typeof list !== "function") throw new Error(`three's renderer no longer lists a compile's draws in ${LIST_DRAW}`);
   let ended = false;
   let listed: unknown[] = [];
-  Reflect.set(renderer, "_createObjectPipeline", (...draw: unknown[]) => {
+  Reflect.set(renderer, LIST_DRAW, (...draw: unknown[]) => {
     Reflect.apply(list, renderer, draw);
     const under: unknown = Reflect.get(renderer, "_compilationPromises");
     if (!Array.isArray(under)) return;
