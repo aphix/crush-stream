@@ -15,6 +15,7 @@ import {
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   SPECIES,
+  TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
 import { goesByBus } from "./society-bus.ts";
@@ -41,7 +42,7 @@ import {
 import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
-import { signLines } from "./feed-signs.ts";
+import { findLogLine, signCause, signsSeen, signWords } from "./feed-signs.ts";
 import { isAway, offenceText } from "./society-custody.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
@@ -76,8 +77,8 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
   const outside = walking || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose));
   if (outside && state.fear[state.index.doorNode[place]!]! * traitOf(state, resident, TRAIT.neuroticism) >= AFRAID_FEAR) return MOOD.afraid;
-  if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   workOutNeeds(state, resident, tick, needsNow);
+  if (stressOf(state, resident, tick, needsNow) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   const top = topNeed(needsNow, MOOD_NEED_LEVEL);
   if (top !== -1) return NEED_MOODS[top]!;
   if (state.index.kindOf[place] === PLACE_KIND.hangout) return MOOD.happy;
@@ -260,7 +261,30 @@ function namesOf(state: CityState, residents: readonly number[]): string {
   return residents.length > LISTED_NAMES ? `${shown.join(", ")} and ${residents.length - LISTED_NAMES} more` : shown.join(", ");
 }
 
-/** A building's look-at lines: its kind and name, who lives or works there, and the latest comings and goings (walks to it in the residents' logs, newest first). */
+function agoText(ticks: number): string {
+  const hours = Math.floor(ticks / TICKS_PER_GAME_HOUR);
+  return hours === 0 ? "less than an hour ago" : hours === 1 ? "an hour ago" : `${hours} hours ago`;
+}
+
+/** The lines that say what happened outside a place, each its victim's own. */
+const TROUBLE_AT_PLACE: readonly number[] = [EVENT_CODE.wasMugged, EVENT_CODE.carBrokenInto, EVENT_CODE.shopRobbed];
+
+/** Why the sign in `slot` is up, as " (…)": whose doing it is and since when, and with what somebody called the police about, or ran from, the trouble itself. Whoever sees a crime or a fight is told of it at the tick its victim is. "" where nobody's log says. */
+function signWhy(state: CityState, slot: number, tick: number): string {
+  const cause = signCause(state, slot);
+  if (cause === null) return "";
+  const { resident, code, subject } = cause;
+  const who = residentNameText(state, resident);
+  const ago = agoText(tick - cause.tick);
+  if (code !== EVENT_CODE.reportedCrime && code !== EVENT_CODE.fledDanger) return ` (${ago}: ${who} ${historyText(state, code, subject)})`;
+  const trouble = findLogLine(state, cause.tick, (line) => TROUBLE_AT_PLACE.includes(line.code) && line.subject === subject) ?? findLogLine(state, cause.tick, (line) => line.code === EVENT_CODE.fought);
+  if (trouble === null) return ` (${ago}: ${who} ${historyText(state, code, subject)})`;
+  // A robbery is in the log of everybody who works there: the shop's, not one clerk's.
+  const what = `${trouble.code === EVENT_CODE.shopRobbed ? "" : `${residentNameText(state, trouble.resident)} `}${historyText(state, trouble.code, trouble.subject)}`;
+  return ` (${ago}: ${what}, and ${who} ${code === EVENT_CODE.reportedCrime ? "called the police" : "ran home"})`;
+}
+
+/** A building's look-at lines: its kind and name, who lives or works there, the signs seen there and why each is up, and the latest comings and goings (walks to it in the residents' logs, newest first). */
 export function buildingLines(state: CityState, place: number, tick: number): { title: string; lines: string[] } {
   const entry = state.map.places[place]!;
   const people = entry.kind === PLACE_KIND.home ? RESIDENT_INT.home : RESIDENT_INT.work;
@@ -286,8 +310,10 @@ export function buildingLines(state: CityState, place: number, tick: number): { 
   }
   if (upstairs.length > 0) lines.push(`lives over it: ${namesOf(state, upstairs)}`);
   const hour = hourOfDay(tick, state.startHour);
-  lines.push(...signLines(state, place, tick, hour));
-  for (let unit = 0; unit < state.map.places.length; unit++) if (state.map.places[unit]!.host === place) lines.push(...signLines(state, unit, tick, hour));
+  for (let unit = 0; unit < state.map.places.length; unit++) {
+    if (unit !== place && state.map.places[unit]!.host !== place) continue;
+    for (const slot of signsSeen(state, unit, tick, hour)) lines.push(`${signWords(state, slot)}${signWhy(state, slot, tick)}`);
+  }
   visits.sort((first, second) => second.tick - first.tick);
   for (const visit of visits.slice(0, LISTED_VISITS)) lines.push(visit.text);
   return { title: entry.name, lines };

@@ -227,24 +227,24 @@ function petIsBy(state: CityState, resident: number, tick: number): boolean {
 }
 
 /** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. In custody no need wears: she is fed and sleeps. Nor does one wear on an animal. */
-function wearPerHour(state: CityState, resident: number, tick: number): number {
+function wearPerHour(state: CityState, resident: number, tick: number, known: Float32Array | null): number {
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return 0;
-  workOutNeeds(state, resident, tick, needsNow);
-  needsNow[NEED.work] = 0;
-  const pressing = topNeed(needsNow, NEED_WEARS_FROM);
-  const worry = pressing < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
+  if (known === null) workOutNeeds(state, resident, tick, needsNow);
+  const needs = known ?? needsNow;
+  const pressing = topNeed(needs, NEED_WEARS_FROM, NEED.work);
+  const worry = pressing < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 ? 0 : (NEED_WEAR_PER_HOUR * (needs[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
   return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.broke) === 0 ? worry : worry + BROKE_WEAR_PER_HOUR;
 }
 
-/** How stressed (0 at ease, 1 at the end of their rope) `resident` is at `tick`: the nervous go up faster and come down slower. */
-export function stressOf(state: CityState, resident: number, tick: number): number {
+/** How stressed (0 at ease, 1 at the end of their rope) `resident` is at `tick`: the nervous go up faster and come down slower. `known`: her needs at `tick`, where the caller has worked them out. */
+export function stressOf(state: CityState, resident: number, tick: number, known: Float32Array | null = null): number {
   const stored = floatAt(state, resident, RESIDENT_FLOAT.stress);
   const hours = hoursBetween(intAt(state, resident, RESIDENT_INT.bodyTick), tick);
   if (hours === 0) return stored;
   const stay = stayHours(state, resident, tick);
   const rate = stay === 0 ? 0 : stayOf(state, resident).wear;
   const nerves = traitOf(state, resident, TRAIT.neuroticism);
-  const up = (wearPerHour(state, resident, tick) * hours + Math.max(0, rate) * stay) * (0.5 + nerves);
+  const up = (wearPerHour(state, resident, tick, known) * hours + Math.max(0, rate) * stay) * (0.5 + nerves);
   const worn = stored + (1 - stored) * clamp01(up);
   if (rate >= 0) return worn;
   const pets = petIsBy(state, resident, tick) ? PET_EASE : 1;

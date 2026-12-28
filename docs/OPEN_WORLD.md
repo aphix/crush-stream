@@ -695,7 +695,7 @@ In the real engine (High, Tasker Street, seed 1, the same frame with the signs h
 | was mugged | the two at the door | a poster on a post: WANTED (the place, kerb, 48 h); a black eye (on the body) |
 | the car was broken into | nothing | broken car glass in the gutter (the place, kerb, 24 h) |
 | the shop was robbed | nothing | a sign in the window: SMILE, YOU'RE ON CAMERA (the place, window, 48 h) |
-| reported a crime | she stands at the door | a police board: DID YOU SEE IT? (the place, kerb, 16 h) |
+| reported a crime | she stands at the door | a police board: DID YOU SEE IT? (the place, kerb, 16 h; looking at the place says what happened, to whom and who called) |
 | ran home from trouble | she runs home | shopping dropped on the sidewalk (the place, sidewalk, 4 h) |
 | was arrested | cuffed and led away | a sign in the window: FREE HER (home, window, 24 h); a sign in the window: FREE HIM (home, window, 24 h) |
 | was let out of custody | she walks home | a banner: WELCOME HOME (home, front wall, 24 h) |

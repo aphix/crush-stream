@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, WANTED_TICKS } from "./civilian-constants.ts";
+import { CRIME_KIND, CRIME_LAG_TICKS, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_BACK_TICKS, FLAG, JAIL_TICKS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, WANTED_TICKS } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
-import { historyLines, moodOf } from "./civilian-mood.ts";
+import { buildingLines, historyLines, moodOf, residentNameText } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -379,6 +379,38 @@ describe("given the host raises a fight between two residents on their walk", ()
     expect(Math.abs((first.x - second.x) * pose.dirZ - (first.z - second.z) * pose.dirX), "metres between them across her way").toBeLessThan(1e-2);
     expect(hypot2(first.x - second.x, first.z - second.z), "metres between them").toBeCloseTo(1, 3);
     expect(detCos(first.yaw - second.yaw), "they face each other").toBeCloseTo(-1, 3);
+  });
+});
+
+describe("given a police board that asks DID YOU SEE IT?", () => {
+  /** What looking at the crime's place says of the board `hours` after a crime for `purpose`, with sixteen people out at doors who can see it. */
+  function boardAfter(purpose: number, hours: number): { line: string; callers: string[]; victim: string } {
+    const cast = crimeScene();
+    const { state, resident, victim, tick } = cast;
+    const place = purpose === PURPOSE.mug ? HOME_A1_NEXT : BODEGA;
+    if (purpose === PURPOSE.mug) {
+      stageResident(state, resident, { place, home: HOME_A1, tick, nextDecision: tick + CRIME_DWELL, flags: FLAG.criminal, purpose });
+      stageResident(state, victim, { place, tick, nextDecision: tick + 1000, purpose: PURPOSE.stoopSit });
+      state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeVictim] = victim;
+    }
+    const witnesses = Array.from({ length: 16 }, (_, at) => resident + 4 + at);
+    for (const witness of witnesses) stageResident(state, witness, { place: purpose === PURPOSE.mug ? place : HOME_A1, tick, nextDecision: tick + 1000, purpose: PURPOSE.stoopSit });
+    raiseCrime(cast, sinceCrimeDue(cast));
+    const heard = sinceCrimeDue(cast) + EVENT_LEAD_TICKS;
+    applyReactionEvents(state, heard);
+    const callers = witnesses.filter((witness) => intAt(state, witness, RESIDENT_INT.legPurpose) === PURPOSE.report).map((witness) => residentNameText(state, witness));
+    return { line: buildingLines(state, place, heard + hours * TICKS_PER_GAME_HOUR).lines.find((line) => line.includes("DID YOU SEE IT?")) ?? "no board", callers, victim: residentNameText(state, victim) };
+  }
+
+  // mutation: sed -i 's/ ?? findLogLine(state, cause.tick, (line) => line.code === EVENT_CODE.fought);/;/; s/TROUBLE_AT_PLACE.includes(line.code)/line.code === EVENT_CODE.fought/' src/game/ai/civilians/civilian-mood.ts
+  it("when the place is looked at after a mugging, then the line says how long ago who was mugged and who called the police", () => {
+    const { line, callers, victim } = boardAfter(PURPOSE.mug, 3);
+    expect(callers.map((caller) => `a police board: DID YOU SEE IT? (3 hours ago: ${victim} was mugged outside Rowhome A1-2, and ${caller} called the police)`), line).toContain(line);
+  });
+
+  it("when a shop is looked at after a theft there, then the line says that it was robbed, and names no clerk as robbed", () => {
+    const { line, callers } = boardAfter(PURPOSE.shoplift, 0);
+    expect(callers.map((caller) => `a police board: DID YOU SEE IT? (less than an hour ago: ${PLACE_NAMES.bodega} was robbed, and ${caller} called the police)`), line).toContain(line);
   });
 });
 

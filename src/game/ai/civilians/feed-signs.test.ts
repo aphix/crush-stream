@@ -11,7 +11,7 @@ import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { LOG_SHOWN, SIGN, WALK_SHOWN, type Shown } from "./feed-shown.ts";
-import { raiseSign, SIGN_SPOT_COUNT, signAt, signLines } from "./feed-signs.ts";
+import { raiseSign, SIGN_SPOT_COUNT, signAt, signsSeen, signWords } from "./feed-signs.ts";
 import { LOG_EVENTS, NEEDS, PURPOSES } from "./resident-spine.ts";
 import { createCityState } from "./society.ts";
 import { keepNeighboursUp } from "./society-awake.ts";
@@ -23,6 +23,11 @@ const SEED = 5;
 const PEOPLE = 60;
 const HOME = placeIn(societyMap, "Rowhome A1-1");
 const NEXT_DOOR = placeIn(societyMap, "Rowhome A1-2");
+
+/** What the signs seen at `place` are, in words. */
+function signLines(state: CityState, place: number, tick: number, hour: number): string[] {
+  return signsSeen(state, place, tick, hour).map((slot) => signWords(state, slot));
+}
 
 /** Every place where `sign` is seen at `tick`. */
 function placesWith(state: CityState, sign: number, tick: number): number[] {

@@ -1,7 +1,7 @@
 import { hasOwnDoor } from "../../world/openworld/street-doors.ts";
 import { PLACE_KIND, SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import { traitOf } from "./civilian-traits.ts";
 import { ANYONE, AT, LOG_SHOWN, SIGN, WALK_SHOWN, type Raise, type Shown } from "./feed-shown.ts";
@@ -128,12 +128,39 @@ export function isLoud(state: CityState, place: number, tick: number, hour: numb
   return signAt(state, first + SIGN_SPOT.line, tick, hour) === SIGN.party || signAt(state, first + SIGN_SPOT.roof, tick, hour) === SIGN.deckLights;
 }
 
-/** The look-at panel's lines for the signs seen at `place`. */
-export function signLines(state: CityState, place: number, tick: number, hour: number): string[] {
-  const lines: string[] = [];
-  for (let slot = place * SIGN_SPOT_COUNT; slot < (place + 1) * SIGN_SPOT_COUNT; slot++) {
-    const sign = signAt(state, slot, tick, hour);
-    if (sign !== SIGN.none) lines.push(SIGN_ROWS[sign]!.words);
+/** The slots of the signs seen at `place`, for the look-at panel. */
+export function signsSeen(state: CityState, place: number, tick: number, hour: number): number[] {
+  const slots: number[] = [];
+  for (let slot = place * SIGN_SPOT_COUNT; slot < (place + 1) * SIGN_SPOT_COUNT; slot++) if (signAt(state, slot, tick, hour) !== SIGN.none) slots.push(slot);
+  return slots;
+}
+
+/** What the sign in `slot` is, in words. */
+export function signWords(state: CityState, slot: number): string {
+  return SIGN_ROWS[state.signOf[slot]!]!.words;
+}
+
+/** A line of somebody's life log. */
+type LogLine = { resident: number; code: number; subject: number; tick: number };
+
+/** The first line logged at `tick` in anybody's life log that `isIt` says yes to; null for none, or once the log has lost it. */
+export function findLogLine(state: CityState, tick: number, isIt: (line: LogLine) => boolean): LogLine | null {
+  for (let resident = 0; resident < state.capacity; resident++) {
+    const log = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.history;
+    for (let at = 0; at < Math.min(intAt(state, resident, RESIDENT_INT.historyHead), LOG_LINES); at++) {
+      if (state.ints[log + at * HISTORY_FIELDS + HISTORY_FIELD.tick] !== tick) continue;
+      const line = { resident, code: state.ints[log + at * HISTORY_FIELDS + HISTORY_FIELD.code]!, subject: state.ints[log + at * HISTORY_FIELDS + HISTORY_FIELD.subject]!, tick };
+      if (isIt(line)) return line;
+    }
   }
-  return lines;
+  return null;
+}
+
+/** The line that put the sign in `slot` up (`raiseFeedSigns`, at the line's own tick); null for one that stands for good or that no line put up. */
+export function signCause(state: CityState, slot: number): LogLine | null {
+  const sign = state.signOf[slot]!;
+  const { hours } = SIGN_ROWS[sign]!;
+  if (hours === 0) return null;
+  const place = Math.floor(slot / SIGN_SPOT_COUNT);
+  return findLogLine(state, state.signUntil[slot]! - hours * TICKS_PER_GAME_HOUR, ({ resident, code, subject }) => SHOWN_BY_CODE[code]!.signs?.some((row) => row.sign === sign && placeFor(state, resident, row.at, subject) === place && isFor(state, resident, row)) === true);
 }
