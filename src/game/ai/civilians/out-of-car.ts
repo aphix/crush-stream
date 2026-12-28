@@ -22,6 +22,9 @@ export class OutOfCars {
   readonly z: Float32Array;
   readonly node: Int32Array;
   readonly how: Uint8Array;
+  /** Whoever this machine heard of last, and how many it has heard of. */
+  newest = -1;
+  heard = 0;
 
   constructor(capacity: number) {
     this.second = new Float64Array(capacity);

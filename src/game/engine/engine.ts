@@ -71,6 +71,8 @@ import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
+import type { CityWheel } from "./engine-openworld-takeover.ts";
+import { gunAt } from "./engine-onfoot-arms.ts";
 import { exitSide } from "./onfoot-doors.ts";
 import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
@@ -464,6 +466,7 @@ export class CrashEngine extends EngineGarage {
       cars: () => this.live(),
       available: () => this.onFootOffered(),
       racing: () => this.race.active,
+      companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
       openWorld: () => this.showOpenWorld,
@@ -634,6 +637,7 @@ export class CrashEngine extends EngineGarage {
       canTake: (car) => this.canTakeCar(car),
       spare: (x, z, kept) => this.openWorld.spareCar(x, z, kept),
       taken: (car) => this.openWorld.adopt(car),
+      city: this.cityWheel(),
       gas: () => this.seat.intent.gas,
       now: () => performance.now() / 1000,
       sendAct: (kind, arg, eye, dir) => this.net.sendAct(kind, arg, eye, dir),
@@ -900,7 +904,8 @@ export class CrashEngine extends EngineGarage {
       traffic: {
         cars: () => this.live(),
         ensureCars: (count, bodyOf) => this.ensureCars(count, bodyOf),
-        seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.takenMask(id) !== 0,
+        seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.driverOf(id) >= 0,
+        ridden: (id) => this.desk.isRidden(id),
         hasGuest: () => this.netSeats.size > 0,
         roped: (id) => this.world.tethers.holdsCar(id),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
@@ -1430,6 +1435,29 @@ export class CrashEngine extends EngineGarage {
   private awayCar(): number {
     const away = this.onFoot.away;
     return away >= 0 && this.desk.table.driverOf(away) < 0 ? away : -1;
+  }
+
+  /** Whoever of the city's sits in a car, as the seats ask about him. A guest's own car is his, whatever he has heard of it. */
+  private cityWheel(): CityWheel {
+    const world = this.openWorld;
+    return {
+      driven: (car) => world.cityDrives(car) && !(this.net.client && car === this.drivenCar()),
+      riders: (car) => world.cityRiders(car),
+      nerve: (car, out) => world.driverNerve(car, out),
+      threat: (actor) => this.isThreat(actor),
+      putOut: (car, seat, how) => world.putOut(car, seat, how),
+      behave: (car, manner, seconds) => world.behaveDriver(car, manner, seconds),
+      shove: (actor, dirX, dirZ) => this.strikeActor(actor, dirX, dirZ, false),
+      crime: (actor) => world.carCrime(actor),
+      copSees: (x, z) => world.copSees(x, z),
+      goFor: (resident, x, z, reach) => world.goFor(resident, x, z, reach),
+    };
+  }
+
+  /** Player `actor` has a gun in his hand, or did harm lately. */
+  private isThreat(actor: number): boolean {
+    const own = actor === this.ownCar();
+    return gunAt(own ? this.onFoot.hands.held : this.openWorld.playerHolds(actor)) !== null || (own ? this.openWorld.didHarm : this.openWorld.harmedBy(actor));
   }
 
   /** Whether car `car` has nobody in it that this player may take: the traffic says so for the host and solo; a guest, who has no traffic, takes the car he drives or left and one his host says is empty, and the host has the last word. */

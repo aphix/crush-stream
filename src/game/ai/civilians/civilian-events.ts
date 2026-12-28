@@ -106,6 +106,8 @@ function noteOutOfCar(state: CityState, events: ArrayLike<number>, at: number, r
   outOfCars.z[resident] = metresOf(z);
   outOfCars.node[resident] = node;
   outOfCars.how[resident] = how;
+  outOfCars.newest = resident;
+  outOfCars.heard++;
   return resident;
 }
 

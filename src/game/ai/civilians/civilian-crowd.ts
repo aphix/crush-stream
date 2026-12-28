@@ -455,6 +455,13 @@ export class CivilianCrowd {
     this.log.postBatch();
   }
 
+  /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */
+  goFor(resident: number, x: number, z: number, seconds: number): void {
+    if (!this.authority) return;
+    this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
+    this.log.postBatch();
+  }
+
   /** The player's blow fells `resident` (a knock-out): hidden, thrown along (dirX, dirZ), the knock in the log. */
   knockOut(resident: number, seconds: number, dirX: number, dirZ: number): void {
     if (!this.authority || this.poses.shown[resident] === 0) return;

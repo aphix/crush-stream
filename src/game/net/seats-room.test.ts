@@ -5,6 +5,7 @@ import { OpenWorldActs } from "../engine/engine-openworld-acts.ts";
 import type { ActorPlace } from "../engine/engine-openworld-law.ts";
 import { OpenWorldSeats } from "../engine/engine-openworld-seats.ts";
 import { doorSpot } from "../engine/onfoot-doors.ts";
+import { CALM, FakeCity } from "../engine/openworld-wheel.test-util.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { frame, makeWorld } from "../world/race-world.test-util.ts";
@@ -13,7 +14,7 @@ import { ACT } from "./act-codec.ts";
 import { FRAME_MS, Hub } from "./net-hub.test-util.ts";
 import { NetPlay } from "./net-play.ts";
 import { worldGame } from "./net-world-game.test-util.ts";
-import { exitDoorArg, packSeats, SEATS_NOTICE } from "./seats-codec.ts";
+import { exitDoorArg, gripTold, noticeOf, packSeats, SEATS_NOTICE } from "./seats-codec.ts";
 
 const PARKED = 3;
 const PASSENGER_DOOR = -DRIVER_SIDE;
@@ -43,6 +44,7 @@ function room() {
   const places = new Map<number, ActorPlace>();
   const roster = new Set<number>();
   const hostWorld = worlds[0]!;
+  const city = new FakeCity();
   const seats = new OpenWorldSeats({
     cars: () => hostWorld.live(),
     poles: () => [],
@@ -56,6 +58,7 @@ function room() {
     self: () => 0,
     guest: () => false,
     canTake: (car) => car === PARKED,
+    city: city.wheel,
     spare: () => -1,
     taken: () => {},
     gas: () => 0,
@@ -101,7 +104,7 @@ function room() {
     }
   };
   step(90);
-  return { worlds, tables, places, seats, host, guests, answers, step };
+  return { worlds, tables, places, seats, host, guests, answers, step, city };
 }
 
 type Room = ReturnType<typeof room>;
@@ -115,11 +118,54 @@ function asksAtDoor(r: Room, n: number, side: number): void {
   r.step(15);
 }
 
+/** Guest 1, on foot at the driver's door of the parked car, presses once more for it; 0.2 s pass. */
+function pressesAgain(r: Room): void {
+  const { x, y, z } = r.places.get(1)!;
+  r.guests[0]!.sendAct(ACT.getIn, PARKED, { x, y, z }, { x: 0, y: 0, z: 1 });
+  r.step(6);
+}
+
 /** The three machines' tables as the same bytes. */
 function agree(r: Room): boolean {
   const [host, one, two] = r.tables.map((table) => Array.from(packSeats(table, SEATS_NOTICE.none)));
   return firstMismatch(host!, one!) === undefined && firstMismatch(host!, two!) === undefined;
 }
+
+describe("given a room of the open world, and a car one of the city's drives", () => {
+  // mutation: sed -i 's/^    this.fights\[actor\] = noticeOf(answer) === SEATS_NOTICE.holdsOn ? 1 : 0;/    this.fights[actor] = 0;/' src/game/engine/engine-openworld-acts.ts
+  it("when guest 1 pulls and keeps pressing, then he hears how much of the wheel he has, more each time, and has it on all three machines, and on that of one who joins later", () => {
+    const r = room();
+    r.city.drivers.set(PARKED, CALM);
+    asksAtDoor(r, 1, DRIVER_SIDE);
+    for (let press = 0; press < 14 && r.tables[0]!.driverOf(PARKED) < 0; press++) pressesAgain(r);
+    const fought = r.answers[0]!.map(({ notice }) => notice).filter((notice) => noticeOf(notice) === SEATS_NOTICE.holdsOn);
+    expect(fought.length, "answers while the driver holds on").toBeGreaterThan(3);
+    expect(gripTold(fought.at(-1)!), "his hold at the end against the start").toBeGreaterThan(gripTold(fought[1]!));
+    expect(r.answers[0]!.at(-1)!.notice, "the last press").toBe(SEATS_NOTICE.granted);
+    expect(r.tables[0]!.driverOf(PARKED), "at its wheel").toBe(1);
+    expect(agree(r), "the guests' copies").toBe(true);
+    r.guests[1]!.leave();
+    r.step(GRACE_FRAMES);
+    r.tables[2]!.clear();
+    r.guests[1]!.join("R", "bc");
+    r.step(90);
+    expect(r.tables[2]!.driverOf(PARKED), "on the machine of one who has just joined").toBe(1);
+    expect(agree(r)).toBe(true);
+  });
+
+  // mutation: sed -i 's/^    if (!seated \&\& this.isLocked(car)) return SEATS_NOTICE.locked;/    void seated;/' src/game/engine/engine-openworld-takeover.ts
+  it("when guest 1 pulls once and stops, then he sits nowhere on any machine, the driver is still in his car, and the next pull is answered with a locked door", () => {
+    const r = room();
+    r.city.drivers.set(PARKED, CALM);
+    asksAtDoor(r, 1, DRIVER_SIDE);
+    r.step(90);
+    expect([r.tables[0]!.carOf(1), r.tables[0]!.takenMask(PARKED)], "his car, the car's seats players hold").toEqual([-1, 0]);
+    expect(agree(r), "the guests' copies").toBe(true);
+    expect([r.city.outs.length, r.city.shoved], "who came out, who was shoved").toEqual([0, [1]]);
+    pressesAgain(r);
+    expect(r.answers[0]!.at(-1)!.notice).toBe(SEATS_NOTICE.locked);
+  });
+});
 
 describe("given a host and two guests in a room of the open world, and a parked car", () => {
   it("when guest 1 takes the driver's seat of the parked car and holds the throttle, then all three machines hold one seat table and the car drives on the host's input from him", () => {

@@ -165,7 +165,7 @@ export class KerbCars {
     this.eyes = 0;
     for (let index = 0; index < snaps.length; index++) {
       const car = snaps[index]!;
-      if (!ports.seated(car.id)) continue;
+      if (!ports.seated(car.id) && !ports.ridden(car.id)) continue;
       this.eyeX[this.eyes] = car.x;
       this.eyeZ[this.eyes] = car.z;
       this.eyes++;

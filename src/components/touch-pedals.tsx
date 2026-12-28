@@ -120,7 +120,8 @@ function BoostHold({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolean 
  */
 function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; tether?: ReactNode }) {
   if (foot === null) return null;
-  const label = foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
+  const door = foot.out ? foot.door : null;
+  const label = door !== null ? `${door.text} (tap)` : foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
   const { arms, thing } = foot;
   const fire = thing?.use ?? "Fire";
   const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
@@ -172,7 +173,7 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
           onContextMenu={(e) => e.preventDefault()}
         >
           {foot.out ? <Car /> : <DoorOpen />}
-          <span className="font-display text-[10px] font-semibold uppercase leading-none tracking-wider">{foot.out ? "In" : "Out"}</span>
+          <span className="font-display text-[10px] font-semibold uppercase leading-none tracking-wider">{door !== null ? door.verb : foot.out ? "In" : "Out"}</span>
         </Button>
         <p role="status" data-onfoot-refusal className={cn("pointer-events-none absolute bottom-1/2 w-max max-w-40 rounded-md bg-surface/85 px-2 py-1 text-xs leading-tight text-fg", mirror ? "left-full ml-2" : "right-full mr-2", foot.refusal === null && "sr-only")}>
           {foot.refusal}

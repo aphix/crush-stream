@@ -8,7 +8,7 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
-import { COP_LOOK, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_LOOK, COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
@@ -369,6 +369,11 @@ export class OpenWorldLaw {
   noteStrike(strike: FigureStrike): void {
     this.scene.foot.spare(strike.guard);
     if (!strike.loose) this.scene.noteKnock(strike.car, strike.x, strike.z);
+  }
+
+  /** Whether a foot cop sees what happens at (x, z). */
+  sees(x: number, z: number): boolean {
+    return this.scene.foot.copSees(x, z, COP_SIGHT);
   }
 
   /** Player `actor`'s punch lands on a foot cop (the scene refuses without authority). */

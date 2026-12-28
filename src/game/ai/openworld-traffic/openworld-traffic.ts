@@ -477,6 +477,11 @@ export class OpenWorldTraffic {
     for (let at = 0; at < legs.count; at++) if (legs.resident[at] === owner) this.legKey[owner] = legs.arriveSeconds[at]!;
   }
 
+  /** How the driver of car `id` drives (`MANNER`) for the next `seconds` (`MoverFleet.behave`). */
+  behave(id: number, manner: number, seconds: number): void {
+    this.movers.behave(id, manner, seconds);
+  }
+
   /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`), else one a player took and left; -1 for none. `takeCar` makes it his. `kept`: a car some player last drove, which stays his. */
   spareCar(x: number, z: number, kept: (id: number) => boolean): number {
     const parked = this.kerb.spareCar(x, z);

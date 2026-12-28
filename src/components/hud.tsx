@@ -172,13 +172,14 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   if (state.race?.solo != null) return <SoloExit title={state.race.solo} shown={state.race.shown} onCommand={raceCommand} />;
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
   const pad = state.pad !== null && state.padMapped;
-  const [interact, letGo] = touch ? [null, null] : pad ? ["D-pad →", padButtonName(state.padFamily ?? "generic", PAD_BUTTON.east)] : ["E", "G"];
+  const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
+  const [interact, letGo, door, gas] = touch ? [null, null, null, null] : pad ? ["D-pad →", nameOf(PAD_BUTTON.east), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "G", "F", "W"];
   return (
     <>
       <HeadThoughts heads={state.heads} engine={engine} />
       <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={interact} letGo={letGo} pad={pad} />
+      <FootPrompt foot={state.foot} button={interact} letGo={letGo} door={door} gas={gas} pad={pad} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );

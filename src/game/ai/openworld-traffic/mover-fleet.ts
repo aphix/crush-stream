@@ -1,4 +1,4 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detSin, hypot2 } from "../../kernel/physics-core.js";
 import { hash01 } from "../../kernel/scalar.ts";
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { AiCar } from "../derby-ai.ts";
@@ -6,7 +6,7 @@ import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
@@ -51,6 +51,12 @@ const NO_COLOUR = -1;
 const NO_RESIDENT = -1;
 /** Spaces tried when picking where a car goes: the whole list, from a seeded start. */
 const SEED_STEP = 97;
+/** A driver who stops and waits. */
+const FOOT_DOWN: DriveInput = { throttle: 0, steer: 0, brake: 1, ebrake: false, boost: false };
+/** Two at one wheel: it is thrown this far from side to side, this often (rad/s), at this share of the throttle. Tuned by feel. */
+const FOUGHT_STEER = 0.45;
+const FOUGHT_RATE = 7;
+const FOUGHT_GAS = 0.35;
 /** A car this fast (m/s) and going away does not hold up a pull-out once it is `FOLLOW_GAP` off; a slower one beside the space may stand there. */
 const MOVING_SPEED = 1;
 
@@ -101,6 +107,9 @@ export class MoverFleet {
   private readonly leftEmpty: Uint8Array;
   /** Per slot, whose car was left in the road by whoever drove it (`abandon`), -1 for any other. */
   private readonly leftOwner: Int32Array;
+  /** Per slot, how its driver drives (`MANNER`) and until which second. */
+  private readonly manner: Uint8Array;
+  private readonly mannerUntil: Float64Array;
   private readonly stillFor: Float64Array;
   private readonly trips: Uint32Array;
   private seconds = 0;
@@ -136,6 +145,8 @@ export class MoverFleet {
     this.hookedFor = new Float64Array(size);
     this.leftEmpty = new Uint8Array(size);
     this.leftOwner = new Int32Array(size).fill(NO_RESIDENT);
+    this.manner = new Uint8Array(size);
+    this.mannerUntil = new Float64Array(size);
     this.stillFor = new Float64Array(size);
     this.trips = new Uint32Array(size);
   }
@@ -181,6 +192,8 @@ export class MoverFleet {
   inputOf(id: number, dt: number): DriveInput | null {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || heldByHuman(this.context, id)) return null;
+    const manner = this.seconds < this.mannerUntil[slot]! ? this.manner[slot]! : MANNER.usual;
+    if (manner === MANNER.stands) return FOOT_DOWN;
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
     if (this.leaves[slot]! >= 0) {
@@ -188,7 +201,20 @@ export class MoverFleet {
       this.quitSpace(slot);
     }
     if (handle.driver !== null) return handle.driver(snaps[id]!, snaps, dt);
-    return this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1, this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null);
+    const input = this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null);
+    if (manner === MANNER.fought) {
+      input.steer = Math.max(-1, Math.min(1, input.steer + FOUGHT_STEER * detSin(FOUGHT_RATE * this.seconds)));
+      input.throttle *= FOUGHT_GAS;
+    }
+    return input;
+  }
+
+  /** How the driver of car `id` drives (`MANNER`) for the next `seconds`; nothing for a car that is none of this fleet's. */
+  behave(id: number, manner: number, seconds: number): void {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return;
+    this.manner[slot] = manner;
+    this.mannerUntil[slot] = this.seconds + seconds;
   }
 
   /**
@@ -380,7 +406,7 @@ export class MoverFleet {
     const { ports } = this.context;
     if (car.group.visible || !car.stored) {
       // One that was nobody's on the hook stands until it is off it and nobody is near to see it go.
-      if (this.hookedFor[slot]! > 0 && (ports.roped(id) || !this.unseenAndFar(slot, car))) return;
+      if (this.hookedFor[slot]! > 0 && (ports.roped(id) || ports.ridden(id) || !this.unseenAndFar(slot, car))) return;
       this.hookedFor[slot] = 0;
       this.leftOwner[slot] = NO_RESIDENT;
       ports.putAway(id);
@@ -450,7 +476,7 @@ export class MoverFleet {
       this.tow(slot);
       return;
     }
-    if (this.seconds < this.readyAt[slot]!) return;
+    if (this.seconds < this.readyAt[slot]! || this.context.ports.ridden(this.first + slot)) return;
     if (this.role[slot] === ROLE.commuter) {
       if (this.unseenAndFar(slot, car)) this.shelve(slot);
       return;
@@ -661,6 +687,7 @@ export class MoverFleet {
     this.role[slot] = ROLE.ambient;
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;
+    this.mannerUntil[slot] = 0;
   }
 
   /** No eye sees the car and no player is near it. */
@@ -673,7 +700,7 @@ export class MoverFleet {
   private shelve(slot: number): void {
     const id = this.first + slot;
     // Whatever is tied to one on the hook would go to the store with it.
-    if (this.context.ports.roped(id)) {
+    if (this.context.ports.roped(id) || this.context.ports.ridden(id)) {
       this.leave(slot);
       return;
     }

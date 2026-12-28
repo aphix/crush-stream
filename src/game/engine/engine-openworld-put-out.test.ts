@@ -3,16 +3,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
+import type { Nerve } from "../ai/civilians/driver-nerve.ts";
 import { isFreePerson } from "../ai/civilians/society-reactions.ts";
+import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
+import { CALM } from "./openworld-wheel.test-util.ts";
 
 /** Seconds the traffic needs to stand its first cars. */
 const SETTLE_S = 3;
 /** How far (m) ahead of the player's own car, in its lane, the driven one is stood. */
 const AHEAD_M = 9;
+/** How long (s) the driven car waits there for a player at its door. */
+const WAITS_S = 3;
 const GROWN_UP = 18;
 
 let rig: OnFootRig;
@@ -63,6 +70,55 @@ function knocksOf(resident: number): number {
   for (let at = 0; at < log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.knock && log[at + 1] === resident) knocks++;
   return knocks;
 }
+
+/** The player on foot at the door at x sign `side` of a car on a trip, which waits there for `WAITS_S` s; its driver has `nerve`. */
+function byDrivenCar(side: number, nerve: Nerve): { id: number; door: THREE.Vector3; driver: number } {
+  rig.getOut();
+  const driver = somebody();
+  const { id, door } = drivenBy(driver);
+  traffic().behave(id, MANNER.stands, WAITS_S);
+  world().driverNerve = (_car, out) => void Object.assign(out, nerve);
+  const spot = doorSpot(rig.cars()[id]!, new THREE.Vector3(), side);
+  rig.standAt(spot.x, spot.z, 0, spot.y);
+  rig.run(0.2);
+  return { id, door, driver };
+}
+
+describe("given the player on foot by a car with one of the city's at its wheel", () => {
+  // mutation: sed -i 's/^        seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.driverOf(id) >= 0,/        seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.takenMask(id) !== 0,/' src/game/engine/engine.ts
+  it("when he presses the get-in control at the other door, then he rides along: the prompt said so, and the driver drives on with him in it", () => {
+    const { id } = byDrivenCar(-DRIVER_SIDE, CALM);
+    expect(rig.engine["onFoot"].hud()?.door?.text).toBe("ride along");
+    rig.press("Enter");
+    rig.run(1.5);
+    expect(rig.phase(), "he sits").toBe("inCar");
+    expect(rig.engine["desk"].table.seatOf(0), "his seat").toBe(1);
+    expect(world().cityDrives(id), "the city's driver is at the wheel").toBe(true);
+    const from = rig.cars()[id]!.group.position.clone();
+    rig.run(WAITS_S + 4);
+    expect(rig.cars()[id]!.group.position.distanceTo(from), "how far they drove (m)").toBeGreaterThan(5);
+    expect(rig.engine["desk"].table.carOf(0), "he still sits in it").toBe(id);
+  });
+
+  // mutation: sed -i 's/^    if (sense === null || (this.ride.waiting \&\& !this.fights())) return;/    if (sense === null || this.fights()) return;/' src/game/engine/engine-onfoot.ts
+  it("when he presses it at the driver's door and the driver holds on, then his hold shows, both his hands are on him, and a few more presses put the driver on the road and him at the wheel", () => {
+    const { id, door, driver } = byDrivenCar(DRIVER_SIDE, CALM);
+    expect(rig.engine["onFoot"].hud()?.door?.text).toBe("pull the driver out");
+    rig.press("Enter");
+    rig.run(0.1);
+    expect(rig.engine["onFoot"].hud()?.door?.grip, "how much of the wheel he has").toBeGreaterThan(0.2);
+    expect(rig.walker()["held"], "his arms").toBe(HELD.litterBin);
+    for (let press = 0; press < 12 && rig.phase() === "onFoot"; press++) {
+      rig.press("Enter");
+      rig.run(0.12);
+    }
+    rig.run(1);
+    expect(rig.phase(), "he sits").toBe("inCar");
+    expect(rig.engine["seat"].carIndex, "at the wheel of it").toBe(id);
+    expect(crowd().poses.shown[driver], "the driver is in the street").toBe(1);
+    expect(fromDoor(door, driver), "by his door (m)").toBeLessThan(6);
+  });
+});
 
 describe("given a car with one of the city's at its wheel, near the player", () => {
   // mutation: sed -i '/^  else if (how === OUT_HOW.pulled) world.bodies?.tumble(/d' src/game/engine/engine-openworld-put-out.ts
