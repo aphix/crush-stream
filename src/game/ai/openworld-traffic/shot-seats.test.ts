@@ -118,6 +118,17 @@ describe("given a driver on the road who is shot at", () => {
   });
 });
 
+describe("given a car whose driver was grazed a while ago", () => {
+  // mutation: sed -i 's/^    if (state === SHOT.well) this.wound\[at\] = 0;/    void at;/' src/game/ai/openworld-traffic/shot-seats.ts
+  it("when the one at its wheel is grazed again, then he does not slump by the other's wound", () => {
+    const scene = new Scene();
+    scene.shot.hit(CAR, SEAT_DRIVER, 0.55, TEMPER.bolts, 0, 0);
+    scene.run(30);
+    expect(scene.shot.stateOf(CAR, SEAT_DRIVER), "control: it is over").toBe(SHOT.well);
+    expect(scene.shot.hit(CAR, SEAT_DRIVER, 0.55, TEMPER.bolts, 0, 0)).toBe(false);
+  });
+});
+
 describe("given a cop at the wheel of a standing cruiser", () => {
   // mutation: sed -i '/^      if (slumped < 0 \&\& this.temper\[car\] === TEMPER.stays) this.calm(car);/d; s/^      else if (slumped < 0) this.makeOff(car);/      if (slumped < 0) this.makeOff(car);/' src/game/ai/openworld-traffic/shot-seats.ts
   it("when he is grazed, then he ducks a moment and stays at his post: he neither drives off nor leaves the car", () => {
@@ -156,6 +167,39 @@ describe("given a driver with others in the car", () => {
     scene.speed = 0;
     scene.run(6);
     expect(scene.out).toEqual(["1 fled", "2 fled", "0 fell"]);
+  });
+
+  // mutation: sed -i 's/^    if (this.stateOf(car, SEAT_DRIVER) === SHOT.slumped || !ports.inSeat(car, SEAT_DRIVER)) this.tendAdrift(car, speed);/    if (this.stateOf(car, SEAT_DRIVER) === SHOT.slumped) this.tendAdrift(car, speed);/' src/game/ai/openworld-traffic/shot-seats.ts
+  it("when he is thrown out while it still rolls fast, or runs from it parked, then those left in it get out as well: the unhurt one by herself, the slumped one limp", () => {
+    const crashed = new Scene();
+    crashed.seats.add(RIDER);
+    crashed.shot.hit(CAR, SEAT_DRIVER, 1, TEMPER.bolts, 0, 0);
+    crashed.thrown = true;
+    crashed.run(3);
+    expect(crashed.out, "control: he is out, she is not, at 10 m/s").toEqual(["0 fell"]);
+    crashed.seats.delete(SEAT_DRIVER);
+    crashed.speed = 0;
+    crashed.run(3);
+    expect(crashed.out).toEqual(["0 fell", "1 fled"]);
+    const parked = new Scene();
+    parked.seats.add(RIDER);
+    parked.onTrip = false;
+    parked.speed = 0;
+    parked.shot.hit(CAR, RIDER, 1, TEMPER.bolts, 0, 0);
+    expect(parked.out, "control: the driver runs").toEqual(["0 fled"]);
+    parked.run(6);
+    expect(parked.out).toEqual(["0 fled", "1 fell"]);
+  });
+
+  // mutation: sed -i '/^    for (let other = SEAT_DRIVER + 1; other < MAX_SEATS; other++) if (this.stateOf(car, other) === SHOT.well/d' src/game/ai/openworld-traffic/shot-seats.ts
+  it("when he is grazed, then they duck with him, and all sit up again once it is over", () => {
+    const scene = new Scene();
+    scene.seats.add(RIDER);
+    scene.shot.hit(CAR, SEAT_DRIVER, 0.5, TEMPER.bolts, 0, 0);
+    expect(scene.shot.stateOf(CAR, RIDER), "beside him").toBe(SHOT.ducked);
+    scene.run(30);
+    expect(scene.shot.stateOf(CAR, RIDER), "in the end").toBe(SHOT.well);
+    expect(scene.out, "nobody got out").toHaveLength(0);
   });
 
   // mutation: sed -i 's/^    if (driver === SHOT.fleeing \&\& slumped >= 0 \&\& age > CARRY_SECONDS) {/    if (false) {/' src/game/ai/openworld-traffic/shot-seats.ts
