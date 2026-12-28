@@ -45,7 +45,7 @@ import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/grav
 import { BED_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
-import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
+import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
@@ -585,7 +585,7 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
 
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const venue = state.venues.venueOf[place]!;
-  const worker = intAt(state, resident, RESIDENT_INT.work) === place;
+  const worker = isStaffIn(state, resident, place);
   if (!worker && !hasRoomFor(venue)) return;
   const spot = intAt(state, resident, RESIDENT_INT.seat);
   const { seatCount } = state.venues;

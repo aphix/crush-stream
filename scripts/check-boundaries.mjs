@@ -306,7 +306,7 @@ const HOT = {
   "src/game/ai/civilians/society-cues.ts": ["isActing", "ticksToSpot"],
   "src/game/ai/openworld-crime/nuisance-watch.ts": ["step", "copIsNear"],
   "src/game/ai/civilians/society-aisle.ts": ["nearestNode", "depthOf", "meeting", "climb", "onSegment", "childBelow", "edgeYaw", "walkAisle", "climbTo", "walkSlot", "doorSpot", "leftSpotAt", "fromSpotTable", "walkOutTicks", "planRoom", "roomEnds", "copySpot"],
-  "src/game/ai/civilians/society-seats.ts": ["spotTable", "roomPoints", "laneOf"],
+  "src/game/ai/civilians/society-seats.ts": ["spotTable", "roomPoints", "laneOf", "isStaffIn"],
   "src/game/ai/civilians/society-crime.ts": ["collect", "targetIsThere", "crimeKindOf"],
   "src/game/present/civilian-dress.ts": ["dressOfLook", "writeLinearColour", "scrambleLook", "fieldOf"],
   "src/game/present/openworld-sight.ts": ["playerInside", "update", "readEye", "seen", "seenAtProbe", "observe", "observeAtProbe", "seenThroughFace", "recordSighting", "allBlocked", "unseenFor", "reset", "near", "nearProbe", "askAbout", "someEyeSees", "inFrustum", "hiddenFrom", "rayBlocked", "blocks", "clipSlab"],

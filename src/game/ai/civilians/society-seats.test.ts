@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { NO_PLACE, NO_SEAT, RESIDENT_INT } from "./civilian-constants.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { DECISION_HZ, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT } from "./civilian-constants.ts";
 import { stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
-import { createCityState } from "./society.ts";
+import { createCityState, setWork } from "./society.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
 import { societyMap } from "./society-scenes.test-util.ts";
-import { intAt } from "./society.test-util.ts";
+import { intAt, stageResident } from "./society.test-util.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
@@ -82,5 +84,23 @@ describe("given Kelly's Tap Room on the city's map, whose building has flats ove
     expect(heights.length - room, "control: seats in the flats over the bar").toBeGreaterThan(0);
     expect(taken.filter((seat) => seat !== NO_SEAT).length, "customers seated").toBe(room);
     for (const seat of taken) if (seat !== NO_SEAT) expect(heights[seat], `height of seat ${seat} against the counter's top ${top}`).toBeLessThanOrEqual(top);
+  });
+
+  it("when the bar hires a customer who sits on her stool, as the jobs go round at midnight, then she sits on where she was until she leaves (she was drawn at no place at all: she vanished, whoever passed her vanished too, and a look at her broke the ragdolls' world)", () => {
+    const TICK = 1200;
+    const STAY_TICKS = 400;
+    const GUEST = 7;
+    const state = createCityState(SEED, map, 60);
+    stageResident(state, GUEST, { place: bar, home: 0, tick: TICK, dwell: STAY_TICKS / 2, nextDecision: TICK + STAY_TICKS / 2, purpose: PURPOSE.drink });
+    expect(claimSeat(state, GUEST, bar, false), "control: she has a stool").toBe(true);
+    const reading = new ActivityReading();
+    const spot = (): string => {
+      readActivity(state, GUEST, TICK / DECISION_HZ, reading);
+      return `${reading.x}, ${reading.z}, turned ${reading.yaw}, doing ${reading.code}`;
+    };
+    const guest = spot();
+    expect(reading.code, "control: she sits").toBe(ACTIVITY.sit);
+    setWork(state, GUEST, bar, 0);
+    expect(spot(), "where she is and what she does, once hired").toBe(guest);
   });
 });
