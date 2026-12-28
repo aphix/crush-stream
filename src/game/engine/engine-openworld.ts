@@ -748,7 +748,10 @@ export class OpenWorldDirector {
     const { crowd, traffic, ports } = this;
     const car = ports.cars()[carIndex];
     if (crowd === null || traffic === null || car === undefined || (seat === SEAT_DRIVER && ports.driverOf(carIndex) >= 0)) return -1;
-    return putOut({ crowd, traffic, bodies: this.bodies, car, occupantAt: (index, at) => this.people.occupantAt(index, at), exitSide: ports.exitSide, driverLook: ports.driverLook, throwFigure: (strike, look) => ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS), eyeX: this.ray.eyeX, eyeZ: this.ray.eyeZ }, carIndex, seat, how, at);
+    const resident = putOut({ crowd, traffic, bodies: this.bodies, car, occupantAt: (index, at) => this.people.occupantAt(index, at), exitSide: ports.exitSide, driverLook: ports.driverLook, throwFigure: (strike, look) => ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS), eyeX: this.ray.eyeX, eyeZ: this.ray.eyeZ }, carIndex, seat, how, at);
+    // Whoever asks in this same step finds the seat free: the rows are read once a step, before anybody is put out.
+    if (resident >= 0) this.people.read();
+    return resident;
   }
 
   /** A crash threw the driver of car `carIndex` out of it, from `at`: one of the city's is run down as anyone is, on the host (a guest hears of it), and the dummy that flies is hers on every machine: the ambulance takes it, and no second one is thrown. */
