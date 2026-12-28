@@ -221,7 +221,7 @@ describe("given the open world's course up and a map given", () => {
     let frames = 0;
     harness.director["ports"].mindsAuto = () => frames >= 30 && frames < 60;
     const told: boolean[] = [];
-    const frame = vi.spyOn(OpenWorldMinds.prototype, "frame").mockImplementation((_crowd, _gaze, on) => void told.push(on));
+    const frame = vi.spyOn(OpenWorldMinds.prototype, "frame").mockImplementation((_crowd, _gaze, _eye, on) => void told.push(on));
     try {
       for (; frames < 90; frames++) harness.frame();
     } finally {

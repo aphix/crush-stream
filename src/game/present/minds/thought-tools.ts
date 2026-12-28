@@ -140,15 +140,20 @@ function parsed(payload: string): unknown {
   }
 }
 
-/** Reads the first call of a model's completion into `out` when it names a thought tool with exactly its one closed argument; else says why not (`VERDICT`). */
-export function readCall(completion: string, out: Thought): number {
+/** The first call of a model's completion; without one, the `VERDICT` that says why. */
+export function firstCall(completion: string): z.infer<typeof callSchema> | number {
   const open = completion.lastIndexOf(CALL_OPEN);
   const payload = open < 0 ? completion : completion.slice(open + CALL_OPEN.length);
   if (payload.trimStart().startsWith(ABSTAIN)) return VERDICT.abstained;
   const first = FIRST_CALL.exec(payload);
   const read = callSchema.safeParse(first === null ? undefined : parsed(first[0]));
-  if (!read.success) return VERDICT.malformed;
-  const call = read.data;
+  return read.success ? read.data : VERDICT.malformed;
+}
+
+/** Reads the first call of a model's completion into `out` when it names a thought tool with exactly its one closed argument; else says why not (`VERDICT`). */
+export function readCall(completion: string, out: Thought): number {
+  const call = firstCall(completion);
+  if (typeof call === "number") return call;
   if (!Object.hasOwn(THOUGHTS, call.name)) return VERDICT.unknownTool;
   // The cast holds: `hasOwn` just found the name among THOUGHTS' keys.
   const name = call.name as keyof typeof THOUGHTS;

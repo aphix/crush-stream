@@ -31,6 +31,7 @@ import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { NEEDS } from "../ai/civilians/resident-spine.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
+import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
 import type { ThoughtNow } from "../present/minds/ask-log.ts";
 import type { MindNeedleHud } from "./needle-report.ts";
@@ -242,19 +243,17 @@ const PLANS: readonly ((subject: Subject) => string | null)[] = [stayText, shift
 /** Why what she does is not the option that scored best (`taken`: which of `options` it is, -1 for none); null when it is. */
 function verdictOf({ state, resident }: Subject, options: readonly WeighedOption[], taken: number): string | null {
   if (taken === 0) return null;
+  if (isOnWhim(state, resident)) return "On a whim: it was Needle's idea";
   const purpose = purposeNow(state, resident);
   const isSentHome = purpose === NEED.rest && intAt(state, resident, RESIDENT_INT.pathCount) > 0;
   // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
   if (isSentHome && options[0]?.place === intAt(state, resident, RESIDENT_INT.fromPlace)) return `${optionName(options[0])} won, but ${state.map.places[options[0].place]!.name} had shut or was full: home`;
+  if (isSentHome) return "Home first: a duty, no way there, or things have moved on since";
   // A shift that is due is not weighed against anything, though work may be among the options.
   if (purpose === NEED.work) return "The shift was due";
   if (taken > 0) return "Weighed again now the first line wins: things have moved on, or there was no way there";
   if (purpose >= NEED_COUNT) return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 ? "An appointment was due" : "Something happened";
   return "Nothing was worth leaving for";
-}
-
-function optionName(option: WeighedOption): string {
-  return option.row < 0 ? PURPOSE_LABELS[option.purpose]! : INTERACTIONS[option.row]!.name;
 }
 
 /** Everything the panel says of `subject`; `options` is `weighLastDecision`'s answer for her last decision. */
@@ -274,7 +273,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
     feed: historyLines(state, resident).slice(0, FEED_SHOWN),
     verdict: verdictOf(subject, options, taken),
     options: options.slice(0, OPTIONS_SHOWN).map((option, at) => ({
-      text: `${optionName(option)} -> ${state.map.places[option.place]!.name}`,
+      text: optionText(state, option),
       score: Math.round(option.score * 100),
       chosen: at === taken,
     })),

@@ -1,3 +1,4 @@
+import { workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -30,6 +31,18 @@ function lastDecisionTick(state: CityState, resident: number): number {
   return logged < 0 ? departTick : logged;
 }
 
+/** The options of `resident`'s decision number `decision` at `tick` in place `from`, where she had been for `dwelt` ticks, best first: the decision's own code with its draws, over the needs in `state.scratchNeeds`. */
+function weigh(state: CityState, resident: number, decision: number, from: number, tick: number, dwelt: number): WeighedOption[] {
+  const options: WeighedOption[] = [];
+  state.weighing = { options, dwelt };
+  try {
+    chooseByUtility(state, resident, from, tick, hourOfDay(tick, state.startHour), residentDraws(state.seed, resident, STREAM.decision, decision));
+  } finally {
+    state.weighing = null;
+  }
+  return options.sort((first, second) => second.score - first.score);
+}
+
 /**
  * What `resident` weighed at her last decision, best first: the decision's own code over again with its needs, hour and draws. The town around her (who is out, what is feared) is as it is now, so ask soon after.
  * Writes only the state's decision scratch, which every decision fills before it reads it.
@@ -40,14 +53,14 @@ export function weighLastDecision(state: CityState, resident: number): WeighedOp
   const tick = lastDecisionTick(state, resident);
   const from = intAt(state, resident, RESIDENT_INT.fromPlace);
   const cameTick = setOutTick(state, resident, from, tick);
-  const options: WeighedOption[] = [];
   // Her row keeps the needs of the decision, and nothing has risen since at that very tick.
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, tick, tick, tick, state.index.kindOf[from]!, state.scratchNeeds);
-  state.weighing = { options, dwelt: cameTick < 0 ? Infinity : tick - cameTick };
-  try {
-    chooseByUtility(state, resident, from, tick, hourOfDay(tick, state.startHour), residentDraws(state.seed, resident, STREAM.decision, decisions - 1));
-  } finally {
-    state.weighing = null;
-  }
-  return options.sort((first, second) => second.score - first.score);
+  return weigh(state, resident, decisions - 1, from, tick, cameTick < 0 ? Infinity : tick - cameTick);
+}
+
+/** What `resident` will weigh at the decision she has next, best first, if the town stays as it is until then: with that decision's own needs, hour and draws. Changes nothing, as `weighLastDecision` does not. */
+export function weighNextDecision(state: CityState, resident: number): WeighedOption[] {
+  const tick = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
+  workOutNeeds(state, resident, tick);
+  return weigh(state, resident, intAt(state, resident, RESIDENT_INT.decisionCount), intAt(state, resident, RESIDENT_INT.place), tick, tick - intAt(state, resident, RESIDENT_INT.arriveTick));
 }

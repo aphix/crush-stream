@@ -454,6 +454,9 @@ export const CENTIMETRES_PER_METRE = 100;
 /** What a crime is, in `RESIDENT_INT.crimeKind` (0 none). */
 export const CRIME_KIND = codesOf(CRIME_KINDS);
 export const NO_SEAT = -1;
+/** Nobody's idea (`society-ideas.ts`), and how long (ticks) one waits for the decision it is for. */
+export const NO_IDEA = -1;
+export const IDEA_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * A drive: a trip of at least `DRIVE_MIN_BLOCKS` blocks (a block's walk is about `BLOCK_WALK_METRES`: the grid's pitch is 123 m along its long side and 75 m along the short) is made by car when one of the household's, standing

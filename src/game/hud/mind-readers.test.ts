@@ -18,15 +18,15 @@ function setsOut(state: CityState, resident: number, need: number, tick: number)
   return !isNamed && intAt(state, resident, RESIDENT_INT.legPurpose) === need && intAt(state, resident, RESIDENT_INT.pathCount) > 0 && intAt(state, resident, RESIDENT_INT.departTick) >= tick;
 }
 
-/** The mind of everybody who sets out for `need` in a city's day, read as she sets out. */
-function mindsSettingOut(need: number): MindHud[] {
+/** The mind of everybody who sets out for `need` in a city's day, read as she sets out, and the name of the place she leaves. */
+function mindsSettingOut(need: number): (MindHud & { from: string })[] {
   const state = createCityState(SEED, societyMap, PEOPLE);
   const poses = createCrowdPoses(state.capacity);
-  const minds: MindHud[] = [];
+  const minds: (MindHud & { from: string })[] = [];
   while (state.nextTick < TICKS_PER_GAME_DAY) {
     const tick = state.nextTick;
     for (const resident of computeTick(state, tick).residents) {
-      if (setsOut(state, resident, need, tick)) minds.push(mindOf(subjectOf(state, poses, resident, tick), weighLastDecision(state, resident), null));
+      if (setsOut(state, resident, need, tick)) minds.push({ ...mindOf(subjectOf(state, poses, resident, tick), weighLastDecision(state, resident), null), from: societyMap.places[intAt(state, resident, RESIDENT_INT.fromPlace)]!.name });
     }
   }
   return minds;
@@ -44,7 +44,7 @@ describe("given the minds of people as they set out", () => {
   it("when going home scored best, then nothing more is said; when staying on scored best, then the panel says the place had shut or was full", () => {
     const minds = mindsSettingOut(NEED.rest);
     const byChoice = minds.filter((mind) => mind.options[0]?.chosen === true);
-    const sent = minds.filter((mind) => mind.options.length > 0 && !mind.options[0]!.chosen);
+    const sent = minds.filter((mind) => mind.options[0]?.chosen === false && mind.options[0].text.endsWith(`-> ${mind.from}`));
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
