@@ -1,6 +1,6 @@
 import { activityLine } from "../ai/civilians/civilian-activity.ts";
 import { ALONE_AGE } from "../ai/civilians/civilian-ages.ts";
-import { drunkOf, fitnessOf, strengthOf, stressOf, weightOf } from "../ai/civilians/civilian-body.ts";
+import { drunkOf, fitnessOf, strengthOf, stressOf, weightOf, workOutNeeds } from "../ai/civilians/civilian-body.ts";
 import { dayOf, gameHourAtMinute } from "../ai/civilians/civilian-clock.ts";
 import {
   FLAG,
@@ -13,7 +13,6 @@ import {
   NEED_COUNT,
   NO_PLACE,
   PURPOSE,
-  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   RETIRE_AGE,
@@ -30,9 +29,9 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { homeLeaveTick, isTooLateFor } from "../ai/civilians/civilian-plan.ts";
 import { lastDecisionTick, weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
-import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { NEEDS } from "../ai/civilians/resident-spine.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
@@ -92,8 +91,7 @@ export function clockAt(state: CityState, tick: number): string {
 
 export function subjectOf(state: CityState, poses: CrowdPoses, resident: number, tick: number): Subject {
   const needs = new Float32Array(NEED_COUNT);
-  const kind = state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, needs);
+  workOutNeeds(state, resident, tick, needs);
   return { state, poses, resident, tick, needs };
 }
 
@@ -268,7 +266,9 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
     if (isDogWaiting(state, intAt(state, resident, RESIDENT_INT.home), tick)) return "The dog has been in for hours: home to it";
     // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
     if (best.place === from) return `${optionName(best)} won, but ${state.map.places[best.place]!.name} had shut or was full: home`;
+    if (state.index.kindOf[from] === PLACE_KIND.shop) return "Done shopping, and nothing else was worth the walk: home";
   }
+  if (purpose === NEED.food && intAt(state, resident, RESIDENT_INT.pathCount) === 0 && intAt(state, resident, RESIDENT_INT.place) === intAt(state, resident, RESIDENT_INT.home)) return "Hungry: a meal at home comes first";
   // A shift that is due is not weighed against anything, though work may be among the options.
   if (purpose === NEED.work) return "The shift was due";
   if (taken > 0) return "Weighed again now the first line wins: things have moved on, or there was no way there";

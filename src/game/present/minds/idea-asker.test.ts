@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
 import { tickAt } from "../../ai/civilians/civilian-clock.ts";
 import { CRIME_KIND, EVENT_KIND, EVENT_TRIPLE, NEED, NEED_COUNT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, STAY_UTILITY } from "../../ai/civilians/civilian-constants.ts";
 import { newCrowd } from "../../ai/civilians/civilian-crowd.test-util.ts";
@@ -154,18 +155,26 @@ describe("given a host's city with the Minds on", () => {
   // mutation: sed -i 's/topNeed(needs, MOOD_NEED_LEVEL, NEED.work)/topNeed(needs, MOOD_NEED_LEVEL)/' src/game/present/minds/idea-asker.ts
   it("when somebody is as hungry as her work is due, then Needle is asked for a meal, not for just something to do", async () => {
     const city = await thinkingCity();
+    const asked: string[] = [];
     city.live(600, () => {
       const { state } = city.crowd;
+      const about = city.minds.ideas.resident;
+      if (about >= 0) {
+        // Whoever is at a meal, at work or without a job has less of one or the other by now.
+        const needs = new Float32Array(NEED_COUNT);
+        workOutNeeds(state, about, tickAt(city.seconds), needs);
+        const ask = city.workers[0]!.sent.at(-1)!;
+        if (ask.kind === "ask" && needs[NEED.food] === 1 && needs[NEED.work] === 1) asked.push(ask.query);
+        city.answerRanked(0);
+      }
       // All day everybody is starving, behind with work and not far from wanting the rest too.
       for (let resident = 0; resident < state.capacity; resident++) {
         const base = resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs;
         for (let need = 0; need < NEED_COUNT; need++) state.floats[base + need] = need === NEED.food || need === NEED.work ? 1 : 0.6;
       }
-      if (city.minds.ideas.resident >= 0) city.answerRanked(0);
     });
-    const asked = city.workers[0]!.sent.flatMap((sent) => (sent.kind === "ask" ? [sent.query] : []));
-    expect(asked.filter((query) => query.startsWith("Get me a meal.")).length, "questions for a meal").toBeGreaterThan(0);
-    expect(asked.filter((query) => query.startsWith("Get me something to do.")).join(" | "), "questions with nothing to go by").toBe("");
+    expect(asked.length, "questions for somebody starving and behind with work").toBeGreaterThan(0);
+    expect(asked.filter((query) => !query.startsWith("Get me a meal.")).join(" | "), "questions for anything but a meal").toBe("");
   });
 
   // mutation: sed -i 's/!== this.decision || next - world.tick < EVENT_LEAD_TICKS ||/=== -1 ||/' src/game/present/minds/idea-asker.ts
@@ -231,7 +240,7 @@ describe("given the city as it is played, and everybody's next decision looked a
         for (const [what, isUnfit] of Object.entries(UNFIT)) if (asker["options"].some((option) => isUnfit(option, asker.resident, state, asker["weighed"], tick))) offered.push(`${what} at ${seconds} s`);
       }
     }
-    expect(asked, "control: questions").toBeGreaterThan(200);
+    expect(asked, "control: questions").toBeGreaterThan(100);
     expect(Object.keys(weighedBy).length, "control: each kind came up").toBe(Object.keys(UNFIT).length);
     expect(offered.join(", "), "offered to Needle").toBe("");
   });

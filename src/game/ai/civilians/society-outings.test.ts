@@ -142,8 +142,10 @@ describe("given a family at home at midday", () => {
   // mutation: sed -i 's/  if (family || intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/  if (intAt(state, lead, RESIDENT_INT.legPurpose) === PURPOSE.race) {/' src/game/ai/civilians/society-outings.ts
   it("when it is a day they eat out, then all three, the boy too, are at one place for the meal, a grown-up pays, and afterwards they are out with nobody and no longer hungry", () => {
     const { state, family, home, satAt } = familyMeal();
-    watch(state, satAt + 12 * TICKS_PER_GAME_HOUR, () => {});
+    // Her log keeps eight lines, so the bill is looked for as they leave the table.
+    watch(state, satAt + 2 * TICKS_PER_GAME_HOUR, () => {});
     const paid = family.map((person) => historyLines(state, person).filter((line) => line.startsWith("paid for everybody")).length);
+    watch(state, satAt + 12 * TICKS_PER_GAME_HOUR, () => {});
     expect(paid.reduce((sum, times) => sum + times, 0), "bills paid").toBe(1);
     expect(paid[2], "by the boy").toBe(0);
     for (const person of family) expect(intAt(state, person, RESIDENT_INT.groupLead), `${person} afterwards`).toBe(NO_PLACE);

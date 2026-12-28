@@ -12,6 +12,7 @@ import {
   FLAG,
   HOURS_PER_GAME_DAY,
   JOB_AGE,
+  MOOD_NEED_LEVEL,
   NEED,
   NEIGHBOUR_REACH,
   NIGHT_FEAR_WEIGHT,
@@ -365,8 +366,9 @@ export function considerInteractions(state: CityState, resident: number, current
   if ((jobs & JOB.child) !== 0) return bestUtility;
   const mood = moodOf(state, resident, tick);
   const fearWeight = hour >= NIGHT_FROM_HOUR || hour < NIGHT_TO_HOUR ? NIGHT_FEAR_WEIGHT : 1;
-  // What is only for pleasure waits, for somebody with no home, until she has eaten and slept.
-  const pleasure = (jobs & JOB.homeless) !== 0 ? ladderShare(state.scratchNeeds, PLEASURE_RUNG) : 1;
+  // What is only for pleasure waits for a meal, and for somebody with no home until she has slept too.
+  const starving = Math.max(0, (state.scratchNeeds[NEED.food]! - MOOD_NEED_LEVEL) / (1 - MOOD_NEED_LEVEL));
+  const pleasure = (jobs & JOB.homeless) !== 0 ? ladderShare(state.scratchNeeds, PLEASURE_RUNG) : 1 - starving;
   let best = bestUtility;
   for (let at = 0; at < INTERACTIONS.length; at++) {
     const row = INTERACTIONS[at]!;
@@ -376,7 +378,8 @@ export function considerInteractions(state: CityState, resident: number, current
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     // The street outside is open all night.
     const hours = row.jobs === JOB.homeless ? 1 : state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
-    const utility = ((row.strength * level * hours * ((row.jobs & (JOB.homeless | JOB.criminal | JOB.wanted)) !== 0 ? 1 : pleasure)) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
+    const isNoPleasure = (row.jobs & (JOB.homeless | JOB.criminal | JOB.wanted)) !== 0 || row.purpose === PURPOSE.coffee;
+    const utility = ((row.strength * level * hours * (isNoPleasure ? 1 : pleasure)) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
     state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
     const worth = at === wanted ? Infinity : utility;
     if (worth <= best) continue;

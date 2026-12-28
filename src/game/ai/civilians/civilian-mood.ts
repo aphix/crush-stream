@@ -9,6 +9,7 @@ import {
   HISTORY_FIELDS,
   LOG_LINES,
   MOOD_NEED_LEVEL,
+  NEED_COUNT,
   NO_PLACE,
   PURPOSE,
   RESIDENT_INT,
@@ -57,6 +58,9 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
+/** The needs `moodOf` works out: its own, since a decision asks after friends' moods between working out its needs and keeping them. */
+const needsNow = new Float32Array(NEED_COUNT);
+
 /** "nowhere" for none, and for a number in a peer's life log that is no place. */
 function placeName(state: CityState, place: number): string {
   return state.map.places[place]?.name ?? "nowhere";
@@ -73,8 +77,8 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const outside = walking || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose));
   if (outside && state.fear[state.index.doorNode[place]!]! * traitOf(state, resident, TRAIT.neuroticism) >= AFRAID_FEAR) return MOOD.afraid;
   if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
-  workOutNeeds(state, resident, tick);
-  const top = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
+  workOutNeeds(state, resident, tick, needsNow);
+  const top = topNeed(needsNow, MOOD_NEED_LEVEL);
   if (top !== -1) return NEED_MOODS[top]!;
   if (state.index.kindOf[place] === PLACE_KIND.hangout) return MOOD.happy;
   return state.index.kindOf[place] === PLACE_KIND.work ? MOOD.busy : MOOD.fine;

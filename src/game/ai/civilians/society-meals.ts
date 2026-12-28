@@ -1,9 +1,9 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { eat, noteMoment, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EATS_IN_SHARE, FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isHomeless, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { befriend } from "./society-day.ts";
 import { cooksAt } from "./society-venues.ts";
@@ -56,9 +56,14 @@ export function settleBill(state: CityState, party: Int32Array, count: number, p
   }
 }
 
-/** Whether `resident` cooks for herself: nobody without money eats out. */
-export function eatsAtHome(state: CityState, resident: number): boolean {
-  return moneyOf(state, resident) === 0;
+/** Whether `resident` cooks for herself this time, by the draw `unit`: nobody without money eats out. */
+export function eatsAtHome(state: CityState, resident: number, unit: number): boolean {
+  return unit < EATS_IN_SHARE || moneyOf(state, resident) === 0;
+}
+
+/** Whether `resident`, her needs worked out, sits down to eat at home before she rests there, however late she comes in. */
+export function eatsFirst(state: CityState, resident: number): boolean {
+  return state.scratchNeeds[NEED.food]! >= HUNGRY && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && !isHomeless(state, resident);
 }
 
 /** Whether `place`, reached at `tick`, serves meals: its kitchen is open and somebody works there. */
@@ -80,9 +85,15 @@ export function eatThere(state: CityState, resident: number, tick: number): void
   state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + NEED.food] -= hunger;
 }
 
-/** `resident` gets up at `tick` from a meal at home or in a bar: `settleBody` counts an eatery's only. */
+/** `resident` gets up at `tick` from a meal at home or in a bar (`settleBody` counts an eatery's only), or from a drink or some company where the kitchen was open. */
 export function finishMeal(state: CityState, resident: number, tick: number): void {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  if ((purpose !== NEED.food && purpose !== PURPOSE.mealOut) || intAt(state, resident, RESIDENT_INT.arriveTick) >= tick) return;
+  if (intAt(state, resident, RESIDENT_INT.arriveTick) >= tick) return;
+  if (purpose === NEED.social || purpose === PURPOSE.drink) {
+    eatOnNightOut(state, resident, intAt(state, resident, RESIDENT_INT.place), tick);
+    workOutNeeds(state, resident, tick);
+    return;
+  }
+  if (purpose !== NEED.food && purpose !== PURPOSE.mealOut) return;
   if (state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)] !== PLACE_KIND.food) eat(state, resident, 1, tick);
 }

@@ -53,15 +53,25 @@ const CALM = 0.1;
 const needsOf = (urgent: number): number[] => Array.from({ length: NEED_COUNT }, (_, need) => (need === urgent ? 1 : CALM));
 
 describe("given a resident at home whose needs are set and a decision comes due on day 2", () => {
-  it("when they are hungry at noon, then they set out for a place to eat", () => {
+  // mutation: sed -i 's/^  return unit < EATS_IN_SHARE || /  return unit < 2 || /' src/game/ai/civilians/society-meals.ts
+  it("when they are hungry at noon, then they have a meal: they set out for a place to eat, or now and then eat at home", () => {
     const state = createCityState(5, map, 60);
     const resident = adultWhere(state, () => true);
+    const home = intAt(state, resident, RESIDENT_INT.home);
     const tick = tickOfHour(state, 2, 12);
-    dwellingWithNeeds(state, resident, intAt(state, resident, RESIDENT_INT.home), tick, needsOf(NEED.food));
-    decideResident(state, resident, tick);
-    expect(map.places[intAt(state, resident, RESIDENT_INT.place)]!.kind, "kind of the place they head for").toBe(PLACE_KIND.food);
-    expect(intAt(state, resident, RESIDENT_INT.legPurpose), "what the walk (or drive, for a car owner) is for").toBe(NEED.food);
-    expect(intAt(state, resident, RESIDENT_INT.pathCount), "nodes on the walk").toBeGreaterThan(1);
+    let out = 0;
+    for (let count = 0; count < 20; count++) {
+      dwellingWithNeeds(state, resident, home, tick, needsOf(NEED.food));
+      state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.decisionCount] = count;
+      decideResident(state, resident, tick);
+      expect(intAt(state, resident, RESIDENT_INT.legPurpose), `decision ${count}: what it is for`).toBe(NEED.food);
+      if (intAt(state, resident, RESIDENT_INT.place) === home) continue;
+      expect(map.places[intAt(state, resident, RESIDENT_INT.place)]!.kind, `decision ${count}: kind of the place they head for`).toBe(PLACE_KIND.food);
+      expect(intAt(state, resident, RESIDENT_INT.pathCount), `decision ${count}: nodes on the walk`).toBeGreaterThan(1);
+      out++;
+    }
+    expect(out, "of 20 meals, out").toBeGreaterThan(9);
+    expect(out, "of 20 meals, out").toBeLessThan(20);
   });
 
   it("when they are worn out at midnight away from home, then they head home", () => {

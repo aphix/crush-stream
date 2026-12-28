@@ -6,7 +6,7 @@ import { hourOfDay } from "./civilian-clock.ts";
 import { DECISION_HZ, DISTANCE_SCALE, HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { planLeg, stayPut, STAY_SPOT, walkTicks } from "./civilian-plan.ts";
+import { eatsMeanwhile, planLeg, stayPut, STAY_SPOT, walkTicks } from "./civilian-plan.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -210,7 +210,7 @@ function staysTillThen(state: CityState, resident: number, meet: number, sets: n
   const early = sets - tick - (place === meet ? 0 : walkTicks(state, resident, place, meet, tick)) - FOLLOW_TICKS;
   if (early <= WAIT_TICKS || purpose === NEED.work || !calm || (!isOutdoorPurpose(purpose) && isCrowdedOut(state, resident, place, tick))) return false;
   if (stayOnArrival(state, resident, place, tick, early, place !== home && !isOutdoorPurpose(purpose)) < early) return false;
-  stayOn(state, resident, tick, place, purpose, early);
+  if (!eatsMeanwhile(state, resident, tick, early)) stayOn(state, resident, tick, place, purpose, early);
   return true;
 }
 
