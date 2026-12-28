@@ -3,7 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drunkOf, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, DISTANCE_SCALE, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, DISTANCE_SCALE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { doorTick, planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks, type Company } from "./civilian-plan.ts";
@@ -18,7 +18,7 @@ import { eatOnNightOut, servesMeals, settleBill } from "./society-meals.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { freeSeats, freeStands } from "./society-seats.ts";
-import { VENUE } from "./society-venues.ts";
+import { VENUE, isOutdoorPurpose } from "./society-venues.ts";
 
 /** While somebody is late they ask about her every this many ticks. */
 const WAIT_STEP = 12;
@@ -177,10 +177,24 @@ function settleIn(state: CityState, count: number): void {
   }
 }
 
-/** `resident` leaves for the place they meet at, or steps out to its door when she is there; she waits there till they set out. */
+/** Whether `resident`, who would be at the door of `meet` more than `WAIT_TICKS` before they set out at `sets`, stays where she is until it is time to go: in, at home, and elsewhere as she was, on a stoop too; not at work, or in a place that shuts or has no spot for her. */
+function staysTillThen(state: CityState, resident: number, meet: number, sets: number, tick: number): boolean {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const purpose = place === home ? NEED.rest : intAt(state, resident, RESIDENT_INT.legPurpose);
+  const calm = !isOutdoorPurpose(purpose) || purpose === PURPOSE.stoopTalk || purpose === PURPOSE.stoopSit;
+  const early = sets - tick - (place === meet ? 0 : walkTicks(state, resident, place, meet, tick)) - FOLLOW_TICKS;
+  if (early <= WAIT_TICKS || purpose === NEED.work || !calm || (!isOutdoorPurpose(purpose) && isCrowdedOut(state, resident, place, tick))) return false;
+  if (stayOnArrival(state, resident, place, tick, early, place !== home && !isOutdoorPurpose(purpose)) < early) return false;
+  stayOn(state, resident, tick, place, purpose, early);
+  return true;
+}
+
+/** `resident` leaves for the place they meet at, or steps out to its door when she is there, once it is time; she waits there till they set out. */
 function goToMeeting(state: CityState, resident: number, tick: number): boolean {
   const meet = intAt(state, resident, RESIDENT_INT.groupMeet);
   const sets = intAt(state, resident, RESIDENT_INT.groupTick);
+  if (staysTillThen(state, resident, meet, sets, tick)) return true;
   if (intAt(state, resident, RESIDENT_INT.place) === meet) stayOn(state, resident, tick, meet, PURPOSE.meetUp, Math.max(1, sets - tick));
   else if (!planLeg(state, resident, tick, meet, PURPOSE.meetUp, 1)) {
     leaveGroup(state, resident);

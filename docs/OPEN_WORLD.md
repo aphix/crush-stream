@@ -339,10 +339,10 @@ The bodega is open to midnight, for Dee's 23:00 coffee. The police station (`Moo
 
 **Evenings and meals out.** A group is in its members' rows: who leads, what for, where they meet, where they are off to and when they set out (`society-groups.ts`, `groupOf`). `decideResident` asks about it through `Evenings` (`society-evenings.ts`), handed in by the tick, since those files plan their legs with `civilian-plan.ts`.
 
-- **Agreeing** (`society-invitations.ts`): from 14 to 20 somebody at home may call friends out, the sociable more often, more before a day off and when a friend is low. They meet at the home the farthest of them has least far to, the undisciplined come late. On two days in five a household of two or more eats out if it can, at lunch or dinner: a hungry grown-up asks the others from wherever she is, those with her walk along, the others come to the table (`LATEST_TO_TABLE`), which waits for them.
+- **Agreeing** (`society-invitations.ts`): from 14 to 20 somebody at home may call friends out, the sociable more often, more before a day off and when a friend is low. They meet at the home the farthest of them has least far to, the undisciplined come late; whoever is free hours before stays where she is till it is time (`staysTillThen`). On two days in five a household of two or more eats out if it can, at lunch or dinner: a hungry grown-up asks the others from wherever she is, those with her walk along, the others come to the table (`LATEST_TO_TABLE`), which waits for them.
 - **The course of it** (`society-outings.ts`): one leads and decides, the others a few ticks after him. Somebody late is waited for `WAIT_TICKS` and may follow; who is ill, hurt or arrested is missed; when the leader is gone the lowest numbered of those there leads. They walk at the pace of the slowest and wait at the same lights (`Company`), sit at one table (`claimTable`), eat when they came hungry and the kitchen is open (`eatOnNightOut`), order again, dance, go on to another bar near enough or home. The generous and well off pay, else they split it. A wild evening may end in a race down the street to a door on the way (`callItANight`). Only somebody nobody came to at all has been stood up.
 - **In the bar** (`society-nightlife.ts`): a stay may hold one thing to come, a `CUE` and its tick in the row. Somebody with good news of the last day buys everybody there a shot (`buyRound`: one `drink` each, and each likes her more); others get talking to somebody new, or fall out, which can go outside and become a fight like any other.
-- **On the way home** (`society-antics.ts`): who is drunk enough, or loves thrills, may sing, howl, dance on a bench or on a parked car's bonnet, hug a lamp post, wear a litter bin or fall asleep on a bench. Her walk is held for it as a fight holds one (`asideTick`), `society-act-reader.ts` draws it, and the act and its spot are in her row. Noise at night wakes who sleeps within `EARSHOT`; one of them may call the police.
+- **On the way home** (`society-antics.ts`): who is drunk enough, or loves thrills, may sing, howl, dance on a bench or on a parked car's bonnet, hug a lamp post or wear a litter bin; the very drunk only look for a bench to sleep on. Her walk is held for it as a fight holds one (`asideTick`), `society-act-reader.ts` draws it, and the act and its spot are in her row. Noise at night wakes who sleeps within `EARSHOT`; one of them may call the police.
 - **The police and the player**: on the host `NuisanceWatch` has a cop who sees it, or is near when a neighbour has called, send her home (`EVENT_KIND.sentHome`): she stops and goes. A player on foot up on a car is seen by the nearest walker (`EVENT_KIND.antics`), who joins in if she has it in her, or laughs.
 - **What stays**: all of it leaves lines in the life logs and moods (`noteMoment`: a grudge like a wrecked stoop's outlasts them); who wakes hungover after something silly is embarrassed.
 
@@ -551,6 +551,31 @@ In the real engine (High, Tasker Street, seed 1, the same frame with the signs h
 | woke with a hangover | nothing | empty bottles on the step (home, step, 10 h); the flower bed has gone wild (slack people only; home, bed at the front, 96 h) |
 | broke up a fight | she steps between them | a bandage (on the body) |
 | a neighbour's party kept the house awake | nothing | a sign in the window: TURN IT DOWN (home, window, 24 h) |
+| made a friend | nothing | talking with someone (the act) |
+| waited for friends who never came | nothing | standing about (the act) |
+| gave up waiting for a friend who was late | nothing | standing about (the act) |
+| went out without a friend who is ill or in trouble | nothing | standing about (the act) |
+| paid for everybody at the table | nothing | raising a glass to the others (the act) |
+| was treated by a friend | nothing | raising a glass to the others (the act) |
+| bought the whole bar shots | nothing | raising a glass to the others (the act) |
+| drank to somebody's good news | nothing | raising a glass to the others (the act) |
+| got talking to somebody in the bar | nothing | talking with someone (the act) |
+| was turned down in the bar | nothing | standing about (the act) |
+| fell out with somebody in the bar | nothing | talking with someone (the act) |
+| won a fight | nothing | swinging a punch (the act) |
+| won a race down the street | nothing | balloons on the rail (home, stoop rail, 16 h) |
+| sang out loud in the street | nothing | singing out loud in the street (the act) |
+| danced on a bench | nothing | dancing on it (the act) |
+| danced on the bonnet of a parked car | nothing | dancing on it (the act) |
+| hugged a lamp post | nothing | hugging a post (the act) |
+| wore a litter bin as a hat | nothing | a bin knocked over (the place, kerb, 6 h); walking about with a bin over the head (the act) |
+| fell asleep on a bench | nothing | lying asleep on it (the act) |
+| howled at the moon | nothing | howling at the moon (the act) |
+| laughed at what a friend got up to | nothing | talking with someone (the act) |
+| was woken by somebody's noise in the street | nothing | a sign in the window: TURN IT DOWN (home, window, 24 h) |
+| called the police about noise in the street | nothing | phoning (the act) |
+| was sent home by the police | nothing | standing about (the act) |
+| would rather not think about last night | nothing | the blinds are down (home, window, 6 h) |
 
 | Walk | Seen before | Left to be seen (where, how long) |
 |---|---|---|

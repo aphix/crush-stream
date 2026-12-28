@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { workOutNeeds } from "./civilian-body.ts";
 import { queueEvents } from "./civilian-events.ts";
@@ -130,16 +132,19 @@ describe("given somebody out for the evening who came hungry", () => {
   });
 });
 
-/** What must hold of every living person in every tick of a city: counted over `days` game days. */
+const city = buildOpenWorldMap(layOutLots());
+
+/** What must hold of every living person in every tick of the open world's own city: counted over `days` game days. */
 function auditCity(days: number) {
-  const state = createCityState(3, societyMap, 60);
+  const state = createCityState(1, city, 60);
   const waited = new Int32Array(state.capacity);
-  const found = { sharedSeats: 0, longestWait: 0, outings: 0 };
+  const found = { sharedSeats: 0, longestWait: 0, waits: 0, outings: 0 };
   watch(state, days * TICKS_PER_GAME_DAY, (tick) => {
     const taken = new Set<number>();
     for (let resident = 0; resident < state.capacity; resident++) {
       if (intAt(state, resident, RESIDENT_INT.alive) === 0 || intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) continue;
       waited[resident] = isAt(state, resident, PURPOSE.meetUp, tick) ? waited[resident]! + 1 : 0;
+      if (waited[resident] === 1) found.waits++;
       found.longestWait = Math.max(found.longestWait, waited[resident]!);
       if (isAt(state, resident, PURPOSE.nightOut, tick) || isAt(state, resident, PURPOSE.mealOut, tick)) found.outings++;
       const seat = intAt(state, resident, RESIDENT_INT.seat);
@@ -152,13 +157,15 @@ function auditCity(days: number) {
   return found;
 }
 
-describe("given a city left to itself for six game days", () => {
-  it("when every tick is looked at, then no seat has two people, and nobody waits at a door for friends longer than it takes them to give up", () => {
-    const { sharedSeats, longestWait, outings } = auditCity(6);
+describe("given a city left to itself for a game week", () => {
+  // mutation: sed -i 's/  if (staysTillThen(state, resident, meet, sets, tick)) return true;//' src/game/ai/civilians/society-outings.ts
+  it("when every tick is looked at, then no seat has two people, and nobody stands at a door for friends longer than she may be early and then has to give up", () => {
+    const { sharedSeats, longestWait, waits, outings } = auditCity(7);
     expect(outings, "control: ticks somebody was out with others").toBeGreaterThan(0);
+    expect(waits, "control: times somebody waited at a door").toBeGreaterThan(5);
     expect(sharedSeats, "people on a seat somebody else has").toBe(0);
-    // A meeting is at most two game hours off when she sets out for it.
-    expect(longestWait, "the longest wait (ticks)").toBeLessThanOrEqual(WAIT_TICKS + 2 * TICKS_PER_GAME_HOUR);
+    // Early by `WAIT_TICKS` at most, they are waited for as long again, and those who follow decide a few ticks after.
+    expect(longestWait, "the longest wait (ticks)").toBeLessThanOrEqual(2 * WAIT_TICKS + 10);
   });
 
   it("when two machines run it, then they agree on every tick", () => {

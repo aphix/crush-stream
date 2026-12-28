@@ -29,11 +29,13 @@ const ANTICS: readonly Antic[] = [
   { act: ACTIVITY.sing, code: EVENT_CODE.sang, near: NEAR.nothing, seconds: 15, drunk: 0, loud: true, walks: true },
   { act: ACTIVITY.dance, code: EVENT_CODE.dancedOnBench, near: NEAR.bench, seconds: 12, drunk: 0, loud: false, walks: false },
   { act: ACTIVITY.dance, code: EVENT_CODE.climbedCar, near: NEAR.car, seconds: 10, drunk: 0, loud: true, walks: false },
-  { act: ACTIVITY.hugPost, code: EVENT_CODE.huggedPost, near: NEAR.post, seconds: 9, drunk: 0.3, loud: false, walks: false },
+  { act: ACTIVITY.hugPost, code: EVENT_CODE.huggedPost, near: NEAR.post, seconds: 9, drunk: 0.2, loud: false, walks: false },
   { act: ACTIVITY.wearBin, code: EVENT_CODE.woreBin, near: NEAR.bin, seconds: 10, drunk: 0, loud: false, walks: false },
-  { act: ACTIVITY.asleep, code: EVENT_CODE.sleptOnBench, near: NEAR.bench, seconds: 70, drunk: 0.35, loud: false, walks: false },
   { act: ACTIVITY.howl, code: EVENT_CODE.howled, near: NEAR.nothing, seconds: 7, drunk: 0, loud: true, walks: false },
 ];
+
+/** Whoever is this far gone wants only to lie down: she passes by everything but a bench, and howls at her door when she came by none. */
+const NAP: Antic = { act: ACTIVITY.asleep, code: EVENT_CODE.sleptOnBench, near: NEAR.bench, seconds: 70, drunk: 0.35, loud: false, walks: false };
 
 /** Nobody plays the fool sober and calm: this drunk (a drink and a half in her), or this much after a thrill, she may. */
 const MERRY = 0.15;
@@ -179,6 +181,10 @@ function wakeNeighbours(state: CityState, resident: number, x: number, z: number
 /** The act `resident` at (x, z) does, with its `spot`: of those she is drunk enough for, the first from the one she has in mind on this walk whose bench, post, bin or car is in reach; one that needs nothing only when it is what she had in mind, or the `last` time she looks. Null: nothing here for her. */
 function anticAt(state: CityState, resident: number, x: number, z: number, tick: number, last: boolean): Antic | null {
   const drunk = drunkOf(state, resident, tick);
+  if (drunk >= NAP.drunk) {
+    if (findSpot(state, NAP.near, x, z, tick)) return NAP;
+    if (!last) return null;
+  }
   const first = Math.floor(residentDraws(state.seed, resident, STREAM.antics, intAt(state, resident, RESIDENT_INT.departTick))() * ANTICS.length);
   let makesDo: Antic | null = null;
   for (let step = 0; step < ANTICS.length; step++) {
@@ -245,7 +251,7 @@ export function morningAfter(state: CityState, resident: number, tick: number): 
     const line = base + RESIDENT_INT.history + ((head - back) % LOG_LINES) * HISTORY_FIELDS;
     if (tick - state.ints[line + HISTORY_FIELD.tick]! > LAST_NIGHT_TICKS) return;
     const code = state.ints[line + HISTORY_FIELD.code]!;
-    if (!ANTICS.some((antic) => antic.code === code)) continue;
+    if (code !== NAP.code && !ANTICS.some((antic) => antic.code === code)) continue;
     noteMoment(state, resident, EVENT_CODE.embarrassed, NO_PLACE, tick);
     return;
   }
