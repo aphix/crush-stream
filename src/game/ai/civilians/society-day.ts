@@ -230,8 +230,10 @@ function hasRoomForBaby(state: CityState): boolean {
 function makeRoomForBaby(state: CityState, mother: number, pick: number, day: number, tick: number): void {
   const partner = intAt(state, mother, RESIDENT_INT.partner);
   const together = partner !== NO_PLACE && intAt(state, partner, RESIDENT_INT.home) === intAt(state, mother, RESIDENT_INT.home) && !isNeededAtHome(state, partner, day);
-  if (!canMove(state, mother, tick) || (together && !canMove(state, partner, tick))) return;
-  const people = isHomeless(state, mother) ? 2 : Math.min(HOME_CAPACITY, state.occupants[intAt(state, mother, RESIDENT_INT.home)]! + 1);
+  const homeless = isHomeless(state, mother);
+  // With no home there is no old door to come back to: they move from wherever they are.
+  if (!homeless && (!canMove(state, mother, tick) || (together && !canMove(state, partner, tick)))) return;
+  const people = homeless ? (together ? 3 : 2) : Math.min(HOME_CAPACITY, state.occupants[intAt(state, mother, RESIDENT_INT.home)]! + 1);
   const home = homeFor(state, people, pick);
   if (home === NO_PLACE || !moveFamily(state, mother, home, day, tick)) return;
   noteEvent(state, mother, EVENT_CODE.moved, home, tick);

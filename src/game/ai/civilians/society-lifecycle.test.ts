@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
-import { BROKE_AFTER_DAYS, CRIME_LEAN, FLAG, GENDER, JOB_AGE, NO_PLACE, REFORM_CHANCE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { BROKE_AFTER_DAYS, CRIME_LEAN, FLAG, GENDER, HOME_CAPACITY, JOB_AGE, NO_PLACE, REFORM_CHANCE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
@@ -149,11 +149,36 @@ describe("given a woman who expects a baby and lives alone", () => {
     expect(isBorn(6), "born the night after she is out").toBe(true);
   });
 
-  // mutation: sed -i 's/  const people = isHomeless(state, mother) ? 2 : /  const people = /' src/game/ai/civilians/society-day.ts
+  // mutation: sed -i 's/  const people = homeless ? (together ? 3 : 2) : /  const people = /' src/game/ai/civilians/society-day.ts
   it("when she has no home and five live at the shelter, then a room for two is enough for her and the baby", () => {
     const { state, mother, isBorn } = expectingAt(placeIn(city, PLACE_NAMES.shelter), false, 2);
     expect(isBorn(5), "born").toBe(true);
     expect(isHomeless(state, mother), "without a home").toBe(false);
+  });
+
+  // mutation: sed -i 's/  if (!homeless \&\& (\(.*\))) return;$/  if (\1) return;/' src/game/ai/civilians/society-day.ts
+  it("when she has no home and sleeps in a shop's doorway that night, then it is born all the same, in a home", () => {
+    const { state, mother, isBorn } = expectingAt(placeIn(city, PLACE_NAMES.shelter), false, 2);
+    state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.place] = placeIn(city, PLACE_NAMES.bodega);
+    expect(isBorn(5), "born").toBe(true);
+    expect(isHomeless(state, mother), "without a home").toBe(false);
+  });
+
+  // mutation: sed -i 's/homeless ? (together ? 3 : 2) : /homeless ? 2 : /' src/game/ai/civilians/society-day.ts
+  it("when her partner is at the shelter with her, then they take a house for three and not a flat for two, and it is born there that night", () => {
+    const { state, mother, isBorn } = expectingAt(placeIn(city, PLACE_NAMES.shelter), false, 2);
+    const partner = mother + 1;
+    stageResident(state, partner, { place: placeIn(city, PLACE_NAMES.shelter), tick: tickOfHour(state, 5, 0), age: 32, nextDecision: tickOfHour(state, 14, 0) });
+    for (const [one, other] of [[mother, partner], [partner, mother]] as const) state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = other;
+    const { homes, homeRoom } = state.index;
+    const free = homes.filter((place) => !state.castHomes.has(place));
+    const flat = free.find((place) => homeRoom[place] === 2)!;
+    const house = free.find((place) => homeRoom[place] === HOME_CAPACITY)!;
+    for (const place of homes) state.occupants[place] = homeRoom[place]!;
+    state.occupants[flat] = 0;
+    state.occupants[house] = HOME_CAPACITY - 3;
+    expect(isBorn(5), "born").toBe(true);
+    expect([mother, partner].map((who) => intAt(state, who, RESIDENT_INT.home)).join(), "where they live").toBe(`${house},${house}`);
   });
 });
 

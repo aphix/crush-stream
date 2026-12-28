@@ -102,6 +102,19 @@ describe("given a host's city with eight people held for days, two more than its
   });
 });
 
+describe("given a host's city where somebody has just paid for a room", () => {
+  // mutation: sed -i 's/^  rentMissed: upTo(NEVER_TICK, -1),/  rentMissed: COUNT,/' src/game/ai/civilians/city-fields.ts
+  it("when a guest joins, then he takes the city as it is, that she has paid ahead with it", () => {
+    const host = cityOf(60, SEED);
+    host.step(1, [], true);
+    const at = host.state.cast.length * RESIDENT_INT_STRIDE + RESIDENT_INT.rentMissed;
+    host.state.ints[at] = -1;
+    const guest = cityOf(60, SEED, host.packed());
+    expect(guest.state.ints[at], "her rent as the guest has it").toBe(-1);
+    expect(cityDifference(host.state, guest.state), "between the two").toBe(null);
+  });
+});
+
 const SCRATCH = new Set(Object.entries(CITY_FIELDS).flatMap(([name, what]) => (what === "scratch" ? [name] : [])));
 
 /** Rubbish in every number of `state` that `CITY_FIELDS` calls scratch: a key that fits nothing in a cache, a number nobody meant elsewhere. */
