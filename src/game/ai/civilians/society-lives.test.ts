@@ -8,16 +8,17 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE, ALONE_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CRIME_KIND, DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, MAX_PATH_NODES, NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
+import { homeLeaveTick, sendResidentTo } from "./civilian-plan.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer, buildAnswer } from "./civilian-wire.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { keepsLateHours } from "./society-awake.ts";
-import { carSeatOf } from "./society-cars.ts";
+import { homeByTick, keepsLateHours } from "./society-awake.ts";
+import { carSeatOf, walkMetres } from "./society-cars.ts";
 import { areChildrenAlone } from "./society-children.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
@@ -313,6 +314,28 @@ describe("given a day on which more people die than one morning has room to bury
     const begins = Array.from({ length: 12 }, (_, at) => state.graves[graveRow(first + at) + GRAVE_FIELD.funeralTick]!);
     expect(begins[0], "the first").toBeGreaterThanOrEqual(tickOfHour(state, 2, 0));
     for (const [at, begin] of begins.entries()) if (at > 0) expect(begin - begins[at - 1]!, `ticks from funeral ${at} to the next`).toBeGreaterThanOrEqual(TICKS_PER_GAME_HOUR);
+  });
+});
+
+describe("given somebody at a bar whose short way home leads past what frightens people", () => {
+  // mutation: sed -i 's/^  const metres = wayMetres(state, from, home, homeBy);/  const metres = walkMetres(state, from, home);/' src/game/ai/civilians/civilian-plan.ts
+  it("when the time to leave is reckoned and she leaves by it, then she is home in time by the way round she takes", () => {
+    const state = createCityState(2, map, PEOPLE);
+    const tick = tickOfHour(state, 1, 18);
+    const bar = placeIn(map, PLACE_NAMES.bar);
+    const home = placeIn(map, "916 Moore St #3");
+    const resident = peopleOf(state).find((each) => ageOf(state, each, 1) >= ADULT_AGE && !keepsLateHours(state, each, tick))!;
+    stageResident(state, resident, { place: bar, home, tick, age: 30, nextDecision: tick + 40, purpose: PURPOSE.drink });
+    const short = walkMetres(state, bar, home);
+    // Fear along the short way, but not at the two doors.
+    const steps = state.finder.find(state.index.doorNode[bar]!, state.index.doorNode[home]!, state.noFear, 1, state.scratchPath, 0, MAX_PATH_NODES);
+    for (let step = 2; step < steps - 2; step++) state.fear[state.scratchPath[step]!] = 1;
+    const leave = homeLeaveTick(state, resident, bar, tick, NEVER_TICK);
+    expect(leave, "control: there is time yet").toBeGreaterThan(tick);
+    expect(sendResidentTo(state, resident, leave, home, NEED.rest, 100), "control: she sets out").toBe(true);
+    const walked = (intAt(state, resident, RESIDENT_INT.arriveTick) - intAt(state, resident, RESIDENT_INT.departTick)) / DECISION_HZ;
+    expect(walked * state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!, "control: metres of the way round").toBeGreaterThan(1.3 * short);
+    expect(intAt(state, resident, RESIDENT_INT.arriveTick), "home").toBeLessThanOrEqual(homeByTick(state, resident, tick, true));
   });
 });
 

@@ -80,8 +80,8 @@ export function setWork(state: CityState, resident: number, place: number, title
   commitResident(state, resident);
 }
 
-/** A trade in another's building counts as having this many more staff than it has: the shops in the street are staffed before it. */
-const SIDE_TRADE_STAFF = 2;
+/** A place nobody is served in (the church, a park, a back room) counts as having this many more staff than it has: the counters are staffed before it. */
+const NO_COUNTER_STAFF = 2;
 
 /** Whether the studio takes `resident`: one artist from each house with a studio room of its own (`Place.studio`), so an artist's home always shows it. */
 function isStudiosArtist(state: CityState, resident: number, studio: number): boolean {
@@ -103,7 +103,7 @@ export function findWorkplace(state: CityState, resident: number, day: number, d
   let fewest = Infinity;
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
-    const staff = headcount[place]! + (state.map.places[place]!.host === undefined ? 0 : SIDE_TRADE_STAFF);
+    const staff = headcount[place]! + (state.venues.clerkCount[place]! > 0 ? 0 : NO_COUNTER_STAFF);
     const isFull = headcount[place]! >= state.index.jobCapacity[place]!;
     if (state.venues.venueOf[place] === VENUE.studio) {
       if (!isFull && isStudiosArtist(state, resident, place)) return place;

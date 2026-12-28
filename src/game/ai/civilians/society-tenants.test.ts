@@ -6,15 +6,17 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CRIME_KIND, DECISION_HZ, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { planLeg, takeSeat } from "./civilian-plan.ts";
+import { planLeg, sendResidentTo, takeSeat } from "./civilian-plan.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
+import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isAsleep } from "./society-awake.ts";
 import { DUTIES } from "./society-duties.ts";
 import { openCrime } from "./society-reactions.ts";
+import { easelStairTicks } from "./society-roof.ts";
 import { keepNight, tendDoors } from "./society-tenants.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 import { createCityState, findWorkplace } from "./society.ts";
@@ -342,10 +344,32 @@ describe("given the artists of Top Light Studio", () => {
     expect(painting.feetY, "on the top floor").toBeCloseTo(floors[floors.length - 1]!, 3);
     expect(at(housemate!).placed, "the housemate").toBe(false);
   });
+
+  // mutation: sed -i 's/^  if (leftSpot === LEFT_EASEL) return easelStairTicks(state, place);/  if (leftSpot === LEFT_EASEL) return 0;/' src/game/ai/civilians/society-aisle.ts
+  it("when an artist comes home and later goes out again, then nobody sees her at the easel until she has had time to climb to it, and she is at the street door only once she has had time to come down", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 15);
+    const home = map.places.findIndex((place) => place.studio === true);
+    const [artist] = stageAtHome(state, 1, tick, 30);
+    stageResident(state, artist!, { place: home, home, work: studio, tick, age: 30, nextDecision: tick + 400, purpose: NEED.rest });
+    const stairs = easelStairTicks(state, home);
+    expect(stairs, "control: ticks of stairs").toBeGreaterThan(5);
+    const paintsAt = (at: number): boolean => {
+      const reading = new ActivityReading();
+      readActivity(state, artist!, at / DECISION_HZ, reading);
+      return reading.placed && reading.code === ACTIVITY.paint;
+    };
+    expect(paintsAt(tick + stairs - 1), "still on the stairs").toBe(false);
+    expect(paintsAt(tick + stairs + 1), "at the easel").toBe(true);
+    const leaves = tick + 100;
+    expect(sendResidentTo(state, artist!, leaves, placeIn(map, PLACE_NAMES.bodega), NEED.errand, 40), "control: she sets out").toBe(true);
+    expect(intAt(state, artist!, RESIDENT_INT.departTick) - leaves, "ticks to the street door").toBe(stairs);
+    expect(paintsAt(leaves + 1), "on her way down").toBe(false);
+  });
 });
 
 describe("given the club open with its staff in", () => {
-  // mutation: sed -i 's/^  if (inside !== -1) standOutside/  if (inside < -1) standOutside/' src/game/ai/civilians/society-tenants.ts
+  // mutation: sed -i 's/^  if (inside === -1) return;/  return;/' src/game/ai/civilians/society-tenants.ts
   it("when its door is seen to, then one of them keeps it and the others stay inside", () => {
     const state = city();
     const tick = tickOfHour(state, 1, 22);
@@ -356,5 +380,29 @@ describe("given the club open with its staff in", () => {
     tendDoors(state, tick + 20);
     expect(staff.filter((resident) => intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.keepDoor).length, "at the door").toBe(1);
     expect(dayOf(tick, state.startHour), "control: the day").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    if (inside === -1 || intAt(state, resident, RESIDENT_INT.seat) > intAt(state, inside, RESIDENT_INT.seat)) inside = resident;/    if (inside === -1) inside = resident;/' src/game/ai/civilians/society-tenants.ts
+  it("when they have only just come in, then none is sent out again; once they are at their spots, then the DJ stays at the decks, another goes to the door, and his shift ends when it would have", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 22);
+    const club = ADULT_PLACES[0]!;
+    const until = tick + 600;
+    const staff = stageAtHome(state, 3, tick, 30);
+    for (const resident of staff) {
+      stageResident(state, resident, { place: club, home: HOME, work: club, tick, nextDecision: until, purpose: NEED.work });
+      takeSeat(state, resident, club, NEED.work);
+    }
+    const keepers = (): number[] => staff.filter((resident) => intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.keepDoor);
+    tendDoors(state, tick);
+    expect(keepers().length, "sent out as they come in").toBe(0);
+    const spots = staff.map((resident) => intAt(state, resident, RESIDENT_INT.seat));
+    const dj = staff[spots.indexOf(Math.min(...spots))]!;
+    // The doors are seen to every ten game minutes.
+    const round = 10 * TICKS_PER_GAME_MINUTE;
+    tendDoors(state, tick + Math.ceil(longestWalkOutTicks(state, dj, club) / round) * round);
+    expect(keepers().length, "at the door").toBe(1);
+    expect(keepers()[0], "who keeps it: not the DJ").not.toBe(dj);
+    expect(intAt(state, keepers()[0]!, RESIDENT_INT.nextDecisionTick), "his shift's end").toBe(until);
   });
 });

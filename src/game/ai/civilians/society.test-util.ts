@@ -134,6 +134,7 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.legPurpose]: stage.purpose ?? 0,
     [RESIDENT_INT.companion]: NO_PLACE,
     [RESIDENT_INT.seat]: NO_SEAT,
+    [RESIDENT_INT.leftSpot]: NO_SEAT,
     [RESIDENT_INT.carPlace]: stage.carPlace ?? NO_PLACE,
     [RESIDENT_INT.carTo]: NO_PLACE,
     [RESIDENT_INT.carLeaveTick]: NEVER_TICK,

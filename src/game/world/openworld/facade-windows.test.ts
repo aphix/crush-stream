@@ -15,7 +15,8 @@ import { type InteriorKind, type Place, SECTOR } from "./walk-graph.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
 const plans = planBlocks(lots.geometry).playable;
-const furnished = lots.places.filter((place) => place.interior !== undefined && place.doorNode === -1 && lots.places.indexOf(place) < lots.backdropStart);
+/** The buildings with an interior. A room of its own inside one (`Place.host`) has no front: the windows there are its building's. */
+const furnished = lots.places.filter((place) => place.interior !== undefined && place.host === undefined && place.doorNode === -1 && lots.places.indexOf(place) < lots.backdropStart);
 /** A storey's nominal height (m), as the facade draws it above its ground band. */
 const NOMINAL_STOREY = 3;
 /** How far (m) an opening's edge may stand from its facade window's. */

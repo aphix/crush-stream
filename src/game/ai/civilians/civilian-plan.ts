@@ -83,7 +83,8 @@ import { likesToRead, noteReading, TEXTING_PACE } from "./society-phone.ts";
 import { eatsAtHome, eatsFirst, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
-import { isOnRoof, LEFT_ROOF } from "./society-roof.ts";
+import { isAtEasel } from "./society-easel.ts";
+import { isOnRoof, LEFT_EASEL, LEFT_ROOF } from "./society-roof.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
@@ -141,9 +142,14 @@ function soonestArrival(state: CityState, resident: number, from: number, to: nu
   return tick + Math.floor((distanceBetween(state, from, to) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
 }
 
-/** Ticks a resident walks from one place's door to another's setting out at `tick`, along the way the walk is found (`planLeg`: the hour's fear weighed in), or -1 when it cannot. */
+/** The metres from one place's door to another's setting out at `tick`, along the way the walk is found (`planLeg`: the hour's fear weighed in), or -1 when there is none. */
+function wayMetres(state: CityState, from: number, to: number, tick: number): number {
+  return walkMetres(state, from, to, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1);
+}
+
+/** Ticks a resident walks from one place's door to another's setting out at `tick` (`wayMetres`), or -1 when it cannot. */
 export function walkTicks(state: CityState, resident: number, from: number, to: number, tick: number): number {
-  const metres = walkMetres(state, from, to, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1);
+  const metres = wayMetres(state, from, to, tick);
   if (metres < 0) return -1;
   return Math.max(1, Math.ceil((metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ));
 }
@@ -156,7 +162,7 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
   const work = intAt(state, resident, RESIDENT_INT.work);
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   // The way `planLeg` will find (0 where there is none: it plans no leg either). A multiple of the straight line took a commute along one street for too long, and they stood at a shut door.
-  const metres = Math.max(0, walkMetres(state, from, work, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1));
+  const metres = Math.max(0, wayMetres(state, from, work, tick));
   const owner = chooseCar(state, resident, from, work, NEED.work, metres, tick);
   return tick + (owner === NO_PLACE ? ticksOf(metres / pace) : driveTicks(state, from, owner, metres, pace, tick));
 }
@@ -319,7 +325,10 @@ export function leftSpotOf(state: CityState, resident: number, place: number, ti
   const ints = state.ints;
   if (tick < ints[base + RESIDENT_INT.arriveTick]! || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return NO_SEAT;
   // Read a tick before: her stay ends at `tick`, and the hour with it.
-  if (tick > ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.species] === SPECIES.person && !isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && isOnRoof(state, resident, place, tick - 1)) return LEFT_ROOF;
+  if (tick > ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.species] === SPECIES.person && !isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) {
+    if (isOnRoof(state, resident, place, tick - 1)) return LEFT_ROOF;
+    if (isAtEasel(state, resident, place, tick - 1)) return LEFT_EASEL;
+  }
   if (state.map.places[place]!.aisle === undefined) return NO_SEAT;
   if (ints[base + RESIDENT_INT.nextDecisionTick] === ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) return LEFT_DOOR;
   const held = ints[base + RESIDENT_INT.seat]!;
@@ -652,7 +661,8 @@ export function homeLeaveTick(state: CityState, resident: number, from: number, 
   const homeBy = homeByTick(state, resident, tick, isNightOut(state, from, intAt(state, resident, RESIDENT_INT.legPurpose)));
   const atLeast = homeBy - ticksOver(state, resident, tick, WAY_AT_MOST * distanceBetween(state, from, home));
   if (atLeast > until) return atLeast;
-  const metres = walkMetres(state, from, home);
+  // The way she will take at that hour: round the streets she is afraid of it can be twice as long as the short one, and she came home hours late.
+  const metres = wayMetres(state, from, home, homeBy);
   return metres < 0 ? NEVER_TICK : homeBy - ticksOver(state, resident, tick, metres) - longestWalkOutTicks(state, resident, from);
 }
 
@@ -718,7 +728,7 @@ export function isTooLateFor(state: CityState, resident: number, tick: number, c
   const straight = distanceBetween(state, current, place) + distanceBetween(state, place, home);
   if (ticksOver(state, resident, tick, straight) > left) return true;
   if (ticksOver(state, resident, tick, WAY_AT_MOST * straight) <= left) return false;
-  return ticksOver(state, resident, tick, walkMetres(state, current, place) + walkMetres(state, place, home)) > left;
+  return ticksOver(state, resident, tick, wayMetres(state, current, place, tick) + wayMetres(state, place, home, tick + left)) > left;
 }
 
 /** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral, or a child of hers the way home from school with her, that she can still get to from here. */

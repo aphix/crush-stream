@@ -32,14 +32,15 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
     crowd.step(seconds, [], true);
     for (let resident = 0; resident < poses.count; resident++) {
       const last = was[resident]!;
-      const now = { shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > UP, x: poses.x[resident]!, z: poses.z[resident]! };
+      const line = roofLine(state, resident);
+      const now = { shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > line, x: poses.x[resident]!, z: poses.z[resident]! };
       was[resident] = now;
       if (!now.shown) continue;
       const who = `resident ${resident} at ${seconds} s`;
       if (last.shown && last.up !== now.up) seen.jumps.push(who);
       if (last.shown && last.up && now.up && Math.abs(last.x - now.x) + Math.abs(last.z - now.z) > 0.5) seen.jumps.push(`${who}, over the roof`);
       readActivity(state, resident, seconds, reading);
-      if (reading.placed && reading.feetY > UP && !now.up) seen.low.push(who);
+      if (reading.placed && reading.feetY > line && !now.up) seen.low.push(who);
       if (!now.up) continue;
       seen[poses.activity[resident] === ACTIVITY.idle ? "standing" : "sitting"]++;
       if (!last.shown && seconds - lastUp[resident]! < SOONEST_BACK_S) seen.blinks.push(who);
@@ -52,8 +53,15 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
 const RESIDENTS = 150;
 /** A city where somebody also stands at a parapet that day: in half of them everybody up there sits. */
 const PARAPET_SEED = 2;
-/** Under this height (m) nobody is on a roof: the lowest stands higher. */
-const UP = 5;
+/** Somebody whose feet are less than this far (m) under the roof of the house she is in is on it: its top floor lies deeper. */
+const ROOF_SLACK = 1;
+
+/** The height over which `resident`'s feet are on the roof of the place she is in; Infinity where nobody goes up. An artist at her easel or a guest over a shop is high up too, and on no roof. */
+function roofLine(state: CityState, resident: number): number {
+  const spots = state.map.places[state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!]!.roofSpots;
+  return spots === undefined ? Infinity : spots[4]! - ROOF_SLACK;
+}
+
 /** How often (ticks) the city is looked at: four times a game hour. */
 const LOOK_EVERY = 30;
 
@@ -68,7 +76,7 @@ function watch(state: CityState): Sight[] {
     const at = state.nextTick - 1;
     for (let resident = 0; resident < state.capacity; resident++) {
       readActivity(state, resident, at / DECISION_HZ, reading);
-      if (reading.placed && reading.feetY > UP) seen.push({ resident, tick: at, hour: hourOfDay(at, state.startHour), place: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, x: reading.x, z: reading.z, feetY: reading.feetY, code: reading.code });
+      if (reading.placed && reading.feetY > roofLine(state, resident)) seen.push({ resident, tick: at, hour: hourOfDay(at, state.startHour), place: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, x: reading.x, z: reading.z, feetY: reading.feetY, code: reading.code });
     }
   }
   return seen;

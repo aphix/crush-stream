@@ -74,8 +74,8 @@ const PARLOR_WALL = 0.03;
 const BUILDING_WALL = 0.32;
 /** What stands over the landing's floor (m) under it. */
 const LANDING_SLAB = 0.18;
-/** The two rings of sofas: how deep their tables stand, how far across each, and from a table to its sofas (m). */
-const SALON = { deep: 2.95, across: [-2.6, 0.85], sofa: 1.35, armchairs: [-4.45, 2.7] } as const;
+/** The two rings of sofas: how deep their tables stand, how far across each, and from a table to its sofas (m): there is room to walk between it and the front one. */
+const SALON = { deep: 2.92, across: [-2.6, 0.85], sofa: 1.5, armchairs: [-4.45, 2.7] } as const;
 const PARLOR_BAR = { deep: 8.3, across: -3.5, length: 3.2, serveAt: -1 } as const;
 const PARLOR_DESK = { deep: 8.8, across: 2.6 } as const;
 /** The corridor behind the salon: the wall it opens in, its middle and half its width between the side walls' middles, and where its doors are (m). */
