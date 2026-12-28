@@ -43,6 +43,8 @@ const OVER_ON_HAND = 0.56;
 /** His torso with his knees up reaches this far (m) up and down from its centre; under him this much (m) stays free over a top. */
 const TUCKED = 0.55;
 const FREE_UNDER = 0.13;
+/** His chest and shoulders are this far (m) up and down from a middle this far over his torso's centre. */
+const CHEST_UP = 0.2;
 /** He goes over at least this fast (m/s), and comes up to it this fast (m/s), more by this share of his speed, in no less than this long (s). */
 const VAULT_SPEED = 2.6;
 const VAULT_RISE = 3;
@@ -51,6 +53,8 @@ const RISE_LEAST_S = 0.12;
 /** His torso's centre stays this far (m) off an edge until it is over it, and is past the far one by this much (m) before his legs come down. */
 const OFF_EDGE = 0.28;
 const PAST_EDGE = 0.35;
+/** He goes over only where nothing as high as his chest stands within this long (s) of his way beyond: else he would run into it, and gets up on what is before him. */
+const ROOM_BEYOND_S = 0.2;
 /** His legs are clear of a far edge this far (m) past it. */
 const LEGS_PAST = 0.65;
 /** Going over he keeps to his height at this rate (1/s), and gets back to his speed at this one (m/s²). */
@@ -283,10 +287,13 @@ export class Leap {
     const before = this.near - OFF_EDGE;
     this.over = crest > floor + HANDS_FROM ? OVER_ON_HAND : OVER;
     if (!this.wayClear(crest, this.over, Math.min(0, before), this.far + PAST_EDGE)) return false;
+    this.pace = Math.max(speed, VAULT_SPEED);
+    const past = this.far + PAST_EDGE;
+    const room = ROOM_BEYOND_S * this.pace;
+    if (this.reach.sweep(this.from[0]! + this.sin * past, crest + this.over + CHEST_UP, this.from[2]! + this.cos * past, this.yaw, 0.2, CHEST_UP, 0.12, this.sin * room, 0, this.cos * room) < 1) return false;
     this.kind = LEAP.vault;
     this.top = crest;
     this.rise = crest - floor;
-    this.pace = Math.max(speed, VAULT_SPEED);
     const y = this.from[1]!;
     const time = Math.max(RISE_LEAST_S, (crest + this.over - y) / (VAULT_RISE + VAULT_RISE_SHARE * speed), before / this.pace);
     const mean = before / time;
