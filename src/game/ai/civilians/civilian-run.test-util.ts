@@ -1,4 +1,4 @@
-import { TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
@@ -23,7 +23,11 @@ export function stateDigest(state: CityState): string {
   let hash = 2166136261;
   hash = mixInts(hash, state.ints);
   hash = mixInts(hash, bitsOf(state.floats));
-  hash = mixInts(hash, state.pathNodes);
+  // Each route to its end only: what lies past it is left from a route thought of and dropped, which nobody reads and no answer carries.
+  for (let resident = 0; resident < state.capacity; resident++) {
+    const first = resident * MAX_PATH_NODES;
+    hash = mixInts(hash, state.pathNodes.subarray(first, first + state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.pathCount]!));
+  }
   hash = mixInts(hash, state.closedUntilTick);
   hash = mixInts(hash, bitsOf(state.fear));
   hash = mixInts(hash, state.graves);
