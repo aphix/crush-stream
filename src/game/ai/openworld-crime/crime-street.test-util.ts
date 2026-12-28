@@ -130,6 +130,11 @@ export class FakeStreet {
     return true;
   }
 
+  /** The fake street's crossings: none, unless a row lays one. */
+  inCrossing(_x: number, _z: number): boolean {
+    return false;
+  }
+
   carIndex(handle: number): number {
     return handle;
   }

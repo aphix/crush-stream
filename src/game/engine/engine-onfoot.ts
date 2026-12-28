@@ -46,6 +46,10 @@ interface OnFootHost extends InteractHost {
   racing(): boolean;
   /** What the city's driver of car `car` says to him as he sits down beside him, null for nothing. */
   companyLine(car: number): FootHud["said"];
+  /** Whether he sits, arrested, in a police car that has crashed and stands: he can climb out. */
+  canBreakOut(): boolean;
+  /** He does (a guest asks the host). */
+  breakOut(): void;
   /** The player's own look, as the garage dresses him. */
   look(): DriverLook;
   /** The scene's solids the camera keeps its line of sight clear of, or null where there are none. */
@@ -350,6 +354,16 @@ export class OnFootDirector {
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
+    this.standFree(x, z, yaw, car);
+  }
+
+  /** He climbed out of the crashed police car, or the host's law says so, at (x, z) facing `yaw`: he stands there with the controls his again, and his own car stays where he left it. */
+  free(x: number, z: number, yaw: number): void {
+    if (this.flow.phase === "arrested") this.standFree(x, z, yaw, this.ride.rode ? this.host.drivenCar() : this.flow.car);
+  }
+
+  /** The law has him no more: he stands at (x, z) facing `yaw`, `car` the one that is his. */
+  private standFree(x: number, z: number, yaw: number, car: number): void {
     this.flow.car = car;
     this.ride.rode = false;
     if (held === null ? this.standOut(x, z, yaw, car) : this.standOut(held.x, held.z, held.yaw, car, held.y)) {
@@ -517,6 +531,10 @@ export class OnFootDirector {
 
   /** The control was pressed: judge it, ask the seats (the host's, for a guest) and carry out what they allow, remember what was refused. */
   private press(): void {
+    if (this.flow.phase === "arrested") {
+      if (this.host.canBreakOut()) this.host.breakOut();
+      return;
+    }
     const sense = this.senseWorld();
     // Pressing for a wheel somebody holds on to does not wait for the host's word on the last press.
     if (sense === null || (this.ride.waiting && !this.fights())) return;
@@ -822,8 +840,8 @@ export class OnFootDirector {
     const refused = this.refusalText();
     if (refused !== null) return refused;
     if (!this.host.available()) return null;
-    if (this.flow.phase === "arrested") return "Under arrest";
     const key = this.host.openWorld() ? "F" : "Enter";
+    if (this.flow.phase === "arrested") return this.host.canBreakOut() ? `${key} or Y: climb out and run` : "Under arrest";
     if (this.flow.phase === "onFoot") return this.fights() ? `${key} or Y: ${HOLD_ON_TEXT}` : this.reach ? `${key} or Y: ${ENTRY_TEXT[this.ride.entry]!.text}` : this.noCarText();
     if (this.fights()) return `W or RT: ${HOLD_ON_TEXT}`;
     if (this.seatedIndex() < 0) return null;

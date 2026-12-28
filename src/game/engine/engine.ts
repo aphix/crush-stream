@@ -470,6 +470,8 @@ export class CrashEngine extends EngineGarage {
       available: () => this.onFootOffered(),
       racing: () => this.race.active,
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
+      canBreakOut: () => this.openWorld.canBreakOut(),
+      breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
       openWorld: () => this.showOpenWorld,
@@ -655,6 +657,7 @@ export class CrashEngine extends EngineGarage {
         seatedCar: (actor) => this.desk.table.carOf(actor),
         getIn: (actor, car) => this.desk.getIn(actor, car),
         getOut: (actor, door) => this.desk.getOut(actor, door),
+        breakOut: (actor) => this.openWorld.breakOut(actor),
         hookFire: (actor, ray, sawPerson) => void this.tether.fireFor(actor, ray, sawPerson),
         hookCut: (actor, heldOnly) => (heldOnly ? void this.tether.letGoFor(actor) : this.tether.cutFor(actor)),
         hookReel: (actor, on) => this.tether.reelFor(actor, on),
@@ -900,6 +903,7 @@ export class CrashEngine extends EngineGarage {
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
           delivered: (x, z, yaw) => this.onFoot.deliver(x, z, yaw, this.openWorld.heldAt(x, z)),
+          freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
         },
         sirens: (id, on) => {
           const car = this.cars[id];

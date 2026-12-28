@@ -32,12 +32,13 @@ function trafficOf(crowd: CivilianCrowd) {
   const owners: number[] = [];
   const { state } = crowd;
   for (let resident = state.cast.length; resident < state.capacity; resident++) if ((state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.hasCar) !== 0) owners.push(resident);
-  const out = { left: new Set<number>(), parked: new Set<number>() };
+  const out = { left: new Set<number>(), parked: new Set<number>(), watched: new Set<number>() };
   const about = (car: number) => car >= FIRST_POOL && car < FIRST_POOL + ABOUT;
   const traffic = {
     cityOwnerOf: (car: number) => (car >= FIRST_POOL + ABOUT ? (owners[car - FIRST_POOL - ABOUT] ?? -1) : -1),
     goesAbout: (car: number) => about(car) && !out.parked.has(car),
     isLeftBehind: (car: number) => out.left.has(car),
+    isUnwatched: (car: number) => !out.watched.has(car),
   } as unknown as OpenWorldTraffic;
   return { traffic, ...out };
 }
@@ -74,6 +75,27 @@ function tell(host: Machine, guest: Machine, seconds: number): void {
   guest.crowd.step(seconds, [], false);
   guest.people.read();
 }
+
+describe("given cars that set out about town at five in the morning, when nobody has time for a round", () => {
+  // mutation: sed -i 's/ \&\& this.drivers\[car\] === NAMELESS \&\& traffic.isUnwatched(car));/ \&\& this.drivers[car] === NAMELESS);/' src/game/engine/engine-openworld-car-people.ts
+  it("when somebody has time later, then a car nobody looks at gets her as its driver, and one that is watched keeps the figure it has", () => {
+    const { crowd, people } = machine();
+    const { traffic, watched } = trafficOf(crowd);
+    watched.add(FIRST_POOL);
+    const run = (until: number): void => {
+      for (let seconds = crowd.crowdSeconds + STEP; seconds <= until; seconds += STEP) {
+        crowd.step(seconds, [], true);
+        people.read();
+        people.note(traffic);
+      }
+    };
+    run(STEP);
+    for (let car = 0; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `control: car ${car} as it sets out`).toBe(-1);
+    run(60);
+    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one a minute later").toBe(-1);
+    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} a minute later`).toBeGreaterThanOrEqual(0);
+  });
+});
 
 describe("given a host's city and a guest's, and one who joins later", () => {
   const host = machine();

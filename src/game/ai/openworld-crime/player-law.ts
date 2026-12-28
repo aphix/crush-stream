@@ -6,6 +6,9 @@ import type { CrossingWatch } from "./crossing-watch.ts";
 import type { FootLaw } from "./foot-law.ts";
 import type { CrossingSignals, FootArrestPorts, FootBody, Spot, Walk } from "./offence-source.ts";
 
+/** Out of a wrecked police car he stands in the street once his machine has said so, within this long (s): a guest's word is a round trip away. */
+const STANDS_WITHIN_SECONDS = 4;
+
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
  * (or creeps, under `FOOT_HOLD_SPEED`) runs the bust hold. Only the host judges and raises the events; every peer's copy opens and leads the same chase and arrest from them, and the engine hears it on his own machine only.
@@ -28,6 +31,8 @@ export class PlayerLaw {
   /** Whether a cop has him in custody (his case's first subject slot runs `Arrests`), and whether the engine has been told a patrol car has him aboard. */
   private arrested = false;
   private taken = false;
+  /** The crowd second he climbed out of a wrecked police car. */
+  private outAt = -Infinity;
 
   constructor(law: FootLaw, crossings: CrossingWatch, signals: CrossingSignals | null, bustSeconds: number, actor: number) {
     this.law = law;
@@ -125,6 +130,8 @@ export class PlayerLaw {
       this.stepCustody(table.slotOf(caseIndex, 0));
       return;
     }
+    // Just out of the wreck he stands in the street only once his machine has said so.
+    if (!body.present && seconds - this.outAt < STANDS_WITHIN_SECONDS) return;
     if (!body.present || this.law.ladder.step[RUNG.player + this.actor] === CHASE_STEP.none) {
       this.close();
       return;
@@ -221,6 +228,29 @@ export class PlayerLaw {
     if (this.taken) return;
     this.taken = true;
     this.engine?.taken(this.law.carIndexOf(table.carOf[slot]!));
+  }
+
+  /** Whether he sits, arrested, in a police car that has come to stand after a crash: he can climb out. */
+  canBreakOut(): boolean {
+    return this.arrested && this.caseIndex >= 0 && this.law.arrests.isInWreck(this.law.table.slotOf(this.caseIndex, 0));
+  }
+
+  /** At the authority: he climbs out of it, if he can. */
+  breakOut(seconds: number): void {
+    if (this.law.authority && this.canBreakOut()) this.law.arrests.climbOut(this.law.table.slotOf(this.caseIndex, 0), seconds);
+  }
+
+  /** He is out of the wrecked police car: his own again, on his feet at its far door, and the police are after him. */
+  brokeOut(slot: number, seconds: number): void {
+    const { table, walkers } = this.law;
+    const walker = this.law.walkerOf(slot);
+    this.arrested = false;
+    this.taken = false;
+    this.heldFor = 0;
+    this.outAt = seconds;
+    table.mode[slot] = SUBJECT_MODE.free;
+    this.law.ladder.open(RUNG.player + this.actor, CHASE_STEP.backup);
+    this.engine?.freed(walkers.x[walker]!, walkers.z[walker]!, walkers.yaw[walker]!);
   }
 
   /** His custody is over (the patrol car brought him to the station, the cop walked him to its door, or a car ran the cop down): his machine's engine sets him down where his cop stood with him, and on the host the car of a player who is not its own is put there too. */

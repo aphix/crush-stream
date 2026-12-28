@@ -115,6 +115,34 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("Under arrest");
   });
 
+  // mutation: sed -i 's/^      if (this.host.canBreakOut()) this.host.breakOut();/      void this.host;/' src/game/engine/engine-onfoot.ts
+  it("when the police car he rides in has crashed, then the line under the view says he can climb out, F does it, and he stands there with the controls his again and his own car where he left it", () => {
+    busted();
+    law().taken(1);
+    rig.run(0.3);
+    const world = rig.engine["openWorld"];
+    const where = car().group.position.clone();
+    const asked = vi.spyOn(world, "breakOut").mockReturnValue(undefined);
+    rig.press("KeyF");
+    expect(asked, "with no crash").not.toHaveBeenCalled();
+    const crashed = vi.spyOn(world, "canBreakOut").mockReturnValue(true);
+    try {
+      expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("F or Y: climb out and run");
+      rig.press("KeyF");
+      expect(asked, "after it").toHaveBeenCalledTimes(1);
+      const out = patrol().group.position;
+      law().freed(out.x - 2, out.z, 0);
+      rig.run(0.5);
+      expect(rig.phase(), "on foot").toBe("onFoot");
+      expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+      expect(hypot2(rig.torso().x - (out.x - 2), rig.torso().z - out.z), "beside the police car (m)").toBeLessThan(SET_DOWN_M * 2);
+      expect(car().group.position.distanceTo(where), "his own car stays (m)").toBeLessThan(STAYS_M);
+    } finally {
+      asked.mockRestore();
+      crashed.mockRestore();
+    }
+  });
+
   // mutation: sed -i '/^      if (!this.ride.waiting) this.giveUpSeat();/d' src/game/engine/engine-onfoot.ts
   it("when the police have him out of a car that still rolls, then its seat is free as soon as he stands in the street, and set down on foot he may get in again", () => {
     const { table } = rig.engine["desk"];

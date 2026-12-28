@@ -97,6 +97,8 @@ type ActPorts = {
   hookFire(actor: number, ray: LookRay, sawPerson: boolean): void;
   /** Actor `actor` cuts his cables (`TetherDirector.cutFor`), or with `heldOnly` calls off the first end he holds and keeps them (`letGoFor`). */
   hookCut(actor: number, heldOnly: boolean): void;
+  /** Actor `actor` climbs out of the crashed police car he sits in, arrested; nothing in any other state (`OpenWorldLaw.breakOut`). */
+  breakOut(actor: number): void;
   /** Actor `actor`'s winch reels or stops (`TetherDirector.reelFor`). */
   hookReel(actor: number, on: boolean): void;
 };
@@ -168,7 +170,12 @@ export class OpenWorldActs {
   hear(actor: number, act: Act): number {
     if (actor < 0 || actor >= MAX_ACTORS) return SEATS_NOTICE.none;
     if (act.kind === ACT.getIn) return this.hearGetIn(actor, act);
-    if (act.kind === ACT.getOut) return this.ports.seatedCar(actor) < 0 ? SEATS_NOTICE.none : this.ports.getOut(actor, exitDoorOf(act.arg));
+    if (act.kind === ACT.getOut) {
+      if (this.ports.seatedCar(actor) >= 0) return this.ports.getOut(actor, exitDoorOf(act.arg));
+      // The back seat of a police car is no seat of the table's.
+      this.ports.breakOut(actor);
+      return SEATS_NOTICE.none;
+    }
     if (act.kind === ACT.hookFire) return this.hearHookFire(actor, act);
     if (act.kind === ACT.hookCut) {
       this.ports.hookCut(actor, act.arg === HOOK_CUT.held);

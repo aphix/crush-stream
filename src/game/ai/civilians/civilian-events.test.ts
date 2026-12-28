@@ -337,6 +337,20 @@ describe("given the pirate radio comes on at midnight", () => {
   });
 });
 
+describe("given somebody under arrest who climbs out of a crashed police car", () => {
+  // mutation: sed -i '/^  else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);/d' src/game/ai/civilians/civilian-events.ts
+  it("when the host's word of it is applied, then she is wanted for it, and it is what she remembers last", () => {
+    const cast = newCast(12);
+    const { state, resident } = cast;
+    stageResident(state, resident, { place: placeIn(societyMap, "Rowhome A1-1"), tick: cast.tick });
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "control: not wanted").toBe(0);
+    queueEvents(state, cast.tick, [EVENT_KIND.brokeOut, resident, cast.tick / 2]);
+    applyReactionEvents(state, cast.tick + EVENT_LEAD_TICKS);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "wanted").not.toBe(0);
+    expect(intAt(state, resident, RESIDENT_INT.moodEvent), "what is on her mind").toBe(EVENT_CODE.brokeOut);
+  });
+});
+
 describe("given two civilians in a fight", () => {
   it("when a knock is applied to one of them, then neither she nor her partner is in a fight any more", () => {
     const cast = newCast(12);
