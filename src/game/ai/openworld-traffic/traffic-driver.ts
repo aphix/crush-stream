@@ -118,7 +118,7 @@ export class TrafficDriver {
     this.streets = new ShutStreets(network.junctionCount * HEADING_COUNT);
     this.back = new TurnBack(network, this, this.pass, this.streets);
     this.exit = new PullOut(this);
-    this.order = new CrossingOrder(network);
+    this.order = new CrossingOrder(network, this.arc);
   }
 
   /** Car `id` sets off or was put somewhere new: it has no history. */

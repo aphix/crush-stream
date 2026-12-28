@@ -5,6 +5,7 @@ import type { DriveInput } from "../../vehicle/car-drive.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { BOX_MARGIN, BOX_PATIENCE, BRAKE_OFF, BRAKE_SPAN, CROSS_FIRST, NOSE_OVERHANG, STOP_BRAKE, STOP_BRAKE_YELLOW, STOP_COMMIT, STOP_MARGIN } from "./traffic-constants.ts";
+import { isLeftPhase } from "./traffic-lights.ts";
 import type { TripRoute } from "./trip-route.ts";
 
 /**
@@ -15,6 +16,8 @@ export class CrossingOrder {
   /** Per car: the speed (m/s) at which it still stops for one that goes first, Infinity when none does. */
   readonly cap = new Float64Array(MAX_CARS).fill(Infinity);
   private readonly network: RoadNetwork;
+  /** Per car: how far (m) along its way it is, as its driver keeps it. */
+  private readonly arc: Float64Array;
   /** Per car: its way (null: it steers itself), whether it is on a call, and the crowd second it last asked: one that has not for a moment is on no trip. */
   private readonly routes: (TripRoute | null)[] = Array.from({ length: MAX_CARS }, () => null);
   private readonly onCall = new Uint8Array(MAX_CARS);
@@ -27,8 +30,9 @@ export class CrossingOrder {
   private readonly waited = new Float64Array(MAX_CARS);
   private readonly waitedAt = new Int16Array(MAX_CARS).fill(-1);
 
-  constructor(network: RoadNetwork) {
+  constructor(network: RoadNetwork, arc: Float64Array) {
     this.network = network;
+    this.arc = arc;
   }
 
   /** Car `id` sets off, or is put somewhere: it waits for nobody. */
@@ -58,6 +62,8 @@ export class CrossingOrder {
       this.look(other);
       if (this.crossing[other.id] !== crossing || !this.counts(other) || !this.crosses(self, other) || !this.goesFirst(other, self)) continue;
       if (along(other) < CROSS_FIRST.moving) {
+        // Hunters close in on whom they hunt, in a crossing too: they keep off each other themselves.
+        if (route === null && this.routes[other.id] === null) continue;
         // It stands in the box: something holds it there, and maybe for good.
         if (this.waited[id]! > BOX_PATIENCE) continue;
         this.waited[id]! += dt;
@@ -65,6 +71,11 @@ export class CrossingOrder {
       this.cap[id] = this.stopSpeed(self);
       return;
     }
+  }
+
+  /** Whether car `self` stands and waits for whoever goes first. */
+  isHeld(self: AiCar): boolean {
+    return this.cap[self.id]! < CROSS_FIRST.moving && Math.abs(along(self)) < CROSS_FIRST.moving;
   }
 
   /** Has car `self`, which steers itself, brake down to its `cap`, whatever `out` has it do ahead. */
@@ -92,9 +103,9 @@ export class CrossingOrder {
       if (gap >= nearest) continue;
       // One that leaves is out of everybody's way once its middle is out of the box.
       if (gap > 0 && (dx * noseX + dz * noseZ < 0 || Math.abs(dx * noseZ - dz * noseX) > boxHalf + BOX_MARGIN)) continue;
-      const phase = route === null ? -1 : phaseAt(route, junction);
-      // Its way ends before that crossing, or turned off.
-      if (route !== null && phase < 0) continue;
+      const phase = route === null ? -1 : phaseAt(route, junction, this.arc[id]!, CROSS_FIRST.look + 2 * boxHalf);
+      // Its way ends before that crossing, or turned off. One sent another way in the box is in it all the same, though its way begins past it.
+      if (route !== null && phase < 0 && gap > 0) continue;
       nearest = gap;
       this.crossing[id] = junction;
       this.gap[id] = gap;
@@ -109,14 +120,14 @@ export class CrossingOrder {
     return gap === 0 || (pace >= CROSS_FIRST.moving && gap < pace * CROSS_FIRST.within);
   }
 
-  /** Whether the ways of the two over their crossing meet: not when one phase of the lights serves both, nor for one behind the other. */
+  /** Whether the ways of the two over their crossing meet: not when one phase of the lights serves both, nor for one behind the other. Of one that steers itself only the way it faces is known. */
   private crosses(self: AiCar, other: AiCar): boolean {
     const mine = this.phase[self.id]!;
     const theirs = this.phase[other.id]!;
     if (mine >= 0 && mine === theirs) return false;
     const facing = detCos(self.yaw - other.yaw);
     if (facing > CROSS_FIRST.inLine) return false;
-    return mine >= 0 && theirs >= 0 ? true : facing > -CROSS_FIRST.inLine;
+    return (mine >= 0 && theirs >= 0) || facing > -CROSS_FIRST.inLine || isLeftPhase(mine) || isLeftPhase(theirs);
   }
 
   /** Whether `other` goes before `self`, which is not in the crossing yet. */
@@ -151,8 +162,8 @@ function along(car: AiCar): number {
   return car.vx * detSin(car.yaw) + car.vz * detCos(car.yaw);
 }
 
-/** The phase of the lights `route` takes over crossing `junction`, -1 when it does not go there. */
-function phaseAt(route: TripRoute, junction: number): number {
-  for (let signal = 0; signal < route.signalCount; signal++) if (route.signalJunction[signal] === junction) return route.signalPhase[signal]!;
+/** The phase of the lights `route` takes over crossing `junction` within `reach` m of `arc`, where the car is on it; -1 when it does not go there now: a way round the block goes over one crossing twice. */
+function phaseAt(route: TripRoute, junction: number, arc: number, reach: number): number {
+  for (let signal = 0; signal < route.signalCount; signal++) if (route.signalJunction[signal] === junction && Math.abs(route.boxArc[signal]! - arc) < reach) return route.signalPhase[signal]!;
   return -1;
 }

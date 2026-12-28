@@ -249,6 +249,8 @@ export class MoverFleet {
     if (handle.driver !== null) this.driver.back.forget(id);
     const { order } = this.driver;
     if (this.urgent[slot] === 1) order.ask(snaps[id]!, handle.driver !== null ? null : this.routes[slot]!, handle.onCall, snaps, this.seconds, dt);
+    // Whoever hunts is not asked while he stands and waits: giving gas and getting nowhere, he would take himself for wedged and shoot backwards (`Backoff`).
+    if (handle.driver !== null && this.urgent[slot] === 1 && order.isHeld(snaps[id]!)) return FOOT_DOWN;
     const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
     if (handle.driver !== null && this.urgent[slot] === 1) order.brake(snaps[id]!, input);
     if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
