@@ -1706,7 +1706,9 @@ export class OpenWorldDirector {
   /** Who is awake at each home now (the residents there, or the imagined household of a home with none) sets how many of its windows light at night (`HomeLights`); a skipped clock settles them at once, as the stage's light jumps. */
   private lightHomes(crowd: CivilianCrowd, settles = false): void {
     if (this.homeLights === null || this.households === null) {
-      const homes = this.map!.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [{ place: index, x: place.x, z: place.z }] : []));
+      const { places } = this.map!;
+      const lived = new Set(places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : [])));
+      const homes = Array.from(lived, (index) => ({ place: index, x: places[index]!.x, z: places[index]!.z }));
       this.homeLights = new HomeLights(homes);
       this.households = new ImaginedHouseholds(crowd.state);
       this.awake = new Uint8Array(crowd.state.index.placeCount);
@@ -1729,7 +1731,7 @@ export class OpenWorldDirector {
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 
-  /** How near a party's music is (0-1), for the background sound. */
+  /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
     return this.feedSigns?.music ?? 0;
   }

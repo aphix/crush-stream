@@ -128,13 +128,13 @@ function stayOf(state: CityState, resident: number): Hour {
 }
 
 function isDrinkingStay(purpose: number): boolean {
-  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut;
+  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut || purpose === PURPOSE.clubNight;
 }
 
 /** Her needs at `tick` into `out`: her stay eases them as its kind of place does, and as an eatery does when she is there for a meal, at home or in a bar. */
 export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
+  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : purpose === PURPOSE.sleepRough ? PLACE_KIND.home : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, out);
 }
 
@@ -274,6 +274,8 @@ export function settleBody(state: CityState, resident: number, tick: number): vo
   state.floats[floatBase + RESIDENT_FLOAT.drunk] = drunk;
   state.floats[floatBase + RESIDENT_FLOAT.stress] = stress;
   state.ints[base + RESIDENT_INT.bodyTick] = tick;
+  // Also when nothing comes of what she was worked out for: she finds no way there, say.
+  markDirty(state, resident);
 }
 
 /** What drink takes off the rest of the stay `resident`, `age` years old, is at by the row just written, when it is at home. */

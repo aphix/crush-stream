@@ -129,17 +129,22 @@ const scratch = new ReadScratch();
 /** Where `standAt` and the buying lane put someone, before it is copied into the reading. */
 const standing = new StandSpot();
 
-/** Per place: the sine and cosine of its yaw and the yaw facing the street from its door, as `standAtDoor` reads them, worked out once a map: a trig call's result is boxed, and those at doors are read every frame. */
+/**
+ * Per place: the sine and cosine of its yaw, the yaw facing the street from its door, which way along (sine, cosine) its front runs on from the door (1 or -1), and the yaw that looks back along it to the door, as those at doors
+ * are placed, worked out once a map: a trig call's result is boxed, and those at doors are read every frame.
+ */
 const DOOR_FACINGS = new WeakMap<object, Float64Array>();
+const FACING = 5;
 
 function buildDoorFacings(state: CityState): Float64Array {
   const { places } = state.map;
-  const table = new Float64Array(places.length * 3);
+  const table = new Float64Array(places.length * FACING);
   for (let place = 0; place < places.length; place++) {
-    const yaw = places[place]!.yaw;
-    table[place * 3] = detSin(yaw);
-    table[place * 3 + 1] = detCos(yaw);
-    table[place * 3 + 2] = detAtan2(detCos(yaw), -detSin(yaw));
+    const { yaw, x, z, doorX, doorZ } = places[place]!;
+    const sine = detSin(yaw);
+    const cosine = detCos(yaw);
+    const side = (x - doorX) * sine + (z - doorZ) * cosine > 0 ? 1 : -1;
+    table.set([sine, cosine, detAtan2(cosine, -sine), side, detAtan2(-side * sine, -side * cosine)], place * FACING);
   }
   DOOR_FACINGS.set(state.map, table);
   return table;
@@ -151,10 +156,54 @@ function standAtDoor(state: CityState, resident: number, place: number, out: Act
   const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
   const lateral = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX) * (hasStoop(entry) ? STOOP_DOOR_SPREAD : DOOR_SPREAD);
   out.placed = true;
-  out.x = entry.doorX + facing[place * 3]! * lateral;
-  out.z = entry.doorZ + facing[place * 3 + 1]! * lateral;
-  out.yaw = facing[place * 3 + 2]!;
+  out.x = entry.doorX + facing[place * FACING]! * lateral;
+  out.z = entry.doorZ + facing[place * FACING + 1]! * lateral;
+  out.yaw = facing[place * FACING + 2]!;
   outAtDoor(entry.doorNode, out);
+}
+
+/** Which way somebody by a door looks: at the street, along the front to the door, or at the door. */
+const LOOKS = { street: 0, along: 1, door: 2 } as const;
+
+/** A spot of its own by a door: so far (m) along the front and out from it, up to `spread` m farther along by her own number; what she does there, and how high (m) she sits or lies. */
+type DoorStay = { readonly along: number; readonly spread: number; readonly out: number; readonly looks: number; readonly code: number; readonly top: number };
+
+/** How far (m) along a front from its door somebody with no home lies or sits: the signs `bedroll` and `crate` are drawn there. */
+const PITCH_ALONG = 1.5;
+const PITCH_OUT = 0.45;
+/** The top (m) of the crate somebody sits on. */
+const CRATE_TOP = 0.42;
+
+const DOOR_STAYS: Readonly<Record<number, DoorStay | undefined>> = {
+  [PURPOSE.clubQueue]: { along: 1.2, spread: 3, out: 0.6, looks: LOOKS.along, code: ACTIVITY.idle, top: 0 },
+  [PURPOSE.knock]: { along: 0, spread: 0, out: 0.6, looks: LOOKS.door, code: ACTIVITY.idle, top: 0 },
+  [PURPOSE.keepDoor]: { along: 0.75, spread: 0, out: 0.35, looks: LOOKS.street, code: ACTIVITY.idle, top: 0 },
+  [PURPOSE.sleepRough]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.along, code: ACTIVITY.asleep, top: 0.12 },
+  [PURPOSE.askChange]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.street, code: ACTIVITY.sit, top: CRATE_TOP },
+  [PURPOSE.leftovers]: { along: 0.9, spread: 1.2, out: 0.7, looks: LOOKS.door, code: ACTIVITY.idle, top: 0 },
+};
+
+/** Whoever is at a door for less than this (s) is only passing: she does not settle there. */
+const PASSING_SECONDS = 2;
+
+function readDoorStay(state: CityState, resident: number, place: number, stay: DoorStay, out: ActivityReading): void {
+  if (scratch.age + scratch.rest < PASSING_SECONDS) return;
+  const entry = state.map.places[place]!;
+  const row = place * FACING;
+  const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
+  const own = (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]! / LATERAL_MAX + 1) / 2;
+  const along = facing[row + 3]! * (stay.along + stay.spread * own);
+  const street = facing[row + 2]!;
+  out.placed = true;
+  out.fixed = stay.spread === 0;
+  out.x = entry.doorX + facing[row]! * along + facing[row + 1]! * stay.out;
+  out.z = entry.doorZ + facing[row + 1]! * along - facing[row]! * stay.out;
+  out.yaw = stay.looks === LOOKS.street ? street : stay.looks === LOOKS.along ? facing[row + 4]! : street > 0 ? street - Math.PI : street + Math.PI;
+  out.surfaceY = stay.top;
+  outAtDoor(entry.doorNode, out);
+  out.code = stay.code;
+  out.sinceSeconds = scratch.age;
+  out.leftSeconds = scratch.rest;
 }
 
 function outAtDoor(doorNode: number, out: ActivityReading): void {
@@ -292,8 +341,8 @@ function walkStoop(state: CityState, place: number, seat: number, back: boolean,
   const seats = entry.seats!;
   const at = seat * SEAT_STRIDE;
   const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
-  const sine = facing[place * 3]!;
-  const cosine = facing[place * 3 + 1]!;
+  const sine = facing[place * FACING]!;
+  const cosine = facing[place * FACING + 1]!;
   // Out to the street is (cosine, -sine) and along the front (sine, cosine), as `standAtDoor` has them.
   const lineX = seats[at]! - cosine * STEPS_METRES;
   const lineZ = seats[at + 1]! + sine * STEPS_METRES;
@@ -309,7 +358,7 @@ function walkStoop(state: CityState, place: number, seat: number, back: boolean,
   }
   // A greater yaw turns her toward the front's lesser end.
   const side = (lineX - entry.doorX) * sine + (lineZ - entry.doorZ) * cosine > 0 ? -1 : 1;
-  const yaw = facing[place * 3 + 2]! + (onLanding ? side * LANDING_TURN : 0);
+  const yaw = facing[place * FACING + 2]! + (onLanding ? side * LANDING_TURN : 0);
   out.yaw = back ? (yaw > 0 ? yaw - Math.PI : yaw + Math.PI) : yaw;
   out.placed = true;
   out.fixed = true;
@@ -436,7 +485,19 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     readStoopSitting(state, place, seat, out);
     return;
   }
+  const stay = DOOR_STAYS[purpose];
+  if (stay !== undefined) {
+    readDoorStay(state, resident, place, stay, out);
+    return;
+  }
   standAtDoor(state, resident, place, out);
+  // She bends for them as her stay ends: they are gone then.
+  if ((purpose === PURPOSE.bottles || purpose === PURPOSE.binFood) && scratch.rest < ACTIVITY_SECONDS.pickUp) {
+    out.code = ACTIVITY.pickUp;
+    out.sinceSeconds = ACTIVITY_SECONDS.pickUp - scratch.rest;
+    out.leftSeconds = scratch.rest;
+    return;
+  }
   if (purpose === PURPOSE.lookOn || purpose === PURPOSE.callAmbulance) {
     readWatcher(state, resident, purpose, out);
     return;

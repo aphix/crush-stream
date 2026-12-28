@@ -220,11 +220,16 @@ describe("given somebody whose dog has been in all night, beside the shop she wo
     const state = createCityState(TAMING_SEED, map, PEOPLE);
     computeTick(state, 0);
     const { dogs } = state;
-    const owner = dogs.get(0, DOG.owner);
-    const home = dogs.get(0, DOG.home);
     // No counter is empty without her there: no dog comes before one.
     const work = placeIn(map, "Moore Fresh Market");
-    const far = walkTicks(state, owner, home, work, tickOfHour(state, 1, 12));
+    const walkOf = (at: number): number => walkTicks(state, dogs.get(at, DOG.owner), dogs.get(at, DOG.home), work, tickOfHour(state, 1, 12));
+    // The one nearest to an hour from the shop, and no nearer: from farther off there is no time for both in four hours.
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at)
+      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && walkOf(at) > TICKS_PER_GAME_HOUR)
+      .reduce((one, other) => (walkOf(other) < walkOf(one) ? other : one));
+    const owner = dogs.get(dog, DOG.owner);
+    const home = dogs.get(dog, DOG.home);
+    const far = walkOf(dog);
     const near = (place: number): number => hypot2(map.places[place]!.x - map.places[work]!.x, map.places[place]!.z - map.places[work]!.z);
     const cafe = map.places.map((_, place) => place).filter((place) => state.index.doorNode[place]! >= 0 && place !== home && place !== work).reduce((one, other) => (near(other) < near(one) ? other : one));
     expect(far, "control: ticks from home to work").toBeGreaterThan(TICKS_PER_GAME_HOUR);
@@ -234,7 +239,7 @@ describe("given somebody whose dog has been in all night, beside the shop she wo
     const homeAt: number[] = [];
     for (let tick = starts - 4 * TICKS_PER_GAME_HOUR; tick < starts; tick += TICKS_PER_GAME_HOUR / 12) {
       stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick, nextDecision: tick });
-      dogs.set(0, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
+      dogs.set(dog, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
       if (keepDogWalk(state, owner, tick, cafe)) homeAt.push(intAt(state, owner, RESIDENT_INT.arriveTick));
     }
     expect(homeAt.length, "with time for both she goes").toBeGreaterThan(0);

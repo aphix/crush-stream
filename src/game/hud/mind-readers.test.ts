@@ -63,10 +63,10 @@ describe("given the minds of people who took an idea", () => {
 
 describe("given the minds of people as they set out", () => {
   // mutation: sed -i 's/^  if (purpose === NEED.work) return .*$//' src/game/hud/mind-readers.ts
-  it("when they go to work though something else scored best, then the panel says the shift was due", () => {
+  it("when they go to work though something else scored best, then the panel says the shift was due, or that somebody driving there took them along", () => {
     const passedOver = mindsSettingOut(NEED.work).filter((mind) => mind.options[0]?.chosen !== true);
-    expect(passedOver.length, "went to work over something better").toBeGreaterThan(0);
-    expect(passedOver.filter((mind) => mind.verdict !== "The shift was due").length, "told another reason").toBe(0);
+    expect(passedOver.filter((mind) => mind.verdict === "The shift was due").length, "went to work over something better").toBeGreaterThan(0);
+    expect(passedOver.filter((mind) => mind.verdict !== "The shift was due" && mind.verdict !== "Got a lift: somebody was driving the same way").length, "told another reason").toBe(0);
   });
 
   // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isTooLateFor`

@@ -58,6 +58,10 @@ const TITLES_BY_SECTOR: Readonly<Record<string, readonly string[]>> = {
   Fitness: ["Front Desk", "Trainer", "Senior Trainer", "Coach", "Gym Manager"],
   Nightlife: ["Waiter", "Cook", "Bartender", "Head Bartender", "Bar Owner"],
   education: ["Teaching Assistant", "Teacher", "Senior Teacher", "Deputy Head", "Head Teacher"],
+  art: ["Studio Hand", "Painter", "Painter", "Sculptor", "Artist"],
+  club: ["Doorman", "Bar Hand", "DJ", "Floor Manager", "Club Owner"],
+  cards: ["Lookout", "Dealer", "Dealer", "Card Host", "House Boss"],
+  redLamp: ["Doorkeeper", "Housekeeper", "Host", "Host", "Manager"],
 };
 const TITLES_BY_KIND: readonly (readonly string[])[] = [
   ["Housekeeper"],

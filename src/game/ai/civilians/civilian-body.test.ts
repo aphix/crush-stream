@@ -4,6 +4,7 @@ import { PLACE_NAMES } from "./civilian-cast.ts";
 import { addStress, bandage, drink, drunkOf, eat, exert, fitnessOf, settleBody, strainOf, strengthOf, stressOf, weightOf } from "./civilian-body.ts";
 import { FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
+import { stateDigest } from "./civilian-run.test-util.ts";
 import { MARK, marksAge, marksDrunk, marksSpirits, marksStrength, marksWeight, marksWord } from "./civilian-marks.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
@@ -23,6 +24,7 @@ const SHOP = placeIn(societyMap, "Mifflin Mini Mart");
 const BAR = placeIn(societyMap, PLACE_NAMES.bar);
 const TRAITS = Object.values(TRAIT);
 const BEDTIME = 23;
+const DAYS = 40;
 
 function people(state: CityState): number[] {
   return Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person);
@@ -198,10 +200,27 @@ describe("given someone of the usual build", () => {
   });
 });
 
-describe("given a city of 150 that lives thirty game days", () => {
+describe("given a host's city and a guest's that only hears its answers", () => {
+  // mutation: sed -i '/^  \/\/ Also when nothing comes of what she was worked out for/,+1d' src/game/ai/civilians/civilian-body.ts
+  it("when somebody's body is worked out and nothing else comes of it, then the guest has it as the host does", () => {
+    const [host, guest] = [createCityState(3, map, 60), createCityState(3, map, 60)];
+    const hear = (tick: number): void => applyAnswer(guest, computeTick(host, tick));
+    while (host.nextTick < TICKS_PER_GAME_HOUR) hear(host.nextTick);
+    expect(stateDigest(guest), "control: they are the same until then").toBe(stateDigest(host));
+    const tick = host.nextTick;
+    const resident = people(host).find((person) => intAt(host, person, RESIDENT_INT.bodyTick) < tick && intAt(host, person, RESIDENT_INT.nextDecisionTick) > tick + TICKS_PER_GAME_HOUR)!;
+    settleBody(host, resident, tick);
+    hear(tick);
+    expect(intAt(host, resident, RESIDENT_INT.bodyTick), "control: it was worked out").toBe(tick);
+    expect(stateDigest(guest), "the guest's city").toBe(stateDigest(host));
+  });
+});
+
+describe("given a city of 150 that lives forty game days", () => {
   const state = createCityState(7, map, 150);
   const start = 0;
-  const end = 30 * TICKS_PER_GAME_DAY;
+  // Strain begins low and climbs for some 25 days before it stands: from the second ten days to the third it was read on its way up.
+  const end = DAYS * TICKS_PER_GAME_DAY;
   const read = { weight: weightOf, strength: strengthOf, fitness: fitnessOf, strain: strainOf } as const;
   const daily: Record<keyof typeof read, number[]> = { weight: [], strength: [], fitness: [], strain: [] };
   const names = Object.keys(read) as (keyof typeof read)[];
@@ -229,10 +248,10 @@ describe("given a city of 150 that lives thirty game days", () => {
 
   it("when the days have passed, then the city's means are where they settled: the last ten days as the ten before, near the usual build", () => {
     for (const name of names) {
-      expect(daily[name], `${name}: days read`).toHaveLength(30);
-      expect(Math.abs(mean(daily[name].slice(20)) - mean(daily[name].slice(10, 20))), `${name}: drift from the second ten days to the third`).toBeLessThan(0.03);
+      expect(daily[name], `${name}: days read`).toHaveLength(DAYS);
+      expect(Math.abs(mean(daily[name].slice(-10)) - mean(daily[name].slice(-20, -10))), `${name}: drift from the last ten days but one to the last`).toBeLessThan(0.03);
     }
-    for (const name of ["weight", "strength", "fitness"] as const) expect(Math.abs(mean(daily[name].slice(20)) - 0.5), `${name}: the last ten days' mean from the usual build`).toBeLessThan(0.07);
+    for (const name of ["weight", "strength", "fitness"] as const) expect(Math.abs(mean(daily[name].slice(-10)) - 0.5), `${name}: the last ten days' mean from the usual build`).toBeLessThan(0.07);
   });
 });
 

@@ -16,9 +16,9 @@ const AGE_SHIFT = 11;
 const AGE_MASK = 7;
 const ADULT_BAND = 3;
 const SPIRITS_SHIFT = 14;
-export const MARK = { blackEye: 1 << 16, bandage: 1 << 17, plaster: 1 << 18, mourning: 1 << 19, expecting: 1 << 20 } as const;
+export const MARK = { blackEye: 1 << 16, bandage: 1 << 17, plaster: 1 << 18, mourning: 1 << 19, expecting: 1 << 20, paint: 1 << 21 } as const;
 /** The row's own bit over the marks word: her struck eye and wrapped arm are the -x ones. */
-const STRUCK_LEFT = 1 << 21;
+const STRUCK_LEFT = 1 << 22;
 const WORD_MASK = STRUCK_LEFT - 1;
 
 /** The years each age band starts at, and where the last ends: a person stands somewhere in hers. */

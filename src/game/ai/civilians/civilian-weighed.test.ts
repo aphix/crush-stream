@@ -36,11 +36,11 @@ function walksByChoice(state: CityState, resident: number): boolean {
   return purpose !== NEED.work && purpose !== NEED.rest && purpose !== PURPOSE.flee && purpose !== PURPOSE.walkDog && purpose !== PURPOSE.seekStray;
 }
 
-/** Of a day's walks by choice, how many there were and how many have their own purpose and place first when they are weighed again at once. */
-function replayADay(): { walks: number; agree: number } {
+/** Of two days' walks by choice, how many there were and how many have their own purpose and place first when they are weighed again at once. */
+function replayTwoDays(): { walks: number; agree: number } {
   const state = createCityState(SEED, societyMap, PEOPLE);
   const tally = { walks: 0, agree: 0 };
-  while (state.nextTick < TICKS_PER_GAME_DAY) {
+  while (state.nextTick < 2 * TICKS_PER_GAME_DAY) {
     const tick = state.nextTick;
     const { residents } = computeTick(state, tick);
     for (const resident of residents) {
@@ -65,8 +65,8 @@ describe("given a city that lives a day", () => {
 
   // mutation: sed -i 's/return weigh(state, resident, decisions - 1,/return weigh(state, resident, decisions,/' src/game/ai/civilians/civilian-weighed.ts
   it("when somebody who has just set out is asked what she weighed, then where she goes comes first", () => {
-    const { walks, agree } = replayADay();
-    expect(walks, "walks by choice in the day").toBeGreaterThan(PEOPLE);
+    const { walks, agree } = replayTwoDays();
+    expect(walks, "walks by choice in the two days").toBeGreaterThan(PEOPLE);
     expect(agree / walks, `share of ${walks} walks that come first again`).toBeGreaterThan(AGREE_SHARE);
   });
 });

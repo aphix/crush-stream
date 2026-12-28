@@ -1,5 +1,8 @@
 import { noteEvent, strainOf, stressOf } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
+import { tickAtHour } from "./society-awake.ts";
+import { isHeld, shiftsBetween } from "./society-custody.ts";
+import { shiftStartOf } from "./society-hours.ts";
 import { FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
@@ -62,4 +65,38 @@ export function staysAway(state: CityState, resident: number, tick: number): boo
 export function noteStayAway(state: CityState, resident: number, tick: number): void {
   const noted = intAt(state, resident, RESIDENT_INT.moodEvent) === EVENT_CODE.stayedAway && dayOf(intAt(state, resident, RESIDENT_INT.moodTick), state.startHour) === dayOf(tick, state.startHour);
   if (!noted) noteEvent(state, resident, EVENT_CODE.stayedAway, intAt(state, resident, RESIDENT_INT.work), tick);
+}
+
+/** The chance, for each shift missed so far, that somebody held by the police is sacked that day, by a middling boss and as a middling hand; soft bosses and good hands bring it near none, hard ones and bad ones to twice this. */
+const SACK_A_SHIFT = 0.23;
+/** A title this high up counts as much for her as it can. */
+const TITLE_TOP = 2;
+
+/** Whether `resident`, held at `tick`, a day's end, was so when her shift of that day started. */
+export function hasMissedShift(state: CityState, resident: number, tick: number): boolean {
+  return isHeld(state, resident, tick - 1) && tickAtHour(state, dayOf(tick - 1, state.startHour), shiftStartOf(state, resident)) >= intAt(state, resident, RESIDENT_INT.arriveTick);
+}
+
+/** Who has the say at `place` over `resident`: the one highest up who is about; -1 when nobody else works there. */
+function bossAt(state: CityState, place: number, resident: number, tick: number): number {
+  let boss = -1;
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.work) !== place || isHeld(state, other, tick)) continue;
+    if (boss === -1 || intAt(state, other, RESIDENT_INT.jobTitle) > intAt(state, boss, RESIDENT_INT.jobTitle)) boss = other;
+  }
+  return boss;
+}
+
+/** `resident`, held, was not at work on the day that ended at `tick`: her boss may have had enough (`roll`, a unit draw), sooner the more shifts it is, the harder the boss, and the less of a hand she was. */
+export function judgeAbsence(state: CityState, resident: number, roll: number, tick: number): void {
+  if (!hasMissedShift(state, resident, tick)) return;
+  const place = intAt(state, resident, RESIDENT_INT.work);
+  const boss = bossAt(state, place, resident, tick);
+  const patience = boss === -1 ? 0.5 : (1 + traitOf(state, boss, TRAIT.generosity) - traitOf(state, boss, TRAIT.discipline)) / 2;
+  const worth = (traitOf(state, resident, TRAIT.discipline) + Math.min(1, intAt(state, resident, RESIDENT_INT.jobTitle) / TITLE_TOP)) / 2;
+  if (roll >= SACK_A_SHIFT * shiftsBetween(state, resident, intAt(state, resident, RESIDENT_INT.arriveTick), tick) * (2 - patience - worth)) return;
+  setWork(state, resident, NO_PLACE, 0);
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.jobless;
+  noteEvent(state, resident, EVENT_CODE.sackedAway, place, tick);
+  if (boss !== -1) noteEvent(state, boss, EVENT_CODE.letGo, residentName(state, resident), tick);
 }

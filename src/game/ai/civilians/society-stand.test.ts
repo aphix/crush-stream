@@ -373,7 +373,7 @@ describe("given Kelly's Tap Room with every seat and standing spot by its counte
 
   it("when one more comes in with the standing room full too, then she stays only to walk in and buy, drawn every frame of it, and walks out from the counter as she leaves", () => {
     stageResident(state, late, { place: HOME_OF_ROOM, tick: ROOM_ARRIVE, purpose: NEED.rest });
-    state.floats[late * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = ROOM_PACE;
+    for (const field of [RESIDENT_FLOAT.speed, RESIDENT_FLOAT.pace]) state.floats[late * RESIDENT_FLOAT_STRIDE + field] = ROOM_PACE;
     expect(sendResidentTo(state, late, ROOM_ARRIVE, KELLYS, PURPOSE.drink, ROOM_STAY), "control: she sets out for the bar").toBe(true);
     expect(intAt(state, late, RESIDENT_INT.seat), "nothing of her own").toBe(NO_SEAT);
     const stay = intAt(state, late, RESIDENT_INT.nextDecisionTick) - intAt(state, late, RESIDENT_INT.arriveTick);

@@ -24,7 +24,7 @@ import { isExpecting } from "./society-family.ts";
 import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
 import { GROUP } from "./society-groups.ts";
 import { schoolOutTick } from "./society-school.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isForAdults, isOutdoorPurpose } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -32,6 +32,21 @@ const map = buildOpenWorldMap(layOutLots());
 const SCHOOL = placeIn(map, PLACE_NAMES.school);
 const GRAVEYARD = placeIn(map, PLACE_NAMES.graveyard);
 const PEOPLE = 150;
+
+/** Whether home `place` has a room anybody can be seen in; a flat or the shelter in a building with none has no bed to be drawn in either. */
+function hasRoom(place: number): boolean {
+  const home = map.places[place]!;
+  return home.host === undefined ? home.interior !== undefined : map.places[home.host]!.interior !== undefined;
+}
+
+/** What keeps people out at three: an evening with others that ends in a race down the street, a lift for one of them or the way home together, and having no home. */
+const REASONS_TO_BE_OUT: ReadonlySet<number> = new Set([PURPOSE.race, PURPOSE.lift, PURPOSE.homeward, PURPOSE.sleepRough]);
+
+/** Whether `resident` works at the club, the card room or the red lamp door: her night is the morning (`NIGHT_SHIFT_HOURS`; society-tenants.test.ts asks for her sleep then). */
+function worksNights(state: CityState, resident: number): boolean {
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  return work !== NO_PLACE && isForAdults(state.venues.venueOf[work]!);
+}
 
 /** The living people of `state` who are not named residents. */
 function peopleOf(state: CityState): number[] {
@@ -59,7 +74,7 @@ function schoolDay(state: CityState, from: number): number {
 
 describe("given a city whose people are born, grow old and die for sixty game days", () => {
   for (const seed of [1, 2, 3]) {
-    it(`when seed ${seed}'s days have passed, then on each of them the city is as full as it was, neither full of children nor of the old, and everybody has a bed and every child a grown-up at home`, () => {
+    it(`when seed ${seed}'s days have passed, then on each of them the city is as full as it was, neither full of children nor of the old, and everybody in a home with rooms has a bed and every child a grown-up at home`, () => {
       const state = createCityState(seed, map, PEOPLE);
       for (let day = 1; day <= 60; day++) {
         runGameDay(state, tickOfHour(state, day, 0));
@@ -73,7 +88,7 @@ describe("given a city whose people are born, grow old and die for sixty game da
         expect(share(ages.filter((age) => age < ADULT_AGE).length), `day ${day}: share under age`).toBeLessThan(0.3);
         expect(share(ages.filter((age) => age < ADULT_AGE).length), `day ${day}: share under age`).toBeGreaterThan(0.08);
         expect(share(ages.filter((age) => age >= OLD_AGE).length), `day ${day}: share of the old`).toBeLessThan(0.3);
-        expect(people.filter((resident) => intAt(state, resident, RESIDENT_INT.bed) === NO_SEAT), `day ${day}: without a bed`).toHaveLength(0);
+        expect(people.filter((resident) => (intAt(state, resident, RESIDENT_INT.bed) === NO_SEAT) === hasRoom(intAt(state, resident, RESIDENT_INT.home))), `day ${day}: without a bed in a home with rooms, or with one in a home without`).toHaveLength(0);
         const grownUpAt = new Set(people.filter((_, at) => ages[at]! >= ADULT_AGE).map((resident) => intAt(state, resident, RESIDENT_INT.home)));
         expect(people.filter((resident, at) => ages[at]! < ADULT_AGE && !grownUpAt.has(intAt(state, resident, RESIDENT_INT.home))), `day ${day}: children with no grown-up at home`).toHaveLength(0);
       }
@@ -105,7 +120,7 @@ describe("given a city in which small children live for a fortnight", () => {
         if (age < ADULT_AGE && intAt(state, resident, RESIDENT_INT.driveLeaveTick) !== NEVER_TICK && intAt(state, resident, RESIDENT_INT.carOwner) >= 0 && carSeatOf(state, resident) === SEAT_DRIVER) sights.push(`${who} drives a car`);
         const child = intAt(state, resident, RESIDENT_INT.charge);
         const home = intAt(state, resident, RESIDENT_INT.home);
-        if (child === NO_PLACE || place === home || purpose === PURPOSE.mealOut || purpose === PURPOSE.schoolRun || intAt(state, child, RESIDENT_INT.place) !== place || intAt(state, resident, RESIDENT_INT.fromPlace) !== home) continue;
+        if (child === NO_PLACE || place === home || purpose === PURPOSE.mealOut || purpose === PURPOSE.schoolRun || purpose === PURPOSE.school || intAt(state, child, RESIDENT_INT.place) !== place || intAt(state, resident, RESIDENT_INT.fromPlace) !== home) continue;
         outings++;
         if (areChildrenAlone(state, home, tick)) sights.push(`${who} takes ${child} along and leaves another alone at home`);
       }
@@ -302,12 +317,14 @@ describe("given a day on which more people die than one morning has room to bury
 
 describe("given a city at three in the night", () => {
   for (const seed of [1, 2, 3]) {
-    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home, two never in the same one, and whoever is still out works, comes from work or is out late`, () => {
+    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home where it has rooms, two never in the same one, and whoever is still out works, comes from work or is out late, at or from the club or the card room, on the way home from an evening with others (or in a race there, or seeing them home by car), or with no home to go to; the few with work at a night place aside`, () => {
       const state = createCityState(seed, map, PEOPLE);
       const three = tickOfHour(state, 2, 3);
       runTo(state, tickOfHour(state, 1, 20));
       // Asked in the evening: the day's chances at midnight make a criminal, or an honest man of one, who is out already.
       const late = new Set(peopleOf(state).filter((resident) => keepsLateHours(state, resident, state.nextTick)));
+      const jobs = new Map(peopleOf(state).map((resident) => [resident, intAt(state, resident, RESIDENT_INT.work)]));
+      const homes = new Map(peopleOf(state).map((resident) => [resident, intAt(state, resident, RESIDENT_INT.home)]));
       // Out with friends still at one: their evening ends together, maybe with a race to the door of whoever leads, and each goes home from there.
       runTo(state, tickOfHour(state, 2, 1));
       for (const resident of peopleOf(state)) if (intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.friends && ageOf(state, resident, 2) >= ADULT_AGE) late.add(resident);
@@ -317,17 +334,31 @@ describe("given a city at three in the night", () => {
       const taken = new Set<string>();
       const out: string[] = [];
       let home = 0;
+      let unseen = 0;
+      const nightStaff = peopleOf(state).filter((resident) => worksNights(state, resident)).length;
+      expect(nightStaff, "people with work at a night place").toBeLessThan(0.12 * PEOPLE);
       for (const resident of peopleOf(state)) {
         const house = intAt(state, resident, RESIDENT_INT.home);
-        if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0) continue;
+        if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0 || worksNights(state, resident)) continue;
         // Standing about at its door in the street is not being home.
         if (!isThere(state, resident, house, three) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) {
-          const work = intAt(state, resident, RESIDENT_INT.work);
+          // Whoever lost the job at midnight has still been at work.
+          const work = jobs.get(resident) ?? NO_PLACE;
           const works = work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.place) === work || intAt(state, resident, RESIDENT_INT.fromPlace) === work);
-          if (!works && !late.has(resident)) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);
+          const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+          const isNightPlace = [RESIDENT_INT.place, RESIDENT_INT.fromPlace].some((field) => isForAdults(state.venues.venueOf[intAt(state, resident, field)]!));
+          // Whoever moved house at midnight, to marry, set out by when the old one was near enough.
+          const hasReason = isNightPlace || homes.get(resident) !== house || REASONS_TO_BE_OUT.has(purpose);
+          if (!works && !late.has(resident) && !hasReason) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);
           continue;
         }
+        // Just in from an evening out, and not in bed yet.
+        if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.homeward) continue;
         home++;
+        if (!hasRoom(house)) {
+          unseen++;
+          continue;
+        }
         readActivity(state, resident, three / DECISION_HZ, reading);
         expect(reading.code, `resident ${resident}, purpose ${intAt(state, resident, RESIDENT_INT.legPurpose)}`).toBe(ACTIVITY.asleep);
         const beds = map.places[house]!.beds!;
@@ -335,8 +366,8 @@ describe("given a city at three in the night", () => {
         expect(at, `resident ${resident}: beds of that home at the spot she lies`).toHaveLength(1);
         taken.add(`${house} ${at[0]}`);
       }
-      expect(taken.size, "beds slept in").toBe(home);
-      expect(home, "people at home").toBeGreaterThan(0.7 * PEOPLE);
+      expect(taken.size, "beds slept in").toBe(home - unseen);
+      expect(home, "people at home, of those with no work at a night place").toBeGreaterThan(0.7 * (PEOPLE - nightStaff));
       expect(out.join("; "), "still out for no reason").toBe("");
     });
   }

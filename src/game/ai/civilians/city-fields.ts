@@ -22,6 +22,7 @@ import {
   NO_CELL,
   NO_PLACE,
   NO_SEAT,
+  PURSE_MOST,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -40,6 +41,7 @@ import { LEFT_ROOF } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
+import { CARD_DEBT_MOST } from "./society-tenants.ts";
 
 /** The arrays the city's tables are kept and sent in. */
 export type Numbers = Int32Array | Float32Array | Float64Array | Uint16Array | Uint8Array;
@@ -178,8 +180,11 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   funeral: upTo(NEVER_TICK, -1),
   funeralSpot: upTo(MOURNER_SPOTS - 1),
   mournUntil: TICK,
+  purse: upTo(PURSE_MOST, -CARD_DEBT_MOST),
   // The number runs on past the station's cells, at most one a resident.
   cell: { least: NO_CELL, most: (state) => state.capacity - 1 },
+  holds: COUNT,
+  rentMissed: COUNT,
   history: LOG_CODE,
 };
 

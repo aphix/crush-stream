@@ -9,6 +9,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { isLoud } from "./feed-signs.ts";
+import { isForAdults } from "./society-venues.ts";
 
 /**
  * Who is awake in each home: what the open world's night windows read. The society has no sleep state of its own; it has rest. A resident who came home for rest (`legPurpose` rest) dwells there to
@@ -68,19 +69,32 @@ function wakeHourOf(resident: number): number {
   return hour + (rest[hour]! - weight) / (rest[hour]! - rest[hour + 1]!);
 }
 
-function tickAtHour(state: CityState, day: number, hour: number): number {
+/** Whoever works at one of the night places goes to bed, and gets up, this many hours later than she would. */
+const NIGHT_SHIFT_HOURS = 7;
+
+function hoursLater(state: CityState, resident: number): number {
+  const work = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.work]!;
+  return work !== NO_PLACE && isForAdults(state.venues.venueOf[work]!) ? NIGHT_SHIFT_HOURS : 0;
+}
+
+export function tickAtHour(state: CityState, day: number, hour: number): number {
   return Math.ceil(day * TICKS_PER_GAME_DAY + (hour - state.startHour) * TICKS_PER_GAME_HOUR);
+}
+
+/** The day whose evening the night `resident` is in at `tick` begins on, else the next one's. */
+function nightOf(state: CityState, resident: number, tick: number): number {
+  const day = dayOf(tick, state.startHour);
+  return tick < tickAtHour(state, day, wakeHourOf(resident) + hoursLater(state, resident)) ? day - 1 : day;
 }
 
 /** The tick `resident` goes to bed: of the night she is in at `tick`, else of the next one. */
 export function bedTickOf(state: CityState, resident: number, tick: number): number {
-  const day = dayOf(tick, state.startHour);
-  return tickAtHour(state, tick < tickAtHour(state, day, wakeHourOf(resident)) ? day - 1 : day, bedHourOf(resident));
+  return tickAtHour(state, nightOf(state, resident, tick), bedHourOf(resident) + hoursLater(state, resident));
 }
 
 /** The tick she gets up after that night. */
 export function wakeTickOf(state: CityState, resident: number, tick: number): number {
-  return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, wakeHourOf(resident));
+  return tickAtHour(state, nightOf(state, resident, tick) + 1, wakeHourOf(resident) + hoursLater(state, resident));
 }
 
 /** Grown-ups are in at home by midnight, from a bar or a party (`nightOut`) by two; a child this long before bedtime. */
@@ -90,10 +104,9 @@ const WIND_DOWN_TICKS = 20 * TICKS_PER_GAME_MINUTE;
 
 /** The tick `resident` has to be in at home, of the night she is in at `tick` or comes to next. */
 export function homeByTick(state: CityState, resident: number, tick: number, nightOut: boolean): number {
-  const bed = bedTickOf(state, resident, tick);
-  const day = dayOf(bed, state.startHour);
-  if (ageOf(state, resident, day) < ADULT_AGE) return bed - WIND_DOWN_TICKS;
-  return tickAtHour(state, day, nightOut ? NIGHT_OUT_ENDS_HOUR : HOME_BY_HOUR);
+  const day = nightOf(state, resident, tick);
+  if (ageOf(state, resident, day) < ADULT_AGE) return bedTickOf(state, resident, tick) - WIND_DOWN_TICKS;
+  return tickAtHour(state, day, (nightOut ? NIGHT_OUT_ENDS_HOUR : HOME_BY_HOUR) + hoursLater(state, resident));
 }
 
 /** Whether no bedtime calls `resident` home that night: a criminal, whose work it is, and the grown-ups it is a late night for (never one with a small child along). */
@@ -101,7 +114,7 @@ export function keepsLateHours(state: CityState, resident: number, tick: number)
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if ((ints[base + RESIDENT_INT.flags]! & FLAG.criminal) !== 0) return true;
-  const day = dayOf(bedTickOf(state, resident, tick), state.startHour);
+  const day = nightOf(state, resident, tick);
   const age = ageOf(state, resident, day);
   if (age < ADULT_AGE || age >= OLD_AGE || ints[base + RESIDENT_INT.charge] !== NO_PLACE) return false;
   const weekday = weekdayOf(state, day);
@@ -126,6 +139,8 @@ export function isAsleep(state: CityState, resident: number, tick: number): bool
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]! || isOnAir(state, resident, tick)) return false;
+  const later = hoursLater(state, resident);
+  if (later > 0) return sleepsAt(restWeightAt(tick - later * TICKS_PER_GAME_HOUR, state.startHour), resident);
   if (night.tick !== tick || night.startHour !== state.startHour) {
     night.tick = tick;
     night.startHour = state.startHour;
@@ -158,7 +173,7 @@ export function keepNeighboursUp(state: CityState, tick: number): void {
   }
 }
 
-/** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
+/** `out[place]` = the people awake at each home at `tick`, those in a flat at the building it is in (its windows are the building's), 0 at every other place: people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
 export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array): void {
   out.fill(0);
   const ints = state.ints;
@@ -168,10 +183,12 @@ export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array
     const place = ints[base + RESIDENT_INT.place]!;
     if (place === NO_PLACE || tick < ints[base + RESIDENT_INT.arriveTick]! || state.index.kindOf[place] !== PLACE_KIND.home) continue;
     if (isAsleep(state, resident, tick)) continue;
-    if (out[place]! < 255) out[place]!++;
+    const building = state.map.places[place]!.host ?? place;
+    if (out[building]! < 255) out[building]!++;
   }
   const hour = hourOfDay(tick, state.startHour);
   for (let place = 0; place < state.index.placeCount; place++) {
-    if (state.index.kindOf[place] === PLACE_KIND.home && isLoud(state, place, tick, hour)) out[place] = Math.min(255, out[place]! + PARTY_AWAKE);
+    const building = state.map.places[place]!.host ?? place;
+    if (state.index.kindOf[place] === PLACE_KIND.home && isLoud(state, place, tick, hour)) out[building] = Math.min(255, out[building]! + PARTY_AWAKE);
   }
 }

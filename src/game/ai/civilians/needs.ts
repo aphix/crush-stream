@@ -24,6 +24,24 @@ export function needWeight(need: number, hour: number, shiftStart: number): numb
   return sinceWindowOpened < SHIFT_HOURS_BEFORE + SHIFT_HOURS_AFTER ? 1 : WORK_OFF_SHIFT;
 }
 
+/** The rung each need stands on for somebody with no home (`NEED`'s order): food and sleep first, then a quiet corner to be safe in, then company, then work and things of her own. */
+const RUNGS = [0, 0, 3, 2, 3, 1] as const;
+/** The rung of whatever is only for pleasure. */
+export const PLEASURE_RUNG = 2;
+/** A need under this is met. */
+const MET = 0.45;
+/** What stands on the lowest rung pulls so much harder on somebody with no home than on anybody else. */
+const BASE_PULL = 1.7;
+
+export const rungOf = (need: number): number => RUNGS[need]!;
+
+/** How much anything on `rung` counts to somebody with no home whose needs are `needs`: food and sleep more than to others; what is higher in full once every need below it is met, and not at all while one of them is at its worst. */
+export function ladderShare(needs: Float32Array, rung: number): number {
+  let share = rung === 0 ? BASE_PULL : 1;
+  for (let below = 0; below < NEED_COUNT; below++) if (RUNGS[below]! < rung) share *= 1 - Math.max(0, (needs[below]! - MET) / (1 - MET));
+  return share;
+}
+
 /** Writes into `out` the needs at `tick` of a resident whose needs stood as stored in `floats` at `fromTick`, who walked to `arriveTick` and has dwelt since at a place of `dwellKind` (it eases the needs that kind answers while the others keep rising; rest by the less the more drunk she went to bed). */
 export function evolveNeeds(floats: Float32Array, floatBase: number, fromTick: number, arriveTick: number, tick: number, dwellKind: number, out: Float32Array): void {
   const risingTicks = Math.max(0, Math.min(tick, arriveTick) - fromTick);

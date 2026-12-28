@@ -70,7 +70,7 @@ const NEED_WORDS: Readonly<Record<keyof typeof NEEDS, string>> = { rest: "Tired"
 // The cast holds: Object.keys lists exactly the table's keys.
 export const NEED_LABELS: readonly string[] = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).map((need) => NEED_WORDS[need]);
 
-const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby" };
+const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
 
 /** People this far (m) from her count as near. */
 const NEAR_M = 30;

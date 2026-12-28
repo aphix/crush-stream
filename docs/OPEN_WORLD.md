@@ -464,7 +464,7 @@ work, broke (three jobless days), angry and young (`CRIME_LEAN`); criminals give
 at the share those chances settle to. A criminal's table row takes them to a shop, a stoop sitter or a parked car; the brain commits nothing there
 by itself: the host's `CrimeDesk` lists those who have been at the place `CRIME_LAG_TICKS`, and the host raises `EVENT_KIND.crime`. It makes the criminal
 wanted a game day from the tick it happened, fears the corner, angers the clerk or owner, and sends witnesses at their doors to report it or run home.
-`EVENT_KIND.bust` (raised by the police) takes the wanted or fighting resident off the street for `JAIL_TICKS`, clears their crime and fight, and holds them in the police station (`placeByName`; at home on a map without one), their dwell there ending when the jail time is up: they are let out of its door (`decideResident` sends a resident let out of custody away from home straight home, `goHomeFromCustody`).
+`EVENT_KIND.bust` (raised by the police) takes the wanted or fighting resident off the street for as long as `holdTicks` says ("Held, sacked, out of the home"), clears their crime and fight, and holds them in the police station (`placeByName`; at home on a map without one), their dwell there ending when that time is up: they are let out of its door (`decideResident` sends a resident let out of custody away from home straight home, `goHomeFromCustody`).
 Rows (`crimeTick`, `crimeKind`, `crimePlace`, `crimeVictim`, `fightTick`, `fightPartner`, flags) carry it all to peers and the police.
 
 **Crossings** (`society-crossing.ts`, `civilian-signals.ts`): with the city's lights (`CivilianCrowd`'s `signals`: the open world passes them, the tests' fixture maps do not), a walker who comes to a crossing waits at the kerb node until the cars of the street they cross are red and will stay red while they cross (`PedestrianSignals.waitSeconds`, the traffic's own `lightState`), up to `MAX_WAITS` times in a leg; the leg takes that much longer (the waits are in the row: `waitCount`, `waitIndex0..2`, `waitTicks0..2`), and `legPose` holds them at the node while it lasts (`LegPose.waiting`, speed 0). A walker goes against the light with the seeded chance `CROSS_DART_MOST` x the fourth power of their recklessness (thrill against discipline), for each crossing; whoever has her head down over her phone waits at none: one crossing in eight in all, hardly ever the careful.
@@ -478,7 +478,7 @@ walker is knocked down already (`findWalkerStrike`, the `strikeWalker` port), wi
 In 60 % of fights between two civilians, the starter's blow number 2, 3, 4 or 5 (one seeded draw, `STREAM.punch`, per victim and fight: `knockoutBlow`)
 knocks the other out: the host's `findPunches` fells her as a car's knock does (`knockDown` with the striker named: knock, push, then an `alongside` triple), the striker's fight ends (`releaseFightPartner`), and a client
 throws her along the blow from the drawn spots. She is then in hospital and walks home like anyone knocked down.
-Somebody sitting or standing out within `STEP_IN_METRES` may step in (`stepIn`, one a fight): the hot-headed take a side, a friend's or housemate's first, and swing at the other one from beside the two; the generous and steady part them (`fightPartedTick`: no blow lands after it).
+Somebody sitting or standing out within `STEP_IN_METRES` may step in (`stepIn`, one a fight): the hot-headed take a side, a friend's or housemate's first, and swing at the other one from beside the two; the generous and steady part them (`fightPartedTick`: no blow lands after it), if they come from a door within `PART_METRES`: from the next house they would come through both front steps. Nobody is picked for a fight at a funeral.
 One who shoves and is all nerves and no temper runs home instead (`backsDown`), unless drunk. The one who was hit has a black eye for `BLACK_EYE_TICKS`.
 Nobody is set down anywhere for a fight, nor after it. One who has walked on since the push (`EVENT_LEAD_TICKS`) comes back for it in `FIGHT_BACK_TICKS` before the first blow; her walk is held until the time is up (`asideTick`; `legPose` draws her on it) and then goes on from where she stands, the lights ahead asked again (`walkOn`).
 One at a door stays at her own and steps out to the spot, and from there to whatever she does next (`setAside`: the metres between the two in her row, gone over `ASIDE_SECONDS`). One whose other fighter is knocked out or arrested stands there until the time is up. Under-16s (`JOB_AGE`) come to no blows, nor do two who are more than
@@ -490,6 +490,41 @@ With a desktop's 150 residents that is one fight in about 12 minutes from 8 to 2
 
 A bust, knock or jaywalk arrest hides its resident from the event's tick for its whole window on every peer: the step that applies it never lets them back early, since a mirror
 that only applies the worker's answers never runs that step.
+
+## Upper floors, cellars and the night (`ai/civilians/society-tenants.ts`, `society-street.ts`)
+
+- **A place inside a building.** `UNITS` (`openworld-programme.ts`) lists the homes and trades inside the shops' buildings: 36 flats, one on every floor over a shop, bar, cafe or office that nothing else has, and five others. Each is a place of its own (`Place.host`, the building's number, and `level`) with a street door at the end of the building's front; its footprint, walls and rooms are the building's, so the walker's solids, the look panel and the shop signs skip it.
+- **Who lives there.** A flat takes two (`FLAT_CAPACITY`), a house six. Homes fill from the middle of the neighbourhood outward, the flats first with a house at every `HOUSE_EVERY`th turn for the families (`MapIndex.homesByRank`), so a small city lives close together and nearly every flat is let; a mover takes one of the next empty ones. The imagined households that light the empty houses (`society-households.ts`) have no flats: a shop's upper windows are lit when somebody who is simulated is in and awake.
+- **Adults only.** The club, the card room and the house with the red lamp carry `adults` in `VENUES`. `admits` is the one rule: `planLeg` gives nobody under 18 a way there, `findWorkplace` no job, and a child is not taken along (`childToTake`).
+- **The club** (The Pit, the cellar of the auto shop, 21 to 4). Whoever loves thrills queues along the rope (`clubQueue`), is let in or turned away (drunk, in debt at cards, or a face that does not fit) and dances; friends out for the evening go on there too. Its bass is the party layer of the background sound, at `MUSIC_OF` of its loudness.
+- **The card room** (behind a plain steel door at the laundry, 20 to 4). A knock, then a table for `CARD_PLAYERS`, staff counted. The house wins the more often; a stake won or lost goes to the purse (`RESIDENT_INT.purse`, in evenings at cards), and work pays off what is owed. On `RAID_SHARE` of the nights with `RAID_LEAST` or more in the room at 23, a neighbour phones the police and everybody runs, wanted for `gambling`: from there the law is the law's.
+- **The red lamp door** (over the barber's, 19 to 3). People with no partner go in and come out. Nothing more is modelled, shown or said.
+- **The studio** (the Lofts' top floor, 11 to 23). Its big window is lit while somebody is in; every third evening a board says OPEN STUDIO TONIGHT, and people come up to look. Whoever works there has paint on the clothes (`MARK.paint`).
+- **Night shifts.** Whoever works at one of the three goes to bed and gets up `NIGHT_SHIFT_HOURS` later than everybody else, and sleeps by day (`society-awake.ts`).
+- **The one at the door.** While the club or the card room is open one of its staff stands outside to the end of his shift (`keepDoor`).
+- **A night of games.** The less disciplined under 50 often ask friends in instead of out (`GAMER`, `GROUP.gamers`): the others come to that home and they play until some time after midnight (`GAMES_END`), a blue light flickers in its window from dusk till they stop, pizza boxes are at the door the next day and everybody is exhausted.
+- **No home.** The shelter is a door at the church. One in fifty begins there; later whoever cannot pay the rent and is taken in by nobody (`society-money.ts`). By day they collect cans and bottles for the deposit (the litter is gone where they have been) or sit by a shop's door on a crate, where the generous who pass give change, and at a coffee shop something hot; at night they sleep in the shelter, in the doorway of a shut shop, or on a bench in the park (`cueBench`). One `RENT` put by with a job, or `DEPOSIT_RENTS` of them without one, gives a home again the next morning (`findHome`).
+
+## Held, sacked, out of the home, and back (`ai/civilians/society-custody.ts`, `society-money.ts`, `society-hunger.ts`)
+
+Each step follows from the one before; none is drawn for its own sake.
+
+- **Held.** `isHeld` and `cellOf` answer for everybody, from the arrest until she is let out; the cell (the lowest free one) is kept in her row. A hold is one stay: from `arriveTick` to `nextDecisionTick`. How long depends on what she did (`HOLD_DAYS`), how often she was held before, and whether she ran or fought (`RAN_DAYS`), at most `HOLD_DAYS_MOST` days; a first small thing is `JAIL_TICKS`, and so is anything for a parent whose children nobody could take. A hold of days ends at nine in the morning, so she is seen walking home. Her children stay with the nearest who has room and come back when she does.
+- **Sent away.** The `AWAY_HOLDS`th hold is one night; then she is taken to a bus stop at the edge of the map and is gone for `AWAY_DAYS` or more. Her home and her job are gone. She counts as alive, and comes back by the stop she left from; one in four (`STAYS_ON`) stays as long again.
+- **Not at work.** Each morning whoever missed a shift in a cell is judged by the boss (`judgeAbsence`): the more shifts and the lower the post, the likelier the sack; a generous boss who is not strict and a disciplined worker make it less likely. The place is filled as any other.
+- **Rent.** `purse` is what somebody has put by, in coins: a shift brings `WAGE`, a pension `PENSION`, and what is above the week's rent is saved by thrift. Every home pays `RENT` once in `RENT_DAYS` days, each on its own day, out of what its grown-ups have together. Without it they get a warning (THE RENT IS LATE on the door) and `DAYS_ALLOWED` days; then whoever has no child there is out. A relative or a friend with room and rent of their own takes them in first (`hostFor`).
+- **Without a home** the same needs are weighed from the bottom up (`RUNGS`, `ladderShare` in `needs.ts`): food and sleep pull `BASE_PULL` times as hard as on others, and safety, company, then work and errands count only as far as what stands below them is met.
+- **Food** comes from the shelter's soup (`SOUP_HOURS`), change and bottles, a kitchen's back door in its last hour where somebody generous is at work (`closingKitchen`; the two know each other better each time, and she comes back there), a bin with something in it, or a shop without paying. Whoever is caught may not mind: with no home, and having been in a cell before, `RATHER_IN` of them do not run (`wantsCell`).
+
+Thirty game days in plain Node, three seeds each, with **everybody arrested who commits a crime** (the police of the game catch fewer):
+
+| People | Held at noon, mean (most) | Longest hold | Sacked for it | Evicted | Taken in | Sent away | No home, first day | No home, day 30 |
+|---|---|---|---|---|---|---|---|---|
+| 60 | 0 to 0.4 (1) | 3.4 days | 0 | 0 | 1 to 3 | 0 | 1 | 0 |
+| 150 | 0.5 to 1.2 (4) | 6.4 days | 1 to 2 | 2 to 4 | 3 to 6 | 0 to 1 | 3 | 0 to 1 (0.7 %) |
+| 300 | 1.6 to 2.1 (6) | 6.3 days | 5 to 11 | 1 to 3 | 7 to 8 | 0 | 6 | 1 to 3 (1.0 %) |
+
+The aim for the second pass: at 150 people somebody loses the flat about once in a game week; it is once in about eleven days now. The knob for it is `WAGE`.
 
 ## What a client sees of the host's scenes
 
@@ -582,7 +617,7 @@ milliseconds a frame at 50, 150 and 300 civilians. A look word that is all ones 
 Every line of a person's feed can be seen by walking past: a **sign** at a place (a banner, bin bags at the kerb, a mast on a roof), a **mark** on the body (a black eye, a bandage, an arm in plaster, mourning clothes) or an **act** at the end of a walk. `LOG_SHOWN` and `WALK_SHOWN` are the closed lists: a new life event, need or purpose without a row there does not compile, and a row that shows nothing fails `feed-signs.test.ts`.
 
 - **A sign is a reading.** `logHistory` hands each new line to `raiseFeedSigns`, which writes the sign, the spot and the tick it comes down into the city's state (`signOf`, `signUntil`: a slot for each of the 13 `SIGN_SPOTS` of each place). `SIGNS` in the spine says for each sign its words, its spot, how many game hours it stands and in which hours of the day it is seen. No draw is made for it: gender and traits decide where a row asks for them. A later sign takes the spot of an earlier one, except that a sign the neighbours answer to is never replaced by one they do not (washing does not end a party).
-- **Two stand for good:** the pirate radio's mast and dish on Dee's roof (its red lamp and its ON AIR board are lit after each broadcast that somebody complains of) and Sal's pigeon coop. FOR RENT hangs on a home whose last people moved out.
+- **Some stand for good:** the doors, neon and lamp of the flats and trades in the shops' buildings (`TRADE_SIGNS`), the pirate radio's mast and dish on Dee's roof (its red lamp and its ON AIR board are lit after each broadcast that somebody complains of) and Sal's pigeon coop. FOR RENT hangs on a home whose last people moved out.
 - **The neighbours answer.** Whoever wants company or a row picks, among the homes in reach, one whose sign asks for it (`SIGN_CALL`): a visit after a birth, a wedding, a death, a homecoming, a move or good news at work, a row at the door of a party. At eleven at night a party keeps everyone at home within 25 m of it up (`keepNeighboursUp`): the line `keptAwake`, an angry mood, TURN IT DOWN in the window.
 - **Light and music.** A house with a party counts three more people awake, so its windows are lit. The music is the eighth layer of the background sound (`party`, `ambient-loops.ts`): a kick and a bass note, what a brick wall lets through, under a murmur. At nine in the evening the background at the door is 5 dB louder, at half the music (eight metres off) 2 dB, past 60 m unchanged.
 - **Every machine alike.** The signs are computed by the brain from the rows, so a client that replays the host's log has the same ones; the worker sends the changed slots with each tick (`TickAnswer.signs`).
@@ -632,6 +667,17 @@ In the real engine (High, Tasker Street, seed 1, the same frame with the signs h
 | ran home from trouble | she runs home | shopping dropped on the sidewalk (the place, sidewalk, 4 h) |
 | was arrested | cuffed and led away | a sign in the window: FREE HER (home, window, 24 h); a sign in the window: FREE HIM (home, window, 24 h) |
 | was let out of custody | she walks home | a banner: WELCOME HOME (home, front wall, 24 h) |
+| has a parent home again out of custody | the child walks home | a banner: WELCOME HOME (home, front wall, 24 h) |
+| lost the job for not turning up | nothing | a sign in the window: HELP WANTED (the place), a box of desk things on the step (home) |
+| kept the job after days in a cell | she goes to work | nothing more |
+| had to let somebody go | nothing | a sign in the window: HELP WANTED (the place) |
+| could not pay the rent | nothing | a notice on the door: THE RENT IS LATE (home, 168 h) |
+| took somebody in | they talk | nothing more |
+| was given what a kitchen had left | waits by the door, cheers | nothing more |
+| gave what the kitchen had left | stands with them | nothing more |
+| ate out of a bin | bends into it | a tipped bin (the place) |
+| was sent to the regional jail | is taken to a bus stop | a banner at home: FREE HER or FREE HIM |
+| came back from the regional jail | walks in from the stop | a banner: WELCOME HOME |
 | got into a fight | the fight | a black eye (on the body); swinging a punch (the act) |
 | fought a stranger | the fight | a black eye (on the body) |
 | fought someone on foot | the fight | a black eye (on the body) |

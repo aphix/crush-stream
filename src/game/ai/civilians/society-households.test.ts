@@ -14,7 +14,8 @@ const RESIDENTS = 60;
 const DAYS_IN = 5;
 const HOURS_ON_A_CLOCK = 24;
 const map = buildOpenWorldMap(layOutLots());
-const homes = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [index] : []));
+/** The houses: a flat over a shop, and the shelter, have nobody but the people who are simulated. */
+const homes = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.home && place.host === undefined ? [index] : []));
 
 /** The society and its households. */
 type City = { state: CityState; households: ImaginedHouseholds };

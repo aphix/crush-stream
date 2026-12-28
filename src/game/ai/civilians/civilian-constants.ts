@@ -168,9 +168,15 @@ export const RESIDENT_INT = {
   funeral: 101,
   funeralSpot: 102,
   mournUntil: 103,
-  /** CityServices. The cell she is in while she is held (`cellOf`), -1: none. */
-  cell: 104,
-  history: 105,
+  /** What she has put by (over 0) or owes at cards (under 0), in coins (`RENT`, `PURSE_MOST`). */
+  purse: 104,
+  /** The cell she is in while she is held (`cellOf`), -1: none. */
+  cell: 105,
+  /** How often she has been held for something she did (`holdTicks`). */
+  holds: 106,
+  /** For how many days her household has been behind with the rent (`collectRents`). */
+  rentMissed: 107,
+  history: 108,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
@@ -324,9 +330,9 @@ export const MIN_SPARE_SLOTS = 6;
 export const BIRTH_CAP_SHARE = 0.1;
 export const MOVE_IN_AGE_MIN = 18;
 export const MOVE_IN_AGE_MAX = 45;
-/** Start population: adults 18-70; a couple in half of the households of two or more; the rest of a family are children under 16. */
+/** Start population: adults of every age a life has, or all grow old at once; a couple in half of the households of two or more; the rest of a family are children under 16. */
 export const ADULT_AGE_MIN = 18;
-export const ADULT_AGE_MAX = 70;
+export const ADULT_AGE_MAX = 79;
 export const ADULT_AGE_RANGE = ADULT_AGE_MAX - ADULT_AGE_MIN;
 export const CHILD_AGE_LIMIT = ADULT_AGE;
 export const COUPLE_SHARE = 0.5;
@@ -337,6 +343,8 @@ export const PARENT_AGE_MAX = 55;
 export const PARTNER_AGE_GAP = 8;
 /** A home takes this many people before a mover looks elsewhere. */
 export const HOME_CAPACITY = 6;
+/** A flat has one double bed. */
+export const FLAT_CAPACITY = 2;
 /** Jobs: from this age; the share of adults employed at the start; retirement; a floor area per job (m2, a counter or a desk) and the least and most a place employs. */
 export const JOB_AGE = ADULT_AGE;
 export const EMPLOYMENT_RATE = 0.75;
@@ -373,6 +381,8 @@ export const LAST_BIRTH_AGE = 45;
 export const PARTNER_YEARS = 15;
 /** No baby is conceived while the under-age are over this share of the city: past it the school fills and the streets empty of grown-ups. */
 export const CHILDREN_SHARE_MAX = 0.24;
+/** While a larger share of the people is old, there are jobs and homes for younger ones: they move in though the city is as full as it was made for. */
+export const OLD_SHARE_MAX = 0.24;
 /** The chance a day that a grown child of this age moves out of the parents' home. */
 export const LEAVE_HOME_AGE = 20;
 export const LEAVE_HOME_CHANCE = 0.15;
@@ -450,8 +460,15 @@ export const HOUR_WEIGHTS = [
 /** A place with opening hours weighs this much outside them. */
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
+/** A home's rent for a week, in coins. */
+export const RENT = 12;
+/** What a room asks of somebody without a job or an address: so many rents at once. */
+export const DEPOSIT_RENTS = 3;
+/** The most coins anybody has put by. */
+export const PURSE_MOST = DEPOSIT_RENTS * RENT;
+
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, roof: 70, pets: 80, cell: 90 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

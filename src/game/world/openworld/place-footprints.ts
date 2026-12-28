@@ -20,7 +20,7 @@ export class PlaceFootprints {
   private readonly rows: number;
 
   constructor(places: readonly Place[], margin: number) {
-    const inside = places.filter((place) => place.doorNode >= 0);
+    const inside = places.filter((place) => place.doorNode >= 0 && place.host === undefined);
     this.frame = new Float64Array(inside.length * STRIDE);
     const reach = new Float64Array(inside.length);
     let minX = Infinity;
