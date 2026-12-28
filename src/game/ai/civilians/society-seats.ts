@@ -118,6 +118,13 @@ export function claimStand(state: CityState, resident: number, place: number, cl
   return false;
 }
 
+/** Whether she is in `place` as its staff: it employs her, and she holds no customer's seat or spot there. One hired where she sits (the jobs go round at midnight) stays a customer until she leaves: read as staff, her stool's number made a clerk's spot that does not exist. */
+export function isStaffIn(state: CityState, resident: number, place: number): boolean {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const spot = state.ints[row + RESIDENT_INT.seat]!;
+  return state.ints[row + RESIDENT_INT.work] === place && (spot === NO_SEAT || spot >= state.venues.seatCount[place]! + state.venues.standCount[place]!);
+}
+
 /** Frees the seat or standing spot a resident holds at the place they are at (their row's place), if any. */
 export function releaseSeat(state: CityState, resident: number): void {
   const row = resident * RESIDENT_INT_STRIDE;

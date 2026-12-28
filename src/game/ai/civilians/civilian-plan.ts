@@ -60,7 +60,7 @@ import { crimeKindOf } from "./society-crime.ts";
 import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
 import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
 import { clearWaits, planWaits } from "./society-crossing.ts";
-import { claimSeat, claimStand, releaseSeat } from "./society-seats.ts";
+import { claimSeat, claimStand, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { placeNow } from "./civilian-leg.ts";
@@ -291,7 +291,7 @@ function leftSpotOf(state: CityState, resident: number, place: number, tick: num
   if (state.map.places[place]!.aisle === undefined || tick < ints[base + RESIDENT_INT.arriveTick]! || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return NO_SEAT;
   if (ints[base + RESIDENT_INT.nextDecisionTick] === ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) return LEFT_DOOR;
   const held = ints[base + RESIDENT_INT.seat]!;
-  const worker = ints[base + RESIDENT_INT.work] === place;
+  const worker = isStaffIn(state, resident, place);
   if (ints[base + RESIDENT_INT.species] !== SPECIES.person || (!worker && !isCounterVenue(state.venues.venueOf[place]!))) return NO_SEAT;
   AISLE_WALK[WALK.stay] = (ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
   if (!planRoom(state, resident, place, worker, held)) return NO_SEAT;

@@ -40,7 +40,7 @@ import { isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
-import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
+import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { VENUE, isCounterVenue, isOutdoorPurpose } from "./society-venues.ts";
 
@@ -516,7 +516,7 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
 
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const venue = state.venues.venueOf[place]!;
-  const worker = intAt(state, resident, RESIDENT_INT.work) === place;
+  const worker = isStaffIn(state, resident, place);
   if (!worker && !isCounterVenue(venue)) return;
   const spot = intAt(state, resident, RESIDENT_INT.seat);
   const { seatCount } = state.venues;
