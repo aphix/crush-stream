@@ -457,7 +457,7 @@ export class Leap {
   }
 
   private fly(dt: number, heading: number, asked: number): number {
-    const { at, speed } = this;
+    const { speed } = this;
     if (asked > 0 && this.kind !== LEAP.fall) {
       const pace = Math.max(Math.min(asked, HOP_ON), this.level);
       const gapX = detSin(heading) * pace - speed[0]!;
