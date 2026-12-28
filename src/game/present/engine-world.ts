@@ -15,6 +15,7 @@ import { SANDBOX_SKY } from "./sky-procedural.ts";
 import type { FxTier } from "./engine-post.ts";
 import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { SHADOW_LEVELS, type ShadowLevel } from "./player-quality.ts";
+import type { Weather } from "../world/openworld/weather.ts";
 
 /** The sandbox's asphalt disc: its UVs span this many metres (its texture repeats 18 times across). */
 const STAGE_DIAMETER = 96;
@@ -378,7 +379,10 @@ export class WorldStage {
   private readonly fill: THREE.DirectionalLight;
   private readonly scene: THREE.Scene;
   night = false;
+  /** The player's Wet switch: on, the ground is wet through whatever the weather. */
   wet = false;
+  /** The open world's weather as drawn now (`setWeather`), null outside it. */
+  private weather: Weather | null = null;
   /** Share of the full DAY → NIGHT darkening that night applies (sky, ambient, sun, fill, env, smoke). At 1 the
    * owner found night too dark; 0.62–0.83 is the agreed range. The lamp heads always glow at full night strength. */
   nightDepth = 0.72;
@@ -605,6 +609,12 @@ export class WorldStage {
     this.apply();
   }
 
+  /** The open world's weather, null as the course is left. The object is kept and read again on every relight. */
+  setWeather(now: Weather | null): void {
+    this.weather = now;
+    this.apply();
+  }
+
   /** A knocked-over pole's light pool goes out with it. */
   syncPools(poles: readonly { group: THREE.Group; intact: boolean }[]): void {
     if (!this.night) return;
@@ -676,7 +686,7 @@ export class WorldStage {
     // No bloom at these tiers: the ground pool is a lamp's only spill.
     lampPool.opacity = Math.min(1, LAMP_POOL_OPACITY * (cycling ? lamps : 1) * (this.skyTier === "off" || this.skyTier === "minimal" ? NO_BLOOM_POOL_GAIN : 1));
     // Wet is a satin sheen on the dry albedo, not the old mirror whose glare band lit the ground 35 % over dry: the classed shaders read this one uniform.
-    MATERIAL_WET.value = this.wet ? 1 : 0;
+    MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);
     this.groundMat.roughness = GROUND_ROUGHNESS;
     this.groundMat.metalness = GROUND_METALNESS;
   }

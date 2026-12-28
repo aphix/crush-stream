@@ -915,6 +915,7 @@ export class CrashEngine extends EngineGarage {
         this.stage.setDayHour(hour);
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
+      drawWeather: (now) => this.stage.setWeather(now),
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
