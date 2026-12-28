@@ -44,44 +44,41 @@ function meet(one: number, two: number, seconds: number): { near: number; crushe
   return seen;
 }
 
+/** A car on call sets off a street before one crossing of the city, on the `from` side of it, for a space on the `to` side; its id. */
+function send(from: keyof typeof HEADING, to: keyof typeof HEADING, options: { urgent?: boolean; ambulance?: boolean }): number {
+  const traffic = engine["openWorld"]["traffic"];
+  must(traffic, "the city has traffic");
+  const { parkingSpots: spots } = traffic;
+  const { network } = traffic["context"];
+  const [column, row] = [1, 1];
+  const free = (lane: number, first: number): number => {
+    let spot = spots.laneStart[lane]! + first;
+    while (!traffic.spotIsFree(spot)) spot++;
+    return spot;
+  };
+  const start = junctionIndex(network, column - HEADING_DX[HEADING[from]]!, row - HEADING_DZ[HEADING[from]]!);
+  const trip = traffic.spawnDrivenCar(-1, free(start * HEADING_COUNT + HEADING[from], 3), free(junctionIndex(network, column, row) * HEADING_COUNT + HEADING[to], 5), options);
+  must(trip, `a car sets off from the ${from}`);
+  trip.onCall = true;
+  return trip.index;
+}
+
 describe("given two cars that no light holds, coming to one crossing from the side", () => {
   // mutation: sed -i 's/^    if (this.urgent\[slot\] === 1) order.ask(.*$//' src/game/ai/openworld-traffic/mover-fleet.ts
-  it("when they are the two patrol cars of city 7, which set out as it starts and are at the crossing five seconds later, then neither is crushed (they hit each other at 6 m/s)", () => {
-    startCity(7);
+  it("when they are two patrol cars on call, the one with the shorter way 3.2 seconds later, then neither is crushed (they hit each other)", () => {
+    startCity(1);
     runSeconds(engine, 0.3);
-    const patrol = engine["live"]().flatMap((car, id) => (car.style.id === "police" && !car.stored ? [id] : []));
-    const near: number[] = [];
-    for (const [at, one] of patrol.entries())
-      for (const two of patrol.slice(at + 1)) {
-        startCity(7);
-        const seen = meet(one, two, 7);
-        near.push(seen.near);
-        expect(seen.crushed, `cars ${one} and ${two}: crushed at (s)`).toBe(Infinity);
-      }
-    expect(Math.min(...near), "control: two of them are at a crossing together (m)").toBeLessThan(TOGETHER_M);
+    const first = send("west", "west", { urgent: true });
+    runSeconds(engine, 3.2);
+    const seen = meet(first, send("north", "north", { urgent: true }), 9);
+    expect(seen.near, "control: they are at the crossing together (m)").toBeLessThan(TOGETHER_M);
+    expect(seen.crushed, "crushed at (s)").toBe(Infinity);
   });
 
   // mutation: sed -i 's/^    if (this.urgent\[slot\] === 1) order.ask(.*$//' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when a patrol car on call and the ambulance come to it, the ambulance two seconds sooner, then neither is crushed (they hit each other)", () => {
     startCity(1);
     runSeconds(engine, 0.3);
-    const traffic = engine["openWorld"]["traffic"];
-    must(traffic, "the city has traffic");
-    const { parkingSpots: spots } = traffic;
-    const { network } = traffic["context"];
-    const [column, row] = [1, 1];
-    const free = (lane: number, from: number): number => {
-      let spot = spots.laneStart[lane]! + from;
-      while (!traffic.spotIsFree(spot)) spot++;
-      return spot;
-    };
-    const send = (from: keyof typeof HEADING, to: keyof typeof HEADING, options: { urgent?: boolean; ambulance?: boolean }): number => {
-      const start = junctionIndex(network, column - HEADING_DX[HEADING[from]]!, row - HEADING_DZ[HEADING[from]]!);
-      const trip = traffic.spawnDrivenCar(-1, free(start * HEADING_COUNT + HEADING[from], 3), free(junctionIndex(network, column, row) * HEADING_COUNT + HEADING[to], 5), options);
-      must(trip, `a car sets off from the ${from}`);
-      trip.onCall = true;
-      return trip.index;
-    };
     const ambulance = send("west", "west", { ambulance: true });
     runSeconds(engine, 2);
     const seen = meet(send("south", "east", { urgent: true }), ambulance, 8);

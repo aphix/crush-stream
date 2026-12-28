@@ -612,7 +612,8 @@ function standingCivilianInSight(r: Room): { c: number; eye: Point } {
     for (let c = 0; c < poses.count; c++) {
       const idle = poses.shown[c] === 1 && guest.poses.shown[c] === 1 && poses.speed[c] === 0 && poses.activity[c] === ACTIVITY.none;
       const eye = idle && guest.state.ints[c * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person ? eyeAcross(r, c) : null;
-      if (eye === null) continue;
+      // Somebody who stands before her would take the shot that names nobody.
+      if (eye === null || isCovered(r, eye, c)) continue;
       standAt(r, "guest", eye.x, eye.z);
       if (poses.shown[c] === 1 && poses.speed[c] === 0) return { c, eye };
     }
