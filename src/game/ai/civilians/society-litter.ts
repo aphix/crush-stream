@@ -21,9 +21,8 @@ import {
   SPECIES,
   STREAM,
 } from "./civilian-constants.ts";
-import { drawnAt } from "./civilian-aside.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { boardTicks, legPose } from "./civilian-leg.ts";
+import { boardTicks } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -224,7 +223,7 @@ function setHands(state: CityState, resident: number, tick: number, what: number
 }
 
 /** Whether `resident` holds a spot of a place in the open to stay on. */
-function isOnSpot(state: CityState, resident: number): boolean {
+export function isOnSpot(state: CityState, resident: number): boolean {
   return intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) !== PURPOSE.busAway && state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.openAir !== undefined;
 }
 
@@ -273,9 +272,8 @@ export function holdOnSpot(state: CityState, resident: number, what: number): vo
   if (what > 0) setHands(state, resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick) + 1, what);
 }
 
-/** The tick her hands were set to (`RESIDENT_INT.handTick`) has come: on her way, or on her spot at a place in the open. */
+/** The tick her hands were set to (`RESIDENT_INT.handTick`) has come: on her way, or on her spot at a place in the open; `state.pose` is where she is. */
 export function handsDue(state: CityState, resident: number, tick: number): void {
-  if (!legPose(state, resident, tick / DECISION_HZ, state.pose) && !(isOnSpot(state, resident) && drawnAt(state, resident, tick / DECISION_HZ, state.pose))) return;
   const { x, z } = state.pose;
   const what = intAt(state, resident, RESIDENT_INT.handWhat);
   if (what > 0) {

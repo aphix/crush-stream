@@ -173,7 +173,7 @@ function graveyardSpots(graveyard: Place): Spot[] {
 
 /** The bus stop's shelter, from its middle (`Place.doorX`) and its back panel's line (`Place.doorZ`): the bench's seats along it and out from the panel, those who stand past its west end, and the way round either end, by the curb at the east one. */
 const SHELTER = { bench: [-1.05, -0.35, 0.35, 1.05], benchOut: 0.33, benchTop: BENCH_TOP, beforeBench: 0.85, end: 2.55, inside: 1.6, behind: 0.5, curb: 1.35 } as const;
-const STOP_LINE = { from: -3.1, out: 0.6, along: [0, 1.5, 2.3, 3.1, 3.9] } as const;
+const STOP_LINE = { from: -3.1, before: 0.6, along: [0, 1.5, 2.3, 3.1, 3.9] } as const;
 
 function busStopSpots(stop: Place): Spot[] {
   const at = (along: number, out: number): Point => [stop.doorX + along, stop.doorZ - out];
@@ -184,7 +184,7 @@ function busStopSpots(stop: Place): Spot[] {
   });
   const line = STOP_LINE.along.map((along) => {
     const x = STOP_LINE.from - along;
-    return standing(...at(x, STOP_LINE.out), NORTH, 0, [at(0, -SHELTER.behind), at(x, -SHELTER.behind)]);
+    return standing(...at(x, STOP_LINE.before), NORTH, 0, [at(0, -SHELTER.behind), at(x, -SHELTER.behind)]);
   });
   return [...bench, ...line];
 }
