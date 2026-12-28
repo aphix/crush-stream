@@ -911,6 +911,7 @@ export class CrashEngine extends EngineGarage {
         ridden: (id) => this.desk.isRidden(id),
         hasGuest: () => this.netSeats.size > 0,
         roped: (id) => this.world.tethers.holdsCar(id),
+        cables: (out) => this.world.tethers.spans(this.live(), out),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
         markPolice: (from, count) => this.setPolice(from, count),

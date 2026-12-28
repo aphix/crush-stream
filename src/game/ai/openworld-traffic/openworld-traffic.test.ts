@@ -1828,6 +1828,8 @@ describe("given cars of the traffic held still in view for longer than they are 
   const HELD_S = 100;
   const SETTLED_S = 25;
   const GAP_S = 3;
+  /** Nobody stands longer than this at one spot: two game hours. */
+  const LONGEST_WAIT_S = 120;
 
   function lane(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
     const field = quietField();
@@ -1837,8 +1839,23 @@ describe("given cars of the traffic held still in view for longer than they are 
     traffic.setWalkers(walkers);
     const clock = new Clock();
     const first = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
-    runSeconds(field, traffic, clock, 6);
+    runSeconds(field, traffic, clock, 4);
     return { field, traffic, clock, first: first.index, walkers };
+  }
+
+  /** Runs `seconds` and tells of cars `ids` whether one was ever put away, and the longest (s) each stood within 3 m of one spot. */
+  function watchHeld(run: { field: FakeField; traffic: OpenWorldTraffic; clock: Clock }, ids: number[], seconds: number): { putAway: boolean; stood: number[] } {
+    const seen = { putAway: false, stood: ids.map(() => 0) };
+    const from = ids.map(() => ({ x: Infinity, z: 0, at: 0 }));
+    runSeconds(run.field, run.traffic, run.clock, seconds, () => {
+      for (const [at, id] of ids.entries()) {
+        const { x, z } = run.field.cars[id]!.group.position;
+        seen.putAway ||= run.field.cars[id]!.stored;
+        if (hypot2(x - from[at]!.x, z - from[at]!.z) > 3) from[at] = { x, z, at: run.clock.seconds };
+        if (!run.traffic.isEmptyCar(id)) seen.stood[at] = Math.max(seen.stood[at]!, run.clock.seconds - from[at]!.at);
+      }
+    });
+    return seen;
   }
 
   /** How far (m) car `id` moved over `seconds`, after `SETTLED_S` of braking. */
@@ -1863,7 +1880,7 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(farthest, "metres it got along the street").toBeGreaterThan(AHEAD_M + 10);
   });
 
-  it("when somebody stands on the other side of the street beside a car nobody drives for 100 s, then the mover behind it is not towed in view: it waits, and goes round when he has gone", () => {
+  it("when somebody stands on the other side of the street beside a car nobody drives, then the mover behind it waits, and goes round when he has gone within a game hour; when he stays, it turns back within two and is never put away in view", () => {
     const run = lane();
     const body = run.field.cars[run.first]!;
     const { laneOffset } = run.traffic["context"].network;
@@ -1873,10 +1890,19 @@ describe("given cars of the traffic held still in view for longer than they are 
     run.walkers.z[0] = aheadZ - 2 * laneOffset * detSin(body.yaw);
     run.walkers.count = 1;
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
-    expect(movedWhile(run, [run.first], HELD_S)[0], "metres it moved while he stood there").toBeLessThan(1);
+    expect(movedWhile(run, [run.first], 60 - SETTLED_S)[0], "metres it moved in the first game hour he stood there").toBeLessThan(1);
     run.walkers.count = 0;
     expect(movedWhile(run, [run.first], HELD_S / 4)[0], "metres it got once he had gone").toBeGreaterThan(AHEAD_M / 2);
     expect(body.stored, "it was put away").toBe(false);
+    const other = lane();
+    const held = other.field.cars[other.first]!;
+    other.field.cars[0]!.stand(aheadX, aheadZ, held.yaw);
+    other.walkers.x[0] = run.walkers.x[0]!;
+    other.walkers.z[0] = run.walkers.z[0]!;
+    other.walkers.count = 1;
+    const seen = watchHeld(other, [other.first], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "with him there for good: it was put away").toBe(false);
+    expect(seen.stood[0], "with him there for good: seconds it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
   });
 
   it("when a player's car stands at the stop bar in front of a mover that is to turn right there, then the mover goes straight on round it at the green and still parks where it was going", () => {
@@ -1900,14 +1926,16 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(farthestEast, "how far east it went: over the junction").toBeGreaterThan(network.junctionX[junction]! + 20);
   });
 
-  it("when a mover is held 100 s behind a car nobody drives that stands across the road, then it is towed: a jam that a person does not hold and no way leads round is not waited out in view", () => {
+  it("when a car nobody drives stands across the road in front of a mover, then the mover turns back within two game hours and is never put away in view (it was towed after a minute and a half)", () => {
     const run = lane();
     const body = run.field.cars[run.first]!;
     run.field.cars[0]!.stand(body.group.position.x + detSin(body.yaw) * AHEAD_M, body.group.position.z + detCos(body.yaw) * AHEAD_M, body.yaw + Math.PI / 2);
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S);
-    expect(movedWhile(run, [run.first], 1)[0], "control: it stands behind the parked car").toBeLessThan(0.5);
-    const [moved] = movedWhile(run, [run.first], HELD_S);
-    expect(moved, "metres it moved while held: gone from where it stood").toBeGreaterThan(AHEAD_M / 2);
+    const { x, z } = body.group.position;
+    const seen = watchHeld(run, [run.first], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "it was put away").toBe(false);
+    expect(seen.stood[0], "seconds it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+    expect(hypot2(body.group.position.x - x, body.group.position.z - z), "metres from where it stood").toBeGreaterThan(AHEAD_M / 2);
   });
 
   it("when such a mover has a cable on it, then it is not towed away from the hook", () => {
@@ -2092,7 +2120,7 @@ describe("given cars of the traffic held still in view for longer than they are 
     expect(traffic.setCarDoor(RESIDENT, 1), "her door").toBe(false);
   });
 
-  it("when a mover is queued behind a mover a walker holds, then neither is towed in view in 100 s", () => {
+  it("when a mover is queued behind a mover a walker holds, then both wait a game hour for him, both turn back within two, and neither is ever put away in view", () => {
     const run = lane();
     const lead = run.field.cars[run.first]!;
     const second = run.traffic.spawnDrivenCar(4, run.traffic.nearestSpot(HOME.x, HOME.z), run.traffic.nearestSpot(WORK.x, WORK.z))!;
@@ -2100,9 +2128,264 @@ describe("given cars of the traffic held still in view for longer than they are 
     run.walkers.z[0] = lead.group.position.z + detCos(lead.yaw) * AHEAD_M;
     run.walkers.count = 1;
     runSeconds(run.field, run.traffic, run.clock, SETTLED_S + 3 * GAP_S);
-    const moved = movedWhile(run, [run.first, second.index], HELD_S);
-    expect(moved[0], "the leader stayed").toBeLessThan(1);
-    expect(moved[1], "the car queued behind him stayed").toBeLessThan(1);
+    const moved = movedWhile(run, [run.first, second.index], 60 - SETTLED_S);
+    expect(moved[0], "the leader stayed for a game hour").toBeLessThan(1);
+    expect(moved[1], "and the car queued behind him").toBeLessThan(1);
+    const seen = watchHeld(run, [run.first, second.index], 2 * LONGEST_WAIT_S);
+    expect(seen.putAway, "one was put away").toBe(false);
+    expect(Math.max(...seen.stood) + 60 - SETTLED_S, "seconds the longer of the two stood at one spot").toBeLessThan(LONGEST_WAIT_S + SETTLED_S);
+  });
+});
+
+describe("given two cars of the traffic tied together by a cable in a street, their drivers at the wheel, a player in view of them", () => {
+  const LONGEST_WAIT_S = 120;
+  const DAY_PART_S = 420;
+  const TOWED_MPS = 2;
+  const TOWED_SECONDS = 8;
+  const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
+  const junction = junctionIndex(network, 1, 1);
+  const middleZ = network.junctionZ[junction]!;
+  /** Where the pair's first car stands: in the street of row 1, 65 m before its second junction. */
+  const pairX = network.junctionX[junction]! - 65;
+  const { laneOffset: IN_LANE, boxHalf } = network;
+  const AT_KERB = boxHalf - 0.9;
+
+  /** That street with the pair in it: each car so far (m) on from `pairX`, so far right of the street's middle, facing east on the right of it and west on the left; and trips along it both ways. */
+  function street(...places: readonly [readonly [along: number, right: number], readonly [along: number, right: number]]) {
+    const field = quietField();
+    const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 10, kerb: 0, patrol: 2, ambulance: 0, service: 0 }, null);
+    const clock = new Clock();
+    const { laneStart } = traffic.parkingSpots;
+    const spotIn = (column: number, row: number, heading: number, at: number): number => laneStart[junctionIndex(network, column, row) * HEADING_COUNT + heading]! + at;
+    const drive = (from: number, to: number, urgent = false, resident = -1): DrivenCar => {
+      const car = traffic.spawnDrivenCar(resident, from, to, { urgent });
+      must(car, "a car sets off");
+      return car;
+    };
+    const eastward = (at: number, urgent = false, resident = -1): DrivenCar => drive(spotIn(0, 1, HEADING.east, 1), spotIn(1, 1, HEADING.east, at), urgent, resident);
+    const westward = (at: number): DrivenCar => drive(spotIn(1, 1, HEADING.west, 1), spotIn(0, 1, HEADING.west, at));
+    /** From the street south of it, by a right turn at its first junction. */
+    const fromSouth = (at: number): DrivenCar => drive(spotIn(0, 2, HEADING.north, 1), spotIn(1, 1, HEADING.east, at));
+    const pair: DrivenCar[] = [];
+    for (let sent = 0; sent < places.length; sent++) {
+      pair.push(eastward(8 + sent));
+      runSeconds(field, traffic, clock, 3);
+    }
+    for (const [at, [along, right]] of places.entries()) field.cars[pair[at]!.index]!.stand(pairX + along, middleZ + right, right > 0 ? Math.PI / 2 : -Math.PI / 2);
+    field.tie(pair[0]!.index, pair[1]!.index);
+    return { field, traffic, clock, eastward, westward, fromSouth, pair };
+  }
+
+  type Way = {
+    /** Crowd seconds: first past the pair in the street, first seen facing back the way it came in it (Infinity: never). */
+    pastAt: number;
+    turnedAt: number;
+    /** How often it came up to the pair, and the longest (s) it stood within 3 m of one spot. */
+    visits: number;
+    stood: number;
+  };
+
+  /** Runs `seconds`, or until all of `cars` are at their spaces, and tells how it went: each one's way, whether one vanished, and how near (m) any came to another car. */
+  function watch(run: ReturnType<typeof street>, cars: readonly DrivenCar[], seconds: number, each?: () => void) {
+    const { field, clock } = run;
+    const seen = { vanished: false, clear: Infinity, ways: cars.map((): Way => ({ pastAt: Infinity, turnedAt: Infinity, visits: 0, stood: 0 })) };
+    const from = cars.map(() => ({ x: Infinity, z: 0, at: 0, isNear: false, facing: 0 }));
+    for (const end = clock.seconds + seconds; clock.seconds < end && cars.some((car) => !car.arrived); ) {
+      stepField(field, run.traffic, clock);
+      each?.();
+      for (const [at, car] of cars.entries()) {
+        const body = field.cars[car.index]!;
+        const { x, z } = body.group.position;
+        const way = seen.ways[at]!;
+        const last = from[at]!;
+        seen.vanished ||= body.stored || car.lost;
+        if (car.arrived || hypot2(x - last.x, z - last.z) > 3) Object.assign(last, { x, z, at: clock.seconds });
+        way.stood = Math.max(way.stood, clock.seconds - last.at);
+        const isIn = Math.abs(z - middleZ) < boxHalf && Math.abs(pairX - x) < 60;
+        // Which way it goes the first time it is in the street.
+        if (isIn && last.facing === 0 && Math.abs(detSin(body.yaw)) > 0.9) last.facing = Math.sign(detSin(body.yaw));
+        const before = (pairX - x) * last.facing;
+        if (isIn && before < -20 && way.visits > 0) way.pastAt = Math.min(way.pastAt, clock.seconds);
+        if (isIn && way.visits > 0 && detSin(body.yaw) * last.facing < -0.7) way.turnedAt = Math.min(way.turnedAt, clock.seconds);
+        if (isIn && before > 0 && before < 25 && !last.isNear) way.visits++;
+        last.isNear = isIn && before > 0 && before < (last.isNear ? 45 : 25);
+        const mine = body.snapshot(car.index);
+        for (let id = 1; id < field.cars.length; id++) if (id !== car.index && !field.cars[id]!.stored) seen.clear = Math.min(seen.clear, cornerGap(mine, field.cars[id]!.snapshot(id)), cornerGap(field.cars[id]!.snapshot(id), mine));
+      }
+    }
+    return seen;
+  }
+
+  it("when the pair stands in one lane, 13 m apart, then the cars behind go round both, one after the other, none turning back, and park where they were going", () => {
+    const run = street([0, IN_LANE], [13, IN_LANE]);
+    const cars: DrivenCar[] = [];
+    for (let sent = 0; sent < 3; sent++) {
+      cars.push(run.eastward(2 + 2 * sent));
+      runSeconds(run.field, run.traffic, run.clock, 5);
+    }
+    const seen = watch(run, cars, DAY_PART_S);
+    expect(cars.map((car) => car.arrived), "parked").toEqual([true, true, true]);
+    expect(seen.ways.some((way) => way.turnedAt < Infinity), "one turned back").toBe(false);
+    expect(seen.ways.every((way) => way.pastAt < Infinity), "all went past the pair").toBe(true);
+    expect(seen.vanished, "one was put away").toBe(false);
+    expect(seen.clear, "metres between any two at their nearest").toBeGreaterThan(0.1);
+  });
+
+  it("when the pair stands in one lane, 32 m apart, then the car behind stays out in the other lane past both: it does not turn in between them, over the cable", () => {
+    const run = street([0, IN_LANE], [32, IN_LANE]);
+    const car = run.eastward(2);
+    const { position } = run.field.cars[car.index]!.group;
+    let nearest = Infinity;
+    const seen = watch(run, [car], DAY_PART_S, () => {
+      if (position.x > pairX + 3 && position.x < pairX + 29) nearest = Math.min(nearest, middleZ + IN_LANE - position.z);
+    });
+    expect(seen.ways[0]!.pastAt, "past them at crowd second").toBeLessThan(Infinity);
+    expect(nearest, "metres its middle kept to the cable").toBeGreaterThan(1.2);
+  });
+
+  it("when the pair stands at the two kerbs and only the cable lies across the road, then nobody drives over it, from either side: all turn back and park", () => {
+    const run = street([0, AT_KERB], [1, -AT_KERB]);
+    const cars = [run.eastward(2), run.westward(2)];
+    const seen = watch(run, cars, 2 * DAY_PART_S);
+    expect(seen.ways.some((way) => way.pastAt < Infinity), "one drove over it").toBe(false);
+    expect(seen.ways.every((way) => way.visits > 0), "control: both came up to it").toBe(true);
+    expect(cars.every((car) => car.arrived), "both parked").toBe(true);
+  });
+
+  it("when one of the pair stands in the lane and the cable runs from it over the other lane to a car at the far kerb, then the driver behind sees that no way leads round: he never pulls out, and turns back", () => {
+    const run = street([0, IN_LANE], [5, -AT_KERB]);
+    const car = run.eastward(2);
+    let pulledOut = false;
+    const seen = watch(run, [car], DAY_PART_S, () => {
+      pulledOut ||= run.traffic["driver"].pass.passes(car.index);
+    });
+    expect(seen.ways[0]!.visits, "control: he came up to it").toBe(1);
+    expect(pulledOut, "he set out to go round").toBe(false);
+    expect(seen.ways[0]!.turnedAt, "turned back at crowd second").toBeLessThan(Infinity);
+  });
+
+  it("when the first tows the second down the street at 2 m/s and waits 40 s, as at a red light, then the car behind follows them and does not pull out", () => {
+    const run = street([0, IN_LANE], [-13, IN_LANE]);
+    const { field, traffic, clock, pair } = run;
+    const [lead, load] = [field.cars[pair[0]!.index]!, field.cars[pair[1]!.index]!];
+    field.letTiedGo();
+    const behind = run.eastward(2);
+    let out = 0;
+    let gap = Infinity;
+    const startsAt = clock.seconds;
+    runSeconds(field, traffic, clock, TOWED_SECONDS + 40, () => {
+      // It stops in the middle of the street, where there would be a way round.
+      const isTowing = clock.seconds - startsAt < TOWED_SECONDS;
+      const along = TOWED_MPS * Math.min(TOWED_SECONDS, clock.seconds - startsAt);
+      lead.stand(pairX + along, middleZ + IN_LANE, Math.PI / 2);
+      load.stand(pairX + along - 13, middleZ + IN_LANE, Math.PI / 2);
+      for (const car of [lead, load]) car.velocity.x = isTowing ? TOWED_MPS : 0;
+      const { x, z } = field.cars[behind.index]!.group.position;
+      // Its pull-out from the kerb is not a way round anybody.
+      if (x < pairX - 35) return;
+      out = Math.max(out, middleZ + IN_LANE - z);
+      gap = Math.min(gap, load.group.position.x - x);
+    });
+    expect(gap, "control: metres it came up behind them").toBeLessThan(25);
+    expect(out, "metres it was out of its lane").toBeLessThan(1);
+  });
+
+  it("when the pair stands across both lanes, then the street empties from both sides, nobody standing two game hours: nobody gets through or vanishes, nobody comes twice, and all park", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const cars: DrivenCar[] = [];
+    for (let sent = 0; sent < 3; sent++) {
+      cars.push(run.eastward(2 + 2 * sent), run.westward(2 + 2 * sent));
+      runSeconds(run.field, run.traffic, run.clock, 6);
+    }
+    const seen = watch(run, cars, 2 * DAY_PART_S);
+    expect(cars.every((car) => car.arrived), "all parked").toBe(true);
+    expect(seen.vanished, "one was put away").toBe(false);
+    expect(seen.ways.every((way) => way.pastAt === Infinity), "nobody got through").toBe(true);
+    expect(Math.max(...seen.ways.map((way) => way.stood)), "the longest (s) one stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+    expect(Math.max(...seen.ways.map((way) => way.visits)), "the most times one came up to the pair").toBeLessThanOrEqual(1);
+    expect(seen.clear, "metres between any two at their nearest").toBeGreaterThan(0.1);
+  });
+
+  it("when a careful driver stands on each side of the pair across both lanes, then both turn back within a game hour and a half: neither waits for the other to come through", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    runSeconds(run.field, run.traffic, run.clock, 60);
+    const cars = [run.eastward(2), run.westward(2)];
+    for (const { index } of cars) run.traffic["driver"].back.temper[index] = 0;
+    const startsAt = run.clock.seconds;
+    const turned = watch(run, cars, DAY_PART_S).ways.map((way) => way.turnedAt - startsAt);
+    expect(Math.min(...turned), "control: they are careful: the first turned after (s)").toBeGreaterThan(40);
+    expect(Math.max(...turned), "the second after (s)").toBeLessThan(90);
+  });
+
+  it("when three cars stand in a queue before the pair across both lanes, then the last turns back first and the first last", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const cars: DrivenCar[] = [];
+    for (let sent = 0; sent < 3; sent++) {
+      cars.push(run.eastward(2 + 2 * sent));
+      runSeconds(run.field, run.traffic, run.clock, 5);
+    }
+    const [first, second, third] = watch(run, cars, DAY_PART_S).ways.map((way) => way.turnedAt);
+    expect(first!, "the first turned at crowd second").toBeLessThan(Infinity);
+    expect(second!, "the second before it").toBeLessThan(first!);
+    expect(third!, "the third before that").toBeLessThan(second!);
+  });
+
+  it("when a car comes to the mouth of the street after another gave up in it, then its driver sees that it is shut and goes another way; before that he drives in", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const early = run.fromSouth(2);
+    const before = watch(run, [early], DAY_PART_S);
+    expect(before.ways[0]!.visits, "control: the first one drove up to the pair").toBe(1);
+    const late = run.fromSouth(4);
+    const after = watch(run, [late], DAY_PART_S);
+    expect(late.arrived, "the later one parked").toBe(true);
+    expect(after.ways[0]!.visits, "times it drove up to the pair").toBe(0);
+  });
+
+  it("when a hothead stands before the shut street, then he turns back at least 20 s before a careful driver does", () => {
+    const turnedAfter = (aggression: number): number => {
+      const run = street([0, IN_LANE], [2, -IN_LANE]);
+      run.traffic.setTempers(() => aggression);
+      // The pair has lain there a while: until it has, nobody knows whether it is only being towed.
+      runSeconds(run.field, run.traffic, run.clock, 60);
+      const startsAt = run.clock.seconds;
+      return watch(run, [run.eastward(2, false, 7)], DAY_PART_S).ways[0]!.turnedAt - startsAt;
+    };
+    const [hothead, careful] = [turnedAfter(1), turnedAfter(0)];
+    expect(careful, "the careful one turned after (s)").toBeLessThan(LONGEST_WAIT_S + 20);
+    expect(hothead, "the hothead").toBeLessThan(careful - 20);
+  });
+
+  it("when a patrol car on a call comes up behind a queue at the pair, then it is past queue and pair 30 s after it set off, and the cars that stood there first go after it", () => {
+    const run = street([0, IN_LANE], [13, IN_LANE]);
+    const queue = [run.eastward(2)];
+    runSeconds(run.field, run.traffic, run.clock, 5);
+    queue.push(run.eastward(4));
+    runSeconds(run.field, run.traffic, run.clock, 6);
+    const startsAt = run.clock.seconds;
+    const [patrol, ...stood] = watch(run, [run.eastward(6, true), ...queue], DAY_PART_S).ways;
+    expect(patrol!.pastAt - startsAt, "seconds from its start until it was past").toBeLessThan(30);
+    expect(Math.min(...stood.map((way) => way.pastAt)), "the first of the others past at crowd second").toBeGreaterThan(patrol!.pastAt);
+  });
+
+  it("when a patrol car on a call stops behind a car that is about to go round the pair, then that one lets it go first", () => {
+    const run = street([0, IN_LANE], [13, IN_LANE]);
+    runSeconds(run.field, run.traffic, run.clock, 60);
+    const car = run.eastward(2);
+    runSeconds(run.field, run.traffic, run.clock, 3.5);
+    const [patrol, other] = watch(run, [run.eastward(6, true), car], DAY_PART_S).ways;
+    expect(other!.pastAt, "control: the other one went past too").toBeLessThan(Infinity);
+    expect(patrol!.pastAt, "the patrol car past at crowd second").toBeLessThan(other!.pastAt);
+  });
+
+  it("when a patrol car on a call finds both lanes shut, then it has turned within 30 s, however careful a driver sits in it", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    runSeconds(run.field, run.traffic, run.clock, 60);
+    const startsAt = run.clock.seconds;
+    const car = run.eastward(6, true);
+    run.traffic["driver"].back.temper[car.index] = 0;
+    const [patrol] = watch(run, [car], DAY_PART_S).ways;
+    expect(patrol!.visits, "control: it came up to the pair").toBeGreaterThan(0);
+    expect(patrol!.turnedAt - startsAt, "seconds from its start").toBeLessThan(30);
   });
 });
 

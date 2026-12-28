@@ -45,8 +45,8 @@ const DEAD_AHEAD = 0.1;
  * 1.5000000000000002 s, is not under `HORIZON`, so a contact first met there is not acted on: the guard acts on contacts within 1.4 s.
  */
 /** Half-length and half-width (m) of a car (4.6 × 1.9 m), and the margin (m) the zone keeps at its sides. */
-const HALF_LONG = 2.3;
-const HALF_WIDE = 0.95;
+export const HALF_LONG = 2.3;
+export const HALF_WIDE = 0.95;
 const SIDE_MARGIN = 0.5;
 
 /** Half-width (m) of the zone round a car for one turned `s` (|sin|) and `c` (|cos|) of the angle between the pair's axes: `LAT` side by side (both cars' half-widths and the margin), more as the pair turns across each other, one car's length reaching past the other's axis. */

@@ -36,6 +36,8 @@ export class TripRoute {
   readonly boxArc = new Float32Array(ROUTE_SIGNALS);
   readonly signalJunction = new Int16Array(ROUTE_SIGNALS);
   readonly signalPhase = new Uint8Array(ROUTE_SIGNALS);
+  /** Per signal: the lane the car drives into past it. */
+  readonly nextLane = new Int16Array(ROUTE_SIGNALS);
   signalCount = 0;
 
   get length(): number {
@@ -94,6 +96,34 @@ export function pointAtArc(route: TripRoute, arc: number, segment: number, out: 
   return k;
 }
 
+/**
+ * The lane a car at (x, z) heading `yaw` drives: of the lanes it faces along whose street it stands on between the junctions' centres, the one whose line is nearest; -1 when none.
+ * Leaves in `out` how far (m) along it the car is, and how far to the right of the street's middle.
+ */
+export function laneAt(network: RoadNetwork, x: number, z: number, yaw: number, out: { along: number; side: number }): number {
+  const facingX = detSin(yaw);
+  const facingZ = detCos(yaw);
+  let best = -1;
+  let bestOff = Infinity;
+  for (let lane = 0; lane < network.junctionCount * HEADING_COUNT; lane++) {
+    if (network.neighbour[lane]! < 0) continue;
+    const heading = lane % HEADING_COUNT;
+    if (facingX * HEADING_DX[heading]! + facingZ * HEADING_DZ[heading]! < FACING_COS) continue;
+    const junction = Math.floor(lane / HEADING_COUNT);
+    const dx = x - network.junctionX[junction]!;
+    const dz = z - network.junctionZ[junction]!;
+    const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
+    const side = dx * rightX(heading) + dz * rightZ(heading);
+    const off = Math.abs(side - network.laneOffset);
+    if (along < 0 || along > laneLength(network, heading) || Math.abs(side) > network.boxHalf || off >= bestOff) continue;
+    best = lane;
+    bestOff = off;
+    out.along = along;
+    out.side = side;
+  }
+  return best;
+}
+
 function smoothStep(share: number): number {
   return share * share * (3 - 2 * share);
 }
@@ -110,8 +140,9 @@ export class RoutePlanner {
   private readonly settled: Uint8Array;
   private readonly chain = new Int16Array(LANES_PER_TRIP);
   private chainCount = 0;
-  /** How far (m) along the lane `laneAt` found the car stands. */
-  private startAlong = 0;
+  /** Per lane, 1 where the next trip planned keeps out if any other way leads there: its driver knows it is shut. */
+  readonly avoided: Uint8Array;
+  private readonly start = { along: 0, side: 0 };
   private route: TripRoute = new TripRoute();
 
   constructor(network: RoadNetwork, spots: ParkingSpots, kerb: Pick<TrafficContext, "taken" | "standing"> | null = null) {
@@ -122,6 +153,7 @@ export class RoutePlanner {
     this.cost = new Float32Array(this.lanes);
     this.previous = new Int16Array(this.lanes);
     this.settled = new Uint8Array(this.lanes);
+    this.avoided = new Uint8Array(this.lanes);
   }
 
   /** Writes the route from space `fromSpot` to space `toSpot` into `route`; false when there is none (the same space, or a chain longer than a trip holds). */
@@ -150,9 +182,9 @@ export class RoutePlanner {
     route.clear();
     this.route = route;
     const { network, spots } = this;
-    let start = this.laneAt(x, z, yaw);
+    let start = laneAt(network, x, z, yaw, this.start);
     if (start < 0) return false;
-    let along = this.startAlong;
+    let { along } = this.start;
     const length = laneLength(network, start % HEADING_COUNT);
     // In the box at its lane's far end the car is already crossing: it goes on straight.
     if (along > length - network.boxHalf) {
@@ -184,33 +216,13 @@ export class RoutePlanner {
     return route.count < ROUTE_POINTS;
   }
 
-  /** The lane a car at (x, z) heading `yaw` drives: of the lanes it faces along whose street it stands on between the junctions' centres, the one whose line is nearest; -1 when none. Leaves the car's distance along it in `startAlong`. */
-  private laneAt(x: number, z: number, yaw: number): number {
-    const { network } = this;
-    const facingX = detSin(yaw);
-    const facingZ = detCos(yaw);
-    let best = -1;
-    let bestOff = Infinity;
-    for (let lane = 0; lane < this.lanes; lane++) {
-      if (network.neighbour[lane]! < 0) continue;
-      const heading = lane % HEADING_COUNT;
-      if (facingX * HEADING_DX[heading]! + facingZ * HEADING_DZ[heading]! < FACING_COS) continue;
-      const junction = Math.floor(lane / HEADING_COUNT);
-      const dx = x - network.junctionX[junction]!;
-      const dz = z - network.junctionZ[junction]!;
-      const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
-      const side = dx * rightX(heading) + dz * rightZ(heading);
-      const off = Math.abs(side - network.laneOffset);
-      if (along < 0 || along > laneLength(network, heading) || Math.abs(side) > network.boxHalf || off >= bestOff) continue;
-      best = lane;
-      bestOff = off;
-      this.startAlong = along;
-    }
-    return best;
+  /** The cheapest chain of lanes from `start` to `goal` that keeps out of the `avoided` ones between, or, where there is none, the cheapest there is. Fills `chain`. */
+  private search(start: number, goal: number): boolean {
+    return this.searchLanes(start, goal, true) || this.searchLanes(start, goal, false);
   }
 
-  /** Dijkstra over lanes from `start` to `goal`, the goal reached by at least one turn (a space behind the car's own is a trip round the block). Fills `chain`. */
-  private search(start: number, goal: number): boolean {
+  /** Dijkstra over lanes from `start` to `goal`, the goal reached by at least one turn (a space behind the car's own is a trip round the block); `keepsOut`: of the `avoided` lanes. Fills `chain`. */
+  private searchLanes(start: number, goal: number, keepsOut: boolean): boolean {
     const { network } = this;
     this.cost.fill(Infinity);
     this.settled.fill(0);
@@ -233,7 +245,7 @@ export class RoutePlanner {
       for (let turnIndex = 0; turnIndex < TURNS.length; turnIndex++) {
         const turn = TURNS[turnIndex]!;
         const target = next * HEADING_COUNT + ((heading + turn) % HEADING_COUNT);
-        if (network.neighbour[target]! < 0) continue;
+        if (network.neighbour[target]! < 0 || (keepsOut && this.avoided[target] === 1 && target !== goal)) continue;
         const through = best + laneLength(network, heading) + (turn === TURN.straight ? 0 : TURN_PENALTY);
         if (target === start && start === goal) {
           if (through < loopCost) {
@@ -316,6 +328,7 @@ export class RoutePlanner {
       route.barArc[signal] = route.boxArc[signal]! - (network.stopBar - network.boxHalf);
       route.signalJunction[signal] = junction;
       route.signalPhase[signal] = phaseOfApproach(heading, turn === TURN.left);
+      route.nextLane[signal] = this.chain[index + 1]!;
     }
     const toX = this.laneX(junction, nextHeading, network.boxHalf, offset);
     const toZ = this.laneZ(junction, nextHeading, network.boxHalf, offset);

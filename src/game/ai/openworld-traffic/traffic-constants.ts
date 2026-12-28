@@ -121,7 +121,7 @@ export const ARRIVED_SPEED = 0.5;
  * at `speed` (m/s) until it is within `straight` of it, turning on a circle no tighter than `tightest` (m), for at most `seconds`.
  */
 export const SHUFFLE = { crooked: 0.06, straight: 0.025, room: 0.45, speed: 0.9, tightest: 3.5, seconds: 14 } as const;
-/** Seconds a driving car may stand still before it is towed, unless what holds it will go, as a person does (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
+/** Seconds a driving car may stand still before it is towed, once no eye sees it and no player is near: a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
 /** How the one at the wheel of a trip drives for a while (`MoverFleet.behave`): as ever, stopped and waiting, off at once whatever the light says, or with somebody pulling at the wheel. */
 export const MANNER = { usual: 0, stands: 1, bolts: 2, fought: 3 } as const;
@@ -142,6 +142,23 @@ export const PASS_START_SECONDS = 1;
 export const PASS_PURSUIT = 3;
 /** At a light a car is passed only once it has stood through this many seconds of the green: a driver slow off the line is not. */
 export const PASS_GREEN_STOOD = 3;
+
+/** A cable that lies within this far (m) of the line a car drives is in its way: half the car and a hand's breadth. */
+export const CABLE_REACH = 1.25;
+/** Room (m) more than to any other car a driver leaves to one on a cable: its driver rolls it back and forth as far as that gives. */
+export const CABLE_ROLL = 2.5;
+/**
+ * Seconds (a game hour is 60) a driver stands before he gives up and turns back, when no way leads round what holds him: the most `hothead`, the most `careful`, and one on a call (`urgent`). Where it may yet go by itself `jam` more (a car in a
+ * queue stands up to 57 s between two greens of its light), `urgentJam` for one on a call, and behind somebody on foot `person` in all. From `longest` on he turns out of the middle of a queue too, if he has the room.
+ */
+export const GIVE_UP = { hothead: 8, careful: 45, urgent: 3, jam: 55, urgentJam: 17, person: 110, longest: 100 } as const;
+/** Seconds the mouth of a street shows whoever comes by that nobody gets through, and a driver who has seen it keeps out of it: 3 and 8 game hours. */
+export const SHUT_SIGN_SECONDS = 180;
+export const SHUT_MEMORY_SECONDS = 480;
+/** A driver sees down the next street from this far (m) before its junction's bar. */
+export const SHUT_SEEN_FROM = 25;
+/** A space nearer than this (m) before the place where a lane is shut cannot be got into. */
+export const SHUT_SHORT_OF = 14;
 
 /** No car appears within this far (m) of a player's car, seen or not: it would show up behind the camera. */
 export const SPAWN_CLEAR = 30;

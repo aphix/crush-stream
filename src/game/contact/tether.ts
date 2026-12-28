@@ -4,7 +4,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import { rigidCentre } from "../vehicle/car-air.ts";
 import { invInertia } from "../vehicle/car-air-body.ts";
 import { carClass, CLASSES } from "../vehicle/vehicle-classes.ts";
-import { MAX_TETHERS, WINCH_MIN_LENGTH, WINCH_SPEED } from "../kernel/constants.ts";
+import { CABLE_ROW, MAX_TETHERS, WINCH_MIN_LENGTH, WINCH_SPEED } from "../kernel/constants.ts";
 
 /** The farthest (m) a hook reaches: Just Cause 4's grapple range. */
 export const TETHER_RANGE = 80;
@@ -162,6 +162,25 @@ export class TetherSet {
     if (this.count === 0) return false;
     for (let slot = 0; slot < MAX_TETHERS; slot++) if (this.isAlive(slot) && (this.endCar(slot, 0) === car || this.endCar(slot, 1) === car)) return true;
     return false;
+  }
+
+  /** Every cable with a car on it, where its ends are now, a row of `CABLE_ROW` numbers each into `out`; how many. */
+  spans(cars: readonly DeformableCar[], out: Float64Array): number {
+    let count = 0;
+    if (this.count === 0) return count;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!this.isAlive(slot) || (this.endCar(slot, 0) < 0 && this.endCar(slot, 1) < 0) || !this.anchor(slot, 0, cars, _from) || !this.anchor(slot, 1, cars, _to)) continue;
+      for (let end = 0; end < 2; end++) {
+        const at = count * CABLE_ROW + 4 * end;
+        const place = end === 0 ? _from : _to;
+        out[at] = Math.max(WORLD, this.endCar(slot, end));
+        out[at + 1] = place.x;
+        out[at + 2] = place.y;
+        out[at + 3] = place.z;
+      }
+      count++;
+    }
+    return count;
   }
 
   /** Cable `slot` pulled with `tension` (N) this slice. */
