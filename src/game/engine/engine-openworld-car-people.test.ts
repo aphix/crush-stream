@@ -119,34 +119,53 @@ describe("given cars that set out about town at five in the morning, when nobody
     };
     run(STEP);
     for (let car = 0; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `control: car ${car} as it sets out`).toBe(-1);
-    // Seven o'clock: a dozen people have time by then.
-    run(120);
-    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one two minutes later").toBe(-1);
-    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} two minutes later`).toBeGreaterThanOrEqual(0);
+    // Nine o'clock: breakfast is over in every house.
+    run(240);
+    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one at nine").toBe(-1);
+    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} at nine`).toBeGreaterThanOrEqual(0);
   });
 
   // mutation: sed -i 's/(asksAgain \&\& this.about(car) === NOBODY \&\& traffic/(asksAgain \&\& this.drivers[car] === NAMELESS \&\& traffic/' src/game/engine/engine-openworld-car-people.ts
-  it("when a driver is called away while her car is still out, then a car nobody looks at has another driver within ten seconds, and one that is watched is given nobody else: it has a figure with no name until she herself is in again", () => {
-    // A city in which somebody has time for each of them as its driver goes: by day in many others everybody is busy for a minute or two.
-    const { crowd, people } = machine(9);
-    const { traffic, watched } = trafficOf(crowd);
-    const wheel = (car: number): number => people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
-    /** By car, its first driver, the second she was gone, and the second somebody else had the wheel. */
-    const first = Array.from({ length: ABOUT }, () => ({ name: -1, gone: -1, next: -1 }));
-    for (let seconds = STEP; seconds <= 960; seconds += STEP) {
-      crowd.step(seconds, [], true);
-      people.read();
-      people.note(traffic);
-      for (const [car, driver] of first.entries()) {
-        if (driver.name < 0) driver.name = wheel(car);
-        else if (driver.gone < 0 && wheel(car) !== driver.name) driver.gone = seconds;
-        if (driver.gone >= 0 && driver.next < 0 && wheel(car) >= 0 && wheel(car) !== driver.name) driver.next = seconds;
+  it("when a driver is called away while her car is still out, then a car nobody looks at is without one for ten seconds at most while somebody has the time, and one that is watched is given nobody else: it has a figure with no name until she herself is in again", () => {
+    const CITIES = 8;
+    let calledAway = 0;
+    let calledFromWatched = 0;
+    for (let seed = 1; seed <= CITIES; seed++) {
+      const { crowd, people } = machine(seed);
+      const { traffic, watched } = trafficOf(crowd);
+      const wheel = (car: number): number => people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
+      /** By car, who had the wheel a step ago, and for how long (s) it has had nobody though somebody was free for its whole trip. */
+      const before = Array.from({ length: ABOUT }, () => -1);
+      const idle = Array.from({ length: ABOUT }, () => 0);
+      let longest = 0;
+      let first = -1;
+      const others = new Set<number>();
+      for (let seconds = STEP; seconds <= 960; seconds += STEP) {
+        crowd.step(seconds, [], true);
+        people.read();
+        people.note(traffic);
+        const isAnyoneFree = people.spareTime() >= LONG_TRIP;
+        for (let car = 0; car < ABOUT; car++) {
+          const driver = wheel(car);
+          if (before[car]! >= 0 && driver < 0) {
+            if (car === 0) calledFromWatched++;
+            else calledAway++;
+          }
+          before[car] = driver;
+          idle[car] = driver < 0 && isAnyoneFree ? idle[car]! + STEP : 0;
+          if (car > 0) longest = Math.max(longest, idle[car]!);
+        }
+        if (first < 0 && wheel(0) >= 0) {
+          first = wheel(0);
+          watched.add(FIRST_POOL);
+        }
+        if (first >= 0 && wheel(0) >= 0 && wheel(0) !== first) others.add(wheel(0));
       }
-      if (first[0]!.name >= 0) watched.add(FIRST_POOL);
+      expect(longest, `city ${seed}: seconds a car had nobody though somebody was free`).toBeLessThanOrEqual(10);
+      expect([...others].join(), `city ${seed}: others at the wheel of the watched car`).toBe("");
     }
-    expect(first.filter(({ gone }) => gone >= 0).length, "control: drivers called away").toBe(ABOUT);
-    expect(first[0]!.next, "the watched car: another driver at").toBe(-1);
-    for (const { gone, next } of first.slice(1)) expect(next - gone >= 0 && next - gone <= 10, `gone at ${gone} s, another at ${next} s`).toBe(true);
+    expect(calledAway, "control: drivers called away").toBeGreaterThan(CITIES);
+    expect(calledFromWatched, "control: called away from a watched car").toBeGreaterThan(0);
   });
 });
 
@@ -293,6 +312,33 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     host.crowd.fellOut(driver, felled(driver, doorX, 0, doorZ, 1, 0, blankStrike()), false);
     expect(host.crowd.poses.shown[driver], "drawn on her feet").toBe(0);
     expect(host.people.occupantAt(car, SEAT_DRIVER), "at the wheel").toBe(-1);
+  });
+});
+
+describe("given the hours in which households sit down to dinner", () => {
+  // mutation: sed -i 's/if (poses.atWheel\[resident\] === 0) this.layAbed/this.layAbed/' src/game/ai/civilians/crowd-placing.ts
+  // mutation: sed -i 's/if (abed\[resident\] !== 0 || stayLeft/if (stayLeft/' src/game/ai/civilians/society-aboard.ts
+  it("when cars go about town meanwhile, then nobody who sits at a table is at a wheel too, and who is at one when the others sit down drives on", () => {
+    const { crowd, people } = machine();
+    const { traffic } = trafficOf(crowd);
+    let diners = 0;
+    let drivers = 0;
+    let both = 0;
+    for (let seconds = STEP; seconds <= 14.5 * 60; seconds += STEP) {
+      crowd.step(seconds, [], true);
+      people.read();
+      people.note(traffic);
+      if (seconds < 12.5 * 60) continue;
+      for (let resident = 0; resident < PEOPLE; resident++) diners += crowd.poses.abed[resident]!;
+      for (let car = 0; car < ABOUT; car++) {
+        const driver = people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
+        if (driver < 0) continue;
+        drivers++;
+        both += crowd.poses.abed[driver]!;
+      }
+    }
+    expect(Math.min(diners, drivers), "control: steps at table, steps at a wheel").toBeGreaterThan(20);
+    expect(both, "steps somebody was both").toBe(0);
   });
 });
 

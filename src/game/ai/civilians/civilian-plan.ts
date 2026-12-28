@@ -714,7 +714,13 @@ function turnIn(state: CityState, resident: number, tick: number, current: numbe
   const base = resident * RESIDENT_INT_STRIDE;
   const home = state.ints[base + RESIDENT_INT.home]!;
   const wake = wakeTickOf(state, resident, tick);
-  if (current !== home) return planLeg(state, resident, tick, home, NEED.rest, Math.max(1, wake - tick));
+  if (current !== home) {
+    if (!planLeg(state, resident, tick, home, NEED.rest, Math.max(1, wake - tick))) return false;
+    // A stay is counted from her coming in: the walk is off the night, not on top of the morning.
+    const next = base + RESIDENT_INT.nextDecisionTick;
+    state.ints[next] = Math.min(state.ints[next]!, Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, wake));
+    return true;
+  }
   if (eatsFirst(state, resident)) sitDownToEat(state, resident, tick, home);
   else stayPut(state, resident, tick, home, wake - tick, NEED.rest);
   return true;

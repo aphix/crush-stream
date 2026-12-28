@@ -1,10 +1,12 @@
 import { bruise, noteEvent } from "./civilian-body.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { FIGHT_WANTED_TICKS, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EVENT_KIND, FIGHT_WANTED_TICKS, FLAG, OFF_STREET_TICKS, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight } from "./civilian-plan.ts";
 import { isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
+import { letGoOfChild } from "./society-children.ts";
 import { hasLogged } from "./society-custody.ts";
+import { releaseSeat } from "./society-seats.ts";
 
 /** Whether the police can have had anything to do with `resident`: alive, out of hospital, not behind bars already. */
 function isAtLarge(state: CityState, resident: number): boolean {
@@ -40,10 +42,16 @@ export function applyBrokeOut(state: CityState, resident: number, seconds: numbe
   markDirty(state, resident);
 }
 
-/** She drove off in a car with the police behind her (the host's event): wanted for it twice as long as for running. */
+/** She drove off in a car with the police behind her (the host's event): wanted for it twice as long as for running. Till she is out of it (`applyOutOfCar`) her day stands still: she is in nowhere, minds nobody and decides nothing. */
 export function applyGetaway(state: CityState, resident: number, seconds: number): void {
   if (!isAtLarge(state, resident)) return;
   want(state, resident, seconds, 2 * FIGHT_WANTED_TICKS);
+  letGoOfChild(state, resident);
+  releaseSeat(state, resident);
+  const base = resident * RESIDENT_INT_STRIDE;
+  const until = tickAt(seconds) + OFF_STREET_TICKS[EVENT_KIND.getaway]!;
+  state.ints[base + RESIDENT_INT.arriveTick] = until;
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = until + 1;
   note(state, resident, EVENT_CODE.getaway, seconds);
   markDirty(state, resident);
 }

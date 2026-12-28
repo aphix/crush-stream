@@ -17,6 +17,8 @@ export type CrowdPoses = {
   shown: Uint8Array;
   /** 1 for someone in her own home, asleep in bed or at table: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress or the chair (`surfaceY` its top, `feetY` the floor); asleep, her head is at the yaw's back. */
   abed: Uint8Array;
+  /** 1 for someone who drives a car about town (`CarPeople.read`): she is not at the table at home meanwhile. */
+  atWheel: Uint8Array;
   /** Her age in years: her size, build and gait follow it. */
   age: Uint8Array;
   /** What she is doing: an `ACTIVITY` code, 0 walking or standing. */
@@ -81,6 +83,7 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     marks: new Uint32Array(capacity),
     shown: new Uint8Array(capacity),
     abed: new Uint8Array(capacity),
+    atWheel: new Uint8Array(capacity),
     age: new Uint8Array(capacity).fill(GROWN_AGE),
     activity: new Uint8Array(capacity),
     activityClock: new Float32Array(capacity),

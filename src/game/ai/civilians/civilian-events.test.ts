@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, JAYWALK_STOP_TICKS, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, JAYWALK_STOP_TICKS, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, outSubject, queueEvents, spotSubject } from "./civilian-events.ts";
 import { buildFixtureMap, costOfWalk, placeNamed } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
@@ -393,6 +393,26 @@ describe("given somebody who gets away from the police in a car", () => {
     const out = cast.tick + 60;
     queueEvents(state, out, [EVENT_KIND.outOfCar, outSubject(resident, OUT_HOW.fled), out / 2, EVENT_KIND.spotX, spotSubject(4), out / 2, EVENT_KIND.spotZ, spotSubject(4), out / 2, EVENT_KIND.outWay, 0, out / 2]);
     expect([isOffStreet(state, resident, out - 1), isOffStreet(state, resident, out)], "off the street before she got out, and from then on").toEqual([true, false]);
+  });
+});
+
+describe("given somebody out with a small child by the hand when the police come for her", () => {
+  // mutation: sed -i 's/^  letGoOfChild(state, resident);$//' src/game/ai/civilians/society-chase.ts
+  // mutation: sed -i 's/^  state.ints\[base + RESIDENT_INT.nextDecisionTick\] = until + 1;$//' src/game/ai/civilians/society-chase.ts
+  it("when she drives off, then neither has the other by the hand, and she decides nothing before she can be out of the car", () => {
+    const cast = newCast(12);
+    const { state, resident, tick } = cast;
+    const child = resident + 1;
+    stageResident(state, resident, { place: placeIn(societyMap, "Rowhome A1-1"), tick });
+    state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.charge] = child;
+    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = resident;
+    queueEvents(state, tick, [EVENT_KIND.getaway, resident, tick / 2]);
+    applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
+    expect(intAt(state, resident, RESIDENT_INT.charge), "whom she has by the hand").toBe(NO_PLACE);
+    expect(intAt(state, child, RESIDENT_INT.guardian), "who has the child by the hand").toBe(NO_PLACE);
+    const decides = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
+    expect(isOffStreet(state, resident, decides - 2), "control: still in the car just before").toBe(true);
+    expect(decides, "her next decision").toBeGreaterThan(tick + EVENT_LEAD_TICKS);
   });
 });
 

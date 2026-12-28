@@ -437,6 +437,8 @@ export class CrimeScene {
   private takeResidentOut(resident: number, carIndex: number, step: number, seconds: number): void {
     const caseIndex = this.law.takeDriver(resident, this.door.x, this.door.z, step);
     if (caseIndex < 0) {
+      // No case is free for her: she is arrested as she comes out. In a car she got away in she would sit on at the wheel.
+      this.ports.driverOut(carIndex, true);
       this.ports.bust(resident, seconds);
       return;
     }

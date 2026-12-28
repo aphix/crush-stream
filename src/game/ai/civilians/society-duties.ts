@@ -13,7 +13,7 @@ import { ageOf, logHistory, markDirty, type CityState } from "./civilian-state.t
 import { isAsleep } from "./society-awake.ts";
 import { rideAlong } from "./society-cars.ts";
 import { crimeKindOf } from "./society-crime.ts";
-import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
+import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, letGoOfChild, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
@@ -189,10 +189,7 @@ function takeChargeHome(state: CityState, grownUp: number, tick: number, current
     bringAlong(state, grownUp, child, tick, NEED.rest, state.ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS);
     return true;
   }
-  if (intAt(state, child, RESIDENT_INT.guardian) === grownUp) state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = NO_PLACE;
-  state.ints[base + RESIDENT_INT.charge] = NO_PLACE;
-  markDirty(state, child);
-  markDirty(state, grownUp);
+  letGoOfChild(state, grownUp);
   return false;
 }
 

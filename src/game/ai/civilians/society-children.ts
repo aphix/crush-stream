@@ -2,7 +2,7 @@ import { ADULT_AGE, ALONE_AGE, SCHOOL_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { FLAG, HOURS_PER_GAME_DAY, LATERAL_MAX, NEED, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { BODY_GAP } from "./civilian-crowd-constants.ts";
-import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, isOffStreet, markDirty, type CityState } from "./civilian-state.ts";
 import { isFuneralDay } from "./society-funerals.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -75,7 +75,7 @@ export function areChildrenAlone(state: CityState, home: number, tick: number, b
   const day = dayOf(tick, state.startHour);
   let small = false;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (other === but || intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other)) continue;
+    if (other === but || intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other, tick)) continue;
     const age = ageOf(state, other, day);
     if (age >= ADULT_AGE) return false;
     if (age < ALONE_AGE && intAt(state, other, RESIDENT_INT.arriveTick) <= tick) small = true;
@@ -83,8 +83,20 @@ export function areChildrenAlone(state: CityState, home: number, tick: number, b
   return small;
 }
 
-/** A living person, neither in hospital nor in custody. */
-function isAbout(state: CityState, person: number): boolean {
+/** `grownUp` has no child by the hand any more. */
+export function letGoOfChild(state: CityState, grownUp: number): void {
+  const row = grownUp * RESIDENT_INT_STRIDE + RESIDENT_INT.charge;
+  const child = state.ints[row]!;
+  if (child === NO_PLACE) return;
+  if (intAt(state, child, RESIDENT_INT.guardian) === grownUp) state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = NO_PLACE;
+  state.ints[row] = NO_PLACE;
+  markDirty(state, child);
+  markDirty(state, grownUp);
+}
+
+/** A living person, neither in hospital nor in custody, nor off in a car with the police behind her. */
+function isAbout(state: CityState, person: number, tick: number): boolean {
+  if (isOffStreet(state, person, tick)) return false;
   return intAt(state, person, RESIDENT_INT.alive) === 1 && intAt(state, person, RESIDENT_INT.species) === SPECIES.person && (intAt(state, person, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) === 0;
 }
 
@@ -100,7 +112,7 @@ export function mindsChildren(state: CityState, person: number, tick: number): b
   let grown = 0;
   let before = 0;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || intAt(state, other, RESIDENT_INT.arriveTick) > tick || !isAbout(state, other)) continue;
+    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || intAt(state, other, RESIDENT_INT.arriveTick) > tick || !isAbout(state, other, tick)) continue;
     const age = ageOf(state, other, day);
     if (age < ALONE_AGE) small = true;
     if (age < ADULT_AGE || intAt(state, other, RESIDENT_INT.groupLead) !== NO_PLACE) continue;

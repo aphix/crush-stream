@@ -80,6 +80,17 @@ describe("given a suspect who drove off with the police behind her", () => {
     expect(run.street!.drivers[car], "nobody has taken the wheel from her").toBeNull();
   });
 
+  // mutation: sed -i 's/^      this.ports.driverOut(carIndex, true);$//' src/game/ai/openworld-crime/crime-scene.ts
+  it("when she is boxed in and the police have no case free for her, then she is arrested and out of the car all the same", () => {
+    const { run, car } = staged(115, 90);
+    runUntil(run, 60, () => run.droveOffs.length > 0);
+    run.scene.foot.takeDriver = () => -1;
+    expect(run.street!.left.has(car), "control: she is at the wheel").toBe(false);
+    run.scene["bustDriver"](SUSPECT, car, 0);
+    expect(bustedResidents(run), "under arrest").toBe(String(SUSPECT));
+    expect(run.street!.left.has(car), "she is out of it").toBe(true);
+  });
+
   // mutation: sed -i 's/^      if (!there) this.goOnBeside(rung, car, seconds);/      if (!there) this.ladder.close(rung);/' src/game/ai/openworld-crime/chases.ts
   it("when she gets out of the car by herself with the police after her, then the chase goes on on foot", () => {
     const { run, car } = staged(115, 90);

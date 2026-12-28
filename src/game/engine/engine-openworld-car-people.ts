@@ -87,13 +87,28 @@ export class CarPeople {
 
   /** The rows as they stand now: once a step on the host, once a frame on a guest. */
   read(): void {
-    if (this.crowd !== null) this.seats?.read(tickAt(this.crowd.crowdSeconds));
+    if (this.crowd === null) return;
+    this.seats?.read(tickAt(this.crowd.crowdSeconds));
+    this.markDrivers(this.crowd);
+  }
+
+  /** Whoever drives about town by the table every machine has is at no table at home from the crowd's next step on. */
+  private markDrivers(crowd: CivilianCrowd): void {
+    const { atWheel } = crowd.poses;
+    const table = this.table();
+    atWheel.fill(0);
+    for (let car = 0; car < MAX_CARS; car++) {
+      const code = table.cityCar(car);
+      const driver = code < GETAWAY_CODE && code % 2 === 1 ? this.namedAbout(Math.floor(code / 2)) : NOBODY;
+      if (driver >= 0) atWheel[driver] = 1;
+    }
   }
 
   /** Host, once a step: whose each of `traffic`'s cars is, and who drives those that go about town, into the table every machine has. */
   note(traffic: OpenWorldTraffic): void {
     const table = this.table();
-    const { crowdSeconds } = this.crowd!;
+    const crowd = this.crowd!;
+    const { crowdSeconds } = crowd;
     const asksAgain = crowdSeconds >= this.asksAgainAt;
     if (asksAgain) this.asksAgainAt = crowdSeconds + ASK_AGAIN_SECONDS;
     for (let car = 0; car < MAX_CARS; car++) {
@@ -111,6 +126,7 @@ export class CarPeople {
       if (owner < 0 && table.driverOf(car) >= 0 && this.takenMask(car) !== 0) continue;
       table.setCityCar(car, owner >= 0 ? owner * 2 : driver >= 0 ? driver * 2 + 1 : NOBODY);
     }
+    this.markDrivers(crowd);
   }
 
   /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
@@ -220,7 +236,7 @@ export class CarPeople {
     let most = 0;
     for (let resident = state.cast.length; resident < state.capacity; resident++) {
       const left = stayLeft(state, resident, tick);
-      if (left > most && canDriveAbout(state, resident, poses.shown, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
+      if (left > most && canDriveAbout(state, resident, poses, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
     }
     return most;
   }
@@ -234,7 +250,7 @@ export class CarPeople {
     const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * count);
     for (let step = 0; step < count; step++) {
       const resident = first + ((from + step) % count);
-      if (canDriveAbout(state, resident, poses.shown, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
+      if (canDriveAbout(state, resident, poses, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
     }
     return NAMELESS;
   }

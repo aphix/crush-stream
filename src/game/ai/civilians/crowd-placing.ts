@@ -80,7 +80,7 @@ export class CrowdPlacing {
       activityReader(state, resident, seconds, reading);
       if (reading.hidden) continue;
       if (reading.abed) {
-        this.layAbed(resident, state, poses);
+        if (poses.atWheel[resident] === 0) this.layAbed(resident, state, poses);
         continue;
       }
       const walkSpeed = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;

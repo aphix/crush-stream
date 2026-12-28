@@ -10,7 +10,7 @@ import { tickOfHour } from "./civilian-run.test-util.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { weighNextDecision } from "./civilian-weighed.ts";
 import { evolveNeeds } from "./needs.ts";
-import { keepsLateHours } from "./society-awake.ts";
+import { keepsLateHours, wakeTickOf } from "./society-awake.ts";
 import { finishMeal } from "./society-meals.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { createCityState } from "./society.ts";
@@ -108,6 +108,21 @@ describe("given somebody at home", () => {
   });
 });
 
+describe("given somebody still out at one in the morning", () => {
+  // mutation: sed -i 's/^    state.ints\[next\] = Math.min(state.ints\[next\]!, Math.max(state.ints\[base + RESIDENT_INT.arriveTick\]! + 1, wake));$//' src/game/ai/civilians/civilian-plan.ts
+  it("when she goes home to bed, then she gets up at her own hour, however long the walk home was", () => {
+    const walks = new Set<number>();
+    for (const from of [PLACE_NAMES.bar, PLACE_NAMES.bodega, "Mifflin Mini Mart"]) {
+      const { cast, at } = decidesAt(1, placeIn(societyMap, from), {});
+      const { state, resident, tick } = cast;
+      expect(at, `from ${from}: where she is off to`).toBe(HOME);
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), `from ${from}: the tick she gets up`).toBe(wakeTickOf(state, resident, tick));
+      walks.add(intAt(state, resident, RESIDENT_INT.arriveTick) - tick);
+    }
+    expect(walks.size, "control: walks of different lengths").toBeGreaterThan(1);
+  });
+});
+
 describe("given somebody at home who is to meet friends later", () => {
   // mutation: sed -i 's/ || ticks < dwellTicksOf(PLACE_KIND.food, 0) || !eatsFirst(state, resident)) return false;/ || !eatsFirst(state, resident)) return false;/' src/game/ai/civilians/civilian-plan.ts
   it("when she is hungry and has an hour, then she eats meanwhile; with ten minutes, or not hungry, she does not", () => {
@@ -135,8 +150,7 @@ describe("given somebody who goes home from a shop at eleven at night", () => {
     }
     expect(does.join("/"), "at the door, then after that").toBe([NEED.food, NEED.rest].join("/"));
     const fed = decidesAt(23, SHOP, { [NEED.rest]: 1 }).cast;
-    const inBed = intAt(fed.state, fed.resident, RESIDENT_INT.nextDecisionTick) - intAt(fed.state, fed.resident, RESIDENT_INT.arriveTick);
-    expect(inBed / TICKS_PER_GAME_HOUR, "not hungry: game hours from the door to her next decision").toBeGreaterThan(3);
+    expect(intAt(fed.state, fed.resident, RESIDENT_INT.nextDecisionTick), "not hungry: the tick of her next decision, as she gets up").toBe(wakeTickOf(fed.state, fed.resident, fed.tick));
   });
 });
 
