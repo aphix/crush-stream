@@ -92,6 +92,7 @@ describe("given somebody with no home by a shop's door", () => {
       const state = createCityState(5, map, 60);
       const tick = tickOfHour(state, day, 23);
       const resident = state.cast.length;
+      state.nextTick = tick + 1;
       stageResident(state, resident, { place: SHELTER, home: SHELTER, tick, dwell: 1, nextDecision: tick + 1 });
       expect(planLeg(state, resident, tick, park, PURPOSE.sleepRough, 6 * TICKS_PER_GAME_HOUR), "a way there").toBe(true);
       EVENINGS.afterwards(state, resident, SHELTER, tick);

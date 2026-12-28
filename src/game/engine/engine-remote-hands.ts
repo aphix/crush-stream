@@ -56,9 +56,15 @@ export class RemoteHands {
       const use = players.poses.use[car]!;
       this.host.hold(car, upright && players.figured[car] === 0 ? id : HELD.none, use);
       if (this.was[car] !== id) this.change(car, id, players);
-      if (isThing(id) && this.host.pose(car, id, _matrix)) {
-        art.add(id, _matrix);
-        this.palm[car]!.setFromMatrixPosition(_matrix);
+      if (isThing(id)) {
+        if (this.host.pose(car, id, _matrix)) {
+          art.add(id, _matrix);
+          this.palm[car]!.setFromMatrixPosition(_matrix);
+        } else {
+          // Too far off or out of sight to be drawn here, he still lets go of it where he is.
+          const { x, y, z } = players.armsPlace[car]!;
+          this.palm[car]!.set(x, y, z);
+        }
       }
       this.was[car] = id;
       this.shots[car] = players.armsShots[car]!;

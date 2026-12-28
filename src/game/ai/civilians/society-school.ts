@@ -12,15 +12,16 @@ import {
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
+  SHARED_DRIVE_METRES,
   TICKS_PER_GAME_DAY,
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
-import { hasTimeBeforeShift } from "./society-children.ts";
+import { hasTimeBeforeShift, minderAtHome } from "./society-children.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
-import { walkMetres } from "./society-cars.ts";
+import { ticksSavedByCar, walkMetres } from "./society-cars.ts";
 import { isFuneralDay } from "./society-funerals.ts";
 import { isSweeping } from "./society-litter.ts";
 import { VENUE } from "./society-venues.ts";
@@ -50,7 +51,7 @@ export function schoolOutTick(state: CityState, pupil: number, school: number, t
 }
 
 /** The tick `pupil` has to leave `from` at for the next school day (Monday to Friday) she can still get to from `tick` on; `NEVER_TICK` for someone who is not of school age, is ill, or is there already. */
-export function schoolLeaveTick(state: CityState, pupil: number, from: number, tick: number): number {
+export function schoolLeaveTick(state: CityState, pupil: number, from: number, tick: number, byFoot = false): number {
   const day = dayOf(tick, state.startHour);
   const age = ageOf(state, pupil, day);
   const school = state.venues.byVenue[VENUE.school]![0];
@@ -63,9 +64,42 @@ export function schoolLeaveTick(state: CityState, pupil: number, from: number, t
   for (let ahead = 0; ahead < DAYS_PER_WEEK; ahead++) {
     const start = schoolStart(state, school, day + ahead);
     if (weekdayOf(state, day + ahead) > FRIDAY || tick + walk > start + lessons) continue;
-    return start - walk - SCHOOL_LEAD_TICKS - (intAt(state, pupil, RESIDENT_INT.home) % HOUSEHOLD_SPREAD_TICKS);
+    const leaves = start - walk - SCHOOL_LEAD_TICKS - (intAt(state, pupil, RESIDENT_INT.home) % HOUSEHOLD_SPREAD_TICKS);
+    if (byFoot || age >= ALONE_AGE) return leaves;
+    // Later by car, but only once whoever drives has promised to be there then (`schoolDrive`).
+    planDrive(state, pupil, from, school, metres, leaves, tick);
+    return drive.by !== NO_PLACE && intAt(state, drive.by, RESIDENT_INT.nextDecisionTick) > drive.at ? drive.at : leaves;
   }
   return NEVER_TICK;
+}
+
+/** Who drives a small pupil to school, `NO_PLACE` when she walks, and the tick they set out at (`schoolDrive`). */
+const drive = { by: NO_PLACE, at: NEVER_TICK };
+
+/** Small `pupil` would have to walk the `metres` from `from` to `school` from tick `leaves` on: `drive` is the first grown-up at home with a car for it and no shift too soon after, a parent of hers before the others. */
+function planDrive(state: CityState, pupil: number, from: number, school: number, metres: number, leaves: number, tick: number): void {
+  drive.by = NO_PLACE;
+  drive.at = NEVER_TICK;
+  if (metres < SHARED_DRIVE_METRES || leaves === NEVER_TICK) return;
+  const walk = Math.ceil((metres / state.floats[pupil * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
+  drive.by = minderAtHome(state, pupil, tick, SCHOOL_RUN_HOURS, (minder) => {
+    const saved = ticksSavedByCar(state, minder, from, school, PURPOSE.schoolRun, walk, tick);
+    if (saved === 0 || !hasTimeBeforeShift(state, minder, leaves + saved, SCHOOL_RUN_HOURS)) return false;
+    drive.at = leaves + saved;
+    return true;
+  });
+}
+
+/** Who drives small `pupil`, at `home`, to `school`, and when: she and the driver stay in until then. */
+export function schoolDrive(state: CityState, pupil: number, home: number, school: number, tick: number): Readonly<typeof drive> {
+  // From when she would have to walk: `schoolLeaveTick` has the drive's saving in it already once the driver has promised.
+  planDrive(state, pupil, home, school, walkMetres(state, home, school), schoolLeaveTick(state, pupil, home, tick, true), tick);
+  const next = drive.by * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick;
+  if (drive.by !== NO_PLACE && drive.at > tick && state.ints[next]! <= drive.at) {
+    state.ints[next] = drive.at + 1;
+    markDirty(state, drive.by);
+  }
+  return drive;
 }
 
 /** A pupil at home this close to the time she has to leave does not go out for anything else first. */
@@ -118,5 +152,7 @@ export function fetchLeaveTick(state: CityState, grownUp: number, from: number, 
   if (from === school) return tick > out ? NEVER_TICK : out - DOOR_WAIT_TICKS;
   const metres = walkMetres(state, from, school);
   const walk = Math.ceil((metres / state.floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) + longestWalkOutTicks(state, grownUp, from);
-  return metres < 0 || tick + walk > out ? NEVER_TICK : out - walk - FETCH_LEAD_TICKS;
+  if (metres < 0) return NEVER_TICK;
+  const trip = walk - ticksSavedByCar(state, grownUp, from, school, PURPOSE.schoolRun, walk, tick);
+  return tick + trip > out ? NEVER_TICK : out - trip - FETCH_LEAD_TICKS;
 }

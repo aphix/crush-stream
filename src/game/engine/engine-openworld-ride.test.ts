@@ -24,6 +24,8 @@ const BESIDE_DOOR_M = 1.5;
 /** How far (m) out from his own car's door a parked car is set, and how far behind that door's line: the rig sets cars facing across the street, and from the start place the corner's posts stand a few metres ahead of a car set level with his door (bollards 3.4 m ahead, when this was set: two seconds of driving stopped on them at 2.2 m). Set back, the car has the street's width ahead. */
 const SIDE_M = 5;
 const BEHIND_M = 4;
+/** No other car stands nearer (m) than this to a car set beside his: a kerb car there would shut a door of it. */
+const ALONE_M = 7;
 /** How far (m) out from his driver's door a neighbour stands in a room's line of cars: inside the door's 2.6 m clearance, its body clear of his. */
 const NEIGHBOUR_OUT_M = 1.5;
 /** How far (m) up the street from his start his car is put, so that a reset to the start would show. */
@@ -54,6 +56,11 @@ describe("given the real engine in the open world, its player on foot with an em
       world().adopt(index);
       usedCars.add(index);
       const spot = rig.beside(own, SIDE_M, -BEHIND_M);
+      for (const [other, car] of rig.cars().entries()) {
+        if (other === index || other === by || other === HOST || car.stored || table().takenMask(other) !== 0 || hypot2(car.group.position.x - spot.x, car.group.position.z - spot.z) > ALONE_M) continue;
+        world().adopt(other);
+        rig.engine["storeTrafficCar"](car, other);
+      }
       rig.cars()[index]!.stored = false;
       rig.place(index, spot.x, spot.z);
       return index;

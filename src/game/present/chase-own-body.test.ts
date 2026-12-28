@@ -4,7 +4,8 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
 import { DriveCam } from "./drive-cam.ts";
-import { inside, occluder, type Occluder, type Sight } from "./spectate-cam.ts";
+import { inside } from "./sight-scratch.test-util.ts";
+import { occluder, type Occluder, type Sight } from "./spectate-cam.ts";
 
 const DT = 1 / FRAME_HZ;
 /** A drag this far down (px) holds the chase's look at its lowest, the line to the car near level. */

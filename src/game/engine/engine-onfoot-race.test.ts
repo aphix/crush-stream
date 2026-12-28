@@ -91,20 +91,30 @@ describe("given the real engine in a race on the oval, the player at the wheel o
   });
 
   // Last: it advances the race and gets out and in, which moves the rival's run-down in the row above.
-  it("when he is out in the race and B is pressed, then the on-foot view cycles; when Back is pressed, then the race pauses and the view stays", () => {
+  it("when he is out in the race and the pad's View is pressed, then the on-foot view cycles and the race runs on, B changes nothing, and Start or a finger on the touch strip's Pause pauses", () => {
     const spot = rig.cars()[race().self]!.group.position;
     rig.place(race().self, spot.x, spot.z);
     rig.run(0.5);
     rig.getOut();
     rig.run(0.5);
     const view = rig.engine["onFoot"].footView;
-    rig.engine.touch.tapped |= 1 << PAD_BUTTON.east;
-    rig.run(0.5);
-    expect(rig.engine["onFoot"].footView, "B cycled it").not.toBe(view);
-    const after = rig.engine["onFoot"].footView;
     rig.engine.touch.tapped |= 1 << PAD_BUTTON.back;
     rig.run(0.5);
-    expect(race().menuOpen, "Back paused the race").toBe(true);
+    expect(rig.engine["onFoot"].footView, "View cycled it").not.toBe(view);
+    expect(race().menuOpen, "and did not pause").toBe(false);
+    const after = rig.engine["onFoot"].footView;
+    rig.engine.touch.tapped |= 1 << PAD_BUTTON.east;
+    rig.run(0.5);
+    expect(rig.engine["onFoot"].footView, "after B").toBe(after);
+    rig.engine.touch.tapped |= 1 << PAD_BUTTON.start;
+    rig.run(0.5);
+    expect(race().menuOpen, "Start paused the race").toBe(true);
+    rig.engine.raceCommand({ type: "resume" });
+    rig.run(0.5);
+    rig.engine.touch.held = 1 << PAD_BUTTON.back;
+    rig.run(0.5);
+    rig.engine.touch.held = 0;
+    expect(race().menuOpen, "the touch strip's Pause paused it").toBe(true);
     expect(rig.engine["onFoot"].footView, "and did not cycle the view").toBe(after);
     rig.engine.raceCommand({ type: "resume" });
     rig.getIn();

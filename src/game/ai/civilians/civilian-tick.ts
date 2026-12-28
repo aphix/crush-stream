@@ -10,6 +10,7 @@ import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
 import { DUTIES } from "./society-duties.ts";
 import { EVENINGS } from "./society-evenings.ts";
+import { offerSeats, shareTheWay } from "./society-share.ts";
 import { tipBins, handsDue } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
@@ -31,7 +32,11 @@ function decideDue(state: CityState, tick: number): void {
     if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.handTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) handsDue(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.cueTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) runCue(state, resident, tick);
-    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick, EVENINGS, DUTIES);
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) {
+      decideResident(state, resident, tick, EVENINGS, DUTIES);
+      shareTheWay(state, resident, tick);
+      offerSeats(state, resident, tick);
+    }
   }
 }
 

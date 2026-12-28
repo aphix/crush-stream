@@ -115,6 +115,7 @@ export const PURPOSE_MOODS: readonly number[] = LEG_PURPOSES.map((row) => row.mo
 /** What the look-at line says of someone in their car: "driving for {purpose}". */
 export const DRIVING_WORD = "driving";
 export const BUS_WORD = "on the bus";
+export const RIDING_WORD = "riding along";
 
 /** The mood an event leaves (-1 for none), and for how long it holds (a wrecked stoop angers a family for days; the midnight radio's static only that night). */
 export function moodOfCode(code: number): number {

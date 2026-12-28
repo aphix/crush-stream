@@ -610,8 +610,12 @@ describe("given a guest, and a civilian the host's hook ties to a point on the g
   });
 });
 
-describe("given a guest 15 m from a civilian whom the host's car runs down", () => {
-  it("when she has come to rest, then the guest has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", () => {
+describe("given a civilian whom the host's car runs down", () => {
+  const guests = [
+    { it: "when she comes to rest with a guest who has stood 15 m from her all along, then her own body lies on his machine, and no second ragdoll, within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 0, thrown: 0 },
+    { it: "when she comes to rest and a guest comes within 15 m half a second after the car struck her, then he has one ragdoll for her within 0.5 m of the host's; and when the host's ragdoll is removed, then within 0.5 s the guest's is gone", comesAfter: 15, thrown: 1 },
+  ];
+  for (const guest of guests) it(guest.it, () => {
     const r = room({ bodies: true });
     open.push(r.hostNet, r.guestNet);
     r.step(60 + MORNING_FRAMES);
@@ -621,28 +625,35 @@ describe("given a guest 15 m from a civilian whom the host's car runs down", () 
     const at = { x: hostCrowd.poses.x[resident]!, z: hostCrowd.poses.z[resident]! };
     r.host.eye.x = at.x + HOST_EYE_AWAY_M;
     r.host.eye.z = at.z;
-    r.guest.eye.x = at.x + EYES_AWAY_M;
-    r.guest.eye.z = at.z;
+    const comes = (): void => {
+      r.guest.eye.x = at.x + EYES_AWAY_M;
+      r.guest.eye.z = at.z;
+    };
+    if (guest.comesAfter === 0) comes();
     const { place } = carAtWalker(hostCrowd, resident, 6, 14, HOST_CAR_SLOT);
     for (let travelled = 1 / 30; travelled < 1.5 && r.host.thrown.length === 0; travelled += 1 / 30) {
       place(travelled);
       r.step(1);
     }
+    r.step(guest.comesAfter);
+    comes();
     r.step(AFTERMATH_FRAMES);
     const person = personOf(BODY_KIND.civilian, resident, hostCrowd.poses.count);
     const hostShared = r.host.director.peopleShared!;
     const guestShared = r.guest.director.peopleShared!;
+    const guestBodies = r.guest.director["bodies"]!;
     const hostSlot = hostShared.dummy(person);
-    const guestSlot = guestShared.dummy(person);
+    const guestSlot = guest.thrown === 1 ? guestShared.dummy(person) : guestBodies.slotOf(resident);
     expect(hostSlot, "the host has a ragdoll for her").toBeGreaterThanOrEqual(0);
     expect(guestSlot, "the guest has a ragdoll for her").toBeGreaterThanOrEqual(0);
-    expect(r.guest.thrown.length, "the guest threw one").toBe(1);
+    expect(r.guest.thrown.length, "ragdolls the guest threw for her").toBe(guest.thrown);
     const hostBody = r.host.fake!.bodies.get(hostSlot)!;
     const guestBody = r.guest.fake!.bodies.get(guestSlot)!;
+    expect(guestBody.standing, "on her feet on the guest's machine").toBe(false);
     expect(hypot2(guestBody.x - hostBody.x, guestBody.z - hostBody.z), "metres between the two ragdolls").toBeLessThan(BODY_GAP_M);
     hostShared.took(person);
     r.step(15);
-    expect([guestShared.dummy(person), guestBody.out], "the guest's ragdoll is gone").toEqual([-1, false]);
+    expect([guestShared.dummy(person), guestBodies.slotOf(resident), guestBody.out], "the guest's ragdoll is gone").toEqual([-1, -1, false]);
   });
 });
 
@@ -963,15 +974,15 @@ describe("given a host and two guests in an open-world room, the first guest bef
 /** Where a guest's hand is drawn in the rows below (m). */
 const HAND_AT = new THREE.Vector3(FOOT_AT.x + 0.2, 1.1, FOOT_AT.z + 0.3);
 
-/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
-function watchedHands() {
+/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
+function watchedHands(isDrawn = true) {
   const r = footRoom();
   startWalking(r, 0);
   r.step(15);
   const seen: { what: string; id: number; at: THREE.Vector3 }[] = [];
   const art = new HeldArt();
   const hands = new RemoteHands({
-    pose: (_car, _id, out) => out.makeTranslation(HAND_AT) === out,
+    pose: (_car, _id, out) => isDrawn && out.makeTranslation(HAND_AT) === out,
     hold: () => {},
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
@@ -1006,6 +1017,15 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
     expect(seen.filter(({ what }) => what !== "taken").map(({ id }) => heldItem(id).name).join(), "what left his hand").toBe("Can,Cup,Bottle");
     expect(seen[1]!.at.distanceTo(new THREE.Vector3(9, 2, 0)), "off the throw's velocity (m/s)").toBeLessThan(0.05);
     expect(seen[3]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
+  });
+
+  // mutation: in engine-remote-hands.ts `frame`, leave out the `else` with his record's place
+  it("when he sets a cup down too far from the host to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
+    const { seen, handsAt } = watchedHands(false);
+    handsAt(HELD.cup, HAND_AT.x, 0.1, HAND_AT.z);
+    handsAt(HELD.none, HAND_AT.x + 0.5, 0.9, HAND_AT.z);
+    expect(seen.map(({ what }) => what)).toEqual(["taken", "stood"]);
+    expect(seen[1]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
   });
 
   it("when his record says he threw a can at 200 m/s, then the host lets it fly no faster than a can is thrown", () => {

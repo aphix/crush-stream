@@ -186,7 +186,7 @@ export class OpenWorldShared {
     for (let at = bodies.followedCount() - 1; at >= 0; at--) {
       const person = bodies.followedPerson(at);
       if (((kinds >> kindOf(person, this.capacity)) & 1) === 0 || (frame !== null && this.recordOf[person]! >= 0)) continue;
-      bodies.unfollow(person);
+      bodies.unfollow(person, frame !== null);
       this.floorHeld[person] = 0;
     }
     if (frame === null) this.floorHeld.fill(0);

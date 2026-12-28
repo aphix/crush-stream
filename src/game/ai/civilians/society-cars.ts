@@ -1,17 +1,32 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { SEAT_DRIVER, seatCount } from "../../vehicle/car-seats.ts";
+import { CAR_STYLES } from "../../vehicle/car-variants.ts";
+import { residentBody } from "../openworld-traffic/traffic-look.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { drunkOf } from "./civilian-body.ts";
+import { dayOf } from "./civilian-clock.ts";
 import {
+  CAR_IN_TICKS,
+  CAR_OUT_TICKS,
   CAR_WALK_METRES,
+  DECISION_HZ,
   DRIVE_MIN_METRES,
+  DRIVE_SPEED,
+  FETCH_CAR_METRES,
   FLAG,
   MAX_PATH_NODES,
   NEVER_TICK,
   NO_INDEX,
   NO_PLACE,
+  PARK_TICKS,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
+  SHARED_DRIVE_METRES,
   SPECIES,
 } from "./civilian-constants.ts";
-import { markDirty, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { LEG_PURPOSES, flagsOf } from "./resident-spine.ts";
 import { isHomeless } from "./society-street.ts";
 
@@ -38,7 +53,12 @@ function carIsFree(state: CityState, owner: number, tick: number): boolean {
 /** Metres of the walk from one place's door to another's, or -1 when there is none: the shortest (fear ignored) unless `fear` weighed by `fearWeight` is given, the way a leg's walk is found (`planLeg`). */
 export function walkMetres(state: CityState, from: number, to: number, fear = state.noFear, fearWeight = 1): number {
   const { doorNode } = state.index;
-  const count = state.finder.find(doorNode[from]!, doorNode[to]!, fear, fearWeight, state.scratchPath, 0, MAX_PATH_NODES);
+  return metresBetweenNodes(state, doorNode[from]!, doorNode[to]!, fear, fearWeight);
+}
+
+/** `walkMetres` between two nodes of the walk graph. */
+export function metresBetweenNodes(state: CityState, from: number, to: number, fear = state.noFear, fearWeight = 1): number {
+  const count = state.finder.find(from, to, fear, fearWeight, state.scratchPath, 0, MAX_PATH_NODES);
   if (count === 0) return -1;
   const { nodeX, nodeZ } = state.map.graph;
   let metres = 0;
@@ -50,26 +70,94 @@ export function walkMetres(state: CityState, from: number, to: number, fear = st
   return metres;
 }
 
-/** Whether the car of `owner` is free and stands within `CAR_WALK_METRES` of the door of `current`. */
-function carIsHandy(state: CityState, owner: number, current: number, tick: number): boolean {
+/** Somebody this drunk or more takes no wheel. */
+const SOBER_ENOUGH = 0.25;
+
+/** Whether `resident` may take a wheel at `tick`: of age, near enough sober, no arm in plaster, and with a home (whoever has none is not a household with the others at the shelter, to share a car). */
+export function mayDrive(state: CityState, resident: number, tick: number): boolean {
+  return tick >= intAt(state, resident, RESIDENT_INT.plasterUntilTick) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE && drunkOf(state, resident, tick) < SOBER_ENOUGH && !isHomeless(state, resident);
+}
+
+/** A car with a rear bench has this many seats: no small child rides in front. */
+export const BENCH_SEATS = 4;
+
+/** The people the car of `owner` seats, the driver one of them. */
+export function seatsOf(owner: number): number {
+  return seatCount(CAR_STYLES[residentBody(owner)]);
+}
+
+/** Two flags hold a seat as `car-seats.ts` numbers it: a row's two sides, then the rear bench's. */
+const SEAT_MASK = FLAG.seatAcross | FLAG.seatBehind;
+
+/** The seat `resident` has on a leg by car (0, `SEAT_DRIVER`: she drives). */
+export function carSeatOf(state: Pick<CityState, "ints">, resident: number): number {
+  return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & SEAT_MASK) / FLAG.seatAcross;
+}
+
+/** Whether `resident` gets in and out by the door across from the driver's. */
+export function usesFarDoor(state: Pick<CityState, "ints">, resident: number): boolean {
+  return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.seatAcross) !== 0;
+}
+
+/** The seat `resident` has on her leg by car, and whether two of them `turns` at one of its doors. */
+export function takeCarSeat(state: CityState, resident: number, seat: number, turns: boolean): void {
+  const at = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags;
+  state.ints[at] = (state.ints[at]! & ~(SEAT_MASK | FLAG.takesTurns)) | (seat * FLAG.seatAcross) | (turns ? FLAG.takesTurns : 0);
+}
+
+/** How many get in or out one after the other at a door of the car `resident` goes by. */
+function turnsAt(state: CityState, resident: number): number {
+  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.takesTurns) === 0 ? 1 : 2;
+}
+
+/** The ticks a car stands with its doors open for all who go by it to get in, or out. */
+export function boardTicks(state: CityState, resident: number, clipTicks: number): number {
+  return clipTicks * turnsAt(state, resident);
+}
+
+/** The tick `resident` has got in the car she goes by: those for the bench first where two share a door. */
+export function satTick(state: CityState, resident: number): number {
+  const behind = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.seatBehind) !== 0;
+  return intAt(state, resident, RESIDENT_INT.driveLeaveTick) - (behind ? boardTicks(state, resident, CAR_IN_TICKS) - CAR_IN_TICKS : 0);
+}
+
+/** The tick she starts getting out: those on the bench last where two share a door. */
+export function getOutTick(state: CityState, resident: number): number {
+  const behind = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.seatBehind) !== 0;
+  return intAt(state, resident, RESIDENT_INT.driveParkTick) + (behind ? boardTicks(state, resident, CAR_OUT_TICKS) - CAR_OUT_TICKS : 0);
+}
+
+/** Whether the car of `owner` is free and stands within `reach` m of the door of `current`. */
+export function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
   if (intAt(state, owner, RESIDENT_INT.alive) === 0 || !carIsFree(state, owner, tick)) return false;
   const stand = carStandsAt(state, owner, tick);
   if (stand === NO_PLACE || state.index.doorNode[stand]! < 0) return false;
   if (stand === current) return true;
   const walk = walkMetres(state, current, stand);
-  return walk >= 0 && walk <= CAR_WALK_METRES;
+  return walk >= 0 && walk <= reach;
 }
 
-/** The owner of the car `resident` takes from `current` to a place `metres` away for `purpose` at `tick`, or none: their own, else a housemate's (the lowest numbered that is free and handy). Only long trips for the purposes that drive, and nobody without a home: her car stands. */
-export function chooseCar(state: CityState, resident: number, current: number, purpose: number, metres: number, tick: number): number {
-  if (metres < DRIVE_MIN_METRES || DRIVE_BY_PURPOSE[purpose] !== 1 || isHomeless(state, resident)) return NO_PLACE;
-  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && carIsHandy(state, resident, current, tick)) return resident;
+/** The owner of the car with `seats` or more `resident` could take from `current` at `tick`, no farther off than `reach` m, or none: their own, else a housemate's (the lowest numbered that is free and handy). */
+export function handyCar(state: CityState, resident: number, current: number, tick: number, seats: number, reach = CAR_WALK_METRES): number {
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) !== 0 && seatsOf(resident) >= seats && carIsHandy(state, resident, current, tick, reach)) return resident;
   const home = intAt(state, resident, RESIDENT_INT.home);
   for (let other = 0; other < state.capacity; other++) {
     if (other === resident || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person || (intAt(state, other, RESIDENT_INT.flags) & FLAG.hasCar) === 0) continue;
-    if (intAt(state, other, RESIDENT_INT.home) === home && carIsHandy(state, other, current, tick)) return other;
+    if (intAt(state, other, RESIDENT_INT.home) === home && seatsOf(other) >= seats && carIsHandy(state, other, current, tick, reach)) return other;
   }
   return NO_PLACE;
+}
+
+/**
+ * The owner of the car `resident` takes from `current` to `destination`, `metres` away, for `purpose` at `tick` with `seats` people in it, or none (`handyCar`). Only for the purposes that drive, by someone who may, and
+ * only long trips: shorter ones when two or more go, and to bring a car of theirs home that was left about.
+ */
+export function chooseCar(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, seats = 1): number {
+  if (DRIVE_BY_PURPOSE[purpose] !== 1) return NO_PLACE;
+  if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats) : NO_PLACE;
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (destination !== home || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || seatsOf(resident) < seats || carStandsAt(state, resident, tick) === home) return NO_PLACE;
+  return carIsHandy(state, resident, current, tick, FETCH_CAR_METRES) && mayDrive(state, resident, tick) ? resident : NO_PLACE;
 }
 
 /**
@@ -111,6 +199,67 @@ export function clearDriveLeg(state: CityState, resident: number): void {
   state.ints[base + RESIDENT_INT.driveLast] = NO_INDEX;
   state.ints[base + RESIDENT_INT.driveLeaveTick] = NEVER_TICK;
   state.ints[base + RESIDENT_INT.driveParkTick] = NEVER_TICK;
+  state.ints[base + RESIDENT_INT.flags] &= ~(SEAT_MASK | FLAG.takesTurns);
+}
+
+/** `resident` goes the way `lead` goes, step by step, in seat `seat` of the car if `lead` drives one. */
+export function rideAlong(state: CityState, resident: number, lead: number, seat: number): void {
+  const { ints } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const leadBase = lead * RESIDENT_INT_STRIDE;
+  const nodes = lead * MAX_PATH_NODES;
+  const count = ints[leadBase + RESIDENT_INT.pathCount]!;
+  state.pathNodes.copyWithin(resident * MAX_PATH_NODES, nodes, nodes + count);
+  state.pathDistance.copyWithin(resident * MAX_PATH_NODES, nodes, nodes + count);
+  ints[base + RESIDENT_INT.pathCount] = count;
+  clearDriveLeg(state, resident);
+  if (ints[leadBase + RESIDENT_INT.carOwner] === NO_PLACE) return;
+  for (const field of [RESIDENT_INT.carOwner, RESIDENT_INT.driveFirst, RESIDENT_INT.driveLast, RESIDENT_INT.driveLeaveTick, RESIDENT_INT.driveParkTick]) ints[base + field] = ints[leadBase + field]!;
+  takeCarSeat(state, resident, seat, (ints[leadBase + RESIDENT_INT.flags]! & FLAG.takesTurns) !== 0);
+}
+
+/** When a rider sets out for the car and how long her leg is, as `rideWith` last found it (ticks). */
+export const carRide = { start: 0, ticks: 0 };
+
+/** `resident` at `current` goes to `destination` in seat `seat` of the car `lead` drives there or near it, from the same door or another near the car, in time for when it leaves (`carRide`); false when she finds no way. */
+export function rideWith(state: CityState, resident: number, lead: number, seat: number, current: number, destination: number): boolean {
+  const { ints, pathNodes, pathDistance } = state;
+  const leadBase = lead * RESIDENT_INT_STRIDE;
+  if (current === ints[leadBase + RESIDENT_INT.fromPlace] && destination === ints[leadBase + RESIDENT_INT.place]) {
+    rideAlong(state, resident, lead, seat);
+    carRide.start = ints[leadBase + RESIDENT_INT.departTick]!;
+    carRide.ticks = ints[leadBase + RESIDENT_INT.arriveTick]! - carRide.start;
+    return true;
+  }
+  const nodes = lead * MAX_PATH_NODES;
+  const { doorNode } = state.index;
+  clearDriveLeg(state, resident);
+  if (!planRide(state, resident, doorNode[current]!, pathNodes[nodes + ints[leadBase + RESIDENT_INT.driveFirst]!]!, pathNodes[nodes + ints[leadBase + RESIDENT_INT.driveLast]!]!, doorNode[destination]!, 1)) return false;
+  const base = resident * RESIDENT_INT_STRIDE;
+  for (const field of [RESIDENT_INT.carOwner, RESIDENT_INT.driveLeaveTick, RESIDENT_INT.driveParkTick]) ints[base + field] = ints[leadBase + field]!;
+  takeCarSeat(state, resident, seat, (ints[leadBase + RESIDENT_INT.flags]! & FLAG.takesTurns) !== 0);
+  const metres = measurePath(state, resident);
+  const first = resident * MAX_PATH_NODES;
+  const ticksPerMetre = DECISION_HZ / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
+  carRide.start = ints[base + RESIDENT_INT.driveLeaveTick]! - boardTicks(state, resident, CAR_IN_TICKS) - Math.ceil(pathDistance[first + ints[base + RESIDENT_INT.driveFirst]!]! * ticksPerMetre);
+  carRide.ticks = ints[base + RESIDENT_INT.driveParkTick]! + boardTicks(state, resident, CAR_OUT_TICKS) + Math.ceil((metres - pathDistance[first + ints[base + RESIDENT_INT.driveLast]!]!) * ticksPerMetre) - carRide.start;
+  return true;
+}
+
+/** The ticks a trip of `metres` from `from` takes in the car of `owner`, at `pace` to it: reckoned. */
+export function driveTicks(state: CityState, from: number, owner: number, metres: number, pace: number, tick: number): number {
+  const { placeX, placeZ } = state.index;
+  const stand = carStandsAt(state, owner, tick);
+  // The drive goes round no feared corner, a walk's metres do: with up to eight wrecks about, still nobody was at the door too early for it.
+  const toCar = hypot2(placeX[stand]! - placeX[from]!, placeZ[stand]! - placeZ[from]!);
+  return Math.ceil((toCar / pace + metres / DRIVE_SPEED) * DECISION_HZ) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
+}
+
+/** By how many ticks a car cuts the `walk` ticks `resident`, a child with them there or on the way back, needs from `from` to `to`: 0 when they walk. */
+export function ticksSavedByCar(state: CityState, resident: number, from: number, to: number, purpose: number, walk: number, tick: number): number {
+  const metres = walkMetres(state, from, to);
+  const owner = metres < 0 ? NO_PLACE : chooseCar(state, resident, from, to, purpose, metres, tick, BENCH_SEATS);
+  return owner === NO_PLACE ? 0 : Math.max(0, walk - driveTicks(state, from, owner, metres, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!, tick));
 }
 
 /** `owner`'s car is taken from `stand` to `destination`: it leaves at `leaveTick` with its driver in it and is parked at `parkTick`; the driver's leg carries the same. */
@@ -129,11 +278,11 @@ export function reserveCar(state: CityState, driver: number, owner: number, stan
 
 /**
  * The resident's leg is cut short (run down, arrested, dead) at `tick`: a car trip only reserved, whose driver has not got in yet, is given up and the car stays where it stands; one under way or done stands, with or without
- * its driver. The leg's drive fields are cleared either way.
+ * its driver. Somebody who only rode in it leaves it to the rest. The leg's drive fields are cleared either way.
  */
 export function dropCarLeg(state: CityState, resident: number, tick: number): void {
   const owner = intAt(state, resident, RESIDENT_INT.carOwner);
-  if (owner !== NO_PLACE && tick < intAt(state, owner, RESIDENT_INT.carLeaveTick) && intAt(state, owner, RESIDENT_INT.carTo) !== NO_PLACE) {
+  if (owner !== NO_PLACE && carSeatOf(state, resident) === SEAT_DRIVER && tick < intAt(state, owner, RESIDENT_INT.carLeaveTick) && intAt(state, owner, RESIDENT_INT.carTo) !== NO_PLACE) {
     const ownerBase = owner * RESIDENT_INT_STRIDE;
     state.ints[ownerBase + RESIDENT_INT.carTo] = NO_PLACE;
     state.ints[ownerBase + RESIDENT_INT.carLeaveTick] = NEVER_TICK;

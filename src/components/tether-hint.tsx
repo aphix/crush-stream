@@ -4,7 +4,7 @@ import type { HudProps } from "@/components/hud";
 function hintText(count: number, pending: boolean, pad: boolean): string {
   if (pending) return pad ? "RT: tie it to this  ·  B: let go" : "Click: tie it to this  ·  Right click or G: let go";
   if (count === 0) return pad ? "RT: hook the first thing" : "Click: hook the first thing";
-  return pad ? "RT: next cable  ·  D-pad → (hold): reel  ·  D-pad ←: cut" : "Click: next cable  ·  Hold ]: reel  ·  Del: cut";
+  return pad ? "RT: next cable  ·  D-pad → (hold): reel  ·  D-pad ←: cut" : "Click: next cable  ·  Hold Q: reel  ·  X: cut";
 }
 
 /** The hint's gap under the reticle, as a share of the view's height. */

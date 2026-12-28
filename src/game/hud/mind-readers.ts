@@ -34,6 +34,7 @@ import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { NEEDS } from "../ai/civilians/resident-spine.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
+import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
 import type { ThoughtNow } from "../present/minds/ask-log.ts";
 import type { MindNeedleHud } from "./needle-report.ts";
@@ -245,6 +246,7 @@ const PLANS: readonly ((subject: Subject) => string | null)[] = [stayText, shift
 /** Why what she does is not the option that scored best (`taken`: which of `options` it is, -1 for none); null when it is. */
 function verdictOf({ state, resident, tick: now }: Subject, options: readonly WeighedOption[], taken: number): string | null {
   if (taken === 0) return null;
+  if (isOnWhim(state, resident)) return "On a whim: it was Needle's idea";
   const purpose = purposeNow(state, resident);
   const isSentHome = purpose === NEED.rest && intAt(state, resident, RESIDENT_INT.pathCount) > 0;
   // Nobody weighs these: a grown-up takes the small child she is out with home, and the child goes along.
@@ -266,10 +268,6 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
   return "Nothing was worth leaving for";
 }
 
-function optionName(option: WeighedOption): string {
-  return option.row < 0 ? PURPOSE_LABELS[option.purpose]! : INTERACTIONS[option.row]!.name;
-}
-
 /** Everything the panel says of `subject`; `options` is `weighLastDecision`'s answer for her last decision. */
 export function mindOf(subject: Subject, options: readonly WeighedOption[], needle: MindNeedleHud | null): MindHud {
   const { state, resident, tick } = subject;
@@ -287,7 +285,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
     feed: historyLines(state, resident).slice(0, FEED_SHOWN),
     verdict: verdictOf(subject, options, taken),
     options: options.slice(0, OPTIONS_SHOWN).map((option, at) => ({
-      text: `${optionName(option)} -> ${state.map.places[option.place]!.name}`,
+      text: optionText(state, option),
       score: Math.round(option.score * 100),
       chosen: at === taken,
     })),

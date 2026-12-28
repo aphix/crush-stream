@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   COFFEE_DETOUR_METRES,
@@ -131,7 +132,8 @@ function distanceBetween(state: CityState, from: number, to: number): number {
   return hypot2(placeX[to]! - placeX[from]!, placeZ[to]! - placeZ[from]!);
 }
 
-function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
+/** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
+export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
   return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1;
 }
 
@@ -186,9 +188,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-/** The door of the nearest neighbour at home: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+/** The door of the nearest neighbour at home, no child: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
 function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
-  const isNear = (_: number, place: number) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH;
+  const day = dayOf(tick, state.startHour);
+  const isNear = (other: number, place: number) =>
+    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE;
   const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
   const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
@@ -322,8 +326,8 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;
 }
 
-/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. */
-export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number): number {
+/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. Row `wanted` (-1: none) wins if it can be done at all: `Infinity` is returned. */
+export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number, wanted: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (flags & (FLAG.cast | FLAG.hurt | FLAG.custody)) !== 0) return bestUtility;
   const day = dayOf(tick, state.startHour);
@@ -341,9 +345,10 @@ export function considerInteractions(state: CityState, resident: number, current
     // The street outside is open all night.
     const hours = row.jobs === JOB.homeless ? 1 : state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
-    state.weighing?.options.push({ purpose: row.purpose, place, row: at, score: utility });
-    if (utility <= best) continue;
-    best = utility;
+    state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
+    const worth = at === wanted ? Infinity : utility;
+    if (worth <= best) continue;
+    best = worth;
     state.chosenRow = at;
     state.chosenPlace = place;
     state.chosenPurpose = row.purpose;

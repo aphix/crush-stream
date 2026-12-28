@@ -250,12 +250,12 @@ export function applySentHome(state: CityState, resident: number, tick: number):
   noteMoment(state, resident, EVENT_CODE.toldToGoHome, NO_PLACE, tick);
 }
 
-/** `resident` saw the player play the fool (the host's event): one who has it in her joins in, another laughs. */
+/** `resident` saw the player play the fool (the host's event): one who has it in her joins in, another laughs, as does one on her way to a car or a bus, which leaves at its time. */
 export function catchOn(state: CityState, resident: number, tick: number): void {
   if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || intAt(state, resident, RESIDENT_INT.act) !== ACTIVITY.none) return;
   const walking = intAt(state, resident, RESIDENT_INT.pathCount) > 0 && intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
   if (!walking && !isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) return;
-  if (walking && residentDraws(state.seed, resident, STREAM.antics, tick)() < sillinessOf(state, resident, tick)) setCue(state, resident, CUE.antic, tick + CATCH_ON_TICKS);
+  if (walking && intAt(state, resident, RESIDENT_INT.driveLeaveTick) === NEVER_TICK && residentDraws(state.seed, resident, STREAM.antics, tick)() < sillinessOf(state, resident, tick)) setCue(state, resident, CUE.antic, tick + CATCH_ON_TICKS);
   else noteMoment(state, resident, EVENT_CODE.sawAntics, NO_PLACE, tick);
 }
 

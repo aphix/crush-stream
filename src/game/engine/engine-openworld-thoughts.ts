@@ -101,7 +101,7 @@ export class OpenWorldThoughts {
     const tick = tickAt(crowd.crowdSeconds);
     const count = this.findNearest(state, poses, x, z, HEADS_RANGE_M);
     const minds = this.ports.minds();
-    this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.thoughtNow(resident) ?? null));
+    this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.ideaNow(resident) ?? minds?.thoughtNow(resident) ?? null));
     const about = this.personAbout(state, poses);
     const needle = about < 0 || minds === null ? null : needleOn(minds, this.ports.needleStatus(), about);
     this.mind = about < 0 ? null : mindOf(subjectOf(state, poses, about, tick), this.optionsOf(state, about), needle);

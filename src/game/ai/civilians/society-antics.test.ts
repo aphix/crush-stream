@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
+import { drunkOf } from "./civilian-body.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -17,6 +18,8 @@ import { intAt, placeIn, stageByTrait } from "./society.test-util.ts";
 const HOME = placeIn(societyMap, "Rowhome A1-1");
 const BAR = placeIn(societyMap, PLACE_NAMES.bar);
 const LATE_EVENING = 21;
+/** How drunk somebody reels from. */
+const REELING = 0.45;
 /** The love of thrills that has somebody play the fool sober. */
 const DAREDEVIL = 0.8;
 
@@ -58,6 +61,18 @@ describe("given people walking home at night", () => {
     const { state, tick, people } = walkers(0.6);
     cueWayHome(state, Int32Array.from(people), people.length, tick);
     expect(planned(state, people).length, "drunk people with something silly in mind").toBeGreaterThan(people.length / 4);
+  });
+});
+
+describe("given somebody on a long walk home who is only just drunk enough to reel", () => {
+  it("when the drink wears off on the way, then she reels up to the tick she is under it and walks on from there", () => {
+    const { state, tick, people } = walkers(REELING + 0.01);
+    const [person] = people as [number];
+    state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT.bodyTick] = tick;
+    let under = tick;
+    while (drunkOf(state, person, under) >= REELING) under++;
+    expect(under, "control: she is still walking then").toBeLessThan(intAt(state, person, RESIDENT_INT.arriveTick));
+    expect([under - 2, under - 1, under, under + 1].map((at) => doing(state, person, at) === ACTIVITY.stagger), "whether she reels").toEqual([true, true, false, false]);
   });
 });
 

@@ -1,0 +1,39 @@
+import { bruise, noteEvent } from "./civilian-body.ts";
+import { tickAt } from "./civilian-clock.ts";
+import { FIGHT_WANTED_TICKS, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { endFight } from "./civilian-plan.ts";
+import { markDirty, type CityState } from "./civilian-state.ts";
+
+/** Whether the police can have had anything to do with `resident`: alive, out of hospital, not behind bars already. */
+function isAtLarge(state: CityState, resident: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  return state.ints[base + RESIDENT_INT.alive] === 1 && (state.ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) === 0;
+}
+
+function note(state: CityState, resident: number, code: number, seconds: number): void {
+  noteEvent(state, resident, code, state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, tickAt(seconds));
+}
+
+/** `resident` ran from the police (the host's event): she is wanted for that alone, as long as for a fight, and a fight she was in is over for her. */
+export function applyRan(state: CityState, resident: number, seconds: number): void {
+  if (!isAtLarge(state, resident)) return;
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
+  state.ints[base + RESIDENT_INT.wantedUntilTick] = Math.max(state.ints[base + RESIDENT_INT.wantedUntilTick]!, tickAt(seconds) + FIGHT_WANTED_TICKS);
+  endFight(state, resident);
+  note(state, resident, EVENT_CODE.ranFromPolice, seconds);
+  markDirty(state, resident);
+}
+
+/** The police lost her (the host's event). */
+export function applyGotAway(state: CityState, resident: number, seconds: number): void {
+  if (isAtLarge(state, resident)) note(state, resident, EVENT_CODE.gotAway, seconds);
+}
+
+/** She fought the cop who laid hands on her (the host's event), and shows it. */
+export function applyResisted(state: CityState, resident: number, seconds: number): void {
+  if (!isAtLarge(state, resident)) return;
+  bruise(state, resident, tickAt(seconds));
+  note(state, resident, EVENT_CODE.foughtPolice, seconds);
+}
