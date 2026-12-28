@@ -8,8 +8,10 @@ import { takeBottles } from "./society-litter.ts";
 import { moneyOf } from "./society-meals.ts";
 import { VENUE } from "./society-venues.ts";
 
-/** What somebody with no home puts by this way is a room's rent once it comes to so much. */
+/** A home's rent for a week, in coins. */
 export const RENT = 12;
+/** What a room asks of somebody without a job or an address: so many rents at once. */
+export const DEPOSIT_RENTS = 3;
 /** So many cans and bottles are worth one coin. */
 const BOTTLES_A_COIN = 2;
 /** The share of the kindest who give when they pass; at most this many do. */
@@ -39,7 +41,7 @@ export function isPitchTaken(state: CityState, resident: number, place: number, 
 
 function save(state: CityState, resident: number, coins: number): void {
   const at = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
-  state.ints[at] = Math.min(RENT, state.ints[at]! + coins);
+  state.ints[at] = Math.min(DEPOSIT_RENTS * RENT, state.ints[at]! + coins);
 }
 
 /** Whether `other` came to the door of `place` or left by it from tick `from` to `to`. */

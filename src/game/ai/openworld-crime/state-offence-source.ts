@@ -10,7 +10,8 @@ import { drunkOf, fitnessOf, strengthOf, weightOf } from "../civilians/civilian-
 import { hourOfDay, tickAt } from "../civilians/civilian-clock.ts";
 import { isOpenAt } from "../civilians/society-table.ts";
 import { TRAIT, traitOf } from "../civilians/civilian-traits.ts";
-import { willOf } from "./suspect-will.ts";
+import { wantsCell } from "../civilians/society-hunger.ts";
+import { WILL, willOf } from "./suspect-will.ts";
 
 /** The crowd's owner: its society rows and its drawn poses. */
 type CrowdView = { readonly state: CityState; readonly poses: CrowdPoses };
@@ -103,8 +104,8 @@ export class StateOffenceSource {
     out.drunk = drunkOf(state, resident, tickAt(seconds));
   }
 
-  willOf(_resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {
-    return willOf(kind, nerve, cops, unit);
+  willOf(resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {
+    return wantsCell(this.crowd.state, resident, unit) ? WILL.givesUp : willOf(kind, nerve, cops, unit);
   }
 
   homeNode(resident: number): number {

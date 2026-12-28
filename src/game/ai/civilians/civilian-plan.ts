@@ -68,12 +68,14 @@ import { crimeKindOf } from "./society-crime.ts";
 import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awake.ts";
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
-import { dwellTicksOf, needWeight } from "./needs.ts";
+import { dwellTicksOf, ladderShare, needWeight, rungOf } from "./needs.ts";
 import { BENCH_SEATS, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
-import { comeOut } from "./society-custody.ts";
+import { comeOut, goAway, isAway, isDueAway } from "./society-custody.ts";
+import { canPayForMeal, SOUP_HOURS } from "./society-hunger.ts";
+import { isHomeless } from "./society-street.ts";
 import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
@@ -83,7 +85,7 @@ import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, 
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
-import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
+import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, isHourIn, VENUE } from "./society-venues.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
@@ -186,7 +188,9 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   else if (need === NEED.solitude) state.chosenPlace = nearestOpen(state, resident, PLACE_KIND.hide, current, tick, hour);
   else if (need === NEED.work) {
     if (adult && canStartShift(state, resident, current, tick) && !staysAway(state, resident, tick)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.work);
-  } else if (need === NEED.food && eatsAtHome(state, resident)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
+  } else if (need === NEED.food && isHomeless(state, resident) && isHourIn(hour, SOUP_HOURS[0], SOUP_HOURS[1])) state.chosenPlace = state.index.shelter;
+  else if (need === NEED.food && isHomeless(state, resident) && !canPayForMeal(state, resident)) state.chosenPlace = NO_PLACE;
+  else if (need === NEED.food && !isHomeless(state, resident) && eatsAtHome(state, resident)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   else if (need === NEED.food) state.chosenPlace = nearerKitchen(state, resident, current, favouriteOrNearest(state, RESIDENT_INT.favouriteFood, PLACE_KIND.food, resident, current, tick, hour, draw), tick);
   else if (need === NEED.social) {
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
@@ -240,12 +244,13 @@ export function chooseByUtility(state: CityState, resident: number, current: num
   let bestUtility = STAY_UTILITY;
   let bestPlace = NO_PLACE;
   let bestPurpose: number = NEED.rest;
+  const homeless = person && isHomeless(state, resident);
   state.chosenRow = -1;
   state.chosenPartner = NO_PLACE;
   for (let need = 0; need < NEED_COUNT; need++) {
     const urgency = state.scratchNeeds[need]!;
     if (urgency <= 0 || (!person && need !== NEED.rest && need !== NEED.solitude)) continue;
-    const weight = needWeight(need, hour, shiftStart);
+    const weight = needWeight(need, hour, shiftStart) * (homeless ? ladderShare(state.scratchNeeds, rungOf(need)) : 1);
     if (weight <= 0) continue;
     candidateFor(state, resident, need, current, tick, hour, draw);
     const place = state.chosenPlace;
@@ -699,12 +704,14 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
     logHistory(state, resident, EVENT_CODE.backFromHospital, current, tick);
     setMoodEvent(state, resident, EVENT_CODE.backFromHospital, tick);
   } else if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
+    const away = isAway(state, resident);
     state.ints[base + RESIDENT_INT.flags] &= ~FLAG.custody;
     state.ints[base + RESIDENT_INT.cell] = NO_CELL;
     comeOut(state, resident, tick);
     if (residentDraws(state.seed, resident, STREAM.crime, tick)() < RELEASE_REFORM_CHANCE) state.ints[base + RESIDENT_INT.flags] &= ~FLAG.criminal;
-    logHistory(state, resident, EVENT_CODE.released, current, tick);
-    setMoodEvent(state, resident, EVENT_CODE.released, tick);
+    const code = away ? EVENT_CODE.cameBack : EVENT_CODE.released;
+    logHistory(state, resident, code, current, tick);
+    setMoodEvent(state, resident, code, tick);
   } else if (state.ints[base + RESIDENT_INT.legPurpose] === PURPOSE.busAway) {
     logHistory(state, resident, EVENT_CODE.backOnBus, current, tick);
   }
@@ -832,6 +839,8 @@ export function decideResident(state: CityState, resident: number, tick: number,
   if (letOut) leaveGroup(state, resident);
   // Nobody is asked out who has a duty that day: a small child at the family's table goes where they go.
   else if (!named && evenings?.keepCompany(state, resident, tick) === true) return;
+  if (!named && goAway(state, resident, tick, current)) return;
+  if (letOut && !named && isDueAway(state, resident, tick) && planLeg(state, resident, tick, state.index.exitStops[resident % state.index.exitStops.length]!, PURPOSE.sentAway, 1)) return;
   if (named ? keepAppointment(state, resident, tick, current) : duties?.keep(state, resident, tick, current) === true) return;
   if (!named && hasHadEnough(state, resident, tick)) {
     stayPut(state, resident, tick, current, WALK_OUT_MINUTES * TICKS_PER_GAME_MINUTE, PURPOSE.stormOut);

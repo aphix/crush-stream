@@ -1,6 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE, birthDayFor, paceShareOf } from "./civilian-ages.ts";
+import { startingPurse } from "./society-money.ts";
 import { CAST } from "./civilian-cast.ts";
 import { dayOf, startHourOf } from "./civilian-clock.ts";
 import {
@@ -191,6 +192,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.charge] = NO_PLACE;
   ints[base + RESIDENT_INT.funeral] = NO_PLACE;
   ints[base + RESIDENT_INT.cell] = NO_CELL;
+  if (person && spec.home !== state.index.shelter && ageOf(state, id, dayOf(tick, state.startHour)) >= ADULT_AGE) ints[base + RESIDENT_INT.purse] = startingPurse(state.seed, id);
   clearFriends(state, id);
   ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
   ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;

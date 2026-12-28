@@ -1,6 +1,7 @@
 import { PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { Evenings } from "./civilian-plan.ts";
 import { cueBench, cueWayHome, morningAfter } from "./society-antics.ts";
+import { endHungryStay } from "./society-hunger.ts";
 import { callFriendsOut, takeHouseholdOut } from "./society-invitations.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { keepCompany } from "./society-outings.ts";
@@ -14,6 +15,7 @@ const alone = new Int32Array(1);
 export const EVENINGS: Evenings = {
   keepCompany: (state, resident, tick) => {
     endStreetStay(state, resident, tick);
+    endHungryStay(state, resident, tick);
     return keepNight(state, resident, tick) || keepCompany(state, resident, tick);
   },
   goOut: (state, resident, current, tick) => takeHouseholdOut(state, resident, current, tick) || callFriendsOut(state, resident, current, tick),

@@ -48,6 +48,10 @@ const PICKS_UP_SHARE = 0.35;
 const FINISH_SECONDS = { least: 20, most: 110 } as const;
 /** A sweeper clears this far (m) round the door he stands at, and the truck's collector this far round a bin. */
 const DOORSTEP = 10;
+/** A bin with so many pieces in it may have something to eat among them. */
+const BIN_HAS_FOOD = 2;
+/** The bins stand at the kerb: so far (m) from the door they are by. */
+const BIN_BY_DOOR = 14;
 const BIN_FOOT = 5;
 const SWEEP_SHIFT_HOURS = 8;
 
@@ -307,6 +311,24 @@ export function nextToSweep(state: CityState, current: number): number {
 /** The place by the oldest can or bottle somebody at `current` can reach, none when there is no such piece. */
 export function nextBottle(state: CityState, current: number): number {
   return doorOfOldest(state, current, DEPOSIT);
+}
+
+/** The place by the nearest bin to `current` with something in it to eat, none when there is no such bin. */
+export function binToEatFrom(state: CityState, current: number): number {
+  const { ints, bins, binBase } = state.litter;
+  const x = state.index.placeX[current]!;
+  const z = state.index.placeZ[current]!;
+  let door = NO_PLACE;
+  let least = Infinity;
+  for (let bin = 0; bin * 2 < bins.length; bin++) {
+    const gap = hypot2(bins[bin * 2]! - x, bins[bin * 2 + 1]! - z);
+    if (gap >= least || ints[binBase + bin]! < BIN_HAS_FOOD) continue;
+    const place = nearestPlaceTo(state.index, bins[bin * 2]!, bins[bin * 2 + 1]!, current);
+    if (hypot2(state.index.placeX[place]! - bins[bin * 2]!, state.index.placeZ[place]! - bins[bin * 2 + 1]!) > BIN_BY_DOOR) continue;
+    least = gap;
+    door = place;
+  }
+  return door;
 }
 
 function doorOfOldest(state: CityState, current: number, kinds: number): number {

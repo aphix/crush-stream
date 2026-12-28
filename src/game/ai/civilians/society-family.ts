@@ -71,6 +71,7 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
   if (state.occupants[old] === 0 && old !== state.index.shelter) raiseSign(state, old, SIGN.forRent, tick);
   moveCarHome(state, resident, old, home, tick);
   ints[row + RESIDENT_INT.home] = home;
+  ints[row + RESIDENT_INT.rentMissed] = 0;
   commitResident(state, resident);
   claimBed(state, resident);
   if (ints[row + RESIDENT_INT.place] === old && tick >= ints[row + RESIDENT_INT.arriveTick]!) {
@@ -95,6 +96,12 @@ function livesWith(state: CityState, other: number, resident: number): boolean {
   return other !== resident && intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.species) === SPECIES.person && intAt(state, other, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home);
 }
 
+/** Whether anybody else lives where `resident` does. */
+export function hasHousemates(state: CityState, resident: number): boolean {
+  for (let other = 0; other < state.capacity; other++) if (livesWith(state, other, resident)) return true;
+  return false;
+}
+
 /** Whether children would be left alone at home if `resident` moved out of it. */
 export function isNeededAtHome(state: CityState, resident: number, day: number): boolean {
   return housemates(state, resident, false, day) > 0 && housemates(state, resident, true, day) === 0;
@@ -114,6 +121,24 @@ export function moveFamily(state: CityState, parent: number, home: number, day: 
   }
   moveHome(state, parent, home, tick);
   return true;
+}
+
+/** A mover takes one of this many empty homes that are next to fill. */
+const EMPTY_CHOICE = 6;
+
+/** An empty home with room for `people`, one of the next to fill by the draw; the least full one with room when none is empty; or none. */
+export function homeFor(state: CityState, people: number, draw: number): number {
+  const { homesByRank, homeRoom } = state.index;
+  let passed = Math.floor(draw * EMPTY_CHOICE);
+  let best = NO_PLACE;
+  for (let turn = 0; turn < homesByRank.length; turn++) {
+    const home = homesByRank[turn]!;
+    if (state.occupants[home]! + people > homeRoom[home]! || state.castHomes.has(home)) continue;
+    const empty = state.occupants[home] === 0;
+    if (empty && passed-- === 0) return home;
+    if (empty || best === NO_PLACE || state.occupants[home]! < state.occupants[best]!) best = home;
+  }
+  return best;
 }
 
 /** The grown-up who takes in the children left alone at `home`: the nearest other household's with room for one more, or -1. `without`: one who lives there and will be away. */
