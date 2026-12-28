@@ -5,6 +5,7 @@ import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray
 import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
+import { writePerson } from "./dummy-person.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
 import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
 import { heldItem } from "../world/openworld/held-items.ts";
@@ -289,7 +290,9 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   /** Slot `s`'s clothes, face and build from `look` (`dressRow`), or (`cop`) a police uniform over the driver's own hair and face. */
   dress(s: number, cop: boolean, look: DriverLook): void {
-    dressRow(this.rows, s * ROW_TEXELS * 4, cop, look);
+    const at = s * ROW_TEXELS * 4;
+    dressRow(this.rows, at, cop, look);
+    writePerson(this.rows, at, look);
     this.seatMade[s] = 0;
     this.settleBust(s);
     this.dolls.needsUpdate = true;

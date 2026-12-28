@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { CrowdSight } from "../present/civilian-art.ts";
+import { type CrowdSight, marksOf } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
@@ -1564,7 +1564,11 @@ export class OpenWorldDirector {
       sight: this.culling.sight,
       floors: { holdFloorAt: (x, z) => this.interiors?.holdFloorAt(x, z) },
       ports: {
-        lookOf: (kind, id, out) => (kind === BODY_KIND.player ? copyLook(this.ports.playerLook(id), out) : dressOfLook(tables[kind]!.look[id]!, out)),
+        lookOf: (kind, id, out) => {
+          if (kind === BODY_KIND.player) return copyLook(this.ports.playerLook(id), out);
+          dressOfLook(tables[kind]!.look[id]!, out);
+          out.marks = marksOf(tables[kind]!, id);
+        },
         throwFigure: (strike, look, life) => this.ports.throwFigure(strike, look, life),
         removeFigure: (slot, spawn) => this.ports.removeFigure(slot, spawn),
         spawnOf: (slot) => this.ports.spawnOf(slot),
@@ -1671,6 +1675,7 @@ export class OpenWorldDirector {
       if (!this.hosted() && this.culling.anyoneNear(strike.x, strike.z, this.ray.eyeX, this.ray.eyeZ)) {
         const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
         dressOfLook(crowd.poses.look[strike.guard]!, look);
+        look.marks = marksOf(crowd.poses, strike.guard);
         this.shared?.threw(strike.guard, this.ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS));
       }
       this.noteKnockSpot(strike.guard, strike.x, strike.z);

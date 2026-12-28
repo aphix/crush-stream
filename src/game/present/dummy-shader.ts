@@ -2,8 +2,10 @@ import type * as THREE from "three";
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, decalMap, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_MATERIAL, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { DRESS_DECALS, ROUND_NECK } from "./dummy-dress.ts";
 import { EYE_U, EYES_AT, FACE_HALF_WIDTH, FACE_SPAN } from "./dummy-head.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
 import { CLOSED_AT, closeHandGlsl, HOLDING, LEAN_OUT_AT, LEAN_UP_AT } from "./hand-close.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, CAPPED, CUTS_AT, FLAGS_AT, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ON_BODY_MESH, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, ROLES, RIGHT_ARM, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHOULDER_JOINTS, TORSO } from "./dummy-rig.ts";
+import { FACE_FRAGMENT, FACE_PAINT_COMMON, HAIRLINE_FRAGMENT, WRAP_FRAGMENT } from "./dummy-face-paint.ts";
+import { MARK, PERSON_SHAPE, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_FRAGMENT, RIM_LIGHT } from "./rim-light.ts";
 import { MATERIAL_STRENGTH, MATERIAL_STRENGTH_GLSL } from "../vehicle/material-class.ts";
@@ -30,6 +32,8 @@ attribute vec4 bones;
 attribute vec4 roleKind;
 uniform sampler2D dolls;
 vec4 dollTexel(int x) { return texelFetch(dolls, ivec2(x, gl_InstanceID), 0); }
+// The vertex at rest in her own build, before what makes her this person; and the share of it a cast or a bandage is on.
+vec4 dollOwn = vec4(0.0);
 vec3 dollTurn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 bool dollShown() {
   int flags = int(dollTexel(${FLAGS_AT}).x + 0.5);
@@ -37,6 +41,7 @@ bool dollShown() {
   return (kinds & flags & 7) != 0 && (kinds & ${OPTIONAL} & ~flags) == 0;
 }
 ${closeHandGlsl()}
+${PERSON_SHAPE}
 void dollSkin(out vec3 p, out vec3 n) {
   int a = int(bones.x + 0.5);
   int b = int(bones.y + 0.5);
@@ -57,6 +62,8 @@ void dollSkin(out vec3 p, out vec3 n) {
     if (closed > 0.0) dollCloseHand(shaped, shapedNormal, flags, closed, vec2(dollTexel(${LEAN_OUT_AT}).w, dollTexel(${LEAN_UP_AT}).w));
   }
   int role = int(roleKind.x + 0.5);
+  dollOwn.xyz = shaped;
+  shaped = personOf(shaped, shapedNormal, role, a, b, bones.z, dollOwn.w, (flags & 2) != 0);
   vec4 cuts = dollTexel(${CUTS_AT});
   vec4 flagged = dollTexel(${FLAGS_AT});
   vec2 hung = (flags & 4) != 0 ? vec2(${SHAPE_PORTLY_ATTRIBUTE}.w, ${NORMAL_PORTLY_ATTRIBUTE}.w) : vec2(${SHAPE_WOMAN_ATTRIBUTE}.w, ${NORMAL_WOMAN_ATTRIBUTE}.w);
@@ -118,8 +125,6 @@ const FRAY_FROM = 0.05;
 const FRAY_THREAD = [0.62, 0.66, 0.72] as const;
 /** The steepest a fabric's relief may tilt the normal (rise over run): woven crests reach 0.24, a jump between two fabrics at a cut would glint. */
 const BUMP_SLOPE = 0.3;
-/** Added to a vertex's role in the flat role varying when it is the body's own (not a garment shell): only the body takes decals. */
-const ON_BODY_MESH = 32;
 
 /** Each role's fabric, or the outfit's (its top's, trousers', shoes'), or a crown's: a cap's twill over the head, else hair. */
 const OUTFIT_TOP = -1;
@@ -217,8 +222,10 @@ varying vec4 vPrint;
 flat varying int vDollRole;
 // MSAA shades a pixel's centre even off a sliver triangle; centroid keeps the region weights between their vertices' 0 and 1.
 centroid varying vec4 vDollRegion;
+varying vec4 vDollOwn;
 varying vec3 vDollColour;
 flat varying int vDollSlot;
+flat varying int vDollWord;
 varying float vDollHidden;
 varying float vDollNeckHeight;
 uniform int uViewHidden;
@@ -291,7 +298,8 @@ vec3 dollBump(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float facing) {
   float det = dot(sigmaX, r1) * facing;
   vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
   return normalize(abs(det) * surfNorm - grad);
-}`;
+}
+${FACE_PAINT_COMMON}`;
 
 /**
  * The cloth over a fragment: the cut colour blended over the vertex colour by how much body region the fragment is, the
@@ -364,17 +372,21 @@ if (dollOver > 0.0) {
 /**
  * The print over a fragment: the atlas cell's texel at the vertex's (u, v), held inside the cell, over the cloth by its
  * alpha and the vertex's weight; a face's relief raises its brows, lips and chin where its picture shows. Cell -1 is the
- * slot's face (its flags texel's y).
+ * slot's face (its flags texel's y). `dollPixel`: what a pixel spans there (m), facing the eye (the same all over the screen at one depth), and along the turned face, at most three times that.
  */
 const PRINT_FRAGMENT = /* glsl */ `
+vec2 dollPixel = vec2(abs(vViewPosition.z) * length(dFdx(vViewPosition.xy / vViewPosition.z)));
+dollPixel.y = clamp(max(fwidth(dollP.x), fwidth(dollP.y)), dollPixel.x, 3.0 * dollPixel.x);
 if (vPrint.w > 0.0) {
   vec2 printUv = clamp(vPrint.xy, ${(0.5 / PRINT_TEXELS).toFixed(5)}, ${(1 - 0.5 / PRINT_TEXELS).toFixed(5)});
   float printCell = floor(vPrint.z + 0.5);
   // The capped man's picture wears dark glasses: nothing of his eyes shows to move.
   vec2 inkUv = printCell < ${glslFloat(PRINT_CELL.BADGE - 0.5)} && printCell != ${glslFloat(PRINT_CELL.CAP_MAN)} ? dollEyes(printUv, vDollSlot) : printUv;
   vec4 ink = texture2D(prints, vec2(inkUv.x, (printCell + inkUv.y) / ${PRINT_CELLS}.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a * vPrint.w);
-  if (vPrint.z < ${glslFloat(PRINT_CELL.BADGE - 0.5)}) dollHeight += ${glslFloat(FACE_RELIEF)} * (texture2D(faceRelief, printUv).r * 2.0 - 1.0) * ink.a * vPrint.w;
+  if (vPrint.z < ${glslFloat(PRINT_CELL.BADGE - 0.5)}) {
+    ${FACE_FRAGMENT}
+    dollHeight += ${glslFloat(FACE_RELIEF)} * (texture2D(faceRelief, printUv).r * 2.0 - 1.0) * ink.a * vPrint.w * (1.0 - faceNearness);
+  } else diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a * vPrint.w);
 }`;
 
 /** 1 on the tiers that draw the skin's subsurface look (high, ultra), 0 elsewhere: the one switch every dummy material shares (a uniform, so no program changes). */
@@ -418,6 +430,10 @@ const DECALS = decalMap(DRESS_DECALS);
 /** A slot the mesh hides (an instance matrix whose first two columns are zero: a zero scale) is clipped before it is skinned: a draw that ends after the highest live slot still runs the vertex shader over the hidden ones below it. */
 const HIDDEN_SLOT_EXIT = "if (dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) == 0.0 && dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz) == 0.0) {\ngl_Position = vec4(2.0, 2.0, 2.0, 1.0);\nreturn;\n}\n";
 
+/** The marks word, and in `dollOwn.w` the wrapped forearm's share of the vertex: a print weight under 0 on the struck side. */
+const WRAPPED_ARM = `int word = int(dollTexel(${PERSON_AT}).w + 0.5);
+if ((word & ${MARK.bandage | MARK.plaster}) != 0 && position.x * ${STRUCK_SIDE_GLSL} > 0.0) dollOwn.w = max(0.0, -${PRINT_ATTRIBUTE}.w);`;
+
 /**
  * Patch `material` to skin from `dolls`; `lit` also skins the normal and draws the cloth: the slot's cut colours, fabrics,
  * decals and prints in the fragment, the fabric's relief as a bump, each role's roughness and metal, and the rim light (`RIM_LIGHT`).
@@ -439,9 +455,9 @@ export function applyDolls(material: THREE.Material, dolls: THREE.Texture, lit: 
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;\nvarying float vDollNeckHeight;`,
+        `#include <common>\n${DOLL_COMMON}\n${DOLL_CUTS}\nattribute vec4 ${PRINT_ATTRIBUTE};\nvarying vec4 vPrint;\nflat varying int vDollRole;\ncentroid varying vec4 vDollRegion;\nvarying vec3 vDollColour;\nflat varying int vDollSlot;\nvarying float vDollHidden;\nvarying float vDollNeckHeight;\nvarying vec4 vDollOwn;\nflat varying int vDollWord;`,
       )
-      .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
+      .replace("#include <beginnormal_vertex>", `${HIDDEN_SLOT_EXIT}#include <beginnormal_vertex>\n${WRAPPED_ARM}\nvec3 dollP;\nvec3 dollN;\ndollSkin(dollP, dollN);\nobjectNormal = dollN;`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
@@ -454,13 +470,15 @@ int dollVertexPick;
 vDollNeckHeight = dollNeckHeight(dollTexel(${CUTS_AT + 1}), position, ${SHAPE_WOMAN_ATTRIBUTE}.y);
 vDollColour = vDollRegion.x + vDollRegion.y + vDollRegion.z + vDollRegion.w > 0.0 ? dollCut(gl_InstanceID, position, vDollNeckHeight, vDollRegion, dollVertexPick) : dollColour();
 vDollSlot = gl_InstanceID;
+vDollOwn = dollOwn;
+vDollWord = word;
 vDollHidden = (int(bones.x + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? 1.0 - bones.z : 0.0) + (int(bones.y + 0.5) <= ${VIEW_HIDDEN_LAST_PART} ? bones.z : 0.0);
 transformed = dollP;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
       .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
-      .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${SKIN_FRAGMENT}`)
+      .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${HAIRLINE_FRAGMENT}\nif (dollPick == ${PICK.BARE}) {${WRAP_FRAGMENT}}\n${SKIN_FRAGMENT}`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")

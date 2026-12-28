@@ -307,13 +307,21 @@ civilian within `FAR_DRAW` of the eye.
   share it did not take; within 30 deg across and 20 up or down (the head turns on past its share until the eyes reach). Ahead, they are centred.
 - **Drawn**: a near dummy adds `headYaw`, `headPitch` and `torsoTwist` to the clip's channels before its solves (`applyGaze`) and
   carries the eye turn in its pose row (the orb texels' w, `DummyMesh.eyes`): the fragment warps the face print round each pupil
-  (`dollEyes`: a Gaussian 3 by 1.5 texels, the iris moved by a 12 mm eyeball's arc), so the lids stay and the iris moves; a far
+  (`dollEyes`: a Gaussian 3 by 1.5 texels, the iris moved by a 12 mm eyeball's arc), so the lids stay and the iris moves; the painted
+  eye close by (`paintFace`) moves its iris by the same arc; a far
   figure's eyes stay painted (a 12 m face is about 18 pixels: its iris would move under one). A far
   figure's head and hair vertices (no swing, pivot at the neck) turn in the vertex shader by the instance's `gait.zw` (two more floats
   an instance, no more draws); a physical body's neck motors take the turn and nod on top of the gait (`OpenWorldBodies.aimNecks`,
   within 0.85 / 0.6 rad of the joint's 55 / 45 deg) and its pool dummy the eye turn. Foot cops and medics are drawn by arts that `follow` the crowd's gaze
   (`OpenWorldGaze.follow`): a `CrowdGaze` of their own on the same senses, turned on their poses the frame they are drawn, and
   pulsed by the same crashes, knocks and shots.
+
+**A person's own body and face** (`dummy-person.ts`, `dummy-face-paint.ts`). `dress` writes four texels of the pose row from her look: weight, strength, years and the marks word (`DriverLook.marks`), then her features, drawn purely from her look number (`DriverLook.who`): brow weight, lip fullness, nose width, stubble or beard (grown men), make-up (grown women), eye colour, freckles, lip colour. Her skin is one of sixteen draws (`SKINS` in `civilian-dress.ts`), hair greys from the forties on.
+
+- **Shape** (`personOf`, vertex shader). Weight and strength 0.5 leave the body as the builds have it, and clothes take the same move, so skin does not come through. The trunk thickens about its middle and each leg about its own, mixed by the leg's share of the vertex: one curve from chest to thigh. Sockets and brows are a few millimetres; a child has a larger head, an older person thinner shoulders and a heavier brow. No extra triangles and no extra draw.
+- **Face.** The face picture is 64 texels over 0.2 m, 3.7 mm each, stored over the skin it was taken with so that one picture serves every skin. Where a pixel spans less than that (under `PAINT_GONE`, whole under `PAINT_WHOLE`: about 5 m and 3 m at 1080p, nearer on a phone) `paintFace` draws the features in its place as shapes in metres, each softened over a pixel. Farther off nobody pays for it.
+- **Hairline.** Close by, hair is painted on the scalp under the lofted hair's edge, its own edge in strands (`HAIRLINE_FRAGMENT`).
+- **Marks.** A bruise round the struck eye and, with a bandage, a plaster over the brow; a cast or a bandage on the forearm of the same side, by the forearm's share of each vertex (a print weight under 0), and only where the arm is bare; a drunk's flush and heavy lids, high or low spirits at the corners of the mouth, mourning clothes, a belly.
 
 ## Interactions, crime and seats (`ai/civilians/society-*.ts`)
 
