@@ -16,6 +16,7 @@ import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, WALK_EVE
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER } from "./litter-table.ts";
 import { isInAt, mindsChildren } from "./society-children.ts";
+import { isOpenAt } from "./society-table.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { ANTIC_PACE, isActing, startAct } from "./society-cues.ts";
 import { dropLitter } from "./society-litter.ts";
@@ -79,10 +80,20 @@ function dogOutWith(state: CityState, walker: number): number {
   return -1;
 }
 
-/** Whether `resident`, old enough to be out alone, has nobody to look after or to meet and no dog with her. */
+/** Whether `resident`'s workplace is open at `tick` and nobody else is behind its counter, or on the way there: no dog comes before that. */
+function isMissedAtWork(state: CityState, resident: number, tick: number): boolean {
+  const { venues, seatOwner } = state;
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (work === NO_PLACE || venues.opensAt[work]! < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) !== 0 || !isOpenAt(state, work, tick, hourOfDay(tick, state.startHour))) return false;
+  const first = venues.seatBase[work]! + venues.seatCount[work]! + venues.standCount[work]!;
+  for (let spot = first; spot < first + venues.clerkCount[work]!; spot++) if (seatOwner[spot]! !== NO_PLACE && seatOwner[spot]! !== resident) return false;
+  return venues.clerkCount[work]! > 0;
+}
+
+/** Whether `resident`, old enough to be out alone, has nobody to look after or to meet, no counter that is empty without her and no dog with her. */
 function isFreeForDog(state: CityState, resident: number, tick: number): boolean {
   if (!isFreePerson(state, resident) || !isPersonOf(state, resident, tick, ALONE_AGE) || intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE) return false;
-  return intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && !mindsChildren(state, resident, tick) && dogOutWith(state, resident) < 0;
+  return intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && !mindsChildren(state, resident, tick) && dogOutWith(state, resident) < 0 && !isMissedAtWork(state, resident, tick);
 }
 
 /** Whether `resident` is at home, awake and free for a dog. */

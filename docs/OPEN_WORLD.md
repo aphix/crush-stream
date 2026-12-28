@@ -135,7 +135,7 @@ cast's animals belong to nobody.
 **Dogs with a home, and strays** (`society-dogs.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
 one table (`DogTable.ints`, a dog every 13 people and a stray every 45), which a tick that changed it sends whole in its answer, as litter is.
 - **A home.** The people fondest of animals (`ANIMAL_LOVE`) have one each at the city's start. Three hours after its last walk somebody of the household who is
-  home takes it round the block (`takeOut`; half the time to where a cat sits) if the whole round, there, a while there and back, is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), else round the corner, else not at all; and whoever is out with nothing to do goes home to one that has
+  home takes it round the block (`takeOut`; half the time to where a cat sits) if the whole round, there, a while there and back, is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), else round the corner, else not at all, nor while a counter stands empty for want of her (`isMissedAtWork`); and whoever is out with nothing to do goes home to one that has
   been in for seven (`keepDogWalk`): about one and a half walks a day. On three walks in five it does its business: a person of any discipline
   bends down and bags it, a careless one leaves it (`LITTER.mess`), for the sweepers.
 - **Strays** trot from corner to corner near where they are and rest there. Somebody fond of animals who passes one that is hungry crouches and holds out food
