@@ -300,6 +300,7 @@ export class Walker {
     this.touchAgain();
     if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
+    this.leaping = false;
     this.limbsPass(false);
     this.strength = 0;
     this.downFor = 0;

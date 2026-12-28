@@ -6,7 +6,7 @@ import { LEAP } from "../present/walker-leap-moves.ts";
 import { FOOT_TOUCH, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
-import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, holdPad, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 /** He stands this far (m) from the middle of a bench 0.6 m deep. */
@@ -23,9 +23,10 @@ const says = (): number => rig.engine["openWorld"]["players"]!["saysDoing"][rig.
 /** The poll after a touch or a pad button has gone down. */
 function press(button: number, finger: boolean): void {
   if (finger) rig.engine.touch.held = 1 << button;
-  else rig.engine.touch.tapped = 1 << button;
+  else holdPad(button);
   rig.engine["pollInput"](FRAME);
   rig.engine.touch.held = 0;
+  holdPad(null);
 }
 
 /** He stands on the road before his car's nose, facing away from it. */

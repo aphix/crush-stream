@@ -7,7 +7,7 @@ import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
-import { COMPANY_LINE, companyOf, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
+import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
@@ -780,9 +780,10 @@ export class OpenWorldDirector {
   /**
    * At the authority: whoever sits in `seat` of car `carIndex` (no player) comes out by that seat's door, `how` (`OUT_HOW`): hauled out and up again, gone by herself, or fallen out limp, run down as anyone is (hospital, witnesses, ambulance).
    * She is on the ground there at once, on every machine and for whoever joins (`EVENT_KIND.outOfCar`); from the wheel, her trip is over and the car nobody's. `at`: where she lies already, thrown out by a crash. The resident, -1
-   * for nobody or for a driver who is none of the city's (a cop, the bus's): a figure of him is thrown.
+   * for nobody or for a driver who is none of the city's (a cop, the bus's): a figure of him is thrown. One who was shot and has slumped falls out limp, whatever was asked.
    */
-  putOut(carIndex: number, seat: number, how: number, at: { x: number; z: number } | null = null): number {
+  putOut(carIndex: number, seat: number, asked: number, at: { x: number; z: number } | null = null): number {
+    const how = this.shotSeats.stateOf(carIndex, seat) === SHOT.slumped ? OUT_HOW.fell : asked;
     const { crowd, traffic, ports } = this;
     const car = ports.cars()[carIndex];
     if (crowd === null || traffic === null || car === undefined || (seat === SEAT_DRIVER && ports.driverOf(carIndex) >= 0)) return -1;
@@ -828,17 +829,21 @@ export class OpenWorldDirector {
     return this.people.takenMask(id) & ~(1 << SEAT_DRIVER);
   }
 
-  /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's. */
+  /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's, and one who was shot and has slumped has none left. */
   driverNerve(id: number, out: Nerve): void {
     const car = this.ports.cars()[id];
     if (this.crowd === null || car === undefined) return;
+    if (this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) {
+      Object.assign(out, LIMP);
+      return;
+    }
     nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
   /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
     const resident = this.people.occupantAt(id, SEAT_DRIVER);
-    if (this.crowd === null || resident < 0) return null;
+    if (this.crowd === null || resident < 0 || this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
     return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
   }

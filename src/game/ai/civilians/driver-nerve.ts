@@ -16,6 +16,9 @@ const TRAINED: Readonly<Nerve> = { aggression: 0.8, neuroticism: 0.1, thrill: BY
 /** A driver the city's rows do not name. */
 const UNNAMED: Readonly<Nerve> = { aggression: 0.45, neuroticism: 0.55, thrill: 0.5, strength: 0.5 };
 
+/** One who was shot and hangs over the wheel: he holds on to nothing, locks nothing, drives off from nobody and calls nobody. */
+export const LIMP: Readonly<Nerve> = { aggression: 0, neuroticism: 0.5, thrill: 0, strength: 0 };
+
 /** How much of a gun in the hand, or of harm just done in the street, adds to a driver's fear. */
 const THREAT = 0.35;
 /** Over this much fear he gives the car up: about half of the city's drivers, and nearly everybody before a gun. */
