@@ -77,20 +77,20 @@ function clearWall(low: number, high: number, y0: number, y1: number): Piece[] {
   const lean = Math.atan2(high - low, y1 - y0);
   const pieces: Piece[] = [[cyl(high + 0.0006, high, y1 - 0.004, y1, ROUND, true), CLEAR, MAT.GLASS]];
   for (let side = 0; side < 4; side++) {
-    const line = box(0.0015, y1 - y0, 0.005, 0, 0, 0).rotateZ(-lean).translate((low + high) / 2, (y0 + y1) / 2, 0);
+    const line = box(0.0012, y1 - y0, 0.0016, 0, 0, 0).rotateZ(-lean).translate((low + high) / 2, (y0 + y1) / 2, 0);
     pieces.push([line.rotateY(((side + 0.5) * Math.PI) / 2), CLEAR, MAT.GLASS]);
   }
   return pieces;
 }
 
-/** A pint: a thick clear foot, the beer, its head, and the clear glass over it. */
+/** A pint, full: a thick clear foot, the beer, its head and the clear rim. */
 function glass(): Piece[] {
   return [
     [cyl(0.032, 0.03, -0.07, -0.058, ROUND), CLEAR, MAT.GLASS],
     [cyl(0.036, 0.032, -0.058, -0.004, ROUND, true), BEER_DEEP, MAT.GLASS],
     [cyl(0.0395, 0.036, -0.004, 0.044, ROUND, true), BEER, MAT.GLASS],
-    [cyl(0.041, 0.0395, 0.044, 0.058, ROUND), FOAM, MAT.GENERIC],
-    ...clearWall(0.041, 0.0425, 0.058, 0.076),
+    [cyl(0.042, 0.0395, 0.044, 0.071, ROUND), FOAM, MAT.GENERIC],
+    [cyl(0.0425, 0.042, 0.071, 0.076, ROUND, true), CLEAR, MAT.GLASS],
   ];
 }
 
