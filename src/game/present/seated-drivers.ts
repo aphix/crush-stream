@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_ACTORS } from "../scenes/seat-table.ts";
-import { scootShare, SEAT_DRIVER, seatHip } from "../vehicle/car-seats.ts";
+import { MAX_SEATS, scootShare, seatCount, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
+import { BEARING, seatTurn, type SeatTurn } from "../vehicle/seat-body.ts";
 import type { SeatRiders } from "./seat-riders.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
@@ -25,6 +26,7 @@ const LIMB_PARTS = [
   [4, 5, 8, 9, 11],
 ] as const;
 const HIP_MID = new THREE.Vector3(0, JOINTS[5]![3], 0);
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 /** Elbow to the palm's grip on the rim (m): the forearm's 0.28 and the hand's root. */
 const FOREARM_GRIP = 0.35;
 /** The knee to the ankle (m): the shin's whole length. */
@@ -56,26 +58,43 @@ function bend(out: THREE.Vector3, root: THREE.Vector3, tip: THREE.Vector3, a: nu
   return out.copy(root).addScaledVector(_u, a * cos).addScaledVector(_v, a * Math.sqrt(Math.max(0, 1 - cos * cos)));
 }
 
-const poses = new WeakMap<BodyStyle, SeatedPose>();
+/** Each style's poses, by `poseKey`. */
+const poses = new WeakMap<BodyStyle, SeatedPose[]>();
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+/** A slumped head hangs this much further forward than the back (rad), a ducked one is tucked in this much. */
+const NOD = { slumped: 0.5, ducked: 0.35 } as const;
+/** A slumped man's hands hang from the shoulder: this far out, down and ahead (m); a ducked one holds them over his head, this far out, up and ahead of its middle (m). */
+const HANDS = { slumped: [0.1, -0.56, 0.12], ducked: [0.09, 0.1, 0.04] } as const;
+/** The elbows of raised arms point out and ahead. */
+const RAISED_POLE = [0.8, -0.2, 0.6] as const;
+
+/** Which of a style's poses: upright is one for all; ducked and slumped, each seat has its own. */
+const poseKey = (seat: number, bearing: number): number => (bearing === BEARING.upright ? 0 : 1 + MAX_SEATS * (bearing - 1) + seat);
 
 /**
  * `style`'s driver sat on his drawn seat (`driverSeat`): hips on the H-point, back on the seat's lean, hands on the wheel's grips,
- * soles on the floor ahead. Built once per style. The pose a thrown driver can start from, so the seated one hands over without a jump.
+ * soles on the floor ahead. Built once per style and `bearing` (`BEARING`: ducked, his hands over his head; slumped, his arms hanging), whoever sits in `seat` as if in the driver's.
+ * The upright pose a thrown driver can start from, so the seated one hands over without a jump.
  */
-function seatedPose(style: BodyStyle): SeatedPose {
-  const known = poses.get(style);
-  if (known) return known;
+function seatedPose(style: BodyStyle, seatIndex: number = SEAT_DRIVER, bearing: number = BEARING.upright): SeatedPose {
+  let made = poses.get(style);
+  if (made === undefined) poses.set(style, (made = []));
+  const key = poseKey(seatIndex, bearing);
+  if (made[key] !== undefined) return made[key];
   const seat = driverSeat(style);
-  const torso = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -seat.recline);
+  const turn: SeatTurn = seatTurn(style, seatIndex, bearing, { forward: 0, inward: 0, down: 0 });
+  const hipAt = seat.hip.clone().setY(seat.hip.y - turn.down);
+  const torso = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, seatDoorSide(seatIndex) * turn.inward).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, turn.forward));
   const p = PARTS.map(() => new THREE.Vector3());
   const q = PARTS.map(() => new THREE.Quaternion());
   const stand = (k: number) => new THREE.Vector3(...PARTS[k]!.c);
   const joint = (j: number) => new THREE.Vector3(JOINTS[j]![2], JOINTS[j]![3], JOINTS[j]![4]);
-  const onTorso = (rest: THREE.Vector3) => rest.sub(HIP_MID).applyQuaternion(torso).add(seat.hip);
+  const onTorso = (rest: THREE.Vector3) => rest.sub(HIP_MID).applyQuaternion(torso).add(hipAt);
   p[0]!.copy(onTorso(stand(0)));
   q[0]!.copy(torso);
   // His eyes are on the road: the head nods level against the lean at the skull's base (about the collar his crown would rise into a low roof).
-  q[1]!.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (HEAD_LEVEL - 1) * seat.recline);
+  if (bearing === BEARING.upright) q[1]!.setFromAxisAngle(X_AXIS, (HEAD_LEVEL - 1) * seat.recline);
+  else q[1]!.copy(torso).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, bearing === BEARING.slumped ? NOD.slumped : NOD.ducked));
   p[1]!.copy(stand(1).sub(SKULL_BASE).applyQuaternion(q[1]!).add(onTorso(SKULL_BASE.clone())));
   const down = DOWN.clone().applyQuaternion(torso);
   /** Part `k` hung from joint `j` (standing `rest`) at `at`, pointing down `dir`. */
@@ -89,8 +108,10 @@ function seatedPose(style: BodyStyle): SeatedPose {
     const out = side === 0 ? -1 : 1;
     const shoulder = onTorso(joint(shoulderJ));
     const upperLen = joint(shoulderJ).distanceTo(joint(elbowJ));
-    const grip = seat.grips[side]!;
-    const elbow = bend(new THREE.Vector3(), shoulder, grip, upperLen, FOREARM_GRIP, new THREE.Vector3(out * ELBOW_POLE[0], ELBOW_POLE[1], ELBOW_POLE[2]).normalize());
+    const [handX, handY, handZ] = bearing === BEARING.slumped ? HANDS.slumped : HANDS.ducked;
+    const grip = bearing === BEARING.upright ? seat.grips[side]! : new THREE.Vector3(out * handX, handY, handZ).add(bearing === BEARING.slumped ? shoulder : p[1]!);
+    const [poleX, poleY, poleZ] = bearing === BEARING.ducked ? RAISED_POLE : ELBOW_POLE;
+    const elbow = bend(new THREE.Vector3(), shoulder, grip, upperLen, FOREARM_GRIP, new THREE.Vector3(out * poleX, poleY, poleZ).normalize());
     hang(upper, joint(shoulderJ), shoulder, elbow.clone().sub(shoulder).normalize());
     hang(fore, joint(elbowJ), elbow, grip.clone().sub(elbow).normalize());
     const hip = onTorso(joint(hipJ));
@@ -102,9 +123,12 @@ function seatedPose(style: BodyStyle): SeatedPose {
     p[foot]!.copy(stand(foot).sub(joint(ankleJ)).add(ankle));
   }
   const pose = { p, q };
-  poses.set(style, pose);
+  made[key] = pose;
   return pose;
 }
+
+/** How somebody shot at in a car holds himself: `bearingOf` (`BEARING`) and how far he is into it (0 to 1). */
+type SeatBearings = { bearingOf(car: number, seat: number): number; shareOf(car: number, seat: number): number };
 
 /** Whether `car`'s driver is in and drawn: not thrown, his seat on the car and on the camera (`CarDetail` cuts it with the cabin). */
 function seatedShown(car: DeformableCar, seat: THREE.Object3D): boolean {
@@ -122,7 +146,7 @@ const _scale = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _lean = new THREE.Quaternion();
-const X_AXIS = new THREE.Vector3(1, 0, 0);
+const _bent = new THREE.Quaternion();
 const _duck = { lean: 0, down: 0 };
 /** A ducking head stays this far (m) ahead of the roof's rear end: the roof rolls down there, open from above until the rear glass. */
 const ROOF_END_CLEAR = 0.05;
@@ -144,10 +168,19 @@ function duck(style: BodyStyle, d: number): { lean: number; down: number } {
   return _duck;
 }
 
-/** Slots the draw holds: every car's driver, and a player more for every seat but one (a player holds one seat). */
-const SLOTS = MAX_CARS + MAX_ACTORS;
+/** The most passengers of the open world's own drawn at once: the nearest cars have a few each. */
+const CITY_PASSENGERS = 24;
+/** Passengers of the open world's own in a car farther from the camera than this (m) are not drawn: a head behind glass is a few pixels there. */
+const PASSENGER_REACH = 40;
+/** Slots the draw holds: every car's driver, a player more for every seat but one (a player holds one seat), and the open world's passengers. */
+const SLOTS = MAX_CARS + MAX_ACTORS + CITY_PASSENGERS;
 /** A rider's slot is keyed from here, above every car index. */
 const RIDER_KEY = MAX_CARS;
+/** A passenger of the open world's own: from here, by her number. */
+const CITY_KEY = RIDER_KEY + MAX_ACTORS;
+
+/** Who of the open world's own sits in seat `seat` of car `car` (-1: nobody), and how she is dressed (`CarPeople`). */
+type CitySeats = { occupantAt(car: number, seat: number): number; lookOf(resident: number): DriverLook };
 const _hip = { x: 0, y: 0, z: 0 };
 const _from = { x: 0, y: 0, z: 0 };
 const _driver = { x: 0, y: 0, z: 0 };
@@ -161,11 +194,13 @@ export class SeatedDrivers {
   readonly mesh = new DummyMesh(SLOTS, false, seatedGeometry());
   /** Slots holding a figure, from 0. */
   private drawn = 0;
-  /** Each slot's key (a car's index for its driver, `RIDER_KEY` + the actor for a player the seat table holds) and how it is dressed. */
-  private readonly keyOf = new Int8Array(SLOTS).fill(-1);
+  /** Each slot's key (a car's index for its driver, `RIDER_KEY` + the actor for a player the seat table holds, `CITY_KEY` + the number of a passenger of the open world's) and how it is dressed. */
+  private readonly keyOf = new Int16Array(SLOTS).fill(-1);
   private readonly dressed: (DriverLook | null)[] = Array.from({ length: SLOTS }, () => null);
   private readonly cops = new Uint8Array(SLOTS);
 
+  /** How those shot at in their cars hold themselves; null where nobody is shot at. */
+  bearings: SeatBearings | null = null;
   /** The car's glass is off the camera (`CarDetail.isMid`), so no one sees him there. */
   private readonly cut: (car: DeformableCar) => boolean;
 
@@ -180,16 +215,16 @@ export class SeatedDrivers {
 
   /**
    * Pose the drivers of `cars` (world matrices current), dressed as `lookOf` has them, and the players `riders` seats at their own seats with their own looks; empty slots, thrown drivers,
-   * cut cars, car `away` (its driver is out walking) and a car `empty` says is parked hide.
+   * cut cars, car `away` (its driver is out walking) and a car `empty` says is parked hide. `city`: the open world's own passengers, near `eye`.
    */
-  sync(cars: readonly DeformableCar[], lookOf: (car: number) => DriverLook, uniform: (car: number, cop: boolean) => boolean, away = -1, empty: ((car: number, body: DeformableCar) => boolean) | null = null, riders: SeatRiders | null = null): void {
+  sync(cars: readonly DeformableCar[], lookOf: (car: number) => DriverLook, uniform: (car: number, cop: boolean) => boolean, away = -1, empty: ((car: number, body: DeformableCar) => boolean) | null = null, riders: SeatRiders | null = null, city: CitySeats | null = null, eye: THREE.Vector3 | null = null): void {
     let s = 0;
     for (let c = 0; c < MAX_CARS; c++) {
       const car = cars[c];
       const seat = car?.partSeats[PART_KIND.seatFront];
       if (!car || !seat || c === away || (riders !== null && riders.drives(c)) || this.cut(car) || !seatedShown(car, seat) || (empty !== null && empty(c, car))) continue;
       _shift.set(0, 0, 0);
-      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift);
+      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER);
     }
     for (let r = 0; riders !== null && r < riders.count; r++) {
       const car = cars[riders.car[r]!];
@@ -197,10 +232,29 @@ export class SeatedDrivers {
       if (!car || !seat || this.cut(car) || !seatedShown(car, seat)) continue;
       const actor = riders.actor[r]!;
       this.shift(car, riders.seat[r]!, riders.from[r]!, riders.slid[r]!);
-      this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift);
+      this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift, riders.car[r]!, riders.seat[r]!);
     }
+    if (city !== null && eye !== null) s = this.passengers(s, cars, city, eye);
     for (let k = s; k < this.drawn; k++) this.mesh.hide(k);
     this.drawn = s;
+  }
+
+  /** The open world's own in every seat but the driver's, in the slots from `slot` on; the first slot after them. */
+  private passengers(slot: number, cars: readonly DeformableCar[], city: CitySeats, eye: THREE.Vector3): number {
+    let s = slot;
+    for (let c = 0; c < MAX_CARS; c++) {
+      const car = cars[c];
+      const front = car?.partSeats[PART_KIND.seatFront];
+      if (!car || !front || car.group.position.distanceToSquared(eye) > PASSENGER_REACH * PASSENGER_REACH || this.cut(car) || !seatedShown(car, front)) continue;
+      const seats = seatCount(car.style);
+      for (let seat = SEAT_DRIVER + 1; seat < seats && s < SLOTS; seat++) {
+        const resident = city.occupantAt(c, seat);
+        if (resident < 0) continue;
+        this.shift(car, seat, -1, 0);
+        this.figure(s++, CITY_KEY + resident, car, false, city.lookOf(resident), _shift, c, seat);
+      }
+    }
+    return s;
   }
 
   /** Into `_shift`: how far (car frame) a figure in `seat` sits from the driver's seat, `slid` s into a slide from seat `from` (-1: none). */
@@ -217,8 +271,8 @@ export class SeatedDrivers {
     _shift.set(_hip.x - _driver.x, _hip.y - _driver.y, _hip.z - _driver.z);
   }
 
-  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat. */
-  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3): void {
+  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, ducked or slumped as `bearings` has him. */
+  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number): void {
     // Another figure in the slot dresses it afresh, so its bust starts at rest there.
     if (this.keyOf[s] !== key || this.cops[s] !== Number(cop) || !sameLook(this.dressed[s] ?? null, look)) {
       this.mesh.dress(s, cop, look);
@@ -227,17 +281,21 @@ export class SeatedDrivers {
       this.cops[s] = Number(cop);
     }
     const pose = seatedPose(car.style);
+    const into = this.bearings?.shareOf(index, seat) ?? 0;
+    const bent = into > 0 ? seatedPose(car.style, seat, this.bearings!.bearingOf(index, seat)) : pose;
     const frame = car.interior.matrixWorld;
     frame.decompose(_at, _turn, _scale);
     const place = driverSeat(car.style);
     const drop = duck(car.style, -car.cabin.roofSink);
-    _lean.setFromAxisAngle(X_AXIS, -drop.lean);
+    // Bent forward he is under a crushed roof already.
+    drop.down *= 1 - into;
+    _lean.setFromAxisAngle(X_AXIS, -drop.lean * (1 - into));
     // His legs (parts from LEFT_LEG on) are cut from `seatedGeometry`.
     for (let k = 0; k < LEFT_LEG; k++) {
-      _p.copy(pose.p[k]!).sub(place.hip).applyQuaternion(_lean).add(place.hip);
+      _p.copy(pose.p[k]!).lerp(bent.p[k]!, into).sub(place.hip).applyQuaternion(_lean).add(place.hip);
       _p.y -= drop.down;
       _p.add(shift);
-      this.mesh.pose(s, k, _p.applyMatrix4(frame), _q.copy(_turn).multiply(_lean).multiply(pose.q[k]!));
+      this.mesh.pose(s, k, _p.applyMatrix4(frame), _q.copy(_turn).multiply(_lean).multiply(_bent.copy(pose.q[k]!).slerp(bent.q[k]!, into)));
     }
   }
 
@@ -262,6 +320,8 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.outfit === b.outfit &&
     a.shades === b.shades &&
     a.face === b.face &&
-    a.tie === b.tie
+    a.tie === b.tie &&
+    a.who === b.who &&
+    a.marks === b.marks
   );
 }

@@ -31,6 +31,9 @@ export const PAD_BUTTON = {
   right: 15,
 } as const;
 
+/** The pad button each of the touch screen's buttons raises while he is out of the car: a bit of its own for each, told from a pad's by the finger on it (`TouchPad.held`). */
+export const FOOT_TOUCH = { fire: PAD_BUTTON.rt, act: PAD_BUTTON.up, weapon: PAD_BUTTON.rb, letGo: PAD_BUTTON.lt, view: PAD_BUTTON.east, reel: PAD_BUTTON.right, cut: PAD_BUTTON.left } as const;
+
 /** Buttons in the standard mapping `readPad` reads (indices 0 to 16): the bit width of `PadState.held`. */
 export const PAD_BUTTON_COUNT = 17;
 

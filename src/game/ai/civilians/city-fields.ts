@@ -32,6 +32,7 @@ import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { OUT_HOW, type OutOfCars } from "./out-of-car.ts";
 import { LEFT_DOOR } from "./society-aisle.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
@@ -56,6 +57,7 @@ const DOOR_OR_NONE: Range = { ...DOOR, least: NO_PLACE };
 const SOMEBODY: Range = { least: -1, most: (state) => state.capacity - 1 };
 const FRIEND: Range = { least: -1, most: (state) => state.capacity * BOND_STEP - 1 };
 const LOG_CODE = upTo(VISIT_BASE + PURPOSE_LABELS.length - 1);
+const NODE: Range = { least: 0, most: (state) => state.index.nodeCount - 1 };
 const PATH_STEP = upTo(MAX_PATH_NODES - 1, -1);
 const BEARING = upTo(WALKER_BEARING_STEPS, NO_BEARING);
 const SHARE = upTo(1);
@@ -308,7 +310,7 @@ const paths: Sent = {
   fault: (state, heard, heardRows) => {
     let count = 0;
     for (let resident = 0; resident < state.capacity; resident++) count += pathCountOf(heardRows, resident);
-    return heard.length === count ? outOfRange(state, heard, () => upTo(state.index.nodeCount - 1)) : `${heard.length} nodes for ${count}`;
+    return heard.length === count ? outOfRange(state, heard, () => NODE) : `${heard.length} nodes for ${count}`;
   },
   take: ({ capacity, ints, pathNodes }, heard) => {
     let at = 0;
@@ -317,6 +319,29 @@ const paths: Sent = {
       pathNodes.set(heard.subarray(at, at + nodes), resident * MAX_PATH_NODES);
       at += nodes;
     }
+  },
+};
+
+/** What is kept of who came out of a car (`OutOfCars`; `newest` and `heard` are each machine's own), one table after the other. */
+const OUT_TABLES: readonly { of: (outs: OutOfCars) => Numbers; range: Range }[] = [
+  { of: (outs) => outs.second, range: COUNT },
+  { of: (outs) => outs.untilTick, range: TICK },
+  { of: (outs) => outs.x, range: EITHER_WAY },
+  { of: (outs) => outs.z, range: EITHER_WAY },
+  { of: (outs) => outs.node, range: NODE },
+  { of: (outs) => outs.how, range: upTo(highest(OUT_HOW)) },
+];
+
+const outOfCars: Sent = {
+  form: DOUBLES,
+  give: (state) => {
+    const out = new Float64Array(OUT_TABLES.length * state.capacity);
+    for (const [at, { of }] of OUT_TABLES.entries()) out.set(of(state.outOfCars), at * state.capacity);
+    return out;
+  },
+  fault: (state, heard) => (heard.length === OUT_TABLES.length * state.capacity ? outOfRange(state, heard, (at) => OUT_TABLES[Math.floor(at / state.capacity)]!.range) : `${heard.length} numbers`),
+  take: (state, heard) => {
+    for (const [at, { of }] of OUT_TABLES.entries()) of(state.outOfCars).set(heard.subarray(at * state.capacity, (at + 1) * state.capacity));
   },
 };
 
@@ -381,6 +406,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   pathNodes: paths,
   hiddenFromTick: table(INTS, (state) => state.hiddenFromTick, () => TICK),
   hiddenUntilTick: table(INTS, (state) => state.hiddenUntilTick, () => TICK),
+  outOfCars,
   closedUntilTick: table(INTS, (state) => state.closedUntilTick, () => TICK),
   fear: table(FLOATS, (state) => state.fear, () => SHARE),
   graves: table(INTS, (state) => state.graves, (at) => GRAVE_RANGES[at % GRAVE_FIELDS]!),

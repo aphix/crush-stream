@@ -6,7 +6,7 @@ import { EVERYDAY_BODIES } from "../openworld-traffic/traffic-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 
 /**
- * Getting into or out of a car by the driver's door (`DRIVER_SIDE`). Car space, all metres from the seat's H-point (`BodyStyle.seats.front`):
+ * Getting into or out of a car by the driver's door (`DRIVER_SIDE`), and mirrored by the one across from it. Car space, all metres from the seat's H-point (`BodyStyle.seats.front`):
  * `across` outward on the driver's side, `along` toward the front. The person stands on the door spot, `outFromSeat` out and `behindSeat`
  * back from the H-point, her root (the feet's middle) on the ground, facing the car: car yaw less `DRIVER_SIDE` quarter turns.
  * Her seat top is `surfaceY` = the H-point's world height less `CAR_DOOR.hipOverSeat`, and her soles' height in the cabin `floorY` = its floor's (`BodyStyle.tubs`, the first) and `CAR_DOOR.soleOverFloor`.
@@ -66,8 +66,10 @@ function heldDoorOf(style: BodyStyle): HeldDoor {
 /** The doors of the bodies residents drive; a patrol car's is the sedan's. A pose names no body: her seat's height, 3 cm or more apart between these, tells whose door she is at. */
 export const HELD_DOORS: readonly HeldDoor[] = EVERYDAY_BODIES.map((id) => heldDoorOf(CAR_STYLES[id]));
 
-/** The far front seat of a patrol car is this far (m) across the cabin from its driver's: where a suspect rides beside her cop. */
-export const FAR_SEAT = 2 * CAR_STYLES.police.seats.front[0];
+/** The cabin is narrower at the back: a suspect sits this far (m) in from the bench's seat, or a stout one's arm is 11 cm through the side window. */
+const BENCH_IN = 0.11;
+/** Where a suspect rides: the far seat of a patrol car's back bench (seat 3), this far (m) across the cabin from its driver's seat and this far behind it. */
+export const FAR_BACK_SEAT = { across: 2 * CAR_STYLES.police.seats.front[0] - BENCH_IN, behind: CAR_STYLES.police.seats.front[2] - CAR_STYLES.police.seats.rear![1] } as const;
 
 /** Seconds into the clip (`ACTIVITY.carIn`, `ACTIVITY.carOut`) the door starts and stops opening, and starts and stops closing. */
 const DOOR_TIMES = {
@@ -78,16 +80,17 @@ const DOOR_TIMES = {
 /** The door spot a car at (`carX`, `carZ`) facing `carYaw` on ground `groundY` gives a person: world x and z, her yaw, her feet's height, her seat top's, and her soles' on the cabin floor. */
 export type DoorSpot = { x: number; z: number; yaw: number; feetY: number; surfaceY: number; floorY: number };
 
-/** Into `out`: the door spot of a car of body `body`. Pure, so every peer fills the same spot. */
-export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY: number, body: Pick<BodyStyle, "seats" | "tubs">, out: DoorSpot): void {
+/** Into `out`: the door spot of a car of body `body`, at the driver's door or the `far` one across from it. Pure, so every peer fills the same spot. */
+export function carDoorSpot(carX: number, carZ: number, carYaw: number, groundY: number, body: Pick<BodyStyle, "seats" | "tubs">, out: DoorSpot, far = false): void {
   const seatFront = body.seats.front;
-  const across = DRIVER_SIDE * (seatFront[0] + CAR_DOOR.outFromSeat);
+  const side = far ? -DRIVER_SIDE : DRIVER_SIDE;
+  const across = side * (seatFront[0] + CAR_DOOR.outFromSeat);
   const along = seatFront[2] - CAR_DOOR.behindSeat;
   const sine = detSin(carYaw);
   const cosine = detCos(carYaw);
   out.x = carX + across * cosine + along * sine;
   out.z = carZ - across * sine + along * cosine;
-  out.yaw = carYaw - DRIVER_SIDE * (Math.PI / 2);
+  out.yaw = carYaw - side * (Math.PI / 2);
   out.feetY = groundY;
   out.surfaceY = groundY + seatFront[1] - CAR_DOOR.hipOverSeat;
   out.floorY = groundY + body.tubs[0]![2] + CAR_DOOR.soleOverFloor;

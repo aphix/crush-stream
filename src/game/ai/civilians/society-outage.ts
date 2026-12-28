@@ -1,3 +1,4 @@
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { tickAt } from "./civilian-clock.ts";
 import {
   DECISION_HZ,
@@ -5,6 +6,7 @@ import {
   MAX_PATH_NODES,
   NEED,
   NEVER_TICK,
+  NO_PLACE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
@@ -15,14 +17,16 @@ import { stayOnArrival } from "./civilian-plan.ts";
 import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { SERVICE } from "./litter-table.ts";
 import { goesByBus } from "./society-bus.ts";
-import { clearDriveLeg } from "./society-cars.ts";
+import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** A wrecked bus or truck is off the road this long: three game hours. */
 const REPAIR_TICKS = 3 * TICKS_PER_GAME_HOUR;
 
-/** Her ride is off at `tick`: she walks on from the stop, or, on board, from `node` where the bus stands. */
+const NO_NODE = -1;
+
+/** Her ride is off at `tick`: she walks on from the stop or the kerb it would have left, or, on board, from `node` where the bus or the car stands. */
 function walkInstead(state: CityState, resident: number, node: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
@@ -49,6 +53,35 @@ function walkInstead(state: CityState, resident: number, node: number, tick: num
   ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   if (left === 0) releaseSeat(state, resident);
   markDirty(state, resident);
+}
+
+/** The walk node the car `driver` drives is nearest to at `tick`, by her row. */
+function nodeOnDrive(state: CityState, driver: number, tick: number): number {
+  const base = driver * RESIDENT_INT_STRIDE;
+  const first = driver * MAX_PATH_NODES;
+  const { ints, pathDistance } = state;
+  const from = ints[base + RESIDENT_INT.driveFirst]!;
+  const to = ints[base + RESIDENT_INT.driveLast]!;
+  const share = (tick - ints[base + RESIDENT_INT.driveLeaveTick]!) / Math.max(1, ints[base + RESIDENT_INT.driveParkTick]! - ints[base + RESIDENT_INT.driveLeaveTick]!);
+  const driven = pathDistance[first + from]! + Math.min(1, share) * (pathDistance[first + to]! - pathDistance[first + from]!);
+  let step = from;
+  while (step < to && pathDistance[first + step + 1]! <= driven) step++;
+  return state.pathNodes[first + step]!;
+}
+
+/** `resident`'s leg is cut short at `tick` (run down, arrested, dead): `dropCarLeg`, and whoever counted on her to drive walks on, from the car if it has not left, else from where it is on the way. */
+export function leaveCar(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const owner = ints[base + RESIDENT_INT.carOwner]!;
+  const leaves = ints[base + RESIDENT_INT.driveLeaveTick]!;
+  const drives = owner !== NO_PLACE && carSeatOf(state, resident) === SEAT_DRIVER && ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.driveParkTick]!;
+  const node = drives && tick >= leaves ? nodeOnDrive(state, resident, tick) : NO_NODE;
+  dropCarLeg(state, resident, tick);
+  for (let rider = 0; drives && rider < state.capacity; rider++) {
+    const riderBase = rider * RESIDENT_INT_STRIDE;
+    if (ints[riderBase + RESIDENT_INT.carOwner] === owner && ints[riderBase + RESIDENT_INT.driveLeaveTick] === leaves && ints[riderBase + RESIDENT_INT.pathCount]! > 0) walkInstead(state, rider, node, tick);
+  }
 }
 
 /** The bus or the truck (`subject` % 2, `SERVICE`) came to grief at crowd second `seconds` near walk node `subject` / 2: it is out of service for `REPAIR_TICKS`, and whoever counted on the bus walks. */

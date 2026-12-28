@@ -2,8 +2,8 @@ import { CITY_FIELDS } from "./city-fields.ts";
 import { MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 
-/** What of the litter table is each machine's own. */
-const OWN_LITTER: Readonly<Record<string, true>> = { "litter.version": true, "litter.dirty": true };
+/** What of the city's tables is each machine's own. */
+const OWN_PARTS: Readonly<Record<string, true>> = { "litter.version": true, "litter.dirty": true, "outOfCars.newest": true, "outOfCars.heard": true };
 
 function bytesOf(view: ArrayBufferView): Uint8Array {
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -11,7 +11,7 @@ function bytesOf(view: ArrayBufferView): Uint8Array {
 
 /** Where `first` and `second` differ, however deep, or null; `path` is what they are called. */
 function difference(first: unknown, second: unknown, path: string, seen: Set<unknown>): string | null {
-  if (Object.is(first, second) || OWN_LITTER[path] || typeof first === "function" || seen.has(first)) return null;
+  if (Object.is(first, second) || OWN_PARTS[path] || typeof first === "function" || seen.has(first)) return null;
   if (ArrayBuffer.isView(first) && ArrayBuffer.isView(second)) {
     const [mine, theirs] = [bytesOf(first), bytesOf(second)];
     const at = mine.length === theirs.length ? mine.findIndex((byte, index) => byte !== theirs[index]) : 0;

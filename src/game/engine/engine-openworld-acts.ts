@@ -3,7 +3,7 @@ import { PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_COOLDOWN } from "../ai/
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { wrapAngle } from "../present/walker-math.ts";
-import { exitDoorOf, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { exitDoorOf, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { ACT, ACT_KINDS, HOOK_CUT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
@@ -151,6 +151,8 @@ export class OpenWorldActs {
   private readonly streams = new Uint32Array(MAX_ACTORS);
   /** Per actor and act kind, the time (s) his acts so far have used the gun's rate up to. */
   private readonly busyUntil = new Float64Array(MAX_ACTORS * ACT_KINDS);
+  /** Per actor, 1 while the last car he asked for has a driver who holds on to it. */
+  private readonly fights = new Uint8Array(MAX_ACTORS);
   private readonly eye = { x: 0, y: 0, z: 0 };
   private readonly dir = { x: 0, y: 0, z: 0 };
 
@@ -196,8 +198,12 @@ export class OpenWorldActs {
 
   /** A guest asks to get in car `act.arg`: one already sitting in it is re-seated by the fill rule, one on foot must pass `admit` (on foot, eye at his torso) and then gets in at the door nearest him. */
   private hearGetIn(actor: number, act: Act): number {
-    if (this.ports.seatedCar(actor) !== act.arg && !this.admit(actor, act, GET_IN_COOLDOWN, 0, ACT_EYE_REACH)) return SEATS_NOTICE.noCar;
-    return this.ports.getIn(actor, act.arg);
+    // Presses at a wheel somebody holds on to come as fast as he can press: the fight itself counts them.
+    const fights = this.fights[actor] === 1;
+    if (this.ports.seatedCar(actor) !== act.arg && !this.admit(actor, act, fights ? 0 : GET_IN_COOLDOWN, fights ? Infinity : 0, ACT_EYE_REACH)) return SEATS_NOTICE.noCar;
+    const answer = this.ports.getIn(actor, act.arg);
+    this.fights[actor] = noticeOf(answer) === SEATS_NOTICE.holdsOn ? 1 : 0;
+    return answer;
   }
 
   /** On foot, the eye within `eyeReach` of his torso, and his acts of this kind no more than `backlog` s ahead of the rate `cooldown` sets (a punch has no backlog: a bunched one is not a second). */

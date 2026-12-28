@@ -12,7 +12,8 @@ import { ROAD_DECAL_ASSET } from "../world/scenery-assets/types.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
 import { EyeClear } from "./eye-clear.ts";
-import { inside, occluder, raceSight, solid } from "./spectate-cam.ts";
+import { inside } from "./sight-scratch.test-util.ts";
+import { occluder, raceSight, solid } from "./spectate-cam.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
 /** A car at rest stands its origin a little over the road (tyre squash and suspension): over the top of the 1 m box a crossing's paint once made, under the chase line's first sample through it. */
