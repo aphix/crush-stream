@@ -12,7 +12,8 @@ import { buildBayGeometry, buildCondenserGeometry, buildCorniceGeometry, buildDe
 import { FacadeBays, HOUSE_ACCENTS, KIT_HOUSE_BACK, tintedColorVertex } from "./facade-bays.ts";
 import { ATLAS_SIZE, GLASS_ALPHA_BELOW, KIT_CELL, paintKit, type UvRect } from "./facade-kit-atlas.ts";
 import { HALF } from "./facade-mesh.ts";
-import { FACADE_OPEN_AT, roofLiftAt } from "./facades.ts";
+import { roofLiftAt } from "../world/openworld/openworld-roofs.ts";
+import { FACADE_OPEN_AT } from "./facades.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME } from "./facade-homes.ts";
 import { shuttersOf, visibleWindowsOf } from "./facade-fittings.ts";
 

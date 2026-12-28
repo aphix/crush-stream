@@ -15,8 +15,10 @@ import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
+import { LADDER_NEAR, LADDER_REACH, OnFootClimb } from "./engine-onfoot-climb.ts";
 import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
 import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engine-onfoot-hands.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootTalk } from "./engine-onfoot-talk.ts";
 import type { LyingThing } from "./engine-openworld.ts";
@@ -41,9 +43,9 @@ export type InteractHost = HandsHost & {
   thingTaken(at: THREE.Vector3): void;
 };
 
-type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing";
-/** `talk` and `approach` are his own body's; in the last his figure is drawn in its place (`ActFigure`). */
-type Doing = "free" | "talk" | "approach" | "figure";
+type TargetKind = "none" | "seat" | "person" | "animal" | "counter" | "prop" | "thing" | "ladder";
+/** `talk` and `approach` are his own body's; in the last two his figure is drawn in its place (`ActFigure`). */
+type Doing = "free" | "talk" | "approach" | "figure" | "climb";
 
 /** How often (Hz) he looks for something to act on: quick enough to read as at once, tuned by feel. */
 const FIND_HZ = 5;
@@ -135,6 +137,7 @@ export class OnFootInteract {
   private weapon: WeaponId = "fists";
   private heldFor = 0;
   private readonly shape = new ActFigure();
+  readonly climb = new OnFootClimb();
 
   constructor(host: InteractHost, steer: OnFootSteer, arms: OnFootArms, hands: OnFootHands) {
     this.host = host;
@@ -150,11 +153,12 @@ export class OnFootInteract {
 
   /** His figure as it is drawn in his walker's place, null while the walker itself is drawn. */
   figure(): FigurePose | null {
-    return this.doing === "figure" ? this.shape.pose : null;
+    return this.doing === "figure" || this.doing === "climb" ? this.shape.pose : null;
   }
 
   /** What the others in a room see him do (`DOING`), at the seat, animal or place `at`. */
   does(): number {
+    if (this.doing === "climb") return DOING.climb;
     const { phase } = this.shape;
     const drawn = this.doing === "figure";
     if (this.kind === "seat" && (drawn || this.doing === "approach")) return drawn && (phase === "stepIn" || phase === "sitDown" || phase === "seated") ? DOING.sit : DOING.claim;
@@ -183,6 +187,10 @@ export class OnFootInteract {
   /** The interact control goes down: the action under way ends, else the nearest thing is acted on. Both hands full it does nothing. */
   press(): void {
     if (this.hands.load.index >= 0) return;
+    if (this.doing === "climb") {
+      this.leaveLadder();
+      return;
+    }
     if (this.doing === "free") this.look();
     else if (this.doing !== "talk") {
       this.leave();
@@ -194,6 +202,55 @@ export class OnFootInteract {
     else if (this.kind === "counter") this.goBuy();
     else if (this.kind === "prop") this.lift();
     else if (this.kind === "thing") this.pickUp();
+    else if (this.kind === "ladder") this.goClimb();
+  }
+
+  /** He takes hold of the ladder: his figure climbs it and his body goes with it. */
+  private goClimb(): void {
+    const { ragdolls } = this.host;
+    const way = this.host.people().ways[this.index];
+    if (way === undefined || !ragdolls.walkerTorso(_torso)) return;
+    this.finish();
+    const yaw = ragdolls.walker.facing;
+    this.climb.begin(way, _torso.x, feetUnder(_torso), _torso.z, yaw);
+    this.shape.stand(_torso.x, _torso.z, yaw, feetUnder(_torso));
+    this.shape.holds(HELD.none, 0);
+    this.doing = "climb";
+    ragdolls.showWalker(false);
+    this.hangOn();
+  }
+
+  /** His figure and his body where the climb has him. */
+  private hangOn(): void {
+    const { at, way } = this.climb;
+    this.shape.hang(way!, at.x, at.feet, at.z, at.yaw);
+    this.host.ragdolls.walker.hang(at.x, at.feet + TORSO_ABOVE_FEET, at.z, at.yaw);
+  }
+
+  /** Off onto the landing beside him, else he lets go and falls. */
+  private leaveLadder(): void {
+    const { climb } = this;
+    if (climb.landing() >= 0) climb.toLanding();
+    else if (!climb.inShaft()) {
+      this.host.ragdolls.walker.fall(0, 0);
+      this.finish();
+    }
+  }
+
+  private carryClimbOn(dt: number): boolean {
+    const { walker } = this.host.ragdolls;
+    if (walker.state !== "climb") {
+      this.finish();
+      return false;
+    }
+    const push = this.steer.pushed();
+    const holding = this.climb.step(dt, push.forward, push.strafe, push.sprint);
+    this.hangOn();
+    if (!holding) {
+      walker.stepOff();
+      this.finish();
+    }
+    return true;
   }
 
   /** The small thing before him is in his hand, with what he left in it if he put it there himself. */
@@ -230,6 +287,10 @@ export class OnFootInteract {
   /** What the control does now, for the prompt and the touch button. */
   act(): FootHud["act"] {
     if (this.shape.phase === "seated") return { verb: "Stand", text: "Stand up" };
+    if (this.doing === "climb") {
+      if (this.climb.landing() >= 0) return { verb: "Step off", text: "Step off onto the landing" };
+      return this.climb.inShaft() ? null : { verb: "Let go", text: "Let go" };
+    }
     const { words } = this;
     if (this.hands.load.index >= 0) return null;
     return (this.doing === "free" || this.doing === "talk") && words !== null ? { verb: words.verb, text: words.text } : null;
@@ -240,13 +301,14 @@ export class OnFootInteract {
     this.talk.frame(dt);
     this.hands.frame(dt);
     if (this.host.guest()) this.followHost();
-    if (this.host.ragdolls.walker.state !== "stand") this.hands.drop();
+    if (!this.host.ragdolls.walker.up) this.hands.drop();
     if (this.hands.load.index >= 0) return false;
     if (this.doing === "free") {
       this.sinceLook += dt;
       if (this.sinceLook >= 1 / FIND_HZ) this.look();
       return false;
     }
+    if (this.doing === "climb") return this.carryClimbOn(dt);
     if (this.host.ragdolls.walker.state !== "stand") {
       this.finish();
       return false;
@@ -280,7 +342,9 @@ export class OnFootInteract {
   /** What he was doing is over this instant, his own body drawn again. */
   private finish(): void {
     if (this.doing === "free") return;
-    if (this.doing === "figure") this.host.ragdolls.showWalker(true);
+    if (this.figure() !== null) this.host.ragdolls.showWalker(true);
+    if (this.host.ragdolls.walker.state === "climb") this.host.ragdolls.walker.stepOff();
+    this.climb.end();
     this.shape.end();
     this.doing = "free";
     this.sinceLook = Infinity;
@@ -475,6 +539,7 @@ export class OnFootInteract {
       // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt.
       if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
+      this.lookAtLadders();
       this.lookAtPeople();
       this.lookAtProps();
       this.lookAtThings();
@@ -493,6 +558,7 @@ export class OnFootInteract {
 
   private wordsOf(kind: TargetKind): { verb: string; text: string } | null {
     if (kind === "seat") return { verb: "Sit", text: "Sit" };
+    if (kind === "ladder") return { verb: "Climb", text: _torso.y > this.host.people().ways[this.index]!.top ? "Climb down" : "Climb the ladder" };
     if (kind === "counter") return COUNTER_WORDS[this.coffee.service];
     if (kind === "prop") return { verb: "Pick up", text: this.hands.load.textOf(this.index) };
     if (kind === "thing") return { verb: "Pick up", text: `Pick up the ${heldItem(this.index).name.toLowerCase()}` };
@@ -589,6 +655,16 @@ export class OnFootInteract {
       this.seats = streetSeats(placed);
     }
     return this.seats;
+  }
+
+  private lookAtLadders(): void {
+    const { ways } = this.host.people();
+    const feet = feetUnder(_torso);
+    for (let at = 0; at < ways.length; at++) {
+      const way = ways[at]!;
+      if (Math.abs(way.x - _torso.x) > LADDER_NEAR || Math.abs(way.z - _torso.z) > LADDER_NEAR) continue;
+      this.offer("ladder", at, OnFootClimb.gapTo(way, _torso.x, feet, _torso.z), LADDER_REACH, this.offFacing(way.x - _torso.x, way.z - _torso.z));
+    }
   }
 
   private lookAtSeats(): void {

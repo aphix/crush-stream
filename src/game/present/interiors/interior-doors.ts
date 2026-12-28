@@ -11,6 +11,8 @@ type DoorPoses = { count: number; x: ArrayLike<number>; z: ArrayLike<number>; sh
 export type DoorOpeners = {
   poses: DoorPoses | null;
   walker: { x: number; z: number } | null;
+  /** Somebody on foot is up off the street (`OFF_THE_STREET`): the roofs' parapets and the fire escapes' landings are held for him. */
+  high?: boolean;
   others: DoorPoses[];
   /** 1 at the map index of each place that is shut now (a wreck, or outside its hours), null where nothing says. */
   closed: Uint8Array | null;
