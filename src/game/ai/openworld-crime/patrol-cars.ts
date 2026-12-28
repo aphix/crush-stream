@@ -266,8 +266,7 @@ export class PatrolCars {
     this.targetCar[slot] = -1;
     this.aimX[slot] = x;
     this.aimZ[slot] = z;
-    this.wheel[slot] = 0;
-    this.ports.setDriver(handle, null);
+    this.toTraffic(slot);
   }
 
   private homeCarsHeld(): number {
@@ -295,16 +294,20 @@ export class PatrolCars {
       bestGap = gap;
       best = slot;
     }
-    if (best < 0) best = this.begin(PATROL_MODE.called, x, z, seconds);
-    else if (bestGap > HOME_CAR_NEAR) {
-      if (!this.ports.redirect(this.handle[best]!, x, z)) return -1;
-      this.mode[best] = PATROL_MODE.called;
+    if (best >= 0 && bestGap > HOME_CAR_NEAR) {
+      if (this.ports.redirect(this.handle[best]!, x, z)) {
+        this.leaveTarget(best);
+        this.mode[best] = PATROL_MODE.called;
+        this.toTraffic(best);
+      } else best = -1;
     }
+    if (best < 0) best = this.begin(PATROL_MODE.called, x, z, seconds);
     if (best < 0) return -1;
     if (this.mode[best] === PATROL_MODE.lingering) {
       this.leaveTarget(best);
       this.mode[best] = PATROL_MODE.parked;
-      this.ports.setDriver(this.handle[best]!, this.stopDriver);
+      // One that is still lining up with the kerb, or being parked, comes to stand there first.
+      if (this.parks[best] !== PARKS.linesUp && this.parks[best] !== PARKS.handedOver) this.ports.setDriver(this.handle[best]!, this.stopDriver);
     }
     this.since[best] = seconds;
     this.hasPair[best] = 1;
@@ -337,8 +340,7 @@ export class PatrolCars {
   convey(slot: number, x: number, z: number, seconds: number): boolean {
     const handle = this.handle[slot]!;
     if (!this.ports.redirect(handle, x, z)) return false;
-    this.wheel[slot] = 0;
-    this.ports.setDriver(handle, null);
+    this.toTraffic(slot);
     this.ports.setSirens(handle, false);
     this.mode[slot] = PATROL_MODE.toStation;
     this.since[slot] = seconds;
@@ -351,9 +353,16 @@ export class PatrolCars {
     this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
+  /** The traffic drives car `slot`'s trip from here on. */
+  private toTraffic(slot: number): void {
+    this.wheel[slot] = 0;
+    this.parks[slot] = PARKS.no;
+    this.ports.setDriver(this.handle[slot]!, null);
+  }
+
   private driveHome(slot: number): void {
     this.mode[slot] = PATROL_MODE.parked;
-    this.ports.setDriver(this.handle[slot]!, null);
+    this.toTraffic(slot);
     if (this.ports.redirect(this.handle[slot]!, this.aimX[slot]!, this.aimZ[slot]!)) this.mode[slot] = PATROL_MODE.called;
   }
 
@@ -412,6 +421,9 @@ export class PatrolCars {
           break;
         case PATROL_MODE.called:
           if (this.ports.arrived(this.handle[slot]!)) this.mode[slot] = PATROL_MODE.parked;
+          break;
+        case PATROL_MODE.parked:
+          this.stepLineUp(slot, seconds);
           break;
         case PATROL_MODE.toStation:
           this.stepToStation(slot, seconds);
@@ -574,8 +586,7 @@ export class PatrolCars {
     this.redirectAt[slot] = seconds + REDIRECT_SECONDS;
     const lead = CHASE_LEAD_SECONDS * (1 + this.placeOf(slot, this.targetCar[slot]!));
     if (!this.ports.redirect(handle, offender.x + offender.vx * lead, offender.z + offender.vz * lead)) return;
-    this.wheel[slot] = 0;
-    this.ports.setDriver(handle, null);
+    this.toTraffic(slot);
   }
 
   /** The race's bust rule: unbroken seconds held under `BUST.kph` within `BUST.near` of the chasing car. */
@@ -621,7 +632,7 @@ export class PatrolCars {
 
   private driveSlot(slot: number, self: AiCar, cars: readonly AiCar[], dt: number): DriveInput {
     if (this.mode[slot] === PATROL_MODE.hunting) return this.hooks.hunt(slot, self, cars, dt);
-    if (this.parks[slot] === PARKS.linesUp && this.mode[slot] !== PATROL_MODE.pursuing) {
+    if (this.parks[slot] === PARKS.linesUp && (this.mode[slot] === PATROL_MODE.toScene || this.mode[slot] === PATROL_MODE.lingering || this.mode[slot] === PATROL_MODE.parked)) {
       const { laneX, laneZ, dirX, dirZ } = this.space[slot]!;
       const on = LINE_UP_LEAD - this.laneBefore(slot, self);
       this.pursuit.drive(slot, self, cars, -1, laneX + dirX * on, laneZ + dirZ * on, 0, 0, 0, LINE_UP_SPEED, dt, this.out);

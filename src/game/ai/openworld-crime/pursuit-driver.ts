@@ -7,7 +7,7 @@ import { Backoff, pursuitSteer } from "../cop-brain.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
 import { Pedals } from "../pedals.ts";
-import { arcSpeed, brakeOver, turnRate, tyreHold } from "../race-ai.ts";
+import { arcSpeed, brakeOver, turnRate } from "../race-ai.ts";
 import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 import type { PatrolCarPorts } from "./patrol-cars.ts";
 import { AVOID_TURN_COST, AVOID_TURNS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, PATROL_SLOTS } from "./crime-constants.ts";
@@ -29,8 +29,9 @@ const SOLID_CREEP = 3;
 const BRAKE_SECONDS = 0.6;
 /** A car this slow (m/s) that wants to stand still is held on the brake. */
 const STANDING_SPEED = 1;
-/** Besides straight ahead, people are looked for where a turning car will be this long (s) on. */
+/** Besides straight ahead, people are looked for along the bend a turning car is in, this long (s) on, in so many steps: with one step there was a blind wedge between it and the nose. */
 const TURN_SECONDS = 1;
+const TURN_STEPS = 3;
 
 type Street = Pick<PatrolCarPorts, "clearOfPeople">;
 
@@ -41,9 +42,14 @@ type Street = Pick<PatrolCarPorts, "clearOfPeople">;
 function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, backwards: boolean): number {
   const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL);
   const way = backwards ? self.yaw + Math.PI : self.yaw;
-  const straight = street.clearOfPeople(self.x, self.z, way, look, CAR_AVOID_SWATH);
-  const rate = Math.min(turnRate(PATROL_CLASS, speed, GROUND), tyreHold(PATROL_CLASS, GROUND) / Math.max(speed, STANDING_SPEED));
-  const clear = street.clearOfPeople(self.x, self.z, way + (steer * rate * TURN_SECONDS) / 2, straight, CAR_AVOID_SWATH);
+  let clear = street.clearOfPeople(self.x, self.z, way, look, CAR_AVOID_SWATH);
+  // Where the bend has brought the car after a time lies half as far aside as it has turned by then.
+  const bend = (steer * turnRate(PATROL_CLASS, speed, GROUND) * TURN_SECONDS) / 2;
+  const reach = PERSON_GAP + speed * TURN_SECONDS;
+  for (let step = 1; step <= TURN_STEPS; step++) {
+    const along = street.clearOfPeople(self.x, self.z, way + (bend * step) / TURN_STEPS, reach, CAR_AVOID_SWATH);
+    if (along < reach) clear = Math.min(clear, along);
+  }
   return clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP));
 }
 

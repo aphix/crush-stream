@@ -278,7 +278,7 @@ const HOT = {
   "src/game/ai/openworld-crime/arrests.ts": ["grip", "escort", "step", "stepEscort", "stepToCar", "stepDoor", "alight", "takeToDoor", "nodeAhead", "finishEscort", "walkToStation", "leadTo", "leadAlongStreet", "sendOtherCopsBack", "sendCopBack", "readAtDoor", "standAtDoor", "poseAtDoor", "isAboard", "stepRoundCar", "swingDoors", "rideOff", "letOut", "isCarThere", "leaveCar", "breakOff"],
   "src/game/ai/openworld-crime/round-car.ts": ["roundCar"],
   "src/game/ai/openworld-crime/car-boarding.ts": ["eased", "act", "stand", "copAtDoor", "suspectAtDoor", "copDoorOpenness", "pairDoorOpenness"],
-  "src/game/ai/openworld-crime/patrol-cars.ts": ["step", "stepToScene", "stepToStation", "stepPursuit", "stepHunt", "lineUp", "stepLineUp", "laneBefore", "isAfter", "placeOf", "pursue", "stepOut", "enlist", "holdSlow", "driveSlot", "followStreets", "convey", "keepHome", "carForArrest", "isStill", "finishRide", "driveHome"],
+  "src/game/ai/openworld-crime/patrol-cars.ts": ["step", "stepToScene", "stepToStation", "stepPursuit", "stepHunt", "lineUp", "stepLineUp", "laneBefore", "toTraffic", "isAfter", "placeOf", "pursue", "stepOut", "enlist", "holdSlow", "driveSlot", "followStreets", "convey", "keepHome", "carForArrest", "isStill", "finishRide", "driveHome"],
   "src/game/ai/openworld-crime/pursuit-driver.ts": ["drive", "openHeading", "clearRun", "carLimit", "solidLimit", "peopleLimit", "brakeForPeople"],
   "src/game/ai/openworld-crime/traffic-patrol-ports.ts": ["kerbAhead"],
   "src/game/ai/openworld-traffic/traffic-sight.ts": ["clearAhead"],
