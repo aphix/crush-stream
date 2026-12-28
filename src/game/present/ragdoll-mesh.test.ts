@@ -834,12 +834,12 @@ describe("given a dummy mesh dressed in every build, outfit, cap and police look
       for (const portly of [false, true]) {
         for (let outfit = 0; outfit < Object.keys(OUTFIT).length; outfit++) {
           for (const cop of [false, true]) {
-            for (const hat of [null, 0x112233]) {
-              mesh.dress(0, cop, { woman, portly, outfit, hat, shirt: 0xc0392b, pants: JEANS, hair: 0x3a2618, mustache: hat !== null });
+            for (const [hat, age] of [[null, 30], [0x112233, 30], [null, 9]] as const) {
+              mesh.dress(0, cop, { woman, portly, outfit, hat, age, shirt: 0xc0392b, pants: JEANS, hair: 0x3a2618, mustache: hat !== null });
               const fresh = new Float32Array(SEAT_TABLE_SIZE);
               seatTableOf(mesh.geometry, rows, 0, fresh, 0);
               const at = mesh.seatAt(0);
-              expect(firstMismatch(Array.from(mesh.seatTables.subarray(at, at + SEAT_TABLE_SIZE)), Array.from(fresh), 0), `woman ${woman}, portly ${portly}, outfit ${outfit}, cop ${cop}, hat ${hat}`).toBeUndefined();
+              expect(firstMismatch(Array.from(mesh.seatTables.subarray(at, at + SEAT_TABLE_SIZE)), Array.from(fresh), 0), `woman ${woman}, portly ${portly}, outfit ${outfit}, cop ${cop}, hat ${hat}, age ${age}`).toBeUndefined();
             }
           }
         }

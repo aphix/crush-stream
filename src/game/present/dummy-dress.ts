@@ -3,6 +3,7 @@ import { FABRIC } from "./dummy-cloth.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 import { CREW_NECK, JACKET_NECK, JEANS_DECALS, LONG_SLEEVE_END, SHORT_SLEEVE_END, SUIT_HANG, TROUSERS_FROM, UNIFORM_HANG, UNIFORM_NECK } from "./dummy-garments.ts";
 import { BARE, BELTED, BUILD, CAPPED, CUTS_AT, DRESS_SHOES, FLAGS_AT, HEELS, LONG_SLEEVES, PALETTE_AT, POLICE, ROLE, ROLES, SHADES, SHORT_SLEEVES, SNEAKERS, SUITED, UNIFORM, WHISKERS, type Decal } from "./dummy-rig.ts";
+import { isUnderAge } from "./dummy-person.ts";
 import { SUIT_DECALS, UNIFORM_DECALS } from "./dummy-uniform.ts";
 import { SHORTS_END, SLEEVE_END } from "./dummy-woman.ts";
 import { RUBBER_WHITE } from "./dummy-texture.ts";
@@ -104,10 +105,14 @@ export const ELDER_LOOK: DriverLook = { woman: false, shirt: 0x26272a, pants: 0x
 
 const _c = new THREE.Color();
 
-/** Dress the pose row at `at` (floats) in `rows`: a police driver (`cop`) wears the uniform over his own hair and face. */
+/** Dress the pose row at `at` (floats) in `rows`: a police driver (`cop`) wears the uniform over his own hair and face, whoever is under age the plain body in a tee or long sleeves, jeans and sneakers, whatever the look has. */
 export function dressRow(rows: Float32Array, at: number, cop: boolean, look: DriverLook): void {
-  const build = look.woman ? BUILD.WOMAN : look.portly ? BUILD.PORTLY : BUILD.MAN;
-  const outfit = cop ? OUTFIT.UNIFORM : (look.outfit ?? (look.woman ? OUTFIT.TOP : look.portly ? OUTFIT.SUIT : OUTFIT.TEE));
+  const young = isUnderAge(look);
+  const grownBuild = look.woman ? BUILD.WOMAN : look.portly ? BUILD.PORTLY : BUILD.MAN;
+  const build = young ? (look.woman ? BUILD.GIRL : BUILD.MAN) : grownBuild;
+  const drawnOutfit = look.outfit ?? (look.woman ? OUTFIT.TOP : look.portly ? OUTFIT.SUIT : OUTFIT.TEE);
+  const youngOutfit = drawnOutfit === OUTFIT.TEE || drawnOutfit === OUTFIT.TOP ? OUTFIT.TEE : OUTFIT.LONG_SLEEVE;
+  const outfit = cop ? OUTFIT.UNIFORM : young ? youngOutfit : drawnOutfit;
   const wear = OUTFITS[outfit]!;
   const capped = !cop && look.hat !== null;
   const face = look.face ?? (look.woman ? FACE.WOMAN : FACE.MAN);

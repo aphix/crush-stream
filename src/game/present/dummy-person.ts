@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { CAPPED, FACE_AT, FLAGS_AT, PALETTE_AT, PERSON_AT, ROLE, smooth } from "./dummy-rig.ts";
 
@@ -26,8 +27,9 @@ const BAND_FROM = [3, 6, 12, 18, 50, 65, 75, 85, 93] as const;
 /** Lines and grey hair begin here (years) and are whole at the second. */
 const GREYING = [42, 74] as const;
 const GREY_HAIR = 0xb9b7b2;
-/** A face is a child's under this age: no stubble, no make-up. */
-const GROWN_YEARS = 16;
+/** The most weight and the strength the plain body of somebody under age is drawn with (0 to 1): no belly, no broad chest or shoulders. */
+const YOUNG_WEIGHT = USUAL_BUILD / BUILD_LEVELS;
+const YOUNG_STRENGTH = 0;
 
 /** Eyes (sRGB), darkest first: a dark skin draws from the first two alone. */
 const EYES = [0x3a2114, 0x54331b, 0x54331b, 0x75592f, 0x62714d, 0x6488a3, 0x6488a3, 0x7f8b92] as const;
@@ -82,16 +84,23 @@ function greyHair(rows: Float32Array, at: number, share: number): void {
   }
 }
 
+/** Whether whoever wears `look` is under age, and so has the plain body and plain clothes: her years or the crowd's marks say so, either alone, or a look that lost one of them would be drawn grown up. */
+export function isUnderAge(look: DriverLook): boolean {
+  return (look.age !== undefined && look.age < ADULT_AGE) || ((((look.marks ?? 0) >>> AGE_SHIFT) & AGE_MASK) ^ ADULT_BAND) < ADULT_BAND;
+}
+
 /** Writes the person's texels of a dressed row (`dressRow` before it): her build and marks, then her face, all of it from `look.marks` and `look.who`. */
 export function writePerson(rows: Float32Array, at: number, look: DriverLook): void {
   const word = (look.marks ?? 0) & WORD_MASK;
   const who = look.who ?? look.face ?? 0;
   const band = ((word >>> AGE_SHIFT) & AGE_MASK) ^ ADULT_BAND;
-  const years = Math.floor(BAND_FROM[band]! + (BAND_FROM[band + 1]! - BAND_FROM[band]!) * drawOf(who, DRAW.years));
-  const grown = years >= GROWN_YEARS;
+  const young = isUnderAge(look);
+  const drawnYears = Math.floor(BAND_FROM[band]! + (BAND_FROM[band + 1]! - BAND_FROM[band]!) * drawOf(who, DRAW.years));
+  const years = young ? Math.min(look.age ?? drawnYears, ADULT_AGE - 1) : drawnYears;
+  const weight = ((word & BUILD_MASK) ^ USUAL_BUILD) / BUILD_LEVELS;
   const person = at + PERSON_AT * 4;
-  rows[person] = ((word & BUILD_MASK) ^ USUAL_BUILD) / BUILD_LEVELS;
-  rows[person + 1] = (((word >>> STRENGTH_SHIFT) & BUILD_MASK) ^ USUAL_BUILD) / BUILD_LEVELS;
+  rows[person] = young ? Math.min(weight, YOUNG_WEIGHT) : weight;
+  rows[person + 1] = young ? YOUNG_STRENGTH : (((word >>> STRENGTH_SHIFT) & BUILD_MASK) ^ USUAL_BUILD) / BUILD_LEVELS;
   rows[person + 2] = years;
   rows[person + 3] = word | (drawOf(who, DRAW.side) < 0.5 ? STRUCK_LEFT : 0);
 
@@ -99,12 +108,12 @@ export function writePerson(rows: Float32Array, at: number, look: DriverLook): v
   rows[face] = drawOf(who, DRAW.brow);
   rows[face + 1] = drawOf(who, DRAW.lips);
   rows[face + 2] = drawOf(who, DRAW.nose);
-  rows[face + 3] = look.woman || !grown ? 0 : stubbleOf(who);
+  rows[face + 3] = look.woman || young ? 0 : stubbleOf(who);
   const skin = at + (PALETTE_AT + ROLE.SKIN) * 4;
   const eyes = rows[skin]! < DARK_SKIN_RED ? DARK_EYES : EYES.length;
   _colour.setHex(EYES[Math.floor(drawOf(who, DRAW.eyes) * eyes)]!).toArray(rows, face + 4);
   rows[face + 7] = Math.max(0, 1 - drawOf(who, DRAW.freckles) / FRECKLED);
-  const makeup = look.woman && grown ? Math.max(0, (drawOf(who, DRAW.makeup) - BARE_FACED) / (1 - BARE_FACED)) : 0;
+  const makeup = look.woman && !young ? Math.max(0, (drawOf(who, DRAW.makeup) - BARE_FACED) / (1 - BARE_FACED)) : 0;
   _colour.setRGB(rows[skin]! * LIP_OF_SKIN[0], rows[skin + 1]! * LIP_OF_SKIN[1], rows[skin + 2]! * LIP_OF_SKIN[2]);
   _other.setHex(LIPSTICKS[Math.floor(drawOf(who, DRAW.lipstick) * LIPSTICKS.length)]!);
   _colour.lerp(_other, 0.85 * makeup).toArray(rows, face + 8);

@@ -28,7 +28,7 @@ export type DriverLook = {
   who?: number;
   skin?: number;
   marks?: number;
-  /** Her age in whole years, which her size follows (`statureOf`); by default a grown-up's size. */
+  /** Her age in whole years, which her size follows (`statureOf`; by default a grown-up's), and with the marks whether she has the plain body and clothes of whoever is under age (`isUnderAge`). */
   age?: number;
 };
 

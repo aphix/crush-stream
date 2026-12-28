@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
-import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
 import { GREY_HAIRS, HAIRS, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
+import { isUnderAge } from "./dummy-person.ts";
 
 /** The men's faces: the reference's two without a name (the president's and the elder's are people of the course, and the cap man's wears dark glasses). */
 const MAN_FACES = [FACE.MAN, FACE.COP] as const;
@@ -53,7 +53,7 @@ export function dressOfPerson(look: number, marks: number, age: number, out: Dri
   dressOfLook(look, out);
   out.marks = marks;
   out.age = age;
-  if (age < ADULT_AGE) out.mustache = false;
+  if (isUnderAge(out)) out.mustache = false;
   if (age < GREY_FROM && GREY_HAIRS.includes(out.hair)) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
 }
 
