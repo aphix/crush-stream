@@ -1,8 +1,11 @@
 import { clamp01 } from "../../kernel/scalar.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import {
   DWELL_MINUTES,
   HOURS_PER_GAME_DAY,
   HOUR_WEIGHTS,
+  LUNCH_HUNGER,
+  MINUTES_PER_GAME_HOUR,
   NEED,
   NEED_COUNT,
   NEED_RATE_PER_HOUR,
@@ -12,6 +15,7 @@ import {
   SHIFT_HOURS_AFTER,
   SHIFT_HOURS_BEFORE,
   START_NEED_MAX,
+  STAY,
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
   WORK_OFF_SHIFT,
@@ -42,18 +46,26 @@ export function ladderShare(needs: Float32Array, rung: number): number {
   return share;
 }
 
-/** Writes into `out` the needs at `tick` of a resident whose needs stood as stored in `floats` at `fromTick`, who walked to `arriveTick` and has dwelt since at a place of `dwellKind` (it eases the needs that kind answers while the others keep rising; rest by the less the more drunk she went to bed). */
-export function evolveNeeds(floats: Float32Array, floatBase: number, fromTick: number, arriveTick: number, tick: number, dwellKind: number, out: Float32Array): void {
-  const risingTicks = Math.max(0, Math.min(tick, arriveTick) - fromTick);
-  const dwellTicks = Math.max(0, tick - arriveTick);
-  const hours = (risingTicks + dwellTicks) / TICKS_PER_GAME_HOUR;
-  const dwellMinutes = dwellTicks / TICKS_PER_GAME_MINUTE;
-  const relief = RELIEF_PER_MINUTE[dwellKind]!;
+/** Writes into `out` the needs at `tick` of a resident whose needs stood as stored in `floats` at `fromTick`, who walked to `arriveTick` and has dwelt since on a stay that eases them like row `stay` of `RELIEF_PER_MINUTE` (rest by the less the more drunk she went to bed). */
+export function evolveNeeds(floats: Float32Array, floatBase: number, fromTick: number, arriveTick: number, tick: number, stay: number, out: Float32Array): void {
+  const risingHours = Math.max(0, Math.min(tick, arriveTick) - fromTick) / TICKS_PER_GAME_HOUR;
+  const dwellMinutes = Math.max(0, tick - arriveTick) / TICKS_PER_GAME_MINUTE;
+  const relief = RELIEF_PER_MINUTE[stay]!;
+  const hasLunch = dwellMinutes > 0 && (stay === PLACE_KIND.work || stay === STAY.school);
   for (let need = 0; need < NEED_COUNT; need++) {
+    const rate = floats[floatBase + RESIDENT_FLOAT.rates + need]!;
     const eased = relief[need]! * dwellMinutes * (need === NEED.rest ? 1 - floats[floatBase + RESIDENT_FLOAT.sleepLoss]! : 1);
-    const value = floats[floatBase + RESIDENT_FLOAT.needs + need]! + floats[floatBase + RESIDENT_FLOAT.rates + need]! * hours - eased;
-    out[need] = clamp01(value);
+    // Full is full: what a long walk would add over it is no debt to work off.
+    const onArrival = Math.min(1, floats[floatBase + RESIDENT_FLOAT.needs + need]! + rate * risingHours);
+    const since = (rate * dwellMinutes) / MINUTES_PER_GAME_HOUR;
+    out[need] = hasLunch && need === NEED.food ? hungerWithLunch(onArrival, since) : clamp01(onArrival + since - eased);
   }
+}
+
+/** The hunger of somebody who came in with `before` and has grown `since` hungrier: gone each time it reaches `LUNCH_HUNGER`, when she eats what she brought. */
+function hungerWithLunch(before: number, since: number): number {
+  const untilLunch = Math.max(0, LUNCH_HUNGER - before);
+  return since < untilLunch ? before + since : (since - untilLunch) % LUNCH_HUNGER;
 }
 
 /** A resident's own rise rates (within `RATE_SPREAD` of the common ones) and a first set of needs, from the resident's draws. */

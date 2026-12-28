@@ -1,6 +1,8 @@
 import { clamp, clamp01 } from "../../kernel/scalar.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { ALONE_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
+import { dayOf } from "./civilian-clock.ts";
 import {
   FLAG,
   JAIL_TICKS,
@@ -8,17 +10,19 @@ import {
   HOURS_PER_GAME_DAY,
   NEED_COUNT,
   NEVER_TICK,
+  NO_PLACE,
   PURPOSE,
   RESIDENT_FLOAT,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   SPECIES,
+  STAY,
   TICKS_PER_GAME_DAY,
   TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
 import { EVENT_STRESS } from "./civilian-names.ts";
-import { logHistory, markDirty, setMoodEvent, setVisitMood, type CityState } from "./civilian-state.ts";
+import { ageOf, logHistory, markDirty, setMoodEvent, setVisitMood, type CityState } from "./civilian-state.ts";
 import { FRAME, TRAIT, traitOf } from "./civilian-traits.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
 import { VENUE, isOutdoorPurpose } from "./society-venues.ts";
@@ -36,8 +40,8 @@ const SLEEP_LOSS_HALF = 0.75;
 const SLEEP_LOSS_AGE_SPAN = 0.2;
 const SLEEP_LOSS_MIDDLE_AGE = 45;
 const SLEEP_LOSS_AGE_YEARS = 25;
-/** A meal's share of the way to the heaviest build, set so that the city's mean weight stays where it starts (one meal out a day against `HOUR`'s burning); a drink's; and a coffee's share of a meal. */
-const MEAL_WEIGHT = 0.03;
+/** A meal's share of the way to the heaviest build, set so that the city's mean weight stays where it starts (two meals a day, lunch at work left out, against `HOUR`'s burning); a drink's; and a coffee's share of a meal. */
+const MEAL_WEIGHT = 0.02;
 const DRINK_WEIGHT = 0.003;
 const COFFEE_MEAL = 0.2;
 /** Each hour a body goes back this share of the way to the frame it was born with: a tenth a game day (a year of a life), so a change of habits shows within ten. */
@@ -49,8 +53,8 @@ const START_STRESS = 0.35;
 /** Strain follows stress over about this many game hours: one bad day hardly moves it, a bad week does. */
 const STRAIN_HOURS = 3 * HOURS_PER_GAME_DAY;
 /** The need that presses hardest wears on people once it is over this level (0..1), by this share of the way to the end of their rope an hour when it is all they think of. */
-const NEED_WEARS_FROM = 0.6;
-const NEED_WEAR_PER_HOUR = 0.02;
+const NEED_WEARS_FROM = 0.2;
+const NEED_WEAR_PER_HOUR = 0.027;
 /** What having no money does an hour. */
 const BROKE_WEAR_PER_HOUR = 0.01;
 /** A cat or a dog about the place makes the time there do this many times as much good. */
@@ -135,11 +139,30 @@ function isDrinkingStay(purpose: number): boolean {
 /** Whoever has been in custody for `JAIL_TICKS` has slept and eaten there: her needs are at most these. */
 const CELL_NEEDS = [0.3, 0.35, 0.5, 0.7, 0.6, 0.4] as const;
 
-/** Her needs at `tick` into `out`: her stay eases them as its kind of place does, and as an eatery does when she is there for a meal, at home or in a bar. */
-export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
+/** What people do in company at a door or on a stoop. */
+const COMPANY: ReadonlySet<number> = new Set([PURPOSE.stoopSit, PURPOSE.stoopTalk, PURPOSE.meetUp]);
+/** Company with something to eat, wherever it is. */
+const PARTIES: ReadonlySet<number> = new Set([PURPOSE.gamerNight, PURPOSE.partyGuest, PURPOSE.okaforParty, PURPOSE.artShow]);
+
+/** The row of `RELIEF_PER_MINUTE` `resident`'s stay eases her needs by: what she is there for says it before the kind of place does. */
+function reliefOf(state: CityState, resident: number): number {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : purpose === PURPOSE.sleepRough ? PLACE_KIND.home : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, out);
+  if (purpose === NEED.food || purpose === PURPOSE.mealOut) return PLACE_KIND.food;
+  if (purpose === NEED.work || purpose === PURPOSE.sweep || purpose === PURPOSE.keepDoor) return PLACE_KIND.work;
+  if (purpose === PURPOSE.school) return STAY.school;
+  if (purpose === PURPOSE.sleepRough) return STAY.homeAlone;
+  if (COMPANY.has(purpose)) return PLACE_KIND.hangout;
+  if (PARTIES.has(purpose)) return STAY.party;
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  const kind = state.index.kindOf[place]!;
+  return kind === PLACE_KIND.home && state.occupants[place]! < 2 ? STAY.homeAlone : kind;
+}
+
+/** Her needs at `tick` into `out`, as her stay eases them (`reliefOf`). Whoever has no shift to go to has no work due, and a small child runs no errands. */
+export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
+  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, reliefOf(state, resident), out);
+  if (intAt(state, resident, RESIDENT_INT.work) === NO_PLACE || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) !== 0) out[NEED.work] = 0;
+  if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) out[NEED.errand] = 0;
   if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) === 0 || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < JAIL_TICKS) return;
   for (let need = 0; need < NEED_COUNT; need++) out[need] = Math.min(out[need]!, CELL_NEEDS[need]!);
 }
@@ -203,8 +226,9 @@ function petIsBy(state: CityState, resident: number, tick: number): boolean {
   return false;
 }
 
-/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. In custody no need wears: she is fed and sleeps. */
+/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. In custody no need wears: she is fed and sleeps. Nor does one wear on an animal. */
 function wearPerHour(state: CityState, resident: number, tick: number): number {
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person) return 0;
   workOutNeeds(state, resident, tick, needsNow);
   needsNow[NEED.work] = 0;
   const pressing = topNeed(needsNow, NEED_WEARS_FROM);

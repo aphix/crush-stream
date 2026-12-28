@@ -9,6 +9,7 @@ import { ADULT_AGE, ALONE_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { CRIME_KIND, DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, NEED, NEVER_TICK, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
@@ -317,7 +318,7 @@ describe("given a day on which more people die than one morning has room to bury
 
 describe("given a city at three in the night", () => {
   for (const seed of [1, 2, 3]) {
-    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home where it has rooms, two never in the same one, and whoever is still out works, comes from work or is out late, at or from the club or the card room, on the way home from an evening with others (or in a race there, or seeing them home by car), or with no home to go to; the few with work at a night place aside`, () => {
+    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home where it has rooms, two never in the same one, and whoever is still out works, comes from work or is out late, at or from the club or the card room, at a friend's for a night of games, on the way home from an evening with others (or in a race there, or seeing them home by car, or after a nap on a bench), or with no home to go to; whoever has just come in hungry eats first; the few with work at a night place aside`, () => {
       const state = createCityState(seed, map, PEOPLE);
       const three = tickOfHour(state, 2, 3);
       runTo(state, tickOfHour(state, 1, 20));
@@ -327,7 +328,7 @@ describe("given a city at three in the night", () => {
       const homes = new Map(peopleOf(state).map((resident) => [resident, intAt(state, resident, RESIDENT_INT.home)]));
       // Out with friends still at one: their evening ends together, maybe with a race to the door of whoever leads, and each goes home from there.
       runTo(state, tickOfHour(state, 2, 1));
-      for (const resident of peopleOf(state)) if (intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.friends && ageOf(state, resident, 2) >= ADULT_AGE) late.add(resident);
+      for (const resident of peopleOf(state)) if ([GROUP.friends, GROUP.gamers].some((kind) => kind === intAt(state, resident, RESIDENT_INT.groupKind)) && ageOf(state, resident, 2) >= ADULT_AGE) late.add(resident);
       runTo(state, three + 1);
       for (const resident of peopleOf(state)) if (keepsLateHours(state, resident, three)) late.add(resident);
       const reading = new ActivityReading();
@@ -335,6 +336,7 @@ describe("given a city at three in the night", () => {
       const out: string[] = [];
       let home = 0;
       let unseen = 0;
+      let eating = 0;
       const nightStaff = peopleOf(state).filter((resident) => worksNights(state, resident)).length;
       expect(nightStaff, "people with work at a night place").toBeLessThan(0.12 * PEOPLE);
       for (const resident of peopleOf(state)) {
@@ -348,15 +350,20 @@ describe("given a city at three in the night", () => {
           const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
           const isNightPlace = [RESIDENT_INT.place, RESIDENT_INT.fromPlace].some((field) => isForAdults(state.venues.venueOf[intAt(state, resident, field)]!));
           // Whoever moved house at midnight, to marry, set out by when the old one was near enough.
-          const hasReason = isNightPlace || homes.get(resident) !== house || REASONS_TO_BE_OUT.has(purpose);
+          const hasReason = isNightPlace || homes.get(resident) !== house || REASONS_TO_BE_OUT.has(purpose) || intAt(state, resident, RESIDENT_INT.moodEvent) === EVENT_CODE.sleptOnBench;
           if (!works && !late.has(resident) && !hasReason) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);
           continue;
         }
-        // Just in from an evening out, and not in bed yet.
-        if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.homeward) continue;
+        // Just in from an evening out, or with friends in for games, and not in bed yet.
+        if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.homeward || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.gamerNight) continue;
         home++;
         if (!hasRoom(house)) {
           unseen++;
+          continue;
+        }
+        // Just in and hungry: a bite first, then bed.
+        if (intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.food) {
+          eating++;
           continue;
         }
         readActivity(state, resident, three / DECISION_HZ, reading);
@@ -366,7 +373,8 @@ describe("given a city at three in the night", () => {
         expect(at, `resident ${resident}: beds of that home at the spot she lies`).toHaveLength(1);
         taken.add(`${house} ${at[0]}`);
       }
-      expect(taken.size, "beds slept in").toBe(home - unseen);
+      expect(taken.size, "beds slept in").toBe(home - unseen - eating);
+      expect(eating, "people at a late meal").toBeLessThan(0.05 * PEOPLE);
       expect(home, "people at home, of those with no work at a night place").toBeGreaterThan(0.7 * (PEOPLE - nightStaff));
       expect(out.join("; "), "still out for no reason").toBe("");
     });

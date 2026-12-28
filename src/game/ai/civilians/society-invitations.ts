@@ -6,7 +6,7 @@ import { FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, 
 import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
-import { stayPut, walkTicks } from "./civilian-plan.ts";
+import { eatsMeanwhile, stayPut, walkTicks } from "./civilian-plan.ts";
 import { ageOf, isHomeless, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -165,7 +165,9 @@ function agreeToMeet(state: CityState, count: number, tick: number, place: numbe
     const late = Math.floor(LATE_MOST * draw() * slack * slack * TICKS_PER_GAME_MINUTE);
     const leaves = Math.max(tick + 1, group.tick - walkTicks(state, friend, from, group.meet, tick) - EARLY_TICKS + late);
     joinGroup(state, friend, group);
-    if (friend === lead) stayPut(state, friend, tick, from, leaves - tick, NEED.rest);
+    if (friend === lead) {
+      if (!eatsMeanwhile(state, friend, tick, leaves - tick)) stayPut(state, friend, tick, from, leaves - tick, NEED.rest);
+    }
     // Out somewhere, she leaves no later than she would have: she does not sit on in a place that shuts.
     else setInt(state, friend, RESIDENT_INT.nextDecisionTick, from === intAt(state, friend, RESIDENT_INT.home) ? leaves : Math.max(soonestAway(state, friend, tick), Math.min(leaves, intAt(state, friend, RESIDENT_INT.nextDecisionTick))));
     markDirty(state, friend);
@@ -186,7 +188,6 @@ export function callFriendsOut(state: CityState, resident: number, current: numb
   const draw = residentDraws(state.seed, resident, STREAM.group, 1 + day);
   const games = hostsGames(state, resident, day, draw());
   if (!games && (moneyOf(state, resident) === 0 || mindsChildren(state, resident, tick))) return false;
-  // Her mood asks for other people's needs in the same scratch.
   const chance = askChance(state, resident, tick);
   setInt(state, resident, RESIDENT_INT.groupTick, tick);
   const count = draw() < chance ? askFriends(state, resident, tick, draw) : 1;

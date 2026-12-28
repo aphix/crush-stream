@@ -1,3 +1,4 @@
+import { workOutNeeds } from "../ai/civilians/civilian-body.ts";
 import { dayOf, hourOfDay } from "../ai/civilians/civilian-clock.ts";
 import {
   FLAG,
@@ -8,7 +9,6 @@ import {
   NEED_COUNT,
   NEVER_TICK,
   NO_PLACE,
-  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   RETIRE_AGE,
@@ -18,7 +18,6 @@ import {
 import { historyText, moodOf, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, VISIT_BASE } from "../ai/civilians/civilian-names.ts";
 import { ageOf, isHomeless, isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
-import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { ACTIVITIES } from "../ai/civilians/resident-spine.ts";
 import { isAsleep } from "../ai/civilians/society-awake.ts";
 import { isWanted } from "../ai/civilians/society-crime.ts";
@@ -160,8 +159,7 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
     counts[WHEREABOUTS.findIndex((where) => where.holds(state, resident, tick))]!++;
     for (let at = 0; at < TROUBLE.length; at++) if (TROUBLE[at]!.holds(state, resident, tick)) trouble[at]!++;
     moods[moodOf(state, resident, tick)]!++;
-    const kind = state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
-    evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, needs);
+    workOutNeeds(state, resident, tick, needs);
     for (let need = 0; need < NEED_COUNT; need++) sums[need] = sums[need]! + needs[need]!;
     tally.read(state, resident, dayStart, hourStart);
   }

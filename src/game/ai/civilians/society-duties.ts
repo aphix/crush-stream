@@ -8,7 +8,7 @@ import { CRIME_KIND, DECISION_HZ, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT,
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
-import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
+import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, planLeg, sendResidentTo, sitDownToEat, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
 import { ageOf, logHistory, markDirty, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
 import { rideAlong } from "./society-cars.ts";
@@ -18,11 +18,14 @@ import { clearCues } from "./society-cues.ts";
 import { keepDogWalk } from "./society-dogs.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
+import { eatsFirst } from "./society-meals.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { isForAdults, isOutdoorPurpose, VENUE } from "./society-venues.ts";
+import { isForAdults, isHourIn, isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
 /** A small child at home is asked again this often what comes next. */
 const HOME_TICKS = 2 * TICKS_PER_GAME_HOUR;
+/** Nobody gets a small child up to eat between these hours. */
+const CHILDREN_SLEEP = [22, 5] as const;
 /** Beside the driver, and beside the child on the bench (`CHILD_SEAT`). */
 const SEAT_FRONT = 1;
 const SEAT_BESIDE_CHILD = 2;
@@ -226,7 +229,10 @@ function minorDay(state: CityState, child: number, tick: number, current: number
     // A baby whose grown-up was run down or taken in is carried home by a neighbour nobody sees.
     const walks = ageOf(state, child, dayOf(tick, state.startHour)) >= WALK_AGE;
     if (!walks || !planLeg(state, child, tick, home, NEED.rest, HOME_TICKS)) stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);
-  } else if (!goToSchool(state, child, tick, current)) stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);
+  } else if (!goToSchool(state, child, tick, current)) {
+    if (eatsFirst(state, child) && !isHourIn(hourOfDay(tick, state.startHour), CHILDREN_SLEEP[0], CHILDREN_SLEEP[1])) sitDownToEat(state, child, tick, home);
+    else stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);
+  }
 }
 
 /** `grownUp` sets out from where she is to fetch a small child from school, or waits at its door if she is there, if it is time; the child's own decision as she comes out takes the two of them home (`minorDay`). */

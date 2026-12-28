@@ -43,6 +43,12 @@ a tick whose answer is not back when due is computed inline by the same step.
   They decide who starts, joins, parts or runs from a fight (`temperOf`, `backsDown`, `stepIn`), who reports it (`REPORT_LEAN`), who phones for
   the ambulance, who crosses on red (`CROSS_DART_MOST`), which two strangers on their stoops talk (`STRANGERS_TALK`), who stays away from a
   shift (`staysAway`), how much one drinks and eats, and how fast stress comes and goes. A table row's `lean` says which trait it suits.
+- **Needs** (`needs.ts`, 0..1) rise by the hour (`NEED_RATE_PER_HOUR`, each person's own rate within `RATE_SPREAD` of it) and are met by the stay (`reliefOf`, a row of
+  `RELIEF_PER_MINUTE`): what she is there for says it before the kind of place does, so a meal at home feeds as one out does, a shift counts at a shop too, and a stoop, a party, workmates,
+  classmates and housemates are company. The rates are set to what a day has room for, about three trips: over a day no need's average is above 0.6 and at no hour is one full for one in ten
+  (`society-needs.test.ts`), so a bar that is full says something. Without a job no work is due, and a small child (`ALONE_AGE`) runs no errands. People eat about three times a day: at work
+  and at school they have their lunch there (`LUNCH_HUNGER`); at home whoever is hungry eats before she lies down, goes to bed, waits for friends or sets out on what can wait (`eatsFirst`,
+  `eatsMeanwhile`), and whoever comes home hungry eats at the door however late it is; else she goes out for it, or cooks (`EATS_IN_SHARE`).
 - **Body and state** (row floats, 0..1): `weight`, `strength`, `fitness` (0.5 is the usual build), `drunk`, `stress`, and `strain`, the stress of
   the last days. They are worked out when her row is rewritten (`settleBody`, from `bodyTick` on: hours on foot, the stay, the meal), never by
   the tick; `drunkOf` and `stressOf` read them at any tick between. `HOUR` says what an hour of each thing does. Everything pulls toward an end

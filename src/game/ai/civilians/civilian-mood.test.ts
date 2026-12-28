@@ -63,6 +63,14 @@ describe("given an employed adult dwelling at their workplace", () => {
     expect(line, "line").toMatch(new RegExp(`^[A-Z]\\w+ [A-Z]\\w+, \\d+, [A-Za-z ]+ at ${workplace.name} - `));
   });
 
+  // mutation: sed -i 's/^  workOutNeeds(state, resident, tick, needsNow);/  workOutNeeds(state, resident, tick);/' src/game/ai/civilians/civilian-mood.ts
+  it("when their mood is asked after while somebody else decides, then the needs she has worked out are still her own", () => {
+    setNeeds(NEED.food);
+    state.scratchNeeds.fill(0.25);
+    moodOf(state, worker, tick);
+    expect(Math.max(...state.scratchNeeds), "the greatest of her needs").toBe(0.25);
+  });
+
   it("when a need has grown over three quarters, then they feel it; when they have just been promoted, then they feel proud for eighteen game hours and then not", () => {
     setNeeds(NEED.food);
     expect(moodOf(state, worker, tick), "mood with food urgent").toBe(MOOD.hungry);

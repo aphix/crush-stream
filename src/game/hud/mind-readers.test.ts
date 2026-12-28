@@ -70,16 +70,34 @@ describe("given the minds of people as they set out", () => {
   });
 
   // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isTooLateFor`
-  it("when going home scored best, then nothing more is said; when something else did, then the panel says what sent them home: a small child, a lift, that it was too late for the other thing, or a place that had shut or was full", () => {
+  it("when going home scored best, then nothing more is said; when something else did, then the panel says what sent them home: a small child, a lift, that it was too late for the other thing, that they were done shopping, or a place that had shut or was full", () => {
     const minds = mindsSettingOut(NEED.rest);
     const byChoice = minds.filter((mind) => mind.options[0]?.chosen === true);
     const sent = minds.filter((mind) => mind.options.length > 0 && !mind.options[0]!.chosen);
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
-    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === DOG_WAITS || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift");
+    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === DOG_WAITS || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift") || verdict!.startsWith("Done shopping");
     expect(sent.some(({ verdict }) => verdict!.endsWith("home before bedtime")), "control: some were too far from home for it").toBe(true);
     expect(sent.filter((mind) => !isTold(mind)).length, "sent home for another reason").toBe(0);
+  });
+
+  // mutation: sed -i 's/ return "Hungry: a meal at home comes first";/ return null;/' src/game/hud/mind-readers.ts
+  it("when they sit down to eat at home though something else scored best, then the panel says the meal came first", () => {
+    const state = createCityState(SEED, societyMap, PEOPLE);
+    const poses = createCrowdPoses(state.capacity);
+    const told: (string | null)[] = [];
+    while (state.nextTick < TICKS_PER_GAME_DAY) {
+      const tick = state.nextTick;
+      for (const resident of computeTick(state, tick).residents) {
+        const eatsIn = intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.food && intAt(state, resident, RESIDENT_INT.place) === intAt(state, resident, RESIDENT_INT.home);
+        if (!eatsIn || intAt(state, resident, RESIDENT_INT.pathCount) > 0 || intAt(state, resident, RESIDENT_INT.departTick) < tick) continue;
+        const mind = mindOf(subjectOf(state, poses, resident, tick), weighLastDecision(state, resident), null);
+        if (mind.options.length > 0 && !mind.options[0]!.chosen) told.push(mind.verdict);
+      }
+    }
+    expect(told.length, "ate in over something else").toBeGreaterThan(0);
+    expect(told.filter((verdict) => verdict !== "Hungry: a meal at home comes first").length, "told another reason").toBe(0);
   });
 
   // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isDogWaiting`

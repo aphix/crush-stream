@@ -399,28 +399,37 @@ export const JOB_FIND_CHANCE = 0.5;
 /** A partner is looked for among this many residents from a drawn start. */
 export const PARTNER_SCAN = 64;
 
-/** Need rise per game hour: a day awake fills rest in 16 h, food in 5, work in 10, social in 9, errand in 22, solitude in 14; each resident's own rate is within +-RATE_SPREAD of it. */
-export const NEED_RATE_PER_HOUR = [1 / 16, 1 / 5, 1 / 10, 1 / 9, 1 / 22, 1 / 14] as const;
+/** Need rise per game hour: rest is full in 24 h, food in 9.5, work in 32, social in 13.5, errand in 125, solitude in 28, so that each can be met in a day that has room for three trips; each resident's own rate is within +-RATE_SPREAD of it. */
+export const NEED_RATE_PER_HOUR = [1 / 24, 1 / 9.5, 1 / 32, 1 / 13.5, 1 / 125, 1 / 28] as const;
 export const RATE_SPREAD = 0.3;
 /** A start need is a draw up to this. */
 export const START_NEED_MAX = 0.5;
-/** Need relief per game minute spent dwelling at a place of each kind (rows: PLACE_KIND order home, work, food, shop, hangout, hide, transit; columns: NEED order): a night's rest at home in 5 h, a meal in 22 min, a shift of 7.5 h, an errand in 12 min, about two hours of company, solitude in 35 min. */
+/** Stays that ease needs like no kind of place does: rows of `RELIEF_PER_MINUTE` after the kinds'. */
+export const STAY = { school: 7, homeAlone: 8, party: 9 } as const;
+/** Need relief per game minute of a stay (rows: PLACE_KIND order home, work, food, shop, hangout, hide, transit, then `STAY`; columns: NEED order). At home a body at rest gets hungry slower; housemates, workmates and classmates are company, and leave less quiet than living alone. */
 export const RELIEF_PER_MINUTE = [
-  [1 / 300, 0, 0, 0, 0, 1 / 700],
-  [0, 0, 1 / 450, 0, 0, 0],
+  [1 / 220, 1 / 800, 0, 1 / 600, 0, 1 / 720],
+  [0, 0, 1 / 270, 1 / 720, 0, 0],
   [0, 1 / 22, 0, 1 / 200, 0, 0],
   [0, 0, 0, 0, 1 / 12, 0],
   [0, 0, 0, 1 / 110, 0, 0],
   [1 / 600, 0, 0, 0, 0, 1 / 35],
   [0, 0, 0, 0, 1 / 9, 0],
+  [0, 0, 0, 1 / 400, 0, 0],
+  [1 / 220, 1 / 800, 0, 1 / 1100, 0, 1 / 400],
+  [0, 1 / 60, 0, 1 / 110, 0, 0],
 ] as const;
+/** Whoever is at work or at school eats there once she is this hungry. */
+export const LUNCH_HUNGER = 0.6;
+/** The share of meals people with a home have there. */
+export const EATS_IN_SHARE = 0.15;
 /** The least and most game minutes a dwell lasts per place kind (home, work, food, shop, hangout, hide, transit): the least is over `EVENT_LEAD_TICKS`, so a civilian run down between two legs is still on the one the event found them on. */
 export const DWELL_MINUTES = [
   [180, 540],
   [420, 540],
   [25, 55],
   [10, 35],
-  [60, 180],
+  [80, 220],
   [30, 90],
   [8, 20],
 ] as const;
@@ -430,7 +439,7 @@ export const EXIT_STOP_SHARE = 0.3;
 /** With no need worth a walk a resident stays where they are this long (game minutes). */
 export const STAY_MINUTES = 30;
 /** The least utility worth leaving for. */
-export const STAY_UTILITY = 0.12;
+export const STAY_UTILITY = 0.07;
 /** Utility = urgency x time-of-day weight / (1 + metres / DISTANCE_SCALE); a drawn jitter of +-DECISION_JITTER spreads equal choices. */
 export const DISTANCE_SCALE = 120;
 export const DECISION_JITTER = 0.1;
@@ -448,13 +457,13 @@ export const WORK_OFF_SHIFT = 0.05;
 export const PARTY_INVITE_SHARE = 0.3;
 export const PARTY_FIRST_HOUR = 19;
 export const PARTY_LAST_HOUR = 23;
-/** Weight of each need by hour of the day (rows: NEED order, 24 hours from midnight): rest at night, meals at 7-9, 12-14 and 18-20, company late afternoon to night, errands in shop hours; work is by shift. */
+/** Weight of each need by hour of the day (rows: NEED order, 24 hours from midnight): rest at night, meals at 7-9, 12-14 and 17-21, company from late morning to night, errands in shop hours; work is by shift. */
 export const HOUR_WEIGHTS = [
   [1, 1, 1, 1, 1, 1, 0.8, 0.4, 0.15, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.8, 1, 1],
-  [0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.5, 0.9, 0.9, 0.5, 0.35, 0.6, 1, 1, 0.6, 0.35, 0.4, 0.7, 1, 1, 0.8, 0.5, 0.3, 0.2],
+  [0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.5, 0.9, 0.9, 0.5, 0.35, 0.6, 1, 1, 0.6, 0.35, 0.4, 0.9, 1, 1, 1, 0.8, 0.5, 0.3],
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-  [0.1, 0.05, 0, 0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, 0.4, 0.5, 0.5, 0.5, 0.6, 0.8, 1, 1, 1, 1, 1, 0.8, 0.4],
-  [0, 0, 0, 0, 0, 0, 0.1, 0.4, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.8, 0.5, 0.2, 0.1, 0, 0],
+  [0.1, 0.05, 0, 0, 0, 0, 0, 0.1, 0.3, 0.5, 0.6, 0.7, 0.7, 0.8, 0.9, 1, 1, 1, 1, 1, 1, 1, 0.8, 0.4],
+  [0, 0, 0, 0, 0, 0, 0.1, 0.4, 0.8, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0.9, 0.7, 0.4, 0, 0],
   [0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.5, 0.4, 0.3],
 ] as const;
 /** A place with opening hours weighs this much outside them. */
