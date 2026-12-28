@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
+import { provideFountainNodes } from "../present/fountain-nodes.ts";
 import { GpuFrame, type Staged } from "../present/gpu-frame.ts";
 import { providePointQuads } from "../present/point-quad-nodes.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
@@ -72,6 +73,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 describe("given a page booting with WebGPU, whose spark, glass, fountain and streak pools hide themselves while empty", () => {
   it("when the boot warm-up compiles the scene, then those pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
+    provideFountainNodes();
     providePointQuads();
     /** The pools that hide themselves while empty: the quads of the sparks, the glass dots and the fountains, and the sparks' streaks. */
     const pools = (e: CrashEngine): (THREE.LineSegments | THREE.Mesh)[] => [e["sparks"]["quads"]!, e["glassDots"]["quads"]!, e["fountains"].jets["quads"]!, e["sparks"]["streaks"]];
