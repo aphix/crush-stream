@@ -68,7 +68,7 @@ beforeEach(() => {
 afterAll(() => rig.dispose());
 
 describe("given the real engine in the open world, its player on foot on the road", () => {
-  // mutation: sed -i 's/^    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does()/    this.openWorld.ownDoes(interact.does()/' src/game/engine/engine.ts
+  // mutation: sed -i 's/ownDoes(leaps ? DOING.leap : interact.does(), leaps/ownDoes(interact.does(), leaps/' src/game/engine/engine.ts
   it("when Space, a pad's RB or the touch strip's Jump goes down, then he leaves the ground, the others are told he leaps, and he stands again where he was", () => {
     onRoad();
     const ways: [string, () => void][] = [["Space", () => rig.press("Space")], ["RB", () => press(PAD_BUTTON.rb, false)], ["the touch button", () => press(FOOT_TOUCH.jump, true)]];
