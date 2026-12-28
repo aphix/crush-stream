@@ -169,6 +169,36 @@ describe("given the open world's traffic on a field with the local player's car"
     expect(parkedSeen, "parked cars looked at").toBeGreaterThan(20);
   });
 
+  // mutation: sed -i 's/ = isTooLong ? (this.nearerTries\[slot\]! + 1) % NEARER_TRIES : 0;/ = 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when nobody of the city has more than two and a half minutes, then nearly every parked car sets out on a trip that takes no longer; when nobody has any time, cars go as far as ever", () => {
+    /** What each trip of ten minutes would take (s) as it began, with somebody free for `spare` seconds. */
+    const trips = (spare: number): number[] => {
+      const field = new FakeField();
+      const traffic = makeTraffic(field, { movers: 8, kerb: 4 });
+      traffic.setSpareTime(() => spare);
+      field.cars[0]!.stand(0, 0, 0);
+      const out = new Set<number>();
+      const lengths: number[] = [];
+      const clock = new Clock();
+      runSeconds(field, traffic, clock, 600, () => {
+        for (let id = 1; id < field.cars.length; id++) {
+          if (!traffic.goesAbout(id)) out.delete(id);
+          else if (!out.has(id)) {
+            out.add(id);
+            lengths.push(traffic.secondsLeft(id));
+          }
+        }
+      });
+      return lengths;
+    };
+    const shareWithin = (lengths: readonly number[]): number => lengths.filter((seconds) => seconds <= 150).length / lengths.length;
+    const fitting = trips(150);
+    const any = trips(0);
+    expect(Math.min(fitting.length, any.length), "control: trips begun").toBeGreaterThan(10);
+    expect(shareWithin(fitting), "share of trips that fit").toBeGreaterThanOrEqual(0.9);
+    expect(shareWithin(any), "with nobody free").toBeLessThan(0.6);
+  });
+
   it("when every car of the pool is leased, then a further lease is refused", () => {
     const field = quietField();
     const traffic = makeTraffic(field, { movers: 2, kerb: 0 });

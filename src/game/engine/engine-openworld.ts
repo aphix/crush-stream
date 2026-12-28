@@ -1979,6 +1979,7 @@ export class OpenWorldDirector {
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
+    this.traffic.setSpareTime(() => this.people.spareTime());
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));
     host.setFreeDrivers(this.traffic);
   }

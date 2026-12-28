@@ -5,7 +5,7 @@ import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
 import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
-import { canDriveAbout, CarsAboard, isUnseenAtHome } from "../ai/civilians/society-aboard.ts";
+import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civilians/society-aboard.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -21,7 +21,7 @@ const NOBODY = -1;
 const NAMELESS = -2;
 /** The seat of a patrol car somebody under arrest rides in: behind, on the far side from the driver. */
 const CUSTODY_SEAT = 3;
-/** For a car nobody had time for as it set out (a round before breakfast) somebody is looked for again this often (s), while nobody looks at it: its driver's looks change. */
+/** For a car nobody had time for as it set out (a round before breakfast), or whose driver was called away, somebody is looked for again this often (s), while nobody looks at it: its driver's looks change. */
 const ASK_AGAIN_SECONDS = 10;
 /** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides. */
 const STANDS_SPEED = 1;
@@ -94,9 +94,9 @@ export class CarPeople {
     if (asksAgain) this.asksAgainAt = crowdSeconds + ASK_AGAIN_SECONDS;
     for (let car = 0; car < MAX_CARS; car++) {
       const owner = traffic.cityOwnerOf(car);
-      const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.drivers[car] === NAMELESS && traffic.isUnwatched(car));
+      const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.about(car) === NOBODY && traffic.isUnwatched(car));
       if (!traffic.goesAbout(car)) this.drivers[car] = NOBODY;
-      else if (isNamedNow) this.drivers[car] = this.pick(car);
+      else if (isNamedNow) this.drivers[car] = this.pick(car, traffic.secondsLeft(car));
       const driver = this.drivers[car]!;
       // A player who takes a car with people of the city in the back has them along.
       if (owner < 0 && table.driverOf(car) >= 0 && this.takenMask(car) !== 0) continue;
@@ -180,14 +180,27 @@ export class CarPeople {
     }
   }
 
-  /** `resident`, who drives a car about town, while there is one of her: called away from home, or come to be seen there, her car's driver has no name. */
+  /** `resident`, who drives a car about town, while there is one of her: called away from home or work, or come to be seen there, her car's driver has no name. */
   private namedAbout(resident: number): number {
     const { crowd } = this;
-    return crowd !== null && resident >= 0 && isUnseenAtHome(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;
+    return crowd !== null && resident >= 0 && isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;
   }
 
-  /** Who sets out about town in car `carIndex` now: anybody of the city who has time for it, from a seeded start; `NAMELESS` when nobody has. */
-  private pick(carIndex: number): number {
+  /** Host: the longest time (s) anybody of the city who drives no car yet has for a drive about town now, 0 when nobody has any. */
+  spareTime(): number {
+    if (this.crowd === null) return 0;
+    const { state, poses, crowdSeconds } = this.crowd;
+    const tick = tickAt(crowdSeconds);
+    let most = 0;
+    for (let resident = state.cast.length; resident < state.capacity; resident++) {
+      const left = stayLeft(state, resident, tick);
+      if (left > most && canDriveAbout(state, resident, poses.shown, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
+    }
+    return most;
+  }
+
+  /** Who drives car `carIndex` about town from now on, for `seconds`: anybody of the city who has time for it, from a seeded start; `NAMELESS` when nobody has. */
+  private pick(carIndex: number, seconds: number): number {
     const { state, poses, crowdSeconds } = this.crowd!;
     const tick = tickAt(crowdSeconds);
     const first = state.cast.length;
@@ -195,7 +208,7 @@ export class CarPeople {
     const from = Math.floor(residentDraws(state.seed, carIndex, STREAM.ride, tick)() * count);
     for (let step = 0; step < count; step++) {
       const resident = first + ((from + step) % count);
-      if (canDriveAbout(state, resident, poses.shown, tick) && this.drivers.indexOf(resident) === -1) return resident;
+      if (canDriveAbout(state, resident, poses.shown, tick, seconds) && this.drivers.indexOf(resident) === -1) return resident;
     }
     return NAMELESS;
   }

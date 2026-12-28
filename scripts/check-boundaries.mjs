@@ -304,7 +304,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/turn-back.ts": ["isStuck", "tend", "patience", "begin", "turnsNear", "drive", "canTurn", "turnRound", "lockThatFits", "backDown", "roll", "fits", "someoneNear", "facesOut", "faces", "pointGap", "bodyGap", "cornersFrom"],
   "src/game/ai/openworld-traffic/shut-streets.ts": ["find", "remember", "isShut", "avoids", "fillAvoided"],
   "src/game/ai/openworld-traffic/standing-pass.ts": ["tend", "goOn", "passes", "offsetAt", "findLane", "place", "standsForGood", "staysPut", "wayRound", "laneFreeFrom", "junctionsAllow", "carInBox", "sideReach", "offLine", "laneRound", "personOnRoad", "onRoad", "someoneComes", "metresToRed", "inPassLane", "speedBeside", "isDriven", "leave", "isShut", "blocker", "roomToTurn", "clearBehind", "isBehind", "callBehind", "isStill", "cableOnLane", "noteCables"],
-  "src/game/ai/openworld-traffic/mover-fleet.ts": ["step", "inputOf", "tend", "tendParked", "tendDriving", "wayClear", "quitSpace", "seesShutStreet", "isReachable", "goAnotherWay", "keepOutOfShut"],
+  "src/game/ai/openworld-traffic/mover-fleet.ts": ["step", "inputOf", "tend", "tendParked", "looksNearer", "tendDriving", "wayClear", "quitSpace", "seesShutStreet", "isReachable", "goAnotherWay", "keepOutOfShut"],
   "src/game/ai/openworld-traffic/openworld-traffic.ts": ["step", "drive", "inputOf", "refreshSnaps", "watchSignals", "clipSpot", "clipAtClaim", "clipFits", "carPoseOf", "occupantAt", "holderOf", "claimMovable", "moveClaim"],
   "src/game/ai/openworld-traffic/traffic-ports.ts": ["inSpace", "spotBlocked", "spotUnseen"],
   "src/game/ai/openworld-traffic/shot-seats.ts": ["step", "tend", "tendAdrift", "tendDriven"],
