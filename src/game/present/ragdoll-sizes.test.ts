@@ -144,9 +144,11 @@ describe("given the body of a 13-year-old and a grown-up's", () => {
     sys.stopWalker();
     standBody(30);
     const grown = pick(crown + 0.05);
-    expect([over.bullet, over.press], "over her crown").toEqual([-1, -1]);
-    expect([under.bullet, under.press], "under her crown").toEqual([WALKER_SLOT, WALKER_SLOT]);
-    expect([grown.bullet, grown.press], "the grown-up at the same height").toEqual([WALKER_SLOT, WALKER_SLOT]);
+    for (const pickedBy of ["bullet", "press"] as const) {
+      expect(over[pickedBy], `${pickedBy}: over her crown`).toBe(-1);
+      expect(under[pickedBy], `${pickedBy}: under her crown`).toBe(WALKER_SLOT);
+      expect(grown[pickedBy], `${pickedBy}: the grown-up at the same height`).toBe(WALKER_SLOT);
+    }
   });
 
   // mutation: sed -i 's/^    if (this.sized\[at\] !== 1) p.sub(/    if (this.sized[at] === 0) p.sub(/' src/game/present/ragdoll-mesh.ts

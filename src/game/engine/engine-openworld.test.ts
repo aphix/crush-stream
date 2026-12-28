@@ -19,7 +19,7 @@ import { dressOfLook } from "../present/civilian-dress.ts";
 import { STIMULUS, type CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { blankStrike, felled, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
@@ -708,6 +708,32 @@ describe("given the hook aimed at the drawn people of the open world", () => {
     harness.frame();
     expect(harness.removed.length, "dummies taken away").toBe(1);
     expect(harness.removed[0]!.slot, "the dummy thrown for him").toBe(slot);
+  });
+});
+
+describe("given a 14-year-old suspect the police take down on the host, the eye near her", () => {
+  // mutation: sed -i 's/^    dressOfRow(poses, strike.guard, look);/    dressOfRow(this.scene.copPoses, strike.guard, look);/' src/game/engine/engine-openworld-law.ts
+  it("when the law throws her down, then the ragdoll wears her drawn clothes and marks and is her age, so she lies as tall as she ran", () => {
+    const harness = hostWithMap(null, true);
+    harness.frame();
+    const crowd = harness.crowd();
+    stepUntilShown(crowd, crowd.crowdSeconds);
+    const suspect = shownResident(crowd);
+    const { poses } = crowd;
+    const x = poses.x[suspect]!;
+    const z = poses.z[suspect]!;
+    poses.age[suspect] = 14;
+    eyeNear(harness, x, z, 1);
+    const law = harness.director["law"]!;
+    vi.spyOn(law["scene"], "takeStrikes").mockReturnValueOnce([felled(suspect, x, 0, z, 0, 1, blankStrike())]);
+    law.throwTakedowns();
+    const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfLook(poses.look[suspect]!, drawn);
+    expect(harness.thrown.length, "ragdolls thrown").toBe(1);
+    expect(harness.thrown[0]!.guard, "the one thrown").toBe(suspect);
+    expect(harness.looks[0]!.shirt, "her shirt").toBe(drawn.shirt);
+    expect(harness.looks[0]!.marks, "her build, years and bruises").toBe(poses.marks[suspect]);
+    expect(harness.looks[0]!.age, "her age").toBe(14);
   });
 });
 
