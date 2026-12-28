@@ -64,9 +64,18 @@ export class FakeStreet {
     return car.id;
   }
 
+  /** The leased cars, by handle: a car with no resident that is none of these is a player's. */
+  readonly leased = new Set<number>();
+  /** The cars whose driver came out: nobody's. */
+  readonly left = new Set<number>();
+  /** Cars the pool has in all. */
+  pool = Infinity;
+
   lease(toX: number, toZ: number): number {
+    if (this.leased.size - this.released.length >= this.pool) return -1;
     this.leases++;
     const handle = this.addCar(this.leaseAt.x, this.leaseAt.z, this.leaseAt.yaw, 0, -1, false);
+    this.leased.add(handle);
     this.tripX[handle] = toX;
     this.tripZ[handle] = toZ - this.kerbOffset;
     return handle;

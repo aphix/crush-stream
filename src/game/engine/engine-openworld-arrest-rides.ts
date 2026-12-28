@@ -1,14 +1,11 @@
 import { carDoorSpot, type DoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { CAR_STANDING_SPEED } from "../ai/openworld-crime/crime-constants.ts";
-import type { Arrests } from "../ai/openworld-crime/arrests.ts";
+import { type Arrests, CAR_AWAITED } from "../ai/openworld-crime/arrests.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { groundUnderCars } from "./engine-openworld-doors.ts";
-
-/** A client's law has no patrol car of its own to take an arrest in. */
-const NO_CAR = -1;
 
 /**
  * A client's patrol cars for the law's arrests: the host's cars are the engine's own, so a "slot" here is the car's index in the engine's list. `hear` seats and unseats the pairs the host's log says
@@ -24,8 +21,9 @@ export class ArrestRides {
     this.cars = cars;
   }
 
+  /** A client's law has no patrol car of its own to send: the two wait for the host's word. */
   carForArrest(): number {
-    return NO_CAR;
+    return CAR_AWAITED;
   }
 
   carIndexOf(car: number): number {
@@ -56,13 +54,13 @@ export class ArrestRides {
 
   finishRide(): void {}
 
-  /** Once a frame on a client, with the law's own crowd second `seconds`: the host's ride and alight pairs it has reached and not yet handled. A car this peer lacks, or an arrest its law is not leading (a player's by `playerSubject` included), moves nobody. */
+  /** Once a frame on a client, with the law's own crowd second `seconds`: the host's words of the cars that come, are boarded and left that it has reached and not yet handled. A car this peer lacks, or an arrest its law is not leading (a player's by `playerSubject` included), moves nobody. */
   hear(log: Float64Array, arrests: Arrests, seconds: number): void {
     let sameSecond = 0;
     for (let at = 0; at + 2 * EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       const kind = log[at]!;
       const when = log[at + 2]!;
-      if ((kind !== EVENT_KIND.arrestRide && kind !== EVENT_KIND.arrestAlight) || log[at + EVENT_TRIPLE] !== kind || log[at + EVENT_TRIPLE + 2] !== when) continue;
+      if ((kind !== EVENT_KIND.arrestCar && kind !== EVENT_KIND.arrestRide && kind !== EVENT_KIND.arrestAlight) || log[at + EVENT_TRIPLE] !== kind || log[at + EVENT_TRIPLE + 2] !== when) continue;
       const resident = log[at + 1]!;
       const car = log[at + EVENT_TRIPLE + 1]!;
       at += EVENT_TRIPLE;
@@ -76,7 +74,8 @@ export class ArrestRides {
       sameSecond++;
       if (sameSecond <= this.handledAtNewest) continue;
       this.handledAtNewest = sameSecond;
-      if (kind === EVENT_KIND.arrestRide) arrests.rideHeard(resident, car, when, seconds);
+      if (kind === EVENT_KIND.arrestCar) arrests.carHeard(resident, car, when, seconds);
+      else if (kind === EVENT_KIND.arrestRide) arrests.rideHeard(resident, car, when, seconds);
       else arrests.alight(car, when);
     }
   }

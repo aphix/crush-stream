@@ -886,6 +886,7 @@ export class CrashEngine extends EngineGarage {
       },
       law: {
         solids: () => this.race.courseObstacles(),
+        hunters: (racers, units) => this.race.courseHunters(racers, units),
         playerBusted: (carIndex) => this.race.resetLobbyCar(carIndex),
         footArrest: {
           busted: () => this.onFoot.arrest(),
@@ -1452,7 +1453,7 @@ export class CrashEngine extends EngineGarage {
       putOut: (car, seat, how) => world.putOut(car, seat, how),
       behave: (car, manner, seconds) => world.behaveDriver(car, manner, seconds),
       shove: (actor, dirX, dirZ) => this.strikeActor(actor, dirX, dirZ, false),
-      crime: (actor) => world.carCrime(actor),
+      crime: (actor, car, seat) => world.carCrime(actor, car, seat),
       copSees: (x, z) => world.copSees(x, z),
       goFor: (resident, x, z, reach) => world.goFor(resident, x, z, reach),
     };

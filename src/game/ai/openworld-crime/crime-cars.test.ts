@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { CAR_COP, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { bustedResidents, harness, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
+import { WILL } from "./suspect-will.ts";
 
 const RUNNER_RESIDENT = 2;
 const EAST = Math.PI / 2;
 /** Where the light is: the runner crosses it on red at (60, 0). */
 const LIGHT_X = 60;
 
-/** A red light at x = 60 with a foot cop forty metres west of it and a patrol car that would start at the west end, facing the light. */
+/** A red light at x = 60 with a foot cop forty metres west of it and a patrol car that would start at the west end, facing the light. A resident at the wheel is one who pulls over and gives up. */
 function lightRun(options: { runnerSpeed: number; resident: number; traffic: boolean }): { run: Harness; runner: number } {
   const run = harness([40, 0, 0], { withCars: true });
   const street = run.street!;
   street.leaseAt = { x: 0, z: 0, yaw: EAST };
   const runner = street.addCar(LIGHT_X, 0, EAST, options.runnerSpeed, options.resident, options.traffic);
+  run.offences.wills[RUNNER_RESIDENT] = WILL.givesUp;
   return { run, runner };
 }
 
@@ -49,23 +51,24 @@ describe("a red-light runner a cop sees is pursued and arrested", () => {
     expect(run.scene.reportRedLight(taken, 110, 0), "chased").toBe(false);
   });
 
-  it("lets the traffic have the car back and lets the patrol car go after the impound", () => {
+  it("lets go of the runner's empty car at once, and of the patrol car when its cop is done with her", () => {
     const { run, runner } = lightRun({ runnerSpeed: 12, resident: RUNNER_RESIDENT, traffic: true });
     run.scene.reportRedLight(runner, LIGHT_X, 0);
     runFor(run, 80);
-    expect(run.street!.drivers[runner], "the traffic's own driver again").toBeNull();
+    expect(run.street!.drivers[runner], "nobody of the law's at its wheel").toBeNull();
     expect(run.street!.released.join(","), "the patrol car was let go").toBe("1");
   });
 });
 
 describe("a human is held longer than a traffic driver", () => {
-  it("busts a stopped human only after Survival's hold, and the player's car is the engine's to deal with", () => {
+  it("arrests a stopped human only after Survival's hold, out of his car and on foot, and his car is left where it stands", () => {
     const { run, runner } = lightRun({ runnerSpeed: 0, resident: -1, traffic: false });
     run.scene.reportRedLight(runner, LIGHT_X, 0);
     runFor(run, 12);
-    expect(run.playerBusts, "the hold is longer than twelve seconds from when the cop is near").toHaveLength(0);
+    expect(run.footBusts, "the hold is longer than twelve seconds from when the cop is near").toHaveLength(0);
     runFor(run, 30);
-    expect(run.playerBusts.join(",")).toBe(String(runner));
+    expect(run.footBusts, "arrests of him").toHaveLength(1);
+    expect(run.playerBusts, "cars put back").toHaveLength(0);
     expect(run.busts, "no resident is busted").toHaveLength(0);
   });
 

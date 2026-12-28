@@ -279,7 +279,7 @@ export class OnFootDirector {
 
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
-    if (!this.flow.active) return;
+    if (!this.flow.active && !this.outOfTheCar()) return;
     if (this.hands.full) this.hands.drop();
     // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
     if (!this.ride.waiting) this.giveUpSeat();
@@ -287,6 +287,18 @@ export class OnFootDirector {
     this.ride.gotOut();
     this.refusal = null;
     if (this.host.ragdolls.walkerTorso(_torso)) this.lead(_torso.x, _torso.z);
+  }
+
+  /** The police pull him out of the car he drives: it stays where it stands, and he is on the street where his cop first leads him (`lead`). False when he drives none. */
+  private outOfTheCar(): boolean {
+    const { seat } = this.host;
+    if (!this.host.openWorld() || !this.host.available() || seat.mode !== "drive") return false;
+    this.flow.thrownOut(seat.carIndex);
+    this.giveUpSeat();
+    this.ride.dropOut();
+    seat.esc();
+    this.cam.unframe();
+    return true;
   }
 
   /** A climb in has seated him while he is still on the street, and the law has him: the seat is free again. */

@@ -145,26 +145,30 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
 });
 
 describe("given a driver who has been hauled out", () => {
-  // mutation: sed -i 's/^    this.callAt\[actor\] = .*/    this.callAt[actor] = Infinity;/' src/game/engine/engine-openworld-takeover.ts
-  it("when he is an angry one, then he goes for the player who is still there and calls the police, each once", () => {
+  // mutation: sed -i 's/if (callsPolice(_nerve) || city.copSees(at.x, at.z)) city.crime/if (city.copSees(at.x, at.z)) city.crime/' src/game/engine/engine-openworld-takeover.ts
+  it("when he is an angry one, then the law hears who took the car, and he goes for the player who is still there, each once", () => {
     const s = street(ANGRY);
     s.stand(ME, THEIRS, DRIVER_SIDE);
     s.press(ME, THEIRS, 30, 0.1);
     expect(s.city.outs[0], "control: hauled out").toBe("car 2 seat 0 pulled");
-    expect(s.city.crimes.length, "calls so far").toBe(0);
+    expect(s.city.wentFor.length, "who went for him while the driver is on the ground").toBe(0);
     s.run(12);
     expect(s.city.wentFor.join(), "who went for him").toBe("102");
-    expect(s.city.crimes.join("; ")).toBe("player 0 car 2");
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 2 seat 0");
   });
 
-  // mutation: sed -i 's/city.copSees(at.x, at.z) ? now : //' src/game/engine/engine-openworld-takeover.ts
-  it("when a cop saw it, then the law knows at once", () => {
+  // mutation: sed -i 's/if (callsPolice(_nerve) || city.copSees(at.x, at.z)) city.crime/if (callsPolice(_nerve)) city.crime/' src/game/engine/engine-openworld-takeover.ts
+  it("when he is too frightened to call, then the law hears of it only if a cop saw it", () => {
+    const unseen = street(TIMID);
+    unseen.stand(ME, THEIRS, DRIVER_SIDE);
+    unseen.seats.getIn(ME, THEIRS);
+    unseen.run(12);
+    expect(unseen.city.crimes.length, "nobody saw it").toBe(0);
     const s = street(TIMID);
     s.city.copNear = true;
     s.stand(ME, THEIRS, DRIVER_SIDE);
     s.seats.getIn(ME, THEIRS);
-    s.run(0.1);
-    expect(s.city.crimes.join("; ")).toBe("player 0 car 2");
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 2 seat 0");
   });
 });
 
@@ -271,12 +275,12 @@ describe("given a driver who sees somebody make for his door", () => {
 });
 
 describe("given a cruiser with a cop at its wheel", () => {
-  // mutation: sed -i '/^    if (copDriver(body) \&\& this.lastDriven\[actor\] !== car) this.ports.city.crime(actor, car);/d' src/game/engine/engine-openworld-seats.ts
+  // mutation: sed -i '/^    if (copDriver(body) \&\& this.lastDriven\[actor\] !== car) this.ports.city.crime(actor, car, seat);/d' src/game/engine/engine-openworld-seats.ts
   it("when a player sits down in it unasked, then that is a case", () => {
     const s = street(CALM, CRUISER);
     s.stand(ME, CRUISER, -DRIVER_SIDE);
     expect(s.seats.getIn(ME, CRUISER)).toBe(SEATS_NOTICE.none);
-    expect(s.city.crimes.join("; ")).toBe("player 0 car 3");
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 3 seat 1");
   });
 });
 

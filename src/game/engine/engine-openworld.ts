@@ -273,7 +273,7 @@ export type OpenWorldPorts = {
   /** The signs people's feeds leave, in the scene; absent: they stand unseen (a harness without art). */
   makeFeedSigns?(places: readonly Place[]): FeedSigns;
   /** What the police need of the engine (the course's solids, a busted player, the light bars, sight lines past the buildings); absent: no police. */
-  law?: Pick<LawEnginePorts, "solids" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest">;
+  law?: Pick<LawEnginePorts, "solids" | "hunters" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest">;
   /** What culling reads of the engine. */
   cull: OpenWorldCullPorts;
   /** The dummies' world the civilians near a player have bodies in; absent: they are drawn by the crowd's art alone. */
@@ -778,9 +778,10 @@ export class OpenWorldDirector {
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
-  /** Host: the law hears that player `actor` took a car somebody sat in, or sat down in one of its own. */
-  carCrime(actor: number): void {
-    this.law?.playerStruck(this.crowdTime(), true, actor);
+  /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
+  carCrime(actor: number, car: number, seat: number): void {
+    if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
+    else this.law?.playerStruck(this.crowdTime(), true, actor);
   }
 
   copSees(x: number, z: number): boolean {
@@ -874,8 +875,9 @@ export class OpenWorldDirector {
     const kept = this.bust;
     const left = Math.round(next.left * BUST_LEFT_STEPS) / BUST_LEFT_STEPS;
     const hold = Math.round(next.hold * BUST_HOLD_STEPS) / BUST_HOLD_STEPS;
-    if (kept !== null && kept.cops === next.cops && kept.left === left && kept.hold === hold) return kept;
-    this.bust = { cops: next.cops, hold, left };
+    const hide = Math.ceil(next.hide ?? 0);
+    if (kept !== null && kept.cops === next.cops && kept.left === left && kept.hold === hold && kept.step === next.step && kept.hide === hide) return kept;
+    this.bust = { cops: next.cops, hold, left, step: next.step, hide };
     return this.bust;
   }
 
@@ -1817,7 +1819,7 @@ export class OpenWorldDirector {
   private makeLaw(map: OpenWorldMap, crowd: CivilianCrowd, seed: number, gaze: OpenWorldGaze): OpenWorldLaw | null {
     const extra = this.ports.law;
     if (extra === undefined) return null;
-    return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, solids: () => extra.solids(), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, cars: () => this.ports.cars() }, seed);
+    return new OpenWorldLaw(map, crowd, { shared: () => this.shared, now: () => this.ports.now(), threw: (person, slot) => this.shared?.threw(person, slot), makeArt: (capacity) => gaze.follow(this.ports.makeArt(capacity), capacity), throwFigure: (strike, look) => this.ports.throwFigure(strike, look), anyoneNear: (x, z) => this.culling.anyoneNear(x, z, this.ray.eyeX, this.ray.eyeZ), traffic: () => this.traffic, solids: () => extra.solids(), hunters: extra.hunters, driverActor: (carIndex) => this.ports.driverOf(carIndex), driverOut: (carIndex, how) => this.putOut(carIndex, SEAT_DRIVER, how), playerBusted: (carIndex, seconds) => extra.playerBusted(carIndex, seconds), sirens: (carIndex, on) => extra.sirens(carIndex, on), lineOfSight: extra.lineOfSight, actorPlace: (actor, out) => this.ports.seated?.(actor) !== true && this.ports.actorPlace(actor, out), ownActor: () => this.ports.ownActor(), placeCarNear: (actor, x, z, yaw) => this.ports.placeCarNear(actor, x, z, yaw), footArrest: extra.footArrest, cars: () => this.ports.cars() }, seed);
   }
 
   /** The Auto camera over this crowd: its cars (the traffic's drivers), its foot cops and the viewers' own cars left out. */

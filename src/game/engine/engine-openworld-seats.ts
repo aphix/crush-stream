@@ -232,7 +232,7 @@ export class OpenWorldSeats {
     const seat = pulls ? SEAT_DRIVER : driven ? this.rideSeat(car, body, side, _torso) : fillSeat(seatRows(body.style), this.table.takenMask(car), side);
     if (seat < 0 || !this.table.sit(actor, car, seat)) return SEATS_NOTICE.noCar;
     this.byReset[actor] = 0;
-    if (copDriver(body) && this.lastDriven[actor] !== car) this.ports.city.crime(actor, car);
+    if (copDriver(body) && this.lastDriven[actor] !== car) this.ports.city.crime(actor, car, seat);
     if (seat === SEAT_DRIVER) this.drives(actor, car, body);
     else if (driven) this.takeovers.sitsIn(actor, car);
     this.swings.open(actor, car, side, false);
