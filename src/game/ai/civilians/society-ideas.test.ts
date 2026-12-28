@@ -77,11 +77,17 @@ describe("given a reckless and a careful person with the same three things to do
 describe("given a host's city where somebody takes an idea every twenty game minutes", () => {
   const host = livedThrough(takeIdeas);
 
-  // mutation: sed -i 's/draw, ideaOf(state, resident, tick)) ? state.chosenPlace/draw) ? state.chosenPlace/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^  const idea = ideaOf(state, resident, tick);/  const idea = NO_IDEA;/' src/game/ai/civilians/civilian-plan.ts
   it("when ten game hours have gone, then people did things on a whim, their log says what, and the city went another way than one without ideas", () => {
-    const whims = whimsical(host.state);
-    expect(whims.length, "people with a whim in their log").toBeGreaterThan(3);
-    for (const resident of whims) expect(historyLines(host.state, resident).join("\n"), `resident ${resident}'s log`).toMatch(/on a whim, (went|ran|sat|stopped|hung|took|came)/);
+    // One city has one, another ten: four of them, 59 people in twelve.
+    let whims = 0;
+    for (const { state } of [host, ...[1, 3, 4].map((seed) => livedThrough(takeIdeas, seed))]) {
+      for (const resident of whimsical(state)) {
+        whims++;
+        expect(historyLines(state, resident).join("\n"), `resident ${resident}'s log`).toMatch(/on a whim, (went|ran|sat|stopped|hung|took|came)/);
+      }
+    }
+    expect(whims, "people with a whim in their log").toBeGreaterThan(8);
     expect(stateDigest(host.state)).not.toBe(stateDigest(livedThrough(() => {}).state));
   });
 

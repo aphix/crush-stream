@@ -29,9 +29,9 @@ export function nextWhim(state: CityState, tick: number): { resident: number; id
   return null;
 }
 
-/** A host's city lived through `SPAN_SECONDS`, in which `each` may do something after every second. */
-export function livedThrough(each: (host: CivilianCrowd, seconds: number) => void): CivilianCrowd {
-  const host = newCrowd(societyMap, IDEA_PEOPLE, IDEA_SEED);
+/** A host's city (`seed`) lived through `SPAN_SECONDS`, in which `each` may do something after every second. */
+export function livedThrough(each: (host: CivilianCrowd, seconds: number) => void, seed = IDEA_SEED): CivilianCrowd {
+  const host = newCrowd(societyMap, IDEA_PEOPLE, seed);
   for (let seconds = 1; seconds <= SPAN_SECONDS; seconds++) {
     host.step(seconds, [], true);
     each(host, seconds);
