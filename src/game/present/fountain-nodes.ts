@@ -15,9 +15,8 @@ function sparkNodes(node: NodeMaterial): void {
   const span = attribute(SPAN_ATTRIBUTE, "vec2");
   const age = materialProperty("userData.fxTime", "float").sub(span.x);
   const fade = vertexStage(clamp(span.y.sub(age).div(JET_FADE_S), 0, 1));
-  const sprite = vec4(materialColor);
   node.positionNode = attribute(POINT_AT, "vec3").add(velocity.mul(age)).sub(vec3(0, age.mul(age).mul(GRAVITY / 2), 0));
-  node.colorNode = vec4(sprite.rgb.mul(fade), sprite.a);
+  node.colorNode = materialColor.mul(vec4(vec3(fade), 1));
   node.scaleNode = select(age.greaterThanEqual(0).and(age.lessThan(span.y)), 1, 0);
 }
 

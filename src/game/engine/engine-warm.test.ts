@@ -6,6 +6,7 @@ import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
 import { element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { DetailGovernor } from "../present/detail-governor.ts";
 import { cloneOfFinished, scraped } from "../present/paint-scratch.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -209,7 +210,9 @@ describe("given the engine warming its programs before the loop starts", () => {
   });
 
   it("when the context is lost and restored, then the warm-up links and draws the whole scene again, every load window starts over (FX tier, distance detail, Auto render scale) and the player's quality knobs stay in force", async () => {
-    const windows = [engine["autoFx"]["win"], engine["detailGov"]["win"], engine["quality"].scaleGov["win"]];
+    const { scaleGov } = engine["quality"];
+    must(scaleGov instanceof DetailGovernor, "WebGL's Auto scale walks its rungs");
+    const windows = [engine["autoFx"]["win"], engine["detailGov"]["win"], scaleGov["win"]];
     for (const win of windows) win.add(PAST_SETTLE_MS, 0, 0, -1);
     engine.setDrawDistance("far");
     engine.setRenderScale("2");

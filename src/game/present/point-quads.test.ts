@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { cameraProjectionMatrix, materialColor, modelViewMatrix, screenSize } from "three/tsl";
 import { type Node, SpriteNodeMaterial } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
+import type { PointSet } from "../vehicle/point-quads.ts";
 import { GlassDotSystem, SparkSystem } from "./engine-fx.ts";
 import { FountainSystem } from "./fountain-system.ts";
 import { glslProgram, type GlslValue } from "./glsl-run.test-util.ts";
@@ -14,7 +16,7 @@ import { buildShader, litScene, shaderRenderer, textureReads, upscalerRenderer, 
 stubBrowser();
 beforeAll(provideNodePatches);
 
-const STEP = 1 / 60;
+const STEP = 1 / FRAME_HZ;
 /** The target's height (px) and the projection's vertical scale: a 1080-line picture through a 50 degree lens. */
 const LINES = 1080;
 const LENS = 1 / Math.tan((25 * Math.PI) / 180);
@@ -44,6 +46,7 @@ function thrown(name: PoolName, scene: THREE.Scene, gpu: boolean, seconds = 0.2)
   return pool;
 }
 
+const pointsOf = (pool: Pool): PointSet => (pool instanceof FountainSystem ? pool["points"] : pool["points"]);
 const pointsIn = (scene: THREE.Scene): THREE.Object3D[] => scene.children.filter((child) => child instanceof THREE.Points);
 
 /** The quads in `scene`, and their material. */
@@ -98,7 +101,7 @@ function readAt(root: Node | null, held: Record<string, Lanes>, clock: number): 
 
 /** Every point of `pool` in both shaders: the furthest apart they put it, colour it (over the sprite) and, in pixels, size it; how many are drawn, are not in flight, and are as small as a point gets. */
 function compared(pool: Pool, scene: THREE.Scene) {
-  const { geometry, material: look } = pool["points"];
+  const { geometry, material: look } = pointsOf(pool);
   const { material } = quadsIn(scene);
   const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: POINT_SHADER, fragmentShader: "" };
   Reflect.apply(look.onBeforeCompile, look, [shader]);
@@ -161,7 +164,7 @@ describe("given the crash sparks, the glass dots and a fountain's sparks, which 
       const pool = thrown(name, gpu, true);
       thrown(name, gl, false);
       const { quads, geometry } = quadsIn(gpu);
-      const points = pool["points"].geometry;
+      const points = pointsOf(pool).geometry;
       expect(pointsIn(gpu), "points on WebGPU").toHaveLength(0);
       expect(points.drawRange.count, "control: some are up").toBeGreaterThan(0);
       expect(geometry.instanceCount, "quads").toBe(points.drawRange.count);

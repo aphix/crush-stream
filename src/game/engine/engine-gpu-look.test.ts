@@ -4,6 +4,7 @@ import type { WebGPURenderer } from "three/webgpu";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { GpuFrame, type Staged } from "../present/gpu-frame.ts";
+import { providePointQuads } from "../present/point-quad-nodes.ts";
 import { StreetMirror } from "../present/street-mirror.ts";
 import { shaderRenderer } from "../present/wgsl-build.test-util.ts";
 import { setGround } from "../world/ground.ts";
@@ -68,11 +69,13 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
   });
 });
 
-describe("given a page booting with WebGPU, whose spark, glass and streak pools hide themselves while empty", () => {
-  it("when the boot warm-up compiles the scene, then those pools are shown to the compile, and hidden again when the post chains draw and after it", async () => {
+describe("given a page booting with WebGPU, whose spark, glass, fountain and streak pools hide themselves while empty", () => {
+  it("when the boot warm-up compiles the scene, then those pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
-    /** The pools that hide themselves while empty: the sparks' dots and streaks, the glass dots. */
-    const pools = (e: CrashEngine): THREE.Object3D[] => [e["sparks"]["points"], e["sparks"]["streaks"], e["glassDots"]["points"]];
+    providePointQuads();
+    /** The pools that hide themselves while empty: the quads of the sparks, the glass dots and the fountains, and the sparks' streaks. */
+    const pools = (e: CrashEngine): (THREE.LineSegments | THREE.Mesh)[] => [e["sparks"]["quads"]!, e["glassDots"]["quads"]!, e["fountains"].jets["quads"]!, e["sparks"]["streaks"]];
+    const drawsSome = ({ visible, geometry }: THREE.LineSegments | THREE.Mesh): boolean => visible && (geometry instanceof THREE.InstancedBufferGeometry ? geometry.instanceCount : geometry.drawRange.count) > 0;
     let atCompile: boolean[] = [];
     const atPrime: boolean[] = [];
     let engine: CrashEngine | null = null;
@@ -91,7 +94,7 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
           if (engine === null || atCompile.length > 0) return;
           // As three's compile asks the scene before it lists it.
           engine["scene"].onBeforeRender(engine["renderer"] as THREE.WebGLRenderer, engine["scene"], engine["camera"], null as never, null as never, null as never);
-          atCompile = pools(engine).map((o) => o.visible);
+          atCompile = pools(engine).map(drawsSome);
         });
         return Promise.resolve();
       },
@@ -99,9 +102,9 @@ describe("given a page booting with WebGPU, whose spark, glass and streak pools 
     engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
     try {
       await engine.ready;
-      expect(atCompile.length, "control: the pools were read at the boot compile").toBe(3);
+      expect(atCompile.length, "control: the pools were read at the boot compile").toBe(4);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
-      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(6);
+      expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(8);
       expect(atPrime.some(Boolean), "an empty pool drawn by them").toBe(false);
       expect(pools(engine).some((o) => o.visible), "hidden again after it").toBe(false);
     } finally {
