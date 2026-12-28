@@ -72,6 +72,7 @@ export class FixtureOffences {
   readonly x = new Float64Array(RESIDENTS);
   readonly present = new Uint8Array(RESIDENTS).fill(1);
   readonly departSeconds = new Float64Array(RESIDENTS);
+  readonly custody = new Uint8Array(RESIDENTS);
   /** The tick each resident's offence is reported by (a witness's call ends then): `NEVER_TICK` while nobody phones it in. */
   readonly reportedAt = new Int32Array(RESIDENTS).fill(NEVER_TICK);
   /** Which way along the street each resident faces (+1 east, -1 west), and whether a car has run them down. */
@@ -127,6 +128,10 @@ export class FixtureOffences {
     out.x = this.x[resident]!;
     out.z = 0;
     return this.present[resident] === 1;
+  }
+
+  held(resident: number): boolean {
+    return this.custody[resident] === 1;
   }
 
   legDepartSeconds(resident: number): number {

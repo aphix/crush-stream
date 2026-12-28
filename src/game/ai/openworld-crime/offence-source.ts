@@ -36,6 +36,8 @@ export interface OffenceSource {
   standing(resident: number, seconds: number, out: Spot): boolean;
   /** The crowd second the resident's current walk began. */
   legDepartSeconds(resident: number): number;
+  /** The society has heard that the resident is in custody: it says where they are from now on. */
+  held(resident: number): boolean;
   /** Where the resident is drawn on the street now and which way they face; false when they are not out on it. */
   onStreet(resident: number, out: Walk): boolean;
   /** Run down by a car and in hospital: nobody is arrested for anything while so. */
