@@ -3,10 +3,11 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { OnFootTalk, type PeopleHere } from "./engine-onfoot-talk.ts";
 
 const GOODBYE = "I've really got to go.";
-const FRAME_S = 1 / 60;
+const FRAME_S = 1 / FRAME_HZ;
 /** Longer (s) than a chat is remembered while he stands about on foot. */
 const CHAT_OVER_S = 21;
 
