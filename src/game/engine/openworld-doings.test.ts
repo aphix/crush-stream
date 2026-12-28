@@ -6,6 +6,10 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { raisedAt } from "../present/hand-grips.ts";
+import { LADDER } from "../world/openworld/openworld-roofs.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { WAY } from "../world/openworld/walk-graph.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { likesHand, OpenWorldDoings, PET_S } from "./openworld-doings.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
 
@@ -20,7 +24,10 @@ const STANDS = { x: 0, z: 0.8 };
 const SEATS = Float64Array.of(0, 0, 0, 0.48, 0, 0.3, 0, 0.8, -1);
 const COUNTER = [0, 1.5, 0, 1.1];
 
-type Says = { doing?: number; target?: number; slot?: number; shots?: number };
+/** A ladder on a wall at z 1.32, the climber's line through where he stands. */
+const LADDER_WAY: WayUp = { roof: 0, place: 0, kind: WAY.ladder, x: STANDS.x, z: STANDS.z + LADDER.climber, outX: 0, outZ: -1, sideX: 1, sideZ: 0, foot: 0, top: 9, landings: [], topX: 0, topZ: 2 };
+
+type Says = { doing?: number; target?: number; slot?: number; shots?: number; y?: number };
 
 /** One other player as this machine reads him, and what drawing his doings asked of the world. */
 function watched() {
@@ -29,8 +36,11 @@ function watched() {
   const pets: { animal: number; seconds: number }[] = [];
   const veiled = new Set<number>();
   const body = { slot: -1 };
+  /** The leap his body was last told of (-1: none). */
+  const told = { leap: -1 };
   const doings = new OpenWorldDoings({
     players,
+    ways: () => [LADDER_WAY],
     seats: () => SEATS,
     animalAt: (civilian, out) => {
       Object.assign(out, { x: 0, z: 1.2, dog: true });
@@ -39,7 +49,7 @@ function watched() {
     counterAt: (place) => (place === SHOP ? COUNTER : undefined),
     crowdSeconds: () => 0,
     slotOf: () => body.slot,
-    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)) },
+    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), leap: (_slot, _to, word) => void (told.leap = word) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
   });
   /** A frame in which his record says `says` (null: he is in a car). */
@@ -47,7 +57,7 @@ function watched() {
     clearBodyFrame(frame);
     if (says !== null) {
       const at = addBodyRecord(frame, BODY_KIND.player, CAR, BODY_POSTURE.stand);
-      frame.pos.set([STANDS.x, 1, STANDS.z], 3 * at);
+      frame.pos.set([STANDS.x, says.y ?? 1, STANDS.z], 3 * at);
       frame.heading[at] = Math.PI;
       frame.activity[at] = says.doing ?? DOING.none;
       frame.target[at] = says.target ?? 0;
@@ -62,7 +72,7 @@ function watched() {
   };
   const { poses } = players;
   const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, held: poses.held[CAR]!, raised: raisedAt(poses.use[CAR]!) });
-  return { players, doings, pets, veiled, body, draw, run, seen };
+  return { players, doings, pets, veiled, body, told, draw, run, seen };
 }
 
 const SITS = { doing: DOING.sit, target: 0 };
@@ -94,6 +104,17 @@ describe("given another player whose record says he sits on a street seat", () =
     expect(w.veiled.size, "bodies not drawn").toBe(0);
   });
 
+  // mutation: sed -i 's/players.doing\[car\] === DOING.leap \&\& place/false \&\& place/' src/game/engine/openworld-doings.ts
+  it("when his record says he is in a leap, then his body is told which and stays the one drawn, and is told when he is down", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(FRAME, { doing: DOING.leap, target: 4321 });
+    expect(w.told.leap, "in the air").toBe(4321);
+    expect(fieldOff({ figure: w.seen().shown, bodiesNotDrawn: w.veiled.size }, { figure: false, bodiesNotDrawn: 0 }), "what is drawn").toBeUndefined();
+    w.run(FRAME, {});
+    expect(w.told.leap, "on his feet").toBe(-1);
+  });
+
   it("when his body is stood again in the same slot while he sits, then that body is not drawn either", () => {
     const w = watched();
     w.body.slot = BODY_SLOT;
@@ -113,6 +134,22 @@ describe("given another player whose record says he sits on a street seat", () =
     }
     w.run(FRAME, {});
     expect(w.doings.takes(0), "on his feet").toBe(false);
+  });
+});
+
+describe("given another player whose record says he is on a ladder", () => {
+  // mutation: sed -i 's/^    this.figures\[car\]!.hang(this.world.ways()\[way\]!, place.x, place.y - TORSO_ABOVE_FEET/    this.figures[car]!.hang(this.world.ways()[way]!, place.x, 0/' src/game/engine/openworld-doings.ts
+  it("when he is five metres up it, then he is drawn climbing with his feet at that height, and higher as his record rises; and one that is not near him is refused", () => {
+    const w = watched();
+    const { poses } = w.players;
+    w.run(FRAME, { doing: DOING.climb, target: 0, y: 5 + TORSO_ABOVE_FEET });
+    expect(w.seen().activity, "his clip").toBe(ACTIVITY.climb);
+    expect(poses.feetY[CAR], "his feet (m)").toBeCloseTo(5, 4);
+    const clock = poses.activityClock[CAR]!;
+    w.run(FRAME, { doing: DOING.climb, target: 0, y: 5.3 + TORSO_ABOVE_FEET });
+    expect(poses.feetY[CAR], "his feet a rung higher (m)").toBeCloseTo(5.3, 4);
+    expect(poses.activityClock[CAR]! - clock, "turns of the climb in a rung").toBeCloseTo(0.5, 3);
+    expect(w.doings.fits(DOING.climb, 0, STANDS.x + 30, STANDS.z), "a ladder 30 m from him").toBe(false);
   });
 });
 

@@ -29,6 +29,7 @@ import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { wayDown } from "../world/openworld/openworld-ways-up.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import * as THREE from "three";
 
@@ -40,6 +41,11 @@ export type ActorPlace = { x: number; y: number; z: number; heading: number; vel
 /** A player whose torso is this far (m) over the ground a car stands on, within `ON_CAR_M` of its middle, is up on it. */
 const ON_CAR_UP = 1.6;
 const ON_CAR_M = 1.8;
+/** Whoever has his torso this high (m) is up a ladder or on a roof, over anybody standing on a car: no cop climbs after him, they wait where he has to come down. */
+const OUT_OF_REACH = 3.3;
+/** The pace (m/s) the law is told of him up there: nobody holds him, however still he stands. */
+const NOT_HELD_PACE = 9;
+const _down = { x: 0, z: 0 };
 /** Somebody this near (m) sees him play the fool, one of them every so often (s). */
 const FOOL_SEEN_M = 14;
 const FOOL_EVERY_S = 8;
@@ -97,6 +103,7 @@ export type LawEnginePorts = {
  */
 export class OpenWorldLaw {
   private readonly scene: CrimeScene;
+  private readonly map: OpenWorldMap;
   private readonly crowd: CivilianCrowd;
   private readonly ports: LawEnginePorts;
   private readonly art: CopArt;
@@ -117,6 +124,7 @@ export class OpenWorldLaw {
   private lastOverlay = 0;
 
   constructor(map: OpenWorldMap, crowd: CivilianCrowd, ports: LawEnginePorts, seed: number) {
+    this.map = map;
     this.crowd = crowd;
     this.ports = ports;
     // A law made over a city already under way answers no shove from before it.
@@ -257,7 +265,8 @@ export class OpenWorldLaw {
         facingX[actor] = place.velocityX / speed;
         facingZ[actor] = place.velocityZ / speed;
       }
-      this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor);
+      const up = there && place.y > OUT_OF_REACH && wayDown(this.map, place.x, place.z, _down);
+      this.scene.setFoot(there, up ? _down.x : place.x, up ? _down.z : place.z, facingX[actor]!, facingZ[actor]!, up ? NOT_HELD_PACE : there ? speed : 0, actor);
     }
   }
 
@@ -433,8 +442,8 @@ export class OpenWorldLaw {
   }
 
   /** Player `actor`'s punch lands on a foot cop (the scene refuses without authority). */
-  punchCop(x: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
-    return this.scene.punchCop(x, z, dirX, dirZ, seconds, actor);
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
+    return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor);
   }
 
   /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */

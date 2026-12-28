@@ -455,15 +455,15 @@ export class CivilianCrowd {
     this.log.logPair(EVENT_KIND.push, victim, pusher, seconds);
   }
 
-  /** The shown civilian nearest a punch thrown at (x, z) along (dirX, dirZ), within its reach and arc, whom no body stands for (`held`); -1 for none, or without authority. */
-  punchTarget(x: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null): number {
+  /** The shown civilian nearest a punch thrown at (x, z), his feet at `feet` m, along (dirX, dirZ), within its reach and arc, whom no body stands for (`held`); -1 for none, or without authority. */
+  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null): number {
     if (!this.authority) return -1;
-    const { x: px, z: pz, shown } = this.poses;
+    const { x: px, z: pz, shown, feetY } = this.poses;
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident) || isSmall(this.poses, resident)) continue;
-      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!);
+      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = resident;

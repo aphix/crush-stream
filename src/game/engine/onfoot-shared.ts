@@ -38,6 +38,6 @@ export function knockOwnWalker(ragdolls: RagdollSystem, flow: OnFootFlow, strike
 export function dragOwnWalker(host: BodyHost, flow: OnFootFlow, t: BodyMotion, strike: FigureStrike, ragdolls: RagdollSystem): void {
   if (flow.phase !== "onFoot") return;
   t.posture = BODY_POSTURE.down;
-  if (ragdolls.walkers[WALKER_SLOT]!.state === "stand") knockOwnWalker(ragdolls, flow, strike, t.vx, t.vy, t.vz);
+  if (ragdolls.walkers[WALKER_SLOT]!.up) knockOwnWalker(ragdolls, flow, strike, t.vx, t.vy, t.vz);
   else followAnchor(host, WALKER_SLOT, t, 0);
 }

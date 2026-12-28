@@ -170,6 +170,23 @@ describe("given the eye aimed at the door of a home, asked as a bullet asks", ()
 
 describe("given the city's own map, its 310 buildings inside the walls", () => {
   const city = buildOpenWorldMap(layOutLots());
+  // mutation: sed -i 's/ tops.get(`${entry.x},${entry.z}`) ?? entry.storeys/ entry.storeys/' src/game/ai/civilians/civilian-look.ts
+  it("when a bullet is shot straight down by somebody on each roof with a way up, then it stops at the roof he stands on, as drawn, and not metres into the house", () => {
+    const EYE = 1.6;
+    const ray = new LookRay();
+    ray.dirY = -1;
+    ray.dirZ = 0;
+    const wrong: string[] = [];
+    for (const way of city.ways!) {
+      ray.eyeX = way.topX;
+      ray.eyeY = way.top + EYE;
+      ray.eyeZ = way.topZ;
+      const { along } = placeMet(city, ray, 60, { index: -1, along: Infinity }, true);
+      if (Math.abs(along - EYE) > 0.01) wrong.push(`${city.places[way.place]!.name}: ${along.toFixed(2)} m down`);
+    }
+    expect(wrong.slice(0, 4)).toEqual([]);
+  });
+
   /** Calls a read makes, and the read's bound: the sampling profiler's own cost is 4-5 KB of a read. */
   const CALLS = 2000;
   const BOUND_BYTES = 8192;

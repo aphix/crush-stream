@@ -31,7 +31,7 @@ describe("given a foot cop standing on a rowhome's stoop and others on the sidew
   it("when a punch puts the cop on the landing down, then he is thrown from where he is drawn: the sill's height", () => {
     const run = stoopRun();
     runFor(run, 2 * STEP_SECONDS);
-    for (let blow = 0; blow < 3; blow++) run.scene.punchCop(DOOR_X - 1, 0, 1, 0, run.now);
+    for (let blow = 0; blow < 3; blow++) run.scene.punchCop(DOOR_X - 1, 0, 0, 1, 0, run.now);
     const strikes = run.scene.takeCopStrikes();
     expect(strikes.length, "one throw").toBe(1);
     expect(strikes[0]!.y, "where the thrown cop starts (m)").toBeCloseTo(STOOP.sill, 2);

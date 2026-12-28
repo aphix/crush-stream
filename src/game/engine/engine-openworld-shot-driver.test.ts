@@ -2,22 +2,17 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import { ageOf } from "../ai/civilians/civilian-state.ts";
-import { isFreePerson } from "../ai/civilians/society-reactions.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
-import type { DrivenCar } from "../ai/openworld-traffic/mover-fleet.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { JOINTS } from "../present/ragdoll-body.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { HEAD } from "../vehicle/interior.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { freshCity, somebodies, tripCar } from "./openworld-street.test-util.ts";
 
-/** Seconds the traffic needs to stand its first cars. */
-const SETTLE_S = 3;
 /** How far (m) ahead of the player's own car, in its lane, the driven one is stood. */
 const AHEAD_M = 14;
-const GROWN_UP = 18;
 /** The gun is this far (m) from the car's side. */
 const GUN_M = 6;
 const PLAYER = 0;
@@ -26,39 +21,21 @@ const HEAD_PART = 1;
 const HEAD_AT = new THREE.Vector3(0, JOINTS[5]![3] + HEAD.up, 0);
 
 let rig: OnFootRig;
-/** The car the row at hand drives up. */
-let stood: DrivenCar | null = null;
 const world = () => rig.engine["openWorld"];
-const traffic = () => world()["traffic"]!;
 const crowd = () => world()["crowd"]!;
 
 beforeAll(async () => {
   rig = await OnFootRig.boot("#scene=openworld&seed=beef");
   // A long Draw distance, which the quality governor leaves alone: a car cut for its distance is drawn with nobody in it.
   rig.engine["detail"].setReach(100);
-  rig.run(SETTLE_S);
 });
-beforeEach(() => {
-  rig.freshAtWheel();
-  // The road ahead is clear of the car the row before stood there.
-  if (stood !== null) traffic().despawn(stood);
-  stood = null;
-});
+beforeEach(() => freshCity(rig));
 afterAll(() => rig.dispose());
 
 /** A free grown-up nobody sees at the wheel of a traffic car on a trip, stood ahead of the player's own. */
 function drivenCar(): { id: number; driver: number } {
-  const { state, poses } = crowd();
-  let driver = 0;
-  while (!isFreePerson(state, driver) || poses.shown[driver] === 1 || ageOf(state, driver, 0) < GROWN_UP) driver++;
-  const own = rig.cars()[0]!.group;
-  const from = traffic().nearestSpot(own.position.x, own.position.z);
-  stood = traffic().spawnDrivenCar(driver, from, traffic().nearestSpot(own.position.x + 80, own.position.z))!;
-  const id = stood.index;
-  const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
-  rig.cars()[id]!.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
-  world().people.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
-  if (driver >= 0) world().people.note(traffic());
+  const [driver] = somebodies(rig, 1) as [number];
+  const id = tripCar(rig, [driver], AHEAD_M);
   rig.run(0.1);
   return { id, driver };
 }

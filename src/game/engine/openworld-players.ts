@@ -6,7 +6,7 @@ import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doi
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
-import { blankStrike, fell, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, footing, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PART_SLOTS } from "../vehicle/part-state.ts";
@@ -112,7 +112,7 @@ export class OpenWorldPlayers {
   readonly figured = new Uint8Array(MAX_CARS);
   readonly armsPlace: BodyMotion[] = Array.from({ length: MAX_CARS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }));
   /** One sight-field player a car: where its walker is drawn. */
-  private readonly sights: { group: { position: { x: number; z: number } } }[] = Array.from({ length: MAX_CARS }, () => ({ group: { position: { x: 0, z: 0 } } }));
+  private readonly sights: { group: { position: { x: number; y: number; z: number } } }[] = Array.from({ length: MAX_CARS }, () => ({ group: { position: { x: 0, y: 0, z: 0 } } }));
   private readonly capacity: number;
 
   constructor(capacity: number) {
@@ -254,8 +254,9 @@ export class OpenWorldPlayers {
       this.movedTo(car, crowdSeconds);
       const ground = activeGround().heightAt(_place.x, _place.z, _place.y);
       if (ground === NO_FLOOR) continue;
+      const feet = footing(_place.y, ground);
       for (let i = 0; i < cars.length; i++) {
-        const by = runDownBy(cars[i]!, _place.x, _place.z, ground, PART_SLOTS);
+        const by = runDownBy(cars[i]!, _place.x, _place.z, feet, PART_SLOTS);
         if (by === RUN_DOWN.no) continue;
         if (by === RUN_DOWN.byPart) {
           const own = this.motion[car]!;
@@ -350,13 +351,13 @@ export class OpenWorldPlayers {
     return at;
   }
 
-  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` is a body the crowd steps round, never a shove. */
-  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number): void {
+  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` and whoever `isOverStreet` is a body the crowd steps round, never a shove. */
+  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number, isOverStreet: (x: number, y: number, z: number) => boolean): void {
     if (frame === null) return;
     for (let at = 0; at < frame.count; at++) {
       if (frame.kind[at] !== BODY_KIND.player || frame.id[at] === ownCar) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
-      walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
+      if (!isOverStreet(_target.x, _target.y, _target.z)) walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
     }
   }
 
@@ -428,6 +429,12 @@ export class OpenWorldPlayers {
     }
   }
 
+  /** Every machine: some other player on foot stands or climbs more than `height` m up. */
+  anyAbove(height: number): boolean {
+    for (let car = 0; car < MAX_CARS; car++) if (this.armsSeen[car] === 1 && this.armsPlace[car]!.y > height) return true;
+    return false;
+  }
+
   /** Guest: the first hook end player `car` holds, as `frame` has it, into `out`; false when his record says he holds none. */
   holdAt(frame: BodyFrame | null, car: number, out: { x: number; y: number; z: number }): boolean {
     if (frame === null) return false;
@@ -467,6 +474,7 @@ export class OpenWorldPlayers {
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
       const sight = this.sights[frame.id[at]!]!;
       sight.group.position.x = _target.x;
+      sight.group.position.y = _target.y;
       sight.group.position.z = _target.z;
       out[count++] = sight;
     }
