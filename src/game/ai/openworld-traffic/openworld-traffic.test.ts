@@ -225,6 +225,46 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(field.colours[car!.index], "the driven car's paint").toBe(residentColour(RESIDENT));
   });
 
+  // mutation: in openworld-traffic.ts `clockJumped`, leave out `residentSpot[resident] = -1;`
+  it("when the clock is moved by hand to an hour he is elsewhere, then his car stands by the door he is at and no longer where it was, his trip under way is over, and a neighbour's car on the hook stays where it is", () => {
+    const field = new FakeField();
+    const feed = emptyFeed(8);
+    const neighbour = RESIDENT + 1;
+    const driver = RESIDENT + 2;
+    const traffic = makeTraffic(field, { movers: 4, kerb: 4 }, feed, [homeAt(HOME.x, HOME.z), homeAt(KERB_HOME.x, KERB_HOME.z)]);
+    const clock = new Clock();
+    field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
+    feed.parked.count = 2;
+    for (const [index, resident] of [RESIDENT, neighbour].entries()) {
+      feed.parked.resident[index] = resident;
+      feed.parked.place[index] = 0;
+    }
+    runSeconds(field, traffic, clock, 4);
+    const before = residentSpotIndex(traffic, RESIDENT);
+    const hooked = residentSpotIndex(traffic, neighbour);
+    const roped = carAt(field, traffic, hooked);
+    expect(carAt(field, traffic, before), "control: his car stands by the first door").toBeGreaterThan(0);
+    expect(roped, "control: so does the neighbour's").toBeGreaterThan(0);
+    field.roped.add(roped);
+    const trip = traffic.spawnDrivenCar(driver, traffic.nearestSpot(WORK.x, WORK.z), traffic.nearestSpot(-WORK.x, -WORK.z))!;
+    runSeconds(field, traffic, clock, 2);
+    expect(traffic.counts().driving, "control: a third is on the road").toBe(1);
+    feed.parked.place[0] = 1;
+    feed.parked.place[1] = 1;
+    runSeconds(field, traffic, clock, 2);
+    expect(residentSpotIndex(traffic, RESIDENT), "control: without a jump his car stays where he left it").toBe(before);
+    traffic.clockJumped();
+    expect(trip.lost, "the trip under way is over").toBe(true);
+    expect(traffic.counts().driving, "nobody is on the road from the hour before").toBe(0);
+    field.cars[0]!.stand(KERB_HOME.x, KERB_HOME.z + 10, 0);
+    runSeconds(field, traffic, clock, 4);
+    const after = residentSpotIndex(traffic, RESIDENT);
+    expect(hypot2(traffic.parkingSpots.x[after]! - KERB_HOME.x, traffic.parkingSpots.z[after]! - KERB_HOME.z), "metres from the door he is at to his car's space").toBeLessThan(40);
+    expect(field.colours[carAt(field, traffic, after)], "a car in his paint stands there").toBe(residentColour(RESIDENT));
+    expect(carAt(field, traffic, before), "where it stood").toBe(-1);
+    expect(carAt(field, traffic, hooked), "the neighbour's car on the hook").toBe(roped);
+  });
+
   it("when the kerb car that stands for him wears another body, then the car that drives off wears that one, though a car of his own body is free too", () => {
     const field = quietField();
     const traffic = makeTraffic(field, { movers: 2, kerb: 1 });
@@ -661,10 +701,11 @@ describe("given a car that comes to its space with a car parked in the one behin
     expect(clear, "metres to the other").toBeGreaterThan(0.3);
   });
 
-  it("when a car stands in the space behind, then it stops slantwise rather than drive through that one's corner", () => {
+  // mutation: in traffic-driver.ts `think`, leave out the call of `straighten`
+  it("when a car stands in the space behind, then it swings in wide of that one's corner and shuffles ahead and back until it stands along the kerb too (it stayed slantwise, its nose over the kerb)", () => {
     const { turned, clear } = pulledIn(1);
     expect(clear, "metres into the other's corner").toBeGreaterThan(-0.3);
-    expect(turned, "rad off its space's line").toBeGreaterThan(0.2);
+    expect(turned, "rad off its space's line").toBeLessThan(0.06);
   });
 
   it("when a mover picks where to go, then it picks no space with a car behind it", () => {

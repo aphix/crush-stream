@@ -1265,6 +1265,7 @@ export class OpenWorldDirector {
     if (!crowd.skipThrough(skipTo)) return false;
     this.seconds = skipTo;
     this.dayMinute = gameMinuteAt(skipTo);
+    this.traffic?.clockJumped();
     this.lightDay(crowd);
     this.lightHomes(crowd, true);
     return true;

@@ -38,6 +38,7 @@ import {
   PERSON_REACH,
   PURSUIT_LONG,
   PURSUIT_SHORT,
+  SHUFFLE,
   STOP_BRAKE,
   STOP_BRAKE_YELLOW,
   STOP_COMMIT,
@@ -47,7 +48,7 @@ import {
 } from "./traffic-constants.ts";
 import { carInBox, sideReach, StandingPass } from "./standing-pass.ts";
 import { LIGHT, lightState } from "./traffic-lights.ts";
-import type { PeopleField, WalkerField } from "./traffic-sight.ts";
+import { clearAhead, type PeopleField, type WalkerField } from "./traffic-sight.ts";
 import { blankRouteProjection, pointAtArc, projectOnRoute, type TripRoute } from "./trip-route.ts";
 
 /** The streets run along x and z: where the product of a route's direction components is under this, it is on a street's straight, not in a turn or swinging into a space (a car parked in line beside one stands across it). */
@@ -85,6 +86,9 @@ export class TrafficDriver {
   /** Per car: the signal it decided to stop at (-1: none). A decision to stop holds until the light is green, so a yellow it could stop for is not run once its own braking has made the stop harder. */
   private readonly stopLatched = new Int32Array(MAX_CARS).fill(-1);
   private readonly arc = new Float64Array(MAX_CARS);
+  /** Per car: the way it rolls while it straightens up in its space (1 ahead, -1 back, 0: it does not), and how long (s) it has been at it. */
+  private readonly stroke = new Int8Array(MAX_CARS);
+  private readonly shuffled = new Float64Array(MAX_CARS);
   /** Per car, 1 when what holds it back on its route (`leadLimit`) will go: a person, or a car it waits its turn to go round; or a car that is itself held so (a queue inherits it); else 0. */
   private readonly heldForNow = new Uint8Array(MAX_CARS);
   /** `leadLimit`'s scratch: the cars and people near one car's look, as indexes. */
@@ -107,6 +111,8 @@ export class TrafficDriver {
     this.boxGivenUp[id] = -1;
     this.stopLatched[id] = -1;
     this.arc[id] = 0;
+    this.stroke[id] = 0;
+    this.shuffled[id] = 0;
     this.heldForNow[id] = 0;
     this.pedals.forget(id);
     this.wedge.reset(id);
@@ -118,9 +124,46 @@ export class TrafficDriver {
     return this.heldForNow[id]! > 0;
   }
 
-  /** Whether car `id`, going `speed` m/s, has come to the end of `route` and stopped. */
+  /** Whether car `id`, going `speed` m/s, has come to the end of `route` and stopped, along its space or as near to that as it gets (`straighten`). */
   arrived(id: number, route: TripRoute, speed: number): boolean {
-    return route.length - this.arc[id]! < ARRIVED_DISTANCE && speed < ARRIVED_SPEED;
+    return route.length - this.arc[id]! < ARRIVED_DISTANCE && speed < ARRIVED_SPEED && this.stroke[id] === 0;
+  }
+
+  /**
+   * Car `self` stands in its space: turned from the space's line it goes ahead and back by turns, its wheels over, as one does who parks between two others, and waits while a person is in its way.
+   * True (with `out` set) while it does; it turns only as far as it rolls, `applyDrive` would turn it on the spot.
+   */
+  private straighten(self: AiCar, route: TripRoute, cls: ClassStats, along: number, dt: number, out: DriveInput): boolean {
+    const id = self.id;
+    const { aim } = this;
+    pointAtArc(route, route.length, 0, aim);
+    // The way into a tight space ends slantwise; the space lies along the street, which runs along x or z.
+    const alongX = Math.abs(aim.tx) > Math.abs(aim.tz);
+    aim.tx = alongX ? Math.sign(aim.tx) : 0;
+    aim.tz = alongX ? 0 : Math.sign(aim.tz);
+    const turned = wrapPi(self.yaw - detAtan2(aim.tx, aim.tz));
+    if (this.stroke[id] === 0) {
+      if (Math.abs(turned) < SHUFFLE.crooked || this.shuffled[id]! >= SHUFFLE.seconds) return false;
+      this.stroke[id] = 1;
+    }
+    this.shuffled[id]! += dt;
+    if (Math.abs(turned) < SHUFFLE.straight || this.shuffled[id]! >= SHUFFLE.seconds) {
+      this.stroke[id] = 0;
+      this.shuffled[id] = SHUFFLE.seconds;
+      return false;
+    }
+    const ahead = (self.x - aim.x) * aim.tx + (self.z - aim.z) * aim.tz;
+    if (ahead * this.stroke[id]! > SHUFFLE.room) this.stroke[id] = -this.stroke[id]!;
+    const way = this.stroke[id]!;
+    const yaw = way > 0 ? self.yaw : self.yaw + Math.PI;
+    if (along * way < -0.05 || along * way > 2 * SHUFFLE.speed || clearAhead(this.walkers, null, self.x, self.z, yaw, clearAhead(this.people, this.people?.shown ?? null, self.x, self.z, yaw, PERSON_GAP, LINE_W), LINE_W) < PERSON_GAP) {
+      out.brake = 1;
+      return true;
+    }
+    const pace = Math.abs(along);
+    out.throttle = way * clamp(SHUFFLE.speed / DRIVE.maxFwd + (SHUFFLE.speed - pace) * 0.4, 0, 1);
+    out.steer = clamp((-Math.sign(turned) * Math.min(3 * Math.abs(turned), pace / SHUFFLE.tightest)) / Math.max(0.2, turnRate(cls, pace, SURFACES[SURFACE.asphalt])), -1, 1);
+    return true;
   }
 
   /** How far (m) from (x, z) the point of `route` is that car `id` had come to at its last step. */
@@ -156,6 +199,11 @@ export class TrafficDriver {
     this.arc[id] = arc;
     const speed = hypot2(self.vx, self.vz);
     const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
+    // From here on it may count as arrived: one still turned begins to straighten up while it rolls in.
+    if (chaser === null && (this.stroke[id] !== 0 || route.length - arc < ARRIVED_DISTANCE) && this.straighten(self, route, cls, along, dt, out)) {
+      this.pedals.follow(id, out);
+      return out;
+    }
     const passLane = this.pass.offsetAt(id, arc);
     const reach = passLane === 0 && route.length - arc > PARK_LOOK ? clamp(4 + 0.5 * speed, PURSUIT_SHORT, PURSUIT_LONG) : PASS_PURSUIT;
     this.aimSegment[id] = pointAtArc(route, arc + reach, this.aimSegment[id]!, this.aim);
