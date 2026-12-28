@@ -362,12 +362,12 @@ over `CHILDREN_SHARE_MAX` of the city, or the city with those on the way is `BIR
 go to the nearest household with room. Newcomers of 18 to 45 fill what births do not, first into homes a death left empty.
 
 **Small children** (`society-children.ts`): a child under 10 decides nothing. She is at home, at school, or along with a grown-up (`guardian` and `charge` name each other): `bringAlong` copies the grown-up's leg to her row, walked at the child's pace, and the grown-up brings her
-home from there. A grown-up of the household takes one along on errands and meals by day, with a shift at least 6 hours off.
+home from there. A grown-up of the household takes one along on errands and meals by day, with a shift at least 6 hours off; never on anything the police would come for, nor while another small one would stay behind with nobody. No neighbour calls a child under 13 to the door for a chat or a row, and nobody under 18 takes the wheel.
 
 **School** (`society-school.ts`, "Moore St School" on block C1, 9 to 15 o'clock, Monday to Friday): everyone from 5 to 17 who is well leaves home in time to be there and stays until it is out. One under 10 is brought by a grown-up who is free at home, else led by an older
 pupil of the household, else walks alone; a grown-up of the household who is not at work leaves wherever she is in time to fetch her, or the older pupil leads her back. Teachers are its staff.
 One grown-up stays in with small children, by turns (`mindsChildren`), and one who is out and has no shift goes home when they are alone there (`goHomeToChildren`); while every grown-up of a home is at work they are alone.
-A family eats out together: a small child comes by the hand of somebody older (`joinHands`), all of them or nobody goes, and to no bar from `NO_CHILDREN_HOUR` on. Nobody in mourning, or with a funeral, school or a child to fetch ahead (`isSpokenFor`), is asked out by friends.
+A family eats out together: a small child comes by the hand of somebody older (`joinHands`), all of them or nobody goes, and to no bar they would reach, at the smallest one's pace, after `NO_CHILDREN_HOUR`. Nobody in mourning, or with a funeral, school or a child to fetch ahead (`isSpokenFor`), is asked out by friends.
 
 **Death and funerals** (`society-funerals.ts`, "St. Brendan's Graveyard" on block A0, `world/openworld/graveyard.ts`): people die of age, of illness, and of being run down or beaten (`WOUND_DEATH_CHANCE` as their stay in hospital ends). `die` frees the home, the bed and the
 job and digs one grave (`CityState.graves`, sent to the mirror in `TickAnswer.graves`). The family mourns two game days (`isMourning`); the funeral is on the hour from the next day on, one at a time between 11 and 16 o'clock. Family, and up to four friends (from work, or the same

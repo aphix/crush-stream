@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   COFFEE_DETOUR_METRES,
@@ -174,9 +175,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-/** The door of the nearest neighbour at home: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+/** The door of the nearest neighbour at home, no child: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
 function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
-  const isNear = (_: number, place: number) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH;
+  const day = dayOf(tick, state.startHour);
+  const isNear = (other: number, place: number) =>
+    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE;
   const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
   const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
