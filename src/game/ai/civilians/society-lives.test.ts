@@ -18,6 +18,7 @@ import { diesOfWounds, runGameDay } from "./society-day.ts";
 import { isExpecting } from "./society-family.ts";
 import { funeralEnd, graveRow, holdFuneral, isFuneralDay } from "./society-funerals.ts";
 import { schoolOutTick } from "./society-school.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
 
@@ -270,7 +271,8 @@ describe("given a city at three in the night", () => {
       for (const resident of peopleOf(state)) {
         const house = intAt(state, resident, RESIDENT_INT.home);
         if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0) continue;
-        if (!isThere(state, resident, house, three)) {
+        // Standing about at its door in the street is not being home.
+        if (!isThere(state, resident, house, three) || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) {
           const work = intAt(state, resident, RESIDENT_INT.work);
           const works = work !== NO_PLACE && (intAt(state, resident, RESIDENT_INT.place) === work || intAt(state, resident, RESIDENT_INT.fromPlace) === work);
           if (!works && !late.has(resident)) out.push(`${resident} aged ${ageOf(state, resident, 2)} for ${intAt(state, resident, RESIDENT_INT.legPurpose)}, home in ${intAt(state, resident, RESIDENT_INT.arriveTick) - three} ticks`);

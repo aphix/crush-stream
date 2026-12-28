@@ -247,11 +247,11 @@ export class OpenWorldTraffic {
     return true;
   }
 
-  /** Opens the driver's door of resident `resident`'s parked car `radians` (0 shuts and latches it); false when no car of his stands in view of the pool. */
-  setCarDoor(resident: number, radians: number): boolean {
+  /** Opens the driver's door of resident `resident`'s parked car, or the `far` one across from it, `radians` (0 shuts and latches it); false when no car of his stands in view of the pool. */
+  setCarDoor(resident: number, radians: number, far = false): boolean {
     const id = this.carIdOf(resident);
     if (id < 0) return false;
-    this.context.ports.openDoor(id, radians);
+    this.context.ports.openDoor(id, radians, far);
     return true;
   }
 

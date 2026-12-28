@@ -47,10 +47,9 @@ import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { clearCues } from "./society-cues.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { dropCarLeg } from "./society-cars.ts";
 import { LITTER } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
-import { applyServiceOut } from "./society-outage.ts";
+import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -150,7 +149,7 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   endFight(state, resident);
   clearCues(state, resident);
   const onLeg = legPose(state, resident, seconds, state.pose);
-  dropCarLeg(state, resident, struck);
+  leaveCar(state, resident, struck);
   const at = placeNow(state, resident, struck);
   const spotX = onLeg ? state.pose.x : state.index.placeX[at]!;
   const spotZ = onLeg ? state.pose.z : state.index.placeZ[at]!;
