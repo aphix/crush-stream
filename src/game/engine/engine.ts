@@ -910,7 +910,8 @@ export class CrashEngine extends EngineGarage {
           this.race.onWallHit = recorded;
         };
       },
-      setDayHour: (hour) => {
+      setDayHour: (hour, moon) => {
+        this.stage.sky.setMoon(moon);
         this.stage.setDayHour(hour);
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },

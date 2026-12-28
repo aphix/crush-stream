@@ -9,7 +9,7 @@ import { FAR_DEPTH, SkyDome } from "./sky-dome.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { nodeFormOf } from "./shader-port.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildAsDrawn, buildShader, hashNumbers, refreshOnLaterFrame, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildAsDrawn, buildShader, hashNumbers, refreshOnLaterFrame, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer, vertexAttributes } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 provideNodePatches();
@@ -126,6 +126,22 @@ describe("given the sky dome on the WebGPU path", () => {
     expect(differing.join(), "hash numbers that differ").toBe("");
   });
 
+  // mutation: sed -i 's/vec3(...EARTHSHINE)/vec3(0.08)/' src/game/present/sky-nodes.ts
+  it("when its fragment stage is built, then the moon is in it with the GLSL's numbers, read at given gradients, and no picture or derivative is read where a quad's pixels part", () => {
+    const { dome, material } = domeNodes();
+    const drawn = materialOf(dome.mesh);
+    must(drawn instanceof THREE.ShaderMaterial, "the dome is drawn by a ShaderMaterial");
+    const { fragment } = buildShader(shaderRenderer(element()), dome.mesh, material);
+    const numbers = (text: string): Set<number> => new Set(Array.from(text.matchAll(/(?<![\w.])\d+\.\d+/g), ([digits]) => Math.fround(Number(digits))));
+    const moon = /vec3 moonSurface[\s\S]*?\n\}/.exec(drawn.fragmentShader)?.[0] ?? "";
+    const asked = [...numbers(moon)];
+    expect(asked.length, "control: numbers in the GLSL's moon").toBeGreaterThan(8);
+    const written = numbers(fragment);
+    expect(asked.filter((value) => !written.has(value)).join(), "numbers of the moon the WGSL lacks").toBe("");
+    expect(fragment.match(/textureSampleGrad\(/g)?.length, "pictures read at given gradients: the strip and the moon").toBe(2);
+    expect(branchedImplicitReads(fragment).join("\n"), "reads and derivatives in a branch that is not the draw's").toBe("");
+  });
+
   it("when its fragment stage is built, then the picture's bearing is in it", () => {
     const { dome, material } = domeNodes();
     expect(buildShader(shaderRenderer(element()), dome.mesh, material).fragment).toContain(BEARING);
@@ -164,6 +180,20 @@ describe("given the sky dome as three draws it on the WebGPU path, hour after ho
   it("when its draw is built from the GLSL material three hands the builder, then it is refreshed on every later frame, so the uniform nodes update", () => {
     const { builder } = drawnDome();
     expect(refreshOnLaterFrame(builder)).toBe(THREE.RenderObjectRefreshType.FULL);
+  });
+
+  // mutation: sed -i 's/    fog: number("uFog"),/    fog: number("uFlash"),/' src/game/present/sky-nodes.ts
+  it("when the moon turns and the weather covers, lights and fogs the sky, then the buffer uploaded holds each", () => {
+    const { dome, read } = drawnDome();
+    dome.setMoon(0.25);
+    dome.setCover(0.625);
+    dome.setFlash(0.375);
+    dome.setFog(0.875);
+    const material = materialOf(dome.mesh);
+    must(material instanceof THREE.ShaderMaterial, "the dome's source is a shader material");
+    const buffer = read();
+    expect(holds(buffer, (material.uniforms.uMoonLight!.value as THREE.Vector3).toArray()), "the moon's light").toBe(true);
+    for (const share of [0.625, 0.375, 0.875]) expect(holds(buffer, [share]), `share ${share}`).toBe(true);
   });
 
   it("when the hour moves from day to dusk with the sun, then the buffer uploaded holds the dome's live zenith, sun direction and star share, and no longer the day's", () => {

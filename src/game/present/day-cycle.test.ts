@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
-import { dayGradeAt, lightElevation, makeDayGrade, REFERENCE_HEIGHT, SUN_HOP_METRES, sunHopTolerance, sunNeedsHop, wrapHour, type DayGrade } from "./day-cycle.ts";
+import { dayGradeAt, lightElevation, makeDayGrade, moonShareAt, moonTurnAt, REFERENCE_HEIGHT, SUN_HOP_METRES, sunHopTolerance, sunNeedsHop, wrapHour, type DayGrade } from "./day-cycle.ts";
 
 /** Game minutes in a game day, and an hour's. */
 const MINUTES_PER_DAY = 24 * 60;
@@ -80,6 +80,44 @@ describe("given the day's grade by the game hour", () => {
     expect(lampsOn, "the lamps' first light").toBeGreaterThan(darkening);
     expect(lampsFull, "the lamps' full strength").toBeLessThan(dark);
     expect(lampsFull - lampsOn, "game hours the lamps take to come on").toBeGreaterThan(0.5);
+  });
+});
+
+describe("given the moon of a city's nights", () => {
+  /** The lit share of the disc at a place in the month. */
+  const litAt = (turn: number): number => (1 - Math.cos(2 * Math.PI * turn)) / 2;
+
+  // mutation: sed -i 's/^const FIRST_MOON = { from: 0.38, to: 0.52 }/const FIRST_MOON = { from: 0, to: 1 }/' src/game/present/day-cycle.ts
+  it("when the first two nights of a thousand cities are read, then each moon is over 80 % lit, not all alike, and a seed's is the same every time it is asked", () => {
+    const seen = new Set<number>();
+    for (let seed = 0; seed < 1000; seed++) {
+      const turn = moonTurnAt(seed, 1);
+      seen.add(Math.round(turn * 100));
+      for (const days of [0, 1, 2]) expect(litAt(moonTurnAt(seed, days)), `seed ${seed}, day ${days}`).toBeGreaterThan(0.8);
+      expect(moonTurnAt(seed, 1), `seed ${seed} asked again`).toBe(turn);
+    }
+    expect(seen.size, "places in the month the cities start at").toBeGreaterThan(10);
+  });
+
+  // mutation: sed -i 's/^const MOON_DAYS = 29;/const MOON_DAYS = 14;/' src/game/present/day-cycle.ts
+  it("when a month of days passes, then the moon moves on a twenty-ninth a day, is new once, and is back where it was after 29", () => {
+    let news = 0;
+    for (let day = 0; day < 29; day++) {
+      const step = moonTurnAt(7, day + 1) - moonTurnAt(7, day);
+      expect(step - Math.floor(step), `day ${day}`).toBeCloseTo(1 / 29, 9);
+      if (step < 0) news++;
+    }
+    expect(news, "new moons").toBe(1);
+    expect(moonTurnAt(7, 29), "a month on").toBeCloseTo(moonTurnAt(7, 0), 9);
+  });
+
+  // mutation: sed -i 's/^  return smooth(night, MOON_COMES.from, MOON_COMES.to);/  return night;/' src/game/present/day-cycle.ts
+  it("when the night comes hour by hour, then the disc is the sun's until 18:30, the moon's from 20:00 to 4:30, and the sun's again by 7:00", () => {
+    const grade = makeDayGrade();
+    const shareAt = (hour: number): number => moonShareAt(dayGradeAt(hour, grade).night);
+    for (const hour of [7, 12, 17, 18.5]) expect(shareAt(hour), `the moon's share at ${hour}`).toBe(0);
+    for (const hour of [20, 0, 4.5]) expect(shareAt(hour), `the moon's share at ${hour}`).toBe(1);
+    expect(shareAt(18.95) > 0 && shareAt(18.95) < 1, "between the two at dusk").toBe(true);
   });
 });
 

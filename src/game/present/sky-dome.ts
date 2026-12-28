@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { TIME_OF_DAY, TIMES_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { loadUprightBitmap } from "./bitmap-loader.ts";
+import { moonShareAt } from "./day-cycle.ts";
 import type { FxTier } from "./engine-post.ts";
 import { portShader, ShaderPort } from "./shader-port.ts";
 import { PROCEDURAL_LOOKS, PROCEDURAL_SKY_GLSL, SANDBOX_SKY, type SkyStops } from "./sky-procedural.ts";
@@ -119,6 +120,13 @@ export type SkyDrawn = (typeof SKY_DRAWN)[keyof typeof SKY_DRAWN];
 /** The procedural sky's clock (s) wraps this often, so the shader's float keeps its precision (the clouds jump once a wrap). */
 const TIME_WRAP_S = 3600;
 
+/** The moon's place in its month where no city's calendar sets it (a race's night, the sandbox's): 0.42, a bright gibbous moon, rounder to the eye than a full one. */
+const PLAIN_MOON = 0.42;
+/** How far under the moon's level its light comes from (rad): the sun is below the horizon while the moon is out. */
+const SUN_BELOW = 0.45;
+/** The share of the disc tint's wide glow round the moon, new and full: tuned from shots. */
+const MOON_GLOW = { new: 0.1, full: 0.55 } as const;
+
 /** Clip-space depth of the dome, as a share of w: past every surface the far plane keeps (the backdrop's, nearer, draws over it). */
 export const FAR_DEPTH = 0.9999995;
 
@@ -149,6 +157,7 @@ uniform float vPerRad;
 uniform float topEl;
 uniform float zenithEl;
 uniform float hazeTop;
+uniform float uFog;
 varying vec3 vDir;
 const float TURN = 6.28318530718;
 const float MID_EL = ${MID_ELEVATION};
@@ -171,7 +180,7 @@ void main() {
   } else {
     c = mix(mix(horizonColor, midColor, smoothstep(0.0, MID_EL, el)), zenith, smoothstep(MID_EL, zenithEl, el));
   }
-  c = mix(haze, c, smoothstep(0.0, hazeTop, el));
+  c = mix(haze, c, smoothstep(0.0, hazeTop, el) * (1.0 - uFog));
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -200,6 +209,11 @@ export class SkyDome {
   private readonly cloudLit = new THREE.Color();
   private readonly cloudShade = new THREE.Color();
   private readonly discTint = new THREE.Vector3();
+  /** The sunlight on the moon in its own disc's axes: right, up, toward the eye (`setMoon`). */
+  private readonly moonLight = new THREE.Vector3();
+  private moonAsked = false;
+  /** The weather's cloud over the whole sky (`setCover`), 0 to 1. */
+  private overcast = 0;
 
   constructor() {
     this.mat = portShader(new THREE.ShaderMaterial({
@@ -226,12 +240,19 @@ export class SkyDome {
         uCloudShade: { value: this.cloudShade },
         uDiscTint: { value: this.discTint },
         uStars: { value: 0 },
+        uOvercast: { value: 0 },
+        uFlash: { value: 0 },
+        uFog: { value: 0 },
+        uMoon: { value: 0 },
+        uMoonLight: { value: this.moonLight },
+        uMoonMap: { value: null },
       },
       depthWrite: false,
       side: THREE.BackSide,
       fog: false,
       toneMapped: false,
     }), SKY_DOME_PORT);
+    this.aimMoonLight(PLAIN_MOON);
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.mat);
     this.mesh.name = SKY_DOME_NAME;
     // A unit sphere at the origin that the shader carries to the sky: never culled, never hit, last of the opaque draws.
@@ -290,6 +311,35 @@ export class SkyDome {
     this.refresh();
   }
 
+  /** The moon's place in its month (`moonTurnAt`); left out, the plain one no calendar sets. */
+  setMoon(turn = PLAIN_MOON): void {
+    this.aimMoonLight(turn);
+    if (this.detail === "procedural") this.showProcedural();
+  }
+
+  /** The weather over the procedural sky, 0 clear to 1 overcast: the clouds close to one gray deck over the disc, its glow and the stars. */
+  setCover(share: number): void {
+    if (share === this.overcast) return;
+    this.overcast = share;
+    if (this.detail === "procedural") this.showProcedural();
+  }
+
+  /** A lightning flash's light in the procedural sky, 0 to 1. */
+  setFlash(strength: number): void {
+    this.mat.uniforms.uFlash!.value = strength;
+  }
+
+  /** Fog over the whole dome, disc and stars too: 0 none, 1 the haze colour alone. */
+  setFog(share: number): void {
+    this.mat.uniforms.uFog!.value = share;
+  }
+
+  /** A waxing moon is lit from the right, where the sun went down, a waning one from the left, both from below. */
+  private aimMoonLight(turn: number): void {
+    const across = Math.sin(TURN * turn);
+    this.moonLight.set(across * Math.cos(SUN_BELOW), -Math.abs(across) * Math.sin(SUN_BELOW), -Math.cos(TURN * turn));
+  }
+
   /** The light's offset (any length): the procedural sky's sun or moon stands on its direction. */
   setSun(offset: THREE.Vector3): void {
     this.sunDir.copy(offset).normalize();
@@ -309,7 +359,7 @@ export class SkyDome {
     this.refresh();
   }
 
-  /** Bytes of the picture held now (RGBA8 with its mip chain): 0 for the gradient, the procedural sky and no sky. */
+  /** Bytes of the time of day's picture held now (RGBA8 with its mip chain): 0 for the gradient, the procedural sky (its moon, kept for the page's life, is 0.35 MB) and no sky. */
   get textureBytes(): number {
     const image = this.held?.texture.image as ImageBitmap | undefined;
     return image ? Math.round(image.width * image.height * 4 * (4 / 3)) : 0;
@@ -343,14 +393,34 @@ export class SkyDome {
     const sandbox = SANDBOX_SKY[this.night ? "night" : "day"];
     if (time === null) this.setStops(sandbox);
     const look = time === null ? sandbox : PROCEDURAL_LOOKS[time];
-    const u = this.mat.uniforms;
-    u.uCover!.value = this.cover ?? 0;
     this.cloudLit.set(look.cloudLit);
     this.cloudShade.set(look.cloudShade);
     this.discTint.fromArray(look.discTint);
-    u.uStars!.value = look.stars ? 1 : 0;
+    this.finishProcedural(look.stars ? 1 : 0);
+  }
+
+  /** What every procedural look ends on: the clouds' cover, the stars and the moon at a share `night` of the night, and no picture held. */
+  private finishProcedural(night: number): void {
+    const u = this.mat.uniforms;
+    const { lerp } = THREE.MathUtils;
+    u.uCover!.value = lerp(this.cover ?? 0, 1, this.overcast);
+    u.uOvercast!.value = this.overcast;
+    u.uStars!.value = night;
+    // Until its map is in, the moon is the plain disc in its tint.
+    const moon = u.uMoonMap!.value === null ? 0 : moonShareAt(night);
+    u.uMoon!.value = moon;
+    this.discTint.multiplyScalar(lerp(1, lerp(MOON_GLOW.new, MOON_GLOW.full, (1 + this.moonLight.z) / 2), moon));
     this.release();
     this.mesh.visible = true;
+  }
+
+  /** The moon's map, asked for once, with the first procedural sky whatever its hour, so no dusk waits for it. */
+  private async loadMoon(): Promise<void> {
+    // No bitmap decoder (node, the headless tests): the plain disc stays.
+    if (this.moonAsked || typeof createImageBitmap !== "function") return;
+    this.moonAsked = true;
+    this.mat.uniforms.uMoonMap!.value = await this.load("moon");
+    if (this.detail === "procedural") this.showProcedural();
   }
 
   /** The three looks' stops and clouds as colours, parsed once. */
@@ -368,10 +438,7 @@ export class SkyDome {
     cycleColour(this.cloudLit, day.cloudLit, sunset.cloudLit, dark.cloudLit, warm, night);
     cycleColour(this.cloudShade, day.cloudShade, sunset.cloudShade, dark.cloudShade, warm, night);
     for (let channel = 0; channel < 3; channel++) this.discTint.setComponent(channel, lerp(lerp(day.disc[channel]!, sunset.disc[channel]!, warm), dark.disc[channel]!, night));
-    u.uCover!.value = this.cover ?? 0;
-    u.uStars!.value = night;
-    this.release();
-    this.mesh.visible = true;
+    this.finishProcedural(night);
   }
 
   private refresh(): void {
@@ -379,6 +446,7 @@ export class SkyDome {
     this.mat.uniforms.uProcedural!.value = detail === "procedural" ? 1 : 0;
     if (detail === "procedural") {
       this.showProcedural();
+      void this.loadMoon();
       return;
     }
     if (time === null || detail === "off") {
