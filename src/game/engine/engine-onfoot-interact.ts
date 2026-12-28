@@ -214,6 +214,7 @@ export class OnFootInteract {
     const yaw = ragdolls.walker.facing;
     this.climb.begin(way, _torso.x, feetUnder(_torso), _torso.z, yaw);
     this.shape.stand(_torso.x, _torso.z, yaw, feetUnder(_torso));
+    this.shape.holds(HELD.none, 0);
     this.doing = "climb";
     ragdolls.showWalker(false);
     this.hangOn();

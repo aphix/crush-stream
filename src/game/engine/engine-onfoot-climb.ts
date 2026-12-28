@@ -28,8 +28,6 @@ const PATH_POINTS = 3;
 export class OnFootClimb {
   readonly at = { x: 0, feet: 0, z: 0, yaw: 0 };
   way: WayUp | null = null;
-  /** This step took him through the dark between a top room's ceiling and the roof: the camera follows with a cut. */
-  cut = false;
   private move: Move = "none";
   /** The points (x, feet, z) of the step on or off, and how many there are and which is next. */
   private readonly path = new Float64Array(3 * PATH_POINTS);
@@ -104,7 +102,6 @@ export class OnFootClimb {
 
   /** One frame: `up` (-1 to 1) climbs, `aside` steps onto a landing. False once he stands on a floor again. */
   step(dt: number, up: number, aside: number, fast: boolean): boolean {
-    this.cut = false;
     if (this.move === "none") return false;
     if (this.move !== "hold") return this.stepAlong(dt);
     if (Math.abs(aside) > ASIDE && Math.abs(aside) > Math.abs(up) && this.landing() >= 0) {
@@ -125,11 +122,10 @@ export class OnFootClimb {
     return true;
   }
 
+  /** Nobody hangs in the dark between a top room's ceiling and the roof: he goes through it in one step. */
   private skipShaft(skip: { from: number; to: number }, before: number): void {
     const { at } = this;
-    if (at.feet <= skip.from || at.feet >= skip.to) return;
-    at.feet = before <= skip.from ? skip.to : skip.from;
-    this.cut = true;
+    if (at.feet > skip.from && at.feet < skip.to) at.feet = before <= skip.from ? skip.to : skip.from;
   }
 
   private toRoof(way: WayUp): void {

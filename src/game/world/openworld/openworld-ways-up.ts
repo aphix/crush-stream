@@ -14,9 +14,9 @@ export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, 
 const OFF_ROOF = 0.75;
 const OFF_HATCH = 1.35;
 const OFF_LANDING = { along: 0.85, out: 0.5 } as const;
-/** Under a hatch his head (this far (m) over his feet) is at the ceiling when he goes into the dark, and he comes out of it with his feet this far (m) under the roof. */
+/** Under a hatch his head (this far (m) over his feet) is at the ceiling when he goes into the dark, and he comes out of it with his feet this far (m) under the roof: his chest is clear of the curb, and so is the camera that looks at it. */
 const HEAD_OVER_FEET = 1.75;
-const OUT_OF_HATCH = 1.25;
+const OUT_OF_HATCH = 0.36;
 
 /** One way up. `out` points from the wall (a hatch's: from the ladder's plane) to the climber, `side` along the wall to the landings; `foot`, `landings` and `top` are heights (m), `topX`, `topZ` where he stands off its top. `skip`: a hatch's climber goes from the one height to the other with nothing between, the dark under the roof. */
 export type WayUp = { kind: WayKind; roof: number; place: number; x: number; z: number; outX: number; outZ: number; sideX: number; sideZ: number; foot: number; top: number; landings: readonly number[]; topX: number; topZ: number; skip?: { from: number; to: number } };

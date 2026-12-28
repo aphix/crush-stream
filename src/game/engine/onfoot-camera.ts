@@ -59,6 +59,9 @@ const ZOOM_TIME = 0.1;
 /** The near plane comes in to the eye's distance to his head less this (m), not under the floor: GTA's `Max(PedColDist - 0.3, 0.05)` (.extraResearch/third-person-camera-and-controls.md). */
 const NEAR_SLACK = 0.3;
 const NEAR_FLOOR = 0.05;
+/** On a ladder, a torso this much (m) higher or lower than last frame has gone through the dark under a roof. */
+const CUTS_OVER = 0.5;
+
 /** View (V) steps out to in, then back out. */
 const NEXT_VIEW: Record<OnFootView, OnFootView> = { follow: "shoulder", shoulder: "first", first: "follow" };
 
@@ -79,6 +82,8 @@ export class OnFootCamera {
   private readonly host: OnFootCameraHost;
   private readonly follow = new FollowFocus();
   private readonly walkerView = new WalkerView();
+  /** How high (m) his torso was last frame. */
+  private torsoY = 0;
   private readonly sweep: Sweep;
   private readonly shown = new Damped();
   /** How far the armed shoulder and the held aim are in (0 to 1). */
@@ -130,6 +135,12 @@ export class OnFootCamera {
     const { view, camera, ragdolls, pad } = this.host;
     const walker = ragdolls.walker;
     if (!this.framed) this.begin(torso);
+    // Through the dark under a roof he goes in a frame: the view goes with him, with no flight between.
+    if (walker.state === "climb" && Math.abs(torso.y - this.torsoY) > CUTS_OVER) {
+      this.follow.seed(torso.x, torso.y, torso.z);
+      this.walkerView.reset();
+    }
+    this.torsoY = torso.y;
     this.follow.follow(wallDt, torso.x, torso.y, torso.z, walker.loco.speed);
     this.keepZoom();
     const first = this.mode === "first" && walker.up;
@@ -247,12 +258,6 @@ export class OnFootCamera {
     this.mode = "follow";
     this.zoomsSeen = view.zoomedTimes;
     this.zoomKept = view.orbitRadius;
-  }
-
-  /** He is somewhere else from one frame to the next: the view goes with him, with no flight between. */
-  cutTo(torso: THREE.Vector3): void {
-    this.follow.seed(torso.x, torso.y, torso.z);
-    this.walkerView.reset();
   }
 
   /** The trip's camera is over: the car's zoom and pitch range, its orbit and its near plane back as they were, his head drawn again. */

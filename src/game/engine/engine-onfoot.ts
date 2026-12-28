@@ -25,7 +25,7 @@ import { HELD } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
-import { dragOwnWalker, knockOwnWalker, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
+import { dragOwnWalker, knockOwnWalker, OVER_CARS, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 
 /** What the director needs from the engine: the objects it acts on, and the questions only the engine can answer. */
 interface OnFootHost extends InteractHost {
@@ -605,7 +605,7 @@ export class OnFootDirector {
     const walker = ragdolls.walker;
     if (!walker.up || walker.sinceStruck < STRIKE_COOLDOWN || !ragdolls.walkerTorso(_torso)) return;
     const ground = activeGround().heightAt(_torso.x, _torso.z, _torso.y);
-    if (ground === NO_FLOOR) return;
+    if (ground === NO_FLOOR || _torso.y - ground > OVER_CARS) return;
     const cars = this.host.cars();
     for (let i = 0; i < cars.length; i++) {
       if (!runsDown(cars[i]!, _torso.x, _torso.z, ground)) continue;
@@ -673,7 +673,6 @@ export class OnFootDirector {
   aim(wallDt: number): boolean {
     if (!this.flow.active || !this.host.ragdolls.walkerTorso(_torso)) return false;
     _torso.y -= this.interact.eyeDrop();
-    if (this.interact.climb.cut) this.cam.cutTo(_torso);
     if (this.flow.phase === "entering") this.cam.drawBack(wallDt, _torso, this.host.cars()[this.flow.car]);
     else this.cam.aim(wallDt, _torso, this.arms.aiming, this.armed() && this.arms.heldOut());
     return true;

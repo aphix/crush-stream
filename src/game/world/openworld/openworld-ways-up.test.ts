@@ -18,6 +18,9 @@ const cities = [lots.ways, waysUp(lots, 1), waysUp(lots, 2), waysUp(lots, 3)];
 /** A body's half width (m) and what a hand's breadth beside it needs. */
 const BODY = 0.3;
 
+/** A sprint (7 m/s) off the highest roof (18 m) comes down this far (m) out. */
+const LEAP_FROM_ROOF_M = 15;
+
 const track = new Track(parseTrack(openWorldCourse(lots)));
 /** Everything standing in the city but the buildings themselves and their roofs: trees, lamps, signs, bins, benches, planters. */
 const street = propColliders(placeProps(track)).filter((c) => c.prefab !== PREFAB.building && c.prefab !== PREFAB.invisibleWall && c.prefab !== PREFAB.roofSlab);
@@ -108,6 +111,12 @@ describe("given the ways up the roofs of the shipped city and of three other see
 });
 
 describe("given every roof inside the walls", () => {
+  // mutation: sed -i 's/^const LEAP_FROM_ROOF_M = 15;/const LEAP_FROM_ROOF_M = 40;/' src/game/world/openworld/openworld-ways-up.test.ts
+  it("when each is measured to the city's walls, then it is farther from them than anybody leaps off a roof, so nobody gets over them", () => {
+    const { halfX, halfZ } = lots.geometry;
+    const gaps = roofs.map((roof) => Math.min(halfX - Math.abs(roof.x), halfZ - Math.abs(roof.z)) - Math.max(roof.halfDepth, roof.halfWidth));
+    expect(Math.min(...gaps), "the nearest roof to a wall (m)").toBeGreaterThan(LEAP_FROM_ROOF_M);
+  });
   // mutation: sed -i 's/^export const WALL_TOP_SHARE = 0.96;/export const WALL_TOP_SHARE = 1.2;/' src/game/world/openworld/openworld-roofs.ts
   it("when the ground is read from above it, then the course holds a solid at the roof's drawn height over its whole plan, and no wall of the building stands out of it", () => {
     const solids = propColliders(placeProps(track));

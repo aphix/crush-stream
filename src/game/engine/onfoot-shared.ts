@@ -9,6 +9,8 @@ import type { BodyHost } from "./openworld-bodies.ts";
 
 /** A car that has just run him down does not do it again for this long (s): the launch carries him through its footprint. */
 export const STRIKE_COOLDOWN = 0.6;
+/** With his torso this high (m) over the floor under him he is up a ladder: a car goes by below him. */
+export const OVER_CARS = 3;
 
 const _torso = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 
