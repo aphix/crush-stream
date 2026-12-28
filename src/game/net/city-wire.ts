@@ -6,7 +6,7 @@ import type { NetTransport } from "./transport.ts";
 
 /** A guest is sent the city at most once in this long (ms), however often he asks. */
 const CITY_EVERY_MS = 2000;
-/** The most bytes a city inflates to: the largest there is (300 people) takes 319 KB. */
+/** The most bytes a city inflates to: the largest there is (300 people) takes about 320 KB. */
 const CITY_BYTES_MOST = 1 << 20;
 
 /**

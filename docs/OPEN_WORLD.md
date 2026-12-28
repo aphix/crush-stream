@@ -187,8 +187,8 @@ events would run the plans on past the tick its last ones are due.
 
 **Who joins late.** The log alone cannot bring a guest up to date once it is full: at 150 people that is after about three game days with nobody playing, sooner with players. So he gets the city as it stands between two ticks
 (`civilians/city-snapshot.ts`): `packCity` puts the fields that `CITY_FIELDS` (`city-fields.ts`) calls sent one after the other, then the event log; `takeCity` puts them into a new city of the same seed, map and size,
-on the main thread and in the brain's worker alike, and works out what follows from them (who holds which seat, how many live where). 60, 150 and 300 people are 135, 204 and 319 KB, deflated 23, 45 and 74 KB; packing takes the host 0.1 ms, the
-new city and the taking a guest 7 to 13 ms.
+on the main thread and in the brain's worker alike, and works out what follows from them (who holds which seat, how many live where). 60, 150 and 300 people are about 135, 205 and 320 KB, deflated 23, 45 and 77 KB; packing takes the host 0.1 to 0.2 ms, the
+new city and the taking a guest 7 to 25 ms.
 
 - **What the state is, is said in one place.** `CITY_FIELDS` has every field of `CityState`: sent, or why it need not be (made from the seed, derived, scratch between ticks, a machine's own). Every column of a resident's row has its range beside it. A field or a
   column that is missing there does not build; one named wrongly makes the two cities differ, which the rows look for in every field. What is called scratch is filled with rubbish after every step in one row, and the city must live the same day: whoever plans
