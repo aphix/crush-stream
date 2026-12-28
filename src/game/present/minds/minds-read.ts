@@ -74,7 +74,6 @@ export function readResident(sit: Situation, world: MindsWorld, state: CityState
   sit.feeling = MOOD_WORDS[moodOf(state, resident, tick)] ?? "";
   sit.hour = hourOfDay(tick, state.startHour);
   sit.purpose = purposeNow(state, resident);
-  sit.walking = tick < ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.pathCount]! > 0;
   sit.hasWork = ints[base + RESIDENT_INT.work] !== NO_PLACE;
   sit.hasCompany = poses.partner[resident]! >= 0 || groupOf(state, resident) !== null;
   workOutNeeds(state, resident, tick);

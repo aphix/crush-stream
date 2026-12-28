@@ -4,8 +4,8 @@ import { NEED } from "../../ai/civilians/civilian-constants.ts";
 import { STIMULUS } from "../civilian-gaze.ts";
 import { readResident } from "./minds-read.ts";
 import { mindsWorld, putStimulus } from "./minds.test-util.ts";
-import { Situation, fitsSituation, pickFallback } from "./thought-situation.ts";
-import { THOUGHT, Thought, isArgOf } from "./thought-tools.ts";
+import { Situation, fitsSituation, pickFallback, situationQuery } from "./thought-situation.ts";
+import { EVENT_IDS, THOUGHT, Thought, isArgOf } from "./thought-tools.ts";
 
 /** What a thought can look at: the kinds the gaze table holds of the world. */
 const LOOKABLE: readonly number[] = [STIMULUS.player, STIMULUS.car, STIMULUS.siren, STIMULUS.crash, STIMULUS.knock, STIMULUS.gunshot, STIMULUS.down, STIMULUS.person];
@@ -35,6 +35,19 @@ describe("given a resident whose gaze table holds one stimulus where she stands,
       const { thought } = fallbackWith(kind);
       expect(firstMismatch([thought.tool, thought.arg], [THOUGHT.look_at, kind]), `kind ${kind}`).toBeUndefined();
     }
+  });
+});
+
+describe("given somebody of 67 with a siren and two cars in sight, at various distances, and news some minutes old", () => {
+  // mutation: sed -i 's/^  return `I.m /  return `${sit.who}. I am /' src/game/present/minds/thought-situation.ts
+  it("when Needle is asked for her thought, then the question names what is there, each once, and holds no number for it to repeat", () => {
+    const sit = new Situation();
+    Object.assign(sit, { resident: 0, who: "Keisha Lopez, 67", feeling: "afraid", hour: 22, topNeed: NEED.food, topLevel: 0.9 });
+    sit.see(STIMULUS.car, 1, 12, 0, 0, 0);
+    sit.see(STIMULUS.siren, 1, 23, 0, 0, 0);
+    sit.see(STIMULUS.car, 1, 4, 0, 0, 0);
+    sit.hear(EVENT_IDS.indexOf("push"), 19);
+    expect(situationQuery(sit)).toBe("I'm afraid. I need food. I see a car and a siren. I heard about the push.");
   });
 });
 

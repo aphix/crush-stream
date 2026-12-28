@@ -260,7 +260,8 @@ brain (below).
 - **The fallback answers at once, always** (`pickFallback`): the strongest of a look (salience falling to half at 10 m), a worry (0.8 ×
   the need), a remark (0.6, fading over the hour), a plain thought (0.35) or nothing (0.2). A thought lasts the game hour it was had in.
 - **Needle 2 refines, when on.** A single resident's moment is asked of Needle 2 (needle-rs WASM, `NeedleV2Wasm`) in a module
-  worker, one ask in flight and one queued (the newest wins), never from the frame loop. The prompt is one short sentence; the tools
+  worker, one ask in flight and one queued (the newest wins), never from the frame loop. The prompt is her mood, her need and what she
+  sees and heard of, with no name and no number: Needle repeats numbers before it answers and runs out of tokens. The tools
   sent are narrowed to the arguments that fit the moment. The answer replaces the fallback only when `readCall` reads a whole call
   naming a thought tool with exactly its one closed argument (zod) and `fitsSituation` agrees (a worry only about her most pressing
   need), and only while her thought is still the one the ask was made over (a group's crash thought since outranks it); anything else
