@@ -1,26 +1,10 @@
-import { hash01 } from "../../kernel/scalar.ts";
 import type { PlaceKind } from "../../world/openworld/walk-graph.ts";
+import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES } from "./civilian-backgrounds.ts";
 import { CAST, type CastMember } from "./civilian-cast.ts";
-import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, SCARE_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
+import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, SCARE_HOLD_TICKS, STATIC_HOLD_TICKS, STREAM } from "./civilian-constants.ts";
+import { drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.ts";
+import { residentDraws } from "./civilian-draws.ts";
 import { LEG_PURPOSES, LOG_EVENTS, MOODS, NEEDS, codesOf } from "./resident-spine.ts";
-
-/** Names a present-day city's residents are drawn from (the reference's lists, dressed for today). */
-export const FEMALE_NAMES = [
-  "Aaliyah", "Alma", "Amara", "Ana", "Bianca", "Camila", "Carmen", "Chloe", "Dana", "Deja", "Elena", "Emma", "Farah", "Gabriela", "Grace", "Hana",
-  "Imani", "Isabel", "Jada", "Jasmine", "Keisha", "Lena", "Lucia", "Maya", "Mei", "Nadia", "Naomi", "Nia", "Olivia", "Priya", "Rosa", "Sade",
-  "Sofia", "Tamika", "Tasha", "Valentina", "Yara", "Zoe", "Ines", "June",
-] as const;
-export const MALE_NAMES = [
-  "Andre", "Ben", "Carlos", "Darius", "Diego", "Eli", "Emeka", "Felix", "Gabriel", "Hassan", "Hector", "Isaiah", "Jamal", "Javier", "Jin", "Kareem",
-  "Kofi", "Leo", "Luis", "Malik", "Marcus", "Mateo", "Miguel", "Mohamed", "Nico", "Omar", "Pedro", "Rafael", "Ravi", "Reggie", "Sam", "Santiago",
-  "Terrell", "Theo", "Tomas", "Tyrone", "Vince", "Wei", "Xavier", "Zane",
-] as const;
-export const FAMILY_NAMES = [
-  "Alvarez", "Baker", "Banks", "Bell", "Brooks", "Castillo", "Chen", "Coleman", "Cruz", "Diaz", "Dupont", "Edwards", "Flores", "Foster", "Garcia",
-  "Gibson", "Gonzalez", "Grant", "Hayes", "Herrera", "Hughes", "Ibrahim", "Jackson", "Jenkins", "Kim", "Kowalski", "Lee", "Lopez", "Mack", "Martin",
-  "Mendez", "Mitchell", "Morales", "Murphy", "Nguyen", "Okafor", "Ortiz", "Owens", "Patel", "Perez", "Price", "Ramos", "Reyes", "Rivera", "Robinson",
-  "Russo", "Santos", "Shah", "Silva", "Singh", "Smith", "Sullivan", "Tanaka", "Torres", "Vargas", "Walker", "Washington", "Wong", "Young", "Zhang",
-] as const;
 
 /** A name that is none (an animal has no family name). */
 export const NAME_NONE = 32767;
@@ -44,10 +28,17 @@ export function fullNameText(gender: number, firstName: number, familyName: numb
   return `${first} ${(familyName >= CAST_NAME_BASE ? CAST[familyName - CAST_NAME_BASE]?.family : FAMILY_NAMES[familyName]) ?? ""}`;
 }
 
-/** The name of foot cop `cop` of the city of seed `seed`, a woman's or a man's as he or she is drawn: the same on every machine. */
+/** The descent (`civilian-descent.ts`) of foot cop `cop` of the city of seed `seed`: the same on every machine. */
+export function officerDescent(seed: number, cop: number): number {
+  return drawDescent(residentDraws(seed, cop, STREAM.officer, 0));
+}
+
+/** The name of foot cop `cop` of the city of seed `seed`, a woman's or a man's as he or she is drawn. */
 export function officerName(seed: number, cop: number, woman: boolean): string {
-  const first = woman ? FEMALE_NAMES : MALE_NAMES;
-  return `${first[Math.floor(hash01(seed, cop) * first.length)]!} ${FAMILY_NAMES[Math.floor(hash01(seed + 1, cop) * FAMILY_NAMES.length)]!}`;
+  const descent = officerDescent(seed, cop);
+  const draw = residentDraws(seed, cop, STREAM.officer, 1);
+  const gender = woman ? GENDER.female : GENDER.male;
+  return fullNameText(gender, drawFirstName(descent, gender, draw), drawFamilyName(descent, draw));
 }
 
 export function packedNameText(packed: number): string {

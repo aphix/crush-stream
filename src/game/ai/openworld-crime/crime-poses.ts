@@ -2,6 +2,8 @@ import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../civilians/ci
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
+import { colouringOf } from "../civilians/civilian-descent.ts";
+import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
@@ -11,10 +13,11 @@ import type { FootLaw } from "./foot-law.ts";
 const PATROL_DOOR: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
 carDoorSpot(0, 0, 0, 0, CAR_STYLES.police, PATROL_DOOR);
 
-/** A pose set for the foot cops: drawn by a crowd art of their own, dressed by `COP_LOOK`. The only seat a cop takes is a patrol car's. */
-export function newCopPoses(): CrowdPoses {
+/** A pose set for the foot cops of the city of seed `seed`: drawn by a crowd art of their own, dressed by `COP_LOOK`, each in the skin that goes with his name. The only seat a cop takes is a patrol car's. */
+export function newCopPoses(seed: number): CrowdPoses {
   const poses = createCrowdPoses(FOOT_COP_COUNT);
   poses.look.fill(COP_LOOK);
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) poses.colouring[cop] = colouringOf(officerDescent(seed, cop));
   poses.surfaceY.fill(PATROL_DOOR.surfaceY);
   poses.floorY.fill(PATROL_DOOR.floorY);
   return poses;

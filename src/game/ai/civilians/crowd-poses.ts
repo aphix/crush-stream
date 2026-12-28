@@ -10,6 +10,8 @@ export type CrowdPoses = {
   stride: Float32Array;
   speed: Float32Array;
   look: Uint32Array;
+  /** Her skin and natural hair (`colouringOf` her descent); 0: as her look word draws them. */
+  colouring: Uint8Array;
   /** What shows on her (`civilian-marks.ts`); 0 a plain sober adult of the usual build. */
   marks: Uint32Array;
   shown: Uint8Array;
@@ -63,6 +65,7 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     stride: new Float32Array(capacity),
     speed: new Float32Array(capacity),
     look: new Uint32Array(capacity),
+    colouring: new Uint8Array(capacity),
     marks: new Uint32Array(capacity),
     shown: new Uint8Array(capacity),
     abed: new Uint8Array(capacity),

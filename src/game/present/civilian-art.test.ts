@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
+import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
+import { POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { CivilianArt } from "./civilian-art.ts";
 import { DETAIL_KEEP_M, DETAIL_NEAR_M, DETAIL_SLOTS, FAR_DRAW, FIGURE_FLOATS, NEAR_DRAW, NEAR_SLOTS, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
-import { dressOfLook } from "./civilian-dress.ts";
+import { dressOfLook, dressOfPerson, skinOfLook } from "./civilian-dress.ts";
 import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered } from "./civilian-art.test-util.ts";
 import { GREY_HAIRS, type DriverLook } from "./driver-look.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
@@ -123,7 +126,7 @@ describe("given a civilian near enough for a dummy", () => {
 });
 
 describe("given a boy whose look has a moustache and somebody of twenty whose look is grey, near enough for a dummy", () => {
-  // mutation: sed -i 's/if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);/if (this.dressOf === null) dressOfLook(look, this.dress);/' src/game/present/civilian-art.ts
+  // mutation: sed -i 's/^  if (young) out.mustache = false;$//' src/game/present/civilian-dress.ts
   it("when each is drawn, then he has none and she is not grey, though the same looks have both at seventy", () => {
     const poses = emptyPoses(1);
     poses.x[0] = 5;
@@ -145,6 +148,34 @@ describe("given a boy whose look has a moustache and somebody of twenty whose lo
     expect(drawnAs(whiskered, 10).mustache, "a moustache at ten").toBe(false);
     expect(GREY_HAIRS.includes(drawnAs(grey, 70).hair), "control: grey at seventy").toBe(true);
     expect(GREY_HAIRS.includes(drawnAs(grey, 20).hair), "grey at twenty").toBe(false);
+  });
+});
+
+describe("given two foot cops, who have one look word between them, and one dummy", () => {
+  const FAIR = colouringOf(descentOf(BACKGROUND.european, 0, 0));
+  const DARK = colouringOf(descentOf(BACKGROUND.westAfrican, 15, 0));
+  const poses = posesAlongStreet([5, 60]);
+  poses.look.fill(POLICE_HASH);
+  poses.colouring[0] = FAIR;
+  poses.colouring[1] = DARK;
+  const art = new CivilianArt(1, 2);
+  const dummySkin = (): number => art.dummies[0]!.colourOf(0, ROLE.SKIN, new THREE.Color()).r;
+  const figureSkin = (): number => art["instances"].skins[0]!;
+  const redOf = (colouring: number): number => {
+    dressOfPerson(POLICE_HASH, colouring, 0, 30, SCRATCH_LOOK);
+    return new THREE.Color().setHex(skinOfLook(SCRATCH_LOOK)).r;
+  };
+
+  // mutation: sed -i 's/ || this.slotColouring\[slot\] !== poses.colouring\[civilian\]//' src/game/present/civilian-art.ts
+  it("when the near one goes and the far one comes near, then each is in his own skin near and far, in the dummy the other had too", () => {
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    expect(redOf(FAIR), "control: the two skins differ").toBeGreaterThan(2 * redOf(DARK));
+    expect(dummySkin(), "the fair one's dummy").toBeCloseTo(redOf(FAIR), 4);
+    expect(figureSkin(), "the dark one's far figure").toBeCloseTo(redOf(DARK), 4);
+    [poses.x[0], poses.x[1]] = [60, 5];
+    art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+    expect(dummySkin(), "the dark one's dummy").toBeCloseTo(redOf(DARK), 4);
+    expect(figureSkin(), "the fair one's far figure").toBeCloseTo(redOf(FAIR), 4);
   });
 });
 

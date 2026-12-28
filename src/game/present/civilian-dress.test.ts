@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { BACKGROUND } from "../ai/civilians/civilian-backgrounds.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import { colouringOf, descentOf } from "../ai/civilians/civilian-descent.ts";
 import { ATTIRE } from "./civilian-art-constants.ts";
 import { dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
-import { GREY_HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
+import { GREY_HAIRS, HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE } from "./dummy-faces.ts";
 
@@ -66,7 +68,7 @@ describe("given two thousand crowd looks", () => {
 describe("given two thousand crowd looks at every age", () => {
   const at = (look: number, age: number): DriverLook => {
     const person = blankLook();
-    dressOfPerson(look, 0, age, person);
+    dressOfPerson(look, 0, 0, age, person);
     return person;
   };
 
@@ -79,6 +81,38 @@ describe("given two thousand crowd looks at every age", () => {
     expect(moustaches(30), "moustaches at 30").toBeGreaterThan(20);
     const changed = looks.filter((look) => !GREY_HAIRS.includes(at(look, 70).hair) && at(look, 70).hair !== at(look, 5).hair);
     expect(changed.length, "looks whose colour changes though it is not grey").toBe(0);
+  });
+});
+
+describe("given people born with a skin and natural hair of their own", () => {
+  const TONES = Array.from({ length: 16 }, (_, tone) => tone);
+  const BLACK_HAIR = 0;
+  const born = (look: number, tone: number, hair: number, age: number): DriverLook => {
+    const person = blankLook();
+    dressOfPerson(look, colouringOf(descentOf(BACKGROUND.latino, tone, hair)), 0, age, person);
+    return person;
+  };
+  const brightness = (skin: number): number => 0.3 * (skin >> 16) + 0.59 * ((skin >> 8) & 0xff) + 0.11 * (skin & 0xff);
+
+  // mutation: sed -i 's/^  out.skin = SKINS\[toneOf(colouring)\]!;//' src/game/present/civilian-dress.ts
+  it("when they are dressed at any age, then each has her own tone's skin whatever her look draws, darker with every step of the scale or as dark", () => {
+    const skins = TONES.map((tone) => skinOfLook(born(looks[0]!, tone, BLACK_HAIR, 30)));
+    expect(new Set(skins).size, "skins of the scale").toBeGreaterThan(12);
+    for (const tone of TONES) {
+      if (tone > 0) expect(brightness(skins[tone]!), `brightness of tone ${tone}`).toBeLessThanOrEqual(brightness(skins[tone - 1]!));
+      for (const look of looks.slice(0, 20)) for (const age of [1, 30, 80]) expect(skinOfLook(born(look, tone, BLACK_HAIR, age)), `tone ${tone} at ${age}`).toBe(skins[tone]);
+    }
+  });
+
+  // mutation: sed -i 's/ : age < ADULT_AGE || !DYED_HAIRS.includes(out.hair)) out.hair/ : !DYED_HAIRS.includes(out.hair)) out.hair/' src/game/present/civilian-dress.ts
+  it("when their hair is black by birth, then every child's is, a few grown-ups have dyed theirs, and only the old are grey", () => {
+    const others = (age: number): number[] => looks.map((look) => born(look, 3, BLACK_HAIR, age).hair).filter((hair) => hair !== HAIRS[BLACK_HAIR]);
+    expect(others(10), "children whose hair is not black").toHaveLength(0);
+    const grown = others(30);
+    expect(grown.length / LOOKS, "share of the grown-ups with other hair").toBeGreaterThan(0.01);
+    expect(grown.length / LOOKS, "share of the grown-ups with other hair").toBeLessThan(0.15);
+    expect(grown.filter((hair) => GREY_HAIRS.includes(hair) || HAIRS.indexOf(hair) < HAIRS.indexOf(GREY_HAIRS[0]!)), "grown-ups with grey hair or a natural colour not theirs").toHaveLength(0);
+    expect(others(70).filter((hair) => GREY_HAIRS.includes(hair)).length, "grey at 70").toBeGreaterThan(20);
   });
 });
 

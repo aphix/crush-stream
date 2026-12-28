@@ -33,6 +33,7 @@ export function posesDigest(poses: CrowdPoses): string {
     mix(poses.shown[resident]!);
     if (poses.shown[resident] === 0) continue;
     mix(poses.look[resident]!);
+    mix(poses.colouring[resident]!);
     for (const view of placed) mix(view[resident]!);
     if (poses.activity[resident] === ACTIVITY.bump) continue;
     mix(poses.activity[resident]!);

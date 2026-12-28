@@ -36,14 +36,14 @@ const HOUSE_YAW = detAtan2(-EDGE.dirZ, EDGE.dirX);
 const HOUSE: Frontage = { x: START.x - detSin(HOUSE_YAW) * DOOR.across, z: START.z - detCos(HOUSE_YAW) * DOOR.across, yaw: HOUSE_YAW, depth: 10, style: "federal", storeys: 3, variant: 0 };
 const STEP_3 = stoopStepRange(3);
 
-/** Who walks for these rows: a grown woman of this name and birthday. How somebody's feet swing follows from who she is (`lookOf`), so whoever a city happened to hold would float higher or lower over a tread than her neighbour. */
-const WALKER = { firstName: 34, bornName: 24, birthDay: -58, gender: GENDER.female } as const;
+/** Who walks for these rows: a grown woman of this number and birthday. How somebody's feet swing follows from who she is (`lookOf`), so whoever a city happened to hold would float higher or lower over a tread than her neighbour. */
+const WALKER = { who: -1427366638, birthDay: -58, gender: GENDER.female } as const;
 
 /** A crowd whose resident `person` walks along the edge at `PACE` from the first second, the stoops in place or not: out of her door at its first node, or (`coming`) home from the far end to it. */
 function leaving(stoops: Stoops | null, coming = false): { crowd: CivilianCrowd; person: number } {
   const crowd = newCrowd(map);
   const [person] = people(crowd, 1, true) as [number];
-  for (const field of ["firstName", "bornName", "birthDay", "gender"] as const) crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT[field]] = WALKER[field];
+  for (const field of ["who", "birthDay", "gender"] as const) crowd.state.ints[person * RESIDENT_INT_STRIDE + RESIDENT_INT[field]] = WALKER[field];
   crowd.stoops = stoops;
   if (coming) sendAlong(crowd, person, EDGE, EDGE.to, EDGE.from);
   else sendAlong(crowd, person, EDGE, EDGE.from, EDGE.to);
