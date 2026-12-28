@@ -97,9 +97,9 @@ export class FootLocks {
       this.held[f * 2]! += dx;
       this.held[f * 2 + 1]! += dz;
     }
-    this.drift[0] = dx / dt;
-    this.drift[1] = dy / dt;
-    this.drift[2] = dz / dt;
+    this.drift[0]! += dx / dt;
+    this.drift[1]! += dy / dt;
+    this.drift[2]! += dz / dt;
   }
 
   /** Foot `f` turns on `pivot` from now: the lock moves to that point of its sole and holds it where it is now (x and z), not where the gait meant it to be. */

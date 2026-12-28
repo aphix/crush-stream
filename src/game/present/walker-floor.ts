@@ -10,6 +10,8 @@ export type FloorBox = { x0: number; z0: number; x1: number; z1: number; y0: num
 
 /** The tallest step (m) a foot goes up onto, a stair riser or a curb (a person takes 0.30 m without a hand); anything taller is a wall. */
 export const WALK_STEP = 0.3;
+/** A floor this far (m) or more under the one he walks on is over its edge, not his to step down to (two stair treads and a hand are less): he goes over with his hips, off the ground. */
+export const EDGE_DROP = 0.5;
 /** A box this much (m) over where his feet ask from is a wall, two treads and more: a foot over it has no floor (the ground under a wall is not his to stand on). */
 const WALL_RISE = 2 * WALK_STEP;
 /** The ground counts a prism top as floor within `STEP_MAX` above the height asked from, so asking this much higher makes that reach `WALK_STEP`. */
@@ -95,6 +97,11 @@ export function assertFloorBoxes(boxes: readonly FloorBox[]): void {
 /** What knows the tops of the loose parts lying still: the top (m) under (x, z) a foot asking from `ask` may step onto, else `NO_FLOOR`. */
 type PartTops = { topUnder(x: number, z: number, ask: number): number };
 
+/** What the bodies about him have for a floor (`Reach.top`). */
+type Tops = { top(x: number, z: number, from: number, to: number): number };
+/** Standing on something the walk does not know, he sees this far (m) down off it. */
+const PERCH_DOWN = 1;
+
 /**
  * What the walker's feet stand on: the active ground, the course's solids, the flights of stairs and the boxes a building streams in. A
  * top at most `WALK_STEP` over his planted feet is floor; a taller or overhead one is a wall, which the dummy's own colliders stop him at.
@@ -106,6 +113,8 @@ export class WalkFloor {
   stairs: StairField = NO_STAIRS;
   /** The loose car parts lying still near him: one's top within a step is floor, so a foot is planted on it and never inside it. */
   parts: PartTops | null = null;
+  /** He stands on something only the dummies' world knows (a car, a crate): its tops are floor too, and what is over a step there a wall. */
+  perch: Tops | null = null;
   /** The floor (m) under his planted feet: every read is asked from here. */
   level = 0;
   /** How far (m) `level` stands over the floor his other foot last stood on: mid-step on a tread, his torso is between the two. */
@@ -138,7 +147,9 @@ export class WalkFloor {
       best = box.y1;
     }
     if (this.parts !== null) best = Math.max(best, this.parts.topUnder(x, z, ask));
-    return best;
+    if (this.perch === null) return best;
+    const top = this.perch.top(x, z, this.level + WALK_STEP, this.level - PERCH_DOWN);
+    return top === Infinity ? NO_FLOOR : Math.max(best, top);
   }
 
   /** Whether a foot at (`x`, `y`, `z`) stands on a floor a building streamed in (a box top within a hand of `y`), not on the ground or a course's own solid: a room's floor. */
@@ -234,10 +245,10 @@ export class WalkFloor {
     return command;
   }
 
-  /** Whether the floor `ahead` m along (`sin`, `cos`) from (`x`, `z`) is a step away from his level. */
+  /** Whether the floor `ahead` m along (`sin`, `cos`) from (`x`, `z`) is a step away from his level: over an edge there is none for his feet to find, and he does not slow for it. */
   private stepAt(x: number, z: number, sin: number, cos: number, ahead: number): boolean {
     const floor = this.under(x + sin * ahead, z + cos * ahead);
-    return floor !== NO_FLOOR && Math.abs(floor - this.level) >= STEP_RISE;
+    return floor > this.level - EDGE_DROP && Math.abs(floor - this.level) >= STEP_RISE;
   }
 
   /** The gait has stepped: the higher floor under a planted foot's pivot (`plant` x, y, z per foot) is `level`; a foot across a wall from his root at (`fromX`, `fromZ`) reads none. */
@@ -246,7 +257,7 @@ export class WalkFloor {
     for (let f = 0; f < 2; f++) {
       if (planted[f] !== 1 || this.walled(fromX, fromZ, plant[f * 3]!, plant[f * 3 + 2]!)) continue;
       const floor = this.under(plant[f * 3]!, plant[f * 3 + 2]!);
-      if (floor === NO_FLOOR) continue;
+      if (floor <= this.level - EDGE_DROP) continue;
       this.footFloor[f] = floor;
       level = Math.max(level, floor);
     }
