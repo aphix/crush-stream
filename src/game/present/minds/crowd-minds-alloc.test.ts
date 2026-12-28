@@ -18,6 +18,12 @@ const minds = new CrowdMinds(world.state!.capacity, world, () => {
   throw new Error("the Minds are off: no worker");
 });
 gaze.attend = () => {};
+// This machine has the city: with the setting on it would ask for ideas.
+world.ideas = {
+  raiseIdea: () => {
+    throw new Error("the Minds are off: no idea");
+  },
+};
 putStimulus(gaze, 0, STIMULUS.car, 5, 5, 0.5, 0);
 let frames = 0;
 

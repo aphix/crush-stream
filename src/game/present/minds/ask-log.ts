@@ -5,6 +5,8 @@ type AskKind = "thought" | "decision";
 export type NeedleAsk = {
   kind: AskKind;
   resident: number;
+  /** Which of her decisions an idea is for, by her count of them; -1 for a thought. */
+  decision: number;
   who: string;
   /** The sentence it was asked, and what it could answer. */
   query: string;
@@ -25,7 +27,7 @@ export type ThoughtNow = { text: string; by: "rules" | "thinking" | "needle" };
 
 const ASKS_KEPT = 32;
 
-/** The last `ASKS_KEPT` settled asks, newest first, and how many ever differed from the rules. */
+/** The last `ASKS_KEPT` settled asks, newest first, and how many thoughts ever differed from the rules. */
 export class AskLog {
   readonly asks: NeedleAsk[] = [];
   differed = 0;
@@ -33,7 +35,7 @@ export class AskLog {
   add(ask: NeedleAsk): void {
     this.asks.unshift(ask);
     if (this.asks.length > ASKS_KEPT) this.asks.pop();
-    if (ask.differs) this.differed++;
+    if (ask.differs && ask.kind === "thought") this.differed++;
   }
 
   /** The newest ask of each kind about `resident`. */

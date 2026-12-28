@@ -10,6 +10,7 @@ import {
   FLAG,
   HOSPITAL_NEEDS,
   HOSPITAL_TICKS,
+  IDEA_TICKS,
   JAIL_TICKS,
   JAYWALK_CUSTODY_TICKS,
   KNOCK_FEAR,
@@ -46,6 +47,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { clearCues } from "./society-cues.ts";
+import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { LITTER } from "./litter-table.ts";
@@ -115,7 +117,9 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
     if (!subjectInRange(state, kind, subject)) continue;
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
-    state.events.push({ kind, subject, seconds, bearing, byCar, reactionTick, societyTick: nextHourTick(reactionTick), reactionDone: false });
+    // An idea is kept until the decision it is for (`ideaOf`); it has no society side.
+    const societyTick = kind === EVENT_KIND.idea ? reactionTick + IDEA_TICKS : nextHourTick(reactionTick);
+    state.events.push({ kind, subject, seconds, bearing, byCar, reactionTick, societyTick, reactionDone: false });
     const hiddenTicks = kind === EVENT_KIND.knock ? HOSPITAL_TICKS : kind === EVENT_KIND.bust ? JAIL_TICKS : kind === EVENT_KIND.jaywalk ? JAYWALK_CUSTODY_TICKS : 0;
     if (hiddenTicks === 0) continue;
     state.hiddenFromTick[subject] = happened;
@@ -126,7 +130,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 /** The kinds whose subject is a resident. */
 const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics]);
 
-/** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
+/** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
 function subjectInRange(state: CityState, kind: number, subject: number): boolean {
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
@@ -134,6 +138,7 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
+  if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
 
