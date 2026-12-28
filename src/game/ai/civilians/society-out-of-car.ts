@@ -1,4 +1,4 @@
-import { noteEvent } from "./civilian-body.ts";
+import { noteEvent, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { FLAG, FLEE_INSIDE_MINUTES, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, NEED, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { type Company, endFight, onFoot, planLeg, stayPut } from "./civilian-plan.ts";
@@ -22,6 +22,9 @@ export function applyOutOfCar(state: CityState, resident: number, tick: number):
   leaveCar(state, resident, tick);
   // One who fell out is run down as anyone (`knockResident`): that event is the next.
   if (how === OUT_HOW.fell) return;
+  // After `leaveCar`, which works out the needs of whoever rode with her: what is planned next keeps the ones worked out last.
+  settleBody(state, resident, tick);
+  workOutNeeds(state, resident, tick);
   const bound = ints[base + RESIDENT_INT.place]!;
   const home = ints[base + RESIDENT_INT.home]!;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;

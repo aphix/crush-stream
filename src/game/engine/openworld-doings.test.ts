@@ -51,6 +51,7 @@ function watched() {
     slotOf: () => body.slot,
     host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), leap: (_slot, _to, word) => void (told.leap = word) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
+    feed: () => {},
   });
   /** A frame in which his record says `says` (null: he is in a car). */
   const draw = (says: Says | null): void => {
@@ -190,10 +191,12 @@ describe("given another player who pets a dog", () => {
     expect(w.seen().shown, "drawn as a figure").toBe(false);
   });
 
-  it("when a hand is offered at any time, then a dog always likes it, and a cat at some times and not at others", () => {
+  // mutation: sed -i 's/ || heldItem(held).use === "eat"//' src/game/engine/openworld-doings.ts
+  it("when a hand is offered at any time, then a dog always likes it, and a cat at some times and not at others, but always one with food in it", () => {
     const times = Array.from({ length: 20 }, (_, at) => at * 15);
-    expect(times.every((seconds) => likesHand(true, DOG, seconds)), "the dog").toBe(true);
-    const liked = times.filter((seconds) => likesHand(false, DOG, seconds)).length;
+    expect(times.every((seconds) => likesHand(true, DOG, seconds, HELD.none)), "the dog").toBe(true);
+    expect(times.every((seconds) => likesHand(false, DOG, seconds, HELD.takeaway)), "the cat, fed").toBe(true);
+    const liked = times.filter((seconds) => likesHand(false, DOG, seconds, HELD.none)).length;
     expect(liked, "times of 20 the cat likes it").toBeGreaterThan(10);
     expect(liked, "times of 20 the cat likes it").toBeLessThan(17);
   });

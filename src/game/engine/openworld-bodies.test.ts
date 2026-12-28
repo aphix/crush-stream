@@ -60,6 +60,17 @@ const strikeOn = (guard: number): FigureStrike => ({ guard, car: 0, x: 0, y: 0, 
 /** A building at the origin, 10 m deep along x and 6 m wide along z, with a door. */
 const HOUSE: Place = { kind: 0, name: "House", doorNode: 1, doorX: 0, doorZ: 3, yaw: 0, x: 0, z: 0, width: 6, depth: 10, storeys: 2, style: "rowbrick", sector: "" };
 
+describe("given a 14-year-old walking by an eye", () => {
+  // mutation: sed -i '/^  out.age = poses.age\[row\]!;/d' src/game/present/civilian-dress.ts
+  it("when a body is stood for her, then it is dressed at her age, so it is as tall as she was drawn", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    poses.age[0] = 14;
+    run(SETTLE_STEPS);
+    expect(host.bodies.get(bodies.slotOf(0))!.look.age).toBe(14);
+  });
+});
+
 describe("given civilians around an eye, and a pool with room for three bodies", () => {
   it("when the bodies are given out, then the four nearest within reach each have one (nearest first), in slots past the first four, and no one farther has", () => {
     const { host, poses, bodies, run } = world();
@@ -636,6 +647,30 @@ describe("given bodies and the scene is left", () => {
     expect(bodies.count(), "bodies out after").toBe(0);
     expect(host.stopped.length, "bodies stopped").toBe(2);
     expect([bodies.held[0], bodies.held[1]], "held").toEqual([0, 0]);
+  });
+});
+
+describe("given a body whose civilian stops to stand about", () => {
+  // mutation: sed -i 's/^const POSED_AFTER = 0.5;/const POSED_AFTER = 5000;/' src/game/engine/openworld-bodies.ts
+  it("when she has stood for a second, then the crowd draws her where the body stands and the body is not drawn; when she walks on, then the body is drawn again and she is not", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    expect([bodies.drawn[0], host.veiled.has(slot)], "walking: the body is what is drawn").toEqual([1, false]);
+    const body = host.bodies.get(slot)!;
+    poses.x[0] = body.x + SIDE_ERROR_M;
+    poses.z[0] = body.z;
+    poses.speed[0] = 0;
+    poses.activity[0] = ACTIVITY.handsInPockets;
+    run(Math.round(1 / STEP));
+    expect([bodies.drawn[0], host.veiled.has(slot)], "standing: the crowd draws her").toEqual([0, true]);
+    expect(bodies.held[0], "the body still stands for her, to be met").toBe(1);
+    expect(Math.hypot(poses.x[0]! - body.x, poses.z[0]! - body.z), "she is drawn off her body (m)").toBeLessThan(0.05);
+    poses.speed[0] = 1.4;
+    poses.activity[0] = ACTIVITY.none;
+    run(1);
+    expect([bodies.drawn[0], host.veiled.has(slot)], "walking on").toEqual([1, false]);
   });
 });
 

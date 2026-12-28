@@ -1,8 +1,8 @@
 import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
-import { RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { residentPick } from "./civilian-draws.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
-import { isOnAir } from "./society-awake.ts";
+import { isAsleep, isOnAir } from "./society-awake.ts";
 
 /** Out of a hundred game hours at a house with its hatch open: those in which its first two sit out in the chairs, and those in which one of them stands at the parapet alone (after them). By day one takes a chair in the sun. */
 const EVENING = { from: 18, to: 23, chairs: 55, alone: 75 } as const;
@@ -16,6 +16,53 @@ const GROWN = 18;
 const FIRST_CHAIR = 0;
 /** The spot at the parapet, after the two chairs. */
 const LOOKOUT = 2;
+
+/** `RESIDENT_INT.leftSpot` of someone who was up on the roof. */
+export const LEFT_ROOF = -4;
+/** Where a row of `Place.roofSpots` has the roof's height. */
+const ROOF_HEIGHT = 4;
+/** The inner stairs take a second for each metre of the house. */
+const STAIR_TICKS_A_METRE = DECISION_HZ;
+
+/** Ticks of the inner stairs between `place`'s door and its roof, which nobody sees her climb. */
+export function roofStairTicks(state: CityState, place: number): number {
+  return Math.ceil((state.map.places[place]!.roofSpots?.[ROOF_HEIGHT] ?? 0) * STAIR_TICKS_A_METRE);
+}
+
+/** A stay on a roof as `readRoofStay` found it: her spot, the tick she comes out up there and the tick she goes in again. */
+export const ROOF_STAY = { spot: -1, upTick: 0, downTick: 0 };
+
+/** Whether `resident`, in at `place` at `tick`, has gone up to its roof, or is on the stairs to it: her stay into `ROOF_STAY`. One that goes on over the hour is one stay. */
+export function readRoofStay(state: CityState, resident: number, place: number, tick: number): boolean {
+  const entry = state.map.places[place]!;
+  if (entry.roofSpots === undefined) return false;
+  const spot = roofSpotOf(state, resident, place, tick);
+  if (spot < 0) return false;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const stairs = roofStairTicks(state, place);
+  const staysOn = state.ints[base + RESIDENT_INT.leftSpot] === LEFT_ROOF && state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place;
+  let from = state.ints[base + RESIDENT_INT.arriveTick]! - (staysOn ? TICKS_PER_GAME_HOUR : 0);
+  let until = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
+  if (entry.onRowhomeRoof !== true) {
+    const hour = tick - ticksIntoHour(tick, state.startHour);
+    const next = hour + TICKS_PER_GAME_HOUR;
+    if (hour > from && !isUpOn(state, resident, place, hour - 1, spot)) from = hour;
+    if (next < until && !isUpOn(state, resident, place, next, spot)) until = next - stairs;
+  }
+  ROOF_STAY.spot = spot;
+  ROOF_STAY.upTick = from + stairs;
+  ROOF_STAY.downTick = until;
+  return true;
+}
+
+function isUpOn(state: CityState, resident: number, place: number, tick: number, spot: number): boolean {
+  return roofSpotOf(state, resident, place, tick) === spot && !isAsleep(state, resident, tick);
+}
+
+/** Whether `resident`, awake and in at `place`, was up on its roof at `tick`, or on the stairs. */
+export function isOnRoof(state: CityState, resident: number, place: number, tick: number): boolean {
+  return state.map.places[place]!.roofSpots !== undefined && roofSpotOf(state, resident, place, tick) >= 0 && !isAsleep(state, resident, tick);
+}
 
 /** Which of the roof's spots (`Place.roofSpots`) `resident`, awake and in at `place` at `tick`, is on: -1 for none. Two never share one: a household's first two have beds of their own, and a guest claims his chair. */
 export function roofSpotOf(state: CityState, resident: number, place: number, tick: number): number {

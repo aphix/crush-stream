@@ -179,8 +179,8 @@ const RIDER_KEY = MAX_CARS;
 /** A passenger of the open world's own: from here, by her number. */
 const CITY_KEY = RIDER_KEY + MAX_ACTORS;
 
-/** Who of the open world's own sits in seat `seat` of car `car` (-1: nobody), how she is dressed and how tall she is to a grown-up (`CarPeople`). */
-type CitySeats = { occupantAt(car: number, seat: number): number; lookOf(resident: number): DriverLook; statureOf(resident: number): number };
+/** Who of the open world's own sits in seat `seat` of car `car` (-1: nobody), and how she is dressed (`CarPeople`). */
+type CitySeats = { occupantAt(car: number, seat: number): number; lookOf(resident: number): DriverLook };
 const _hip = { x: 0, y: 0, z: 0 };
 const _from = { x: 0, y: 0, z: 0 };
 const _driver = { x: 0, y: 0, z: 0 };
@@ -224,7 +224,7 @@ export class SeatedDrivers {
       const seat = car?.partSeats[PART_KIND.seatFront];
       if (!car || !seat || c === away || (riders !== null && riders.drives(c)) || this.cut(car) || !seatedShown(car, seat) || (empty !== null && empty(c, car))) continue;
       _shift.set(0, 0, 0);
-      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER, 1);
+      this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER);
     }
     for (let r = 0; riders !== null && r < riders.count && s < SLOTS; r++) {
       const car = cars[riders.car[r]!];
@@ -232,7 +232,7 @@ export class SeatedDrivers {
       if (!car || !seat || this.cut(car) || !seatedShown(car, seat)) continue;
       const actor = riders.actor[r]!;
       this.shift(car, riders.seat[r]!, riders.from[r]!, riders.slid[r]!);
-      this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift, riders.car[r]!, riders.seat[r]!, 1);
+      this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift, riders.car[r]!, riders.seat[r]!);
     }
     if (city !== null && eye !== null) s = this.passengers(s, cars, city, eye);
     for (let k = s; k < this.drawn; k++) this.mesh.hide(k);
@@ -251,7 +251,7 @@ export class SeatedDrivers {
         const resident = city.occupantAt(c, seat);
         if (resident < 0) continue;
         this.shift(car, seat, -1, 0);
-        this.figure(s++, CITY_KEY + resident, car, false, city.lookOf(resident), _shift, c, seat, city.statureOf(resident));
+        this.figure(s++, CITY_KEY + resident, car, false, city.lookOf(resident), _shift, c, seat);
       }
     }
     return s;
@@ -271,8 +271,8 @@ export class SeatedDrivers {
     _shift.set(_hip.x - _driver.x, _hip.y - _driver.y, _hip.z - _driver.z);
   }
 
-  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, ducked or slumped as `bearings` has him, `size` times a grown-up. */
-  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number, size: number): void {
+  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, ducked or slumped as `bearings` has him, a child as small as she walks. */
+  private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number): void {
     // Another figure in the slot dresses it afresh, so its bust starts at rest there.
     if (this.keyOf[s] !== key || this.cops[s] !== Number(cop) || !sameLook(this.dressed[s] ?? null, look)) {
       this.mesh.dress(s, cop, look);
@@ -300,7 +300,7 @@ export class SeatedDrivers {
     _p.copy(place.hip).add(shift);
     _p.y -= CUSHION_UNDER_HIP;
     _p.applyMatrix4(frame);
-    this.mesh.sizeAbout(s, size, _p.x, _p.y, _p.z);
+    this.mesh.sizeAbout(s, _p.x, _p.y, _p.z);
   }
 
   /** The body geometry is shared (`seatedGeometry`, on `dummyGeometry`'s attributes): only this mesh's material and instance buffers go. */
@@ -326,6 +326,7 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.face === b.face &&
     a.tie === b.tie &&
     a.who === b.who &&
-    a.marks === b.marks
+    a.marks === b.marks &&
+    a.age === b.age
   );
 }

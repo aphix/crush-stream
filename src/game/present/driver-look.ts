@@ -1,3 +1,4 @@
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { mulberry32 } from "../world/placements.ts";
 import type { PersonPick } from "../match/look-data.ts";
 import { FACE } from "./dummy-faces.ts";
@@ -27,7 +28,14 @@ export type DriverLook = {
   who?: number;
   skin?: number;
   marks?: number;
+  /** Her age in whole years, which her size follows (`statureOf`); by default a grown-up's size. */
+  age?: number;
 };
+
+/** How tall whoever wears `look` is to a grown-up: the one answer for a figure of the crowd, a body near a player, a ragdoll and somebody in a car seat. */
+export function statureOf(look: DriverLook): number {
+  return look.age === undefined ? 1 : STATURE_OF_AGE[look.age]!;
+}
 
 /** What a figure wears: a tee and jeans, a long-sleeved shirt and jeans, a woman's top and cut-offs, a suit, a uniform. */
 export const OUTFIT = { TEE: 0, LONG_SLEEVE: 1, TOP: 2, SUIT: 3, UNIFORM: 4 } as const;

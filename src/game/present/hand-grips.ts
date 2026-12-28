@@ -20,6 +20,8 @@ const OTHER = 3;
 const UNSEEN_AHEAD = 0.3;
 /** A broom leans this far (rad) from who holds it, its head before his feet. */
 const POLE_LEAN = 0.25;
+/** A phone that is read lies back this far (rad) from upright, its face up to hers. */
+const READ_LEAN = 0.75;
 
 const _rest = new THREE.Vector3();
 const _left = new THREE.Vector3();
@@ -87,6 +89,10 @@ export function poseHeld(bodies: Bodies, body: number, id: number, holder: Holde
     _euler.y = holder.yaw;
     if (carry === "upright") _euler.x = -SIP.tilt * raisedAt(holder.use) ** 2;
     else if (carry === "pole") _euler.x = -POLE_LEAN;
+    else if (carry === "read") {
+      _euler.x = -READ_LEAN;
+      _euler.y = holder.yaw + Math.PI;
+    }
     _turn.setFromEuler(_euler);
   }
   // Round things have their own up as their axis; what hangs hangs from a bar across the hand.

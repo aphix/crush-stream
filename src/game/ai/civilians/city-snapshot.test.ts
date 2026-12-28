@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { BusyCity, cityOf, DAY_SECONDS } from "./busy-city.test-util.ts";
+import { cityDifference } from "./city-compare.test-util.ts";
+import { CITY_FIELDS } from "./city-fields.ts";
+import { packCity, takeCity } from "./city-snapshot.ts";
+import { EVENT_KIND, EVENT_TRIPLE, MAX_PATH_NODES, NO_BEARING, NO_SEAT, RESIDENT_FLOAT, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { EVENT_LOG_CAPACITY } from "./civilian-crowd-constants.ts";
+import type { CivilianCrowd } from "./civilian-crowd.ts";
+import { pendingEvent } from "./civilian-events.ts";
+import { buildFixtureMap } from "./civilian-graph.test-util.ts";
+import type { CityState } from "./civilian-state.ts";
+import { computeTick } from "./civilian-tick.ts";
+import { intAt } from "./society.test-util.ts";
+import { createCityState } from "./society.ts";
+
+const SEED = 7;
+const NO_LOG = new Float64Array(0);
+const RUBBISH = 7;
+
+/** The guest `joiner` lives on beside the host for a game day, hearing his log with every step; the first field they differ in after it. */
+function aDayOn(city: BusyCity, joiner: CivilianCrowd): string | null {
+  city.live(DAY_SECONDS, () => {
+    joiner.hear(city.host.eventLog());
+    joiner.step(city.seconds, [], false);
+  });
+  return cityDifference(city.host.state, joiner.state);
+}
+
+describe("given a host's city of 150 people on its fifth day, its event log long full", () => {
+  const city = new BusyCity(150, SEED);
+  city.live(5 * DAY_SECONDS);
+
+  // mutation: sed -i 's/const log = remote.init(seed, map, playableResidents, signals, city);/const log = remote.init(seed, map, playableResidents, signals);/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i 's/^  outOfCars,/  outOfCars: DERIVED,/' src/game/ai/civilians/city-fields.ts
+  it("when a guest joins from the city as it stands, then his is the host's in every field at that tick and a game day later; one who has only the log is in another city", () => {
+    const { host, seconds } = city;
+    expect(host.eventLog().length, "control: the log is full").toBe(EVENT_LOG_CAPACITY * EVENT_TRIPLE);
+    const guest = cityOf(150, SEED, host.packed());
+    expect(cityDifference(host.state, guest.state), "at the joining tick").toBe(null);
+    const replayer = cityOf(150, SEED);
+    replayer.hear(host.eventLog());
+    replayer.step(seconds, [], false);
+    expect(replayer.state.nextTick, "control: the replay came as far").toBe(host.state.nextTick);
+    expect(cityDifference(host.state, replayer.state), "control: from the log alone").not.toBe(null);
+    expect(aDayOn(city, guest), "a game day later").toBe(null);
+  });
+});
+
+describe("given a host's city of 60 people on its first day, its event log not yet full", () => {
+  const city = new BusyCity(60, SEED);
+  city.live(DAY_SECONDS / 4);
+
+  // mutation: sed -i 's/^    this.advancedThrough = remote.state.nextTick - 1;/    this.advancedThrough = remote.state.nextTick - 2;/' src/game/ai/civilians/civilian-crowd.ts
+  it("when one guest joins from the city as it stands and another works it out from the log, then both have the host's, then and a game day later", () => {
+    const { host, seconds } = city;
+    expect(host.eventLog().length, "control: the log has room").toBeLessThan(EVENT_LOG_CAPACITY * EVENT_TRIPLE);
+    const guest = cityOf(60, SEED, host.packed());
+    const replayer = cityOf(60, SEED);
+    replayer.hear(host.eventLog());
+    replayer.step(seconds, [], false);
+    expect(cityDifference(host.state, replayer.state), "from the log").toBe(null);
+    expect(guest.crowdSeconds, "the guest's clock").toBe(seconds);
+    expect(aDayOn(city, guest), "a game day later").toBe(null);
+  });
+});
+
+const SCRATCH = new Set(Object.entries(CITY_FIELDS).flatMap(([name, what]) => (what === "scratch" ? [name] : [])));
+
+/** Rubbish in every number of `state` that `CITY_FIELDS` calls scratch: a key that fits nothing in a cache, a number nobody meant elsewhere. */
+function fillScratch(state: CityState): void {
+  for (const [name, value] of Object.entries(state)) {
+    if (!SCRATCH.has(name)) continue;
+    if (value instanceof Float32Array || value instanceof Float64Array) value.fill(NaN);
+    else if (value instanceof Int32Array || value instanceof Uint16Array || value instanceof Uint8Array) value.fill(RUBBISH);
+    else if (typeof value === "number") Object.assign(state, { [name]: RUBBISH });
+    else if (typeof value === "boolean") Object.assign(state, { [name]: !value });
+  }
+}
+
+describe("given what a city's state is", () => {
+  // mutation: sed -i '/^  fear: table/d' src/game/ai/civilians/city-fields.ts
+  it("when its fields are listed, then each is either sent to who joins or named as made, derived, scratch or a machine's own", () => {
+    const state = createCityState(SEED, buildFixtureMap(), 20);
+    expect(Object.keys(state).filter((name) => !(name in CITY_FIELDS)).join(", "), "fields of CityState that CITY_FIELDS does not know").toBe("");
+    expect(Object.keys(CITY_FIELDS).filter((name) => !(name in state)).join(", "), "fields CITY_FIELDS has that are gone").toBe("");
+  });
+
+  // mutation: sed -i '/^  workOutNeeds(state, resident, tick);/d' src/game/ai/civilians/society-out-of-car.ts
+  it("when all that is called scratch is filled with rubbish after every step, then a busy city lives its day as another does: nobody reads there what was left from before", () => {
+    const plain = new BusyCity(60, SEED);
+    const spoiled = new BusyCity(60, SEED);
+    plain.live(DAY_SECONDS);
+    spoiled.live(DAY_SECONDS, () => fillScratch(spoiled.host.state));
+    expect(cityDifference(plain.host.state, spoiled.host.state)).toBe(null);
+  });
+
+  // mutation: sed -i 's/^  hiddenUntilTick: table.*/  hiddenUntilTick: DERIVED,/' src/game/ai/civilians/city-fields.ts
+  // mutation: sed -i 's/^  events,/  events: DERIVED,/' src/game/ai/civilians/city-fields.ts
+  it("when busy cities of two seeds are packed every six game hours for four days, then not one is refused, and each comes out as it went in", () => {
+    for (const seed of [3, 23]) {
+      const city = new BusyCity(60, seed);
+      for (let part = 1; part <= 16; part++) {
+        city.live(DAY_SECONDS / 4);
+        const taken = cityOf(60, seed);
+        const log = takeCity(taken.state, city.host.packed()!);
+        expect(typeof log === "string" ? log : "", `seed ${seed}, part ${part}: what is wrong with it`).toBe("");
+        expect(cityDifference(city.host.state, taken.state), `seed ${seed}, part ${part}`).toBe(null);
+      }
+    }
+  });
+});
+
+/** The first resident on a leg, and one who sits somewhere. */
+const walker = (state: CityState): number => Array.from({ length: state.capacity }, (_, resident) => resident).find((resident) => intAt(state, resident, RESIDENT_INT.pathCount) > 0)!;
+const sitter = (state: CityState): number => Array.from({ length: state.capacity }, (_, resident) => resident).find((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.seat) !== NO_SEAT)!;
+
+/** What a hostile or a broken host may send, each in a city that is good otherwise. */
+const SPOILED: readonly { what: string; spoil: (state: CityState) => void; fault: RegExp }[] = [
+  { what: "somebody at a place there is none of", spoil: (state) => void (state.ints[RESIDENT_INT.place] = state.index.placeCount), fault: /^ints: number 3 / },
+  { what: "somebody on an errand nobody knows", spoil: (state) => void (state.ints[RESIDENT_INT.legPurpose] = 500), fault: /^ints: number 9 / },
+  { what: "a path longer than any", spoil: (state) => void (state.ints[RESIDENT_INT.pathCount] = MAX_PATH_NODES + 1), fault: /^(ints|pathNodes): / },
+  { what: "a need that is no number", spoil: (state) => void (state.floats[RESIDENT_FLOAT.needs] = NaN), fault: /^floats: number 0 is NaN/ },
+  { what: "a walk over a node there is none of", spoil: (state) => void (state.pathNodes[walker(state) * MAX_PATH_NODES] = state.index.nodeCount), fault: /^pathNodes: / },
+  {
+    what: "two people in one seat",
+    spoil: (state) => {
+      const [first, second] = [sitter(state), walker(state)];
+      for (const field of [RESIDENT_INT.place, RESIDENT_INT.seat]) state.ints[second * RESIDENT_INT_STRIDE + field] = intAt(state, first, field);
+    },
+    fault: /^ints: resident \d+ holds spot /,
+  },
+  { what: "an event about nobody", spoil: (state) => void state.events.push(pendingEvent({ kind: EVENT_KIND.knock, subject: state.capacity, seconds: 1, bearing: NO_BEARING, byCar: false, reactionTick: state.nextTick }, false)), fault: /^events: / },
+  { what: "a corner feared without measure", spoil: (state) => void (state.fear[0] = Infinity), fault: /^fear: / },
+];
+
+/** A city of the fixture's map some hours old, as a host has it. */
+function hoursOld(): CityState {
+  const state = createCityState(SEED, buildFixtureMap(), 60);
+  while (state.nextTick < 400) computeTick(state, state.nextTick);
+  return state;
+}
+
+describe("given a peer's bytes for a city", () => {
+  // mutation: sed -i 's/^    if (fault !== null) return `${name}: ${fault}`;/    if (fault !== null \&\& name === "") return fault;/' src/game/ai/civilians/city-snapshot.ts
+  it("when one number in them is out of its range, then all of them are dropped, whatever it is of", () => {
+    const untouched = createCityState(SEED, buildFixtureMap(), 60);
+    const target = createCityState(SEED, untouched.map, 60);
+    for (const { what, spoil, fault } of SPOILED) {
+      const sent = hoursOld();
+      expect(typeof takeCity(createCityState(SEED, untouched.map, 60), packCity(sent, NO_LOG)), `control, before ${what}: a good one is taken`).toBe("object");
+      spoil(sent);
+      expect(String(takeCity(target, packCity(sent, NO_LOG))), what).toMatch(fault);
+      expect(cityDifference(target, untouched), `${what}: written all the same`).toBe(null);
+    }
+  });
+
+  // mutation: sed -i 's/^  return from === buffer.byteLength ? parts : .*/  return parts;/' src/game/ai/civilians/city-snapshot.ts
+  it("when they are cut short, too long, another city's or with a log that is none, then they are dropped", () => {
+    const sent = hoursOld();
+    const good = packCity(sent, NO_LOG);
+    const negative = good.slice();
+    new Int32Array(negative.buffer)[5] = -1;
+    const cases: readonly [string, Uint8Array][] = [
+      ["nothing", new Uint8Array(0)],
+      ["the head alone", good.slice(0, 64)],
+      ["8 bytes less", good.slice(0, -8)],
+      ["8 bytes more", Uint8Array.from([...good, 0, 0, 0, 0, 0, 0, 0, 0])],
+      ["a part of a negative length", negative],
+      ["another seed's", packCity(createCityState(SEED + 1, sent.map, 60), NO_LOG)],
+      ["another size's", packCity(createCityState(SEED, sent.map, 40), NO_LOG)],
+      ["a log entry at no time", packCity(sent, Float64Array.of(EVENT_KIND.knock, 3, Infinity))],
+      ["a log entry of no kind", packCity(sent, Float64Array.of(300, 3, 1))],
+      ["a log of half an entry", packCity(sent, Float64Array.of(EVENT_KIND.knock, 3))],
+    ];
+    const target = createCityState(SEED, sent.map, 60);
+    for (const [what, bytes] of cases) expect(typeof takeCity(target, bytes), what).toBe("string");
+    expect(cityDifference(target, createCityState(SEED, sent.map, 60)), "written all the same").toBe(null);
+    expect(typeof takeCity(target, good), "control: the good one").toBe("object");
+  });
+});
+
+describe("given a guest who joined from a host's city whose event log is full", () => {
+  // mutation: sed -i 's/if (common <= most) continue;/if (common <= most || end > heard) continue;/' src/game/ai/civilians/crowd-event-log.ts
+  // mutation: sed -i 's/^    for (let at = to - 1; at >= from; at--) if (events\[at\] !== this.log\[at - shift\]) return 0;/    for (let at = to - 1; at >= Math.max(from, to - 3); at--) if (events[at] !== this.log[at - shift]) return 0;/' src/game/ai/civilians/crowd-event-log.ts
+  it("when he hears the log as it was before he joined, then as it goes on with a twin of its last event, then he takes each event once and none is left out", () => {
+    const { host } = new BusyCity(20, SEED);
+    const somewhere = (node: number): void => host.raiseEvent(EVENT_KIND.danger, node);
+    for (let at = 0; at < EVENT_LOG_CAPACITY; at++) somewhere(at % 7);
+    const before = host.eventLog().slice();
+    somewhere(11);
+    const guest = cityOf(20, SEED, host.packed());
+    guest.hear(before);
+    expect(cityDifference(host.state, guest.state), "after the older log").toBe(null);
+    expect(firstMismatch(guest.eventLog(), host.eventLog()), "his log after the older one").toBeUndefined();
+    somewhere(12);
+    somewhere(11);
+    guest.hear(host.eventLog());
+    guest.hear(host.eventLog());
+    expect(firstMismatch(guest.eventLog(), host.eventLog()), "his log after the newer one, heard twice").toBeUndefined();
+    expect(cityDifference(host.state, guest.state), "the events that wait").toBe(null);
+  });
+});

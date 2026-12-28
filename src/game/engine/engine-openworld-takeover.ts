@@ -202,6 +202,25 @@ export class Takeovers {
     this.ports.city.behave(car, MANNER.stands, LETS_OUT_S);
   }
 
+  /** Car `from` drives on as car `to`: who rides in it, who fights for its wheel and what its driver has made up his mind to go with it. */
+  follow(from: number, to: number): void {
+    this.riding[to] = this.riding[from]!;
+    this.leavesAt[to] = this.leavesAt[from]!;
+    this.lockedUntil[to] = this.lockedUntil[from]!;
+    this.mindedUntil[to] = this.mindedUntil[from]!;
+    this.riding[from] = 0;
+    this.leavesAt[from] = Infinity;
+    this.lockedUntil[from] = 0;
+    this.mindedUntil[from] = 0;
+    let waits = this.leavesAt[to]! < Infinity;
+    for (let actor = 0; actor < MAX_ACTORS; actor++) {
+      if (this.fight[actor] !== from) continue;
+      this.fight[actor] = to;
+      waits = true;
+    }
+    if (waits) this.ports.city.behave(to, MANNER.stands, 2 * PATIENCE_S);
+  }
+
   /** A player is at the wheel of `car`. */
   driven(car: number): void {
     this.riding[car] = 0;

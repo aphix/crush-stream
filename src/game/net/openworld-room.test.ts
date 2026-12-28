@@ -30,7 +30,7 @@ const NEXT_EVENT = [1, 9, 77];
 type HeardCrowd = { seed: number; hostTime: number; crowdTime: number; events: number[] };
 
 function hostLink(log: number[]): CrowdLink {
-  return { seed: CROWD_SEED, crowdTime: () => CROWD_CLOCK, eventLog: () => Float64Array.from(log), hear: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  return { seed: CROWD_SEED, crowdTime: () => CROWD_CLOCK, eventLog: () => Float64Array.from(log), hear: () => {}, packedCity: () => null, wantsCity: () => false, hearCity: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
 }
 
 function guestLink(heard: HeardCrowd[]): CrowdLink {
@@ -39,6 +39,9 @@ function guestLink(heard: HeardCrowd[]): CrowdLink {
     crowdTime: () => 0,
     eventLog: () => new Float64Array(0),
     hear: (seed, hostTime, crowdTime, events) => void heard.push({ seed, hostTime, crowdTime, events: [...events] }),
+    packedCity: () => null,
+    wantsCity: () => false,
+    hearCity: () => {},
     writeBodies: () => {},
     hearBodies: () => {},
     writeFoot: () => false,

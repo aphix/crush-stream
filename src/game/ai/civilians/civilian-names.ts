@@ -31,15 +31,16 @@ export function packName(gender: number, firstName: number, familyName: number):
   return (gender << (2 * NAME_BITS)) | (firstName << NAME_BITS) | familyName;
 }
 
+/** "" for a number that is no name: a guest's rows and life logs are a peer's word (`takeCity`). */
 export function firstNameText(gender: number, firstName: number): string {
-  if (firstName >= CAST_NAME_BASE) return CAST[firstName - CAST_NAME_BASE]!.first;
-  return (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES)[firstName]!;
+  if (firstName >= CAST_NAME_BASE) return CAST[firstName - CAST_NAME_BASE]?.first ?? "";
+  return (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES)[firstName] ?? "";
 }
 
 export function fullNameText(gender: number, firstName: number, familyName: number): string {
   const first = firstNameText(gender, firstName);
   if (familyName === NAME_NONE) return first;
-  return `${first} ${familyName >= CAST_NAME_BASE ? CAST[familyName - CAST_NAME_BASE]!.family : FAMILY_NAMES[familyName]!}`;
+  return `${first} ${(familyName >= CAST_NAME_BASE ? CAST[familyName - CAST_NAME_BASE]?.family : FAMILY_NAMES[familyName]) ?? ""}`;
 }
 
 export function packedNameText(packed: number): string {
@@ -74,7 +75,7 @@ export function jobTitlesOf(kind: PlaceKind, sector: string): readonly string[] 
 
 /** A job title index at or over `CAST_TITLE_BASE` names a cast member's own title. */
 export function jobTitleText(kind: PlaceKind, sector: string, title: number): string {
-  if (title >= CAST_TITLE_BASE) return CAST[title - CAST_TITLE_BASE]!.title ?? "";
+  if (title >= CAST_TITLE_BASE) return CAST[title - CAST_TITLE_BASE]?.title ?? "";
   const titles = jobTitlesOf(kind, sector);
   return titles[Math.min(title, titles.length - 1)]!;
 }

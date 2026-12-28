@@ -139,6 +139,12 @@ export class OpenWorldSeats {
     return this.exitSideOf(this.ports.self());
   }
 
+  /** At the machine that runs the cars: car `from` drives on as car `to`. Its players keep their seats, and its driver's quarrel with one goes on. */
+  carBecomes(from: number, to: number): void {
+    for (let actor = 0; actor < MAX_ACTORS; actor++) if (this.table.carOf(actor) === from) this.table.sit(actor, to, this.table.seatOf(actor));
+    this.takeovers.follow(from, to);
+  }
+
   /** Whether players sit in car `car` and none of them at its wheel. */
   isRidden(car: number): boolean {
     return this.table.driverOf(car) < 0 && this.table.takenMask(car) !== 0;
