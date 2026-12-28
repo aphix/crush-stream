@@ -4,6 +4,7 @@ import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_
 import { residentPick } from "./civilian-draws.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { isAsleep, isOnAir } from "./society-awake.ts";
+import { rainsInHour } from "./society-rain.ts";
 
 /** Out of a hundred game hours at a house with its hatch open: those in which its first two sit out in the chairs, and those in which one of them stands at the parapet alone (after them). By day one takes a chair in the sun. */
 const EVENING = { from: 18, to: 23, chairs: 55, alone: 75 } as const;
@@ -84,6 +85,7 @@ function roofSpotOf(state: CityState, resident: number, place: number, tick: num
   const hour = hourOfDay(tick, state.startHour);
   const evening = hour >= EVENING.from && hour < EVENING.to;
   if (isOnAir(state, resident, tick)) return FIRST_CHAIR + bed;
+  if (rainsInHour(state, tick)) return -1;
   const sunny = hour >= SUNNY.from && hour < SUNNY.to;
   const share = evening ? EVENING : sunny ? SUNNY : OTHERWISE;
   const pick = residentPick(state.seed, place, STREAM.roof, tick - ticksIntoHour(tick, state.startHour) + TICKS_PER_GAME_HOUR, HUNDRED);

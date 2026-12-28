@@ -21,8 +21,8 @@ const STRETCH = 5 * HOUR;
 const SPELL_CHANCE = 0.8;
 const SHORTEST = 1 * HOUR;
 const LONGEST = 4 * HOUR;
-/** Short spells are commoner than long ones: the power their length is drawn with. */
-const LENGTH_SKEW = 1.4;
+/** Short spells are commoner than long ones: the share of a length that goes by the draw, the rest by its square. No power is taken: browsers round one differently, and the city's people go by the rain. */
+const LENGTH_EVEN = 0.6;
 /** A city opens a game day old: no cloud before noon of the first day anybody sees. */
 const CLEAR_UNTIL = DAY + DAY / 2;
 /** Fog comes to spells that start in these hours (game time), and seldom to others. */
@@ -69,7 +69,8 @@ function wander(seed: number, minute: number, each: number): number {
 /** Raises `out` to what the spell of stretch `stretch`, if it has one, brings at `minute`. */
 function addSpell(seed: number, stretch: number, minute: number, out: Weather): void {
   const key = mix(seed ^ SALT.spell, stretch);
-  const lasts = SHORTEST + (LONGEST - SHORTEST) * unit(mix(key, DRAW.lasts)) ** LENGTH_SKEW;
+  const length = unit(mix(key, DRAW.lasts));
+  const lasts = SHORTEST + (LONGEST - SHORTEST) * length * (LENGTH_EVEN + (1 - LENGTH_EVEN) * length);
   const starts = stretch * STRETCH + (STRETCH - lasts) * unit(mix(key, DRAW.starts));
   if (unit(mix(key, DRAW.any)) >= SPELL_CHANCE || starts - RAMP.clouds < CLEAR_UNTIL) return;
   const since = minute - starts;
@@ -102,7 +103,8 @@ export function strokeAt(seed: number, seconds: number, out: Stroke): boolean {
   if (unit(mix(key, DRAW.any)) >= STROKE.chance) return false;
   const bearing = 2 * Math.PI * unit(mix(key, DRAW.kind));
   // Most fall far off: the square of the draw.
-  const far = STROKE_REACH - (STROKE_REACH - STROKE_FAR.least) * unit(mix(key, DRAW.heavy)) ** 2;
+  const near = unit(mix(key, DRAW.heavy));
+  const far = STROKE_REACH - (STROKE_REACH - STROKE_FAR.least) * near * near;
   out.at = turn * STROKE.every + STROKE.within * unit(mix(key, DRAW.starts));
   out.x = far * detSin(bearing);
   out.z = far * detCos(bearing);
