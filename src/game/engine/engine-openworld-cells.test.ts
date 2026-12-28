@@ -8,6 +8,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
 import { DOING } from "../net/body-codec.ts";
+import { harness, runUntil, STATION_X } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { CELL_STAY_S, OnFootCell } from "./engine-onfoot-cell.ts";
@@ -103,6 +104,33 @@ describe("given the police station's cells and players about in it", () => {
     station.attended = 2;
     expect(station.admit(nobody, NOW_S, door.x, door.z)?.index, "another player in the last cell").toBe(1);
     expect(station.admit(cityHolding(4), NOW_S, door.x, door.z), "four held and that player").toBeNull();
+  });
+
+  // mutation: sed -i 's/^    this.roundsCar\[slot\] = 1;/    if (table.isPlayerSlot(slot)) { this.hooks.raise(0, slot); this.finishCustody(slot, cop, seconds); }/' src/game/ai/openworld-crime/arrests.ts
+  it("when a patrol car has driven a player to the station, then where the law sets him down is at its door, and he is held in a cell", () => {
+    const run = harness([40, 0, 0], { station: true, withCars: true });
+    run.signals.against = true;
+    run.scene.setFoot(true, 65, 0, 1, 0, 0);
+    const street = run.street!;
+    street.homeCars = 3;
+    street.leaseAt = { x: -300, z: 0, yaw: Math.PI / 2 };
+    runUntil(run, 240, () => run.footDelivered.length > 0);
+    expect(run.footTaken.length, "control: a car took him").toBe(1);
+    const set = run.footDelivered[0]!;
+    const door = station.cells[0]!.way[0]!;
+    expect(station.admit(nobody, NOW_S, door.x + set.x - STATION_X, door.z + set.z)?.index, "the cell he is held in").toBe(2);
+  });
+
+  // mutation: sed -i 's/^        this.others\[at\] = 1;$//' src/game/engine/engine-openworld-cells.ts
+  it("when two players of the room are held already, then a third has the cell neither of them is in", () => {
+    for (const [car, cell] of [[OTHER, 2], [OTHER + 1, 1]] as const) {
+      players.armsSeen[car] = 1;
+      players.doing[car] = DOING.cell;
+      players.doingAt[car] = cell;
+    }
+    station.frame(nobody, NOW_S, null, players);
+    const door = station.cells[0]!.way[0]!;
+    expect(station.admit(nobody, NOW_S, door.x, door.z)?.index).toBe(0);
   });
 
   // mutation: sed -i 's/^      if (this.attended < 0 \&\& inside) this.attended = at;/      if (this.attended < 0 \&\& near === 0) this.attended = at;/' src/game/engine/engine-openworld-cells.ts

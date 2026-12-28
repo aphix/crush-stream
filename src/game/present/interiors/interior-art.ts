@@ -238,7 +238,7 @@ export class InteriorSet {
     this.walker = openers.walker;
     this.roofWorks.update(eyeX, eyeZ);
     let solidsChanged = this.roofs.update(eyeX, eyeZ, openers.high === true);
-    if (this.cellDoors?.update(eyeX, eyeZ, dt, openers.cells ?? null) === true) solidsChanged = true;
+    if (this.cellDoors?.update(eyeX, eyeZ, dt, openers.cells ?? null) === true && this.holdsStation()) solidsChanged = true;
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
       const view = this.viewOf(entry, at, sight);
@@ -550,9 +550,15 @@ export class InteriorSet {
     if (changed) this.solidsListener?.(this.heldSolids());
   }
 
+  /** Whether the room the holding cells are in is held whole: only then do their doors count for the physics. */
+  private holdsStation(): boolean {
+    for (let at = 0; at < this.entries.length; at++) if (this.entries[at]!.place.cells !== undefined) return this.entries[at]!.solids === SOLIDS.full;
+    return false;
+  }
+
   private heldSolids(): InteriorSolid[] {
     const rooms = this.entries.flatMap((entry) => (entry.solids === SOLIDS.full ? interiorSolids(entry.place, entry.plan) : entry.solids === SOLIDS.vestibule ? vestibuleSolids(entry.place, entry.plan) : []));
-    const barred = this.entries.some((entry) => entry.place.cells !== undefined && entry.solids === SOLIDS.full);
+    const barred = this.holdsStation();
     return [...rooms, ...(barred ? this.cellDoors!.solids() : []), ...this.roofs.boxes()];
   }
 

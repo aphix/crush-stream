@@ -32,12 +32,15 @@ export class StationCells {
   /** The cell a player is held in, or still in once he is let out: the officer stands at its door. -1 for none. */
   attended = -1;
   private readonly was: Uint8Array;
+  /** 1 for each cell another player of the room is held in. */
+  private readonly others: Uint8Array;
   private readonly door: CellSpot;
 
   constructor(cells: readonly Cell[]) {
     this.cells = cells;
     this.open = new Uint8Array(cells.length);
     this.was = new Uint8Array(cells.length);
+    this.others = new Uint8Array(cells.length);
     this.door = cells[0]!.way[0]!;
   }
 
@@ -47,12 +50,17 @@ export class StationCells {
     fillCellDoors(state, this.cells, seconds, this.open);
     this.attended = this.own;
     if (foot !== null && this.own < 0) this.letOut(foot.x, foot.y ?? 0, foot.z);
+    this.others.fill(0);
     if (players === null) return;
     for (let car = 0; car < MAX_CARS; car++) {
       if (players.armsSeen[car] === 0) continue;
       const place = players.armsPlace[car]!;
+      const at = players.doingAt[car]!;
       if (players.doing[car] !== DOING.cell) this.letOut(place.x, place.y, place.z);
-      else if (this.attended < 0 && players.doingAt[car]! < this.cells.length) this.attended = players.doingAt[car]!;
+      else if (at < this.cells.length) {
+        this.others[at] = 1;
+        if (this.attended < 0) this.attended = at;
+      }
     }
   }
 
@@ -71,7 +79,7 @@ export class StationCells {
   /** The cell a player whom the law sets down at (x, z) is held in: the last one with nobody in it, since residents fill them from the first; null with somebody in every one, or when that is not at the station's door: he is let go there. */
   admit(state: CityState, seconds: number, x: number, z: number): HeldIn | null {
     if (hypot2(x - this.door.x, z - this.door.z) > AT_DOOR_M) return null;
-    const taken = new Uint8Array(this.cells.length);
+    const taken = this.others.slice();
     const tick = tickAt(seconds);
     for (let resident = 0; resident < state.capacity; resident++) {
       const held = cellOf(state, resident, tick);
