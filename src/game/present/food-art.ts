@@ -51,10 +51,12 @@ export function slice(): Piece[] {
   ];
 }
 
+/** How long (m) what is in a half roll is, along the roll. */
+const FILLING_LONG = 0.17;
 /** A half roll in its paper: bread either side of the ham, cheese, tomato and lettuce that stand out of it. */
 export function sandwich(): Piece[] {
   const half = (side: number): Piece => [new THREE.CylinderGeometry(0.036, 0.036, 0.2, ROUND, 1, false, side > 0 ? 0 : Math.PI, Math.PI).scale(0.62, 1, 1).translate(side * 0.0126, 0.02, 0), BREAD, MAT.GENERIC];
-  const filling = (x: number, thick: number, out: number, edge: number, colour: number): Piece => [box(thick, 0.17, 2 * out, x, edge - 0.085, 0), colour, MAT.GENERIC];
+  const filling = (x: number, thick: number, out: number, end: number, colour: number): Piece => [box(thick, FILLING_LONG, 2 * out, x, end - FILLING_LONG / 2, 0), colour, MAT.GENERIC];
   return [
     half(1),
     half(-1),
@@ -142,8 +144,10 @@ export function plate(): Piece[] {
   return [[cyl(0.125, 0.08, 0, 0.014, 16), CHINA, MAT.MUG_CERAMIC], [cyl(0.088, 0.088, 0.0135, 0.0148, 16), CHINA_SHADE, MAT.MUG_CERAMIC]];
 }
 
+/** How high the middle of a helping lies over the plate, by half its height: a little of it is flat on the plate. */
+const HELPING_LIFT = 0.43;
 /** What stands on a plate: a steak, mash and greens; the plate's face is at the origin. */
 export function meal(): Piece[] {
-  const lump = (size: number, detail: number, x: number, z: number, high: number, colour: number): Piece => [new THREE.IcosahedronGeometry(size, detail).scale(1, high, 1).translate(x, 0.43 * size * high, z), colour, MAT.GENERIC];
+  const lump = (size: number, detail: number, x: number, z: number, high: number, colour: number): Piece => [new THREE.IcosahedronGeometry(size, detail).scale(1, high, 1).translate(x, HELPING_LIFT * size * high, z), colour, MAT.GENERIC];
   return [lump(0.05, 1, 0.018, -0.026, 0.4, MEAT), lump(0.036, 1, -0.045, 0.016, 0.8, MASH), lump(0.024, 0, 0.02, 0.048, 0.9, LETTUCE), lump(0.022, 0, 0.056, 0.03, 0.9, LETTUCE), lump(0.012, 0, -0.045, 0.016, 2.6, CRUMB)];
 }
