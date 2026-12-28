@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { detCos, detSin } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { rigidCentre } from "../vehicle/car-air.ts";
 import { invInertia } from "../vehicle/car-air-body.ts";
@@ -30,6 +31,8 @@ export const RAPIER = -2;
 export const THING = { doll: 1, prop: 2, box: 3 } as const;
 const THING_RADIX = 1 << 16;
 
+/** A cable that has pulled this hard (N), about a tenth of a small car's weight, tows; one tied to a car at rest only trembles far below it. */
+const TOW_TENSION = 1000;
 /** One cable's numbers in `TetherSet.rows`: alive, the two ends' car index, the two ends' coordinates, its length (m), its averaged tension (N), its strength (N), the two ends' things, the actor that fired it (`NO_OWNER`: none) and whether its winch reels. */
 export const ROW = 16;
 const R_ALIVE = 0;
@@ -89,6 +92,8 @@ export class TetherSet {
 
   /** The slot a full set gives up next (the oldest). */
   private oldest = 0;
+  /** Per slot, 1 once the cable has pulled with `TOW_TENSION`: it tows from then on, slack or not. */
+  private readonly towed = new Uint8Array(MAX_TETHERS);
 
   isAlive(slot: number): boolean {
     return this.rows[slot * ROW + R_ALIVE] === 1;
@@ -110,6 +115,7 @@ export class TetherSet {
     this.oldest = (slot + 1) % MAX_TETHERS;
     const o = slot * ROW;
     this.rows.fill(0, o, o + ROW);
+    this.towed[slot] = 0;
     this.rows[o + R_ALIVE] = 1;
     this.rows[o + R_OWNER] = owner;
     this.rows[o + R_STRENGTH] = BREAK_FORCE;
@@ -149,6 +155,44 @@ export class TetherSet {
   /** The car index (or `WORLD`) cable `slot`'s end `end` is on. */
   endCar(slot: number, end: number): number {
     return this.rows[slot * ROW + R_CAR + end]!;
+  }
+
+  /** Whether a cable has an end on car `car`. */
+  holdsCar(car: number): boolean {
+    if (this.count === 0) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) if (this.isAlive(slot) && (this.endCar(slot, 0) === car || this.endCar(slot, 1) === car)) return true;
+    return false;
+  }
+
+  /** Cable `slot` pulled with `tension` (N) this slice. */
+  pulled(slot: number, tension: number): void {
+    if (tension > TOW_TENSION) this.towed[slot] = 1;
+  }
+
+  /** Whether car `car` is towed: a cable on it has pulled tight since it was tied. One whose other end is a dummy, a prop or a box (`RAPIER`) puts no load on it. */
+  pullsCar(car: number): boolean {
+    if (this.count === 0) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) for (let end = 0; end < 2; end++) if (this.tows(slot, end, car)) return true;
+    return false;
+  }
+
+  /** Whether a cable that tows car `car` (`pullsCar`) leads it from the front, not a load behind it: then where its other end is now, in `out`. */
+  leadsCar(car: number, cars: readonly DeformableCar[], out: THREE.Vector3): boolean {
+    const body = cars[car];
+    if (this.count === 0 || body === undefined) return false;
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      for (let end = 0; end < 2; end++) {
+        if (!this.tows(slot, end, car) || !this.anchor(slot, 1 - end, cars, out)) continue;
+        const { x, z } = body.group.position;
+        if ((out.x - x) * detSin(body.yaw) + (out.z - z) * detCos(body.yaw) > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Cable `slot` tows car `car` by its end `end`. */
+  private tows(slot: number, end: number, car: number): boolean {
+    return this.isAlive(slot) && this.towed[slot] === 1 && this.endCar(slot, end) === car && this.endCar(slot, 1 - end) !== RAPIER;
   }
 
   /** The thing (`thingCode` of its `THING` kind and index) on cable `slot`'s `RAPIER` end `end`. */
@@ -395,5 +439,6 @@ function wear(set: TetherSet, slot: number, h: number): void {
   if (_work[slot * W_STRIDE + W_LIVE] === 0) return;
   const tension = tensionAfter(set, slot, _work[slot * W_STRIDE + W_GIVEN]!, h);
   set.rows[slot * ROW + R_TENSION] = tension;
+  set.pulled(slot, tension);
   if (tension > set.rows[slot * ROW + R_STRENGTH]!) set.release(slot);
 }

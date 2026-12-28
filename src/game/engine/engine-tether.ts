@@ -7,7 +7,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { MAX_TETHERS } from "../kernel/constants.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { RAPIER, THING, TETHER_RANGE, thingCode, thingIndex, thingKind, WORLD, type TetherSet } from "../contact/tether.ts";
-import { ACT, Named } from "../net/act-codec.ts";
+import { ACT, HOOK_CUT, Named } from "../net/act-codec.ts";
 import { AIM, TetherArt } from "../present/tether-art.ts";
 import type { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { Aim, SightCaster, type SightHost } from "./tether-sight.ts";
@@ -38,7 +38,7 @@ interface TetherHost extends SightHost {
   offered(): boolean;
   /** The camera is a chase camera (not first person, not the free camera): its aim runs through a point above the middle of the view. */
   chase(): boolean;
-  /** This machine's player is on foot in the open world: his cables exist only then. */
+  /** This machine's player is on foot in the open world: he fires only then. */
   afoot(): boolean;
   /** The dummy pool slot of this machine's own walker: his sight line passes through him. */
   self(): number;
@@ -48,6 +48,8 @@ interface TetherHost extends SightHost {
   actorSlot(actor: number): number;
   /** Whether another actor is on foot in the open world, as this machine (the host) has him. */
   actorAfoot(actor: number): boolean;
+  /** Whether another actor is still in the room, on foot or in a car: his cables are cut once he has left it. */
+  actorHere(actor: number): boolean;
   /** This machine is a guest in a room: it holds no cable, and its fire, cut and reel are acts sent to the host. */
   guest(): boolean;
   /** Guest: whether the host has this machine's player holding a first end, and how many of the host's cables are his. */
@@ -89,6 +91,8 @@ const _held = new THREE.Vector3();
 
 /** No cars: a fixed end's place needs none. */
 const NO_CARS: readonly DeformableCar[] = [];
+/** A car stood elsewhere takes a cable with it that reaches no farther (m) than this past its length: a car set upright on the spot keeps what it tows. */
+const CARRIED_OFF_M = 10;
 /** A hook point this near (m, plan) a post's middle, no higher than its head, is on it: the widest a signal's head or a sign's blade reaches. */
 const POST_REACH = 0.6;
 
@@ -104,7 +108,7 @@ function thingEnd(code: number, at: [number, number, number]): RopeEnd {
 
 /**
  * The hook's host logic for any actor (an actor is a car index): `fireFor`, `cutFor` and `reelFor` carry out a fire along a ray, a cut and the winch for one actor, and the host's own player goes through them too.
- * Each cable belongs to the actor who fired it; reel and cut act on that actor's cables only. An actor's first fire holds a thing (a car, the static world, a dummy, a prop, a box) and his second ties it to
+ * Each cable belongs to the actor who fired it; reel and cut act on that actor's cables only, on foot and at the wheel: they stay when he gets into a car or out of one, so he tows with them. An actor's first fire holds a thing (a car, the static world, a dummy, a prop, a box) and his second ties it to
  * the thing then under the sight line; with a car of the player's (a host that names one) the first ties the target to that car. `MAX_TETHERS` cables at most in all, the oldest goes. A cable with an end
  * in the dummies' world is a rope there (`Ropes`) and the sim leaves it alone. This machine's own aim and fire are read at the next frame, when the cars stand where the camera saw them; on a guest they are sent as acts.
  */
@@ -115,6 +119,8 @@ export class TetherDirector {
   /** Per actor: his held first end, and whether his winch is on. */
   private readonly holds = Array.from({ length: MAX_CARS }, () => new Hold());
   private readonly reelOn = new Uint8Array(MAX_CARS);
+  /** The first end was called off since the hook was last on offer. */
+  private calledOff = false;
   /** A guest's last reel act: on or off. */
   private reelSentAct = false;
   private sinceAim = AIM_PERIOD_S;
@@ -149,7 +155,38 @@ export class TetherDirector {
   /** This machine's player cuts his cables. */
   cut(): void {
     if (!this.host.guest()) this.cutFor(this.host.actor());
-    else if (this.host.afoot()) this.sendAct(ACT.hookCut);
+    else if (this.host.afoot() || this.host.hostCables() > 0) this.sendAct(ACT.hookCut);
+  }
+
+  /** This machine's player calls off the first end he holds (a misclick); his cables stay. False when he holds none. */
+  letGo(): boolean {
+    this.fireDue = false;
+    if (!this.host.guest()) return this.letGoFor(this.host.actor());
+    if (!this.host.hostHolds()) return false;
+    this.sendAct(ACT.hookCut, HOOK_CUT.held);
+    return true;
+  }
+
+  /** `actor`'s first end is let go and every cable stays; false when he holds none. */
+  letGoFor(actor: number): boolean {
+    const hold = this.holds[actor];
+    if (hold === undefined || (!hold.held && hold.pending < 0)) return false;
+    if (hold.pending >= 0) this.drop(hold.pending);
+    hold.held = false;
+    hold.pending = -1;
+    return true;
+  }
+
+  /** Cable `slot` goes, in the sim and in the dummies' world. */
+  private drop(slot: number): void {
+    this.untie(slot);
+    this.host.tethers.release(slot);
+  }
+
+  /** The scene is emptied: every cable goes and every first end is let go, whoever's they are. */
+  clear(): void {
+    for (let slot = 0; slot < MAX_TETHERS; slot++) this.drop(slot);
+    for (let actor = 0; actor < MAX_CARS; actor++) this.cutFor(actor);
   }
 
   /**
@@ -191,13 +228,13 @@ export class TetherDirector {
     this.host.tethers.setReel(actor, on);
   }
 
-  /** The HUD's read of the tether: null while it is not on offer. */
+  /** The HUD's read of the tether: null while it is not on offer, and at the wheel with no cable out. */
   hud(): TetherHud | null {
-    if (!this.ready()) return null;
+    if (!this.ready() && !this.tows()) return null;
     const guest = this.host.guest();
     const hold = this.holds[this.host.actor()];
     const pending = guest ? this.host.hostHolds() : hold !== undefined && (hold.pending >= 0 || hold.held);
-    return { count: guest ? this.host.hostCables() : this.ownCount(), pending, aim: this.mine.state, free: this.host.playerCar() < 0, sight: this.sightFromTop() };
+    return { count: this.cablesOut(), pending, aim: this.mine.state, free: this.host.playerCar() < 0, sight: this.sightFromTop() };
   }
 
   /** Where `actor`'s first end is now, into `out`; false when he holds none. The host tells every machine through his record (`PLAYER_FLAG.holds` and the point). */
@@ -217,10 +254,11 @@ export class TetherDirector {
     const local = this.host.actor();
     const guest = this.host.guest();
     const ready = this.ready();
-    if (guest) this.sendReel(ready && this.reelHeld);
+    const reels = this.reelHeld && (ready || this.tows());
+    if (guest) this.sendReel(reels);
     else {
-      this.cutOffFoot(local);
-      this.reelFor(local, ready && this.reelHeld);
+      this.letGoOffFoot(local);
+      this.reelFor(local, reels);
       this.syncRopes();
       const hold = this.holds[local];
       if (hold !== undefined) {
@@ -228,6 +266,9 @@ export class TetherDirector {
         if (hold.held && this.host.playerCar() >= 0) hold.held = false;
       }
     }
+    // Another weapon in hand calls the first end off; a guest asks once and the host's next record shows it gone.
+    if (ready) this.calledOff = false;
+    else if (!this.calledOff) this.calledOff = this.letGo();
     this.sinceAim += wallDt;
     const due = ready && this.fireDue;
     if (due || (ready && this.sinceAim >= AIM_PERIOD_S)) {
@@ -284,8 +325,14 @@ export class TetherDirector {
     return actor === this.host.actor() ? this.host.afoot() : this.host.actorAfoot(actor);
   }
 
+  /** This machine's player is in a car with cables of his out: he reels them in and cuts them from there. */
+  private tows(): boolean {
+    return !this.host.afoot() && this.cablesOut() > 0;
+  }
+
   /** Cables alive that this machine's player fired. */
-  private ownCount(): number {
+  private cablesOut(): number {
+    if (this.host.guest()) return this.host.hostCables();
     const { tethers } = this.host;
     const local = this.host.actor();
     let count = 0;
@@ -293,19 +340,33 @@ export class TetherDirector {
     return count;
   }
 
-  /** Every cable and held first end of an actor who is no longer on foot is cut, this machine's player included. */
-  private cutOffFoot(local: number): void {
+  /** `car` was stood somewhere else (an arrest, a respawn): a cable on it whose other end that leaves far behind goes, it would drag it across the city. */
+  carStood(car: DeformableCar): void {
+    const { tethers } = this.host;
+    if (tethers.count === 0) return;
+    const cars = this.host.cars();
+    const id = cars.indexOf(car);
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!tethers.isAlive(slot) || (tethers.endCar(slot, 0) !== id && tethers.endCar(slot, 1) !== id)) continue;
+      if (!tethers.anchor(slot, 0, cars, _point) || !tethers.anchor(slot, 1, cars, _origin)) continue;
+      if (_point.distanceTo(_origin) > tethers.length(slot) + CARRIED_OFF_M) this.drop(slot);
+    }
+  }
+
+  /** An actor who is no longer on foot lets go of the first end he held; his cables stay, until he has left the room. */
+  private letGoOffFoot(local: number): void {
     const { tethers } = this.host;
     for (let slot = 0; slot < MAX_TETHERS; slot++) {
       if (!tethers.isAlive(slot)) continue;
       const owner = tethers.owner(slot);
-      if (owner >= 0 && owner !== local && !this.onFoot(owner)) this.cutFor(owner);
+      if (owner >= 0 && owner !== local && !this.host.actorHere(owner)) this.cutFor(owner);
     }
     for (let actor = 0; actor < MAX_CARS; actor++) {
       const hold = this.holds[actor]!;
-      if (actor !== local && (hold.held || hold.pending >= 0) && !this.onFoot(actor)) this.cutFor(actor);
+      if ((!hold.held && hold.pending < 0) || this.onFoot(actor)) continue;
+      hold.held = false;
+      hold.pending = -1;
     }
-    if (!this.host.afoot()) this.cutFor(local);
   }
 
   /** A guest sends its winch's change to the host. */

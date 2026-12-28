@@ -14,7 +14,6 @@ import {
   ARRIVED_DISTANCE,
   ARRIVED_SPEED,
   BOX_BLOCKING_SPEED,
-  BOX_MARGIN,
   BOX_PATIENCE,
   BRAKE_OFF,
   BRAKE_ON,
@@ -31,7 +30,7 @@ import {
   FOLLOW_GAP,
   LOOK_MINIMUM,
   LOOK_SECONDS,
-  NOSE_OVERHANG,
+  PASS_PURSUIT,
   PATH_REACH,
   PATH_SAMPLE_STEP,
   PERSON_GAP,
@@ -41,20 +40,24 @@ import {
   STOP_BRAKE,
   STOP_BRAKE_YELLOW,
   STOP_COMMIT,
-  STOP_MARGIN,
   HELD_TARGET,
+  TURNED_REACH,
   URGENT_SPEED,
 } from "./traffic-constants.ts";
+import { carInBox, sideReach, StandingPass } from "./standing-pass.ts";
 import { LIGHT, lightState } from "./traffic-lights.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { blankRouteProjection, pointAtArc, projectOnRoute, type TripRoute } from "./trip-route.ts";
+
+/** The streets run along x and z: where the product of a route's direction components is under this, it is on a street's straight, not in a turn or swinging into a space (a car parked in line beside one stands across it). */
+const STRAIGHT = 0.01;
 
 /** A route point and the unit direction there. */
 type RoutePoint = { x: number; z: number; tx: number; tz: number };
 
 /**
  * Drives a car along its `TripRoute`: pure pursuit on the route's points, the speed the lowest of the cruise, the turns' caps, the signal ahead (a red, or a yellow it can stop for, holds it
- * short of the bar; a box another car blocks holds it too), the car ahead on the route, and the end of the route (a stop). State per car id; allocates nothing after construction.
+ * short of the bar; a box another car blocks holds it too), the car ahead on the route (one that stands for good is driven round: `StandingPass`), and the end of the route (a stop). State per car id; allocates nothing after construction.
  */
 export class TrafficDriver {
   private readonly network: RoadNetwork;
@@ -62,6 +65,9 @@ export class TrafficDriver {
   people: PeopleField | null = null;
   /** The players on foot, the foot cops and the medics, whom every car stops for as for a person; null: none are known. */
   walkers: WalkerField | null = null;
+  readonly pass: StandingPass;
+  /** The car that held the last car driven back on its route (`leadLimit`), null for none or a person. */
+  private lead: AiCar | null = null;
   private readonly out: DriveInput = idleDrive();
   private readonly pedals = new Pedals();
   private readonly wedge = new Backoff(MAX_CARS);
@@ -78,8 +84,8 @@ export class TrafficDriver {
   /** Per car: the signal it decided to stop at (-1: none). A decision to stop holds until the light is green, so a yellow it could stop for is not run once its own braking has made the stop harder. */
   private readonly stopLatched = new Int32Array(MAX_CARS).fill(-1);
   private readonly arc = new Float64Array(MAX_CARS);
-  /** Per car, 1 when what holds it back on its route (`leadLimit`) is a person, or a car that is itself held by one (a queue behind a person inherits it), else 0. */
-  private readonly person = new Uint8Array(MAX_CARS);
+  /** Per car, 1 when what holds it back on its route (`leadLimit`) will go: a person, or a car it waits its turn to go round; or a car that is itself held so (a queue inherits it); else 0. */
+  private readonly heldForNow = new Uint8Array(MAX_CARS);
   /** `leadLimit`'s scratch: the cars and people near one car's look, as indexes. */
   private readonly nearCars = new Int32Array(MAX_CARS);
   private nearPeople = new Int32Array(0);
@@ -87,6 +93,7 @@ export class TrafficDriver {
 
   constructor(network: RoadNetwork) {
     this.network = network;
+    this.pass = new StandingPass(network, this);
   }
 
   /** Car `id` starts a new route (or was put somewhere new): it has no history on it. */
@@ -99,19 +106,26 @@ export class TrafficDriver {
     this.boxGivenUp[id] = -1;
     this.stopLatched[id] = -1;
     this.arc[id] = 0;
-    this.person[id] = 0;
+    this.heldForNow[id] = 0;
     this.pedals.forget(id);
     this.wedge.reset(id);
+    this.pass.forget(id);
   }
 
-  /** Whether what holds car `id` back, as of its last step, is a person (a player on foot included) or a queue behind one: a hold that ends when she moves, so it is waited out in view. */
-  heldByPerson(id: number): boolean {
-    return this.person[id] === 1;
+  /** Whether what holds car `id` back, as of its last step, will go, so it is waited out in view: a person (a player on foot included), a standing car whose way round is shut only for now, or a queue behind either. */
+  holdWillEnd(id: number): boolean {
+    return this.heldForNow[id]! > 0;
   }
 
   /** Whether car `id`, going `speed` m/s, has come to the end of `route` and stopped. */
   arrived(id: number, route: TripRoute, speed: number): boolean {
     return route.length - this.arc[id]! < ARRIVED_DISTANCE && speed < ARRIVED_SPEED;
+  }
+
+  /** How far (m) from (x, z) the point of `route` is that car `id` had come to at its last step. */
+  offRoute(id: number, route: TripRoute, x: number, z: number): number {
+    pointAtArc(route, this.arc[id]!, this.segment[id]!, this.sample);
+    return hypot2(x - this.sample.x, z - this.sample.z);
   }
 
   /** How far (m) of `route` car `id` has left to drive, as of its last step. */
@@ -141,10 +155,11 @@ export class TrafficDriver {
     this.arc[id] = arc;
     const speed = hypot2(self.vx, self.vz);
     const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
-    const reach = clamp(4 + 0.5 * speed, PURSUIT_SHORT, PURSUIT_LONG);
+    const passLane = this.pass.offsetAt(id, arc);
+    const reach = passLane === 0 ? clamp(4 + 0.5 * speed, PURSUIT_SHORT, PURSUIT_LONG) : PASS_PURSUIT;
     this.aimSegment[id] = pointAtArc(route, arc + reach, this.aimSegment[id]!, this.aim);
     const swing = chaser === null ? 0 : this.swerveShift(self, chaser);
-    const alpha = wrapPi(detAtan2(this.aim.x + detCos(self.yaw) * swing - self.x, this.aim.z - detSin(self.yaw) * swing - self.z) - self.yaw);
+    const alpha = wrapPi(detAtan2(this.aim.x + this.aim.tz * passLane + detCos(self.yaw) * swing - self.x, this.aim.z - this.aim.tx * passLane - detSin(self.yaw) * swing - self.z) - self.yaw);
     const surface = SURFACES[SURFACE.asphalt];
     const turnMax = turnRate(cls, speed, surface);
     out.steer = clamp((2 * Math.max(speed, 3) * detSin(alpha)) / reach / Math.max(0.2, turnMax), -1, 1);
@@ -153,6 +168,8 @@ export class TrafficDriver {
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
     if (!urgent && chaser === null) target = Math.min(target, this.signalLimit(self, route, arc, along, seconds, dt, others));
     target = Math.min(target, this.leadLimit(self, route, arc, speed, others));
+    if (chaser === null) target = Math.min(target, this.pass.tend(self, route, arc, this.lead, others, seconds, dt, urgent));
+    if (this.pass.waitsItsTurn(id)) this.heldForNow[id] = 1;
     target = Math.min(target, Math.sqrt(2 * STOP_BRAKE * Math.max(0, route.length - arc)));
     const stop = target < HELD_TARGET;
     if (this.pedals.latch(id, stop ? Infinity : along - target, BRAKE_ON, BRAKE_OFF)) out.brake = stop ? 1 : clamp((along - target + BRAKE_OFF) / BRAKE_SPAN, 0, 1);
@@ -192,10 +209,10 @@ export class TrafficDriver {
   private signalLimit(self: AiCar, route: TripRoute, arc: number, along: number, seconds: number, dt: number, others: readonly AiCar[]): number {
     const id = self.id;
     let signal = this.signal[id]!;
-    while (signal < route.signalCount && arc > this.stopArc(route, signal) + STOP_COMMIT) signal++;
+    while (signal < route.signalCount && arc > route.stopArc(signal) + STOP_COMMIT) signal++;
     this.signal[id] = signal;
     if (signal >= route.signalCount) return Infinity;
-    const distance = this.stopArc(route, signal) - arc;
+    const distance = route.stopArc(signal) - arc;
     const state = lightState(route.signalJunction[signal]!, route.signalPhase[signal]!, seconds);
     if (state === LIGHT.green) this.stopLatched[id] = -1;
     let hold = this.stopLatched[id] === signal;
@@ -203,7 +220,7 @@ export class TrafficDriver {
       hold = true;
       this.stopLatched[id] = signal;
     }
-    if (!hold && this.boxGivenUp[id] !== signal && distance < CAP_WINDOW && this.boxBlocked(self, route.signalJunction[signal]!, others)) {
+    if (!hold && this.boxGivenUp[id] !== signal && distance < CAP_WINDOW && carInBox(this.network, self, route.signalJunction[signal]!, others, BOX_BLOCKING_SPEED) !== null) {
       hold = true;
       this.boxWaited[id]! += along < 1 ? dt : 0;
       if (this.boxWaited[id]! > BOX_PATIENCE) {
@@ -215,59 +232,55 @@ export class TrafficDriver {
     return distance <= 0 ? 0 : Math.sqrt(2 * STOP_BRAKE * distance);
   }
 
-  /** Where (arc, m) the centre of a car stops for signal `signal`: its nose short of the bar. */
-  private stopArc(route: TripRoute, signal: number): number {
-    return route.barArc[signal]! - NOSE_OVERHANG - STOP_MARGIN;
-  }
-
-  /** Another car standing in junction `junction`'s box, slow enough to be blocking it. */
-  private boxBlocked(self: AiCar, junction: number, others: readonly AiCar[]): boolean {
-    const half = this.network.boxHalf + BOX_MARGIN;
-    const centreX = this.network.junctionX[junction]!;
-    const centreZ = this.network.junctionZ[junction]!;
-    for (let index = 0; index < others.length; index++) {
-      const other = others[index]!;
-      if (other.id === self.id || !other.alive) continue;
-      if (Math.abs(other.x - centreX) < half && Math.abs(other.z - centreZ) < half && hypot2(other.vx, other.vz) < BOX_BLOCKING_SPEED) return true;
-    }
-    return false;
-  }
-
-  /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the route ahead, sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks. */
+  /** The speed (m/s) that keeps `FOLLOW_GAP` behind the nearest car on the way ahead (the route, or the lane of the car's pass), sampled every `PATH_SAMPLE_STEP` m out to what a driver at this speed looks; that car into `lead`. */
   private leadLimit(self: AiCar, route: TripRoute, arc: number, speed: number, others: readonly AiCar[]): number {
     const id = self.id;
     const look = Math.max(LOOK_MINIMUM, LOOK_SECONDS * speed);
     const sample = this.sample;
+    const passes = this.pass.passes(id);
     this.sampleSegment[id] = this.segment[id]!;
-    this.person[id] = 0;
+    this.heldForNow[id] = 0;
+    this.lead = null;
     let candidates = 0;
     for (let ahead = PATH_SAMPLE_STEP; ahead <= look && arc + ahead <= route.length; ahead += PATH_SAMPLE_STEP) {
       this.sampleSegment[id] = pointAtArc(route, arc + ahead, this.sampleSegment[id]!, sample);
-      // Every later sample lies within `look` along the route of the first, so within `look` of it: only what stands that near is asked about again.
-      if (ahead === PATH_SAMPLE_STEP) candidates = this.gatherAhead(id, sample.x, sample.z, look + Math.max(PATH_REACH, PERSON_REACH), others);
+      const onStraight = Math.abs(sample.tx * sample.tz) < STRAIGHT;
+      let passLane = 0;
+      if (passes) {
+        passLane = this.pass.offsetAt(id, arc + ahead);
+        sample.x += sample.tz * passLane;
+        sample.z -= sample.tx * passLane;
+      }
+      // Every later sample lies within `look` along the route of the first (and a pass's lane beside it), so within that of it: only what stands that near is asked about again.
+      if (ahead === PATH_SAMPLE_STEP) candidates = this.gatherAhead(id, sample.x, sample.z, look + Math.abs(passLane) + Math.max(TURNED_REACH, PERSON_REACH), others);
       for (let at = 0; at < candidates; at++) {
         const other = others[this.nearCars[at]!]!;
         const dx = other.x - sample.x;
         const dz = other.z - sample.z;
-        if (Math.abs(dx) > PATH_REACH || Math.abs(dz) > PATH_REACH || hypot2(dx, dz) > PATH_REACH) continue;
+        if (Math.abs(dx) > TURNED_REACH || Math.abs(dz) > TURNED_REACH) continue;
+        const off = hypot2(dx, dz);
+        if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
         const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
-        this.person[id] = this.person[other.id]!;
+        // One more than the car it stands behind, and none past every car there is: two that stand nose to nose, each behind the other, would keep a hold alive between them that ended long ago.
+        const held = this.heldForNow[other.id]!;
+        this.heldForNow[id] = held === 0 || held >= MAX_CARS ? 0 : held + 1;
+        this.lead = other;
         return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
       }
       if (this.personNearAhead(sample.x, sample.z)) {
-        this.person[id] = 1;
+        this.heldForNow[id] = 1;
         return Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - PERSON_GAP));
       }
     }
     return Infinity;
   }
 
-  /** The other live cars (`nearCars`) and shown people (`nearPeople`) within `radius` of (x, z), in index order; how many cars. */
+  /** The other cars, wrecks among them (`nearCars`), and shown people (`nearPeople`) within `radius` of (x, z), in index order; how many cars. */
   private gatherAhead(id: number, x: number, z: number, radius: number, others: readonly AiCar[]): number {
     let cars = 0;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
-      if (other.id === id || !other.alive) continue;
+      if (other.id === id) continue;
       if (Math.abs(other.x - x) <= radius && Math.abs(other.z - z) <= radius) this.nearCars[cars++] = index;
     }
     const people = this.people;

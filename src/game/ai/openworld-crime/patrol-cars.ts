@@ -4,10 +4,11 @@ import { BUST, CRAWL } from "../constants.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { Obstacles } from "../obstacles.ts";
-import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
+import { CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CONVEY_GIVE_UP_SECONDS, CRIME_STREAM, HOME_CAR_NEAR, HOME_CARS, HOME_RETRY_SECONDS, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS, CAR_STOP_DECEL, CAR_ARRIVE_DISTANCE, CAR_AVOID_SWATH, CROWD_ARRIVE_DISTANCE, CAR_CHASE_GIVE_UP_SECONDS, CAR_LINGER_SECONDS, CAR_STANDING_SPEED, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAR_STOP_GAP, IMPOUND_SECONDS, MAX_PATROL_CARS, PATROL_SLOTS, YIELD_DISTANCE } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import { PursuitDriver } from "./pursuit-driver.ts";
+import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 
 /** A car's driver: the engine asks it each physics step and applies what it writes. */
 export type CarDriver = (self: AiCar, cars: readonly AiCar[], dt: number) => DriveInput;
@@ -20,6 +21,8 @@ export interface PatrolCarPorts {
   arrived(handle: number): boolean;
   /** Re-plans the leased car's street trip from where it is to the kerb nearest (x, z); false (trip kept) when it cannot. */
   redirect(handle: number, toX: number, toZ: number): boolean;
+  /** The leased car is the law's no more: the traffic had it towed (a wreck, a jam), or a player drives it. */
+  lost(handle: number): boolean;
   /** The leased car's place in the engine's list of cars. */
   carIndex(handle: number): number;
   snap(handle: number): AiCar;
@@ -41,6 +44,8 @@ export interface PatrolCarPorts {
   endEvade(index: number): void;
   /** The resident at the wheel of car `index`, -1 for none (the player). */
   driverOf(index: number): number;
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number;
 }
 
 interface PatrolHooks {
@@ -93,7 +98,7 @@ export class PatrolCars {
     this.seed = seed;
     this.ports = ports;
     this.hooks = hooks;
-    this.pursuit = new PursuitDriver(obstacles);
+    this.pursuit = new PursuitDriver(obstacles, ports);
     this.playerBustSeconds = playerBustSeconds;
     this.drivers = Array.from({ length: MAX_PATROL_CARS }, (_, slot): CarDriver => (self, cars, dt) => this.driveSlot(slot, self, cars, dt));
     this.stopDriver = () => this.brakeOut();
@@ -116,10 +121,10 @@ export class PatrolCars {
     return true;
   }
 
-  /** Cop `cop`'s own car, leased once the pool has a spare (looked for again `HOME_RETRY_SECONDS` after a miss) and parked at the kerb nearest (x, z), where his beat starts. */
+  /** Cop `cop`'s own car, leased while the pool has one past the cars a call needs (looked for again `HOME_RETRY_SECONDS` after a miss) and parked at the kerb nearest (x, z), where his beat starts. */
   keepHome(cop: number, x: number, z: number, seconds: number): void {
     const slot = MAX_PATROL_CARS + cop;
-    if (cop >= HOME_CARS || cop >= this.ports.homeCars || this.mode[slot] !== PATROL_MODE.free || seconds < this.retryAt[slot]!) return;
+    if (cop >= HOME_CARS || this.mode[slot] !== PATROL_MODE.free || seconds < this.retryAt[slot]! || this.homeCarsHeld() >= this.ports.homeCars) return;
     const handle = this.ports.lease(x, z);
     if (handle < 0) {
       this.retryAt[slot] = seconds + HOME_RETRY_SECONDS;
@@ -133,6 +138,12 @@ export class PatrolCars {
     this.aimZ[slot] = z;
     this.wheel[slot] = 0;
     this.ports.setDriver(handle, null);
+  }
+
+  private homeCarsHeld(): number {
+    let held = 0;
+    for (let slot = MAX_PATROL_CARS; slot < PATROL_SLOTS; slot++) if (this.mode[slot] !== PATROL_MODE.free) held++;
+    return held;
   }
 
   /** The car that takes the arrest of case `caseIndex` by cop `cop` at (x, z): the case's own car at its scene, else the cop's own, called to the kerb nearest (x, z) when it stands over `HOME_CAR_NEAR` m off. Its slot, -1 with none. */
@@ -152,7 +163,7 @@ export class PatrolCars {
   /** Whether car `slot` stands still. */
   isStill(slot: number): boolean {
     const car = this.ports.snap(this.handle[slot]!);
-    return hypot2(car.vx, car.vz) < CRAWL;
+    return hypot2(car.vx, car.vz) < CAR_STANDING_SPEED;
   }
 
   /** Car `slot`'s place in the engine's list of cars. */
@@ -162,7 +173,7 @@ export class PatrolCars {
 
   /** Where a person at car `slot`'s driver's door stands, into `out`. */
   doorSpot(slot: number, out: DoorSpot): boolean {
-    return this.ports.doorSpot(this.handle[slot]!, out);
+    return !(this.mode[slot] === PATROL_MODE.lingering && this.ports.lost(this.handle[slot]!)) && this.ports.doorSpot(this.handle[slot]!, out);
   }
 
   /** Car `slot`'s driver's door stands open `radians`. */
@@ -189,6 +200,7 @@ export class PatrolCars {
 
   private driveHome(slot: number): void {
     this.mode[slot] = PATROL_MODE.parked;
+    this.ports.setDriver(this.handle[slot]!, null);
     if (this.ports.redirect(this.handle[slot]!, this.aimX[slot]!, this.aimZ[slot]!)) this.mode[slot] = PATROL_MODE.called;
   }
 
@@ -221,10 +233,10 @@ export class PatrolCars {
     return true;
   }
 
-  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear). */
+  /** Whether a leased patrol car on the road within `range` m of (x, z) sees it (`lineOfSight` null: every line is clear). One a player took has no cop in it to see anything. */
   sees(x: number, z: number, range: number, lineOfSight: LineOfSight | null): boolean {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
-      if (this.mode[slot] === PATROL_MODE.free || this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.called) continue;
+      if (this.mode[slot] === PATROL_MODE.free || this.mode[slot] === PATROL_MODE.parked || this.mode[slot] === PATROL_MODE.called || this.ports.lost(this.handle[slot]!)) continue;
       const car = this.ports.snap(this.handle[slot]!);
       if (hypot2(car.x - x, car.z - z) <= range && (lineOfSight === null || lineOfSight(car.x, car.z, x, z))) return true;
     }
@@ -234,6 +246,7 @@ export class PatrolCars {
   /** One grid step: arrivals, the chase's hold and give-up, and letting go of cars whose time is up. */
   step(seconds: number, dt: number): void {
     for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      if (this.mode[slot] !== PATROL_MODE.free && this.mode[slot] !== PATROL_MODE.lingering && this.ports.lost(this.handle[slot]!)) this.giveUp(slot, seconds);
       switch (this.mode[slot]) {
         case PATROL_MODE.toScene:
           this.stepToScene(slot, seconds);
@@ -249,12 +262,18 @@ export class PatrolCars {
           break;
         case PATROL_MODE.lingering:
           if (seconds < this.lingerUntil[slot]!) break;
-          if (slot < MAX_PATROL_CARS) this.letGo(slot);
+          if (slot < MAX_PATROL_CARS || this.ports.lost(this.handle[slot]!)) this.letGo(slot);
           else this.driveHome(slot);
           break;
         default:
       }
     }
+  }
+
+  /** Car `slot` is gone from under the law: whoever rides in it is out by its door if it still stands, else where they got in, and walks on; the slot is free in a while, and a cop gets another car of his own (`keepHome`). */
+  private giveUp(slot: number, seconds: number): void {
+    if (this.mode[slot] === PATROL_MODE.toStation) this.hooks.delivered(slot);
+    this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
   private begin(mode: number, x: number, z: number, seconds: number): number {
@@ -285,15 +304,23 @@ export class PatrolCars {
 
   private stepToScene(slot: number, seconds: number): void {
     const car = this.ports.snap(this.handle[slot]!);
-    const arrived = this.ports.arrived(this.handle[slot]!) || (hypot2(car.x - this.aimX[slot]!, car.z - this.aimZ[slot]!) <= CAR_ARRIVE_DISTANCE && hypot2(car.vx, car.vz) < CRAWL);
+    const gap = hypot2(car.x - this.aimX[slot]!, car.z - this.aimZ[slot]!);
+    // One that stops for the people round the scene has come as near as it gets: its cop walks the rest.
+    const kept = this.wheel[slot] === 1 && gap <= CROWD_ARRIVE_DISTANCE && this.ports.clearOfPeople(car.x, car.z, car.yaw, 2 * PERSON_GAP, CAR_AVOID_SWATH) < 2 * PERSON_GAP;
+    const arrived = this.ports.arrived(this.handle[slot]!) || ((gap <= CAR_ARRIVE_DISTANCE || kept) && hypot2(car.vx, car.vz) < CRAWL);
     if (arrived) {
       this.mode[slot] = PATROL_MODE.atScene;
       this.hooks.arrived(this.caseIndex[slot]!, car.x, car.z);
     } else if (seconds - this.since[slot]! > CAR_CHASE_GIVE_UP_SECONDS) this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
+  /** The riders get out at the station; a ride longer than `CONVEY_GIVE_UP_SECONDS` ends where the car can stop, and there it stands, whatever the traffic light says, until it is done with (`finishRide`). */
   private stepToStation(slot: number, seconds: number): void {
-    if (!this.ports.arrived(this.handle[slot]!) && seconds - this.since[slot]! <= CONVEY_GIVE_UP_SECONDS) return;
+    if (!this.ports.arrived(this.handle[slot]!)) {
+      if (seconds - this.since[slot]! <= CONVEY_GIVE_UP_SECONDS) return;
+      this.ports.setDriver(this.handle[slot]!, this.stopDriver);
+      if (!this.isStill(slot)) return;
+    }
     this.mode[slot] = PATROL_MODE.atStation;
     this.hooks.delivered(slot);
   }

@@ -244,8 +244,8 @@ export type OpenWorldPorts = {
   footAnchor(out: BodyMotion): boolean;
   /** The engine index of the car this browser's player drives, or got out of; -1 for none. */
   ownCarIndex(): number;
-  /** The look of the driver of car `car`, as it is drawn on every peer. */
-  playerLook(car: number): DriverLook;
+  /** The look player `actor` picked, as every peer draws him on foot (not the look of his car's driver: nobody drives it then). */
+  playerLook(actor: number): DriverLook;
   /** The host's car or shot struck this machine's walker: knocked limp, launched at (vx, vy, vz) m/s; false while that cannot be. */
   knockWalker(vx: number, vy: number, vz: number): boolean;
   /** The host's cable holds this machine's walker's body at `t`: he follows it. */

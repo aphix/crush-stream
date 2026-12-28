@@ -1,3 +1,5 @@
+import { detCos, detSin } from "../../kernel/physics-core.js";
+
 /** What traffic asks of the open world's sight field (`present/openworld-sight.ts`, which satisfies this shape; the ai layer cannot name it). */
 export type TrafficSight = {
   /** Seconds a thing stays drawn after no eye saw it. */
@@ -29,3 +31,19 @@ export type PeopleField = { readonly count: number; readonly x: Float32Array; re
 
 /** The bodies on foot the crowd makes room for (`CrowdWalkers` is one: the players, standing or lying, the foot cops and the medics), each of the first `count` there: a car stops for one on its way as for a person. */
 export type WalkerField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array };
+
+/** How far (m) ahead of (x, z) along `yaw` the nearest of `field` is (those not `shown` left out) that stands within `side` m of that line; `look` with none nearer. */
+export function clearAhead(field: WalkerField | null, shown: Uint8Array | null, x: number, z: number, yaw: number, look: number, side: number): number {
+  if (field === null) return look;
+  const forwardX = detSin(yaw);
+  const forwardZ = detCos(yaw);
+  let clear = look;
+  for (let index = 0; index < field.count; index++) {
+    if (shown !== null && shown[index] === 0) continue;
+    const dx = field.x[index]! - x;
+    const dz = field.z[index]! - z;
+    const ahead = dx * forwardX + dz * forwardZ;
+    if (ahead > 0 && ahead < clear && Math.abs(dx * forwardZ - dz * forwardX) <= side) clear = ahead;
+  }
+  return clear;
+}

@@ -35,6 +35,8 @@ import { EngineRigs } from "./engine-rigs.ts";
 import { SETTING_KEY } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
+/** The pad's let-go for the hook's first end (B). */
+const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad bit `readIntent` reads as Boost (0 if none), for a press shorter than a frame that only `pad.pressed` keeps. */
 const BOOST_PAD_BUTTON = boostPadButton();
 const BOOST_PAD_MASK = BOOST_PAD_BUTTON === null ? 0 : 1 << BOOST_PAD_BUTTON;
@@ -1018,8 +1020,9 @@ export abstract class EngineInput extends EngineRigs {
     return !this.race.fullUi;
   }
 
-  /** The tether's cut key (retract is read held, in `pollInput`): true when `e` was it, kept from the browser. */
+  /** The tether's cut key, and its let-go key while a first end is held (retract is read held, in `pollInput`): true when `e` was it, kept from the browser. */
   private tetherKey(e: KeyboardEvent): boolean {
+    if (e.code === TETHER_KEYS.letGo) return this.tether.letGo();
     if (e.code !== TETHER_KEYS.cut) return false;
     this.tether.cut();
     e.preventDefault();
@@ -1062,7 +1065,8 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
-    const hit = pad.pressed;
+    const letsGo = (pad.pressed & LET_GO_BUTTON) !== 0 && this.tether.letGo();
+    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTON : pad.pressed;
     if (hit === 0) return;
     if (this.onFoot.padPress(hit)) {
       this.emitHud();

@@ -148,6 +148,8 @@ const FIXED = 1 / FRAME_HZ;
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
 const LOD_RADIUS = 3.5;
+/** The right button up again within this long (ms) was a click, not an aim. */
+const RIGHT_CLICK_MS = 250;
 /** Projected sphere radius (CSS px) below which a car skins every 2nd / every 4th frame. */
 const LOD_SMALL_PX = 40;
 const LOD_TINY_PX = 20;
@@ -198,7 +200,11 @@ export class CrashEngine extends EngineGarage {
       if (this.race.active) {
         if (this.race.survival === survival && (!lobby || this.race.free)) {
           // A room hosted or joined from the solo open world takes its lobby over: the scene is the room's from here.
-          if (this.sceneId === "openworld") this.sceneId = "race";
+          if (this.sceneId === "openworld") {
+            this.sceneId = "race";
+            // The cars are the host's from here: a cable tied to one of the solo city's would hang on whichever stands in its place.
+            if (this.net.client) this.tether.clear();
+          }
           return;
         }
         this.setRace(false);
@@ -510,6 +516,7 @@ export class CrashEngine extends EngineGarage {
       actor: () => this.ownCar(),
       actorSlot: (actor) => this.openWorld.playerSlot(actor),
       actorAfoot: (actor) => this.openWorld.playerPlace(actor, _actorSpot),
+      actorHere: (actor) => this.netSeats.has(actor),
       guest: () => this.net.client,
       hostHolds: () => this.openWorld.hookHeld(),
       hostHoldAt: (out) => this.openWorld.hookHeldAt(out),
@@ -613,7 +620,7 @@ export class CrashEngine extends EngineGarage {
         getIn: (actor, car) => this.desk.getIn(actor, car),
         getOut: (actor, door) => this.desk.getOut(actor, door),
         hookFire: (actor, ray, sawPerson) => void this.tether.fireFor(actor, ray, sawPerson),
-        hookCut: (actor) => this.tether.cutFor(actor),
+        hookCut: (actor, heldOnly) => (heldOnly ? void this.tether.letGoFor(actor) : this.tether.cutFor(actor)),
         hookReel: (actor, on) => this.tether.reelFor(actor, on),
       },
       this.openWorld,
@@ -742,7 +749,7 @@ export class CrashEngine extends EngineGarage {
       footAnchor: (out) => this.onFoot.flow.active && this.bodyHost.motion(WALKER_SLOT, out),
       ownCarIndex: () => this.ownCar(),
       tethers: () => this.world.tethers,
-      playerLook: (car) => this.ragdolls.carDriverLook(car),
+      playerLook: (actor) => this.ragdolls.riderLook(actor),
       knockWalker: (vx, vy, vz) => this.onFoot.knocked(vx, vy, vz),
       dragWalker: (t) => this.onFoot.dragged(t),
       hookHold: (actor, out) => this.tether.heldPoint(actor, out),
@@ -848,6 +855,7 @@ export class CrashEngine extends EngineGarage {
         ensureCars: (count, bodyOf) => this.ensureCars(count, bodyOf),
         seated: (id) => id === this.race.self || this.netSeats.has(id) || this.desk.table.takenMask(id) !== 0,
         hasGuest: () => this.netSeats.size > 0,
+        roped: (id) => this.world.tethers.holdsCar(id),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
         markPolice: (from, count) => this.setPolice(from, count),
@@ -1040,6 +1048,9 @@ export class CrashEngine extends EngineGarage {
       clear: () => this.clearScene(),
       heardMeter: (i) => this.net.heard(i),
       afoot: (i) => this.awayCar() === i,
+      roped: (i) => this.world.tethers.pullsCar(i),
+      led: (i, out) => this.world.tethers.leadsCar(i, this.live(), out),
+      carStood: (car) => this.tether?.carStood(car),
       runsCars: () => !this.net.client,
     });
   }
@@ -1210,14 +1221,21 @@ export class CrashEngine extends EngineGarage {
   /** Fire and aim on the canvas (`OnFootArms`): the right button held aims; a left press fires at once while the mouse is captured (a free left click is the camera's `click`). */
   private readonly onArmsDown = (e: PointerEvent): void => {
     if (!this.onFoot.armed()) return;
-    if (e.button === 2) this.onFoot.arms.aim(true);
-    else if (e.button === 0 && this.mouseLook.on) this.onFoot.arms.press();
+    if (e.button === 2) {
+      this.aimedAt = e.timeStamp;
+      this.onFoot.arms.aim(true);
+    } else if (e.button === 0 && this.mouseLook.on) this.onFoot.arms.press();
     else if (e.button === 1 && this.onFoot.arms.weapon === "hook") this.tether.cut();
   };
   private readonly onArmsUp = (e: PointerEvent): void => {
-    if (e.button === 2) this.onFoot.arms.aim(false);
-    else if (e.button === 0) this.onFoot.arms.release();
+    if (e.button === 2) {
+      this.onFoot.arms.aim(false);
+      // A click, not an aim: it calls off the hook's first end.
+      if (e.type === "pointerup" && e.timeStamp - this.aimedAt < RIGHT_CLICK_MS) this.tether.letGo();
+    } else if (e.button === 0) this.onFoot.arms.release();
   };
+  /** When (ms, the event's clock) the right button last went down. */
+  private aimedAt = -Infinity;
   private readonly onArmsMenu = (e: Event): void => {
     if (this.onFoot.armed()) e.preventDefault();
   };
@@ -1367,7 +1385,7 @@ export class CrashEngine extends EngineGarage {
     const mine = kept < this.carCount && cars[kept] !== undefined ? kept : 0;
     this.openWorld.leaveRoom();
     this.loads.leaveRoom();
-    this.tether.cut();
+    this.tether.clear();
     // Both before the swap: a car is dressed by the slot it is in.
     this.dropLooks();
     this.race.takeOver(mine);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, withShowcaseKeys } from "./drive-keys.ts";
+import { driveKeys, footKeys, SHOWCASE_THROW_KEYS, withShowcaseKeys, withWheelExtras } from "./drive-keys.ts";
 import { boostPadButton } from "../vehicle/drive-input.ts";
 import { padButtonName } from "../vehicle/gamepad.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -79,6 +79,14 @@ describe("given the pad button the drive input binds to Boost", () => {
     must(button !== null, "a pad button boosts");
     const name = padButtonName("generic", button);
     expect(driveKeys(true, true).split(" · ").includes(`${name} boost`), `no "${name} boost" in: ${driveKeys(true, true)}`).toBeTruthy();
+  });
+});
+
+describe("given the key line at the wheel", () => {
+  it("when he tows by a cable, then it names the reel and the cut of the device in hand before the way out; with none out it does not", () => {
+    expect(withWheelExtras("W gas", false, 0, "Enter get out")).toBe("W gas · Enter get out");
+    expect(withWheelExtras("W gas", false, 1, "Enter get out")).toBe("W gas · ] (hold) reel the cable in · Del cut it · Enter get out");
+    expect(withWheelExtras("RT gas", true, 2, null)).toBe("RT gas · D-pad → (hold) reel the cable in · D-pad ← cut it");
   });
 });
 

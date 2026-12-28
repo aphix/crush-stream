@@ -2,6 +2,7 @@ import type { DriveInput } from "../../vehicle/car-drive.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
 import type { CarDriver } from "./patrol-cars.ts";
+import { clearAhead } from "../openworld-traffic/traffic-sight.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 /** A bare car's pace (m/s2, m/s), and how fast its nose turns at full lock above `STEER_SPEED_REFERENCE` m/s (rad/s). */
@@ -26,11 +27,15 @@ export class FakeStreet {
   readonly tripX: number[] = [];
   readonly tripZ: number[] = [];
   readonly tripDone: boolean[] = [];
+  /** The leased cars the traffic has towed or a player has taken, by handle. */
+  readonly gone = new Set<number>();
   /** How far short (m) of a point the next trip's kerb space stands. */
   kerbOffset = KERB_SPACE_OFFSET;
   readonly redirects: { handle: number; x: number; z: number }[] = [];
   /** Per car: the patrol car (its handle) its driver runs from, -1 when none. */
   readonly evading: number[] = [];
+  /** The people on the street: set `count` and their places. */
+  readonly people = { count: 0, x: new Float32Array(8), z: new Float32Array(8) };
   /** Where the next leased car appears. */
   leaseAt = { x: 0, z: 0, yaw: 0 };
   leases = 0;
@@ -69,6 +74,7 @@ export class FakeStreet {
 
   doorSpot(handle: number, out: DoorSpot): boolean {
     const car = this.snaps[handle]!;
+    if (!car.alive) return false;
     out.x = car.x + this.doorBeside;
     out.z = car.z;
     out.yaw = -Math.PI / 2;
@@ -80,6 +86,10 @@ export class FakeStreet {
 
   openDoor(handle: number, radians: number): void {
     this.doorRadians[handle] = radians;
+  }
+
+  lost(handle: number): boolean {
+    return this.gone.has(handle);
   }
 
   arrived(handle: number): boolean {
@@ -139,6 +149,10 @@ export class FakeStreet {
 
   driverOf(index: number): number {
     return this.residents[index] ?? -1;
+  }
+
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    return clearAhead(this.people, null, x, z, yaw, look, side);
   }
 
   step(dt: number): void {

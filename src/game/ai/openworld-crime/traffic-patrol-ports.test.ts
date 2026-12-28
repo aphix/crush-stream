@@ -12,8 +12,8 @@ const TRAFFIC_RESIDENT = 9;
 function fakeTraffic() {
   const calls: string[] = [];
   const occupied = new Set<number>();
-  const leased: LeasedCar = { index: PATROL_CAR_INDEX, arrived: false, driver: null, onCall: false };
-  const driven: LeasedCar = { index: TRAFFIC_CAR_INDEX, arrived: false, driver: null, onCall: false };
+  const leased: LeasedCar = { index: PATROL_CAR_INDEX, arrived: false, driver: null, onCall: false, lost: false };
+  const driven: LeasedCar = { index: TRAFFIC_CAR_INDEX, arrived: false, driver: null, onCall: false, lost: false };
   const sirens = (carIndex: number, on: boolean): void => void calls.push(`sirens ${carIndex} ${on}`);
   const traffic: TrafficApi = {
     parkingSpots: { count: 5, x: [0, 40, PATROL_START_DISTANCE, 200, 300], z: [0, 0, 0, 0, 0] },
@@ -40,6 +40,7 @@ function fakeTraffic() {
     },
     endEvade: (carIndex) => void calls.push(`endEvade ${carIndex}`),
     residentOf: (carIndex) => (carIndex === TRAFFIC_CAR_INDEX ? TRAFFIC_RESIDENT : -1),
+    clearOfPeople: (_x, _z, _yaw, look) => look,
   };
   return { traffic, calls, leased, driven, sirens, occupied };
 }

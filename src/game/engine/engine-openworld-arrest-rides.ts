@@ -1,6 +1,6 @@
 import { carDoorSpot, type DoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
-import { CRAWL } from "../ai/constants.ts";
+import { CAR_STANDING_SPEED } from "../ai/openworld-crime/crime-constants.ts";
 import type { Arrests } from "../ai/openworld-crime/arrests.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
@@ -43,7 +43,7 @@ export class ArrestRides {
 
   isStill(car: number): boolean {
     const live = this.cars()[car];
-    return live !== undefined && hypot2(live.velocity.x, live.velocity.z) < CRAWL;
+    return live !== undefined && hypot2(live.velocity.x, live.velocity.z) < CAR_STANDING_SPEED;
   }
 
   /** The door is drawn by what the cop at it is seen to do, the host's or this law's (`OpenWorldClientDoors`): two who set it had it flap. */

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hypot2 } from "../kernel/physics-core.js";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { idleDrive } from "../vehicle/car-drive.ts";
-import { NO_CAR_PICK } from "../match/look-data.ts";
+import { NO_CAR_PICK, NO_PERSON_PICK } from "../match/look-data.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -128,6 +128,19 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.getOut();
     rig.run(0.5);
     expect(JSON.stringify(ragdolls.carDriverLook(target)), "and still his once he is out of it").toBe(own);
+  });
+
+  it("when another player of the room is on foot, nobody at the wheel of his car, then he is drawn in the clothes he picked, not as the seed's driver of that car", () => {
+    const { engine } = rig;
+    const person = { ...NO_PERSON_PICK, shirt: 0x123456, mustache: true };
+    engine["wearLook"](1, { ...engine["looks"].data(), person });
+    expect(engine["desk"].table.driverOf(1), "control: nobody is at the wheel of his car").toBe(-1);
+    const drawn = { ...ownLook(NO_PERSON_PICK) };
+    world()["playersArt"]!.dressOf!(1, drawn);
+    engine["dropLooks"]();
+    const own = ownLook(person);
+    const clothes = ({ shirt, pants, hair, mustache, woman }: typeof own): string => [shirt, pants, hair, mustache, woman].join(" ");
+    expect(clothes(drawn), "how he is drawn").toBe(clothes(own));
   });
 
   it("when he is thrown from a car whose own driver wears the uniform, then the man thrown wears no uniform and is him", () => {

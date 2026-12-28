@@ -55,6 +55,7 @@ function tether(guest: boolean, nameHook: (civilian: number, slot: number, x: nu
     actor: () => HOST,
     actorSlot: () => -1,
     actorAfoot: () => true,
+    actorHere: () => true,
     guest: () => guest,
     hostHolds: () => false,
     hostHoldAt: () => false,

@@ -27,6 +27,8 @@ export type TrafficPorts = {
   seated(id: number): boolean;
   /** Whether another player is in the room, who draws the city himself and finds a resident's car by its body. */
   hasGuest(): boolean;
+  /** The hook has a cable on car `id`: it is towed or dragged, so it is neither put away nor stood elsewhere meanwhile. */
+  roped(id: number): boolean;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */

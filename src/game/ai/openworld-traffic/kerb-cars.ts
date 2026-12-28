@@ -4,7 +4,7 @@ import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import { rightX, rightZ } from "../../world/openworld/openworld-roads.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
-import { BOOKKEEPING_SECONDS, KERB_EVICT_MARGIN, KERB_JITTER_SIDE, KERB_JITTER_YAW, KERB_KEEP, KERB_REACH, PRIME_PASSES, SIGHT_RADIUS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, KERB_EVICT_MARGIN, KERB_JITTER_SIDE, KERB_JITTER_YAW, KERB_KEEP, KERB_REACH, OFF_SPACE_M, PRIME_PASSES, SIGHT_RADIUS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
 import { heldByHuman, RESIDENT_CAPACITY, spotBlocked, spotUnseen, STANDING, type TrafficContext } from "./traffic-ports.ts";
 import type { ParkedResidentCars } from "./traffic-sight.ts";
@@ -81,6 +81,15 @@ export class KerbCars {
     return slot < 0 ? -1 : this.first + slot;
   }
 
+  /** The car of `spot` is on the hook, or was dragged off by it: nobody drives off in it. */
+  dragged(spot: number): boolean {
+    const slot = this.slotOfSpot[spot]!;
+    if (slot < 0) return false;
+    const { ports, spots } = this.context;
+    const { x, z } = ports.cars()[this.first + slot]!.group.position;
+    return ports.roped(this.first + slot) || hypot2(x - spots.x[spot]!, z - spots.z[spot]!) > OFF_SPACE_M;
+  }
+
   /** The car in `spot` leaves it (a resident drives off in a car that stood there). */
   clearSpot(spot: number): void {
     const slot = this.slotOfSpot[spot]!;
@@ -114,7 +123,7 @@ export class KerbCars {
     let bestUnseen = false;
     for (let slot = 0; slot < this.size; slot++) {
       const car = ports.cars()[this.first + slot];
-      if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0 || car === undefined || car.driverOut !== null || heldByHuman(this.context, this.first + slot) || !this.wears(slot, body)) continue;
+      if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0 || car === undefined || car.driverOut !== null || heldByHuman(this.context, this.first + slot) || ports.roped(this.first + slot) || !this.wears(slot, body)) continue;
       const unseen = sight.unseenFor(this.context.sightBase + this.context.movers + slot, this.seconds) >= sight.hideGrace;
       const distance = hypot2(car.group.position.x - eyeX, car.group.position.z - eyeZ);
       if (best >= 0 && (bestUnseen ? !unseen || distance <= bestDistance : !unseen && distance <= bestDistance)) continue;
@@ -190,7 +199,8 @@ export class KerbCars {
     sight.observe(sightId, x, z, SIGHT_RADIUS, this.seconds);
     const wrecked = car.driverOut !== null || !car.deform.drivetrainAlive || car.group.matrixWorld.elements[5]! < FLIPPED_UP_Y;
     this.wreckedFor[slot] = wrecked ? this.wreckedFor[slot]! + passDt : 0;
-    if (this.heldUntil[slot]! > this.seconds) return;
+    if (ports.roped(id)) this.wreckedFor[slot] = 0;
+    if (this.heldUntil[slot]! > this.seconds || ports.roped(id)) return;
     const gone = this.wreckedFor[slot]! > TOW_SECONDS || (!sight.near(x, z, KERB_KEEP) && sight.unseenFor(sightId, this.seconds) >= sight.hideGrace);
     if (!gone) return;
     ports.putAway(id);
@@ -206,7 +216,7 @@ export class KerbCars {
     for (let slot = 0; slot < this.size; slot++) {
       if (this.spotOfSlot[slot]! < 0 || this.residentOfSlot[slot]! >= 0) continue;
       const car = ports.cars()[this.first + slot];
-      if (car === undefined) continue;
+      if (car === undefined || ports.roped(this.first + slot)) continue;
       const distance = this.distanceToEyes(car.group.position.x, car.group.position.z);
       if (distance <= limit || sight.unseenFor(this.context.sightBase + this.context.movers + slot, this.seconds) < sight.hideGrace) continue;
       const matches = body !== null && car.style.id === body;

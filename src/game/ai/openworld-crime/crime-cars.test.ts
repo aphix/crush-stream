@@ -34,6 +34,21 @@ describe("a red-light runner a cop sees is pursued and arrested", () => {
     expect(run.street!.leases, "no car left the pool").toBe(0);
   });
 
+  it("does not chase a player for the red light he ran in a cop's car he had just taken, no cop in sight (the car reported him itself)", () => {
+    const run = harness([0, 0, 0], { withCars: true });
+    const street = run.street!;
+    street.homeCars = 1;
+    runFor(run, 1);
+    expect(street.leases, "control: the cop's own car").toBe(1);
+    const taken = 0;
+    street.gone.add(taken);
+    street.tripX[taken] = Number.NaN;
+    street.snaps[taken]!.x = 110;
+    runFor(run, 0.5);
+    expect(run.scene.foot.copSees(110, 0, RED_LIGHT_SIGHT), "control: no cop within sight of the light").toBe(false);
+    expect(run.scene.reportRedLight(taken, 110, 0), "chased").toBe(false);
+  });
+
   it("lets the traffic have the car back and lets the patrol car go after the impound", () => {
     const { run, runner } = lightRun({ runnerSpeed: 12, resident: RUNNER_RESIDENT, traffic: true });
     run.scene.reportRedLight(runner, LIGHT_X, 0);

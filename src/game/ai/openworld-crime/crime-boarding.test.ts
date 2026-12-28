@@ -7,7 +7,7 @@ import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
 import { playerSubject } from "../civilians/civilian-constants.ts";
 import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
 import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_LINGER_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
+import { CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
 import { bustedResidents, harness, kerbCar, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
@@ -17,6 +17,8 @@ const [FIRST_FIGHTER, SECOND_FIGHTER] = [0, 1];
 const CRIME_X = 60;
 /** The one car of the street, by its place in the engine's list and as the law's first case car. */
 const CAR = 0;
+/** A street end (m, along x) no ride of these rows reaches. */
+const FAR_AWAY = 1e6;
 /** The longest any stage of an arrest by car takes in these rows (s). */
 const STAGE_LIMIT_SECONDS = 120;
 
@@ -117,6 +119,39 @@ describe("given a cop and his suspect at the driver's door of his patrol car", (
     expect(run.alighteds, "told as they started getting out, not again").toHaveLength(1);
     runFor(run, CAR_LINGER_SECONDS + 1);
     expect(streetOf(run).released, "the car is let go").toContain(CAR);
+  });
+
+  it("when the ride has not come to the station in a minute and a half, then the car stops first and stands until both are out of it (they got out of a moving car, and it left her sitting in the air)", () => {
+    const run = arrestWithCar();
+    const { table } = run.scene.foot;
+    runTo(run, SUBJECT_MODE.conveyed);
+    const street = streetOf(run);
+    street.tripX[CAR] = FAR_AWAY;
+    runUntil(run, CONVEY_GIVE_UP_SECONDS + 10, () => table.mode[0] === SUBJECT_MODE.alighting);
+    expect(table.mode[0], "they get out where it is").toBe(SUBJECT_MODE.alighting);
+    const { x, z } = street.snaps[CAR]!;
+    runFor(run, PAIR_SECONDS.alighting - 0.2);
+    expect(hypot2(street.snaps[CAR]!.x - x, street.snaps[CAR]!.z - z), "how far the car moved meanwhile").toBeLessThan(0.1);
+    expect(table.mode[0], "they are still at it").toBe(SUBJECT_MODE.alighting);
+    runFor(run, 0.4);
+    expect(table.mode[0], "and walk on when they are out").toBe(SUBJECT_MODE.escorted);
+  });
+
+  it.each([
+    ["the traffic has the car they ride in towed", false],
+    ["a player takes the wheel of the car they ride in", true],
+  ])("when %s, then they are on foot at once and walk on, and the car is let go a while after (they rode in it unseen until the ride's time was up)", (_what, stands) => {
+    const run = arrestWithCar();
+    const { table } = run.scene.foot;
+    runTo(run, SUBJECT_MODE.conveyed, 1);
+    const street = streetOf(run);
+    street.gone.add(CAR);
+    street.snaps[CAR]!.alive = stands;
+    runFor(run, 0.5);
+    expect(table.mode[0], "led on foot").toBe(SUBJECT_MODE.escorted);
+    expect(street.released, "not yet let go").not.toContain(CAR);
+    runFor(run, CAR_LINGER_SECONDS);
+    expect(street.released, "let go").toContain(CAR);
   });
 
   it("when she is taken out of the law's hands just after the car has driven off with her, then the car is let go a while after (it stood at the station for good: nobody was left to get out)", () => {

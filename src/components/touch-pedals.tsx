@@ -147,6 +147,7 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
         </div>
       ) : null}
       <div className="relative">
+        {foot.arms === null ? tether : null}
         <Button
           variant="ghost"
           aria-label={label}
@@ -172,12 +173,12 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
 }
 
 /** Easy's right thumb: the gas is automatic, so it holds Brake in the corner and Boost above it; braking ends a Boost. */
-function BrakeAndBoost({ engine, bail, gasOn, foot, mirror, onBrake, onArm }: Pick<HudProps, "engine"> & { bail: boolean; gasOn: boolean; foot: FootHud | null; mirror: boolean; onBrake: (down: boolean) => void; onArm: () => void }) {
+function BrakeAndBoost({ engine, bail, gasOn, foot, mirror, tether, onBrake, onArm }: Pick<HudProps, "engine"> & { bail: boolean; gasOn: boolean; foot: FootHud | null; mirror: boolean; tether: ReactNode; onBrake: (down: boolean) => void; onArm: () => void }) {
   return (
     <div className="flex flex-col items-end gap-2">
       <AutoGasLight on={gasOn} />
       <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse")}>
-        <OnFootTap engine={engine} foot={foot} mirror={mirror} className={SIZE.button} />
+        <OnFootTap engine={engine} foot={foot} mirror={mirror} className={SIZE.button} tether={tether} />
         <BoostHold engine={engine} bail={bail} />
       </div>
       <Pedal
@@ -244,7 +245,7 @@ export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, d
   gasOn: boolean;
   /** Where getting out (or back in) is offered: the Out / In tap is drawn. */
   foot: FootHud | null;
-  /** The hook's Reel and Cut (`TetherTouch`), which stand beside the on-foot column. */
+  /** The hook's Reel and Cut (`TetherTouch`), which stand beside the on-foot column, and at the wheel beside Out. */
   tether: ReactNode;
   onThumb: (gas: number, brake: number) => void;
   onArm: () => void;
@@ -261,7 +262,7 @@ export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, d
           <PedalStrip engine={engine} onThumb={onThumb} onArm={onArm} />
         </div>
       ) : null}
-      {canDrive && layout.right === "brake" ? <BrakeAndBoost engine={engine} bail={bail} gasOn={gasOn} foot={foot} mirror={mirror} onBrake={(down) => onThumb(0, down ? 1 : 0)} onArm={onArm} /> : null}
+      {canDrive && layout.right === "brake" ? <BrakeAndBoost engine={engine} bail={bail} gasOn={gasOn} foot={foot} mirror={mirror} tether={tether} onBrake={(down) => onThumb(0, down ? 1 : 0)} onArm={onArm} /> : null}
       {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={cn(discButton, dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT))} tether={tether} /> : null}
       <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse", SIZE.slot, footAlone && "phone-landscape:min-h-0", !disc && "phone-landscape:hidden")}>
         {driving && disc ? <DiscButtons engine={engine} bail={bail} /> : null}
