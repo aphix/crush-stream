@@ -421,25 +421,28 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     expect(clear, "metres between any two at their nearest").toBeGreaterThan(0.2);
   });
 
-  it("when it has backed down the shut street past where its trip began, found no room to turn and goes on again, then it stops behind a car that has come to stand before it meanwhile", () => {
-    const { route, car } = newTrip();
-    const tripX = car.group.position.x;
-    const shutX = tripX + 26;
-    car.stand(shutX - 7.5, LANE_Z, Math.PI / 2);
-    const across = [standing(CAR_ID + 1, shutX, LANE_Z), standing(CAR_ID + 3, shutX, ONCOMING_Z, -Math.PI / 2)];
-    // People all along the other lane: it can turn nowhere.
-    const PEOPLE = 14;
-    driver.people = { count: PEOPLE, x: Float32Array.from({ length: PEOPLE }, (_, at) => shutX - 8 - 5 * at), z: new Float32Array(PEOPLE).fill(ONCOMING_Z), shown: new Uint8Array(PEOPLE).fill(1) };
-    let now = 0;
-    let backed = false;
-    for (; now < 240 && !(backed && !driver.back.isBusy(CAR_ID)); now += STEP_SECONDS) {
-      driveAmong(route, car, across, STEP_SECONDS, now);
-      backed ||= driver.back.isBusy(CAR_ID);
+  it("when a hothead stands before cars nobody drives in both lanes and a careful driver behind them, then the hothead turns where he is as soon as he has had enough: he does not take the other for one who comes through", () => {
+    const ONCOMING_ID = CAR_ID + 2;
+    const { route, car, stander } = heldUp(MID_STREET_X);
+    const westRoute = westTrip();
+    const west = new KinematicCar();
+    west.stand(MID_STREET_X + 7.5, ONCOMING_Z, -Math.PI / 2);
+    driver.back.temper[CAR_ID] = 1;
+    driver.back.temper[ONCOMING_ID] = 0;
+    const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander, standing(CAR_ID + 3, MID_STREET_X, ONCOMING_Z, -Math.PI / 2)] as const;
+    const startX = car.group.position.x;
+    let waited = 0;
+    let backed = 0;
+    for (; waited < 120 && Math.sin(car.yaw) > -0.7; waited += STEP_SECONDS) {
+      car.snapshot(CAR_ID, snaps[0]);
+      west.snapshot(ONCOMING_ID, snaps[1]);
+      car.run(driver.think(snaps[0], route, sedan, snaps, waited, STEP_SECONDS, false), STEP_SECONDS);
+      west.run(driver.think(snaps[1], westRoute, sedan, snaps, waited, STEP_SECONDS, false), STEP_SECONDS);
+      backed = Math.max(backed, startX - car.group.position.x);
     }
-    expect(car.group.position.x, "control: it backed past where its trip began").toBeLessThan(tripX);
-    const seen = driveAmong(route, car, [standing(CAR_ID + 2, car.group.position.x + 9, LANE_Z), ...across], 6, now);
-    expect(seen.clear, "metres to the car before it at the nearest").toBeGreaterThan(0.2);
-    driver.people = null;
+    expect(west.speed, "control: the careful one stands there still").toBeLessThan(0.3);
+    expect(waited, "seconds until he had turned").toBeLessThan(GIVE_UP.hothead + 8);
+    expect(backed, "metres he backed first").toBeLessThan(5);
   });
 
   it("when it stands side by side with an oncoming car, each behind a car nobody drives and in the other's way round, then one of the two backs off and turns round", () => {
@@ -450,7 +453,7 @@ describe("given a car on its trip held up by a car that stands in its lane and w
     const west = new KinematicCar();
     west.stand(MID_STREET_X - 7.5, ONCOMING_Z, -Math.PI / 2);
     const snaps = [blankAiCar(CAR_ID), blankAiCar(ONCOMING_ID), stander, standing(CAR_ID + 3, MID_STREET_X - 15, ONCOMING_Z, -Math.PI / 2)] as const;
-    const turned = (): boolean => driver.back.hasTurned(CAR_ID) || driver.back.hasTurned(ONCOMING_ID);
+    const turned = (): boolean => Math.sin(car.yaw) < -0.7 || Math.sin(west.yaw) > 0.7;
     let clear = Infinity;
     let waited = 0;
     for (; waited < 120 && !turned(); waited += STEP_SECONDS) {
