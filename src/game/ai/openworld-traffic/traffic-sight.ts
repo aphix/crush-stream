@@ -23,8 +23,8 @@ type DriveLegs = { count: number; resident: Int32Array; fromPlace: Int32Array; t
 /** Residents' cars standing at a place's kerb (those not on a drive leg), filled by the society each tick. */
 export type ParkedResidentCars = { count: number; resident: Int32Array; place: Int32Array };
 
-/** What the society tells traffic of its residents' cars. */
-export type CommuterFeed = { legs: DriveLegs; parked: ParkedResidentCars };
+/** What the society tells traffic of its residents' cars; `aboard`: who sits in which seat of whose car (absent: nobody is known). */
+export type CommuterFeed = { legs: DriveLegs; parked: ParkedResidentCars; aboard?: { at(owner: number, seat: number): number } };
 
 /** The people on the streets, as the crowd draws them (`CrowdPoses` is one): a car stops for any shown one on its way. */
 export type PeopleField = { readonly count: number; readonly x: Float32Array; readonly z: Float32Array; readonly shown: Uint8Array };

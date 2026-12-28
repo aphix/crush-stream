@@ -89,11 +89,12 @@ describe("given a day in twenty-four cities of a desktop's population, a player 
   });
 
   // mutation: sed -i 's/^const QUIET_SPAN_SECONDS = 240;/const QUIET_SPAN_SECONDS = 2400;/' src/game/ai/civilians/street-fights.ts
-  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in eight to twelve minutes of the hours people are up", () => {
+  it("when nobody pushes anybody, then residents come to blows by themselves, one fight in eight to twelve minutes of the hours people are up, give or take the scatter of the count", () => {
     const count = all.filter((fight) => fight.hour >= AWAKE_FROM_HOUR).length;
-    const minutes = (SEEDS * DAY_SECONDS * (1 - AWAKE_FROM_HOUR / HOURS_PER_GAME_DAY)) / 60 / count;
-    expect(minutes, `minutes a fight (${count} fights)`).toBeGreaterThan(8);
-    expect(minutes, `minutes a fight (${count} fights)`).toBeLessThan(12);
+    const minutes = (SEEDS * DAY_SECONDS * (1 - AWAKE_FROM_HOUR / HOURS_PER_GAME_DAY)) / 60;
+    // A count scatters by its own square root: eight samples of 24 cities each had 28 to 51 fights, a fight in 9.9 minutes over all of them.
+    expect(minutes / (count - Math.sqrt(count)), `minutes a fight (${count} fights)`).toBeGreaterThan(8);
+    expect(minutes / (count + Math.sqrt(count)), `minutes a fight (${count} fights)`).toBeLessThan(12);
   });
 
   // mutation: sed -i 's/^const ONLOOKER_FARTHEST = 70;/const ONLOOKER_FARTHEST = 700;/' src/game/ai/civilians/street-fights.ts

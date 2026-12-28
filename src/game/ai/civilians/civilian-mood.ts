@@ -1,3 +1,4 @@
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
@@ -16,9 +17,11 @@ import {
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
 import { goesByBus } from "./society-bus.ts";
+import { carSeatOf } from "./society-cars.ts";
 import {
   BUS_WORD,
   DRIVING_WORD,
+  RIDING_WORD,
   EVENT_CODE,
   KIND_WORDS,
   MOOD,
@@ -88,7 +91,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
-  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : carSeatOf(state, resident) === SEAT_DRIVER ? DRIVING_WORD : RIDING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   const group = groupOf(state, resident);
   const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
   // A fight holds the walk she was on: its place is not where she fights.
@@ -186,6 +189,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.complained: return `called the police about ${packedNameText(subject)}'s noise`;
     case EVENT_CODE.toldToGoHome: return "was sent home by the police";
     case EVENT_CODE.embarrassed: return "would rather not think about last night";
+    case EVENT_CODE.pulledFromCar: return "was pulled out of the car in the road";
+    case EVENT_CODE.leftCar: return "left the car in the road and ran";
     default: return "";
   }
 }

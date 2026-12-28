@@ -108,15 +108,17 @@ export const PURPOSES = {
   // CityServices
   sweep: { about: "sweeps the streets, a job", label: "sweeping the street", log: "swept the street to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#sweepOn"] },
   // NightLife
-  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
-  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
-  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
-  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}breakUp`] },
+  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
+  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
+  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
+  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}breakUp`] },
   race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}callItANight`] },
   // LifeCycle
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
-  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
+  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
   funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
+  // Riders
+  lift: { about: "gives friends a lift home", label: "a lift home for friends", log: "gave a friend a lift to", mood: M.happy, outdoor: true, drive: true, crime: C.none, launch: ["ai/civilians/society-lifts.ts#driveOn"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -218,6 +220,11 @@ export const EVENT_KINDS = {
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
   // NeedleSay
   idea: { about: "someone will act on an idea at her next decision", remark: null, brain: ["ai/civilians/society-ideas.ts#ideaOf"] },
+  // Hands
+  outOfCar: { about: "someone was put out of a car, or left it in the road", remark: "someone being pulled out of a car", brain: ["ai/civilians/society-out-of-car.ts#applyOutOfCar", `${ALARM}alarmAt`] },
+  outWay: { about: "the walk node someone out of a car makes for", remark: null, brain: SECOND_PARTY },
+  // PeopleMotion
+  shotInCar: { about: "how somebody in a car who was shot at is: well, ducked, fleeing or slumped", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -308,6 +315,9 @@ export const LOG_EVENTS = {
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
   // NeedleSay
   onWhim: { about: "did something on a whim", mood: M.happy, stress: -0.05 },
+  // Hands
+  pulledFromCar: { about: "was pulled out of the car in the road", mood: M.angry, stress: 0.35 },
+  leftCar: { about: "left the car in the road and ran", mood: M.worried, stress: 0.35 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */

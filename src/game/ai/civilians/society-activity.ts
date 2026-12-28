@@ -43,11 +43,13 @@ import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interio
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
+import { getOutTick, satTick } from "./society-cars.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -688,18 +690,24 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
     const byBus = goesByBus(state, resident);
     if (byBus && readBusStop(state, resident, seconds, leaveSeconds, parkSeconds, out)) return;
-    const gotInSeconds = leaveSeconds - ACTIVITY_SECONDS.carIn;
-    const gotOutSeconds = parkSeconds + ACTIVITY_SECONDS.carOut;
-    if (!byBus && seconds >= gotInSeconds && seconds < leaveSeconds) {
+    const satSeconds = byBus ? leaveSeconds : satTick(state, resident) / DECISION_HZ;
+    const gotInSeconds = satSeconds - ACTIVITY_SECONDS.carIn;
+    const opensSeconds = byBus ? parkSeconds : getOutTick(state, resident) / DECISION_HZ;
+    const gotOutSeconds = opensSeconds + ACTIVITY_SECONDS.carOut;
+    if (!byBus && seconds >= gotInSeconds && seconds < satSeconds) {
       out.code = ACTIVITY.carIn;
       out.sinceSeconds = seconds - gotInSeconds;
-      out.leftSeconds = leaveSeconds - seconds;
+      out.leftSeconds = satSeconds - seconds;
       return;
     }
-    if (seconds >= leaveSeconds && seconds < parkSeconds) return;
-    if (!byBus && seconds >= parkSeconds && seconds < gotOutSeconds) {
+    // On the bench already while the one in front gets in at her door, or still while he gets out at it.
+    if (seconds >= satSeconds && seconds < opensSeconds) {
+      out.hidden = true;
+      return;
+    }
+    if (!byBus && seconds >= opensSeconds && seconds < gotOutSeconds) {
       out.code = ACTIVITY.carOut;
-      out.sinceSeconds = seconds - parkSeconds;
+      out.sinceSeconds = seconds - opensSeconds;
       out.leftSeconds = gotOutSeconds - seconds;
       return;
     }
@@ -745,6 +753,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   const tick = seconds * DECISION_HZ;
   if ((ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
+  if (isOutOfCar(state, resident, seconds)) {
+    readOutOfCar(state, resident, seconds, out);
+    return;
+  }
   scratch.clock = seconds;
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;

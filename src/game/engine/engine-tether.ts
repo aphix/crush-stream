@@ -331,7 +331,7 @@ export class TetherDirector {
   }
 
   /** Cables alive that this machine's player fired. */
-  private cablesOut(): number {
+  cablesOut(): number {
     if (this.host.guest()) return this.host.hostCables();
     const { tethers } = this.host;
     const local = this.host.actor();

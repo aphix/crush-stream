@@ -4,6 +4,7 @@ import { carDoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import type { Bonnets, DriverDoors } from "../ai/civilians/crowd-placing.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { usesFarDoor } from "../ai/civilians/society-cars.ts";
 import { residentBody, residentCarPose, type ResidentCarPose } from "../ai/openworld-traffic/traffic-look.ts";
 import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -96,7 +97,7 @@ function isDoorSpace(spots: ParkingSpots, door: Pick<Place, "doorX" | "doorZ">, 
 }
 
 /**
- * Where the driver's door of a resident's car is, for the crowd's people getting in or out (`CAR_DOOR`): the car is its owner's (`carOwner`, who may be a housemate of the one at the door) standing in a space near the kerb of the owner's
+ * Where the door of a resident's car she uses is, the driver's or the one across for a seat on that side, for the crowd's people getting in or out (`CAR_DOOR`): the car is its owner's (`carOwner`, who may be a housemate of the one at the door) standing in a space near the kerb of the owner's
  * `carPlace` before the trip leaves (getting in) or `carTo` once it is parked (getting out). `pose` starts as the brain's own pick of the space (`residentSpotAt`, a pure function); `carThere` may write the space her car stands in
  * instead, but only one of the four spaces by her door (the set a client searches too). No clip is placed where `carThere` says her car does not stand.
  */
@@ -111,7 +112,7 @@ export function makeDriverDoors(places: readonly Pick<Place, "doorX" | "doorZ">[
     if (!residentCarPose(spots, door.doorX, door.doorZ, owner, groundAt, car)) return false;
     if (!carThere(owner, car, door)) return false;
     if (!isDoorSpace(spots, door, spotAt(spots, car.x, car.z, car.yaw))) return false;
-    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle], out);
+    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle], out, usesFarDoor(state, resident));
     out.feetY = groundAt(out.x, out.z);
     return true;
   };

@@ -1,6 +1,6 @@
 /** Where the player is in the get out, walk, get in cycle; `arrested`: the law has him (open world), and nothing he presses acts until it sets him down. */
 export type OnFootPhase = "inCar" | "exiting" | "onFoot" | "entering" | "arrested";
-export type OnFootRefusal = "tooFast" | "doorBlocked" | "noCarInReach" | "busy";
+export type OnFootRefusal = "tooFast" | "doorBlocked" | "noCarInReach" | "busy" | "locked" | "holdsOn" | "stopping";
 /** What one press or tick changed, for the engine to act on. */
 export type OnFootStep = "none" | "exitStarted" | "standing" | "enterStarted" | "seated" | "refused";
 

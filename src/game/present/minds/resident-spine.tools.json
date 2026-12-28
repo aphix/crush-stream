@@ -1023,6 +1023,48 @@
     }
   },
   {
+    "name": "event_outOfCar",
+    "description": "someone was put out of a car, or left it in the road. Applied by ai/civilians/society-out-of-car.ts#applyOutOfCar, ai/civilians/society-alarm.ts#alarmAt.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_outWay",
+    "description": "the walk node someone out of a car makes for. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
     "parameters": {
@@ -1088,6 +1130,27 @@
   {
     "name": "event_serviceOut",
     "description": "the bus or the rubbish truck came to grief. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_shotInCar",
+    "description": "how somebody in a car who was shot at is: well, ducked, fleeing or slumped.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1437,7 +1500,7 @@
   },
   {
     "name": "purpose_homeward",
-    "description": "the way home: walks home from an evening or a meal out (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#breakUp.",
+    "description": "the way home: walks home from an evening or a meal out (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#breakUp.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1470,6 +1533,22 @@
   {
     "name": "purpose_kowalskiBroom",
     "description": "chasing the cat off with a broom: Halina Kowalski chases Biscuit the cat off with a broom (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_lift",
+    "description": "a lift home for friends: gives friends a lift home (ends standing outdoors, may take the car). Launched by ai/civilians/society-lifts.ts#driveOn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1517,7 +1596,7 @@
   },
   {
     "name": "purpose_mealOut",
-    "description": "a meal out with the family: the household eats out together (ends at a door, on foot). Launched by ai/civilians/society-invitations.ts#takeHouseholdOut.",
+    "description": "a meal out with the family: the household eats out together (ends at a door, may take the car). Launched by ai/civilians/society-invitations.ts#takeHouseholdOut.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1549,7 +1628,7 @@
   },
   {
     "name": "purpose_meetUp",
-    "description": "meeting friends: waits at a door for the friends she is going out with (ends standing outdoors, on foot). Launched by ai/civilians/society-outings.ts#goToMeeting.",
+    "description": "meeting friends: waits at a door for the friends she is going out with (ends standing outdoors, may take the car). Launched by ai/civilians/society-outings.ts#goToMeeting.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1581,7 +1660,7 @@
   },
   {
     "name": "purpose_nightOut",
-    "description": "a night out with friends: an evening out with friends (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#setOut, ai/civilians/society-outings.ts#leadOn.",
+    "description": "a night out with friends: an evening out with friends (ends at a door, may take the car). Launched by ai/civilians/society-outings.ts#setOut, ai/civilians/society-outings.ts#leadOn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1725,7 +1804,7 @@
   },
   {
     "name": "purpose_schoolRun",
-    "description": "bringing a child to school: brings a child to school (ends standing outdoors, on foot). Launched by ai/civilians/society-duties.ts#goToSchool, ai/civilians/society-duties.ts#fetchFromSchool.",
+    "description": "bringing a child to school: brings a child to school (ends standing outdoors, may take the car). Launched by ai/civilians/society-duties.ts#goToSchool, ai/civilians/society-duties.ts#fetchFromSchool.",
     "parameters": {
       "type": "object",
       "properties": {
