@@ -137,9 +137,10 @@ describe("given a page drawn by WebGL and a room's link", () => {
     browser.hasAdapter = true;
     openPage("");
     page = await bootPage(RENDERER.webgl);
-    vi.spyOn(page.engine.net, "join").mockImplementation((room) => void joined.push(room));
   });
   beforeEach(() => {
+    // Every row starts with the spies of the one before taken off (`restoreMocks`).
+    vi.spyOn(page.engine.net, "join").mockImplementation((room) => void joined.push(room));
     page.built.length = 0;
     page.refusals.length = 0;
     joined.length = 0;

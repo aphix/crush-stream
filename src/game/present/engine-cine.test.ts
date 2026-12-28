@@ -791,7 +791,7 @@ describe("given a shot WebGPU draws that watches a car at 30 m/s while the seat'
     const camera = new THREE.PerspectiveCamera();
     const view = new ChaseCamera(camera, element(), new DriverSeat(), blankPad(), calm, { at: () => -1, choose() {} });
     const fx = { sparks: new SparkSystem(scene), fountains: new FountainSystem(scene), glass: new GlassDotSystem(scene), witness: new Witness() };
-    const cine = new Cinematics(shaderRenderer(element()), scene, view, fx, 2, calm, () => {});
+    const cine = new Cinematics(Object.assign(shaderRenderer(element()), { render() {} }), scene, view, fx, 2, calm, () => {});
     cine.setTier("minimal");
     const drawn: number[] = [];
     vi.spyOn(cine.post, "render").mockImplementation(() => void drawn.push(cine.post.pace));
