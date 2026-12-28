@@ -4,7 +4,6 @@ import {
   HISTORY_FIELD,
   HISTORY_FIELDS,
   LOG_LINES,
-  NEED,
   NEED_COUNT,
   NEVER_TICK,
   RESIDENT_FLOAT_STRIDE,
@@ -52,11 +51,11 @@ const WHEREABOUTS: readonly Whereabouts[] = [
 ];
 
 /** The day's news by the life log's codes; the dead are counted apart, since they keep no log. */
-const TODAY: readonly { label: string; code: number }[] = [
+const TODAY: readonly { label: string; code: number; also?: number }[] = [
   { label: "born", code: EVENT_CODE.born },
   { label: "moved in", code: EVENT_CODE.arrived },
   { label: "got a job", code: EVENT_CODE.gotJob },
-  { label: "lost a job", code: EVENT_CODE.fired },
+  { label: "lost a job", code: EVENT_CODE.fired, also: EVENT_CODE.sackedAway },
   { label: "promoted", code: EVENT_CODE.promoted },
   { label: "retired", code: EVENT_CODE.retired },
 ];
@@ -137,7 +136,7 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
     needs: NEED_LABELS.map((label, need) => ({ label, level: Math.round((sums[need]! / Math.max(1, alive)) * 100) / 100 })),
     moods: highest(moods, MOOD_WORDS),
     chosen: highest(tally.chosen, PURPOSE_LABELS),
-    today: [...TODAY.map(({ label, code }) => ({ label, count: tally.today[code]! })), { label: "died", count: tally.dead.size }],
+    today: [...TODAY.map(({ label, code, also }) => ({ label, count: tally.today[code]! + (also === undefined ? 0 : tally.today[also]!) })), { label: "died", count: tally.dead.size }],
     events: tally.latest.map(({ resident, tick: at, code, subject }) => `${clockAt(state, at)} ${residentNameText(state, resident)} ${historyText(state, code, subject)}`),
     needle,
   };
