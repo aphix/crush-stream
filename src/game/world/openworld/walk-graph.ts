@@ -34,7 +34,7 @@ export const SECTOR = {
   // Tenants: an artist's studio, the club, the card room, the house with the red lamp, the shelter.
   art: "art",
   club: "club",
-  cards: "cards",
+  cards: "cardRoom",
   redLamp: "redLamp",
   shelter: "shelter",
 } as const;

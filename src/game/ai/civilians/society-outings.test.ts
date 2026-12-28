@@ -109,7 +109,9 @@ describe("given three friends who have agreed to play games at the home of one o
     });
     expect(flickers, "ticks they played by a flickering window").toBeGreaterThan(2 * TICKS_PER_GAME_HOUR);
     expect(hourOfDay(last, state.startHour), "the hour they stopped").toBeLessThan(4);
-    expect(seenAtHome(state, state.nextTick), "the window and the steps afterwards").toEqual([SIGN.none, SIGN.pizzaBoxes]);
+    const [window, steps] = seenAtHome(state, state.nextTick);
+    expect(window, "the window afterwards").toBe(SIGN.none);
+    expect(steps, "the steps afterwards").toBe(SIGN.pizzaBoxes);
     for (const friend of friends) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
   });
 });

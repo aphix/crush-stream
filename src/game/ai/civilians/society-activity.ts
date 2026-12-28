@@ -170,13 +170,15 @@ type DoorStay = { readonly along: number; readonly spread: number; readonly out:
 /** How far (m) along a front from its door somebody with no home lies or sits: the signs `bedroll` and `crate` are drawn there. */
 const PITCH_ALONG = 1.5;
 const PITCH_OUT = 0.45;
+/** The top (m) of the crate somebody sits on. */
+const CRATE_TOP = 0.42;
 
 const DOOR_STAYS: Readonly<Record<number, DoorStay | undefined>> = {
   [PURPOSE.clubQueue]: { along: 1.2, spread: 3, out: 0.6, looks: LOOKS.along, code: ACTIVITY.idle, top: 0 },
   [PURPOSE.knock]: { along: 0, spread: 0, out: 0.6, looks: LOOKS.door, code: ACTIVITY.idle, top: 0 },
   [PURPOSE.keepDoor]: { along: 0.75, spread: 0, out: 0.35, looks: LOOKS.street, code: ACTIVITY.idle, top: 0 },
   [PURPOSE.sleepRough]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.along, code: ACTIVITY.asleep, top: 0.12 },
-  [PURPOSE.askChange]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.street, code: ACTIVITY.sit, top: 0.42 },
+  [PURPOSE.askChange]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.street, code: ACTIVITY.sit, top: CRATE_TOP },
   [PURPOSE.leftovers]: { along: 0.9, spread: 1.2, out: 0.7, looks: LOOKS.door, code: ACTIVITY.idle, top: 0 },
 };
 
