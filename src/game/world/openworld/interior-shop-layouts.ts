@@ -94,7 +94,7 @@ export function layoutBarber(d: Draft): void {
 
 /** The pizza place's booths stand along both side walls, `BOOTH_BENCH` m from a table's middle to a bench's. */
 const BOOTHS = [2.9, 5.1] as const;
-const BOOTH_ACROSS = 4.5;
+const BOOTH_ACROSS = 4.45;
 const BOOTH_BENCH = 0.8;
 const PIZZA_COUNTER = 8.1;
 const PIZZA_BACK_WALL = 12.2;
@@ -103,9 +103,9 @@ const PIZZA_BACK_WALL = 12.2;
 export function layoutPizza(d: Draft): void {
   for (const side of [-1, 1]) {
     for (const deep of BOOTHS) {
-      d.put("table", 0, deep, side * BOOTH_ACROSS, toStreet, { width: 1.1, depth: 0.7 });
-      d.put("bench", 0, deep - BOOTH_BENCH, side * BOOTH_ACROSS, toBack, { width: 1.25 });
-      d.put("bench", 0, deep + BOOTH_BENCH, side * BOOTH_ACROSS, toStreet, { width: 1.25 });
+      d.put("table", 0, deep, side * BOOTH_ACROSS, toStreet, { width: FURNISHING.bench.width, depth: 0.7 });
+      d.put("bench", 0, deep - BOOTH_BENCH, side * BOOTH_ACROSS, toBack);
+      d.put("bench", 0, deep + BOOTH_BENCH, side * BOOTH_ACROSS, toStreet);
       d.lamp(0, deep, side * BOOTH_ACROSS);
     }
   }

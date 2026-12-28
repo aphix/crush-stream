@@ -260,7 +260,7 @@ const COFFEE_BACK_LENGTH = 2.6;
 export function layoutCoffee(d: Draft): void {
   for (const across of [-1.65, 1.65]) {
     d.put("counter", 0, 0.55, across, toBack, { width: 1.5, depth: 0.4, height: 1.05 });
-    for (const seat of [-0.4, 0.4]) d.put("stool", 0, 1.2, across + seat, toStreet);
+    for (const seat of [-0.4, 0.4]) d.put("stool", 0, 1.33, across + seat, toStreet);
     d.lamp(0, 0.9, across);
   }
   for (const across of [-1.6, 1.6]) {
@@ -300,7 +300,7 @@ export function layoutBar(d: Draft): void {
   d.put("counter", 0, 7, -3.8, toRight, { width: 7.5, serves: true, serveAt: -3.3 });
   for (const deep of [4, 5.5, 7, 8.5, 10]) d.lamp(0, deep, -3.8);
   d.lamp(0, 7, left + 0.6);
-  for (let stool = 0; stool < 8; stool++) d.put("stool", 0, 4.3 + stool * 0.85, -3, toLeft);
+  for (let stool = 0; stool < 8; stool++) d.put("stool", 0, 4.3 + stool * 0.85, -2.87, toLeft);
   for (const deep of [4.6, 7.4]) {
     for (const across of [0.3, 2.5]) {
       d.put("table", 0, deep, across, toStreet);
@@ -311,7 +311,7 @@ export function layoutBar(d: Draft): void {
   }
   const stair = serviceStair(d, 1);
   for (const booth of [9.9, 12.1]) {
-    d.put("table", 0, booth, BAR_BOOTHS_ACROSS, toStreet);
+    d.put("table", 0, booth, BAR_BOOTHS_ACROSS, toStreet, { width: FURNISHING.bench.width });
     d.put("bench", 0, booth - 0.8, BAR_BOOTHS_ACROSS, toBack);
     d.put("bench", 0, booth + 0.8, BAR_BOOTHS_ACROSS, toStreet);
   }
@@ -353,7 +353,7 @@ function layoutDeskRoom(d: Draft, backDeep: number, backDesks: readonly number[]
   const stair = serviceStair(d, -1);
   for (const [row, deep] of [7.4, backDeep].entries()) {
     for (const across of row === 0 ? OFFICE_FRONT_DESKS : backDesks) {
-      d.put("desk", 0, deep, across, toBack);
+      d.put("desk", 0, deep, across, toStreet);
       d.put("deskChair", 0, deep - 0.75, across, toBack);
     }
   }
@@ -415,8 +415,8 @@ const SCHOOL_FIRST_ROW = 2.75;
 const SCHOOL_ROW_PITCH = 1.2;
 const SCHOOL_ROWS = 6;
 const SCHOOL_COLUMNS = [-2.6, 0.4, 3.4] as const;
-const SCHOOL_DESK = { width: 1.28, depth: 0.45, height: 0.7 } as const;
-const SCHOOL_CHAIR_OFF = 0.45;
+const SCHOOL_DESK = { width: 1.4, depth: 0.45, height: 0.7 } as const;
+const SCHOOL_CHAIR_OFF = 0.6;
 /** The teacher's desk and the blackboard's wall (m deep). */
 const TEACHER_DESK = 11.2;
 const BLACKBOARD_WALL = 12.6;
