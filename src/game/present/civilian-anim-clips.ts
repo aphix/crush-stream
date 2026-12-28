@@ -467,8 +467,8 @@ const CAR_OUT_LED: ClipSpec = {
   ],
 };
 
-/** The phone held at her ear: the fingertip beside the temple (m, her frame: out from the middle line, up, ahead), the other hand held across her waist (m). */
-export const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
+/** The phone held at her ear: the fingertip beside the temple (m, her frame: out from the middle line, up, ahead), the wrist turned this far (rad): the screen is to her ear and the phone's edge is seen past the hand; the other hand held across her waist (m). */
+export const EAR = { out: 0.2, up: 1.65, ahead: 0.03, turn: -0.6 } as const;
 const WAIST_HAND = { out: -0.05, up: 1, ahead: 0.3 } as const;
 
 /** Standing on the phone: the main hand to her ear, the other arm across her waist, a glance at what she is calling about now and then. */
@@ -482,6 +482,7 @@ const PHONE_CALL: ClipSpec = {
     hold(armPart(MAIN, "handOut"), EAR.out),
     hold(armPart(MAIN, "handY"), EAR.up),
     hold(armPart(MAIN, "handZ"), EAR.ahead),
+    hold(armPart(MAIN, "roll"), EAR.turn),
     hold(armPart(OTHER, "hand"), 1),
     hold(armPart(OTHER, "handOut"), WAIST_HAND.out),
     hold(armPart(OTHER, "handY"), WAIST_HAND.up),
