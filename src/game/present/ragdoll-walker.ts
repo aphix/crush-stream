@@ -1,6 +1,6 @@
 import type { ImpulseJoint, Ray, RigidBody, World } from "@dimforge/rapier3d-simd";
 import type { Rapier } from "../kernel/rapier.ts";
-import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { weightShare } from "../scenes/figure-strike.ts";
 import { NO_FLOOR } from "../world/ground.ts";
@@ -14,12 +14,12 @@ import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { EDGE_DROP, TORSO_HEIGHT, WALK_STEP, WalkFloor } from "./walker-floor.ts";
 import { Leap } from "./walker-leap.ts";
-import { HANDS, HIPS, LEAP_END } from "./walker-leap-moves.ts";
+import { HANDS, HIPS, LEAP_END, RIDE_MOST } from "./walker-leap-moves.ts";
 import { LeapPose } from "./walker-leap-pose.ts";
 import { Reach } from "./walker-reach.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
 import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL, turnDampingShare, turnShare } from "./walker-motors.ts";
-import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
+import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness, wrapAngle } from "./walker-math.ts";
 
 /**
  * The player's body on foot: a dummy of the ragdoll pool held up and walked. His root is driven, not simulated: a kinematic frame moves at the speed
@@ -101,8 +101,6 @@ const FIRST_LIMB = 2;
 /** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
 const LEAP_STRENGTH = 0.5;
 const LANDING_S = 0.15;
-/** Something he stands on that moves carries him up to this speed (m/s); faster, he loses his footing. */
-const RIDE_MOST = 3;
 /** A climb that goes on more than this (m) from one frame to the next has gone through the dark under a roof. */
 const HANGS_APART = 0.6;
 /** Back out of a slot he hung in (`Leap.back`) he does not walk into it again: he stops with its edge this far (m) before him, for as long as he goes at it and this long (s) after. Only where he hung: this far (m) ahead of him at most, and no farther (m) to a side than his shoulder. */
@@ -110,8 +108,9 @@ const SLOT_TOES = 0.15;
 const SLOT_S = 1;
 const SLOT_AHEAD = 1;
 const SLOT_ASIDE = 0.3;
-/** In a leap his torso turns to its lean at this rate (1/s). */
+/** In a leap his torso turns to its lean at this rate (1/s), and to the edge he caught at this one. */
 const LEAP_TURN = 14;
+const EDGE_TURN = 12;
 /** His feet's parts (`PARTS`), and a foot's half extents. */
 const FEET = [10, 11] as const;
 const FOOT_HALF = PARTS[10].h;
@@ -128,6 +127,95 @@ const ZERO = { x: 0, y: 0, z: 0 };
 const GIMBAL_AXIS = { x: 0, y: 0, z: 1 };
 /** No axis of the gimbal is locked: only its motors act on the torso. */
 const NO_LOCKED_AXES: number = 0;
+
+/** What stands between these heights (m) over his feet he neither steps on nor meets with his chest; what is as high as his chest too, up to the last, stops him by itself. */
+const LOW_FROM = 0.49;
+const LOW_TO = 1.15;
+const CHEST_TO = 1.3;
+/** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
+const LOOK = 1.5;
+const ROOM_TO_SLOW = 0.8;
+const HALF_BREADTH = 0.15;
+/** He looks again too once he has turned by this much (rad), stands this much (m) higher or lower, or has been before a face for this long (s): it may have driven off. */
+const TURNED = 0.1;
+const STEPPED = 0.1;
+const AGAIN = 0.5;
+/** A face is read at his middle and shoulders this thinly (half, m), up to this far (m) beyond where he meets it, and as no nearer to his own way than this (cosine off square to it). */
+const SLIT = 0.02;
+const FALLS_AWAY = 0.6;
+const SQUARE_LEAST = 0.25;
+/** His torso's middle stays this far (m) off it, and he comes to it at no more than this much (m/s) per m left. */
+const OFF = 0.2;
+const SLOWS = 12;
+
+/** Keeps a walker's chest off what is too high to step on and too low to stop it (a headstone, a railing): he stops a hand before its face, or goes along it. */
+class LowSolids {
+  /** Where he last looked from (m), which way (rad), how long ago (s), and how far (m) he may go from there before he looks again. */
+  private x = 0;
+  private z = 0;
+  private level = 0;
+  private yaw = 0;
+  private age = 0;
+  private holds = 0;
+  /** How far (m) he could go on from there. */
+  private free = 0;
+  /** A face is before him: how much of his way goes along it and how much at it, and the way (x, z) out from it. */
+  private met = false;
+  private along = 0;
+  private at = 1;
+  private outX = 0;
+  private outZ = 0;
+
+  /** One frame of `dt` s of a man whose root is at (x, z), his feet on `level`, going as `loco` has it and wanting `asked` m/s: he is slowed before a face, and what takes him out from it again goes into `out` (x, z m). */
+  step(dt: number, reach: Reach, x: number, z: number, level: number, loco: Locomotion, asked: number, out: Float64Array): void {
+    out[0] = out[1] = 0;
+    if (loco.speed === 0) return;
+    this.age += dt;
+    const stale = hypot2(x - this.x, z - this.z) >= this.holds || Math.abs(level - this.level) > STEPPED || (this.met && this.age > AGAIN);
+    if (stale || Math.abs(wrapAngle(loco.yaw - this.yaw)) > TURNED) this.look(reach, x, z, loco.yaw, level);
+    if (!this.met) return;
+    const free = this.free + ((x - this.x) * this.outX + (z - this.z) * this.outZ) / this.at;
+    const goes = loco.speed * dt;
+    const most = Math.max(asked * this.along, SLOWS * free);
+    if (loco.speed > most) {
+      loco.speed = most;
+      loco.accel = Math.min(loco.accel, 0);
+    }
+    if (free >= 0) return;
+    // No faster than he walks: what comes at him moves him by its own touch.
+    const back = Math.min(goes, -free * this.at);
+    out[0] = this.outX * back;
+    out[1] = this.outZ * back;
+  }
+
+  private look(reach: Reach, x: number, z: number, yaw: number, level: number): void {
+    this.x = x;
+    this.z = z;
+    this.level = level;
+    this.yaw = yaw;
+    this.age = 0;
+    this.holds = LOOK - ROOM_TO_SLOW;
+    this.met = false;
+    const gap = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, HALF_BREADTH, LOOK);
+    if (gap >= LOOK) return;
+    // A step before it takes him up: a stair, a slope.
+    if (reach.top(x + detSin(yaw) * (gap - SLIT), z + detCos(yaw) * (gap - SLIT), level + LOW_FROM, level + STEPPED) !== NO_FLOOR) return;
+    if (reach.ahead(x, z, yaw, level + LOW_TO, level + CHEST_TO, HALF_BREADTH, gap + OFF) < gap + OFF) return;
+    const beside = gap + FALLS_AWAY;
+    const middle = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    // Only a shoulder brushes it: that turns him aside by itself.
+    if (middle >= beside) return;
+    const one = reach.ahead(x + detCos(yaw) * HALF_BREADTH, z - detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    const other = reach.ahead(x - detCos(yaw) * HALF_BREADTH, z + detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    const turn = detAtan2((one < beside ? one : middle) - (other < beside ? other : middle), one < beside && other < beside ? 2 * HALF_BREADTH : HALF_BREADTH);
+    this.met = true;
+    this.along = Math.abs(detSin(turn));
+    this.at = Math.max(SQUARE_LEAST, detCos(turn));
+    this.outX = -detSin(yaw - turn);
+    this.outZ = -detCos(yaw - turn);
+    this.free = middle - OFF / this.at;
+  }
+}
 
 export class Walker {
   /** Where he is asked to face (rad about the vertical, 0 along +z) and how fast to go (m/s): the engine sets them each frame. */
@@ -165,6 +253,9 @@ export class Walker {
   readonly floor = new WalkFloor();
   /** What stands round him, for what he can leap, get up on or stand on. */
   readonly reach = new Reach();
+  /** What is too low to stop his chest stops him by this, which moves his root out from it (x, z m). */
+  private readonly low = new LowSolids();
+  private readonly off = new Float64Array(2);
   /** What he does off the ground, and how he holds himself there. */
   readonly leap = new Leap(this.reach);
   private readonly leapPose = new LeapPose();
@@ -174,15 +265,17 @@ export class Walker {
   private leaping = false;
   /** He sprints this frame (`sprints`), and a car's door is offered to him. */
   private sprinting = false;
+  /** The jump control is down this frame (`holdsJump`). */
+  private clinging = false;
   private atDoor = false;
   /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
   private gripping = false;
   /** His limbs meet nothing now (`limbsPass`). */
   private passing = false;
   private landing = 0;
-  /** Another player's walker in a leap of his: the leap (`Leap.word`, -1: none) and where his own machine has him (x, y, z and velocity). */
+  /** Another player's walker in a leap of his: the leap (`Leap.word`, -1: none) and where his own machine has him (x, y, z, velocity and the way he faces). */
   private told = -1;
-  private readonly toldAt = new Float64Array(6);
+  private readonly toldAt = new Float64Array(7);
   private readonly ride = new Float64Array(2);
   /** Where he last hung in a slot (x, z m), how long (s) he still minds it, and whether it keeps him where he stands. */
   private readonly slot = new Float64Array(2);
@@ -311,7 +404,7 @@ export class Walker {
   /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
   drop(cold = false): void {
     this.touchAgain();
-    if (this.state !== "down") this.doll?.fall.begin(cold);
+    if (this.state !== "down") this.doll?.fall.begin(cold, this.state === "leap" && !cold ? this.leapPose.clock : 0);
     this.state = "down";
     this.leaping = false;
     this.limbsPass(false);
@@ -404,6 +497,11 @@ export class Walker {
     this.atDoor = atDoor;
   }
 
+  /** The jump control is held: for the next frame he catches an edge before him in the air whatever way he steers. */
+  holdsJump(): void {
+    this.clinging = true;
+  }
+
   /** What holds him up is gone or let go of: he falls from where his torso is, going (vx, vz) m/s over the ground. */
   fall(vx: number, vz: number): void {
     if (this.doll === null || !this.up) return;
@@ -414,7 +512,7 @@ export class Walker {
   }
 
   /** Another player's walker: on his own machine he is in the leap `word` (`Leap.word`) at `to`, or, -1, in none any more: then he comes down here by himself. */
-  mirrors(to: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, word: number): void {
+  mirrors(to: { x: number; y: number; z: number; vx: number; vy: number; vz: number; heading: number }, word: number): void {
     if (this.doll === null || (word < 0 && this.told < 0)) return;
     if (word < 0) this.leap.comesDown();
     else if (this.state === "stand") this.fall(to.vx, to.vz);
@@ -425,6 +523,7 @@ export class Walker {
     this.toldAt[3] = to.vx;
     this.toldAt[4] = to.vy;
     this.toldAt[5] = to.vz;
+    this.toldAt[6] = to.heading;
   }
 
   /** What his hands are free to do (`HANDS`). */
@@ -488,6 +587,7 @@ export class Walker {
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
+    this.clinging = false;
     // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
     if (this.state === "stand") this.walk(doll, step, out, at);
     this.steer(step);
@@ -591,7 +691,7 @@ export class Walker {
   private fly(doll: Doll, dt: number): void {
     const { leap } = this;
     if (this.told >= 0) leap.mirror(dt, this.toldAt, this.told, this.floor.level);
-    const end = this.told >= 0 ? LEAP_END.none : leap.step(dt, doll.cur, this.heading, this.command);
+    const end = this.told >= 0 ? LEAP_END.none : leap.step(dt, doll.cur, this.heading, this.command, this.clinging);
     if (end === LEAP_END.felled) {
       this.drop();
       return;
@@ -600,6 +700,7 @@ export class Walker {
       this.land(doll);
       return;
     }
+    if (leap.caught >= 0) this.loco.yaw += wrapAngle(leap.yaw - this.loco.yaw) * Math.min(1, EDGE_TURN * dt);
     this.limbsPass(leap.rounds);
     this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets, this.gait.rates);
     if (this.hold !== null) this.heldArm();
@@ -768,6 +869,9 @@ export class Walker {
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.staysIn(dt);
+    this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);
+    this.gait.pathX += this.off[0]!;
+    this.gait.pathZ += this.off[1]!;
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
@@ -984,13 +1088,13 @@ export class Walker {
     this.anchor!.setRotation(_rot, false);
   }
 
-  /** The balance and the hold: the gimbal's stiffness follows his strength (his root's hold is linear, the balance angular), and fades as he tips past recovery; the get-up holds it whatever his tilt, since the frame leans him. */
+  /** The balance and the hold: the gimbal's stiffness follows his strength (his root's hold is linear, the balance angular), and fades as he tips past recovery; the get-up and a leap hold it whatever his tilt, since the frame leans him. */
   private driveGimbal(upright: number): void {
     const raw = this.world!.impulseJoints.raw;
     const handle = this.gimbal!.handle;
     const standing = this.up;
     const gimbal = standing ? STAND_GIMBAL : GETUP_GIMBAL;
-    const tipped = this.state === "getUp" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
+    const tipped = this.state === "getUp" || this.state === "leap" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
     const k = Math.max(MOTOR_FLOOR, gimbal.stiffness * this.strength * tipped) * turnShare(this.size);
     const d = Math.max(MOTOR_FLOOR, gimbal.damping * this.strength * tipped) * turnDampingShare(this.size);
     for (let i = 0; i < ANG.length; i++) raw.jointConfigureMotorPosition(handle, ANG[i]!, 0, k, d);

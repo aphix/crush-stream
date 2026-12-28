@@ -1,4 +1,5 @@
 import type { World } from "@dimforge/rapier3d-simd";
+import { detSin } from "../kernel/physics-core.js";
 import type { Doll } from "./ragdoll-body.ts";
 import { GAIT } from "./walker-gait.ts";
 import { HIP_L, MOTOR_FLOOR, MOTORS, turnDampingShare, turnShare } from "./walker-motors.ts";
@@ -32,10 +33,32 @@ const LOOK_AHEAD = 0.2;
 /** Under this much hold he has let go: the motors stay as they were last set. */
 const LET_GO = 0.01;
 
+/** This high (m, his torso's centre) over the ground and higher he does not brace for it yet: he wheels his arms at this rate (rad/s) by this much (rad). */
+const WHEELS_FROM = 2.2;
+const WHEEL_RATE = 9;
+const WHEEL_BY = 0.45;
+
 /** The head's height in `Doll.cur`. */
 const HEAD_Y = 8;
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
+
+/** How somebody holds his limbs on a long way down, `clock` s into it, into `pose` (rad, `GAIT` order): his arms out and wheeling, his knees loose. */
+export function wheel(pose: Float64Array, clock: number): void {
+  const swing = WHEEL_BY * detSin(WHEEL_RATE * clock);
+  pose[GAIT.HIP_L] = -0.6;
+  pose[GAIT.KNEE_L] = 1;
+  pose[GAIT.HIP_R] = -0.15;
+  pose[GAIT.KNEE_R] = 0.6;
+  pose[GAIT.ROLL_L] = -0.05;
+  pose[GAIT.ROLL_R] = 0.05;
+  pose[GAIT.ANKLE_L] = pose[GAIT.ANKLE_R] = 0.3;
+  pose[GAIT.ARM_L] = swing - 0.6;
+  pose[GAIT.ARM_R] = -swing - 0.6;
+  pose[GAIT.ARM_ROLL_L] = -1;
+  pose[GAIT.ARM_ROLL_R] = 1;
+  pose[GAIT.ELBOW_L] = pose[GAIT.ELBOW_R] = -0.5;
+}
 
 /**
  * How a dummy who was on his feet goes down: he puts his arms out to where the ground comes from (ahead, behind him or to that side), keeps his head off it, his hips and knees giving; then the muscles let go and he lies
@@ -46,6 +69,8 @@ export class Fall {
   active = false;
   private readonly pose = new Float64Array(GAIT.COUNT);
   private age = 0;
+  /** How long (s) he has wheeled his arms on a long way down; 0 when he does not. */
+  private wheeled = 0;
   private hold = 0;
   private letGo = false;
   private thrownAt = 0;
@@ -55,9 +80,10 @@ export class Fall {
   /** Turns over from fall to fall: which leg and arm lie bent the more. */
   private bentSide = 1;
 
-  /** `cold`: a blow to the head has put him out, and he goes down without bracing. */
-  begin(cold = false): void {
+  /** `cold`: a blow to the head has put him out, and he goes down without bracing. `wheeled`: he has wheeled his arms this long (s) in the air, and goes on till the ground is near. */
+  begin(cold = false, wheeled = 0): void {
     this.active = true;
+    this.wheeled = wheeled;
     this.age = this.hold = this.thrownAt = 0;
     this.letGo = cold;
     this.bentSide = -this.bentSide;
@@ -69,6 +95,14 @@ export class Fall {
 
   /** One frame of `dt` s, his torso's centre `above` m over the ground: every motor's target and strength. */
   drive(world: World, doll: Doll, dt: number, above: number): void {
+    if (this.wheeled > 0 && above > WHEELS_FROM) {
+      this.wheeled += dt;
+      this.hold = Math.min(1, this.hold + dt / BRACE_RISE);
+      wheel(this.pose, this.wheeled);
+      this.pull(world, doll);
+      return;
+    }
+    this.wheeled = 0;
     const cur = doll.cur;
     const x = cur[3]!;
     const y = cur[4]!;
@@ -88,6 +122,12 @@ export class Fall {
     if (this.letGo) this.hold *= Math.exp(-LET_GO_RATE * dt);
     else this.hold = dazed * Math.min(1, this.age / BRACE_RISE);
     this.aim(this.letGo, toSide, toChest);
+    this.pull(world, doll);
+    if (this.letGo && this.hold < LET_GO) this.active = false;
+  }
+
+  /** Every motor to its target, as strongly as he holds. */
+  private pull(world: World, doll: Doll): void {
     const raw = world.impulseJoints.raw;
     const turn = turnShare(doll.size);
     const ease = turnDampingShare(doll.size);
@@ -97,7 +137,6 @@ export class Fall {
       const damping = LIMP_DAMPING[i]! + (BRACE_DAMPING[i]! - LIMP_DAMPING[i]!) * this.hold;
       raw.jointConfigureMotor(doll.joints[row.joint]!.handle, row.axis, row.target < 0 ? 0 : this.pose[row.target]!, 0, Math.max(MOTOR_FLOOR, stiffness) * turn, Math.max(MOTOR_FLOOR, damping) * ease);
     }
-    if (this.letGo && this.hold < LET_GO) this.active = false;
   }
 
   /** The pose (rad, `GAIT` order) for ground coming from `toSide` (+1: his +x side) and `toChest` (+1: he goes down on his face, -1: on his back). */
