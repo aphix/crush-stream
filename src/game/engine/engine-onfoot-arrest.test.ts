@@ -130,7 +130,7 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("F or Y: climb out and run");
       rig.press("KeyF");
       expect(asked, "after it").toHaveBeenCalledTimes(1);
-      // Where it is now: with nobody holding it, it may still roll.
+      // Where it is now: this row's police car is one of the city's everyday cars, which somebody may drive off in meanwhile.
       const out = patrol().group.position.clone();
       law().freed(out.x - 2, out.z, 0);
       rig.run(0.5);
