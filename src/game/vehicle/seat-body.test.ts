@@ -3,7 +3,7 @@ import { MAX_SEATS, SEAT_DRIVER, seatHip } from "./car-seats.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { roofAt } from "./car-mesh.ts";
 import { HEAD } from "./interior.ts";
-import { BEARING, isSheetAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "./seat-body.ts";
+import { BEARING, boosterUnder, CUSHION_UNDER_HIP, isSheetAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "./seat-body.ts";
 
 const SEDAN = CAR_STYLES.sedan;
 const hipOf = (seat: number) => seatHip(SEDAN, seat, { x: 0, y: 0, z: 0 });
@@ -50,6 +50,18 @@ describe("given a driver in a sedan and a level shot across the car from his sid
     expect(met({ x: -5, ...chest, dirX: 1, dirY: 0, dirZ: 0 }, both).seat, "from hers").toBe(SEAT_DRIVER + 1);
   });
 
+  // mutation: sed -i 's/^    const size = sizes\[seat\]!;/    const size = 1;/' src/game/vehicle/seat-body.ts
+  it("when a child half his height sits beside him instead, on her booster, then the shot at the height of his head passes over her, and one at hers meets her in the head", () => {
+    const child = seated(NO_BEARING, [[SEAT_DRIVER + 1, BEARING.upright]]);
+    const shot = (y: number, z: number, size: number): SeatMeeting => met({ x: -5, y, z, dirX: 1, dirY: 0, dirZ: 0 }, child, 20, size);
+    expect(shot(headY, headZ, 1).head, "control: a grown-up there is met in the head").toBe(true);
+    expect(shot(headY, headZ, 0.5).seat, "over the child").toBe(-1);
+    const lower = hip.y - CUSHION_UNDER_HIP / 2 + boosterUnder(0.5);
+    const hers = shot(lower + (headY - hip.y) / 2, hip.z + (headZ - hip.z) / 2, 0.5);
+    expect(hers.seat, "at her head: the seat").toBe(SEAT_DRIVER + 1);
+    expect(hers.head, "at her head").toBe(true);
+  });
+
   // mutation: sed -i 's/ || along >= out.along) continue;/) continue;/' src/game/vehicle/seat-body.ts
   it("when the ray ends before the car, then it meets nobody", () => {
     expect(met(across(hip.y + 0.3, hip.z - 0.18), seated(BEARING.upright), 3).seat).toBe(-1);
@@ -61,7 +73,7 @@ describe("given a grown-up upright on the bench of every body that has one, and 
   const REAR = SEAT_DRIVER + 2;
   const inBack = seated(NO_BEARING, [[REAR, BEARING.upright]]);
   for (const style of Object.values(CAR_STYLES).filter(({ seats }) => seats.rear !== null)) {
-    // mutation: sed -i 's/bench === null ? 0 : Math.max(0, bench.over);/0;/' src/game/vehicle/seat-body.ts
+    // mutation: sed -i 's/ ? slide(style, 0, size, lift) : _turn.down \* size;/ ? 0 : _turn.down * size;/' src/game/vehicle/seat-body.ts
     // mutation: sed -i 's/bench === null ? -driverSeat(style).recline : -bench.lean;/-driverSeat(style).recline;/' src/game/vehicle/seat-body.ts
     it(`when it passes over the ${style.id}'s roof, then it meets nobody, wherever along the car; a hand and a half under it, it meets his head`, () => {
       const hip = seatHip(style, REAR, { x: 0, y: 0, z: 0 });

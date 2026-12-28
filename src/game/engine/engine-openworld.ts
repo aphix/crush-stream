@@ -183,7 +183,7 @@ type AnimalDrawing = {
 
 /** What births and deaths leave in the street: `update` once a frame after the crowd's step (`LifeArt`). */
 type LifeDrawing = {
-  update(poses: CrowdPoses, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
+  update(poses: CrowdPoses, held: Uint8Array | null, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
   dispose(): void;
 };
 
@@ -1152,7 +1152,7 @@ export class OpenWorldDirector {
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
-    this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.life?.update(crowd.poses, this.bodies?.held ?? null, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.headstones?.update(crowd.state, tickAt(crowd.crowdSeconds));
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);

@@ -42,7 +42,7 @@ function pramPieces(): Piece[] {
   ];
 }
 
-/** The babies out in the street: one pram for everyone the crowd has pushing one. */
+/** The babies out in the street: one pram for everyone the crowd has pushing one, none while a cable has her by a body of her own (`held`): no pram goes along with nobody at its handle. */
 class Prams {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   /** Per civilian, the pram's own heading and the frame it was last out in. */
@@ -60,13 +60,13 @@ class Prams {
     this.outAt = new Int32Array(capacity).fill(-2);
   }
 
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, wallDt: number): void {
+  update(poses: CrowdPoses, held: Uint8Array | null, eyeX: number, eyeZ: number, wallDt: number): void {
     const matrix = this.mesh.instanceMatrix.array;
     const ease = 1 - Math.exp(-wallDt / PRAM_TURN_SECONDS);
     this.frame++;
     let drawn = 0;
     for (let civilian = 0; civilian < poses.count && drawn < PRAMS; civilian++) {
-      if (poses.activity[civilian] !== ACTIVITY.pushPram || poses.shown[civilian] === 0) continue;
+      if (poses.activity[civilian] !== ACTIVITY.pushPram || poses.shown[civilian] === 0 || (held !== null && held[civilian] === 1)) continue;
       const dx = poses.x[civilian]! - eyeX;
       const dz = poses.z[civilian]! - eyeZ;
       if (dx * dx + dz * dz > FAR_DRAW * FAR_DRAW) continue;
@@ -280,9 +280,9 @@ export class LifeArt {
     if (this.graves !== null) this.group.add(this.graves.group);
   }
 
-  /** Once a frame, after the crowd's step at decision tick `tick`. */
-  update(poses: CrowdPoses, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void {
-    this.prams.update(poses, eyeX, eyeZ, wallDt);
+  /** Once a frame, after the crowd's step at decision tick `tick`; `held`: the civilians a body stands for. */
+  update(poses: CrowdPoses, held: Uint8Array | null, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void {
+    this.prams.update(poses, held, eyeX, eyeZ, wallDt);
     this.graves?.update(state, tick);
   }
 
