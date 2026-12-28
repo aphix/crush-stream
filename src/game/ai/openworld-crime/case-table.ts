@@ -11,6 +11,8 @@ export const CASE_KIND = { crime: 1, fight: 2, jaywalk: 3, player: 4 } as const;
 export const CASE_PHASE = { free: 0, open: 1, warning: 2, seizing: 3 } as const;
 /** Where a suspect stands in a case: free slot, still about their day (not yet running), running, hiding, a fighter a cop is closing on, in a cop's hands, let go, cuffed and led away, cuffed and driven to the station in the case's patrol car, standing with her hands out for the cop, talking back to him, fighting him, or fallen over drunk as she ran. */
 export const SUBJECT_MODE = { free: 0, atLarge: 1, fleeing: 2, hidden: 3, seizing: 4, gripped: 5, spared: 6, escorted: 7, conveyed: 8, boarding: 9, alighting: 10, surrendered: 11, arguing: 12, fighting: 13, fallen: 14 } as const;
+/** Whether a hider is in a house: no (an alley), one she got into with nobody looking (the cops have no door to search), or her own, in at the front before their eyes to come out at the back. */
+export const INDOORS = { no: 0, unseen: 1, through: 2 } as const;
 /** Where a cuffed suspect is led: along the street a few metres (a map with no police station), to the case's patrol car, or on foot to the station's door. */
 export const ESCORT_TO = { street: 0, car: 1, station: 2 } as const;
 
@@ -55,7 +57,7 @@ export class CaseTable {
   readonly spoiltNode = new Int32Array(MAX_SUBJECTS).fill(-1);
   /** 1 for one who climbed out of a wrecked police car: she runs for home, wherever else she could hide. */
   readonly brokeOut = new Uint8Array(MAX_SUBJECTS);
-  /** 1 for one who got indoors with nobody looking: the cops have no door to search. */
+  /** Whether each hider is in a house (`INDOORS`). */
   readonly indoors = new Uint8Array(MAX_SUBJECTS);
   readonly hideNode = new Int32Array(MAX_SUBJECTS).fill(-1);
   /** The corner a suspect with no hiding place runs for, kept until reached or a cop is near it (-1: none yet). */

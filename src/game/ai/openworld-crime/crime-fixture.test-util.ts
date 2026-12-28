@@ -265,7 +265,8 @@ export type Harness = {
 /** A building standing across the street between these x (m): it blocks every sight line that passes it. */
 export type Wall = { minX: number; maxX: number };
 
-export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters };
+/** `map` and `sight`: another city than the line's (`station` and `wall` are the line's). */
+export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters; map?: OpenWorldMap; sight?: LineOfSight };
 
 /** Sight lines along the line city past `wall`. */
 function sightPast(wall: Wall): LineOfSight {
@@ -356,9 +357,9 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     rides: options.rides ?? null,
     obstacles: null,
     playerBustSeconds: 12,
-    lineOfSight: options.wall === undefined ? null : sightPast(options.wall),
+    lineOfSight: options.sight ?? (options.wall === undefined ? null : sightPast(options.wall)),
   };
-  const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
+  const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
   return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, footFreed, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }

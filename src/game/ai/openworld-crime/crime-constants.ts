@@ -136,6 +136,9 @@ export const RAN_HEARD_SECONDS = 9;
 export const FIND_CHANCE = 0.6;
 export const SEARCH_SECONDS = 25;
 export const FLEE_GIVE_UP_SECONDS = 150;
+/** Seen at her own door, a runner goes through a house that has a back door: she is inside for so long (s: longer than `TRAIL_SECONDS`, so the cops make for the front door), and comes out only while no cop stands within this (m) of the back steps. A cop at the front door is 15 m from them, the house between: he must not count. */
+export const SLIP_SECONDS = 5;
+export const BACK_CLEAR = 12;
 /** A hiding place must be this much (m) nearer the suspect than the nearest cop to be run for; else the flight takes the farthest street corner from the cops. */
 export const HIDE_LEAD = 5;
 /** The farthest-corner choice caps a cop gap at this many metres and charges this share of a metre of lead per metre run. */

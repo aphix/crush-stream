@@ -100,7 +100,7 @@ describe("given a patrol car that has crashed with an arrested civilian in it", 
     expect(table.mode[0], "the law is done with her").toBe(SUBJECT_MODE.free);
   });
 
-  // mutation: sed -i 's/if (this.cops.onStreet(cop) \&\& hypot2(walkers.x\[cop\]! - nodeX\[home\]!/if (this.cops.onStreet(cop) \&\& 9e9 + hypot2(walkers.x[cop]! - nodeX[home]!/' src/game/ai/openworld-crime/flight.ts
+  // mutation: sed -i 's/return this.isCopWithin(HOME_CLEAR, nodeX\[home\]!, nodeZ\[home\]!) ? -1 : home;/return home;/' src/game/ai/openworld-crime/flight.ts
   it("when a cop stands by her door, then she does not make for it", () => {
     for (const isWatched of [false, true]) {
       const run = aboard(WILD);
