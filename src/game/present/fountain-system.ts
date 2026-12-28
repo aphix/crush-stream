@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GRAVITY } from "../kernel/constants.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
+import { disposeQuads, pointAttribute, type PointQuads, type PointSet, showQuads, standPoints } from "../vehicle/point-quads.ts";
 import { makeDotTexture } from "./engine-fx.ts";
 
 /** The WebGPU half of the sparks' flight (`present/fountain-nodes.ts`). */
@@ -84,21 +85,23 @@ export class FountainSystem {
   private readonly clock = { value: 0 };
   /** The fountain second the last spark lands. */
   private liveUntil = 0;
-  private readonly points: THREE.Points;
+  private readonly points: PointSet;
+  private readonly quads: PointQuads | null;
   /** The sparks' material: its `userData.fxTime` mirrors `clock` for the node graph, which reads it per material. */
   private readonly sparkMaterial: THREE.PointsMaterial;
   private readonly geo = new THREE.BufferGeometry();
 
-  constructor(scene: THREE.Scene, n = FOUNTAIN_DOTS) {
+  /** `gpu`: WebGPU draws the page. */
+  constructor(scene: THREE.Scene, gpu = false, n = FOUNTAIN_DOTS) {
     this.n = n;
     this.spawnPos = new Float32Array(n * 3);
     this.spawnVel = new Float32Array(n * 3);
     this.spawnSpan = new Float32Array(n * 2);
     this.spawnHue = new Float32Array(n * 3);
-    this.posAttr = new THREE.BufferAttribute(this.spawnPos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.velAttr = new THREE.BufferAttribute(this.spawnVel, 3).setUsage(THREE.DynamicDrawUsage);
-    this.spanAttr = new THREE.BufferAttribute(this.spawnSpan, 2).setUsage(THREE.DynamicDrawUsage);
-    this.hueAttr = new THREE.BufferAttribute(this.spawnHue, 3).setUsage(THREE.DynamicDrawUsage);
+    this.posAttr = pointAttribute(this.spawnPos, 3, gpu);
+    this.velAttr = pointAttribute(this.spawnVel, 3, gpu);
+    this.spanAttr = pointAttribute(this.spawnSpan, 2, gpu);
+    this.hueAttr = pointAttribute(this.spawnHue, 3, gpu);
     this.geo.setAttribute("position", this.posAttr);
     this.geo.setAttribute(VELOCITY_ATTRIBUTE, this.velAttr);
     this.geo.setAttribute(SPAN_ATTRIBUTE, this.spanAttr);
@@ -130,9 +133,8 @@ export class FountainSystem {
     mat.userData.fxTime = 0;
     this.sparkMaterial = mat;
     this.points = new THREE.Points(this.geo, mat);
-    this.points.frustumCulled = false;
     this.points.visible = false;
-    scene.add(this.points);
+    this.quads = standPoints(scene, this.points, gpu);
     for (let e = 0; e < LOT_ENTRIES; e++) {
       const around = Math.random() * Math.PI * 2;
       this.lot[e * LOT_STRIDE] = Math.cos(around);
@@ -194,6 +196,7 @@ export class FountainSystem {
     }
     if (spawned > 0) this.publishSpawned(first, spawned);
     this.points.visible = this.clock.value < this.liveUntil;
+    showQuads(this.quads, this.points);
     this.clock.value += dt;
     if (this.clock.value > REBASE_S) this.rebase();
     this.sparkMaterial.userData.fxTime = this.clock.value;
@@ -208,6 +211,7 @@ export class FountainSystem {
     this.liveUntil = 0;
     this.geo.setDrawRange(0, 0);
     this.points.visible = false;
+    showQuads(this.quads, this.points);
   }
 
   private spray(s: number, count: number): void {
@@ -269,12 +273,13 @@ export class FountainSystem {
 
   /** HDR colour multiplier: above 1 the dots feed the bloom pass (cinematic tiers); 1 is the plain look. */
   glow(k: number): void {
-    (this.points.material as THREE.PointsMaterial).color.setScalar(k);
+    this.points.material.color.setScalar(k);
   }
 
   dispose(): void {
     this.geo.dispose();
-    const mat = this.points.material as THREE.PointsMaterial;
+    disposeQuads(this.quads);
+    const mat = this.points.material;
     mat.map?.dispose();
     mat.dispose();
   }

@@ -449,7 +449,7 @@ export class CrashEngine extends EngineGarage {
     this.pistonBank = new PistonBank(this.scene, this.pistons);
     this.doorRam = new DoorRam(this.scene);
 
-    this.glassDots = new GlassDotSystem(this.scene);
+    this.glassDots = new GlassDotSystem(this.scene, this.webgpu !== null);
     this.ensureCars(INITIAL_HUD.carCount);
     this.scene.add(this.wheels.group, ...this.lampBatch.meshes, ...this.partBatch.meshes, this.partBatch.looseWarm, this.seated.mesh, this.coverBatch.group);
     // Under the wheel shadow prisms, shown to the shadow pass alone: the casters cost no camera-pass draw.
@@ -480,8 +480,8 @@ export class CrashEngine extends EngineGarage {
     };
 
     this.debris = new DebrisSystem(this.scene);
-    this.sparks = new SparkSystem(this.scene);
-    this.fountains = new Fountains(this.scene);
+    this.sparks = new SparkSystem(this.scene, this.webgpu !== null);
+    this.fountains = new Fountains(this.scene, this.webgpu !== null);
     this.smoke = new TireSmokeSystem(this.scene);
     this.ragdolls = new RagdollSystem(this.scene, (i) => this.onThrow(i), (at, frame, inherit) => this.onExit(at, frame, inherit));
     this.ragdolls.poles = this.poles;

@@ -63,7 +63,7 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     };
   },
   spark: (scene) => {
-    const sys = new SparkSystem(scene, RING);
+    const sys = new SparkSystem(scene, false, RING);
     return (f) => {
       // A tier change turns the streaks on and off (`Cinematics.setTier`).
       if (f % 45 === 0) sys.streaked = (f / 45) % 2 === 0;
@@ -72,7 +72,7 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     };
   },
   glass: (scene) => {
-    const sys = new GlassDotSystem(scene, RING);
+    const sys = new GlassDotSystem(scene, false, RING);
     const q = new THREE.Quaternion();
     return (f) => {
       if (f % 4 === 0) sys.burst(ORIGIN, STILL, 9 + (f % 30));
@@ -81,7 +81,7 @@ const DRIVES: Record<DriveName, (scene: THREE.Scene) => (frame: number) => void>
     };
   },
   fountain: (scene) => {
-    const sys = new FountainSystem(scene, RING);
+    const sys = new FountainSystem(scene, false, RING);
     for (let j = 0; j < 8; j++) sys.jet(j * 2, 0, 0, j * 0.1, 1000, j < 2 ? 1.5 : 1);
     return (f) => {
       // A tier change sets the spray (`Fountains.setLook`), from nothing to the ultra show.
@@ -128,7 +128,7 @@ for (const { name } of DRIVE_CASES) {
 describe("given a fountain pool whose spawns are not drawn for a few frames", () => {
   it("when it is drawn again, then the waiting upload covers every slot spawned since the last draw", () => {
     const scene = new THREE.Scene();
-    const sys = new FountainSystem(scene, RING);
+    const sys = new FountainSystem(scene, false, RING);
     sys.jet(0, 0, 0, 0, 1000);
     sys.update(STEP);
     drawQueued(scene);

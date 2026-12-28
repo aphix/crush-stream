@@ -5,6 +5,7 @@ import { store3f } from "../kernel/store.ts";
 import { BASIS_SIZE, cameraBasis, float32Of, writeBillboard } from "./fx-matrix.ts";
 import { uploadRange } from "../vehicle/buffer-store.ts";
 import { landOn } from "../vehicle/loose-step.ts";
+import { disposeQuads, pointAttribute, type PointQuads, type PointSet, showQuads, standPoints } from "../vehicle/point-quads.ts";
 import { activeGround } from "../world/ground.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
@@ -219,7 +220,8 @@ class DotPoints {
   protected readonly vz: Float32Array;
   protected readonly life: Float32Array;
   protected readonly n: number;
-  protected readonly points: THREE.Points;
+  protected readonly points: PointSet;
+  private readonly quads: PointQuads | null;
   protected readonly geo: THREE.BufferGeometry;
   /** What the GPU reads: the live dots' positions packed from the front by `step`. */
   protected readonly drawPos: Float32Array;
@@ -235,7 +237,8 @@ class DotPoints {
   private gravity: number;
   private radius: number;
 
-  constructor(scene: THREE.Scene, n: number, look: DotLook) {
+  /** `gpu`: WebGPU draws the page. */
+  constructor(scene: THREE.Scene, n: number, look: DotLook, gpu: boolean) {
     this.n = n;
     this.gravity = look.gravity;
     this.radius = look.radius;
@@ -246,7 +249,7 @@ class DotPoints {
     this.life = new Float32Array(n);
     this.geo = new THREE.BufferGeometry();
     this.drawPos = new Float32Array(n * 3);
-    this.posAttr = new THREE.BufferAttribute(this.drawPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.posAttr = pointAttribute(this.drawPos, 3, gpu);
     this.geo.setAttribute("position", this.posAttr);
     this.hooked = look.hooked ?? false;
     this.geo.setDrawRange(0, 0);
@@ -261,9 +264,8 @@ class DotPoints {
       sizeAttenuation: true,
     });
     this.points = new THREE.Points(this.geo, mat);
-    this.points.frustumCulled = false;
     this.points.visible = false;
-    scene.add(this.points);
+    this.quads = standPoints(scene, this.points, gpu);
   }
 
   reset(): void {
@@ -271,8 +273,14 @@ class DotPoints {
     this.cursor = 0;
     this.anyAlive = false;
     this.liveCount = 0;
-    this.geo.setDrawRange(0, 0);
-    this.points.visible = false;
+    this.drawFront(0);
+  }
+
+  /** The GPU draws the first `count` dots. */
+  private drawFront(count: number): void {
+    this.geo.setDrawRange(0, count);
+    this.points.visible = count > 0;
+    showQuads(this.quads, this.points);
   }
 
   /** Oldest ring slot; the caller fills pos/vel/life for it. */
@@ -326,20 +334,20 @@ class DotPoints {
     }
     this.anyAlive = any;
     this.liveCount = live;
-    this.geo.setDrawRange(0, live);
-    this.points.visible = live > 0;
+    this.drawFront(live);
     if (live === 0) return;
     uploadFront(this.posAttr, live * 3);
   }
 
   /** HDR colour multiplier: above 1 the dots feed the bloom pass (cinematic tiers); 1 is the plain look. */
   glow(k: number): void {
-    (this.points.material as THREE.PointsMaterial).color.setScalar(k);
+    this.points.material.color.setScalar(k);
   }
 
   dispose(): void {
     this.geo.dispose();
-    const mat = this.points.material as THREE.PointsMaterial;
+    disposeQuads(this.quads);
+    const mat = this.points.material;
     mat.map?.dispose();
     mat.dispose();
   }
@@ -363,8 +371,8 @@ export class SparkSystem extends DotPoints {
   readonly poofLog = new Float32Array(POOF_LOG * 4);
   poofs = 0;
 
-  constructor(scene: THREE.Scene, n = 480) {
-    super(scene, n, {
+  constructor(scene: THREE.Scene, gpu = false, n = 480) {
+    const look = {
       core: "rgba(255,248,220,1)",
       glow: "rgba(255,170,70,0.7)",
       size: 0.12,
@@ -372,7 +380,8 @@ export class SparkSystem extends DotPoints {
       gravity: 6.5,
       radius: 0.025,
       hooked: true,
-    });
+    };
+    super(scene, n, look, gpu);
     this.streakPos = new Float32Array(n * 6);
     this.streakCol = new Float32Array(n * 6);
     this.streakPosAttr = new THREE.BufferAttribute(this.streakPos, 3).setUsage(THREE.DynamicDrawUsage);
@@ -481,15 +490,16 @@ export class SparkSystem extends DotPoints {
 
 export class GlassDotSystem extends DotPoints {
   /** 640: a head-on's two `shatter`s (2 × 260 at full density) on top of its panes' bursts. */
-  constructor(scene: THREE.Scene, n = 640) {
-    super(scene, n, {
+  constructor(scene: THREE.Scene, gpu = false, n = 640) {
+    const look = {
       core: "rgba(255,255,255,1)",
       glow: "rgba(210,230,245,0.55)",
       size: 0.042,
       opacity: 0.9,
       gravity: GRAVITY,
       radius: 0.02,
-    });
+    };
+    super(scene, n, look, gpu);
   }
 
   burst(origin: THREE.Vector3, inherit: THREE.Vector3, count: number): void {

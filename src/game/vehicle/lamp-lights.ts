@@ -4,6 +4,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { store3f } from "../kernel/store.ts";
 import { lampEmissiveMap, makeLampUnit, type LampKind } from "./car-materials.ts";
 import { brakeLampUnit, lampBatchGeometries, lensLights, sideMarkerUnit } from "./part-variants.ts";
+import { disposeQuads, pointAttribute, type PointQuads, type PointSet, showQuads, standPoints } from "./point-quads.ts";
 import { SeatDraw } from "./seat-draw.ts";
 import { NO_MOTION } from "./seat-motion.ts";
 import type { BodyStyle } from "./car-variants.ts";
@@ -46,11 +47,6 @@ const GLOW_HEAD = { neutral: [0.8, 0.7, 0.55], halogen: [0.82, 0.64, 0.42], led:
 const GLOW_TAIL = [0.55, 0.03, 0.015] as const;
 /** A tail lamp is a running light at this share of its brake brightness (lens, glow, light and pool) while its car is off the brakes. */
 const TAIL_RUNNING = 0.35;
-
-/** WebGPU draws a point as one pixel, so there the glow is one billboard mesh instanced over the lamps; filled in at WebGPU boot, never read on WebGL. */
-export const LAMP_GLOW_DRAW: { make: ((position: THREE.InstancedBufferAttribute, colour: THREE.InstancedBufferAttribute, map: THREE.Texture, size: number, lamps: number) => GlowMesh) | null } = { make: null };
-
-type GlowMesh = THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>;
 
 const GLOW_RED = [1, 0.06, 0.04] as const;
 const GLOW_BLUE = [0.08, 0.2, 1] as const;
@@ -247,9 +243,8 @@ export class LampLights {
   readonly spots: THREE.SpotLight[] = [];
   /** Tail lamps' and sirens' lights. */
   readonly tailSpots: THREE.SpotLight[] = [];
-  readonly glow: THREE.Points;
-  /** On WebGPU the instanced glow mesh and the instance views of the glow's arrays; null on WebGL, where `glow` is the draw. */
-  private readonly quads: { readonly mesh: GlowMesh; readonly position: THREE.InstancedBufferAttribute; readonly colour: THREE.InstancedBufferAttribute } | null;
+  readonly glow: PointSet;
+  private readonly glowQuads: PointQuads | null;
   private readonly glowPos: THREE.BufferAttribute;
   private readonly glowCol: THREE.BufferAttribute;
   private readonly heads: Ranking;
@@ -281,7 +276,8 @@ export class LampLights {
   private fadeDt = 0;
   private primed = false;
 
-  constructor(scene: THREE.Scene, maxLamps: number, pool: LampPool = FULL_POOL, gpuGlow = false) {
+  /** `gpu`: WebGPU draws the page. */
+  constructor(scene: THREE.Scene, maxLamps: number, pool: LampPool = FULL_POOL, gpu = false) {
     this.heads = new Ranking(pool.spots);
     this.tails = new Ranking(pool.tails);
     for (let i = 0; i < pool.spots; i++) {
@@ -295,34 +291,23 @@ export class LampLights {
       this.tailSpots.push(s);
     }
     const geo = new THREE.BufferGeometry();
-    this.glowPos = new THREE.BufferAttribute(new Float32Array(maxLamps * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.glowCol = new THREE.BufferAttribute(new Float32Array(maxLamps * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    this.glowPos = pointAttribute(new Float32Array(maxLamps * 3), 3, gpu);
+    this.glowCol = pointAttribute(new Float32Array(maxLamps * 3), 3, gpu);
     geo.setAttribute("position", this.glowPos);
     geo.setAttribute("color", this.glowCol);
     geo.setDrawRange(0, 0);
-    const glowMap = glowSprite();
     this.glow = new THREE.Points(
       geo,
       new THREE.PointsMaterial({
         size: GLOW_SIZE,
-        map: glowMap,
+        map: glowSprite(),
         vertexColors: true,
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
-    this.glow.frustumCulled = false;
-    scene.add(this.glow);
-    const make = gpuGlow ? LAMP_GLOW_DRAW.make : null;
-    if (make === null) this.quads = null;
-    else {
-      const position = new THREE.InstancedBufferAttribute(this.glowPos.array as Float32Array, 3).setUsage(THREE.DynamicDrawUsage);
-      const colour = new THREE.InstancedBufferAttribute(this.glowCol.array as Float32Array, 3).setUsage(THREE.DynamicDrawUsage);
-      this.quads = { mesh: make(position, colour, glowMap, GLOW_SIZE, maxLamps), position, colour };
-      this.glow.visible = false;
-      scene.add(this.quads.mesh);
-    }
+    this.glowQuads = standPoints(scene, this.glow, gpu);
     this.stash = new Float32Array(maxLamps * 6);
     this.stashHead = new Uint8Array(maxLamps);
     this.stashFade = Array.from({ length: maxLamps }, () => NO_FADE);
@@ -427,12 +412,7 @@ export class LampLights {
     this.glow.geometry.setDrawRange(0, n);
     this.glowPos.needsUpdate = true;
     this.glowCol.needsUpdate = true;
-    const quads = this.quads;
-    if (quads !== null) {
-      quads.mesh.count = n;
-      quads.position.needsUpdate = true;
-      quads.colour.needsUpdate = true;
-    }
+    showQuads(this.glowQuads, this.glow);
 
     this.settle(true, ns);
     this.settle(false, ns);
@@ -640,15 +620,11 @@ export class LampLights {
 
   dispose(): void {
     for (const l of [...this.spots, ...this.tailSpots]) l.dispose();
-    const mat = this.glow.material as THREE.PointsMaterial;
+    const mat = this.glow.material;
     mat.map?.dispose();
     mat.dispose();
     this.glow.geometry.dispose();
-    if (this.quads !== null) {
-      this.quads.mesh.material.dispose();
-      this.quads.mesh.geometry.dispose();
-      this.quads.mesh.dispose();
-    }
+    disposeQuads(this.glowQuads);
     const pm = this.pools.material as THREE.MeshBasicMaterial;
     pm.map?.dispose();
     pm.dispose();

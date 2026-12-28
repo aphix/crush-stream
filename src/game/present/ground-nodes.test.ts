@@ -9,7 +9,6 @@ import { tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
-import { FountainSystem } from "./fountain-system.ts";
 import { dressPaving, layBrick } from "./ground-relief.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
@@ -193,34 +192,3 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
   });
 });
 
-describe("given the node graph of the fountain's sparks, which three shares between materials of one cache key", () => {
-  it("when the sparks are built, then their position, colour and cull are set", () => {
-    const node = new NodeMaterial();
-    applyNodePatches(sparkMaterial(), node);
-    expect(node.positionNode, "flight").not.toBeNull();
-    expect(node.colorNode, "fade").not.toBeNull();
-    expect(node.maskNode, "cull").not.toBeNull();
-  });
-
-  it("when it is updated for another fountain's material, then its clock is that material's", () => {
-    const first = sparkMaterial();
-    const second = sparkMaterial();
-    first.userData.fxTime = 1;
-    second.userData.fxTime = 7;
-    const node = new NodeMaterial();
-    applyNodePatches(first, node);
-    const clock = materialReferenceTo(node.positionNode, "userData.fxTime");
-    expect(readFor(clock, first), "the first").toBe(1);
-    expect(readFor(clock, second), "the second, drawn with the first's shader").toBe(7);
-  });
-});
-
-/** The spark material of a new fountain. */
-function sparkMaterial(): THREE.PointsMaterial {
-  const scene = new THREE.Scene();
-  new FountainSystem(scene, 8);
-  const points = scene.children.find((child): child is THREE.Points => child instanceof THREE.Points);
-  const material = points?.material;
-  if (!(material instanceof THREE.PointsMaterial)) throw new Error("the fountain draws no points");
-  return material;
-}

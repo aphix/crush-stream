@@ -45,6 +45,10 @@ function fillEmpty(o: THREE.Object3D, undo: (() => void)[]): void {
     undo.push(() => (pool.count = 0));
   }
   const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+  if (g instanceof THREE.InstancedBufferGeometry && g.instanceCount === 0) {
+    g.instanceCount = 1;
+    undo.push(() => (g.instanceCount = 0));
+  }
   if (g === undefined || g.drawRange.count !== 0) return;
   if ((g.index?.count ?? g.getAttribute("position")?.count ?? 0) < EMPTY_DRAW_VERTICES) return;
   g.setDrawRange(g.drawRange.start, EMPTY_DRAW_VERTICES);

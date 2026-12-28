@@ -327,27 +327,24 @@ describe("given the lamp glow of a lit car", () => {
     return { scene, lights };
   }
 
-  it("when it is drawn on WebGPU, then an instanced billboard stands for the one-pixel points: one instance a glow, each reading its own position and colour, and the points are hidden", () => {
+  const quadsIn = (scene: THREE.Scene) => scene.children.find((child): child is THREE.Mesh => child instanceof THREE.Mesh && child.geometry instanceof THREE.InstancedBufferGeometry);
+
+  it("when it is drawn on WebGPU, then a quad stands for each of the one-pixel points, placed and coloured by the glow's own buffers, and the points are not in the scene", () => {
     const { scene, lights } = glowAt(true);
-    const billboard = scene.children.find((child) => child instanceof THREE.InstancedMesh && child !== lights.pools);
-    expect(billboard instanceof THREE.InstancedMesh, "a billboard mesh is in the scene").toBe(true);
-    if (!(billboard instanceof THREE.InstancedMesh)) return;
-    expect(lights.glow.geometry.drawRange.count, "control: the car's lamps glow").toBeGreaterThan(0);
-    expect(billboard.count, "one instance a glow").toBe(lights.glow.geometry.drawRange.count);
-    expect(lights.glow.visible, "the points are not drawn").toBe(false);
-    const renderer = shaderRenderer(element());
-    installNodePatches(renderer.library);
-    const material = renderer.library.fromMaterial(billboard.material as THREE.Material);
-    expect(material instanceof NodeMaterial, "a node material").toBe(true);
-    if (!(material instanceof NodeMaterial)) return;
-    const built = buildShader(renderer, billboard, material);
-    expect(built.vertex, "the instance's colour is passed to the fragment").toMatch(/varyings\.nodeVarying\d+ = nodeAttribute\d+;/);
-    expect(built.vertex, "the instance's position places the quad").toMatch(/modelViewMatrix \* vec4<f32>\( nodeAttribute\d+, 1\.0 \)/);
+    const quads = quadsIn(scene);
+    must(quads !== undefined && quads.geometry instanceof THREE.InstancedBufferGeometry, "quads are in the scene");
+    const count = lights.glow.geometry.drawRange.count;
+    expect(count, "control: the car's lamps glow").toBeGreaterThan(0);
+    expect(quads.geometry.instanceCount, "one a glow").toBe(count);
+    expect(lights.glow.parent, "the points' place").toBe(null);
+    const built = buildShader(shaderRenderer(element()), quads, quads.material as NodeMaterial);
+    expect(built.vertex, "each quad placed by its glow").toMatch(/modelViewMatrix \* vec4<f32>\( pointAt, 1\.0 \)/);
+    expect(built.vertex, "and coloured by it").toMatch(/varyings\.\w+ = (?:vec4<f32>\( )?color\b/);
   });
 
-  it("when it is drawn on WebGL, then the points are the draw and no billboard is added (guard)", () => {
+  it("when it is drawn on WebGL, then the points are the draw and no quads are added (guard)", () => {
     const { scene, lights } = glowAt(false);
-    expect(scene.children.some((child) => child instanceof THREE.InstancedMesh && child !== lights.pools), "no billboard").toBe(false);
-    expect(lights.glow.visible, "the points are drawn").toBe(true);
+    expect(quadsIn(scene), "quads").toBe(undefined);
+    expect(lights.glow.parent, "the points' place").toBe(scene);
   });
 });

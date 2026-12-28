@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { MaterialReferenceNode, MeshStandardNodeMaterial, NodeFrame, NodeMaterial, PointsNodeMaterial, TextureNode, type Node } from "three/webgpu";
+import { MaterialReferenceNode, MeshStandardNodeMaterial, NodeFrame, NodeMaterial, TextureNode, type Node } from "three/webgpu";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -206,20 +206,6 @@ describe("given the seam installed on a node library", () => {
     expect(said.some((text) => text.includes('"seam-test-patched"')), "a patch site's hook").toBe(false);
     expect(said.some((text) => text.includes('"seam-test-raw-under-patch"')), "a raw hook set after a patch").toBe(true);
     expect(said.some((text) => text.includes('"seam-test-raw-before-patch"')), "a raw hook a patch chained").toBe(true);
-    warn.mockRestore();
-  });
-
-  it("when a points material with a sprite map is built, then its shader asks for no uv the geometry lacks: a point is one pixel there", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const library = { fromMaterial: (material: THREE.Material): THREE.Material | null => (material instanceof THREE.PointsMaterial ? Object.assign(new PointsNodeMaterial(), { map: material.map }) : null) };
-    installNodePatches(library);
-    const sprite = new THREE.PointsMaterial({ map: new THREE.Texture() });
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3));
-    const built = library.fromMaterial(sprite);
-    must(built instanceof NodeMaterial, "a node material");
-    buildShader(shaderRenderer(element()), new THREE.Points(geometry, sprite), built);
-    expect(warn.mock.calls.filter(([text]) => String(text).includes('"uv"')), "uv warnings").toHaveLength(0);
     warn.mockRestore();
   });
 });

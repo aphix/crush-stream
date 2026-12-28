@@ -1,10 +1,9 @@
 import * as THREE from "three";
-import { bool, pass, vec4 } from "three/tsl";
-import { NodeMaterial, PointsNodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
+import { bool, pass } from "three/tsl";
+import { NodeMaterial, RenderPipeline, WebGPUBackend, WebGPURenderer, type Node } from "three/webgpu";
 import { upscale, type UpscalerNode } from "@pmndrs/upscaler";
 import { notYetOnWebGpu } from "../kernel/renderer-kind.ts";
 import { inTurn, once, type Turn } from "../kernel/scalar.ts";
-import { materialProperty } from "../vehicle/node-parts.ts";
 import { applyNodePatches, hasUnportedHook } from "../vehicle/material-seam.ts";
 import { GpuFrame, PostChains, type DeviceLoss, type FramePipeline, type GpuDevice, type PostDrive, type PostKind, type WebGpuBoot } from "./gpu-frame.ts";
 import { effectsAsked, type FrameEffects } from "./frame-effects.ts";
@@ -171,8 +170,6 @@ export function installNodePatches(library: MaterialLibrary): void {
     const built = stock(material);
     if (built === null) return discardingNodeMaterial(material);
     if (built !== material && built instanceof NodeMaterial) {
-      // A point is one pixel on WebGPU: its sprite map has no uv to read there, and three reads the map off the source material.
-      if (built instanceof PointsNodeMaterial) built.colorNode = vec4(materialProperty("color", "color"), 1);
       applyNodePatches(material, built);
       if (!material.toneMapped) skipToneMapping(built);
       observeGameUpdates(built);

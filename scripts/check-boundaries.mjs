@@ -144,6 +144,7 @@ const HOT = {
   "src/game/present/ragdoll-step.ts": ["noteBodyHit", "logBodyHit", "isBody", "goDown"],
   "src/game/present/ragdoll-fall.ts": ["begin", "drive", "aim"],
   "src/game/present/engine-fx.ts": ["poof", "hear"],
+  "src/game/vehicle/point-quads.ts": ["showQuads"],
   "src/game/present/facade-nodes.ts": ["copyOpenSlots", "copyPositions"],
   "src/game/engine/engine-audio-cues.ts": ["frame", "coursePlace", "hourOfDay", "derbyBoxMat"],
   "src/game/scenes/lawn-guard.ts": ["step", "alert", "moveGuards", "faceToward", "runOver", "intruder", "inSights", "fire", "shooter"],

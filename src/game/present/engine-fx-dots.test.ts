@@ -213,7 +213,7 @@ describe("given a fountain pool", () => {
 
   it("when the ring wraps, then the spawn that crosses its end sends every slot and the draw stays inside the ring", () => {
     const ring = 21;
-    const sys = new FountainSystem(new THREE.Scene(), ring);
+    const sys = new FountainSystem(new THREE.Scene(), false, ring);
     sys.jet(0, 0, 0, 0, 5);
     let sentWhole = false;
     for (let f = 0; f < 30; f++) {

@@ -59,14 +59,13 @@ describe("given each building style's material on the WebGPU path", () => {
     }
   });
 
-  it("when it is built twice, then the source carries the lift for the shadow pass and its version moved once, for three's shadow cache to read it", () => {
+  it("when it is made, then it carries the lift for the shadow pass, and building its shader changes nothing three keys that shader by: no version, no property", () => {
     const material = makeFacadeMaterials()[styles[0]!];
-    const before = material.version;
-    patched(material);
     expect(Reflect.get(material, "castShadowPositionNode"), "the lift the shadow pass reads").not.toBeUndefined();
-    expect(material.version, "bumped once").toBe(before + 1);
+    const [version, properties] = [material.version, Object.keys(material).join()];
     patched(material);
-    expect(material.version, "not again").toBe(before + 1);
+    expect(material.version, "version").toBe(version);
+    expect(Object.keys(material).join(), "properties").toBe(properties);
   });
 
   it("when a facade mesh's depth material is built, then it carries the parapet lift", () => {

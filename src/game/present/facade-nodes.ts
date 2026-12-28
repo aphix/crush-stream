@@ -57,7 +57,7 @@ import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW } from "./facade-kit-atlas.ts";
 import { provideSignNodes } from "./feed-signs/feed-sign-nodes.ts";
-import { FACADE_BACK_AT, FACADE_BACK_MAX, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
+import { FACADE_BACK_AT, FACADE_BACK_MAX, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SHADOW, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
 import { provideInteriorNodes } from "./interiors/interior-nodes.ts";
 import { carryToPrevious } from "./velocity-nodes.ts";
 import { provideSceneryAssetNodes } from "./scenery-asset-nodes.ts";
@@ -333,7 +333,6 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
   node.map = null;
   node.emissiveMap = null;
   node.positionNode = extras.roomsAbove ? openedPosition : liftedPosition;
-  fitShadowLift(source);
   if (source instanceof THREE.MeshStandardMaterial && source.normalMap !== null) {
     node.normalMap = null;
     const shifted = extras.height ? metres.add(parallaxShift(metres, layer, numbers.reach, strips.height)) : metres;
@@ -388,16 +387,6 @@ function windowLight(extras: FacadeSource["extras"], glow: Node<"vec4">, rows: F
   return lit3.add(sign.mul(smoothstep(0.1, 0.6, glow.b).mul(smoothstep(0, 0.4, facadeGlow)).mul(FACADE_LOOK.neon).mul(step(0, layerOfFace))));
 }
 
-/** The shadow pass reads the source material's own nodes (three ignores `customDepthMaterial`), so the lift is set on the source; a version bump, once, makes three read it. */
-const shadowFitted = new WeakSet<THREE.Material>();
-
-function fitShadowLift(source: THREE.Material): void {
-  if (shadowFitted.has(source)) return;
-  shadowFitted.add(source);
-  Object.assign(source, { castShadowPositionNode: liftedPosition });
-  source.needsUpdate = true;
-}
-
 function depthNodes(node: NodeMaterial): void {
   node.positionNode = liftedPosition;
 }
@@ -424,6 +413,7 @@ function kitNodes(node: NodeMaterial, source: THREE.Material): void {
 export function provideFacadeNodes(): void {
   FACADE_NODE_PATCH.provide(facadeNodes);
   FACADE_DEPTH_NODE_PATCH.provide(depthNodes);
+  FACADE_SHADOW.provide(() => liftedPosition);
   KIT_NODE_PATCH.provide(kitNodes);
   provideSceneryAssetNodes();
   provideInteriorNodes();

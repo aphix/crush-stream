@@ -43,8 +43,9 @@ export class Fountains {
   private clock = 0;
   private readonly startedAt = new Float64Array(MAX_ROWS);
 
-  constructor(scene: THREE.Scene) {
-    this.jets = new FountainSystem(scene);
+  /** `gpu`: WebGPU draws the page. */
+  constructor(scene: THREE.Scene, gpu = false) {
+    this.jets = new FountainSystem(scene, gpu);
   }
 
   /** The FX tier's pairs and spray, thinned or thickened by the density knob; call when either changes (every frame is fine). */

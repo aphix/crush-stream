@@ -9,6 +9,7 @@ import { DEFAULT_STOREYS, FACADE_ALPHA } from "../world/openworld/interior-kinds
 import { LIFT_HASH_X, LIFT_HASH_Z, LIFT_PICK_SCALE, LIFT_PICK_SHIFT, ROOF_LIFTS } from "../world/openworld/openworld-roofs.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import layerData from "./facade-layers.json" with { type: "json" };
+import { ShadowPositionPort } from "./shadow-position.ts";
 import { followRelief, reliefPossible } from "./surface-relief.ts";
 import { flatLayers, loadLayers } from "./texture-array.ts";
 import { hash01 } from "./track-mesh.ts";
@@ -605,6 +606,7 @@ function makeFacadeMaterial(style: FacadeStyle): THREE.MeshStandardMaterial {
     key: (previous) => `${previous()}|facade${variant}`,
     node: FACADE_NODE_PATCH,
   });
+  FACADE_SHADOW.applyTo(material);
   FACADE_SOURCES.set(material, { own, roofs, edges: new THREE.Vector4(...edges), bays, extras, normalScale: material.normalScale });
   const { layers } = FACADE_LAYERS[style];
   const stops = [
@@ -638,6 +640,8 @@ function makeFacadeMaterial(style: FacadeStyle): THREE.MeshStandardMaterial {
 /** The WebGPU halves of the facade material and of the sun's shadow depth of a facade mesh (`present/facade-nodes.ts`). */
 export const FACADE_NODE_PATCH = new NodePatch("facade");
 export const FACADE_DEPTH_NODE_PATCH = new NodePatch("facade-shadow-lift");
+/** The lift in WebGPU's shadow pass, on the material from its making: set while its shader builds, it changes the key three holds that shader by, and three builds it again. */
+export const FACADE_SHADOW = new ShadowPositionPort<[]>();
 
 /** The sun's shadow depth of a facade mesh: three's depth material with the facade's parapet lift, one for every style (a fixed program key). */
 const FACADE_DEPTH = patchMaterial(new THREE.MeshDepthMaterial(), {
