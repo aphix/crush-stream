@@ -130,7 +130,7 @@ function Judgement({ ask }: { ask: NeedleAsk }) {
       <p className={cn(ask.differs ? "font-semibold text-accent" : "text-muted")}>
         {ask.became} after {ask.seconds.toFixed(1)} s{ask.differs ? ", unlike the rules" : ""}
       </p>
-      {ask.pick === null ? null : <p>Needle: {ask.pick}</p>}
+      {ask.pick === null ? null : <p>{ask.kind === "decision" ? "Needle's idea" : "Needle"}: {ask.pick}</p>}
       <p className="text-muted">Rules alone: {ask.rules}</p>
     </>
   );

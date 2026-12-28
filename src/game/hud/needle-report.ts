@@ -1,6 +1,7 @@
 import type { NeedleAsk, ThoughtNow } from "../present/minds/ask-log.ts";
 import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
 import { VERDICT, VERDICT_WORDS } from "../present/minds/thought-tools.ts";
+import { IDEA_ANSWER } from "../ai/civilians/society-ideas.ts";
 
 /** Needle's part in the society panel: whether it can answer and why not, its totals, and its latest asks. */
 export type NeedleHud = { status: string; totals: string; asks: NeedleAsk[] };
@@ -17,11 +18,13 @@ function medianSeconds(asks: readonly NeedleAsk[]): number | null {
 }
 
 function totalsText(minds: CrowdMinds): string {
-  const { asked, verdicts, log } = minds;
+  const { asked, verdicts, log, ideas } = minds;
   const refused = VERDICT_WORDS.flatMap((word, verdict) => (verdict === VERDICT.taken || verdicts[verdict] === 0 ? [] : [`${verdicts[verdict]} ${word}`]));
   const median = medianSeconds(log.asks);
   const took = median === null ? [] : [`median ${median.toFixed(1)} s`];
-  return [`${asked} asked`, `${verdicts[VERDICT.taken]} taken, ${log.differed} unlike the rules`, ...refused, ...took].join(" · ");
+  const { answers } = ideas;
+  const hadIdeas = `ideas: ${ideas.asked} asked, ${answers[IDEA_ANSWER.agreed]} agreed, ${answers[IDEA_ANSWER.took]} taken, ${answers[IDEA_ANSWER.refused]} refused`;
+  return [`thoughts: ${asked} asked`, `${verdicts[VERDICT.taken]} taken, ${log.differed} unlike the rules`, ...refused, hadIdeas, ...took].join(" · ");
 }
 
 export function needleReport(minds: CrowdMinds, status: string): NeedleHud {

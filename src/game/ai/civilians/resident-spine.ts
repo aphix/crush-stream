@@ -216,6 +216,8 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // NeedleSay
+  idea: { about: "someone will act on an idea at her next decision", remark: null, brain: ["ai/civilians/society-ideas.ts#ideaOf"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -304,6 +306,8 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // NeedleSay
+  onWhim: { about: "did something on a whim", mood: M.happy, stress: -0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */

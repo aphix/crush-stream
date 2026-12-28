@@ -782,6 +782,7 @@ export class OpenWorldDirector {
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
       this.doors?.step(this.crowd.poses);
+      this.serviceCars.disown(this.crowd);
       this.traffic.step(this.seconds, dt);
       this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar());
     }
@@ -848,7 +849,7 @@ export class OpenWorldDirector {
     this.frameSigns(this.map);
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
-    this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.mindsSetting ?? this.mindsAuto, wallDt);
+    this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.ray, this.mindsSetting ?? this.mindsAuto, !this.ports.isClient(), wallDt);
     this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.held ?? null);
     if (this.players !== null && this.playersArt !== null) this.standInOwn(this.players, this.playersArt);
     this.players?.refreshLooks(this.ports);
@@ -1489,6 +1490,7 @@ export class OpenWorldDirector {
     this.shared!.bodyRecords(null, EVERY_KIND, this.ports.ownCarIndex(), crowdSeconds, this.ray.eyeX, this.ray.eyeZ);
     this.seenFrame = null;
     this.medics!.heard = false;
+    this.serviceCars.takeOver();
     this.startCars(map, crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
@@ -1527,6 +1529,7 @@ export class OpenWorldDirector {
     }
     this.stages.reset();
     this.serviceCars.reset();
+    this.lifted.fill(0);
     this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);

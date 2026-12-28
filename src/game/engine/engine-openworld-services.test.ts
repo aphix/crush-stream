@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { EVENT_KIND } from "../ai/civilians/civilian-constants.ts";
+import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts";
 import { newCrowd, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
@@ -33,5 +35,57 @@ describe("given the services' cars told through the host's log", () => {
     const { host, guest } = hostAndGuest([[SERVICE.bus, 4], [SERVICE.truck, 4]]);
     expect([host.carOf[SERVICE.bus], host.carOf[SERVICE.truck]], "the host's").toEqual([-1, 4]);
     expect([guest.carOf[SERVICE.bus], guest.carOf[SERVICE.truck]], "the guest's").toEqual([-1, 4]);
+  });
+
+  // mutation: in engine-openworld-services.ts `desk`, `if (this.carOf[service] === carIndex) return;` before the event is raised
+  it("when the log has forgotten the morning's cars and the same two are stood up again, then who joins then knows them (he saw two plain pickups)", () => {
+    const crowd = newCrowd(map, PEOPLE);
+    stepUntilShown(crowd);
+    const host = new ServiceCars();
+    const desk = host.desk(map, crowd);
+    const standUp = (): void => {
+      desk.car(SERVICE.bus, 8);
+      desk.car(SERVICE.truck, 9);
+    };
+    standUp();
+    for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
+    const early = new ServiceCars();
+    early.hear(crowd.eventLog());
+    expect([...early.carOf], "control: the log names neither").toEqual([-1, -1]);
+    standUp();
+    const joiner = new ServiceCars();
+    joiner.hear(crowd.eventLog());
+    expect([joiner.carOf[SERVICE.bus], joiner.carOf[SERVICE.truck]], "the joiner's").toEqual([8, 9]);
+  });
+
+  // mutation: in engine-openworld-services.ts `hear`, start at the length the log had when it was last read
+  it("when the log is full and the phone's one car turns from the bus into the truck, then a guest who was there all along sees it turn (it drove the truck's round dressed as the bus)", () => {
+    const crowd = newCrowd(map, PEOPLE);
+    stepUntilShown(crowd);
+    const desk = new ServiceCars().desk(map, crowd);
+    for (let event = 0; event < EVENT_LOG_CAPACITY; event++) crowd.raiseEvent(EVENT_KIND.footChase, 0);
+    const guest = new ServiceCars();
+    desk.car(SERVICE.bus, 4);
+    guest.hear(crowd.eventLog());
+    expect(guest.carOf[SERVICE.bus], "control: the bus").toBe(4);
+    desk.car(SERVICE.truck, 4);
+    guest.hear(crowd.eventLog());
+    expect([guest.carOf[SERVICE.bus], guest.carOf[SERVICE.truck]], "the guest's").toEqual([-1, 4]);
+  });
+
+  // mutation: in engine-openworld-services.ts `disown`, leave out the loop
+  it("when the host leaves and a guest's traffic goes on, then the cars the old host named are nobody's until his own are stood up (a parked car wore the rubbish truck's body)", () => {
+    const crowd = newCrowd(map, PEOPLE);
+    stepUntilShown(crowd);
+    const old = new ServiceCars().desk(map, crowd);
+    old.car(SERVICE.bus, 8);
+    old.car(SERVICE.truck, 9);
+    const heir = new ServiceCars();
+    heir.hear(crowd.eventLog());
+    expect(heir.carOf[SERVICE.truck], "control: as the guest he had the old host's").toBe(9);
+    heir.takeOver();
+    heir.disown(crowd);
+    heir.desk(map, crowd).car(SERVICE.bus, 4);
+    expect([heir.carOf[SERVICE.bus], heir.carOf[SERVICE.truck]], "his bus and his truck").toEqual([4, -1]);
   });
 });

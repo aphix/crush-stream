@@ -260,8 +260,8 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;
 }
 
-/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. */
-export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number): number {
+/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. Row `wanted` (-1: none) wins if it can be done at all: `Infinity` is returned. */
+export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number, wanted: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (flags & (FLAG.cast | FLAG.hurt | FLAG.custody)) !== 0) return bestUtility;
   const jobs = jobsOf(state, resident, dayOf(tick, state.startHour));
@@ -277,9 +277,10 @@ export function considerInteractions(state: CityState, resident: number, current
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
-    state.weighing?.options.push({ purpose: row.purpose, place, row: at, score: utility });
-    if (utility <= best) continue;
-    best = utility;
+    state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
+    const worth = at === wanted ? Infinity : utility;
+    if (worth <= best) continue;
+    best = worth;
     state.chosenRow = at;
     state.chosenPlace = place;
     state.chosenPurpose = row.purpose;

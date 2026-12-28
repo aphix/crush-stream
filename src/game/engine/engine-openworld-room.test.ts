@@ -963,15 +963,15 @@ describe("given a host and two guests in an open-world room, the first guest bef
 /** Where a guest's hand is drawn in the rows below (m). */
 const HAND_AT = new THREE.Vector3(FOOT_AT.x + 0.2, 1.1, FOOT_AT.z + 0.3);
 
-/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
-function watchedHands() {
+/** The host watching a guest's hands, as the engine wires them (his hand drawn at `HAND_AT`, or not at all unless `isDrawn`): what left it and what came into it. `step` runs the room and the hands `frames` frames. */
+function watchedHands(isDrawn = true) {
   const r = footRoom();
   startWalking(r, 0);
   r.step(15);
   const seen: { what: string; id: number; at: THREE.Vector3 }[] = [];
   const art = new HeldArt();
   const hands = new RemoteHands({
-    pose: (_car, _id, out) => out.makeTranslation(HAND_AT) === out,
+    pose: (_car, _id, out) => isDrawn && out.makeTranslation(HAND_AT) === out,
     hold: () => {},
     thrown: (_car, id, _from, v) => void seen.push({ what: v.length() === 0 ? "dropped" : "thrown", id, at: v.clone() }),
     stood: (_car, id, _from, to) => void seen.push({ what: "stood", id, at: to.clone() }),
@@ -1006,6 +1006,15 @@ describe("given a host and a guest on foot who takes and lets go of things", () 
     expect(seen.filter(({ what }) => what !== "taken").map(({ id }) => heldItem(id).name).join(), "what left his hand").toBe("Can,Cup,Bottle");
     expect(seen[1]!.at.distanceTo(new THREE.Vector3(9, 2, 0)), "off the throw's velocity (m/s)").toBeLessThan(0.05);
     expect(seen[3]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
+  });
+
+  // mutation: in engine-remote-hands.ts `frame`, leave out the `else` with his record's place
+  it("when he sets a cup down too far from the host to be drawn there, then it stands where he set it (it lay in the middle of the park)", () => {
+    const { seen, handsAt } = watchedHands(false);
+    handsAt(HELD.cup, HAND_AT.x, 0.1, HAND_AT.z);
+    handsAt(HELD.none, HAND_AT.x + 0.5, 0.9, HAND_AT.z);
+    expect(seen.map(({ what }) => what)).toEqual(["taken", "stood"]);
+    expect(seen[1]!.at.distanceTo(new THREE.Vector3(HAND_AT.x + 0.5, 0.9, HAND_AT.z)), "off the spot he set the cup down on (m)").toBeLessThan(0.05);
   });
 
   it("when his record says he threw a can at 200 m/s, then the host lets it fly no faster than a can is thrown", () => {
