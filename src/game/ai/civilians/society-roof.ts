@@ -67,7 +67,7 @@ export function isOnRoof(state: CityState, resident: number, place: number, tick
 }
 
 /** Which of the roof's spots (`Place.roofSpots`) `resident`, awake and in at `place` at `tick`, is on: -1 for none. Two never share one: a household's first two have beds of their own, and a guest claims his chair. */
-export function roofSpotOf(state: CityState, resident: number, place: number, tick: number): number {
+function roofSpotOf(state: CityState, resident: number, place: number, tick: number): number {
   const entry = state.map.places[place]!;
   const base = resident * RESIDENT_INT_STRIDE;
   if (entry.onRowhomeRoof === true) return state.ints[base + RESIDENT_INT.seat]!;

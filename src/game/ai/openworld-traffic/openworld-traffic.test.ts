@@ -299,6 +299,7 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(trip.lost, "control: his car is still out there").toBe(false);
     expect(residentSpotIndex(traffic, RESIDENT), "a space claimed for a second one").toBe(-1);
   });
+
   // mutation: sed -i 's/^    this.leftEmpty\[slot\] = 1;/    this.leftEmpty[slot] = 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when his driver is out of his car on the road, then it stands there empty, in view, for longer than a wreck does, and is no more his once a player takes it", () => {
     const field = new FakeField();

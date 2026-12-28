@@ -483,11 +483,12 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const byCar = owner !== NO_PLACE && planCarPath(state, resident, current, stand, destination, fearWeight);
   if (byCar) metres = measurePath(state, resident);
   if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
-  if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
   const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
   const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? paceOnPhone(state, resident, tick, purpose) : 1;
   state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
+  // After her speed: when she has to set out for his car is reckoned with it.
+  if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
   clearWaits(state, resident);
   // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together do not take it.
   const ready = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);

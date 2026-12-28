@@ -15,6 +15,8 @@ import { CarsAboard } from "./society-aboard.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { carSeatOf, seatsOf, usesFarDoor } from "./society-cars.ts";
 import { offerLift } from "./society-lifts.ts";
+import { sendResidentTo } from "./civilian-plan.ts";
+import { offerSeats } from "./society-share.ts";
 import { travelTogether } from "./society-rides.ts";
 import { intAt, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
 
@@ -259,6 +261,39 @@ describe("given four of one household who go out together by the car of one of t
       for (let at = 1; at < 4; at++) if (intAt(state, party[at]!, RESIDENT_INT.place) === SCHOOL && intAt(state, party[at]!, RESIDENT_INT.arriveTick) <= now) there.add(at);
     });
     expect([...there].sort(), "who got there").toEqual([1, 2, 3]);
+  });
+});
+
+/** Some 50 m from the bar's door. */
+const DOWN_THE_STREET = placeIn(map, "911 Moore St");
+
+describe("given two at a bar who go home the same way, one of them with a car down the street", () => {
+  /** Seconds she is at his car before it leaves for his home and hers, `home`; she walks at `pace` (m/s), he at 1.5, and `came` is the speed of her last way. */
+  function earlyAtCar(home: number, pace: number, came: number): number {
+    const { state, tick, owner } = quietCity(22);
+    const rider = owner + 1;
+    stageResident(state, owner, { place: BAR, home: HOME, tick, age: 30, nextDecision: tick, flags: FLAG.hasCar, carPlace: DOWN_THE_STREET });
+    stageResident(state, rider, { place: BAR, home, tick, age: 30, nextDecision: tick + 10 });
+    state.floats[owner * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.5;
+    state.floats[rider * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = pace;
+    state.floats[rider * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = came;
+    sendResidentTo(state, owner, tick, HOME, NEED.rest, TICKS_PER_GAME_HOUR);
+    offerSeats(state, owner, tick);
+    expect(intAt(state, rider, RESIDENT_INT.carOwner), "control: whose car she goes by").toBe(owner);
+    const { leaves, atCar } = legNow(state, rider, tick);
+    return (leaves - atCar) / DECISION_HZ;
+  }
+
+  // mutation: in society-cars.ts `rideAlong`, leave out the line that sets her speed
+  it("when she lives with him and is slower on foot, then she keeps up with him and is at the car before it leaves", () => {
+    expect(earlyAtCar(HOME, 0.9, 0.9), "seconds before it leaves").toBeGreaterThan(0);
+  });
+
+  // mutation: in civilian-plan.ts `planLeg`, call `rideWith` before her speed is set
+  it.each([["ran", 3], ["dawdled", 0.6]])("when she lives next door and %s on her last way, then she sets out in time for the car all the same, and stands by it no longer than anybody", (_, came) => {
+    const early = earlyAtCar(NEXT_DOOR, 1.5, came);
+    expect(early, "seconds before it leaves").toBeGreaterThan(0);
+    expect(early, "seconds before it leaves").toBeLessThan(LONGEST_WAIT);
   });
 });
 
