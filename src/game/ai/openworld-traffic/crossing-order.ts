@@ -83,22 +83,21 @@ export class CrossingOrder {
     const route = this.routes[id]!;
     const noseX = detSin(car.yaw);
     const noseZ = detCos(car.yaw);
-    let nearest = CROSS_FIRST.look;
+    let nearest: number = CROSS_FIRST.look;
     this.crossing[id] = -1;
     for (let junction = 0; junction < junctionCount; junction++) {
       const dx = junctionX[junction]! - car.x;
       const dz = junctionZ[junction]! - car.z;
       const gap = Math.max(0, Math.max(Math.abs(dx), Math.abs(dz)) - boxHalf);
       if (gap >= nearest) continue;
-      const comes = dx * noseX + dz * noseZ > 0;
-      // One that leaves is in it until its tail is out.
-      if (gap > 0 && (comes ? Math.abs(dx * noseZ - dz * noseX) > boxHalf + BOX_MARGIN : gap > NOSE_OVERHANG)) continue;
+      // One that leaves is out of everybody's way once its middle is out of the box.
+      if (gap > 0 && (dx * noseX + dz * noseZ < 0 || Math.abs(dx * noseZ - dz * noseX) > boxHalf + BOX_MARGIN)) continue;
       const phase = route === null ? -1 : phaseAt(route, junction);
       // Its way ends before that crossing, or turned off.
       if (route !== null && phase < 0) continue;
       nearest = gap;
       this.crossing[id] = junction;
-      this.gap[id] = comes ? gap : 0;
+      this.gap[id] = gap;
       this.phase[id] = phase;
     }
   }

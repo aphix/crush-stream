@@ -4,10 +4,11 @@ import { idleDrive } from "../../vehicle/car-drive.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, HEADING_DX, HEADING_DZ, junctionIndex } from "../../world/openworld/openworld-roads.ts";
-import type { AiCar } from "../derby-ai.ts";
+import { blankAiCar, type AiCar } from "../derby-ai.ts";
+import { CrossingOrder } from "./crossing-order.ts";
 import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { BOX_PATIENCE } from "./traffic-constants.ts";
-import { Clock, cornerGap, FakeField, ProximitySight, stepField } from "./traffic-world.test-util.ts";
+import { Clock, cornerGap, FakeField, ProximitySight, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
 /** The crossing the cars meet at, in the middle of the city, and its place among the crossings. */
@@ -116,6 +117,25 @@ describe("given two cars that no light holds, sent over one crossing from differ
     expect(called.waited[0], "seconds the other waited").toBeGreaterThan(0.5);
     const both = meet([{ ...near, siren: true, after: 3.5 }, { ...far, siren: true }]);
     expect(both.inBox[0], "control: with both on call the nearer one is first").toBeLessThan(both.inBox[1]!);
+  });
+
+  // mutation: sed -i 's/^    if (facing > CROSS_FIRST.inLine) return false;//' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when one is behind the other and turns off to the left where that one goes straight on, then neither waits", () => {
+    expect(meet([{ from: "east", to: "east" }, { from: "east", to: "north", after: 1 }]).waited).toEqual([0, 0]);
+  });
+
+  // mutation: sed -i 's/return nearer === 0 ? other.id < self.id : nearer > 0;/return nearer > 0;/' src/game/ai/openworld-traffic/crossing-order.ts
+  it("when they are exactly as far from it, as fast and both on call, then the one of the lower number goes and only the other stops", () => {
+    const order = new CrossingOrder(network);
+    const cars = [blankAiCar(4), blankAiCar(9)];
+    // The same number of metres either side of it, to the last bit.
+    const far = network.junctionX[CROSSING]! - 30;
+    const gap = network.junctionX[CROSSING]! - far;
+    Object.assign(cars[0]!, { x: far, z: network.junctionZ[CROSSING]! + network.laneOffset, yaw: Math.PI / 2, vx: 8 });
+    Object.assign(cars[1]!, { x: network.junctionX[CROSSING]! - network.laneOffset, z: network.junctionZ[CROSSING]! - gap, yaw: 0, vz: 8 });
+    for (const seconds of [0, STEP_SECONDS]) for (const car of cars) order.ask(car, null, true, cars, seconds, STEP_SECONDS);
+    expect(order["gap"][4], "control: as far from the box to the last bit").toBe(order["gap"][9]);
+    expect([order.cap[4]! < Infinity, order.cap[9]! < Infinity], "who stops").toEqual([false, true]);
   });
 
   // mutation: sed -i 's/^    if (mine >= 0 \&\& mine === theirs) return false;//' src/game/ai/openworld-traffic/crossing-order.ts
