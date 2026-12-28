@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { runTicks } from "./civilian-run.test-util.ts";
@@ -48,6 +49,14 @@ describe("given the city of 150 people over a game day", () => {
     const pairs = seen.filter((each, at) => seen.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
     expect(pairs.some((each) => each.hour >= 18 && each.hour < 23), "two together of an evening").toBe(true);
     for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
+  });
+
+  // mutation: sed -i 's/ || isOnAir(state, resident, tick)) return false;/) return false;/' src/game/ai/civilians/society-awake.ts
+  it("when the pirate radio is on the air after midnight, then Dee is up at her mast and not in bed", () => {
+    const radio = map.places.findIndex((place) => place.name === PLACE_NAMES.deeHome);
+    const onAir = seen.filter((each) => each.place === radio && each.hour < 3);
+    expect(onAir.length, "looks at her roof in her first three hours that find somebody").toBeGreaterThan(0);
+    expect(onAir.every((each) => each.code === ACTIVITY.sit), "sitting").toBe(true);
   });
 
   // mutation: sed -i 's/bed > 1 ||/bed > 9 ||/; s/FIRST_CHAIR + bed;$/FIRST_CHAIR;/' src/game/ai/civilians/society-roof.ts

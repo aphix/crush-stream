@@ -3,7 +3,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE, OLD_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RADIO_HOUR, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
@@ -111,11 +111,21 @@ export function keepsLateHours(state: CityState, resident: number, tick: number)
 /** The last bedtime rank asleep at the tick last asked for (`sleepsAt` of its rest weight, as a whole number V8 does not box): every resident at home asks it, every frame. */
 const night = { tick: -1, startHour: -1, lastRank: 0 };
 
+/** The pirate radio is on the air for this many hours (game) from `RADIO_HOUR`. */
+const ON_AIR_HOURS = 3;
+
+/** Whether `resident` runs the pirate radio and is on the air at `tick`: nobody sleeps through their own show. */
+export function isOnAir(state: CityState, resident: number, tick: number): boolean {
+  if (resident >= state.cast.length || state.cast[resident]!.member.trait !== "radio") return false;
+  const hour = hourOfDay(tick, state.startHour);
+  return hour >= RADIO_HOUR && hour < RADIO_HOUR + ON_AIR_HOURS;
+}
+
 /** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
 export function isAsleep(state: CityState, resident: number, tick: number): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
-  if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]!) return false;
+  if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]! || isOnAir(state, resident, tick)) return false;
   if (night.tick !== tick || night.startHour !== state.startHour) {
     night.tick = tick;
     night.startHour = state.startHour;
