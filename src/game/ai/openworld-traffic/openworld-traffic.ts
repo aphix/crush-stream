@@ -195,12 +195,30 @@ export class OpenWorldTraffic {
   }
 
   /**
-   * The resident in seat `seat` (`SEAT_DRIVER` the driver's, the rest as `car-seats.ts` numbers them) of engine car `carIndex`: whoever has got in the resident's car it is and not yet out, a housemate at its wheel too. -1 for nobody the city
+   * The resident in seat `seat` (`SEAT_DRIVER` the driver's, the rest as `car-seats.ts` numbers them) of engine car `carIndex`: whoever has got in the resident's car it is and not yet out, a housemate at its wheel too, and who drives one about town (`CommuterFeed.aboard`). -1 for nobody the city
    * has a name for: an empty seat, a player, a cop, a driver of whom only the figure is there (`isEmptyCar` false).
    */
   occupantAt(carIndex: number, seat: number): number {
     const aboard = this.feed?.aboard;
-    return aboard === undefined || heldByHuman(this.context, carIndex) ? -1 : aboard.at(this.ownerOf(carIndex), seat);
+    if (aboard === undefined || (seat === SEAT_DRIVER && heldByHuman(this.context, carIndex))) return -1;
+    const owner = this.cityOwnerOf(carIndex);
+    return owner >= 0 ? aboard.at(owner, seat) : seat === SEAT_DRIVER ? aboard.about(carIndex) : -1;
+  }
+
+  /** The resident whose car engine car `carIndex` is, one she left in the road (`abandon`) too; -1 for none. */
+  cityOwnerOf(carIndex: number): number {
+    const owner = this.ownerOf(carIndex);
+    return owner >= 0 ? owner : this.movers.leftBy(carIndex);
+  }
+
+  /** Whether car `carIndex` was left in the road by whoever drove it (`abandon`). */
+  isLeftBehind(carIndex: number): boolean {
+    return this.movers.leftBy(carIndex) >= 0;
+  }
+
+  /** Whether pool car `carIndex` is out about town with somebody at its wheel, on a trip that is nobody's of the city's rows. */
+  goesAbout(carIndex: number): boolean {
+    return this.movers.goesAbout(carIndex) && this.context.humans[carIndex] !== 1 && this.context.ports.cars()[carIndex]?.driverOut === null;
   }
 
   /** Per space, 1 where a car that drives (or is on its way) holds it. */

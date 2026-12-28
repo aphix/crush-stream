@@ -49,7 +49,8 @@ function drivenBy(driver: number): { id: number; door: THREE.Vector3 } {
   const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
   const car = rig.cars()[index]!;
   car.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
-  world()["feed"]!.aboard!.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  world().people.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  if (driver >= 0) world().people.note(traffic());
   return { id: index, door: doorSpot(car, new THREE.Vector3()) };
 }
 
@@ -163,7 +164,7 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     onDuty.mockRestore();
   });
 
-  // mutation: sed -i 's/^  const resident = named >= 0 || traffic.isOnDuty(carIndex) ? named : standIn(crowd, carIndex);/  const resident = named;/' src/game/engine/engine-openworld-put-out.ts
+  // mutation: in engine-openworld-car-people.ts `note`, `this.drivers[car] = NOBODY;` for `this.pick(car)`
   it("when the driver of a car of nobody's is hauled out, then he is one of the city's grown-ups, who gets up and walks away", () => {
     const { id, door } = drivenBy(-1);
     const driver = world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);

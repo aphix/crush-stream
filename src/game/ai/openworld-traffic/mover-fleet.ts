@@ -713,6 +713,12 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && (this.state[slot] === MOVER.parked || (this.isLeft(id) && this.leftEmpty[slot] === 1));
   }
 
+  /** Whether pool car `id` is out about town, on a trip that is nobody's of the city's rows. */
+  goesAbout(id: number): boolean {
+    const slot = id - this.first;
+    return slot >= 0 && slot < this.size && this.state[slot] === MOVER.driving && this.role[slot] === ROLE.ambient && this.kindOf(slot) === LEASE.ambient && !this.isLeft(id);
+  }
+
   /** The space pool car `id` stands in or drives to, -1 when it is none of this fleet's or is free. */
   spotOf(id: number): number {
     const slot = id - this.first;

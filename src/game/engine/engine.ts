@@ -438,7 +438,7 @@ export class CrashEngine extends EngineGarage {
       this.partBatch.sync(drawn);
       // In the garage the standing dummy beside the car is the driver, and the showcase's cars show their empty cabins: no one sits in the car there. A car its player left on foot has nobody in it either.
       this.seated.bearings = this.showOpenWorld ? this.openWorld.seatsShotAt : null;
-      this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
+      this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders, this.showOpenWorld ? this.openWorld.people : null, this.camera.position);
       this.coverBatch.sync(drawn);
       lapPart(PART.batches);
     };
@@ -450,6 +450,7 @@ export class CrashEngine extends EngineGarage {
     this.ragdolls = new RagdollSystem(this.scene, (i) => this.onThrow(i), (at, frame, inherit) => this.onExit(at, frame, inherit));
     this.ragdolls.poles = this.poles;
     this.ragdolls.lookOf = (car) => this.looks.of(this.driverActor(car), this.ownCar());
+    this.ragdolls.cityLook = (car) => (this.showOpenWorld ? this.openWorld.people.driverLook(car) : null);
     this.ragdolls.actorLookOf = (actor) => this.looks.of(actor, this.ownCar());
     this.riders = new SeatRiders((actor) => this.ragdolls.riderLook(actor));
     this.lab.dolls = this.ragdolls;
@@ -632,6 +633,7 @@ export class CrashEngine extends EngineGarage {
       self: () => this.ownCar(),
       guest: () => this.net.client,
       canTake: (car) => this.canTakeCar(car),
+      cityMask: (car) => (this.showOpenWorld ? this.openWorld.people.takenMask(car) : 0),
       spare: (x, z, kept) => this.openWorld.spareCar(x, z, kept),
       taken: (car) => this.openWorld.adopt(car),
       city: this.cityWheel(),
@@ -759,6 +761,7 @@ export class CrashEngine extends EngineGarage {
       },
       exitSide: (car, side, mayCross) => exitSide(this.live(), this.live()[car]!, this.poles, side, mayCross),
       driverLook: (car) => this.ragdolls.carDriverLook(car),
+      seatTable: () => this.desk.table,
       placeCarNear: (actor, x, z, yaw) => {
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.
@@ -786,6 +789,7 @@ export class CrashEngine extends EngineGarage {
         out.z = _p.z;
         return true;
       },
+      thrownSlot: (car, life) => this.ragdolls.thrownSlot(car, life),
       bodies: this.bodyHost,
       footAnchor: (out) => this.onFoot.flow.active && this.bodyHost.motion(WALKER_SLOT, out),
       ownCarIndex: () => this.ownCar(),
@@ -2182,6 +2186,7 @@ export class CrashEngine extends EngineGarage {
   private throwDriver(e: Ejection, cars: readonly DeformableCar[], release?: ReleaseScale): void {
     if (e.car !== this.awayCar() && !this.onFoot.takeEjected(e)) this.ragdolls.launch(e, cars, true, release);
     this.desk.driverEjected(e.car);
+    if (this.showOpenWorld) this.openWorld.driverThrown(e.car, e.pos);
     if (this.minigameMode !== null) this.minigames.noteThrown();
     if (this.race.active) this.race.recorder.eject(e);
     this.net.sendEject(e);

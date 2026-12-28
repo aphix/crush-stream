@@ -28,8 +28,10 @@ import { cutDwellForDuty, cutDwellForShift, doorTick, onFoot, planLeg } from "./
 import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { dwellTicksOf } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
-import { boardTicks, carSeatOf, metresBetweenNodes } from "./society-cars.ts";
+import { boardTicks, carSeatOf, dropCarLeg, metresBetweenNodes, rideAlong } from "./society-cars.ts";
 import { hasTimeBeforeShift, mindsChildren, NOT_FREE } from "./society-children.ts";
+import { goesByBus } from "./society-bus.ts";
+import { clearWaits } from "./society-crossing.ts";
 import { GROUP } from "./society-groups.ts";
 import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
 import { isSweeping } from "./society-litter.ts";
@@ -49,6 +51,8 @@ const PARTNER_WANTS_IT = 0.2;
 const SPARE_HOURS = 4;
 /** She decides this many ticks after the driver does, so she is asked along home. */
 const FOLLOW_TICKS = 4;
+/** Somebody who set out this many ticks ago or less has not gone far from the door. */
+const JUST_NOW = 2;
 
 /** In a leader's car, in the seat beside the driver. */
 const company = { ...onFoot(), seat: SEAT_DRIVER + 1 };
@@ -160,9 +164,59 @@ function setsOutAlone(state: CityState, resident: number, tick: number): boolean
   return intAt(state, resident, RESIDENT_INT.charge) === NO_PLACE;
 }
 
+/** Whether `resident` set out on her own within the last moment, on foot or at the wheel of a car with nobody else in it, and can still turn to another car. */
+function hasJustSetOut(state: CityState, resident: number, tick: number): boolean {
+  if (intAt(state, resident, RESIDENT_INT.pathCount) === 0 || intAt(state, resident, RESIDENT_INT.departTick) < tick - JUST_NOW || goesByBus(state, resident)) return false;
+  if (intAt(state, resident, RESIDENT_INT.groupKind) !== GROUP.none || intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.guardian) !== NO_PLACE) return false;
+  return intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE || (setsOutAlone(state, resident, tick) && !hasRider(state, resident));
+}
+
+/** Whether somebody rides in the car `driver` is about to take. */
+function hasRider(state: CityState, driver: number): boolean {
+  const owner = intAt(state, driver, RESIDENT_INT.carOwner);
+  const leaves = intAt(state, driver, RESIDENT_INT.driveLeaveTick);
+  for (let other = state.cast.length; other < state.capacity; other++) if (other !== driver && intAt(state, other, RESIDENT_INT.carOwner) === owner && intAt(state, other, RESIDENT_INT.driveLeaveTick) === leaves) return true;
+  return false;
+}
+
+/** `resident`, who has just set out from the door and to the place her housemate `driver` drives to alone, gets in beside him instead of going there on her own; he waits for her a little. False when she would be too late. */
+function getInBeside(state: CityState, resident: number, driver: number, tick: number): boolean {
+  const late = intAt(state, resident, RESIDENT_INT.departTick) - intAt(state, driver, RESIDENT_INT.departTick);
+  if (late > DRIVER_WAITS || ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
+  putOff(state, driver, late);
+  dropCarLeg(state, resident, tick);
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const stay = ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!;
+  rideAlong(state, resident, driver, SEAT_DRIVER + 1);
+  clearWaits(state, resident);
+  ints[base + RESIDENT_INT.departTick] = intAt(state, driver, RESIDENT_INT.departTick);
+  ints[base + RESIDENT_INT.arriveTick] = intAt(state, driver, RESIDENT_INT.arriveTick);
+  ints[base + RESIDENT_INT.nextDecisionTick] = ints[base + RESIDENT_INT.arriveTick]! + stay;
+  markDirty(state, resident);
+  return true;
+}
+
+/** Whether `one` and `other` live together and are on their way from one door to one place. */
+function goTheSameWay(state: CityState, one: number, other: number): boolean {
+  for (const field of [RESIDENT_INT.home, RESIDENT_INT.fromPlace, RESIDENT_INT.place]) if (intAt(state, one, field) !== intAt(state, other, field)) return false;
+  return one !== other;
+}
+
+/** `resident` has just set out on her own: a housemate who is about to drive the same way alone takes her along, or she him if he only walks. */
+export function shareTheWay(state: CityState, resident: number, tick: number): void {
+  if (!hasJustSetOut(state, resident, tick)) return;
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (!goTheSameWay(state, resident, other) || intAt(state, other, RESIDENT_INT.alive) === 0 || !hasJustSetOut(state, other, tick)) continue;
+    const drives = intAt(state, other, RESIDENT_INT.carOwner) !== NO_PLACE;
+    if (!drives && intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE) continue;
+    if (drives ? getInBeside(state, resident, other, tick) : getInBeside(state, other, resident, tick)) return;
+  }
+}
+
 /** `driver`, who has just planned a trip by car alone, takes along the first who is going the same way: a housemate, a colleague or a neighbour with the same shift, whoever would soon go home to the same door or next to it; waited for, a little. */
 export function offerSeats(state: CityState, driver: number, tick: number): void {
-  if (!setsOutAlone(state, driver, tick)) return;
+  if (!setsOutAlone(state, driver, tick) || hasRider(state, driver)) return;
   for (let other = state.cast.length; other < state.capacity; other++) {
     if (!canCome(state, other, driver, tick) || !wishes(state, other, driver, tick)) continue;
     const late = lateBy(state, other, driver, tick);
