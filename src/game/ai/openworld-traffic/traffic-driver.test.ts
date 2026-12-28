@@ -10,7 +10,7 @@ import { PASS_TAIL } from "../wreck-pass.ts";
 import { CRUISE_SPEED, LOOK_MINIMUM, NOSE_OVERHANG, PARK_SWING, PASS_GREEN_STOOD, PASS_WAIT, PERSON_GAP, PERSON_REACH, THROUGH_GREEN_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
-import { CYCLE_SECONDS, KinematicCar, STEP_SECONDS } from "./traffic-world.test-util.ts";
+import { cornerGap, CYCLE_SECONDS, KinematicCar, STEP_SECONDS } from "./traffic-world.test-util.ts";
 import { pointAtArc, RoutePlanner, TripRoute } from "./trip-route.ts";
 
 const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
@@ -161,9 +161,6 @@ describe("given a car on its trip held up by a car that stands in its lane and w
   const LANE_Z = network.junctionZ[junction]! + network.laneOffset;
   const MID_STREET_X = barX - 60;
   const AT_BAR_X = barX - NOSE_OVERHANG;
-  /** Half a car's length and width (m). */
-  const HALF_LONG = 2.3;
-  const HALF_WIDE = 0.95;
   const OUT_OF_LANE_M = 1;
   /** The test car, slow off a stand, takes up to this long (s) from its start to `OUT_OF_LANE_M`. */
   const PULL_OUT_S = 4.5;
@@ -171,19 +168,6 @@ describe("given a car on its trip held up by a car that stands in its lane and w
 
   function standing(id: number, x: number, z: number, yaw = Math.PI / 2): AiCar {
     return Object.assign(blankAiCar(id), { x, z, yaw });
-  }
-
-  /** How far (m) the corners of a car at `a` are outside the body of the one at `b`: negative when one is in it. */
-  function cornerGap(a: AiCar, b: AiCar): number {
-    let least = Infinity;
-    for (const [ahead, side] of [[HALF_LONG, HALF_WIDE], [HALF_LONG, -HALF_WIDE], [-HALF_LONG, HALF_WIDE], [-HALF_LONG, -HALF_WIDE]] as const) {
-      const dx = a.x + ahead * Math.sin(a.yaw) + side * Math.cos(a.yaw) - b.x;
-      const dz = a.z + ahead * Math.cos(a.yaw) - side * Math.sin(a.yaw) - b.z;
-      const along = Math.abs(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) - HALF_LONG;
-      const across = Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) - HALF_WIDE;
-      least = Math.min(least, Math.max(along, across));
-    }
-    return least;
   }
 
   /** The car driven for `seconds` among `others` (each moved on by its own speed), the signals' clock held at `clock`: how far out of its lane it got (m), when it first left it (s; Infinity: never) and how near it came to any of them, body to body (m). */
