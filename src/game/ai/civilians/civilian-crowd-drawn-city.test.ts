@@ -86,7 +86,7 @@ describe("given one person alone in those streets, who keeps to one side of the 
   /** The most she may move in a frame, in steps at her pace: brisk where the steps lead her out to the walk's line. */
   const MOST_STEPS = 2.5;
 
-  // mutation: sed -i 's/ this.stoops.leadOut(.*/ ;/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i 's/ stoops.leadOut(.*/ ;/' src/game/ai/civilians/civilian-crowd.ts
   it("when she walks from her rowhome to her neighbours' on either side and home again, then no frame moves her more than two and a half steps' worth, down her steps and up theirs", () => {
     const crowd = peopled(60);
     const { state, poses } = crowd;
