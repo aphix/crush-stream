@@ -7,6 +7,7 @@ import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { emptyPoses } from "./civilian-art.test-util.ts";
 import { poseCivilian } from "./civilian-pose.ts";
 import { type DriverLook, driverLook } from "./driver-look.ts";
+import { BUILD, EVERY_BUILD } from "./dummy-rig.ts";
 import type { RagdollSystem } from "./engine-ragdoll.ts";
 import { JOINTS } from "./ragdoll-body.ts";
 import { partAt } from "./ragdoll-hit.ts";
@@ -89,6 +90,19 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     expect(Math.abs(body.crown - body.soles - (drawn.crown - drawn.soles)), "the body's height off the figure's (m)").toBeLessThan(CLOSE_M);
     expect(Math.abs(thrown.crown - drawn.crown), "the ragdoll's crown off the figure's (m)").toBeLessThan(CLOSE_M);
     expect(Math.abs(thrown.soles), "the ragdoll's soles off the street (m)").toBeLessThan(CLOSE_M);
+  });
+
+  // mutation: sed -i 's/^  const build = young ? (look.woman ? BUILD.GIRL : BUILD.MAN) : grownBuild;/  const build = grownBuild;/' src/game/present/dummy-dress.ts
+  it("when a woman's look is worn at 13 and 17, then the body near a player and the ragdoll thrown are a girl's; at 18 both are a woman's", () => {
+    for (const { age, build } of [{ age: 13, build: BUILD.GIRL }, { age: 17, build: BUILD.GIRL }, { age: 18, build: BUILD.WOMAN }]) {
+      const her = { ...look(age), woman: true };
+      sys.startWalker(new THREE.Vector3(0, 0, 0), 0, { cop: false, look: her });
+      expect(sys.pickMesh["flagsOf"](WALKER_SLOT) & EVERY_BUILD, `${age}: the body's build`).toBe(build);
+      sys.stopWalker();
+      const slot = sys.throwFigure(stood(-1, -1, 0, 0, 0, 0, 1, blankStrike()), [], her, 5);
+      sys.update(1 / FINE_HZ, [], true, true, null);
+      expect(sys.pickMesh["flagsOf"](slot) & EVERY_BUILD, `${age}: the ragdoll's build`).toBe(build);
+    }
   });
 
   it("when a 13-year-old's heights are read, then they are under nine tenths of a grown-up's (control)", () => {

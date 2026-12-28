@@ -1,14 +1,31 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
 import { DECISION_HZ, MAX_PATH_NODES, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { LOOK } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
+import { drawnAgeOf } from "./civilian-state.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 
 const map = buildFixtureMap();
+
+describe("given a crowd one frame old", () => {
+  // mutation: sed -i '/^      poses.age\[resident\] = age;/d' src/game/ai/civilians/crowd-placing.ts
+  it("when nobody has seen most of its people yet, then every row has its person's own age, a hidden child's too", () => {
+    const crowd = newCrowd(map);
+    crowd.step(0.25, [], true);
+    const { state, poses } = crowd;
+    const people = Array.from({ length: poses.count }, (_, resident) => resident).filter((resident) => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person);
+    const wrong = people.filter((resident) => poses.age[resident] !== drawnAgeOf(state, resident, dayOf(0, state.startHour)));
+    expect(wrong.join(), "people whose row has another age").toBe("");
+    expect(people.filter((resident) => poses.shown[resident] === 0 && poses.abed[resident] === 0 && poses.age[resident]! < ADULT_AGE).length, "control: hidden children").toBeGreaterThan(0);
+  });
+});
+
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
 /** A power of two, so the clock sums exactly; a sample for the stuck check every this many steps (one second). */
 const STEP_SECONDS = 0.25;

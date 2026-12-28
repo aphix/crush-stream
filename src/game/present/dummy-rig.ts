@@ -26,9 +26,10 @@ export const ROLE = {
 export const ROLES = 17;
 /**
  * A slot's flags: its build (one of `BUILD`) and the optional bits it wears. A vertex is drawn when its kinds share the slot's
- * build bit and every optional bit its kinds hold is in the slot's flags.
+ * build bit and every optional bit its kinds hold is in the slot's flags. `GIRL` is the plain body and clothes the man has, drawn from
+ * his shape, under the woman's long hair: every girl under age (`isUnderAge`); a boy under age is a `MAN`.
  */
-export const BUILD = { MAN: 1, WOMAN: 2, PORTLY: 4 } as const;
+export const BUILD = { MAN: 1, WOMAN: 2, PORTLY: 4, GIRL: 65536 } as const;
 export const WHISKERS = 8;
 /** A civilian's cap. */
 export const CAPPED = 16;
@@ -47,8 +48,7 @@ export const DRESS_SHOES = 16384;
 /** The police's own: the shoulder patch (a guard wears the cop's kit without it). */
 export const POLICE = 32768;
 export const OPTIONAL = WHISKERS | CAPPED | UNIFORM | BARE | SHADES | SHORT_SLEEVES | LONG_SLEEVES | BELTED | SNEAKERS | HEELS | SUITED | DRESS_SHOES | POLICE;
-const CIVIL = BUILD.MAN | BUILD.WOMAN;
-export const EVERY_BUILD = CIVIL | BUILD.PORTLY;
+export const EVERY_BUILD = BUILD.MAN | BUILD.WOMAN | BUILD.PORTLY | BUILD.GIRL;
 
 /** Whether a vertex of `kinds` is drawn on a slot with `flags`: `dollShown` in the shader, line for line. */
 export function isDrawn(kinds: number, flags: number): boolean {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import { JEANS, OUTFIT, statureOf, type DriverLook } from "./driver-look.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
@@ -70,10 +71,10 @@ function seatTablesOf(geometry: THREE.BufferGeometry): Map<number, Float32Array>
   tables = new Map();
   const rows = new Float32Array(ROW_TEXELS * 4);
   const bits = new Int32Array(rows.buffer);
-  for (const [woman, portly] of [[false, false], [true, false], [false, true]] as const) {
+  for (const [woman, portly, age] of [[false, false, ADULT_AGE], [true, false, ADULT_AGE], [false, true, ADULT_AGE], [true, false, 0]] as const) {
     for (let outfit = 0; outfit < OUTFIT_COUNT; outfit++) {
       for (const cop of [false, true]) {
-        dressRow(rows, 0, cop, { woman, portly, outfit, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false });
+        dressRow(rows, 0, cop, { woman, portly, age, outfit, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false });
         const key = seatKeyOf(rows, bits, 0);
         if (tables.has(key)) continue;
         const table = new Float32Array(SEAT_TABLE_SIZE);

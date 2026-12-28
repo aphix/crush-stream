@@ -254,7 +254,7 @@ export const FACE_FRAGMENT = /* glsl */ `
 /** Near the eye, hair painted on the scalp under the lofted hair's edge, its lower edge in strands: the loft's own edge is a step a ring, with slits between. */
 export const HAIRLINE_FRAGMENT = /* glsl */ `
 if (vDollRole >= ${ON_BODY_MESH} && dollP.y > ${n(head.chin)} && dollPixel.x < ${n(PAINT_GONE)}) {
-  bool hairHers = (int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5) & ${BUILD.WOMAN}) != 0;
+  bool hairHers = (int(dollRow(${FLAGS_AT}, vDollSlot).x + 0.5) & ${BUILD.WOMAN | BUILD.GIRL}) != 0;
   vec2 hairLies = vec2(atan(dollP.x, dollP.z) * 0.085, dollP.y);
   float hairStrand = faceStrand(hairLies, dollPixel.x);
   float hairRagged = ${n(HAIR_RAGGED)} * (0.45 * hairStrand + 0.55 * faceStrand(0.31 * hairLies + 0.013, dollPixel.x) - 0.5);

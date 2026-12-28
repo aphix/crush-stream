@@ -12,7 +12,7 @@ import { paint } from "../vehicle/test-support.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { driverLook, type DriverLook } from "./driver-look.ts";
-import { BONES_ATTRIBUTE, LEFT_LEG, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { BONES_ATTRIBUTE, BUILD, EVERY_BUILD, LEFT_LEG, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
 import { JOINTS, PARTS } from "./ragdoll-body.ts";
 import { RagdollSystem } from "./engine-ragdoll.ts";
@@ -394,6 +394,22 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     expect(from(50), "figures from 50 m").toBe(1);
     car.driverOut = "windshield";
     expect(from(20), "the driver thrown").toBe(2);
+    drivers.dispose();
+  });
+
+  // mutation: sed -i 's/^  const build = young ? (look.woman ? BUILD.GIRL : BUILD.MAN) : grownBuild;/  const build = grownBuild;/' src/game/present/dummy-dress.ts
+  test("when a woman's look sits behind, then she has a girl's body at 4 and at 17 and a woman's at 18", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
+    car.spawn(0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    const drivers = new SeatedDrivers(() => false);
+    const kept = looks.get(CHILD)!;
+    for (const [age, build] of [[CHILD_AGE, BUILD.GIRL], [17, BUILD.GIRL], [18, BUILD.WOMAN]] as const) {
+      looks.set(CHILD, { ...kept, woman: true, age });
+      drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(5, 1.5, 0));
+      expect(drivers.mesh["flagsOf"](2) & EVERY_BUILD, `at ${age}`).toBe(build);
+    }
+    looks.set(CHILD, kept);
     drivers.dispose();
   });
 
