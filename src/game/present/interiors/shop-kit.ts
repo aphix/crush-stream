@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
-import { BLACK, GLASS, INSET, part, post, STEEL, TRIM, WHITE, type Maker, type Parts } from "./kit-parts.ts";
+import { BLACK, GLASS, INSET, part, post, PROUD, STEEL, TRIM, WHITE, type Maker, type Parts } from "./kit-parts.ts";
 
 const RUBBER = 0x24262a;
 const CHROME = 0xc3cacd;
@@ -11,8 +11,6 @@ const SAUCE = 0xc2452d;
 const FELT = 0x2c6b4a;
 const GINGER = 0xd08a3c;
 const CAR_PAINT = { lifted: 0x9e2b25, parked: 0x2f5f7d } as const;
-/** A face laid on another stands this far (m) proud of it, so the two never fight for the depth buffer. */
-const PROUD = 0.012;
 const ROUND = 14;
 
 /** A disc `thick` m deep whose axis is the piece's front: a washer's door, a dryer's, a car's wheel seen from ahead. */

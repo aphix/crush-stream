@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { wallBoxes } from "../../world/openworld/interior-draft.ts";
-import { ceilingOver, lookKind, PARTY_WALL, SHELL_WALL, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
+import { ceilingOver, lookKind, PARTY_WALL, SHELL_WALL, type FurnishingKind, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
 import { ROOM_LIGHT } from "./interior-constants.ts";
 
 /** A room's light sources and bounds in the plan's local frame (x toward the street, y up, z across). */
@@ -154,6 +154,20 @@ function bake(light: RoomLight, furniture: boolean, out: Float32Array, at: numbe
   out[at + 3] = Math.min(1, day) * open;
 }
 
+/** The furnishings lit in a colour of their own (`Furnishing.tint`): how strongly, and how far up the piece (a share of its height) the light comes from. */
+const TINTED_LIGHT: Partial<Record<FurnishingKind, { power: number; up: number }>> = {
+  spotlight: { power: 9, up: 0 },
+  neonName: { power: 3, up: 0.5 },
+  neonTube: { power: 3, up: 0.5 },
+  chandelier: { power: 13, up: 0.4 },
+  fringeLamp: { power: 5, up: 0.85 },
+  sconce: { power: 2.5, up: 0.6 },
+};
+
+/** An sRGB colour's channel at `shift` as the light it gives. */
+const channel = (hex: number, shift: number): number => (((hex >> shift) & 255) / 255) ** 2.2;
+const lightOf = (hex: number): readonly [number, number, number] => [channel(hex, 16), channel(hex, 8), channel(hex, 0)];
+
 /** The light sources and bounds of `plan`: every `lamp` and `screen` furnishing, a screen for each `desk`, every window pane, every wall above the ground floor's envelope. Built once per plan. */
 export function lightingOf(plan: InteriorPlan): RoomLight {
   const fixtures: number[] = [];
@@ -167,7 +181,9 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
     const room = ROOM_LIGHT[lookKind(plan.kind, f.level)];
     const x = plan.depth / 2 - f.deep;
     const floor = plan.floors[f.level]!;
-    if (f.kind === "lamp") source(x, floor + f.lift, f.across, room.color, room.power, f.level);
+    const tinted = TINTED_LIGHT[f.kind];
+    if (tinted !== undefined) source(x, floor + f.lift + f.height * tinted.up, f.across, lightOf(f.tint), tinted.power, f.level);
+    else if (f.kind === "lamp") source(x, floor + f.lift, f.across, f.tint === 0 ? room.color : lightOf(f.tint), room.power, f.level);
     else if (f.kind === "screen") source(x, floor + f.lift + f.height / 2, f.across, SCREEN_COLOUR, SCREEN_POWER, f.level);
     else if (f.kind === "desk") source(x, floor + DESK_SCREEN_HEIGHT, f.across, SCREEN_COLOUR, DESK_SCREEN_POWER, f.level);
   }

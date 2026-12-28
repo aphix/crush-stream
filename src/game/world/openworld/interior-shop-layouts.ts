@@ -1,6 +1,6 @@
 import type { Draft } from "./interior-draft.ts";
 import { FURNISHING, PARTITION, TURN, type FurnishingKind } from "./interior-kinds.ts";
-import { doorway, layoutFlats, serviceStair } from "./interior-layouts.ts";
+import { doorway, layoutFlats, layoutOverRoom, serviceStair } from "./interior-layouts.ts";
 
 /** Plan metres, as in the other layouts: `deep` from the street wall inward, `across` from the centre line. */
 const { front: toStreet, right: toRight, back: toBack, left: toLeft } = TURN;
@@ -79,11 +79,16 @@ export function layoutBarber(d: Draft): void {
   d.put("plant", 0, 0.8, -d.half + halfWidth("plant"), toStreet);
   for (const across of [2.3, 3.9]) d.put("washChair", 0, beforeWall(BARBER_BACK_WALL, "washChair"), across, toStreet);
   d.put("backShelf", 0, 9.4, d.half - halfDepth("backShelf"), toLeft);
-  const stair = serviceStair(d, -1);
-  backRoom(d, BARBER_BACK_WALL, stair.innerEdge, -2.8);
   lampGrid(d, [2.6, 5.2, 7.8], [-2.8, 1.1]);
   d.lamp(0, 10, 2.9);
   d.lamp(0, 12.8, -0.5);
+  if (d.sideDoor) {
+    backRoom(d, BARBER_BACK_WALL, -d.half, -2.8);
+    layoutOverRoom(d);
+    return;
+  }
+  const stair = serviceStair(d, -1);
+  backRoom(d, BARBER_BACK_WALL, stair.innerEdge, -2.8);
   layoutFlats(d, stair);
 }
 

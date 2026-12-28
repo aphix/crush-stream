@@ -41,7 +41,7 @@ export const SECTOR = {
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "market";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "club" | "parlor" | "market";
 
 /** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
 export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;
@@ -60,6 +60,8 @@ export const ROOF_SPOT_STRIDE = 5;
 export const COUNTER_STRIDE = 4;
 /** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first). */
 export const AISLE_STRIDE = 4;
+/** Floats of `Place.stair`: x, z and height (world m) of its street end, then of the end in the room. */
+export const STAIR_ENDS = { streetX: 0, streetZ: 1, streetY: 2, roomX: 3, roomZ: 4, roomY: 5 } as const;
 /**
  * Standing spots of a venue with a counter (`Place.standSpots`), for those who have no seat: `STAND_COLUMNS` buying lanes where those who stop to buy without a spot of their own stand (along the counter's front, then further back),
  * `STAND_SPOTS` for customers behind them and `CLERK_SPOTS` for staff along the clerk's side, `STAND_SPACING` m apart in rows `STAND_ROW_DEPTH` m deep, every one clear of the room's walls and furniture. Customers' and clerks' spots number
@@ -101,6 +103,16 @@ export type Place = {
   counter?: Float32Array;
   /** With a counter: its buying lanes, then customers' standing spots, then clerks' (`counterStandSpots` counts), as world x, z pairs. */
   standSpots?: Float32Array;
+  /** Staff spots away from the counter (`COUNTER_STRIDE` floats each: a DJ's at the decks), held by the first of the clerks. */
+  posts?: Float32Array;
+  /** A room of its own in another place's building: the stair between its street door and its floor (`STAIR_ENDS`). */
+  stair?: Float32Array;
+  /** With `host` and an interior: the storeys of that building, which its floor and stair are laid for. */
+  hostStoreys?: number;
+  /** A building with a second street door, at the far end of its front, to a room of its own inside it (`SIDE_DOORWAY`). */
+  sideDoor?: boolean;
+  /** An artist's house: its top front room is a studio, and its `posts` the spot at the easel. */
+  studio?: boolean;
   /** The ground-floor room's walkable floor as a tree from just inside the street door (`AISLE_STRIDE` floats a node, the door's first): where a customer walks between the door, the counter and her spot. Absent: nobody is walked inside. */
   aisle?: Float32Array;
   /** The `aisle` nodes a customer stands at when every seat and standing spot is taken: on the customers' side of the counter, clear of the furniture, a metre apart. */
@@ -152,6 +164,11 @@ export function placeRecord(place: Place, doorNode: number): Place {
     aisle: place.aisle,
     standRoom: place.standRoom,
     standSpots: place.standSpots,
+    posts: place.posts,
+    stair: place.stair,
+    hostStoreys: place.hostStoreys,
+    sideDoor: place.sideDoor,
+    studio: place.studio,
     openSides: place.openSides,
     backDoor: place.backDoor,
     wayUp: place.wayUp,

@@ -100,7 +100,8 @@ export function raiseStandingSigns(state: CityState): void {
     // The flats of a building share its door.
     if (host === undefined || (sector === SECTOR.residential && flats.has(host))) continue;
     if (kind === PLACE_KIND.home) flats.add(host);
-    const own = hasOwnDoor(state.map.places[place]!, state.map.places[host]!);
+    // One with a room of its own has a real door, not a painted one.
+    const own = hasOwnDoor(state.map.places[place]!, state.map.places[host]!) && state.map.places[place]!.interior === undefined;
     for (const sign of TRADE_SIGNS[sector] ?? FLAT_SIGNS) if (own || SIGN_ROWS[sign]!.spot !== SIGN_SPOT.entrance) raiseSign(state, place, sign, 0);
   }
 }

@@ -21,7 +21,7 @@ const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, 
 const PARTY_BUILDINGS_MIN = 150;
 
 const lots = layOutLots();
-const places = lots.places.slice(0, lots.backdropStart).filter((place) => place.interior !== undefined);
+const places = lots.places.slice(0, lots.backdropStart).filter((place) => place.interior !== undefined && place.host === undefined);
 const placed = placeProps(new Track(openWorldCourse(lots)), SCENERY_ARM.off);
 const party = partyBuildingsOf(placed);
 

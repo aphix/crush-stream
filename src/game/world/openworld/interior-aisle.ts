@@ -1,5 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
+import { flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { ceilingOver, TURN, type Box, type InteriorPlan, type Rect } from "./interior-kinds.ts";
 import { CLERK_SPOTS, STAND_COLUMNS, STAND_ROW_DEPTH, STAND_SPACING, STAND_SPOTS } from "./walk-graph.ts";
 
@@ -22,14 +22,18 @@ const DOOR_INNER = 1;
 /** A room's aisle in plan metres: a tree over the walkable grid from just inside the street door (`deep`, `across`, `parent` per node, the root first, its parent -1), and the nodes a customer may stand at. */
 type PlanAisle = { deep: number[]; across: number[]; parent: number[]; room: number[] };
 
-/** The ground floor's boxes that block a body at body height: its walls, and those with its stair treads and furniture. */
+/** Whoever comes in at a side door stands this far (m) before the stair. */
+const LANDING_STAND = 0.35;
+
+/** The room's boxes that block a body at body height: its walls, and those with its stair treads, the hole a stair from below comes up through and its furniture. */
 function blockers(plan: InteriorPlan): { walls: Box[]; all: Box[] } {
-  const floor = plan.floors[0]!;
+  const floor = plan.floors[plan.room]!;
   const atBody = (box: Box): boolean => box.y1 > floor + BODY_LOW && box.y0 < floor + BODY_HIGH;
-  const walls = plan.walls.filter((wall) => wall.level === 0).flatMap((wall) => wallBoxes(wall, floor, ceilingOver(plan.floors, plan.topCeiling, 0))).filter(atBody);
+  const walls = plan.walls.filter((wall) => wall.level === plan.room).flatMap((wall) => wallBoxes(wall, floor, ceilingOver(plan.floors, plan.topCeiling, plan.room))).filter(atBody);
   const all = [...walls];
-  for (const flight of plan.stairs) if (flight.level === 0) all.push(...stairBoxes(flight, floor).filter(atBody));
-  for (const piece of plan.furnishings) if (piece.level === 0) all.push(...[{ ...footprintOf(piece), y0: floor + piece.lift, y1: floor + piece.lift + piece.height }].filter(atBody));
+  for (const flight of plan.stairs) if (flight.level === plan.room) all.push(...stairBoxes(flight, floor).filter(atBody));
+  if (plan.inner !== null && plan.room > plan.street) all.push({ ...plan.inner.well, y0: floor, y1: floor + BODY_HIGH });
+  for (const piece of plan.furnishings) if (piece.level === plan.room) all.push(...[{ ...footprintOf(piece), y0: floor + piece.lift, y1: floor + piece.lift + piece.height }].filter(atBody));
   return { walls, all };
 }
 
@@ -53,7 +57,7 @@ function crosses(box: Rect, d0: number, a0: number, d1: number, a1: number): boo
   return near <= far;
 }
 
-/** The walkable grid's points as a breadth-first tree from the one nearest just inside the door at `doorAcross`, eight ways (a diagonal step needs both its sides free). */
+/** The walkable grid's points as a breadth-first tree from the one nearest just inside the door at `doorAcross` (or the end of the room's own stair), eight ways (a diagonal step needs both its sides free). */
 function grow(plan: InteriorPlan, boxes: readonly Box[], doorAcross: number): PlanAisle & { column: number[]; row: number[] } {
   const rows = Math.floor(plan.depth / AISLE_STEP);
   const columns = Math.floor(plan.width / AISLE_STEP);
@@ -62,11 +66,12 @@ function grow(plan: InteriorPlan, boxes: readonly Box[], doorAcross: number): Pl
   const free = (row: number, column: number): boolean => row >= 0 && column >= 0 && row < rows && column < columns && clearOf(boxes, deepOf(row), acrossOf(column), AISLE_CLEAR);
   const nodeAt = new Int32Array(rows * columns).fill(-1);
   const out = { deep: [] as number[], across: [] as number[], parent: [] as number[], room: [] as number[], column: [] as number[], row: [] as number[] };
+  const from = plan.inner ?? { deep: DOOR_INNER, across: doorAcross };
   let root = -1;
   let rootGap = Infinity;
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
-      const gap = hypot2(deepOf(row) - DOOR_INNER, acrossOf(column) - doorAcross);
+      const gap = hypot2(deepOf(row) - from.deep, acrossOf(column) - from.across);
       if (gap < rootGap && free(row, column)) [root, rootGap] = [row * columns + column, gap];
     }
   }
@@ -242,6 +247,14 @@ export function planAisle(plan: InteriorPlan, doorAcross: number, stands: Float3
     if (walls.some((box) => crosses(box, deep, across, spotDeep, spotAcross))) continue;
     tree.room.push(node);
   }
+  // Those who dance take their spots from the list's end (`claimFloor`): the ones on the dance floor go there.
+  const dance = plan.furnishings.find((piece) => piece.kind === "danceFloor");
+  const onFloor = (node: number): number => (dance === undefined || clearOf([footprintOf(dance)], tree.deep[node]!, tree.across[node]!, 0) ? 0 : 1);
+  tree.room.sort((a, b) => onFloor(a) - onFloor(b) || a - b);
   joinClerks(boxes, tree, stands);
-  return { deep: tree.deep, across: tree.across, parent: tree.parent, room: tree.room };
+  const flight = plan.stairs[0];
+  if (plan.inner === null || flight === undefined) return { deep: tree.deep, across: tree.across, parent: tree.parent, room: tree.room };
+  // A room of its own is walked into from its street door by the stair: the landing is the root, the stair the edge from it to where it ends in the room, and that leads to the room's first point.
+  const landing = Math.min(flight.deep0, flightHead(flight)) - LANDING_STAND;
+  return { deep: [landing, plan.inner.deep, ...tree.deep], across: [flight.across, plan.inner.across, ...tree.across], parent: [-1, 0, ...tree.parent.map((up) => (up < 0 ? 1 : up + 2))], room: tree.room.map((node) => node + 2) };
 }

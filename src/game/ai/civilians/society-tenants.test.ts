@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
+import { planInterior } from "../../world/openworld/interior-plan.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CRIME_KIND, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { planLeg } from "./civilian-plan.ts";
+import { planLeg, takeSeat } from "./civilian-plan.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
@@ -203,6 +206,141 @@ describe("given one who works at the club and one who works at a shop, both at h
     const shop = placeIn(map, PLACE_NAMES.bodega);
     expect([asleepAt(shop, 1), asleepAt(shop, 10)], "the shop's").toEqual([true, false]);
     expect([asleepAt(ADULT_PLACES[0]!, 1), asleepAt(ADULT_PLACES[0]!, 10)], "the club's").toEqual([false, true]);
+  });
+});
+
+describe("given a night at the club: three of its staff in, and twenty let in from the queue", () => {
+  const FLOOR = -4;
+  const state = city();
+  const club = ADULT_PLACES[0]!;
+  const tick = tickOfHour(state, 1, 23);
+  const people = stageAtHome(state, 23, tick, 30);
+  const staff = people.slice(0, 3);
+  for (const resident of staff) {
+    stageResident(state, resident, { place: club, home: HOME, work: club, tick, dwell: 100, nextDecision: tick + 400, purpose: NEED.work });
+    takeSeat(state, resident, club, NEED.work);
+  }
+  const guests = people.slice(3).filter((resident) => {
+    stageResident(state, resident, { place: club, home: HOME, tick, dwell: 20, purpose: PURPOSE.clubQueue });
+    return keepNight(state, resident, tick);
+  });
+  const at = (resident: number, seconds: number): ActivityReading => {
+    const reading = new ActivityReading();
+    readActivity(state, resident, tick / DECISION_HZ + seconds, reading);
+    return reading;
+  };
+
+  // mutation: sed -i 's/^    standOnOwnFloor(state, place, out);/    void place;/' src/game/ai/civilians/society-activity.ts
+  it("when a guest is followed in, then she goes down the stair without a jump from the street to the club's floor", () => {
+    expect(guests.length, "let in").toBeGreaterThan(10);
+    let before = at(guests[0]!, 0.05);
+    expect(before.feetY, "at the street door").toBeGreaterThan(-0.05);
+    for (let seconds = 0.1; seconds < 12; seconds += 0.05) {
+      const now = at(guests[0]!, seconds);
+      expect(now.placed, `${seconds.toFixed(2)} s in: drawn`).toBe(true);
+      expect(now.feetY <= before.feetY + 1e-6 && before.feetY - now.feetY < 0.12, `${seconds.toFixed(2)} s in: from ${before.feetY.toFixed(2)} to ${now.feetY.toFixed(2)}`).toBe(true);
+      before = now;
+    }
+    expect(before.feetY, "in the club").toBeCloseTo(FLOOR, 3);
+  });
+
+  // mutation: sed -i 's/^const DANCERS = 0.75;/const DANCERS = 0;/' src/game/ai/civilians/society-tenants.ts
+  it("when they have been in for half a minute, then most dance, the rest sit or are on their way, and all are on the club's floor", () => {
+    const seen = guests.map((resident) => at(resident, 30));
+    expect(seen.every((reading) => reading.placed && Math.abs(reading.feetY - FLOOR) < 1e-3), "all in the room").toBe(true);
+    const dancing = seen.filter((reading) => reading.code === ACTIVITY.dance).length;
+    expect(dancing, `dancing of ${seen.length}`).toBeGreaterThan(seen.length / 2);
+    expect(seen.some((reading) => reading.code === ACTIVITY.sit), "somebody sits").toBe(true);
+  });
+
+  // mutation: sed -i 's/^  const atPost = clerk .*/  const atPost = false;/' src/game/ai/civilians/society-seats.ts
+  it("when its staff are looked at, then one stands at the decks facing the floor, and two behind the bar", () => {
+    const { posts, counter } = map.places[club]!;
+    const [player, ...bartenders] = staff.map((resident) => at(resident, 30));
+    expect(hypot2(player!.x - posts![0]!, player!.z - posts![1]!), "from the decks' post").toBeLessThan(0.01);
+    expect(player!.yaw, "the way the decks face").toBeCloseTo(posts![2]!, 5);
+    for (const reading of bartenders) expect(reading.yaw, "facing over the bar").toBeCloseTo(counter![6]!, 5);
+  });
+});
+
+describe("given an evening in the parlor behind the red lamp door: three of its staff in, and ten guests", () => {
+  const state = city();
+  const parlor = ADULT_PLACES[2]!;
+  const tick = tickOfHour(state, 1, 21);
+  const people = stageAtHome(state, 13, tick, 30);
+  const [staff, guests] = [people.slice(0, 3), people.slice(3)];
+  for (const [group, work, purpose] of [[staff, parlor, NEED.work], [guests, NO_PLACE, PURPOSE.redLamp]] as const) {
+    for (const resident of group) {
+      stageResident(state, resident, { place: parlor, home: HOME, work, tick, age: 30, nextDecision: tick + 400, purpose });
+      takeSeat(state, resident, parlor, purpose);
+    }
+  }
+  const at = (resident: number): ActivityReading => {
+    const reading = new ActivityReading();
+    readActivity(state, resident, tick / DECISION_HZ + 60, reading);
+    return reading;
+  };
+
+  // mutation: sed -i 's/^  return purpose === PURPOSE.clubNight || purpose === PURPOSE.redLamp;/  return purpose === PURPOSE.clubNight;/' src/game/ai/civilians/society-act-reader.ts
+  it("when they have been in for a minute, then all sit up in the room, and whoever has somebody beside her on a sofa is talking to them", () => {
+    const seen = guests.map(at);
+    for (const reading of seen) {
+      expect(reading.code, "what she does").toBe(ACTIVITY.sit);
+      expect(reading.feetY, "on the parlor's floor").toBeCloseTo(planInterior(map.places[parlor]!).floors[1]!, 3);
+    }
+    const talking = seen.filter((reading) => reading.partner >= 0);
+    expect(talking.length, "talking").toBeGreaterThanOrEqual(4);
+    for (const reading of talking) {
+      const partner = at(reading.partner);
+      expect(hypot2(partner.x - reading.x, partner.z - reading.z), "from the one she talks to").toBeLessThan(1.2);
+    }
+  });
+
+  // mutation: sed -i 's/^  reception: { ...BARE, ...size(1.6, 0.6, 1.1), post: 0.42 },/  reception: { ...BARE, ...size(1.6, 0.6, 1.1) },/' src/game/world/openworld/interior-kinds.ts
+  it("when its staff are looked at, then one stands at the reception desk facing the stair, and two behind the bar", () => {
+    const { posts, counter } = map.places[parlor]!;
+    const [host, ...bartenders] = staff.map(at);
+    expect(hypot2(host!.x - posts![0]!, host!.z - posts![1]!), "from the desk's post").toBeLessThan(0.01);
+    expect(host!.yaw, "the way the desk faces").toBeCloseTo(posts![2]!, 5);
+    for (const reading of bartenders) expect(reading.yaw, "facing over the bar").toBeCloseTo(counter![6]!, 5);
+  });
+});
+
+describe("given the artists of Top Light Studio", () => {
+  const studio = placeIn(map, PLACE_NAMES.studio);
+
+  // mutation: sed -i 's/^  if (home === NO_PLACE || state.map.places\[home\]!.studio !== true) return false;/  if (home === NO_PLACE) return false;/' src/game/ai/civilians/society.ts
+  it("when cities of 300 begin, then the studio has staff, and each of them lives in a house with a studio of its own, one to a house", () => {
+    for (const seed of [0x575c1d, 3, 6]) {
+      const state = createCityState(seed, map, 300);
+      const homes = Array.from({ length: state.capacity }, (_, resident) => resident)
+        .filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.work) === studio)
+        .map((resident) => intAt(state, resident, RESIDENT_INT.home));
+      expect(homes.length, `seed ${seed}: artists`).toBeGreaterThan(0);
+      expect(new Set(homes).size, `seed ${seed}: one to a house`).toBe(homes.length);
+      for (const home of homes) expect(map.places[home]!.studio, `seed ${seed}: ${map.places[home]!.name}`).toBe(true);
+    }
+  });
+
+  // mutation: sed -i 's/^    readAtEasel(state, resident, place, out);/    void place;/' src/game/ai/civilians/society-activity.ts
+  it("when an artist is up and in at home by day, then she paints at her easel on the top floor, and a housemate with another job is not drawn", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 15);
+    const home = map.places.findIndex((place) => place.studio === true);
+    const [artist, housemate] = stageAtHome(state, 2, tick, 30);
+    for (const [resident, work] of [[artist!, studio], [housemate!, placeIn(map, PLACE_NAMES.bodega)]] as const) stageResident(state, resident, { place: home, home, work, tick, age: 30, nextDecision: tick + 400, purpose: NEED.rest });
+    const at = (resident: number): ActivityReading => {
+      const reading = new ActivityReading();
+      readActivity(state, resident, tick / DECISION_HZ + 30, reading);
+      return reading;
+    };
+    const painting = at(artist!);
+    const { posts } = map.places[home]!;
+    const { floors } = planInterior(map.places[home]!);
+    expect(painting.code, "what she does").toBe(ACTIVITY.paint);
+    expect(hypot2(painting.x - posts![0]!, painting.z - posts![1]!), "from the easel's spot").toBeLessThan(0.01);
+    expect(painting.feetY, "on the top floor").toBeCloseTo(floors[floors.length - 1]!, 3);
+    expect(at(housemate!).placed, "the housemate").toBe(false);
   });
 });
 

@@ -21,7 +21,7 @@ const NOMINAL_STOREY = 3;
 /** How far (m) an opening's edge may stand from its facade window's. */
 const TOLERANCE = 0.03;
 /** The lowest a window's sill may stand over its storey's floor (m): knee height for a room's, lower for the tall sashes over a drawn storefront, none for an office's curtain wall. */
-const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0, laundry: 0.3, barber: 0.3, pizza: 0.3, garage: 0.5, market: 0.45 };
+const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0, laundry: 0.3, barber: 0.3, pizza: 0.3, garage: 0.5, club: 0, parlor: 0, market: 0.45 };
 const FACES = [FACADE_FACE.plusAcross, FACADE_FACE.street, FACADE_FACE.minusAcross, FACADE_FACE.back] as const;
 
 /** The wall of `plan` on `face` at `level`: the street and back walls run across, the two party walls along the depth. */

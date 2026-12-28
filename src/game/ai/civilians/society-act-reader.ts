@@ -1,8 +1,9 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { BENCH_TOP } from "../../world/openworld/street-seats.ts";
+import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { isWalkingDrunk } from "./civilian-body.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
@@ -63,9 +64,30 @@ export function readWalkingAct(state: CityState, resident: number, seconds: numb
   else if (isWalkingDrunk(state, resident, tick, REELING)) out.code = ACTIVITY.stagger;
 }
 
+/** Two whose seats are this near each other (m) sit side by side. */
+const BESIDE = 1.2;
+
+/** A purpose people talk to whoever sits beside them for. */
+function isSociable(purpose: number): boolean {
+  return purpose === PURPOSE.clubNight || purpose === PURPOSE.redLamp;
+}
+
 /** A purpose people have company for indoors. */
 function hasCompany(purpose: number): boolean {
-  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.drink;
+  return purpose === PURPOSE.nightOut || purpose === PURPOSE.mealOut || purpose === PURPOSE.drink || isSociable(purpose);
+}
+
+/** The guest in the seat beside `resident`'s in `place`, NO_PLACE for none: she is seated there. */
+function seatedBeside(state: CityState, resident: number, place: number, tick: number): number {
+  const seats = state.map.places[place]!.seats!;
+  const own = intAt(state, resident, RESIDENT_INT.seat) * SEAT_STRIDE;
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.place) !== place) continue;
+    const seat = intAt(state, other, RESIDENT_INT.seat) * SEAT_STRIDE;
+    if (seat < 0 || seat >= seats.length || hypot2(seats[seat]! - seats[own]!, seats[seat + 1]! - seats[own + 1]!) > BESIDE) continue;
+    if (isInRoom(state, other, place, tick)) return other;
+  }
+  return NO_PLACE;
 }
 
 /** Whether `companion` is in the room of `place` at `tick`, in a seat or on a spot. */
@@ -76,9 +98,10 @@ function isInRoom(state: CityState, companion: number, place: number, tick: numb
 
 /** A guest who has settled at `place` (`out` has her seated, or standing idle): raising a glass, dancing, or talking to whoever she is with. */
 export function readRoomAct(state: CityState, resident: number, place: number, seconds: number, out: ActivityReading): void {
-  if ((out.code !== ACTIVITY.sit && out.code !== ACTIVITY.idle) || !hasCompany(intAt(state, resident, RESIDENT_INT.legPurpose))) return;
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if ((out.code !== ACTIVITY.sit && out.code !== ACTIVITY.idle) || !hasCompany(purpose)) return;
   const tick = Math.floor(seconds * DECISION_HZ);
-  const companion = intAt(state, resident, RESIDENT_INT.companion);
+  const companion = out.code === ACTIVITY.sit && isSociable(purpose) ? seatedBeside(state, resident, place, tick) : intAt(state, resident, RESIDENT_INT.companion);
   if (companion >= 0 && isInRoom(state, companion, place, tick)) {
     out.partner = companion;
     if (out.code === ACTIVITY.idle) out.code = ACTIVITY.talk;

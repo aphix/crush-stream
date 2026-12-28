@@ -475,10 +475,10 @@ export class Surface {
   }
 
   /** A flat patch at height `h` over the plan rectangle [x0, x1] × [z0, z1], or the disc of `radius` about its middle when > 0. */
-  addPlane(h: number, x0: number, x1: number, z0: number, z1: number, reach: number, radius = 0): number {
+  addPlane(h: number, x0: number, x1: number, z0: number, z1: number, reach: number, radius = 0, surface = ASPHALT): number {
     const ox = (x0 + x1) / 2;
     const oz = (z0 + z1) / 2;
-    return this.addGrid({ nu: 2, nv: 2, step: x1 - x0, stepV: z1 - z0, u0: x0 - ox, v0: z0 - oz, heights: new Float32Array([h, h, h, h]), ox, oy: 0, oz, axes: YAW0, reach, radius: radius > 0 ? radius : undefined });
+    return this.addGrid({ nu: 2, nv: 2, step: x1 - x0, stepV: z1 - z0, u0: x0 - ox, v0: z0 - oz, heights: new Float32Array([h, h, h, h]), ox, oy: 0, oz, axes: YAW0, reach, radius: radius > 0 ? radius : undefined, surface });
   }
 
   /**

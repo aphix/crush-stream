@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
-import { SHOP_GROUND_STOREY, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
+import { isOwnRoom, SHOP_GROUND_STOREY, type InteriorPlan } from "../../world/openworld/interior-kinds.ts";
 import { DOOR_FACE, interiorDoors, interiorSolids, planInterior, planKey, vestibuleSolids, type DoorLeaf, type InteriorSolid } from "../../world/openworld/interior-plan.ts";
 import { NodePatch, patchMaterial } from "../../vehicle/material-seam.ts";
 import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
@@ -12,15 +12,19 @@ import { RoofFloors } from "../roof-floors.ts";
 import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
-import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { BAKE_CORNERS_PER_FRAME, BEAT_HZ, BEAT_REST, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
 import { CellDoors } from "./cell-doors.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
+import { beatOf } from "./night-kit.ts";
 
 /** The WebGPU halves of the room surfaces' baked light and of the lamps and screens' glow (`present/interiors/interior-nodes.ts`). */
 export const INTERIOR_SOLID_NODE_PATCH = new NodePatch("room-light");
 export const INTERIOR_GLOW_NODE_PATCH = new NodePatch("room-lamps");
+
+/** Where the lights that go in time are in their round (0 to 1). */
+export const ROOM_BEAT = { value: 0 };
 
 /** What of an interior the physics holds: nothing, the vestibules behind its doors, or all of it. */
 const SOLIDS = { none: 0, vestibule: 1, full: 2 } as const;
@@ -194,7 +198,7 @@ export class InteriorSet {
         lights.set(key, lightingOf(plan));
       }
       const doors = interiorDoors(place, plan);
-      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome", shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, solids: SOLIDS.none });
+      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome" && !isOwnRoom(place.interior), shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, solids: SOLIDS.none });
       leaves.push(...doors);
     }
     this.distance = new Float64Array(this.entries.length);
@@ -219,9 +223,13 @@ export class InteriorSet {
     patchMaterial(this.glowMaterial, {
       glsl: (shader) => {
         shader.uniforms.facadeGlow = FACADE_GLOW;
+        shader.uniforms.roomBeat = ROOM_BEAT;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 light;\nvarying float vPhase;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPhase = light.a;");
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;")
-          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);`);
+          .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nuniform float roomBeat;\nvarying float vPhase;")
+          .replace("#include <color_fragment>", `#include <color_fragment>\ndiffuseColor.rgb *= mix(${LAMP_DAY.toFixed(2)}, 1.0, facadeGlow);\nfloat beatSwell = 0.5 + 0.5 * cos(6.2831853 * (roomBeat - vPhase));\ndiffuseColor.rgb *= vPhase > 0.99 ? 1.0 : mix(${BEAT_REST.toFixed(2)}, 1.0, beatSwell * beatSwell);`);
       },
       key: () => "interior-glow",
       node: INTERIOR_GLOW_NODE_PATCH,
@@ -239,6 +247,7 @@ export class InteriorSet {
       this.claimedFrom = sight;
     }
     this.seconds[0] = dt;
+    ROOM_BEAT.value = (ROOM_BEAT.value + dt * BEAT_HZ) % 1;
     this.doors.update(eyeX, eyeZ, dt, openers);
     this.pickShopfronts(eyeX, eyeZ, sight);
     this.left = BAKE_CORNERS_PER_FRAME;
@@ -294,7 +303,8 @@ export class InteriorSet {
     let count = 0;
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
-      if (!entry.shellBuilt || !entry.detailBuilt) continue;
+      // A room of its own stands behind no window of the building it is in.
+      if (!entry.shellBuilt || !entry.detailBuilt || isOwnRoom(entry.plan.kind)) continue;
       count = keepNearest(this.listedAt, count, at, this.distance);
     }
     for (let slot = 0; slot < count; slot++) {
@@ -495,7 +505,7 @@ export class InteriorSet {
       if (built === null) return false;
       const { place } = entry;
       entry.detailSlot = this.details.add(built.solid, place.yaw, place.x, place.z, this.baker.light);
-      entry.glowSlot = this.glows.add(built.glow, place.yaw, place.x, place.z);
+      entry.glowSlot = this.glows.add(built.glow, place.yaw, place.x, place.z, beatOf(built.glow));
       entry.detailGlassSlot = this.glass.add(built.glass, place.yaw, place.x, place.z);
       entry.detailBuilt = true;
       this.detailAway[at] = 0;

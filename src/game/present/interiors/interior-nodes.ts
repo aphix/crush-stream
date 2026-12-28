@@ -1,10 +1,13 @@
-import { diffuseColor, float, mix, varying } from "three/tsl";
+import { cos, diffuseColor, float, mix, select, varying } from "three/tsl";
 import type { NodeMaterial } from "three/webgpu";
 import { vertexVec4 } from "../../vehicle/car-look-stack.ts";
 import { facadeGlow } from "../draw-nodes.ts";
-import { DAY_SKY_GAIN, LAMP_DAY, LAMP_ROOM_DAY } from "./interior-constants.ts";
-import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interior-art.ts";
+import { followNumber } from "../lattice-nodes.ts";
+import { BEAT_REST, DAY_SKY_GAIN, LAMP_DAY, LAMP_ROOM_DAY } from "./interior-constants.ts";
+import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH, ROOM_BEAT } from "./interior-art.ts";
 import { LIGHT_ATTRIBUTE } from "./interior-pack.ts";
+
+const roomBeat = followNumber(ROOM_BEAT);
 
 /** How far the sky's daylight is held back at full night. */
 const NIGHT_SKY_CUT = 0.92;
@@ -21,12 +24,15 @@ function solidNodes(node: NodeMaterial): void {
   };
 }
 
-/** The lamps and screens: dim by day, full at night. */
+/** The lamps and screens: dim by day, full at night; those that go in time (a phase under 1) swell and fade with the beat. */
 function glowNodes(node: NodeMaterial): void {
+  const phase = varying(vertexVec4(LIGHT_ATTRIBUTE)).a;
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);
-    diffuseColor.rgb.mulAssign(mix(float(LAMP_DAY), float(1), facadeGlow));
+    const swell = cos(roomBeat.sub(phase).mul(2 * Math.PI)).mul(0.5).add(0.5);
+    const beat = select(phase.greaterThan(0.99), float(1), mix(float(BEAT_REST), float(1), swell.mul(swell)));
+    diffuseColor.rgb.mulAssign(mix(float(LAMP_DAY), float(1), facadeGlow).mul(beat));
   };
 }
 

@@ -496,9 +496,9 @@ export class OpenWorldBodies {
     const z = poses.z[civilian]!;
     const yaw = poses.yaw[civilian]!;
     const speed = poses.speed[civilian]!;
-    // She stands where she is drawn: on the street the ground, off it (a stoop the hook took her from) her feet.
+    // She stands where she is drawn: on the street the ground, off it (a stoop or a cellar the hook took her from) her feet.
     const ground = this.host.groundAt(x, z);
-    const feet = poses.feetY[civilian]! - ground > ON_STREET ? poses.feetY[civilian]! : ground;
+    const feet = Math.abs(poses.feetY[civilian]! - ground) > ON_STREET ? poses.feetY[civilian]! : ground;
     const started = this.host.start(x, feet, z, yaw, _look, slot, detSin(yaw) * speed, detCos(yaw) * speed);
     if (started < 0) return false;
     this.seat(body, civilian, started);

@@ -152,8 +152,8 @@ export const SIDE_PLACES: readonly SidePlace[] = [
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;
 
-/** A home or trade inside another place's building; `door` is how far (m) in from one end of the front its street door is wanted, under 0 from the other: it takes the solid wall nearest there (`streetDoorOf`). */
-export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; door: number; name?: string; hours?: Hours };
+/** A home or trade inside another place's building; `door` is how far (m) in from one end of the front its street door is wanted, under 0 from the other: it takes the solid wall nearest there (`streetDoorOf`). One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`), wherever `door` is. */
+export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; door: number; name?: string; hours?: Hours; interior?: InteriorKind };
 
 /** A door of its own is wanted this far (m) in from the end of the front. */
 const SIDE_DOOR = 0.75;
@@ -176,11 +176,14 @@ export const UNITS: readonly Unit[] = [
   ...flatsOver(GARAGE.name, [1, 2]),
   ...flatsOver(INFILL.name, [0, 1, 2]),
   { in: INFILL.name, kind: PLACE_KIND.work, sector: SECTOR.art, level: 3, door: -SIDE_DOOR, name: PLACE_NAMES.studio, hours: [11, 23] },
-  { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4] },
+  { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4], interior: "club" },
   { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, door: -SIDE_DOOR, name: PLACE_NAMES.cardRoom, hours: [20, 4] },
-  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3] },
+  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
   { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter },
 ];
+
+/** The houses with a studio in their top front room: whoever works at Top Light Studio lives in one (`findWorkplace`). */
+export const ARTIST_HOMES: readonly string[] = ["834 Moore St", "805 Tasker St", "820 Morris St", "831 Mifflin St"];
 
 /** Every house is its own building prop, one lot wide: its own brick tint and, in time, its own bay. Brick is the street's majority, painted brick the minority. */
 /** The brick rowhome's facade style, and the painted one. */

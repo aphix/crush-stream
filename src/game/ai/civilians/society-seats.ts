@@ -111,21 +111,24 @@ export class StandSpot {
  * (0 to `STAND_COLUMNS` - 1); customers face the way the counter's customer spot does, clerks the clerk's. A customer's spot past `STAND_SPOTS` is the room's standing room (`Place.standRoom`).
  */
 export function standSpotAt(state: CityState, place: number, stand: number, clerk: boolean, out: StandSpot, lane = false): void {
-  const { counter, aisle, standRoom, standSpots } = state.map.places[place]!;
-  if (!clerk && !lane && stand >= STAND_SPOTS) return roomSpotAt(counter!, aisle!, standRoom![stand - STAND_SPOTS]! * AISLE_STRIDE, out);
+  const { counter, aisle, standRoom, standSpots, posts } = state.map.places[place]!;
+  if (!clerk && !lane && stand >= STAND_SPOTS) return roomSpotAt(counter!, posts ?? counter!, aisle!, standRoom![stand - STAND_SPOTS]! * AISLE_STRIDE, out);
   const pair = 2 * (lane ? stand : clerk ? STAND_COLUMNS + STAND_SPOTS + stand : STAND_COLUMNS + stand);
-  const at = clerk ? COUNTER_STRIDE : 0;
   out.x = standSpots![pair]!;
   out.z = standSpots![pair + 1]!;
-  out.yaw = counter![at + 2]!;
-  out.surfaceY = counter![at + 3]!;
+  // The first of the staff stand at the place's posts, the others behind its counter.
+  const atPost = clerk && posts !== undefined && stand * COUNTER_STRIDE < posts.length;
+  const from = atPost ? posts : counter!;
+  const at = atPost ? stand * COUNTER_STRIDE : clerk ? COUNTER_STRIDE : 0;
+  out.yaw = from[at + 2]!;
+  out.surfaceY = from[at + 3]!;
 }
 
-/** A standing-room spot: the aisle node at float `at`, facing the counter's customer spot. */
-function roomSpotAt(counter: Float32Array, aisle: Float32Array, at: number, out: StandSpot): void {
+/** A standing-room spot: the aisle node at float `at`, facing the spot `toward` begins with (whoever plays at a post, else the counter's customer). */
+function roomSpotAt(counter: Float32Array, toward: Float32Array, aisle: Float32Array, at: number, out: StandSpot): void {
   out.x = aisle[at]!;
   out.z = aisle[at + 1]!;
-  out.yaw = detAtan2(counter[0]! - out.x, counter[1]! - out.z);
+  out.yaw = detAtan2(toward[0]! - out.x, toward[1]! - out.z);
   out.surfaceY = counter[3]!;
 }
 

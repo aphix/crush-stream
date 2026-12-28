@@ -41,10 +41,10 @@ import { hasLeftStreet, legPose } from "./civilian-leg.ts";
 import { MEAL, readMeal } from "./civilian-meal.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
-import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
+import { FURNISHING, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
-import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, STAIR_ENDS, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
@@ -595,7 +595,8 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
     return true;
   }
   placeAt(ROOM.end, ROOM.kind === ROOM_END.spot, out);
-  out.code = ACTIVITY.idle;
+  // At the club whoever has a spot on the floor dances.
+  out.code = ROOM.kind === ROOM_END.loose && spot !== NO_SEAT && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.clubNight ? ACTIVITY.dance : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
   return true;
@@ -659,10 +660,46 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
   walkRoom(entry.aisle!, out);
 }
 
+/** Off the line of a room's own stair by more than this (m), she is on the room's floor. */
+const STAIR_HALF = 0.7;
+
+/** Her feet in a place with a room of its own (`Place.stair`), where she is placed: on its floor, on the stair to it or on the landing at its street door. In any other they stay as they are. */
+function standOnOwnFloor(state: CityState, place: number, out: ActivityReading): void {
+  const { stair } = state.map.places[place]!;
+  if (stair === undefined || !out.placed) return;
+  const alongX = stair[STAIR_ENDS.roomX]! - stair[STAIR_ENDS.streetX]!;
+  const alongZ = stair[STAIR_ENDS.roomZ]! - stair[STAIR_ENDS.streetZ]!;
+  const fromX = out.x - stair[STAIR_ENDS.streetX]!;
+  const fromZ = out.z - stair[STAIR_ENDS.streetZ]!;
+  const square = alongX * alongX + alongZ * alongZ;
+  const off = Math.abs(fromX * alongZ - fromZ * alongX) / Math.sqrt(square);
+  const share = off > STAIR_HALF ? 1 : Math.max(0, Math.min(1, (fromX * alongX + fromZ * alongZ) / square));
+  out.feetY = stair[STAIR_ENDS.streetY]! + (stair[STAIR_ENDS.roomY]! - stair[STAIR_ENDS.streetY]!) * share;
+}
+
+/** An artist who is up and in at her own house with a studio paints at its easel; nobody else awake at home is drawn. */
+function readAtEasel(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const { studio, posts } = state.map.places[place]!;
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (studio !== true || posts === undefined || work === NO_PLACE || state.venues.venueOf[work] !== VENUE.studio || intAt(state, resident, RESIDENT_INT.home) !== place) return;
+  out.placed = true;
+  out.fixed = true;
+  out.x = posts[0]!;
+  out.z = posts[1]!;
+  out.yaw = posts[2]!;
+  out.feetY = posts[3]! - FURNISHING.easel.height;
+  out.code = ACTIVITY.paint;
+  out.sinceSeconds = scratch.age;
+  out.leftSeconds = scratch.rest;
+}
+
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const venue = state.venues.venueOf[place]!;
   const worker = isStaffIn(state, resident, place);
-  if (!worker && !hasRoomFor(venue)) return;
+  if (!worker && !hasRoomFor(venue)) {
+    readAtEasel(state, resident, place, out);
+    return;
+  }
   const spot = intAt(state, resident, RESIDENT_INT.seat);
   const { seatCount } = state.venues;
   if (state.map.places[place]!.aisle !== undefined && readRoom(state, resident, place, worker, spot, out)) return;
@@ -893,11 +930,15 @@ export function readActivity(state: CityState, resident: number, seconds: number
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {
     readLeaving(state, resident, ints[base + RESIDENT_INT.departTick]!, out);
+    standOnOwnFloor(state, ints[base + RESIDENT_INT.fromPlace]!, out);
     return;
   }
   const nextTick = ints[base + RESIDENT_INT.nextDecisionTick]!;
   // A stay out at the door of the room she is in starts once she has walked out to it (`stayPut`).
-  if (tick < arriveTick && ints[base + RESIDENT_INT.pathCount] === 0) readLeaving(state, resident, arriveTick, out);
+  if (tick < arriveTick && ints[base + RESIDENT_INT.pathCount] === 0) {
+    readLeaving(state, resident, arriveTick, out);
+    standOnOwnFloor(state, ints[base + RESIDENT_INT.fromPlace]!, out);
+  }
   if (tick < arriveTick || tick >= nextTick) return;
   const place = ints[base + RESIDENT_INT.place]!;
   if (place === NO_PLACE) return;
@@ -910,6 +951,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   else if (!readOnRoof(state, resident, place, out)) {
     if (state.venues.venueOf[place] === VENUE.home && readMeal(state, resident, tick)) readAtTable(state, place, out);
     else readIndoors(state, resident, place, out);
+    standOnOwnFloor(state, place, out);
     if (out.placed && !out.abed) readRoomAct(state, resident, place, seconds, out);
   }
   if (out.code === ACTIVITY.idle) {

@@ -5,7 +5,7 @@ import { makePrefabMaterials, prefabParts, raceTextures } from "../../present/pr
 import type { PrefabMaterials } from "../../present/prefab-pieces.ts";
 import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
-import { BACK_DOOR, streetDoorways } from "./interior-kinds.ts";
+import { BACK_DOOR, SIDE_DOOR_MARK, SIDE_DOORWAY, sideDoorAcross, streetDoorways } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
@@ -17,7 +17,7 @@ const props = openWorldCourse(lots).props!;
 const envelope = interiorEnvelopeProps(lots);
 /** The street wall on each side of a doorway, its own party walls and the back wall (in two where it has a door): neighbours of another height share none. */
 const PIECES_PER_PLACE = 6;
-const furnished = lots.places.slice(0, lots.backdropStart).filter((place) => place.interior !== undefined);
+const furnished = lots.places.slice(0, lots.backdropStart).filter((place) => place.interior !== undefined && place.host === undefined);
 
 /** Whether (x, z) lies inside an envelope piece: size [thickness, height, length], its length along z turned by the yaw. */
 function walled(x: number, z: number): boolean {
@@ -47,7 +47,7 @@ describe("given the open world's course on the real programme", () => {
     const shells = props.filter((prop) => prop.prefab === PREFAB.buildingShell);
     const solid = props.filter((prop) => prop.prefab === PREFAB.building);
     expect(shells.length, "enterable buildings").toBe(furnished.length);
-    for (const place of furnished) expect(shells.some((shell) => Math.abs(shell.x - place.x) < 1e-6 && Math.abs(shell.z - place.z) < 1e-6 && shell.style === place.style), `${place.name} in a shell`).toBe(true);
+    for (const place of furnished) expect(shells.some((shell) => Math.abs(shell.x - place.x) < 1e-6 && Math.abs(shell.z - place.z) < 1e-6 && shell.style === `${place.style}${place.sideDoor === true ? SIDE_DOOR_MARK : ""}`), `${place.name} in a shell`).toBe(true);
     expect(solid.length, "solid buildings: the shops with no interior").toBe(lots.buildings.length - furnished.length);
     expect(PREFABS[PREFAB.buildingShell].body, "what a shell is").toBe("none");
     expect(PREFABS[PREFAB.buildingShell].collider.length, "a shell's colliders").toBe(0);
@@ -63,6 +63,7 @@ describe("given the open world's course on the real programme", () => {
   it("when the street face of each interior is swept at body width, then it is walled everywhere but in the doorways, which are open for a walker", () => {
     for (const place of furnished) {
       const doors = streetDoorways(place.interior!, place.width).map((opening) => ({ centre: opening.centre, half: opening.width / 2 }));
+      if (place.sideDoor === true) doors.push({ centre: sideDoorAcross(place.width), half: SIDE_DOORWAY.width / 2 });
       const wrong: string[] = [];
       for (let across = -drawnHalf(place.width) + 0.1; across < drawnHalf(place.width) - 0.1; across += 0.1) {
         const open = doors.some((door) => Math.abs(across - door.centre) < door.half - 0.02);

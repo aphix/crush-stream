@@ -119,7 +119,7 @@ describe("given the programme's businesses on the map", () => {
       if (place.hours === undefined) throw new Error(`${place.name} has no hours`);
       for (const hour of place.hours) expect(Number.isInteger(hour) && hour >= 0 && hour < 24, `${place.name} hour ${hour}`).toBe(true);
       expect(Object.values(SECTOR), `${place.name} sector`).toContain(place.sector);
-      if (place.interior !== undefined) {
+      if (place.interior !== undefined && place.host === undefined) {
         expect(Object.hasOwn(FACADE, place.style), `${place.name} style ${place.style}`).toBe(true);
         styleOf.set(place.interior, (styleOf.get(place.interior) ?? new Set()).add(place.style));
       }
