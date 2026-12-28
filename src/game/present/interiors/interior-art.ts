@@ -80,9 +80,9 @@ type Work = { entry: Entry; detail: boolean; making: ReturnType<typeof detailSte
 type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 
 /** What the interiors ask of the open world's sight field. */
-type InteriorSight = Pick<SightField, "claim" | "release" | "probe" | "seenThroughFace" | "recordSighting" | "unseenFor" | "playerInside" | "hideGrace">;
+type InteriorSight = Pick<SightField, "claim" | "release" | "probe" | "seenThroughFace" | "recordSighting" | "unseenFor" | "someoneInside" | "hideGrace">;
 
-/** An interior this frame: neither built anew nor dropped (`kept`), wanted (a player inside, a business's street front in view, or an open door of it seen within range), or hidden (none of them, for the hide grace). */
+/** An interior this frame: neither built anew nor dropped (`kept`), wanted (a player or an eye inside, a business's street front in view, or an open door of it seen within range), or hidden (none of them, for the hide grace). */
 const VIEW = { kept: 0, wanted: 1, hidden: 2 } as const;
 type View = (typeof VIEW)[keyof typeof VIEW];
 const NO_IDS = -1;
@@ -332,7 +332,7 @@ export class InteriorSet {
     setOpenBackDoors(this.backPositions, count);
   }
 
-  /** Only an interior in range or built is looked at: a player inside it, a business's street front in view (`pickShopfronts`), or an open door of it whose doorway an eye within range sees, keeps its clock fresh. */
+  /** Only an interior in range or built is looked at: a player or an eye inside it, a business's street front in view (`pickShopfronts`), or an open door of it whose doorway an eye within range sees, keeps its clock fresh. */
   private viewOf(entry: Entry, at: number, sight: InteriorSight): View {
     const distance = this.distance[at]!;
     const id = this.sightBase + at;
@@ -340,7 +340,7 @@ export class InteriorSet {
     const { place } = entry;
     aimAtFront(sight, entry, place.x, place.z, 0);
     sight.probe.under = entry.roofTop;
-    const seen = sight.playerInside() || entry.shopfront || (distance < SHELL_NEAR && this.openDoorSeen(entry, sight));
+    const seen = sight.someoneInside() || entry.shopfront || (distance < SHELL_NEAR && this.openDoorSeen(entry, sight));
     sight.recordSighting(id, seen);
     if (seen) return VIEW.wanted;
     return sight.unseenFor(id) >= sight.hideGrace ? VIEW.hidden : VIEW.kept;

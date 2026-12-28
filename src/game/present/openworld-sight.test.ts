@@ -251,7 +251,7 @@ describe("given a shop's footprint and the players standing about it", () => {
   const players = (x: number, z: number) => [{ group: { position: { x, z } } }];
   const inside = (field: SightField) => {
     aimAt(field, SHOP, OPENING_TOP_M);
-    return field.playerInside();
+    return field.someoneInside();
   };
 
   it("when the walker stands in the shop, then a player is inside it, and on the sidewalk in front of it no one is", () => {
@@ -260,6 +260,25 @@ describe("given a shop's footprint and the players standing about it", () => {
     expect(inside(field), "player inside, 5 m along the shop and 1 m behind its middle").toBe(true);
     field.update([street], players(0, 24));
     expect(inside(field), "player inside, on the sidewalk 2 m in front of the shopfront").toBe(false);
+  });
+
+  // mutation: sed -i 's/^    for (let eye = 0; eye < this.eyeCount; eye++) {\r\{0,1\}$/    for (let eye = 0; eye < 0; eye++) {/' src/game/present/openworld-sight.ts
+  it("when no player is about but the camera follows somebody in the shop, then the shop has somebody inside, and not while the camera is over its roof", () => {
+    const field = new SightField([SHOP_BOX], IDS);
+    field.update([cameraAt(5, EYE_HEIGHT_M, 31, 0, EYE_HEIGHT_M, 31)], []);
+    expect(inside(field), "the eye in the room").toBe(true);
+    field.update([cameraAt(5, 20, 31, 0, 0, 31)], []);
+    field.probe.under = 10;
+    expect(inside(field), "the eye over the roof").toBe(false);
+  });
+});
+
+describe("given an eye down in a cellar, 1.6 m over its floor four metres under the street", () => {
+  // mutation: sed -i 's/ + this.planeDown\[at\]! \* foot//' src/game/present/openworld-sight.ts
+  it("when somebody stands on that floor three metres before it, then she is seen; somebody up in the street over her is not", () => {
+    const field = fieldSeenBy([cameraAt(0, -2.4, 0, 0, -2.4, 100)], []);
+    expect(field.seen(0, 3, PERSON_M, -4), "down there with it").toBe(true);
+    expect(field.seen(0, 3, PERSON_M, 0), "up in the street").toBe(false);
   });
 });
 

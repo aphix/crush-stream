@@ -32,7 +32,8 @@ const QUERY_X = 0;
 const QUERY_Z = 1;
 const QUERY_RADIUS = 2;
 const QUERY_TOP = 3;
-const QUERY_SLOTS = 4;
+const QUERY_FOOT = 4;
+const QUERY_SLOTS = 5;
 /** The slots of a line's walk over the grid (`walk`). */
 const WALK_NEXT_COLUMN = 0;
 const WALK_NEXT_ROW = 1;
@@ -51,7 +52,7 @@ const PLANE_ROW = [0, 0, 1, 1, 2, 2] as const;
 
 /**
  * What a query is asked with. A number passed to a call that is not inlined is boxed (a heap number a call), so a query is written into this object's fields (which are stored in place) and asked by a call that takes none:
- * `seenAtProbe`, `seenThroughFace`, `playerInside`. The fields a query reads are named at each.
+ * `seenAtProbe`, `seenThroughFace`, `someoneInside`. The fields a query reads are named at each.
  */
 class SightProbe {
   x = 0;
@@ -61,9 +62,9 @@ class SightProbe {
   halfDepth = 0;
   halfWidth = 0;
   top = 0;
-  /** `playerInside` counts nobody higher (m) than this: whoever is on the building's roof is not in it. */
+  /** `someoneInside` counts nobody higher (m) than this: whoever is on the building's roof is not in it. */
   under = Infinity;
-  /** How high (m) `seenAtProbe`'s body stands: on a roof she is seen over what hides the street. Whoever sets it puts it back to 0. */
+  /** How high (m) `seenAtProbe`'s body stands: on a roof she is seen over what hides the street, in a cellar she is under it. Whoever sets it puts it back to 0. */
   feet = 0;
 }
 
@@ -98,7 +99,7 @@ export class SightField {
   private readonly walk = new Float64Array(WALK_SLOTS);
   private readonly query = new Float64Array(QUERY_SLOTS);
   private readonly ends = new Float64Array(LINES * 2);
-  /** The input of the zero-boxing queries (`seenAtProbe`, `seenThroughFace`, `playerInside`): the caller writes its fields. */
+  /** The input of the zero-boxing queries (`seenAtProbe`, `seenThroughFace`, `someoneInside`): the caller writes its fields. */
   readonly probe = new SightProbe();
   private originX = 0;
   private originZ = 0;
@@ -115,6 +116,7 @@ export class SightField {
   private readonly planeZ = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly planeConstant = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly planeUp = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
+  private readonly planeDown = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly planeSpread = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly viewProjection = new THREE.Matrix4();
 
@@ -227,6 +229,7 @@ export class SightField {
   seenAtProbe(): boolean {
     if (!this.enabled || this.eyeCount === 0) return true;
     this.askAbout(this.probe.x, this.probe.z, this.probe.radius, this.probe.feet + THING_TOP_M);
+    if (this.probe.feet < 0) this.query[QUERY_FOOT] = this.probe.feet;
     return this.someEyeSees();
   }
 
@@ -288,8 +291,8 @@ export class SightField {
     this.lastSeen[id] = NEVER_SEEN;
   }
 
-  /** Whether a player (a seated car, or the walker out of his) stands inside the box the probe describes (its `x`, `z`, `yaw`, `halfDepth`, `halfWidth`, as `seenThroughFace`'s): someone in a building keeps its interior whatever its doors. */
-  playerInside(): boolean {
+  /** Whether an eye (a camera on somebody in there), or a player (a seated car, or the walker out of his) stands inside the box the probe describes (its `x`, `z`, `yaw`, `halfDepth`, `halfWidth`, as `seenThroughFace`'s): someone in a building keeps its interior whatever its doors. */
+  someoneInside(): boolean {
     const probe = this.probe;
     const cos = Math.cos(probe.yaw);
     const sin = Math.sin(probe.yaw);
@@ -297,6 +300,12 @@ export class SightField {
       const fromX = this.playerX[player]! - probe.x;
       const fromZ = this.playerZ[player]! - probe.z;
       if (this.playerY[player]! > probe.under) continue;
+      if (Math.abs(fromX * cos - fromZ * sin) < probe.halfDepth && Math.abs(fromX * sin + fromZ * cos) < probe.halfWidth) return true;
+    }
+    for (let eye = 0; eye < this.eyeCount; eye++) {
+      const fromX = this.eyeX[eye]! - probe.x;
+      const fromZ = this.eyeZ[eye]! - probe.z;
+      if (this.eyeY[eye]! > probe.under) continue;
       if (Math.abs(fromX * cos - fromZ * sin) < probe.halfDepth && Math.abs(fromX * sin + fromZ * cos) < probe.halfWidth) return true;
     }
     return false;
@@ -334,6 +343,7 @@ export class SightField {
       this.planeZ[at] = c / length;
       this.planeConstant[at] = d / length;
       this.planeUp[at] = Math.max(0, b / length);
+      this.planeDown[at] = Math.min(0, b / length);
       this.planeSpread[at] = Math.sqrt(a * a + c * c) / length;
     }
   }
@@ -343,12 +353,13 @@ export class SightField {
     return this.near(this.probe.x, this.probe.z, this.probe.radius);
   }
 
-  /** The query the next tests run on: a column at (x, z) of `radius` m across the view, 0 to `top` m high. */
+  /** The query the next tests run on: a column at (x, z) of `radius` m across the view, 0 (or `QUERY_FOOT` m, where that is set after) to `top` m high. */
   private askAbout(x: number, z: number, radius: number, top: number): void {
     this.query[QUERY_X] = x;
     this.query[QUERY_Z] = z;
     this.query[QUERY_RADIUS] = radius;
     this.query[QUERY_TOP] = top;
+    this.query[QUERY_FOOT] = 0;
   }
 
   /** Whether some eye has the query's column in its frustum and a clear line to it. */
@@ -365,9 +376,10 @@ export class SightField {
     const z = this.query[QUERY_Z]!;
     const radius = this.query[QUERY_RADIUS]!;
     const top = this.query[QUERY_TOP]!;
+    const foot = this.query[QUERY_FOOT]!;
     for (let plane = 0; plane < FRUSTUM_PLANES; plane++) {
       const at = eye * FRUSTUM_PLANES + plane;
-      if (this.planeX[at]! * x + this.planeZ[at]! * z + this.planeConstant[at]! + this.planeUp[at]! * top + radius * this.planeSpread[at]! < 0) return false;
+      if (this.planeX[at]! * x + this.planeZ[at]! * z + this.planeConstant[at]! + this.planeUp[at]! * top + this.planeDown[at]! * foot + radius * this.planeSpread[at]! < 0) return false;
     }
     return true;
   }
