@@ -2,7 +2,9 @@ import type { SIGN_SPOTS } from "../../ai/civilians/resident-spine.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { PREFABS } from "../../world/catalog.ts";
+import { FACADE_FACE, facadeWindows } from "../../world/openworld/facade-windows.ts";
 import { levelsOf } from "../../world/openworld/interior-kinds.ts";
+import { hasOwnDoor, STREET_DOOR } from "../../world/openworld/street-doors.ts";
 import { SECTOR, type InteriorKind, type Place } from "../../world/openworld/walk-graph.ts";
 import type { Placed } from "../../world/placements.ts";
 import { roofTopOf } from "../facade-bays.ts";
@@ -12,8 +14,8 @@ import type { Vec } from "./feed-sign-pieces.ts";
 type Spot = keyof typeof SIGN_SPOTS;
 type Spots = Partial<Record<Spot, Vec>>;
 
-/** Where a place's signs stand: a point at the foot of its front, the turn that looks out of it, and each spot from there (x to the left as you look at the front, y up, z out to the street; m). `bare`: it has no building. */
-export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spots: Spots };
+/** Where a place's signs stand: a point at the foot of its front, the turn that looks out of it, and each spot from there (x to the right as you look at the front, y up, z out to the street; m). `bare`: it has no building; `wall`: the facade style of the building a street door of its own is set in. */
+export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spots: Spots; wall?: string };
 
 /** Out from a front to the middle of the kerb's furniture strip, where a sign stands clear of the walkers (m). */
 const KERB_OUT = 3.65;
@@ -61,11 +63,31 @@ function shopSpots(door: number): Spots {
   };
 }
 
+/** A notice for a flat whose people use the building's own door hangs this far (m) beside that door's middle. */
+const BESIDE_DOOR = 1.05;
+
 /** A window's middle is this high (m) over its floor. */
 const WINDOW_MIDDLE = 1.4;
 
 /** How high the middle of the windows on floor `level` is in a building of `storeys` storeys. */
 const windowHeight = (kind: InteriorKind, storeys: number, level: number): number => levelsOf(kind, storeys).floors[level]! + WINDOW_MIDDLE;
+
+/** The middle of the window nearest its door on `place`'s own floor of `building`, on the wall the door is in; the wall's middle where the picture's windows are not listed. */
+function upperWindow(place: Place, building: Place, door: number): Vec {
+  const height = windowHeight("store", building.storeys, place.level!);
+  const foot = { halfWidth: drawnHalf(building.width), depth: 2 * drawnHalf(building.depth) };
+  const across = detCos(place.yaw) * detSin(building.yaw) - detSin(place.yaw) * detCos(building.yaw);
+  const face = place.yaw === building.yaw ? FACADE_FACE.street : across > 0 ? FACADE_FACE.plusAcross : FACADE_FACE.minusAcross;
+  let best: Vec | null = null;
+  for (const window of facadeWindows({ style: building.style, storeys: building.storeys, openSides: building.openSides ?? 0, foot })) {
+    const up = (window.y0 + window.y1) / 2;
+    if (window.face !== face || Math.abs(up - height) > WINDOW_MIDDLE) continue;
+    const along = (window.along0 + window.along1) / 2;
+    const x = face === FACADE_FACE.street ? -along : face === FACADE_FACE.plusAcross ? foot.depth / 2 - along : along - foot.depth / 2;
+    if (best === null || Math.abs(x - door) < Math.abs(best[0] - door)) best = [x, up, 0.1];
+  }
+  return best ?? [0, height, 0.1];
+}
 
 function kerbSpot(stand: SignStand, props: readonly Placed[]): Vec {
   const cos = detCos(stand.yaw);
@@ -106,10 +128,19 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     const door = -((place.doorX - place.x) * detSin(place.yaw) + (place.doorZ - place.z) * detCos(place.yaw));
     const stand: SignStand = { x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw, bare, spots: shopSpots(door) };
     stand.spots = { ...stand.spots, kerb: kerbSpot(stand, props) };
-    if (place.host !== undefined && isBusiness(places[place.host]!)) stand.spots = clearOfBoard(stand.spots, door, place.sector === SECTOR.residential);
-    // Its door is drawn as a sign too: a notice or a wreath hangs on the leaf, not in it.
-    if (place.host !== undefined) stand.spots = { ...stand.spots, entrance: [door, 1.9, 0.07], door: [door, 1.9, 0.17] };
-    if (place.host !== undefined && place.level! >= 0) stand.spots.upper = [0, windowHeight("store", places[place.host]!.storeys, place.level!), 0.1];
+    if (place.host === undefined) return stand;
+    const building = places[place.host]!;
+    const isFlat = place.sector === SECTOR.residential;
+    // A side wall has no board, but a trade's neon or lamp still hangs right over its door there.
+    if (isBusiness(building) && (!isFlat || place.yaw === building.yaw)) stand.spots = clearOfBoard(stand.spots, door, isFlat);
+    // Its door is drawn as a sign too: a notice or a wreath hangs on the leaf, not in it, or beside a door it shares with the building, which swings.
+    if (hasOwnDoor(place, building)) {
+      stand.wall = building.style;
+      stand.spots = { ...stand.spots, entrance: [door, 0, 0], door: [door, 1.7, 0.15] };
+    } else stand.spots.door = [door + (door > 0 ? -1 : 1) * BESIDE_DOOR, 1.7, 0.07];
+    // Its board hangs right over its door: the church's own is beside it.
+    if (place.sector === SECTOR.shelter) stand.spots.wall = [door, STREET_DOOR.height + 0.52, 0.2];
+    if (place.level! >= 0) stand.spots.upper = upperWindow(place, building, door);
     return stand;
   });
   return made.map((stand, index) => (places[index]!.onRowhomeRoof === true ? (houses.get(`${places[index]!.x},${places[index]!.z}`) ?? null) : stand));

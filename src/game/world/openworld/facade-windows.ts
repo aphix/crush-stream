@@ -73,7 +73,7 @@ type FacadeWindow = { face: FacadeFace; along0: number; along1: number; y0: numb
 type DrawnFootprint = { halfWidth: number; depth: number };
 
 /** A share `f` of a face's width (0 where its picture starts, u growing to the viewer's right) as a plan coordinate along it. */
-function alongOf(face: FacadeFace, f: number, foot: DrawnFootprint): number {
+export function alongOf(face: FacadeFace, f: number, foot: DrawnFootprint): number {
   if (face === FACADE_FACE.street) return foot.halfWidth - 2 * f * foot.halfWidth;
   if (face === FACADE_FACE.back) return -foot.halfWidth + 2 * f * foot.halfWidth;
   return face === FACADE_FACE.plusAcross ? foot.depth * (1 - f) : foot.depth * f;
@@ -93,7 +93,7 @@ function bandHeight(band: FaceBand, v: number, scale: number): number {
 type WindowedPlace = { style: string; storeys: number; openSides: number; foot: DrawnFootprint };
 
 /** Every window the facade shows on every face it shows: none for a style with no interior. */
-function facadeWindows(place: WindowedPlace): FacadeWindow[] {
+export function facadeWindows(place: WindowedPlace): FacadeWindow[] {
   if (!isOpenStyle(place.style)) return [];
   const style = place.style;
   const scale = buildingHeight(place.storeys, shopGroundOf(style)) / BLOCK_HEIGHT;

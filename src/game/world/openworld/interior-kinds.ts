@@ -244,6 +244,12 @@ export const SHOPFRONT = {
   station: [doorway(0, 1.5, 2.4)],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
+/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle. */
+export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
+  const bays = Math.round(width / BAY_WIDTH);
+  return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat();
+}
+
 /** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */
 export const BACK_DOOR = doorway(0, 1, 2.1);
 

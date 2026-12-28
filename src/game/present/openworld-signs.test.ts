@@ -5,6 +5,7 @@ import { drawnHalf } from "../world/openworld/openworld-facade-solids.ts";
 import type { Building } from "../world/openworld/openworld-layout.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { hasOwnDoor } from "../world/openworld/street-doors.ts";
 import { type Place, PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FACE_MARGIN, isBusiness, SHOP_SIGN, ShopSigns } from "./openworld-shop-signs.ts";
 import { NAME, nameSpecs, OpenWorldSigns, type SignSight } from "./openworld-signs.ts";
@@ -114,8 +115,10 @@ describe("given the open world's map", () => {
       const place = map.places[spec.place]!;
       const doorAlong = (place.doorX - spec.x) * spec.normalZ - (place.doorZ - spec.z) * spec.normalX;
       expect(Math.abs(doorAlong), place.name).toBeLessThanOrEqual(spec.maxWidth / 2);
-      expect(Math.abs(spec.z - place.z), place.name).toBeCloseTo(drawnHalf(place.depth) + NAME.standoff, 3);
-      if (isBusiness(place)) expect(spec.y, place.name).toBeGreaterThan(SHOP_SIGN.bottom + SHOP_SIGN.height);
+      expect((spec.x - place.x) * spec.normalX + (spec.z - place.z) * spec.normalZ, place.name).toBeCloseTo(drawnHalf(place.depth) + NAME.standoff, 3);
+      // Flats whose people use the building's own door have their name over the building's.
+      const isUnderBusiness = place.host !== undefined && !hasOwnDoor(place, map.places[place.host]!);
+      if (isBusiness(place) || isUnderBusiness) expect(spec.y, place.name).toBeGreaterThan(SHOP_SIGN.bottom + SHOP_SIGN.height);
       else {
         expect(spec.y, place.name).toBeGreaterThan(DOOR_TOP);
         expect(spec.y, place.name).toBeLessThan(GROUND_STOREY);
@@ -196,7 +199,9 @@ describe("given the signage of the open world", () => {
         expectInsideFace(building, position, first, `plate at vertex ${first}`);
       }
     }
-    expect(plates).toBeGreaterThanOrEqual(nameSpecs(map.places).filter((spec) => map.places[spec.place]!.storeys > 0).length);
+    // A flat's door in a side wall has its name there, not on the street wall.
+    const onStreet = ({ host, yaw, storeys }: Place): boolean => storeys > 0 && (host === undefined || map.places[host]!.yaw === yaw);
+    expect(plates).toBeGreaterThanOrEqual(nameSpecs(map.places).filter((spec) => onStreet(map.places[spec.place]!)).length);
   });
 
   it("when the button goes off and on, then the names hide and show while the shop signs stay", () => {

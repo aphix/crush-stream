@@ -1,11 +1,11 @@
 import { PREFAB, SURFACE } from "../constants.ts";
-import { OPEN_SIDE } from "./facade-windows.ts";
+import { FACADE_FACE, OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
-import { LAYOUT } from "./openworld-constants.ts";
-import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect } from "./openworld-layout.ts";
+import { FACING, LAYOUT } from "./openworld-constants.ts";
+import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect, type Side } from "./openworld-layout.ts";
 import {
   BACKDROP_MARKET,
   BEYOND,
@@ -32,10 +32,11 @@ import {
   type Venue,
 } from "./openworld-programme.ts";
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import { homeDoorPoint } from "./openworld-facade-solids.ts";
+import { drawnHalf, homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
 import { ROOF_KIT, roofsOf } from "./openworld-roofs.ts";
 import { roofSpotsOf, waysUp } from "./openworld-ways-up.ts";
+import { streetDoorOf, type StreetDoor } from "./street-doors.ts";
 import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
 
 /** A dumpster stands this far (m) in from the alley's south edge, at these shares of its length. */
@@ -293,25 +294,62 @@ function layBusStop(layout: Layout, plans: readonly BlockPlan[], geometry: Geome
   layout.places.push({ kind: PLACE_KIND.transit, name: BUS_STOP.name, doorNode: -1, doorX: lot.x, doorZ, yaw: lot.yaw, x: lot.x, z: doorZ, width: lot.width, depth: geometry.sidewalkFurniture, storeys: 0, style: NO_STYLE, sector: SECTOR.transit });
 }
 
-/** The flats, cellars and back rooms of the buildings laid so far, each a place with a street door of its own at the end of its building's front. */
+/** Where a unit's people come and go, and the way its door faces; `side`: the sidewalk it opens on, null for a lane. */
+type UnitDoor = { x: number; z: number; yaw: number; side: Side | null };
+
+/** The street door of `building` on `door`'s wall; one on a lane's wall gets a path from the lane's mouth, which `lay` puts down. */
+function unitDoorOf(building: Place, lot: LotPlan, door: StreetDoor, lay: (lane: number, x: number, z: number) => void): UnitDoor {
+  const out = drawnHalf(building.depth);
+  if (door.face === FACADE_FACE.street) {
+    return { x: building.x + detSin(building.yaw) * door.along, z: building.z - lot.inward * out + detCos(building.yaw) * door.along, yaw: building.yaw, side: lot.face };
+  }
+  // A face's across runs east on the north face and west on the south.
+  const isEast = (door.face === FACADE_FACE.plusAcross) === (lot.face === "north");
+  const side = isEast ? "east" : "west";
+  const x = building.x + (isEast ? 1 : -1) * drawnHalf(building.width);
+  const z = building.z - lot.inward * (out - door.along);
+  const beside = isEast ? lot.index + Math.round(building.width / lot.width) : lot.index - 1;
+  const isBlockEnd = beside < 0 || beside >= LAYOUT.lotsPerFace;
+  if (!isBlockEnd) lay(beside, x, z);
+  return { x, z, yaw: FACING[side], side: isBlockEnd ? side : null };
+}
+
+/** The flats, cellars and back rooms of the buildings laid so far, each a place with a street door of its own in its building's solid wall, or the building's own door where it has no room for one. */
 function layUnits(layout: Layout, plans: readonly BlockPlan[]): void {
+  /** By building: the walls its units' doors took, and each door by the end of the front it was wanted at (the flats of a building share one). */
+  const taken = new Map<string, StreetDoor[]>();
+  const doors = new Map<string, UnitDoor>();
   for (const unit of UNITS) {
     const spot = VENUE_SPOTS.find((candidate) => candidate.venue.name === unit.in)!;
     const blockIndex = plans.findIndex((plan) => isBlock(spot, plan));
     const lot = plans[blockIndex]!.lots.find((candidate) => candidate.face === spot.face && candidate.index === spot.at)!;
     const host = layout.places.findIndex((place) => place.name === unit.in);
-    layout.links.push({ place: layout.places.length, block: blockIndex, side: spot.face });
-    layout.places.push(unitPlace(unit, layout.places[host]!, host, lot.frontZ, `${addressOf(plans[blockIndex]!, lot)} #${unit.level + 1}`));
+    const building = layout.places[host]!;
+    const others = taken.get(unit.in) ?? [];
+    let door = doors.get(`${unit.in} ${unit.door}`);
+    if (door === undefined) {
+      const wall = streetDoorOf(building, unit.door < 0 ? building.width / 2 + unit.door : unit.door - building.width / 2, others);
+      if (wall !== null) taken.set(unit.in, [...others, wall]);
+      const lay = (lane: number, x: number, z: number): void => {
+        const mouth = plans[blockIndex]!.lots.find((candidate) => candidate.face === spot.face && candidate.index === lane)!;
+        layout.paths.push({ block: blockIndex, points: [[mouth.x, mouth.lineZ], [x, z]], joins: [] });
+      };
+      door = wall === null ? { x: building.doorX, z: building.doorZ, yaw: building.yaw, side: spot.face } : unitDoorOf(building, lot, wall, lay);
+      doors.set(`${unit.in} ${unit.door}`, door);
+    }
+    layout.links.push({ place: layout.places.length, block: blockIndex, side: door.side });
+    layout.places.push(unitPlace(unit, building, host, door, `${addressOf(plans[blockIndex]!, lot)} #${unit.level + 1}`));
   }
 }
 
-function unitPlace(unit: Unit, building: Place, host: number, doorZ: number, address: string): Place {
-  const across = unit.door < 0 ? building.width / 2 + unit.door : unit.door - building.width / 2;
+/** A unit's place faces the way its door does: its building's footprint, turned with it. */
+function unitPlace(unit: Unit, building: Place, host: number, door: UnitDoor, address: string): Place {
   const { kind, level, sector, hours, name = address } = unit;
-  const { x, z, yaw, width, depth } = building;
+  const { x, z } = building;
+  const isTurned = door.yaw !== building.yaw;
+  const [width, depth] = isTurned ? [building.depth, building.width] : [building.width, building.depth];
   const beds = kind === PLACE_KIND.home && building.interior !== undefined ? { beds: flatBeds(building, level) } : {};
-  // The fronts of a face stand on one line, and a building's yaw is a quarter turn: only the way along it moves the door.
-  return { kind, name, doorNode: -1, doorX: x + detSin(yaw) * across, doorZ: doorZ + detCos(yaw) * across, yaw, x, z, width, depth, storeys: 1, style: NO_STYLE, sector, host, level, ...beds, ...(hours === undefined ? {} : { hours }) };
+  return { kind, name, doorNode: -1, doorX: door.x, doorZ: door.z, yaw: door.yaw, x, z, width, depth, storeys: 1, style: NO_STYLE, sector, host, level, ...beds, ...(hours === undefined ? {} : { hours }) };
 }
 
 /** The drawn-only city beyond the walls: a home on every lot, a corner market on every other block's north face. */

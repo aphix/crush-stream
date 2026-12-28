@@ -83,6 +83,7 @@ function isBehind(place: Place, other: Place): boolean {
 export function nameSpecs(places: readonly Place[]): NameSpec[] {
   const specs: NameSpec[] = [];
   const tops = new Map<string, number>();
+  const flatDoors = new Set<string>();
   for (let index = 0; index < places.length; index++) {
     const place = places[index]!;
     if (place.doorNode < 0 || place.name === "") continue;
@@ -93,7 +94,8 @@ export function nameSpecs(places: readonly Place[]): NameSpec[] {
     const doorKey = `${place.doorX},${place.doorZ}`;
     const below = tops.get(doorKey);
     const isFlat = isBehind(place, place);
-    if (isFlat && below !== undefined) continue;
+    if (isFlat && flatDoors.has(doorKey)) continue;
+    if (isFlat) flatDoors.add(doorKey);
     const y = below === undefined ? baseY : below + NAME.stackGap + (NAME.plateHeightEm * em) / 2;
     tops.set(doorKey, y + (NAME.plateHeightEm * em) / 2);
     const maxWidth = Math.min(frontWallRoom(place), NAME.maxWidth);

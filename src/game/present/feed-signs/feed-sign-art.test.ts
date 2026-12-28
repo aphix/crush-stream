@@ -7,6 +7,7 @@ import { createCityState } from "../../ai/civilians/society.ts";
 import { stubBrowser } from "../../engine/engine-headless.test-util.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { hasOwnDoor } from "../../world/openworld/street-doors.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { frontWallRoom, isBusiness, onFrontFace, SHOP_SIGN } from "../openworld-shop-signs.ts";
 import { FeedSignArt } from "./feed-sign-art.ts";
@@ -59,7 +60,7 @@ describe("given the flats and trades in the shops' buildings, each with a street
   // mutation: sed -i 's/^  if (hours !== 0 \&\& state.signUntil\[slot\] === NEVER_TICK) return;$//' src/game/ai/civilians/feed-signs.ts
   it("when everything that can happen there puts its sign up, then what stands for good, the door, the shelter's board, the club's neon, is still up", () => {
     const standing = hosted.flatMap((place) => SPOT_IDS.flatMap((id, spot) => (signOf(place, spot) === SIGN.none ? [] : [`${place} ${id} ${signOf(place, spot)}`])));
-    expect(standing.length, "control: what stands there").toBeGreaterThan(hosted.length / 2);
+    expect(standing.length, "control: what stands there").toBeGreaterThan(10);
     for (const place of hosted) for (const sign of comesTo(place)) raiseSign(state, place, sign, 10);
     const now = new Set(hosted.flatMap((place) => SPOT_IDS.map((id, spot) => `${place} ${id} ${signOf(place, spot)}`)));
     expect(standing.filter((sign) => !now.has(sign)).join("; "), "taken down for good").toBe("");
@@ -80,6 +81,8 @@ describe("given the flats and trades in the shops' buildings, each with a street
     const fresh = createCityState(3, map, 60);
     const covered = hosted.flatMap((place) => {
       const building = map.places[map.places[place]!.host!]!;
+      // A door in a side wall has no board over it.
+      if (map.places[place]!.yaw !== building.yaw) return [];
       const { x, z, yaw, spots } = stands[place]!;
       const half = Math.min(frontWallRoom(building), 10.6) / 2;
       const board = onFrontFace(building, 2 * half, SHOP_SIGN.standoff);
@@ -109,10 +112,10 @@ describe("given a city whose first home puts a banner out", () => {
     const { x, z } = map.places[home]!;
     art.update(state, 10, x, z);
     const standing = art.count;
-    const withFlats = new Set(homes.flatMap((flat) => map.places[flat]!.host ?? [])).size;
-    expect(withFlats, "control: some buildings have flats, or the shelter").toBeGreaterThan(1);
-    // The mast, the coop, a street door for each building with flats and for the shelter in one, its board, the studio's door and window, and by day the bare doors of the club, the card room and the red lamp.
-    expect(standing, "what stands for good").toBe(2 + withFlats + 1 + 2 + 3);
+    const doors = new Set(map.places.flatMap((place) => (place.host !== undefined && hasOwnDoor(place, map.places[place.host]!) ? [`${place.doorX},${place.doorZ}`] : []))).size;
+    expect(doors, "control: some flats and trades have a street door of their own").toBeGreaterThan(4);
+    // The mast, the coop, the street doors, the shelter's board and the studio's window; the club's neon and the red lamp are out by day.
+    expect(standing, "what stands for good").toBe(2 + doors + 1 + 1);
     const before = art.mesh.geometry.drawRange.count;
     raiseSign(state, home, SIGN.welcomeBanner, 10);
     art.update(state, 11, x, z);
