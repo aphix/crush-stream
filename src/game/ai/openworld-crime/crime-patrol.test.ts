@@ -32,7 +32,7 @@ const PATROL_CAR_INDEX = 1;
 const SHARE_BAND = 0.1;
 /** The race brake's latch lets a car run this far (m/s) over the speed it wants before it bites (`BRAKE_ON` in race-ai.ts). */
 const BRAKE_LATCH = 1.5;
-const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {}, hunt: () => idleDrive() };
+const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true };
 /** The first run of a seed is a careful one under this seed, a hothead's under the other. */
 const CAREFUL_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, false);
 const HOTHEAD_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, true);
@@ -274,7 +274,7 @@ describe("the pursuit strip counts what chases the player's car", () => {
     const { run, player } = playerChase();
     const strip = { cops: 0, hold: 0, left: 0 };
     runFor(run, 30);
-    expect(run.playerBusts.join(","), "the player's car busted").toBe(String(player));
+    expect(run.footBusts, "he was arrested, out of his car").toHaveLength(1);
     expect(run.scene.chaseOf(player, strip), "the chase is over").toBe(false);
   });
 });

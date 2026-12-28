@@ -7,6 +7,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
 import { COP_LOOK, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
@@ -19,6 +20,7 @@ import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.t
 import { TrafficPatrolPorts, type TrafficApi } from "../ai/openworld-crime/traffic-patrol-ports.ts";
 import { TrafficSignals } from "../ai/openworld-crime/traffic-signals.ts";
 import { ArrestRides } from "./engine-openworld-arrest-rides.ts";
+import { doorSpot } from "./onfoot-doors.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
@@ -28,6 +30,9 @@ import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import * as THREE from "three";
+
+const _door = new THREE.Vector3();
 
 /** Where an actor on foot stands (m, the ground's height included), which way he faces (rad) and how he moves (m/s: his walker's own velocity, which the law judges his pace by). */
 export type ActorPlace = { x: number; y: number; z: number; heading: number; velocityX: number; velocityZ: number };
@@ -66,6 +71,8 @@ export type LawEnginePorts = {
   hunters?: MakeHunters;
   /** The player (actor) at the wheel of car `carIndex`, -1 for none. */
   driverActor(carIndex: number): number;
+  /** The resident at the wheel of car `carIndex` comes out by the driver's door, `how` (`OUT_HOW`): her id, -1 for nobody (`OpenWorldDirector.putOut`). */
+  driverOut(carIndex: number, how: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
@@ -133,6 +140,16 @@ export class OpenWorldLaw {
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
         driverActor: (carIndex) => ports.driverActor(carIndex),
+        carOfActor: (actor) => this.carOfActor(actor),
+        driverDoor: (carIndex, out) => {
+          const car = ports.cars()[carIndex];
+          if (car === undefined) return false;
+          doorSpot(car, _door);
+          out.x = _door.x;
+          out.z = _door.z;
+          return true;
+        },
+        driverOut: (carIndex, pulled) => ports.driverOut(carIndex, pulled ? OUT_HOW.pulled : OUT_HOW.fled) >= 0,
         hunters: ports.hunters ?? null,
         self: () => ports.ownActor(),
         // A released player's car goes near the drop-off, or back to its spawn when no clear spot is found there.
@@ -376,6 +393,17 @@ export class OpenWorldLaw {
   /** Draws the foot cops. */
   frame(eyeX: number, eyeZ: number, sight: SightField, wallDt: number): void {
     this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
+  }
+
+  /** Player `actor` took car `carIndex` from whoever drove it, at crowd second `seconds` (the host's call): the police are after it once a cop sees it or the one put out has told them. */
+  carTaken(carIndex: number, seconds: number, actor = this.ports.ownActor()): void {
+    this.scene.carTaken(carIndex, seconds, actor);
+  }
+
+  private carOfActor(actor: number): number {
+    const count = this.ports.cars().length;
+    for (let car = 0; car < count; car++) if (this.ports.driverActor(car) === actor) return car;
+    return -1;
   }
 
   /** The arrested resident on the back seat of police car `carIndex`, on her way to the station; -1 for none. She is drawn on foot again in the step it turns -1. */

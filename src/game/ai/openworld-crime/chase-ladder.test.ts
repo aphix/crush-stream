@@ -21,8 +21,7 @@ describe("given somebody the police have just begun to chase", () => {
     const ladder = new ChaseLadder();
     ladder.open(HIM, CHASE_STEP.alone);
     const changes = run(ladder, 90, true);
-    expect(changes.map(({ step }) => step)).toEqual([CHASE_STEP.backup, CHASE_STEP.pack, CHASE_STEP.hunt]);
-    expect(changes.map(({ at }) => Math.round(at))).toEqual([15, 40, 75]);
+    expect(changes.map(({ step, at }) => `${step} after ${Math.round(at)} s`).join(", ")).toBe("2 after 15 s, 3 after 40 s, 4 after 75 s");
     expect(ladder.step[OTHER], "nobody else is chased").toBe(CHASE_STEP.none);
   });
 
@@ -53,8 +52,7 @@ describe("given somebody the whole force hunts", () => {
   it("when nobody sees him, then the chase comes down a step every eight seconds, and is over ten seconds after the last", () => {
     const ladder = hunted();
     const changes = run(ladder, 60, false);
-    expect(changes.map(({ step }) => step)).toEqual([CHASE_STEP.pack, CHASE_STEP.backup, CHASE_STEP.alone, CHASE_STEP.none]);
-    expect(changes.map(({ at }) => Math.round(at))).toEqual([8, 16, 24, 34]);
+    expect(changes.map(({ step, at }) => `${step} after ${Math.round(at)} s`).join(", ")).toBe("3 after 8 s, 2 after 16 s, 1 after 24 s, 0 after 34 s");
     expect(ladder.tick(HIM, true, DT), "seen again once it is over: nobody looks for him").toBe(false);
   });
 
@@ -74,7 +72,7 @@ describe("given a call about somebody no cop has seen yet", () => {
   it("when nobody finds him, then the police look the ten seconds they were given longer before they give up", () => {
     const ladder = new ChaseLadder();
     ladder.open(HIM, CHASE_STEP.alone, 10);
-    expect(run(ladder, 40, false).map(({ at }) => Math.round(at))).toEqual([20]);
+    expect(run(ladder, 40, false).map(({ at }) => Math.round(at)).join(",")).toBe("20");
   });
 });
 
@@ -83,6 +81,7 @@ describe("given a driver who gets out and runs", () => {
     const ladder = new ChaseLadder();
     ladder.open(HIM, CHASE_STEP.pack);
     ladder.move(HIM, OTHER);
-    expect([ladder.step[HIM], ladder.step[OTHER]]).toEqual([CHASE_STEP.none, CHASE_STEP.pack]);
+    expect(ladder.step[HIM], "the car's").toBe(CHASE_STEP.none);
+    expect(ladder.step[OTHER], "his on foot").toBe(CHASE_STEP.pack);
   });
 });

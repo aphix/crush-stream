@@ -1,10 +1,10 @@
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED } from "./crime-constants.ts";
+import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
 import type { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, FootArrestPorts, FootBody, Walk } from "./offence-source.ts";
+import type { CrossingSignals, FootArrestPorts, FootBody, Spot, Walk } from "./offence-source.ts";
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
@@ -18,6 +18,7 @@ export class PlayerLaw {
   private readonly bustSeconds: number;
   private readonly actor: number;
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
+  private readonly door: Spot = { x: 0, z: 0 };
   private caseIndex = -1;
   private heldFor = 0;
   /** The crossing walks he has begun, and the one he was stopped on (one walk across is stopped once). */
@@ -52,6 +53,11 @@ export class PlayerLaw {
     return this.law.engineOf(this.actor);
   }
 
+  /** The case of him on foot, -1 for none. */
+  get openCase(): number {
+    return this.caseIndex;
+  }
+
   /** Whether cops on foot are after him, or have him. */
   get chasing(): boolean {
     return this.caseIndex >= 0;
@@ -60,6 +66,19 @@ export class PlayerLaw {
   /** The police are after him still (`ChaseLadder`) and he is on foot: out of the car he fled in, or the cops who were on it have gone. */
   goOn(seconds: number): void {
     if (this.body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(this.body.x, this.body.z), CHASE_STEP.alone);
+  }
+
+  /** He is out of the car the police boxed in, at (x, z) by its driver's door: the case of him on foot, for the cop who gets out of his own car (`carCopArrived`) to take him. Its index, -1 with no room or in custody already. */
+  pulledOut(x: number, z: number, seconds: number): number {
+    if (this.arrested) return -1;
+    this.body.x = x;
+    this.body.z = z;
+    return this.caseIndex >= 0 || this.open(seconds, -1, CHASE_STEP.alone) ? this.caseIndex : -1;
+  }
+
+  /** The cop of the car that stopped him, out on the street by now, has him in custody. */
+  heldByCarCop(seconds: number): void {
+    if (this.caseIndex >= 0) this.arrest(this.caseIndex, this.law.table.slotOf(this.caseIndex, 0), CAR_COP, seconds);
   }
 
   /** Twice a second: a walk across a crossing against the signal a free cop sees is an offence; so is the walk that began since he left the last one. */
@@ -140,6 +159,15 @@ export class PlayerLaw {
   hearArrest(cop: number, seconds: number): void {
     const { body } = this;
     const { table, cops } = this.law;
+    if (cop === CAR_COP && !cops.onStreet(cop)) {
+      // He was taken at the wheel: this peer has not seen the car's cop get out.
+      const caseIndex = this.law.driverSpot(this.actor, this.door) ? this.pulledOut(this.door.x, this.door.z, seconds) : this.caseIndex;
+      if (caseIndex >= 0) {
+        this.law.carCopArrived(caseIndex, body.x, body.z);
+        this.heldByCarCop(seconds);
+      }
+      return;
+    }
     if (this.arrested || (this.caseIndex < 0 && (!body.present || !this.open(seconds, cop, CHASE_STEP.alone)))) return;
     const holder = this.enlist(cop) ? cop : cops.nearestOfCase(table, this.caseIndex, body.x, body.z);
     if (holder >= 0) this.arrest(this.caseIndex, table.slotOf(this.caseIndex, 0), holder, seconds);

@@ -245,6 +245,8 @@ export type Harness = {
   playerBusts: number[];
   /** The host's word of how far the police go after a player (actor, step, crowd second). */
   chaseSteps: { actor: number; step: number; seconds: number }[];
+  /** The residents who came out of the cars they drove, by themselves or pulled out. */
+  driversOut: { resident: number; pulled: boolean }[];
   street: FakeStreet | null;
   now: number;
   authority: boolean;
@@ -282,6 +284,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const signals = new FixtureSignals();
   const playerBusts: number[] = [];
   const chaseSteps: { actor: number; step: number; seconds: number }[] = [];
+  const driversOut: { resident: number; pulled: boolean }[] = [];
   const street = options.withCars ? new FakeStreet() : null;
   const ports: CrimePorts = {
     bust: (resident, seconds) => {
@@ -308,7 +311,23 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     footChased: (actor, cop, seconds) => void chased.push({ actor, cop, seconds }),
     footArrested: (actor, cop, seconds) => void arrested.push({ actor, cop, seconds }),
     chaseStep: (actor, step, seconds) => void chaseSteps.push({ actor, step, seconds }),
-    driverActor: (car) => (street !== null && street.residents[car] === -1 && !street.leased.has(car) ? 0 : -1),
+    driverActor: (car) => (street !== null && street.residents[car] === -1 && !street.leased.has(car) && !street.left.has(car) ? 0 : -1),
+    carOfActor: (actor) => (street === null || actor !== 0 ? -1 : street.residents.findIndex((resident, car) => resident === -1 && !street.leased.has(car) && !street.left.has(car))),
+    driverDoor: (car, out) => {
+      const at = street?.snaps[car];
+      if (at === undefined) return false;
+      out.x = at.x;
+      out.z = at.z;
+      return true;
+    },
+    driverOut: (car, pulled) => {
+      const resident = street!.residents[car]!;
+      driversOut.push({ resident, pulled });
+      offences.x[resident] = street!.snaps[car]!.x;
+      street!.residents[car] = -1;
+      street!.left.add(car);
+      return resident >= 0;
+    },
     hunters: options.hunters ?? null,
     self: () => options.self ?? 0,
     placeCarNear: (actor, x, z, yaw) => {
@@ -325,7 +344,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */

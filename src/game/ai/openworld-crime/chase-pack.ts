@@ -40,8 +40,13 @@ export class ChasePack {
   private readonly slotOf = new Int8Array(UNITS).fill(-1);
   private readonly held: DriveInput = idleDrive();
   private readonly world: HunterWorld = {
+    // The brain drops a unit in on a road 70 m and more from the hunted: here a car joins from where it stands, the one nearest the hunted (one from the pool starts far enough off). A unit without one is down.
     park: (id, x, _y, z) => {
-      this.slotOf[id - QUARRIES] = this.patrol.enlist(x, z, this.seconds);
+      const at = this.views[id]!;
+      at.x = x;
+      at.z = z;
+      const { x: nearX, z: nearZ } = this.views[this.nearest(at)]!;
+      this.slotOf[id - QUARRIES] = this.patrol.enlist(nearX, nearZ, this.seconds);
       this.look(id - QUARRIES);
     },
     store: (id) => {
@@ -62,22 +67,24 @@ export class ChasePack {
     this.street = street;
   }
 
-  /** Cars hunting now. */
-  get size(): number {
-    return this.brain === null ? 0 : this.brain.hunting;
+  /** Police cars in the pack now. */
+  private get size(): number {
+    let size = 0;
+    for (let unit = 0; unit < UNITS; unit++) if (this.slotOf[unit]! >= 0) size++;
+    return size;
   }
 
-  /** One grid step of `dt` s after the first `count` of `quarries`, with at most `most` cars. False when this course has no hunters: the chase stays with the cars it has. */
-  step(quarries: readonly Quarry[], count: number, most: number, seconds: number, dt: number): boolean {
+  /** One grid step of `dt` s after the first `count` of `quarries`, with at most `most` cars. On a course with no hunters nothing: the chase stays with the cars it has. */
+  step(quarries: readonly Quarry[], count: number, most: number, seconds: number, dt: number): void {
     this.seconds = seconds;
     if (count === 0) {
       this.end();
-      return true;
+      return;
     }
     if (this.brain === null) {
       this.brain = this.make(QUARRIES, UNITS);
       this.clock = 0;
-      if (this.brain === null) return false;
+      if (this.brain === null) return;
     }
     for (let at = 0; at < QUARRIES; at++) {
       this.hunted[at] = at < count ? 1 : 0;
@@ -92,11 +99,27 @@ export class ChasePack {
       view.vz = vz;
     }
     for (let unit = 0; unit < UNITS; unit++) if (this.slotOf[unit]! >= 0) this.look(unit);
+    while (this.size > most) this.dropFarthest();
     this.brain.most = most;
     this.brain.update(this.clock, dt, this.views, this.hunted, 0, this.world);
     this.clock += dt;
     for (let unit = 0; unit < UNITS; unit++) if (this.slotOf[unit]! >= 0) this.patrol.setHunted(this.slotOf[unit]!, this.quarryCar[this.nearest(this.views[QUARRIES + unit]!)]!);
-    return true;
+  }
+
+  /** The chase has come down a step: the car farthest from the hunted goes off it. */
+  private dropFarthest(): void {
+    let farthest = 0;
+    let farthestGap = -1;
+    for (let unit = 0; unit < UNITS; unit++) {
+      if (this.slotOf[unit]! < 0) continue;
+      const car = this.views[QUARRIES + unit]!;
+      const hunted = this.views[this.nearest(car)]!;
+      const gap = hypot2(hunted.x - car.x, hunted.z - car.z);
+      if (gap <= farthestGap) continue;
+      farthestGap = gap;
+      farthest = unit;
+    }
+    this.world.store(QUARRIES + farthest);
   }
 
   /** What patrol car `slot` of the pack does this physics step: the brain's drive, and a foot on the brake for people on its line. */

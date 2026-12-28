@@ -138,6 +138,15 @@ export const CAR_ARRIVE_DISTANCE = 14;
 /** A patrol car kept off the scene by the people round it has come when it is this near (m). */
 export const CROWD_ARRIVE_DISTANCE = 35;
 export const SCENE_GIVE_UP_SECONDS = 60;
+/** A hothead gives the wheel back this far (m) from the scene, so that he ends along the kerb as everybody does. */
+export const PARK_DISTANCE = 28;
+/** A cop gets out of a car slower than this (m/s); one after somebody who has left his car has so long (s) to stop beside it. */
+export const STEP_OUT_SPEED = 3;
+export const STEP_OUT_SECONDS = 5;
+/** A car taken from somebody is looked for this long (s); its owner has told the police of it after so long (s), and then they have so long (s) to get it in sight. */
+export const STOLEN_SECONDS = 180;
+export const STOLEN_TOLD_SECONDS = 20;
+export const STOLEN_SEARCH_SECONDS = 15;
 /** The police in a car see the one they chase this far (m) past nothing solid. */
 export const CAR_SIGHT = 90;
 /** No resident at the wheel is chased longer than this (s). */

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { FIGHT_PLAYER } from "../civilians/civilian-constants.ts";
-import { CHASE_STEP } from "./chase-ladder.ts";
 import { FOOT_HOLD_SPEED } from "./crime-constants.ts";
 import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
 
@@ -92,7 +91,7 @@ describe("the player on foot is a subject of the law", () => {
     runFor(run, 90);
     expect(run.footBusts, "never busted").toHaveLength(0);
     expect(run.scene.footChaseOf(strip()), "they are after him still").toBe(true);
-    expect(run.chaseSteps.map(({ step }) => step), "the host's word of every step").toEqual([CHASE_STEP.alone, CHASE_STEP.backup, CHASE_STEP.pack, CHASE_STEP.hunt]);
+    expect(run.chaseSteps.map(({ step }) => step).join(","), "the host's word of every step").toBe("1,2,3,4");
   });
 
   it("getting into a car ends the chase of him on foot", () => {

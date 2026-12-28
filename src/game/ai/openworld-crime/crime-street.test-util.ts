@@ -66,6 +66,8 @@ export class FakeStreet {
 
   /** The leased cars, by handle: a car with no resident that is none of these is a player's. */
   readonly leased = new Set<number>();
+  /** The cars whose driver came out: nobody's. */
+  readonly left = new Set<number>();
   /** Cars the pool has in all. */
   pool = Infinity;
 

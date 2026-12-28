@@ -89,6 +89,12 @@ export interface LawPorts {
   chaseStep(actor: number, step: number, seconds: number): void;
   /** The player (actor) at the wheel of car `carIndex` of the engine's list, -1 for none. */
   driverActor(carIndex: number): number;
+  /** Where whoever sits at the wheel of car `carIndex` of the engine's list comes out, into `out`; false for no such car. */
+  driverDoor(carIndex: number, out: Spot): boolean;
+  /** The car player `actor` drives, -1 for none. */
+  carOfActor(actor: number): number;
+  /** The resident at the wheel of car `carIndex` comes out of it: pulled out, or by herself; false when nobody of the city's did. */
+  driverOut(carIndex: number, pulled: boolean): boolean;
   /** The actor (car index) this machine's player is: the one whose arrest `footArrest` leads. */
   self(): number;
   /** The host puts player `actor`'s car fresh on the road nearest (x, z), facing `yaw`, where the law sets him down: a guest's car is the host's to move. False where there is no clear spot. */

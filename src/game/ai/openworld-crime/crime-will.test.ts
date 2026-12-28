@@ -74,9 +74,9 @@ describe("given a suspect who fights the cop", () => {
     expect(run.poses.activity[SUSPECT], "she swings").toBe(ACTIVITY.swing);
     expect(run.scene.copPoses.activity[0], "he blocks").toBe(ACTIVITY.block);
     runUntil(run, 15, () => run.busts.length > 0);
-    expect(run.scene.takeStrikes().map((strike) => strike.guard), "thrown down").toEqual([SUSPECT]);
+    expect(run.scene.takeStrikes().map((strike) => strike.guard).join(","), "thrown down").toBe(String(SUSPECT));
     expect(bustedResidents(run)).toBe(String(SUSPECT));
-    expect(run.resisteds.map((word) => word.resident)).toEqual([SUSPECT]);
+    expect(run.resisteds.map((word) => word.resident).join(",")).toBe(String(SUSPECT));
   });
 
   // mutation: sed -i 's/^      this.hooks.copBeaten(cop, gap/      if (gap < 0) this.hooks.copBeaten(cop, gap/' src/game/ai/openworld-crime/suspects.ts
@@ -84,7 +84,7 @@ describe("given a suspect who fights the cop", () => {
     const seed = seedWhere((at) => crimeDraw(at, CRIME_STREAM.beatsCop, SUSPECT, FAR_TICK), 0.4, true);
     const run = wanted(WILL.fights, 60, 58, { strength: 1 }, { seed });
     runUntil(run, 10, () => run.copDowns.length > 0);
-    expect(run.copDowns.map((word) => word.resident), "the cop put down").toEqual([0]);
+    expect(run.copDowns.map((word) => word.resident).join(","), "the cop put down").toBe("0");
     expect(modeOf(run)).toBe(SUBJECT_MODE.fleeing);
     expect(run.scene.takeCopStrikes(), "his throw").toHaveLength(1);
   });
@@ -133,7 +133,7 @@ describe("given a runner whose own door is thirty metres on", () => {
     runUntil(run, 20, () => modeOf(run) === SUBJECT_MODE.hidden);
     expect(footX(run, SUSPECT_WALKER), "at her door").toBeCloseTo(HOME_X, 1);
     runFor(run, SEARCH_SECONDS + 1);
-    expect(run.gotAways.map((word) => word.resident)).toEqual([SUSPECT]);
+    expect(run.gotAways.map((word) => word.resident).join(",")).toBe(String(SUSPECT));
     expect(run.busts).toHaveLength(0);
     expect(run.scene.foot.table.phase[0], "the case").toBe(CASE_PHASE.free);
   });

@@ -17,7 +17,8 @@ import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-p
 import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, LawPorts, LineOfSight, OffenceSource } from "./offence-source.ts";
+import type { CrossingSignals, LawPorts, LineOfSight, OffenceSource, Spot } from "./offence-source.ts";
+import { WILL } from "./suspect-will.ts";
 import { PatrolCars, type PatrolCarPorts } from "./patrol-cars.ts";
 import type { ArrestCars } from "./arrests.ts";
 
@@ -78,6 +79,7 @@ export class CrimeScene {
   private readonly sparedAt: Float64Array;
   private readonly sparedDue: Float64Array;
   private copStrikes: FigureStrike[] = [];
+  private readonly door: Spot = { x: 0, z: 0 };
   /** The share of the grid step after the last one taken that the poses were drawn at. */
   drawShare = 0;
   /** Per actor: the crowd second of the latest chase and arrest the host told of, and one waiting for this peer's clock (-1 none) with its cop. */
@@ -93,7 +95,7 @@ export class CrimeScene {
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
     this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
-    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt) }, ports.obstacles, ports.playerBustSeconds, seed);
+    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
     this.pack = this.patrol === null || ports.cars === null || ports.hunters === null ? null : new ChasePack(this.patrol, ports.hunters, ports.cars);
     this.chases = new Chases(this.law, this.patrol, this.pack, ports, ports.lineOfSight);
   }
@@ -413,10 +415,39 @@ export class CrimeScene {
     return this.law.takeStrikes();
   }
 
+  /** Player `actor` took car `carIndex` from whoever drove it, at crowd second `seconds`: the police are after it once one of them sees it or its owner has told them. */
+  carTaken(carIndex: number, seconds: number, actor: number): void {
+    if (this.authority) this.chases.noteStolen(carIndex, actor, seconds);
+  }
+
+  /** The police have car `carIndex` boxed in, held slow long enough: its driver is out of it, by himself or pulled out, and it goes on as on foot. With no room for the case he is taken at once. */
   private bustDriver(resident: number, carIndex: number, seconds: number): void {
-    if (!this.authority) return;
+    // Nobody is at the wheel of it any more.
+    if (!this.authority || (resident < 0 && this.ports.driverActor(carIndex) < 0)) return;
+    const rung = this.chases.rungOf(carIndex);
+    const step = rung < 0 ? CHASE_STEP.alone : this.law.ladder.step[rung]!;
     this.chases.caught(carIndex);
-    if (resident >= 0) this.ports.bust(resident, seconds);
+    if (!this.ports.driverDoor(carIndex, this.door)) return;
+    if (resident >= 0) this.takeResidentOut(resident, carIndex, step, seconds);
+    else this.takePlayerOut(carIndex, seconds);
+  }
+
+  private takeResidentOut(resident: number, carIndex: number, step: number, seconds: number): void {
+    const caseIndex = this.law.takeDriver(resident, this.door.x, this.door.z, step);
+    if (caseIndex < 0) {
+      this.ports.bust(resident, seconds);
+      return;
+    }
+    this.patrol?.stepOut(carIndex, caseIndex, seconds);
+    const will = this.law.driverWill(caseIndex);
+    this.ports.driverOut(carIndex, will === WILL.fights);
+    if (will === WILL.runs) this.law.driverRuns(caseIndex);
+  }
+
+  private takePlayerOut(carIndex: number, seconds: number): void {
+    const player = this.law.players[this.ports.driverActor(carIndex)];
+    const caseIndex = player?.pulledOut(this.door.x, this.door.z, seconds) ?? -1;
+    if (caseIndex >= 0 && this.patrol?.stepOut(carIndex, caseIndex, seconds)) player!.heldByCarCop(seconds);
     else this.ports.playerBusted(carIndex, seconds);
   }
 }

@@ -4,9 +4,11 @@ import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.t
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
-import { CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { crimeDraw } from "./crime-draw.ts";
+import { WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
-import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
+import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
@@ -63,6 +65,8 @@ export class FootLaw {
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
   private readonly spot: Spot = { x: 0, z: 0 };
   private readonly partnerSpot: Spot = { x: 0, z: 0 };
+  private readonly nerve = blankNerve();
+  private readonly seed: number;
 
   constructor(map: OpenWorldMap, source: OffenceSource, ports: LawPorts, hooks: LawHooks, seed: number, senses: LawSenses, playerBustSeconds: number) {
     const finder = new PathFinder(map.graph);
@@ -71,6 +75,7 @@ export class FootLaw {
     this.table = new CaseTable(source.residentCount);
     this.graph = map.graph;
     this.source = source;
+    this.seed = seed;
     this.ports = ports;
     this.hooks = hooks;
     this.lineOfSight = senses.lineOfSight;
@@ -146,6 +151,12 @@ export class FootLaw {
   /** The host sets player `actor`'s car on the road near where the law set him down, when he is not this machine's own (whose engine places its own car); nothing on a peer. */
   placeCarOf(actor: number, x: number, z: number, yaw: number): void {
     if (this.authority && actor !== this.ports.self()) this.ports.placeCarNear(actor, x, z, yaw);
+  }
+
+  /** Where player `actor` comes out of the car he drives, into `out`; false when he drives none. */
+  driverSpot(actor: number, out: Spot): boolean {
+    const car = this.ports.carOfActor(actor);
+    return car >= 0 && this.ports.driverDoor(car, out);
   }
 
   /** The host's event that the cops were sent after player `actor`, foot cop `cop` first. */
@@ -303,6 +314,40 @@ export class FootLaw {
     this.takeSubject(this.table.slotOf(caseIndex, 0), resident, this.spot);
     if (this.authority && this.source.fightPartner(resident) === FIGHT_PLAYER) this.fightKnownNear(this.spot.x, this.spot.z);
     return true;
+  }
+
+  /**
+   * The police have the car resident `resident` drives boxed in, she about to come out at (x, z): she ran from them, and the chase of her on step `step` goes on as a foot case. Its index, -1 with no room.
+   * What she does is her own will, as for anyone they come up to (`driverWill`).
+   */
+  takeDriver(resident: number, x: number, z: number, step: number): number {
+    const { table } = this;
+    const caseIndex = table.subjectOf[resident] === -1 ? this.beginCase(CASE_KIND.crime, tickAt(this.seconds)) : -1;
+    if (caseIndex < 0) return -1;
+    this.spot.x = x;
+    this.spot.z = z;
+    this.takeSubject(table.slotOf(caseIndex, 0), resident, this.spot);
+    table.ranAt[caseIndex] = this.seconds;
+    table.carCalled[caseIndex] = 1;
+    this.ladder.open(RUNG.foot + caseIndex, step);
+    if (this.authority) this.ports.ran(resident, this.seconds);
+    return caseIndex;
+  }
+
+  /** Whether resident `resident` pulls over for the police car behind her: one who would run from a cop on foot drives on, until she is boxed in. */
+  driverYields(resident: number): boolean {
+    this.source.nerveOf(resident, this.seconds, this.nerve);
+    return this.source.willOf(resident, CASE_KIND.crime, this.nerve, 1, crimeDraw(this.seed, CRIME_STREAM.will, resident, tickAt(this.seconds))) !== WILL.runs;
+  }
+
+  /** What the driver of case `caseIndex` (`takeDriver`) does with the police at her door. */
+  driverWill(caseIndex: number): number {
+    return this.suspects.willOf(caseIndex, this.table.slotOf(caseIndex, 0));
+  }
+
+  /** She is out of the car and runs. */
+  driverRuns(caseIndex: number): void {
+    this.suspects.startFlee(caseIndex, this.table.slotOf(caseIndex, 0));
   }
 
   /** As `openCrime`, for a fight: both fighters are taken up in one case. */
