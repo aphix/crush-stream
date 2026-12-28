@@ -38,8 +38,8 @@ export const bothArms = (field: keyof typeof ARM, make: (channel: number) => Tra
  */
 export const PLANTED_THROUGHOUT = 1e9;
 
-/** How long (s) most clips take to blend in or out. */
-export const BLEND = { usual: 0.3, gentle: 0.4 } as const;
+/** How long (s) most clips take to blend in or out; `settling`: one she eases her whole weight into, on planted feet or a knee. */
+export const BLEND = { usual: 0.3, gentle: 0.4, settling: 0.7 } as const;
 
 /** An arm by its joints (rad): forward is negative, out and twist outward positive, the elbow's bend negative. */
 export type ArmPose = readonly [swing: number, out: number, twist: number, elbow: number];

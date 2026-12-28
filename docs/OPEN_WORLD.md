@@ -132,7 +132,7 @@ warned of a car or held as a physical body (`CivilianCrowd.isAnimal`); a car run
 knock (and its push) is logged and heard like a person's, the brain sends it "to hospital", and nobody calls it an ambulance. The
 cast's animals belong to nobody.
 
-**Dogs with a home, and strays** (`society-dogs.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
+**Dogs with a home, and strays** (`society-dogs.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
 one table (`DogTable.ints`, a dog every 13 people and a stray every 45), which a tick that changed it sends whole in its answer, as litter is.
 - **A home.** The people fondest of animals (`ANIMAL_LOVE`) have one each at the city's start. Three hours after its last walk somebody of the household who is
   home and has the time takes it round the block (`takeOut`; half the time to where a cat sits), and whoever is out with nothing to do goes home to one that has

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
-import { CAT_COAT, DOG_COAT, DOWNED_LIFE_SECONDS, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, DOWNED_LIFE_SECONDS, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
@@ -14,8 +14,6 @@ import { LeashArt } from "./leash-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
 const FAR_DRAW_SQUARED = FAR_DRAW * FAR_DRAW;
-/** An animal slower than this (m/s) is still: it sits, then lies down. */
-const STILL_SPEED = 0.05;
 /** Seconds a still animal sits before it lies down: a cat settles quicker than a dog (tuned by feel). */
 const LIE_AFTER_SECONDS: Readonly<Record<number, number>> = { [SPECIES.cat]: 8, [SPECIES.dog]: 20 };
 /** The time constant (s) a pose eases into sitting, lying or standing with: tuned by feel. */
@@ -334,7 +332,7 @@ export class AnimalArt {
   private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? this.ease * (2 - this.ease) : this.ease;
-    const still = poses.speed[row]! < STILL_SPEED && (this.sniffs === null || this.sniffs[row] === 0);
+    const still = poses.speed[row]! < ANIMAL_STILL_SPEED && (this.sniffs === null || this.sniffs[row] === 0);
     const lying = still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!;
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;

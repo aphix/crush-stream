@@ -46,8 +46,8 @@ const IDLE: ClipSpec = {
 
 /** What people do for a moment while they stand about (`PASTIMES`), each on planted feet as `IDLE` is. */
 const stood = (period: number, side: number, ...tracks: TrackSpec[]): ClipSpec => ({
-  blendIn: 0.7,
-  blendOut: 0.7,
+  blendIn: BLEND.settling,
+  blendOut: BLEND.settling,
   stands: true,
   tracks: [...weightShift(period, [0, side], [period / 2, -side], [period, side]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()],
 });
@@ -229,8 +229,8 @@ const LEAD_CHILD: ClipSpec = {
     ...breath(),
   ],
 };
-/** Where the hand with the leash is (m, her frame: out to her left, up, ahead): the leash hangs from there (`LeashArt`). */
-export const LEASH_HAND = { out: 0.24, up: 0.9, ahead: 0.26 } as const;
+/** Where the hand with the leash is (m, her frame: x to her left, y up, z ahead): the leash hangs from there (`LeashArt`). */
+export const LEASH_HAND = { x: 0.24, y: 0.9, z: 0.26 } as const;
 /** Out with the dog: the leash hand low before her, a look down at the dog now and then. */
 const LEAD_DOG: ClipSpec = {
   blendIn: 0.5,
@@ -239,9 +239,9 @@ const LEAD_DOG: ClipSpec = {
   stands: true,
   tracks: [
     hold(armPart(MAIN, "hand"), 1),
-    hold(armPart(MAIN, "handOut"), LEASH_HAND.out),
-    hold(armPart(MAIN, "handY"), LEASH_HAND.up),
-    hold(armPart(MAIN, "handZ"), LEASH_HAND.ahead),
+    hold(armPart(MAIN, "handOut"), LEASH_HAND.x),
+    hold(armPart(MAIN, "handY"), LEASH_HAND.y),
+    hold(armPart(MAIN, "handZ"), LEASH_HAND.z),
     loop(CHANNEL.headPitch, 9, 0, 0, 5, 0, 5.8, 0.28, 7.4, 0.28, 8.2, 0, 9, 0),
     loop(CHANNEL.headYaw, 9, 0, 0, 5, 0, 5.8, 0.3, 7.4, 0.3, 8.2, 0, 9, 0),
     ...breath(),
