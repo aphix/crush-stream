@@ -7,6 +7,7 @@ import { LOOK } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { goesByBus } from "./society-bus.ts";
 
 const map = buildFixtureMap();
 const DAY_SECONDS = TICKS_PER_GAME_DAY / DECISION_HZ;
@@ -77,7 +78,9 @@ function runDay(): DayReport {
         const onLeg = state.ints[base + RESIDENT_INT.pathCount]! > 0 && seconds >= depart / DECISION_HZ && seconds < state.ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         const atCar = poses.activity[resident] === ACTIVITY.carIn || poses.activity[resident] === ACTIVITY.carOut;
         const inFight = seconds <= state.ints[base + RESIDENT_INT.asideTick]! / DECISION_HZ;
-        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar && !inFight ? sampled.slow[resident]! + 1 : 0;
+        // Whoever goes by bus stands at the stop until it comes.
+        const waitsForBus = goesByBus(state, resident);
+        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar && !inFight && !waitsForBus ? sampled.slow[resident]! + 1 : 0;
         if (sampled.slow[resident] === STUCK_LOOKS) report.stuck.push(`resident ${resident} moved ${moved.toFixed(2)} m at ${step * STEP_SECONDS} s`);
         report.metres.set(species, (report.metres.get(species) ?? 0) + moved);
       }
