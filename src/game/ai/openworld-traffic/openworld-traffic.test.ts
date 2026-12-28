@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
+import { wrapPi } from "../../kernel/scalar.ts";
 import { LAYOUT } from "../../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
@@ -16,7 +17,7 @@ import { residentBody, residentColour, type ResidentCarPose } from "./traffic-lo
 import { spotUnseen } from "./traffic-ports.ts";
 import { spawnSeats } from "../../world/openworld/openworld-spawn.ts";
 import { maskSeatSpaces } from "./spawn-mask.ts";
-import { Clock, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
+import { Clock, cornerGap, CYCLE_SECONDS, emptyFeed, FakeField, HOLD, homeAt, KinematicCar, makeTraffic, ProximitySight, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
 const HOME = { x: -100, z: -45 };
@@ -626,6 +627,57 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
     runSeconds(field, traffic, clock, DUE_SECONDS + 1);
     expect(car.arrived, "still on the road at the second").toBe(false);
+  });
+});
+
+describe("given a car that comes to its space with a car parked in the one behind it or in the one before that", () => {
+  /** How it stands once parked (rad off its space's line) and how near it came to the other on the way in (m, below 0: into it), that one `spaces` behind it. */
+  function pulledIn(spaces: number): { turned: number; clear: number } {
+    const field = quietField();
+    const other = new KinematicCar();
+    field.cars.push(other);
+    field.seats.add(1);
+    const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
+    const { parkingSpots: spots } = traffic;
+    const spot = traffic.nearestSpot(WORK.x, WORK.z);
+    const behind = spot - spaces;
+    other.stand(spots.x[behind]!, spots.z[behind]!, spots.yaw[behind]!);
+    traffic.claimedSpots[behind] = 1;
+    const handle = traffic.spawnDrivenCar(5, traffic.nearestSpot(HOME.x, HOME.z), spot)!;
+    const car = field.cars[handle.index]!;
+    let clear = Infinity;
+    runSeconds(field, traffic, new Clock(), 200, () => {
+      if (handle.arrived) return;
+      const snap = car.snapshot(handle.index);
+      clear = Math.min(clear, cornerGap(snap, other.snapshot(0)), cornerGap(other.snapshot(0), snap));
+    });
+    expect(handle.arrived, `control: it parked, the other ${spaces} behind`).toBe(true);
+    return { turned: Math.abs(wrapPi(car.yaw - spots.yaw[spot]!)), clear };
+  }
+
+  it("when the space behind is free, then it stands along the kerb and touched nobody (every car stood 26 degrees off its space)", () => {
+    const { turned, clear } = pulledIn(2);
+    expect(turned, "rad off its space's line").toBeLessThan(0.15);
+    expect(clear, "metres to the other").toBeGreaterThan(0.3);
+  });
+
+  it("when a car stands in the space behind, then it stops slantwise rather than drive through that one's corner", () => {
+    const { turned, clear } = pulledIn(1);
+    expect(clear, "metres into the other's corner").toBeGreaterThan(-0.3);
+    expect(turned, "rad off its space's line").toBeGreaterThan(0.2);
+  });
+
+  it("when a mover picks where to go, then it picks no space with a car behind it", () => {
+    const field = quietField();
+    const traffic = makeTraffic(field, { movers: 12, kerb: 0 });
+    const clock = new Clock();
+    const tight = traffic["movers"]["planner"];
+    const picked = new Set<number>();
+    runSeconds(field, traffic, clock, 300, () => {
+      for (let slot = 0; slot < 12; slot++) picked.add(traffic["movers"]["spot"][slot]!);
+    });
+    expect(picked.size, "control: spaces picked").toBeGreaterThan(20);
+    for (let slot = 0; slot < 12; slot++) expect(tight.isTight(traffic["movers"]["spot"][slot]!), `mover ${slot}'s space has a car behind it`).toBe(false);
   });
 });
 
