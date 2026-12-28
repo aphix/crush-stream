@@ -364,12 +364,15 @@ describe("given a hungry stray and a friend of its who lives near by and is at h
       .sort((one, other) => away(one) - away(other));
     const friend = neighbours.find((resident) => shopNear(resident) !== NO_PLACE)!;
     const home = homeOf(friend);
-    // It lies in her own street: how far round the block the nearest friend lives is another in every city.
-    dogs.set(stray, DOG.node, state.index.carNode[home]!);
-    dogs.set(stray, DOG.toX, Math.round(map.places[home]!.doorX * CENTIMETRES_PER_METRE));
-    dogs.set(stray, DOG.toZ, Math.round(map.places[home]!.doorZ * CENTIMETRES_PER_METRE));
-    dogs.set(stray, DOG.friend, friend);
-    dogs.set(stray, DOG.fedTick, nine - TICKS_PER_GAME_DAY);
+    // Every stray lies in her own street and is hers to feed: how far round the block a friend lives is another in every city, and each dog has its own two minutes of the hour at which its friend is asked.
+    for (let dog = 0; dog < dogs.capacity; dog++) {
+      if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET) continue;
+      dogs.set(dog, DOG.node, state.index.carNode[home]!);
+      dogs.set(dog, DOG.toX, Math.round(map.places[home]!.doorX * CENTIMETRES_PER_METRE));
+      dogs.set(dog, DOG.toZ, Math.round(map.places[home]!.doorZ * CENTIMETRES_PER_METRE));
+      dogs.set(dog, DOG.friend, friend);
+      dogs.set(dog, DOG.fedTick, nine - TICKS_PER_GAME_DAY);
+    }
     const quarterPast = nine + TICKS_PER_GAME_HOUR / 4;
     const work = shiftStart === 9 ? shopNear(friend) : placeIn(map, PLACE_NAMES.bar);
     stageResident(state, friend, { place: home, home, work, shiftStart, tick: nine, nextDecision: quarterPast + TICKS_PER_GAME_HOUR });
