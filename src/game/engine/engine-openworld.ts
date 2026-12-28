@@ -1696,7 +1696,8 @@ export class OpenWorldDirector {
   private lookAlong(actor: number, ray: LookRay, range: number): number {
     const crowd = this.crowd!;
     let reach = this.toBars(ray, Math.min(range, placeMet(this.map!, ray, range, this.wallMet, true).along));
-    if (ray.dirY < 0) reach = Math.min(reach, (activeGround().heightAt(ray.eyeX, ray.eyeZ) - ray.eyeY) / ray.dirY);
+    // The ground under the eye: in the club that is the cellar's, not the garage's floor over it.
+    if (ray.dirY < 0) reach = Math.min(reach, (activeGround().heightAt(ray.eyeX, ray.eyeZ, ray.eyeY) - ray.eyeY) / ray.dirY);
     this.lookReach = reach;
     this.ports.pickDoll(actor, ray, reach, this.pickedDoll);
     this.ports.pickCar(ray, reach, this.pickedCar);

@@ -122,9 +122,9 @@ export class OpenWorldGaze {
     this.pulse(STIMULUS.gunshot, this.foot.x, this.faceY(), this.foot.z, KIND_RANGE[STIMULUS.gunshot]!, 1);
   }
 
-  /** How high (m) the face of the player on foot is: over the ground, or over his feet where they are higher (a roof, a ladder). */
+  /** How high (m) the face of the player on foot is: over the ground under him (in a cellar not the floor over it), or over his feet where they are higher (a roof, a ladder). */
   private faceY(): number {
-    return FACE_HEIGHT_M + Math.max(activeGround().heightAt(this.foot.x, this.foot.z), this.foot.y - TORSO_ABOVE_FEET);
+    return FACE_HEIGHT_M + Math.max(activeGround().heightAt(this.foot.x, this.foot.z, this.foot.y), this.foot.y - TORSO_ABOVE_FEET);
   }
 
   /** A pulse every gaze hears: the crowd's and its followers'. */

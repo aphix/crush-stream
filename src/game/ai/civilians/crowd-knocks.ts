@@ -11,7 +11,8 @@ import type { CrowdPoses } from "./crowd-poses.ts";
 
 /** Where a throw of `resident` starts at (x, z): the stoop step she was last drawn on (`feetY`, a world height), the ground's where it is higher, as the bodies read it, so she is not thrown from inside the steps. */
 export function groundUnder(poses: CrowdPoses, resident: number, x: number, z: number): number {
-  return Math.max(activeGround().heightAt(x, z), poses.feetY[resident]!);
+  const feet = poses.feetY[resident]!;
+  return Math.max(activeGround().heightAt(x, z, feet), feet);
 }
 
 /** `out` as the blow of `striker` felling `victim`: along the line from his drawn spot to hers, from the ground under her. */
