@@ -309,6 +309,8 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
 }
 
 function rollMove(state: CityState, resident: number, pick: number, event: number, day: number, tick: number): void {
+  // Whoever is out, or on her way home, does not move house meanwhile.
+  if (intAt(state, resident, RESIDENT_INT.place) !== intAt(state, resident, RESIDENT_INT.home) || intAt(state, resident, RESIDENT_INT.arriveTick) > tick) return;
   if (isHomeless(state, resident) || intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0 || isNeededAtHome(state, resident, day)) return;
   const home = homeFor(state, 1, pick);
   if (home === NO_PLACE || home === intAt(state, resident, RESIDENT_INT.home)) return;

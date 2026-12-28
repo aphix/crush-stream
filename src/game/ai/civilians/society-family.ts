@@ -80,6 +80,9 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
     ints[row + RESIDENT_INT.pathCount] = 0;
     ints[row + RESIDENT_INT.legPurpose] = NEED.rest;
     ints[row + RESIDENT_INT.leftSpot] = NO_SEAT;
+  } else if (ints[row + RESIDENT_INT.place] === old && ints[row + RESIDENT_INT.legPurpose] === NEED.rest) {
+    // On her way there: she finds out at the old door, and goes on to the new one.
+    ints[row + RESIDENT_INT.nextDecisionTick] = ints[row + RESIDENT_INT.arriveTick]! + 1;
   }
   markDirty(state, resident);
 }

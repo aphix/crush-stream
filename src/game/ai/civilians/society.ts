@@ -240,6 +240,9 @@ function adultSpec(draw: () => number, home: number, age: number, gender: number
   return { species: SPECIES.person, gender, firstName: drawName(draw, gender), familyName: drawFamilyName(draw), birthDay: birthDayFor(age, 0), home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
 }
 
+/** This share of the flats let to two hold one grown-up, who has a child if she or he is of the years for it: with two grown-ups in each the city had too few children. */
+const FLAT_PARENT_SHARE = 0.5;
+
 /** One household of `size` at `home`, made from its own draws: an adult, a partner (half the time) or a flatmate, then children of a parent in the years for it, else more adults. Returns the next free resident id. */
 function composeHousehold(state: CityState, firstId: number, home: number, size: number): number {
   const draw = residentDraws(state.seed, home, STREAM.create, 2);
@@ -249,7 +252,8 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
   const lead = adultSpec(draw, home, leadAge, drawGender(draw));
   const adults = [lead];
   const ages = [leadAge];
-  if (size >= 2) {
+  const alone = state.map.places[home]!.host !== undefined && draw() < FLAT_PARENT_SHARE;
+  if (size >= 2 && !alone) {
     const coupled = draw() < COUPLE_SHARE;
     const age = coupled ? Math.min(ADULT_AGE_MAX, Math.max(ADULT_AGE_MIN, leadAge + Math.floor((draw() * 2 - 1) * PARTNER_AGE_GAP))) : adultAge();
     const second = adultSpec(draw, home, age, coupled ? 1 - lead.gender : drawGender(draw));
@@ -263,7 +267,7 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
     adults.push(second);
     ages.push(age);
   }
-  const mother = adults.findIndex((adult) => adult.gender === GENDER.female);
+  const mother = alone ? 0 : adults.findIndex((adult) => adult.gender === GENDER.female);
   const parentAge = mother === -1 ? 0 : ages[mother]!;
   const hasChildren = mother !== -1 && parentAge >= PARENT_AGE_MIN && parentAge <= PARENT_AGE_MAX;
   for (const adult of adults) createResident(state, id++, adult, 0);

@@ -31,8 +31,8 @@ const OUTING_TO_HOUR = 19;
 const OUTING_CHANCE = 0.4;
 const OUTING_SPARE_HOURS = 6;
 /** An outing lasts about this long (hours) once there, and a small child is home from it by this hour. */
-const OUTING_STAY_HOURS = 2;
-const OUTING_HOME_HOUR = 22;
+const OUTING_STAY_HOURS = 2.5;
+const OUTING_HOME_HOUR = 21;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
