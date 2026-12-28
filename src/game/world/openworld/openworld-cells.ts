@@ -4,7 +4,7 @@ import { FURNISHING, PARTITION, TURN, type Box, type Turn } from "./interior-kin
 /** The holding cells stand in a row along the back of the police station's room (plan metres): how many, how deep in their bars are, where the first begins (the way to the stairs stays free beside it), and each one's doorway. */
 export const CELL_ROW = { count: 3, front: 11.5, from: -3.05, doorWidth: 0.9, doorTop: 2.1 } as const;
 /** Cots in a cell. */
-export const BUNKS_A_CELL = 2;
+const BUNKS_A_CELL = 2;
 
 /** Which of `count` cells number `held` (from 0) of those held is in: every cell but the last fills first, both its cots, so a player who is held has one to himself. -1 past the last cot. */
 export function cellOfHeld(held: number, count: number): number {

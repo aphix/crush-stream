@@ -8,7 +8,7 @@ import { playerSubject } from "../civilians/civilian-constants.ts";
 import { blankAtDoor, copAtDoor, PAIR_SECONDS } from "./car-boarding.ts";
 import { CASE_PHASE, ESCORT_TO, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT } from "./crime-constants.ts";
-import { bustedResidents, harness, kerbCar, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
+import { bustedResidents, harness, kerbCar, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -213,23 +213,28 @@ describe("given two who have fought, each led away by a cop of his own, and the 
 describe("given a peer that hears of the ride of the player on foot from the host", () => {
   const RIDE_SECONDS = 20;
 
-  /** The player held by a cop on a peer whose own law has no car for him, led off on foot. */
-  function heldOnFoot(): Harness {
-    const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar({ x: 52 }), carForArrest: () => -1 } });
+  /** The player held by a cop on a peer whose own law has no car for him, led off on foot; the host's car stands at `parked`. */
+  function heldOnFoot(parked = { x: 52 }): Harness {
+    const run = harness([40, 0, 0], { station: true, rides: { ...kerbCar(parked), carForArrest: () => -1 } });
     run.signals.against = true;
     run.scene.setFoot(true, 65, 0, 1, 0, 0);
     runTo(run, SUBJECT_MODE.escorted, 1);
     return run;
   }
 
-  it("when both words come at once, late, then the ride is as long as the host's: he is set down where it ended (by this peer's own clock there was none, and he was led on)", () => {
-    const run = heldOnFoot();
-    const { arrests } = run.scene.foot;
+  // mutation: sed -i 's/ > PAIR_SECONDS.boarding + SHORTEST_RIDE;/ > 1e9;/' src/game/ai/openworld-crime/arrests.ts
+  it("when both words come at once, late, then the ride is as long as the host's: he gets out where the car stands now, near the station (by this peer's own clock there was none, and he was left where he had got in)", () => {
+    const parked = { x: 52 };
+    const run = heldOnFoot(parked);
+    const { arrests, table } = run.scene.foot;
     const now = run.scene.foot.seconds;
     expect(arrests.rideHeard(playerSubject(0), CAR, now - RIDE_SECONDS, now), "his ride").toBe(true);
+    parked.x = STATION_X - 20;
     arrests.alight(CAR, now);
+    expect(table.mode[0], "getting out of it").toBe(SUBJECT_MODE.alighting);
     runFor(run, PAIR_SECONDS.alighting + 0.5);
-    expect(run.footDelivered, "set down").toHaveLength(1);
+    expect(run.footLed.at(-1)!.x, "led on from the car").toBeGreaterThan(parked.x - 4);
+    expect(run.footDelivered, "not set down beside it").toHaveLength(0);
   });
 
   it("when the word comes two seconds after the two started getting in, then they are in when the host's are", () => {

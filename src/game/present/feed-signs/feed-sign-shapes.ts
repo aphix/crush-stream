@@ -352,16 +352,18 @@ function movingBoxes(): SignPiece[] {
 
 function binBags(): SignPiece[] {
   const bag = (x: number, z: number, size: number): SignPiece[] => [ball([0.27 * size, 0.3 * size, 0.25 * size], [x, 0.26 * size, z], 0x1f2226, 7), tube(0.03, 0.09, 0.12, [x, 0.6 * size, z], 0x1f2226, 5)];
-  const lean: Vec = [-0.28, 0, -0.12];
+  // The guitar lies back on the nearest bag: `up` m along it from where it stands.
+  const lean = 0.5;
+  const along = (up: number, proud = 0): Vec => [0.42 - up * Math.sin(lean), up * Math.cos(lean), 0.12 + proud];
   return [
     ...bag(-0.55, 0, 1),
     ...bag(-0.1, 0.12, 0.85),
     ...bag(-0.3, -0.2, 1.1),
-    tube(0.2, 0.2, 0.09, [0.45, 0.22, 0.1], 0xb5752f, 10, [Math.PI / 2 + lean[0], 0, 0]),
-    tube(0.15, 0.15, 0.09, [0.45, 0.45, 0.035], 0xb5752f, 10, [Math.PI / 2 + lean[0], 0, 0]),
-    tube(0.055, 0.055, 0.095, [0.45, 0.36, 0.063], BLACK, 8, [Math.PI / 2 + lean[0], 0, 0]),
-    box([0.05, 0.6, 0.03], [0.45, 0.82, -0.06], DARK_WOOD, [lean[0], 0, 0]),
-    box([0.09, 0.15, 0.025], [0.45, 1.17, -0.16], BLACK, [lean[0], 0, 0]),
+    tube(0.2, 0.2, 0.09, along(0.24), 0xb5752f, 10, [Math.PI / 2, 0, 0]),
+    tube(0.15, 0.15, 0.09, along(0.47), 0xb5752f, 10, [Math.PI / 2, 0, 0]),
+    tube(0.055, 0.055, 0.095, along(0.38), BLACK, 8, [Math.PI / 2, 0, 0]),
+    box([0.05, 0.6, 0.03], along(0.84, 0.03), DARK_WOOD, [0, 0, lean]),
+    box([0.09, 0.15, 0.025], along(1.19, 0.03), BLACK, [0, 0, lean]),
   ];
 }
 
@@ -435,15 +437,17 @@ const steelDoor = (): SignPiece[] => [
   ...[-0.8, 0, 0.8].flatMap((y) => [-0.38, 0.38].map((x) => ball([0.02, 0.02, 0.012], [x, DOOR_MIDDLE + y, 0.082], STEEL, 5))),
 ];
 
+/** Between its door's frame and the building's name board, as wide as the wall has room; the arrow down stands beside it. */
 function clubSign(): SignPiece[] {
   const [pink, blue] = [0xff4fc8, 0x46d0ff];
-  const edge: readonly (readonly [Vec, Vec])[] = [[[-0.86, 0.34, 0.07], [0.86, 0.34, 0.07]], [[0.86, 0.34, 0.07], [0.86, -0.34, 0.07]], [[0.86, -0.34, 0.07], [-0.86, -0.34, 0.07]], [[-0.86, -0.34, 0.07], [-0.86, 0.34, 0.07]]];
+  const [across, up, arrow] = [0.59, 0.22, 0.82];
+  const edge: readonly (readonly [Vec, Vec])[] = [[[-across, up, 0.07], [across, up, 0.07]], [[across, up, 0.07], [across, -up, 0.07]], [[across, -up, 0.07], [-across, -up, 0.07]], [[-across, -up, 0.07], [-across, up, 0.07]]];
   return [
-    box([1.8, 0.76, 0.1], [0, 0, 0], BLACK),
-    card("club", 1.6, 0.58, [0, 0, 0.055], NO_TURN, 1),
-    ...edge.map(([from, to]) => rod(from, to, 0.022, pink, 5, 1)),
-    rod([0, -0.5, 0.05], [0, -0.86, 0.05], 0.022, blue, 5, 1),
-    ...[-0.13, 0.13].map((x) => rod([x, -0.72, 0.05], [0, -0.88, 0.05], 0.022, blue, 5, 1)),
+    box([1.26, 0.52, 0.1], [0, 0, 0], BLACK),
+    card("club", 1.1, 0.4, [0, 0, 0.055], NO_TURN, 1),
+    ...edge.map(([from, to]) => rod(from, to, 0.02, pink, 5, 1)),
+    rod([arrow, up, 0.05], [arrow, -up, 0.05], 0.02, blue, 5, 1),
+    ...[-0.12, 0.12].map((x) => rod([arrow + x, 0.14 - up, 0.05], [arrow, -up, 0.05], 0.02, blue, 5, 1)),
   ];
 }
 
@@ -456,10 +460,10 @@ const rope = (): SignPiece[] => [
 ];
 
 const redLamp = (): SignPiece[] => [
-  rod([0, -0.92, -0.26], [0, -0.92, 0.04], 0.02, BLACK),
-  box([0.2, 0.04, 0.2], [0, -0.96, 0.04], BLACK),
-  ball([0.085, 0.12, 0.085], [0, -1.09, 0.04], 0xff2418, 8, 1),
-  ...range(4).map((at) => rod([0.095 * Math.cos(at * 1.571), -0.98, 0.04 + 0.095 * Math.sin(at * 1.571)], [0.05 * Math.cos(at * 1.571), -1.24, 0.04 + 0.05 * Math.sin(at * 1.571)], 0.006, BLACK, 3)),
+  rod([0, 0.13, -0.26], [0, 0.13, 0.04], 0.02, BLACK),
+  box([0.2, 0.04, 0.2], [0, 0.09, 0.04], BLACK),
+  ball([0.085, 0.12, 0.085], [0, -0.04, 0.04], 0xff2418, 8, 1),
+  ...range(4).map((at) => rod([0.095 * Math.cos(at * 1.571), 0.07, 0.04 + 0.095 * Math.sin(at * 1.571)], [0.05 * Math.cos(at * 1.571), -0.19, 0.04 + 0.05 * Math.sin(at * 1.571)], 0.006, BLACK, 3)),
 ];
 
 /** A tall studio window, three panes by two, with an easel's back to it when somebody has the light on. */

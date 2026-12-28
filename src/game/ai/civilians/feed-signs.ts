@@ -46,7 +46,7 @@ function put(state: CityState, slot: number, sign: number, until: number): void 
   state.signChanges[state.signChangeCount++] = slot;
 }
 
-/** Puts `sign` up at `place` from `tick`, in place of what holds its spot, except that one the neighbours answer to gives way to no other kind (washing does not end a party), and one that stands for good to none that comes down again; nothing at a place with no door on the walk graph. */
+/** Puts `sign` up at `place` from `tick`, in place of what holds its spot, except that one that stands for good gives way to none that comes down again, and one the neighbours answer to to no other kind (washing does not end a party); nothing at a place with no door on the walk graph. */
 export function raiseSign(state: CityState, place: number, sign: number, tick: number): void {
   if (!isSignPlace(state, place)) return;
   const { spot, hours, call } = SIGN_ROWS[sign]!;

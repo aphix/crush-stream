@@ -134,6 +134,32 @@ function listen(set: InteriorSet): InteriorSolid[][] {
 const last = (heard: InteriorSolid[][]): number => heard[heard.length - 1]?.length ?? 0;
 const digest = (floats: Float32Array): string => createHash("sha1").update(Buffer.from(floats.buffer, floats.byteOffset, floats.byteLength)).digest("hex");
 
+describe("given the interiors of the open world's map, the police station's cells among them", () => {
+  const station = map.places.find((place) => place.cells !== undefined)!;
+
+  // mutation: sed -i 's/ === true \&\& this.holdsStation()) solidsChanged = true;/ === true) solidsChanged = true;/' src/game/present/interiors/interior-art.ts
+  it("when a cell's door opens and shuts, then the physics hears of it with the eye in the station, and of nothing with the eye blocks away", () => {
+    const set = new InteriorSet(map);
+    const heard = listen(set);
+    const who = openers();
+    who.cells = new Uint8Array(station.cells!.length);
+    /** The hand-overs while the first cell's door opens and shuts again, the eye at (x, z). */
+    const handedOver = (x: number, z: number): number => {
+      settle(set, x, z, who);
+      const before = heard.length;
+      who.cells![0] = 1;
+      settle(set, x, z, who);
+      who.cells![0] = 0;
+      settle(set, x, z, who);
+      return heard.length - before;
+    };
+    expect(Math.hypot(coffee.doorX - station.doorX, coffee.doorZ - station.doorZ), "control: the coffee shop is blocks away (m)").toBeGreaterThan(60);
+    expect(handedOver(coffee.doorX, coffee.doorZ), "with the eye at the coffee shop").toBe(0);
+    expect(handedOver(station.doorX, station.doorZ), "with the eye at the station").toBe(2);
+    set.dispose();
+  });
+});
+
 describe("given the interiors of the open world's map, a coffee shop's door held open", () => {
   it("when the eye comes to the door, then the shop is furnished and the whole set is drawn in four draws at most (envelope, furniture, lamps, glass)", () => {
     const set = new InteriorSet(map);

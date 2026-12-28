@@ -14,7 +14,7 @@ const PLAYER_X = 65;
 const walkSeconds = (fromX: number): number => (STATION_X - fromX - ESCORT_ARRIVE) / ESCORT_SPEED;
 /** The longest any stage of the custody takes in these rows (s). */
 const STAGE_LIMIT_SECONDS = 60;
-/** The yaw the fake street gives a person at a car's driver's door (facing the car): the way he is set down. */
+/** The yaw the fake street gives a person at a car's driver's door (facing the car). */
 const DOOR_YAW = -Math.PI / 2;
 
 function streetOf(run: Harness): FakeStreet {
@@ -200,30 +200,38 @@ describe("given a peer that hears the player on foot let out of a patrol car", (
     return run;
   }
 
-  it("when that is the second it drove off, the car having found no way, then he is led on; after a ride he is set down", () => {
-    const notDriven = letOutAfter(0);
-    expect(notDriven.scene.foot.table.mode[0], "no ride: led on").toBe(SUBJECT_MODE.escorted);
-    expect(notDriven.footDelivered, "no ride: not set down").toHaveLength(0);
-    expect(letOutAfter(5).footDelivered, "after a ride: set down").toHaveLength(1);
+  it("when that is the second it drove off, the car having found no way, or after a ride, then he is not left by the car: he is led on, and set down once, at the station's door", () => {
+    for (const rideSeconds of [0, 5]) {
+      const run = letOutAfter(rideSeconds);
+      expect(run.scene.foot.table.mode[0], `after ${rideSeconds} s: led on`).toBe(SUBJECT_MODE.escorted);
+      expect(run.footDelivered, `after ${rideSeconds} s: not set down yet`).toHaveLength(0);
+      untilDelivered(run, 2 * walkSeconds(52));
+      expect(run.footDelivered[0]!.x, `after ${rideSeconds} s: at the station's door`).toBeGreaterThanOrEqual(STATION_X - ESCORT_ARRIVE - BESIDE_COP);
+      runFor(run, 5);
+      expect(run.footDelivered, `after ${rideSeconds} s: set down once`).toHaveLength(1);
+    }
   });
 });
 
 describe("given the patrol car that has the player on foot, come to the station", () => {
-  it("when they have got out, then he is set down once beside the car's door at the station, with no bust of a resident, the case closed and his cop back on patrol", () => {
+  // mutation: sed -i 's/^    this.roundsCar\[slot\] = 1;/    if (table.isPlayerSlot(slot)) { this.hooks.raise(0, slot); this.finishCustody(slot, cop, seconds); }/' src/game/ai/openworld-crime/arrests.ts
+  it("when they have got out, then his cop walks him round the car to the station's door, as he does a resident, and he is set down there, once, with no bust of a resident, the case closed and his cop back on patrol", () => {
     const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.alighting);
     const car = streetOf(run).snaps[ridesIn(run)]!;
     const alightedAt = run.now;
+    const ledBefore = run.footLed.length;
     untilDelivered(run);
     const { table, cops } = run.scene.foot;
     const set = run.footDelivered[0]!;
-    expect(run.now - alightedAt, "when both were out and the door shut").toBeCloseTo(PAIR_SECONDS.alighting, 0);
-    expect(set.x, "at the car's door at the station").toBeCloseTo(car.x + streetOf(run).doorBeside, 0);
-    expect(set.yaw, "facing the way the door's clip has them").toBeCloseTo(DOOR_YAW, 3);
+    expect(run.now - alightedAt, "after both were out, the door shut, and a walk").toBeGreaterThan(PAIR_SECONDS.alighting);
+    expect(run.footLed.length, "led on foot from the car").toBeGreaterThan(ledBefore);
+    expect(hypot2(set.x - STATION_X, set.z), "how far from the station's door (m)").toBeLessThanOrEqual(ESCORT_ARRIVE + BESIDE_COP);
     expect(car.x, "the car is at the station").toBeCloseTo(STATION_X, 0);
     expect(run.busts, "no resident was busted").toHaveLength(0);
     runFor(run, 0.2);
+    expect(run.footDelivered, "set down once").toHaveLength(1);
     expect(table.phase[0], "the case is closed").toBe(CASE_PHASE.free);
     expect(cops.mode[0], "his cop is on patrol again").toBe(COP_MODE.patrol);
   });

@@ -81,8 +81,6 @@ export class Arrests {
   private readonly roundsCar = new Uint8Array(MAX_SUBJECTS);
   /** Per subject slot: 1 when the two walked up to the door of the car they get into (`takeToDoor`). */
   private readonly settles = new Uint8Array(MAX_SUBJECTS);
-  /** Per subject slot: 1 when the car they get out of has driven them (to the station), by the host's two words of the ride: every peer has the same. */
-  private readonly wasDriven = new Uint8Array(MAX_SUBJECTS);
   /** Per subject slot, the cop then her: where the two stood and faced as they came to the car's door. */
   private readonly cameX = new Float64Array(2 * MAX_SUBJECTS);
   private readonly cameZ = new Float64Array(2 * MAX_SUBJECTS);
@@ -237,7 +235,6 @@ export class Arrests {
     }
     if (seconds < this.copOutAt[slot]! + (table.isPlayerSlot(slot) ? ROUND_THE_WRECK_SECONDS : 0)) return;
     this.letOut(slot, cars, station, seconds);
-    this.wasDriven[slot] = 0;
   }
 
   /** The suspect of subject slot `slot` is out of the wreck by its far back door; her cop comes after her once he can. */
@@ -488,11 +485,6 @@ export class Arrests {
       this.escort(Math.floor(slot / SUBJECTS_PER_CASE), slot, seconds);
       return;
     }
-    if (this.wasDriven[slot] === 1 && table.isPlayerSlot(slot)) {
-      this.hooks.raise(Math.floor(slot / SUBJECTS_PER_CASE), slot);
-      this.finishCustody(slot, cop, seconds);
-      return;
-    }
     this.walkToStation(slot, cop, seconds, station);
     this.roundsCar[slot] = 1;
   }
@@ -526,7 +518,6 @@ export class Arrests {
       this.leaveCar(slot, cars, station, seconds);
       return;
     }
-    this.wasDriven[slot] = driven ? 1 : 0;
     this.cops.carStandsAt(table.holder[slot]!, this.door.x, this.door.z);
     this.takeToDoor(slot, table.holder[slot]!, seconds, SUBJECT_MODE.alighting, false);
     this.hooks.alighted(slot, cars.carIndexOf(car));

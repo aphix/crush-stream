@@ -82,7 +82,7 @@ describe("given a daughter born to a family", () => {
 
 describe("given the doors and boards that stand for good in the shops' buildings", () => {
   // mutation: sed -i 's/^  if (hours !== 0 \&\& state.signUntil\[slot\] === NEVER_TICK) return;$//' src/game/ai/civilians/feed-signs.ts
-  it("when somebody with no home is let out, and a flat's tenant is behind with the rent and in mourning, then the shelter's board and the flat's door are there days later", () => {
+  it("when somebody with no home is let out, and a flat's tenant is behind with the rent and in mourning, then the notice hangs at the flat, and the shelter's board and the flat's door are there days later", () => {
     const state = createCityState(SEED, city, PEOPLE);
     const tick = 2 * TICKS_PER_GAME_DAY;
     const [homeless, tenant] = [state.cast.length, state.cast.length + 1];
@@ -91,7 +91,9 @@ describe("given the doors and boards that stand for good in the shops' buildings
     stageResident(state, homeless, { place: shelter, tick });
     stageResident(state, tenant, { place: flat, tick });
     noteEvent(state, homeless, EVENT_CODE.released, shelter, tick);
-    for (const code of [EVENT_CODE.rentWarning, EVENT_CODE.lostSomeone]) noteEvent(state, tenant, code, flat, tick);
+    noteEvent(state, tenant, EVENT_CODE.rentWarning, flat, tick);
+    expect(signLines(state, flat, tick + 1, 12).join(), "at the flat that evening").toContain("THE RENT IS LATE");
+    noteEvent(state, tenant, EVENT_CODE.lostSomeone, flat, tick + 1);
     const later = tick + 9 * TICKS_PER_GAME_DAY;
     expect(signLines(state, shelter, later, 12).join(), "at the shelter").toContain("A BED AND SOUP");
     expect(signLines(state, flat, later, 12).join(), "at the flat").toContain("a street door with bells");
