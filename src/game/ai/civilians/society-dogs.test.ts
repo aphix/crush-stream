@@ -36,7 +36,7 @@ import { placeIn, stageResident } from "./society.test-util.ts";
 const PEOPLE = 150;
 /** Seeds whose first days have what the rows look for: a stray taken in on the first, a cat by a dog's way on the second. */
 const TAMING_SEED = 2;
-const CAT_SEED = 2;
+const CAT_SEED = 5;
 /** The cord as `LeashArt` hangs it. */
 const LEASH_LENGTH = 2.1;
 const CORD_SEGMENTS = 8;

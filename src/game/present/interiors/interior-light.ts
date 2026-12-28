@@ -162,6 +162,9 @@ const TINTED_LIGHT: Partial<Record<FurnishingKind, { power: number; up: number }
   chandelier: { power: 13, up: 0.4 },
   fringeLamp: { power: 5, up: 0.85 },
   sconce: { power: 2.5, up: 0.6 },
+  candleRack: { power: 2.5, up: 1 },
+  stainedGlass: { power: 9, up: 0.5 },
+  lantern: { power: 11, up: 0.05 },
 };
 
 /** An sRGB colour's channel at `shift` as the light it gives. */

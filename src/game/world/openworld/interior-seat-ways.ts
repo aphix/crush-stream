@@ -20,7 +20,7 @@ const BEFORE = 0.45;
 const ALONG_MOST = 2;
 const ALONG_STEP = 0.1;
 /** One steps over these from behind. */
-const BACKLESS: Partial<Record<Furnishing["kind"], true>> = { stool: true, cardTable: true };
+const BACKLESS: Partial<Record<Furnishing["kind"], true>> = { stool: true };
 
 /** What a body meets on floor `level`: walls, stairs and every piece of furniture that stands there. */
 function standingOn(plan: InteriorPlan, level: number): { box: Box; piece: Furnishing | null }[] {

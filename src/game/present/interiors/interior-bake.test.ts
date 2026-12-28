@@ -16,7 +16,7 @@ const DIGESTS = {
   "bar:bar:11.2:15:4:2": { shell: 1254560685, detail: 2609584326 },
   "coffee:coffee:5.6:15:4:2": { shell: 431054597, detail: 4280193210 },
   "office:office:11.2:15:4:0": { shell: 1703227350, detail: 1448113369 },
-  "store:cornerstore:11.2:15:4:2": { shell: 506315858, detail: 3520137286 },
+  "store:cornerstore:11.2:15:4:2:side": { shell: 3131380483, detail: 1970701402 },
   "rowhome:rowbrick:5.6:15:5:2": { shell: 3695990888, detail: 2837698311 },
 } as const;
 

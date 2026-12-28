@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import type { SIGNS } from "../../ai/civilians/resident-spine.ts";
-import { STREET_DOOR } from "../../world/openworld/street-doors.ts";
 import type { SignCell } from "./feed-sign-atlas.ts";
 import { ball, box, card, NO_TURN, patch, piece, rod, shapeOf, tube, type SignPiece, type SignShape, type Vec } from "./feed-sign-pieces.ts";
 
@@ -421,61 +420,6 @@ function tippedBin(): SignPiece[] {
   ];
 }
 
-/** The stone a street door is set in and the paint on its leaf. */
-type DoorLook = { readonly stone: number; readonly leaf: number };
-const PLAIN_DOOR: DoorLook = { stone: 0xb3a288, leaf: 0x2f5d50 };
-/** By the facade style of the wall: its lintels' and sills' own colour, measured in its picture, and a paint of its shopfront's. */
-const DOOR_LOOKS: Readonly<Record<string, DoorLook | undefined>> = {
-  coffee: { stone: 0xb3a288, leaf: 0x29482c },
-  bar: { stone: 0x65564e, leaf: 0x3a1f22 },
-  cornerstore: { stone: 0x9c8976, leaf: 0x272d42 },
-  shops: { stone: 0xe4dfd2, leaf: 0x232b33 },
-  church: { stone: 0x7c6c59, leaf: 0x4a3220 },
-  infill: { stone: 0x334047, leaf: 0x7d6242 },
-};
-/** The threshold's top, the leaf's top and the jambs' width (m); the surround stands `SURROUND_PROUD` out of the wall and the leaf nearly flush with it, so the door reads as set in. */
-const THRESHOLD = 0.1;
-const LEAF_TOP = 2.04;
-const JAMB = 0.19;
-const SURROUND_PROUD = 0.12;
-
-/** The surround `tall` m high with its threshold, and the leaf in it, round the foot of the wall. */
-function streetDoor({ stone, leaf }: DoorLook, tall: number): SignPiece[] {
-  const wide = 2 * STREET_DOOR.half;
-  const inner = wide - 2 * JAMB;
-  const lintel = 0.16;
-  return [
-    box([wide, THRESHOLD, 0.36], [0, THRESHOLD / 2, 0.18], stone),
-    ...[-1, 1].map((side) => box([JAMB, tall - lintel - THRESHOLD, SURROUND_PROUD], [side * (STREET_DOOR.half - JAMB / 2), (tall - lintel + THRESHOLD) / 2, SURROUND_PROUD / 2], stone)),
-    box([wide, lintel, SURROUND_PROUD + 0.03], [0, tall - lintel / 2, (SURROUND_PROUD + 0.03) / 2], stone),
-    box([inner, tall - lintel - THRESHOLD, 0.01], [0, (tall - lintel + THRESHOLD) / 2, 0.005], BLACK),
-    box([inner - 0.02, LEAF_TOP - THRESHOLD - 0.01, 0.04], [0, (LEAF_TOP + THRESHOLD) / 2, 0.02], leaf),
-    ball([0.035, 0.035, 0.035], [0.32, 1.02, 0.065], 0xc9a24a, 6),
-  ];
-}
-
-/** `colour` at `share` of its light. */
-const shade = (colour: number, share: number): number => [16, 8, 0].reduce((sum, shift) => sum | (Math.round(((colour >> shift) & 0xff) * share) << shift), 0);
-
-function flatDoor(look: DoorLook): SignPiece[] {
-  const bells = [STREET_DOOR.half - JAMB / 2, 1.45] as const;
-  return [
-    ...streetDoor(look, STREET_DOOR.top),
-    ...[1.5, 0.62].map((y) => box([0.56, 0.68, 0.015], [0, y, 0.045], shade(look.leaf, 0.8))),
-    box([2 * (STREET_DOOR.half - JAMB), 0.05, 0.08], [0, LEAF_TOP + 0.025, 0.04], look.stone),
-    box([2 * (STREET_DOOR.half - JAMB) - 0.02, 0.14, 0.02], [0, LEAF_TOP + 0.12, 0.02], 0xffd9a0, NO_TURN, 0.35),
-    box([0.12, 0.34, 0.02], [bells[0], bells[1], SURROUND_PROUD + 0.01], 0xb9924a),
-    ...range(4).map((at) => ball([0.016, 0.016, 0.012], [bells[0], bells[1] + 0.115 - at * 0.075, SURROUND_PROUD + 0.022], WHITE, 5)),
-  ];
-}
-
-/** Lower than a flat's door, with no light over it: the neon and the lamp hang there, under the shop's name board. */
-const steelDoor = ({ stone }: DoorLook): SignPiece[] => [
-  ...streetDoor({ stone, leaf: 0x4a5057 }, 2.2),
-  box([0.3, 0.09, 0.02], [0, 1.6, 0.05], BLACK),
-  ...[0.25, 1.05, 1.85].flatMap((y) => [-0.35, 0.35].map((x) => ball([0.02, 0.02, 0.012], [x, y, 0.042], STEEL, 5))),
-];
-
 /** Between its door's frame and the building's name board, as wide as the wall has room; the arrow down stands beside it. */
 function clubSign(): SignPiece[] {
   const [pink, blue] = [0xff4fc8, 0x46d0ff];
@@ -596,8 +540,6 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   toolbox,
   blinds,
   tippedBin,
-  flatDoor: () => flatDoor(PLAIN_DOOR),
-  steelDoor: () => steelDoor(PLAIN_DOOR),
   clubSign,
   rope,
   redLamp,
@@ -615,14 +557,6 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
 /** Sign `id`'s shape, built anew: the caller keeps it. */
 export function buildSignShape(id: Exclude<keyof typeof SIGNS, "none">): SignShape {
   return shapeOf(BUILDERS[id]());
-}
-
-export type StreetDoorShapes = { readonly flatDoor: SignShape; readonly steelDoor: SignShape };
-
-/** A flat's and a trade's street door as they are set in a wall of facade style `wall`. */
-export function buildStreetDoors(wall: string): StreetDoorShapes {
-  const look = DOOR_LOOKS[wall] ?? PLAIN_DOOR;
-  return { flatDoor: shapeOf(flatDoor(look)), steelDoor: shapeOf(steelDoor(look)) };
 }
 
 /** The post a window's card is nailed to where there is no window: a lot without a building. */

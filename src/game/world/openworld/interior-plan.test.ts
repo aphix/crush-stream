@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
-import { ceilingOver, FURNISHING, HEADROOM, MAX_RISER, MAX_STOREYS, MIN_STOREYS, PARTITION, ROWHOME_FLOOR_Y, SHOPFRONT, streetDoorways, type Box, type InteriorPlan } from "./interior-kinds.ts";
+import { ceilingOver, FURNISHING, hasStairHall, HEADROOM, MAX_RISER, MAX_STOREYS, MIN_STOREYS, PARTITION, ROWHOME_FLOOR_Y, SHOPFRONT, streetDoorways, type Box, type InteriorPlan } from "./interior-kinds.ts";
 import { DOOR_FACE, interiorDoor, interiorDoors, interiorSolids, interiorSpots, planInterior } from "./interior-plan.ts";
 import { drawnHalf, STOOP } from "./openworld-facade-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
-import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, COUNTER_STRIDE, PLACE_KIND, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 const lots = layOutLots();
@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it, or the four chairs and two desk chairs of a market's staff floor. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 20, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 20, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0, church: 40, shelter: 10, lofts: 6, cards: 8 };
 const SOFA_SEATS = 2;
 const STAFF_FLOOR_SEATS = 6;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + (kind === "market" ? STAFF_FLOOR_SEATS : SOFA_SEATS) * (storeys - 1));
@@ -97,7 +97,9 @@ describe("given every place's doors", () => {
       const doors = interiorDoors(place);
       const street = doors.filter((door) => door.face === DOOR_FACE.street);
       const back = doors.filter((door) => door.face === DOOR_FACE.back);
-      if (street.length !== streetDoorways(place.interior!, place.width).length) wrong.push(`${place.name}: ${street.length} street doors`);
+      // The flats' street door is a shop's own too; the lofts have no other.
+      const halls = hasStairHall(place.interior!) && place.interior !== "lofts" ? 1 : 0;
+      if (street.length !== streetDoorways(place.interior!, place.width).length + halls) wrong.push(`${place.name}: ${street.length} street doors`);
       if (back.length !== (place.backDoor === true ? 1 : 0)) wrong.push(`${place.name}: ${back.length} back doors`);
       const outX = detCos(place.yaw);
       const outZ = -detSin(place.yaw);
@@ -246,7 +248,8 @@ describe("given the stairs of every interior at every storey count", () => {
   });
 
   it("when a shop's service stair is looked at from the shop, then its side is walled the whole length of the flight but for a doorway at its foot, and its head is closed across", () => {
-    for (const { label, kind, plan } of variants.filter((variant) => variant.kind !== "rowhome" && variant.storeys === MIN_STOREYS)) {
+    // Where the flats have a street door of their own, their stair is behind that: `openworld-doors.test.ts`.
+    for (const { label, kind, plan } of variants.filter((variant) => variant.kind !== "rowhome" && !hasStairHall(variant.kind) && variant.storeys === MIN_STOREYS)) {
       const flight = plan.stairs.find((candidate) => candidate.level === 0)!;
       const head = flightHead(flight);
       const walls = plan.walls.filter((wall) => wall.level === 0 && !wall.shell);
@@ -354,7 +357,7 @@ describe("given every place of the map with an interior", () => {
       // A room of its own is walked into down a stair: `interior-night.test.ts`.
       if (place.stair !== undefined) continue;
       const aisle = place.aisle;
-      if (place.interior === "rowhome") {
+      if (place.kind === PLACE_KIND.home) {
         expect(aisle, `${place.name}: a home's aisle`).toBeUndefined();
         continue;
       }

@@ -141,6 +141,8 @@ export const PURPOSES = {
   leftovers: { about: "someone with no home waits for what a kitchen has left", label: "something to eat", log: "waited for the leftovers at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   binFood: { about: "someone with no home looks for food in a bin", label: "looking in the trash for food", log: "looked in the trash by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   sentAway: { about: "put on the bus to the regional jail", label: "the bus to the regional jail", log: "was taken to the bus at", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#decideResident"] },
+  // RealDoors
+  service: { about: "sits in church at a funeral's service", label: "a funeral service", log: "sat at a funeral service in", mood: M.sad, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -429,11 +431,13 @@ export const VENUES = {
   // Tenants
   studio: { about: "an artist's studio", hours: [11, 23], seated: false, counter: false },
   club: { about: "a club in a cellar", hours: [21, 4], seated: true, counter: true, adults: true },
-  cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: false, counter: false, adults: true },
+  cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: true, counter: false, adults: true },
   redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: true, counter: true, adults: true },
   // ShopRooms
   laundry: { about: "a laundry, its customers waiting for their wash", hours: [7, 21], seated: true, counter: true },
   barber: { about: "a barber's, its customers in the chairs", hours: [9, 18], seated: true, counter: true },
+  // RealDoors
+  church: { about: "the church, whoever comes in sitting in its pews", hours: [7, 20], seated: true, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;
 
 /** Where on a place a feed sign stands; a spot holds one sign, the newest. */
@@ -453,7 +457,6 @@ export const SIGN_SPOTS = {
   kerb: { about: "at the kerb" },
   // Tenants
   upper: { about: "in the middle window of the place's own floor" },
-  entrance: { about: "the street door itself, of a place in another's building" },
 } as const satisfies Readonly<Record<string, Row>>;
 
 export const SIGN_SPOT = codesOf(SIGN_SPOTS);
@@ -515,8 +518,6 @@ export const SIGNS = {
   blinds: { about: "somebody inside who does not want to be seen", words: "the blinds are down", spot: SIGN_SPOT.window, hours: 6, by: null, call: SIGN_CALL.none },
   tippedBin: { about: "what the cats and the dog left of a bin", words: "a trash can knocked over", spot: SIGN_SPOT.kerb, hours: 6, by: null, call: SIGN_CALL.none },
   // Tenants
-  flatDoor: { about: "the street door of the flats over a shop", words: "a street door with bells", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
-  steelDoor: { about: "a door that says nothing", words: "a steel door with a peephole", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
   clubSign: { about: "the club's neon while it is open", words: "neon over a stair down, and a thud of bass", spot: SIGN_SPOT.line, hours: 0, by: [21, 4], call: SIGN_CALL.none },
   rope: { about: "the rope the club's queue stands along", words: "a rope for the line", spot: SIGN_SPOT.front, hours: 0, by: [21, 4], call: SIGN_CALL.none },
   redLamp: { about: "a red lamp over a door", words: "a red lamp over the door", spot: SIGN_SPOT.line, hours: 0, by: [19, 3], call: SIGN_CALL.none },

@@ -2450,6 +2450,22 @@
     }
   },
   {
+    "name": "purpose_service",
+    "description": "a funeral service: sits in church at a funeral's service (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendFuneral.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_shoplift",
     "description": "shoplifting: lifts something from a shop (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
