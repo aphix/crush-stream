@@ -340,7 +340,7 @@ const HOT = {
   "src/game/engine/openworld-bodies.ts": ["step", "tend", "noteWay", "wayLeft", "eligible", "aimNecks", "hookedSpots", "canStand", "farthestToRelease", "follow", "takeFor", "giveUpFor", "aim", "unfollow", "has", "torsoOf", "standing", "personOfSlot", "followedCount", "followedPerson", "writeHooked", "forget", "ropedPerson", "knockPerson", "playerOfSlot", "motionOf", "writeUnfree", "putRecord", "releasePerson", "seat", "copyLook", "copyMotion"],
   "src/game/world/openworld/place-footprints.ts": ["inside"],
   "src/game/present/ragdoll-walker.ts": ["stagger", "rootSpeedAlong", "facesInto", "holds", "heldArm", "leavesGround", "perches", "rides", "staysIn", "fly", "limbsPass", "mirrors"],
-  "src/game/present/walker-leap.ts": ["step", "mirror", "heldBack", "followWay", "cross", "move", "fly", "overWhat", "stands", "holds"],
+  "src/game/present/walker-leap.ts": ["step", "mirror", "heldBack", "followWay", "cross", "lowest", "move", "fly", "overWhat", "stands", "holds"],
   "src/game/present/walker-leap-pose.ts": ["hold", "shape", "legs", "arms", "over", "clears", "climbs", "dips", "landing", "hops", "strides", "falls", "grip"],
   "src/game/present/walker-reach.ts": ["top", "drift", "walled", "down", "within"],
   "src/game/present/walker-arm.ts": ["solveArm"],

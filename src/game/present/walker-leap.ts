@@ -276,10 +276,12 @@ export class Leap {
     this.far = 0;
     for (let along = this.near; along <= this.near + deepest; along += ACROSS_STEP) {
       beyond = this.topAhead(along, floor + WAIST + ASK_OVER, floor - DROP_MOST);
-      if (beyond < crest - ENDS) {
+      // It ends where the floor is again (a bench's seat behind its back is still the bench), or, deeper than he clears, where it first falls away.
+      if (beyond < floor + STEP_OVER) {
         this.far = along;
         break;
       }
+      if (this.far === 0 && beyond < crest - ENDS) this.far = along;
       crest = Math.max(crest, beyond);
     }
     if (this.far === 0 || beyond === NO_FLOOR || crest > floor + WAIST) return false;
@@ -428,8 +430,8 @@ export class Leap {
   /** Over the top of what he vaults, at its height and his speed, until his legs are past its far edge, wherever that is by now. */
   private cross(dt: number): void {
     const { at, speed } = this;
-    const here = this.reach.top(at[0]!, at[2]!, at[1]! - ASK_OVER, this.top - ENDS);
-    const behind = this.reach.top(at[0]! - this.sin * PAST_EDGE, at[2]! - this.cos * PAST_EDGE, at[1]! - ASK_OVER, this.top - ENDS);
+    const here = this.reach.top(at[0]!, at[2]!, at[1]! - ASK_OVER, this.lowest(this.along));
+    const behind = this.reach.top(at[0]! - this.sin * PAST_EDGE, at[2]! - this.cos * PAST_EDGE, at[1]! - ASK_OVER, this.lowest(this.along - PAST_EDGE));
     const over = here !== NO_FLOOR || behind !== NO_FLOOR;
     if (Number.isFinite(here)) this.top = Math.max(this.top, here);
     this.wasOver ||= over;
@@ -440,6 +442,11 @@ export class Leap {
     this.move(dt);
     const past = this.along - this.near;
     if ((this.wasOver && !over) || past > DEEP_RUNNING + PAST_EDGE || (!this.wasOver && past > OFF_EDGE)) this.phase = "air";
+  }
+
+  /** The lowest top (m) at `along` that is still part of what he goes over: short of its far edge all that is no step (a bench's seat before its back), past it what is as high as the rest. */
+  private lowest(along: number): number {
+    return along < this.far ? this.from[1]! - STANDING + STEP_OVER : this.top - ENDS;
   }
 
   private move(dt: number): void {

@@ -25,6 +25,8 @@ const REFUSAL_GONE_S = 2.5;
 /** The fleet's crash loop rolls the same crash from a seed: this one stops car 0 with its driver in and room at its door, this one throws him out (windshield) before it stops. */
 const LOOP_DRIVER_IN_SEED = 4;
 const LOOP_DRIVER_THROWN_SEED = 1;
+/** He jumps this long (s) after the car that comes for him sets off: it reaches him about half a second from then, in the air. */
+const JUMPS_AFTER_S = 0.15;
 
 describe("given the real engine in the fleet, its player at the wheel of car 0 with a neighbour car and the rest parked far out", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
@@ -67,6 +69,31 @@ describe("given the real engine in the fleet, its player at the wheel of car 0 w
     const before = own.group.position.z;
     rig.hold("KeyW", 2);
     expect(own.group.position.z - before, `he drove off: ${(own.group.position.z - before).toFixed(1)} m`).toBeGreaterThan(3);
+  });
+
+  // mutation: sed -i 's/^    if (!walker.up || walker.sinceStruck/    if (walker.state !== "stand" || walker.sinceStruck/' src/game/engine/engine-onfoot.ts
+  it("when a car meets him in the air of a jump, then it throws him as it does a man on the road", () => {
+    const own = rig.cars()[0]!;
+    const { x, z } = own.group.position;
+    rig.getOut();
+    rig.walkTo(new THREE.Vector3(x + 4, 0, z + WALK_AWAY_M), 1.5, 15);
+    rig.run(0.5);
+    const thrown = vi.spyOn(rig.engine["ragdolls"], "knockWalker");
+    try {
+      rig.runDownBy(rig.cars()[1]!, own);
+      rig.run(JUMPS_AFTER_S);
+      rig.press("Space");
+      let was = "";
+      for (let t = 0; t < FALL_WITHIN_S && thrown.mock.calls.length === 0; t += FRAME) {
+        was = rig.walker().state;
+        rig.run(FRAME);
+      }
+      expect(was, "what he was doing when it threw him").toBe("leap");
+      expect(thrown, "throws").toHaveBeenCalledTimes(1);
+      expect(rig.walker().state, "after it").toBe("down");
+    } finally {
+      thrown.mockRestore();
+    }
   });
 
   it("when a car runs him down and a car reaches him again while he lies, then he is thrown once and the second car does not throw him", () => {

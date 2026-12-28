@@ -13,10 +13,6 @@ const LINK = "#scene=openworld&seed=beef";
 const BEFORE_BENCH = 0.95;
 /** Longer than any leap here takes (s). */
 const LEAP_S = 1.6;
-/** The car that meets him: its speed (m/s), how far off (m) it starts, and how near (m) it is when he jumps: he is at the top of his jump then. */
-const CAR_MPS = 9;
-const CAR_FROM = 9;
-const JUMPS_AT = 5;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -33,14 +29,12 @@ function press(button: number, finger: boolean): void {
 }
 
 /** He stands on the road before his car's nose, facing away from it. */
-function onRoad(): { x: number; z: number; yaw: number } {
+function onRoad(): void {
   const car = rig.cars()[0]!.group;
   const ahead = car.getWorldDirection(new THREE.Vector3());
   const yaw = Math.atan2(ahead.x, ahead.z);
-  const spot = { x: car.position.x + 5 * detSin(yaw), z: car.position.z + 5 * detCos(yaw), yaw };
   rig.getOut();
-  rig.standAt(spot.x, spot.z, yaw);
-  return spot;
+  rig.standAt(car.position.x + 5 * detSin(yaw), car.position.z + 5 * detCos(yaw), yaw);
 }
 
 /** He stands before a street bench still on its spot, facing it: which prop it is, where, and the way over it. */
@@ -102,26 +96,5 @@ describe("given the real engine in the open world, its player on foot on the roa
     expect(rig.walker().state).toBe("stand");
     expect((at.x - x) * detSin(yaw) + (at.z - z) * detCos(yaw), "how far past its middle (m)").toBeGreaterThan(0.4);
     expect(rig.engine["race"].propKnocked(index), "it is knocked").toBe(false);
-  });
-
-  // mutation: sed -i 's/^      if (!runsDown(cars\[i\]!, _torso.x, _torso.z, feet)) continue;/      if (walker.state !== "stand" || !runsDown(cars[i]!, _torso.x, _torso.z, feet)) continue;/' src/game/engine/engine-onfoot.ts
-  it("when a car meets him at the top of his jump, then it throws him as it does a man on the road", () => {
-    const { x, z, yaw } = onRoad();
-    const car = rig.cars()[1]!;
-    rig.place(1, 0, 0);
-    car.spawnFacing(x + CAR_FROM * detSin(yaw), z + CAR_FROM * detCos(yaw), yaw + Math.PI, CAR_MPS);
-    let jumped = false;
-    let met = "";
-    for (let t = 0; t < 2 && met === ""; t += FRAME) {
-      const gap = hypot2(car.group.position.x - x, car.group.position.z - z);
-      if (!jumped && gap < JUMPS_AT) {
-        rig.press("Space");
-        jumped = true;
-      }
-      const before = rig.walker().state;
-      rig.run(FRAME);
-      if (jumped && rig.walker().state === "down") met = before;
-    }
-    expect(met, "what he was doing when it threw him").toBe("leap");
   });
 });

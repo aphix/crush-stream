@@ -76,10 +76,10 @@ describe("given the walker's key line", () => {
     expect(footKeys("xbox", null), "pad, in any other scene").not.toContain("back to your car");
   });
 
-  it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and no RB weapon step", () => {
+  it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and RB only jumps: it steps no weapon", () => {
     const xbox = footKeys("xbox", null, { slot: 0 });
     expect(xbox).toContain("hold LB weapon wheel · tap LB arm / put away · LT aim · RT fire");
-    expect(xbox).not.toContain("RB");
+    expect(xbox.split(" · ").filter((part) => part.includes("RB")), "what RB does").toEqual(["RB jump, vault, climb"]);
     expect(footKeys("playstation", null, { slot: 0 })).toContain("hold L1 weapon wheel · tap L1 arm / put away · L2 aim · R2 fire");
   });
 });

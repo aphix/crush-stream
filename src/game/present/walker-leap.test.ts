@@ -64,6 +64,7 @@ describe("given something up to his waist before a runner", () => {
     { it: "a railing", blocks: [across(EDGE, 0.06, 1)], hand: true },
     { it: "a low wall", blocks: [across(EDGE, 0.3, 0.5)], hand: false },
     { it: "a bench with a back", blocks: [across(EDGE, 0.45, 0.45), across(EDGE + 0.45, 0.1, 0.85)], hand: true },
+    { it: "a bench from behind", blocks: [across(EDGE, 0.1, 0.85), across(EDGE + 0.1, 0.45, 0.45)], hand: true },
     { it: "a car's bonnet", blocks: [across(EDGE, 1.6, 0.95)], hand: true },
   ];
   for (const { it: what, blocks, hand } of things)
