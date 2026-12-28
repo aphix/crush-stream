@@ -11,7 +11,7 @@ import { COMPANY_LINE, companyOf, type Nerve, nerveOf } from "../ai/civilians/dr
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
-import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
