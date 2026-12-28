@@ -127,11 +127,6 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
   const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
   return (
     <div className="flex flex-col items-center gap-2">
-      {foot.out ? (
-        <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
-          <ArrowUpFromLine />
-        </PadButton>
-      ) : null}
       {foot.arms !== null ? (
         <div className="relative">
           <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
@@ -163,7 +158,18 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
         </div>
       ) : null}
       <div className="relative">
-        {arms === null ? <div className={beside}>{tether}</div> : null}
+        {/* The jump stands beside, not on top: with a fifth button the column ran into the top strip on a phone 360 px high. */}
+        <div className={cn(beside, "items-center", mirror && "flex-row-reverse")}>
+          <p role="status" data-onfoot-refusal className={cn("w-max max-w-40 rounded-md bg-surface/85 px-2 py-1 text-xs leading-tight text-fg", foot.refusal === null && "sr-only")}>
+            {foot.refusal}
+          </p>
+          {arms === null ? tether : null}
+          {foot.out ? (
+            <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
+              <ArrowUpFromLine />
+            </PadButton>
+          ) : null}
+        </div>
         <Button
           variant="ghost"
           aria-label={label}
@@ -180,9 +186,6 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
           {foot.out ? <Car /> : <DoorOpen />}
           <span className="font-display text-[10px] font-semibold uppercase leading-none tracking-wider">{door !== null ? door.verb : foot.out ? "In" : "Out"}</span>
         </Button>
-        <p role="status" data-onfoot-refusal className={cn("pointer-events-none absolute bottom-1/2 w-max max-w-40 rounded-md bg-surface/85 px-2 py-1 text-xs leading-tight text-fg", mirror ? "left-full ml-2" : "right-full mr-2", foot.refusal === null && "sr-only")}>
-          {foot.refusal}
-        </p>
       </div>
     </div>
   );
