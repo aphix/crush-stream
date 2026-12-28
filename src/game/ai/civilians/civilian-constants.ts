@@ -57,8 +57,8 @@ export const RESIDENT_INT = {
   /** The moment after `alarmTick` they noticed it, in `ALARM_DELAY_STEPS_PER_SECOND` steps. */
   alarmDelay: 15,
   firstName: 16,
-  /** The family name she was born with: her looks and her traits are read from it, so marrying changes neither. */
-  bornName: 17,
+  /** A number drawn for her at birth: her face, her clothes and her traits are read from it, so neither a name, a wedding nor the family she comes from says anything of them. */
+  who: 17,
   gender: 18,
   birthDay: 19,
   home: 20,
@@ -176,7 +176,10 @@ export const RESIDENT_INT = {
   holds: 106,
   /** For how many days her household has been behind with the rent (`collectRents`). */
   rentMissed: 107,
-  history: 108,
+  /** FamilyTone. Her family's background, her skin and her natural hair (`civilian-descent.ts`); and those of the father of the baby she expects, who may be gone when it is born. */
+  descent: 108,
+  fatherDescent: 109,
+  history: 110,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
@@ -468,7 +471,7 @@ export const DEPOSIT_RENTS = 3;
 export const PURSE_MOST = DEPOSIT_RENTS * RENT;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, tenants: 61, street: 62, money: 63, roof: 70, pets: 80, cell: 90, who: 100, descent: 101, officer: 102 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

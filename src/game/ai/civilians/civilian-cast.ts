@@ -1,5 +1,7 @@
+import { BACKGROUND } from "./civilian-backgrounds.ts";
 import { FRIDAY, GENDER, PURPOSE, SATURDAY, SPECIES } from "./civilian-constants.ts";
 import { CAT_COAT, DOG_COAT } from "./civilian-crowd-constants.ts";
+import { descentOf } from "./civilian-descent.ts";
 
 /** The places the cast's stories name; a map that lacks one skips the stories that need it. */
 export const PLACE_NAMES = {
@@ -46,6 +48,8 @@ export type CastMember = {
   description: string;
   /** An animal's coat (`CAT_COAT`, `DOG_COAT`), the colour its description names; null: a person. */
   coat: number | null;
+  /** A person's family background, skin tone and natural hair (`descentOf`); an animal's: 0. */
+  descent: number;
   /** Pace against its species' own (a fat cat is slow). */
   paceFactor: number;
   partner: string | null;
@@ -59,17 +63,18 @@ export type CastMember = {
 const KEY = { tamika: "tamika", emeka: "emeka", ngozi: "ngozi" } as const;
 
 const PERSON = { species: SPECIES.person, workplace: null, title: null, description: "", coat: null, paceFactor: 1, partner: null, parent: null, trait: null, appointments: [] } as const;
-const ANIMAL = { family: "", gender: GENDER.female, age: 3, workplace: null, title: null, paceFactor: 1, partner: null, parent: null, trait: null } as const;
+const ANIMAL = { family: "", descent: 0, gender: GENDER.female, age: 3, workplace: null, title: null, paceFactor: 1, partner: null, parent: null, trait: null } as const;
 
 /** Who lives in Moore Park by name, and the small stories they carry out every day or week (owner: recurring stories, fixed by name, beside the seeded residents). */
 export const CAST: readonly CastMember[] = [
-  { ...PERSON, key: "sal", first: "Sal", family: "Russo", gender: GENDER.male, age: 63, home: PLACE_NAMES.salHome, appointments: [{ purpose: PURPOSE.salPigeons, place: PLACE_NAMES.salCoop, hour: 7, minute: 0, weekday: null, dwellMinutes: 40 }] },
-  { ...PERSON, key: "halina", first: "Halina", family: "Kowalski", gender: GENDER.female, age: 71, home: PLACE_NAMES.kowalskiHome, appointments: [{ purpose: PURPOSE.kowalskiBroom, place: PLACE_NAMES.kowalskiYard, hour: 6, minute: 0, weekday: null, dwellMinutes: 10 }] },
+  { ...PERSON, key: "sal", first: "Sal", family: "Russo", descent: descentOf(BACKGROUND.european, 3, 2), gender: GENDER.male, age: 63, home: PLACE_NAMES.salHome, appointments: [{ purpose: PURPOSE.salPigeons, place: PLACE_NAMES.salCoop, hour: 7, minute: 0, weekday: null, dwellMinutes: 40 }] },
+  { ...PERSON, key: "halina", first: "Halina", family: "Kowalski", descent: descentOf(BACKGROUND.european, 0, 12), gender: GENDER.female, age: 71, home: PLACE_NAMES.kowalskiHome, appointments: [{ purpose: PURPOSE.kowalskiBroom, place: PLACE_NAMES.kowalskiYard, hour: 6, minute: 0, weekday: null, dwellMinutes: 10 }] },
   {
     ...PERSON,
     key: "jamal",
     first: "Jamal",
     family: "Brooks",
+    descent: descentOf(BACKGROUND.africanAmerican, 12, 0),
     gender: GENDER.male,
     age: 9,
     home: PLACE_NAMES.brooksHome,
@@ -80,13 +85,13 @@ export const CAST: readonly CastMember[] = [
       { purpose: PURPOSE.jamalFlyers, place: BLOCK_OF_DAY, hour: 13, minute: 0, weekday: null, dwellMinutes: 25 },
     ],
   },
-  { ...PERSON, key: KEY.tamika, first: "Tamika", family: "Brooks", gender: GENDER.female, age: 34, home: PLACE_NAMES.brooksHome },
-  { ...PERSON, key: "dee", first: "Dee", family: "Reyes", gender: GENDER.female, age: 38, home: PLACE_NAMES.deeHome, trait: "radio", appointments: [{ purpose: PURPOSE.deeCoffee, place: PLACE_NAMES.bodega, hour: 23, minute: 0, weekday: null, dwellMinutes: 15 }] },
-  { ...PERSON, key: KEY.emeka, first: "Emeka", family: "Okafor", gender: GENDER.male, age: 44, home: PLACE_NAMES.okaforHome, partner: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
-  { ...PERSON, key: KEY.ngozi, first: "Ngozi", family: "Okafor", gender: GENDER.female, age: 41, home: PLACE_NAMES.okaforHome, partner: KEY.emeka, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
-  { ...PERSON, key: "ada", first: "Ada", family: "Okafor", gender: GENDER.female, age: 13, home: PLACE_NAMES.okaforHome, parent: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 30, weekday: FRIDAY, dwellMinutes: 210 }] },
-  { ...PERSON, key: "vince", first: "Vince", family: "Mack", gender: GENDER.male, age: 52, home: PLACE_NAMES.mackHome, appointments: [{ purpose: PURPOSE.vanRepair, place: PLACE_NAMES.vanAlley, hour: 10, minute: 0, weekday: SATURDAY, dwellMinutes: 150 }] },
-  { ...PERSON, key: "hector", first: "Hector", family: "Ramos", gender: GENDER.male, age: 45, home: PLACE_NAMES.ramosHome, workplace: PLACE_NAMES.garage, title: "Mechanic", trait: "mechanic" },
+  { ...PERSON, key: KEY.tamika, first: "Tamika", family: "Brooks", descent: descentOf(BACKGROUND.africanAmerican, 11, 1), gender: GENDER.female, age: 34, home: PLACE_NAMES.brooksHome },
+  { ...PERSON, key: "dee", first: "Dee", family: "Reyes", descent: descentOf(BACKGROUND.latino, 6, 2), gender: GENDER.female, age: 38, home: PLACE_NAMES.deeHome, trait: "radio", appointments: [{ purpose: PURPOSE.deeCoffee, place: PLACE_NAMES.bodega, hour: 23, minute: 0, weekday: null, dwellMinutes: 15 }] },
+  { ...PERSON, key: KEY.emeka, first: "Emeka", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 14, 0), gender: GENDER.male, age: 44, home: PLACE_NAMES.okaforHome, partner: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
+  { ...PERSON, key: KEY.ngozi, first: "Ngozi", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 12, 1), gender: GENDER.female, age: 41, home: PLACE_NAMES.okaforHome, partner: KEY.emeka, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 0, weekday: FRIDAY, dwellMinutes: 240 }] },
+  { ...PERSON, key: "ada", first: "Ada", family: "Okafor", descent: descentOf(BACKGROUND.westAfrican, 13, 0), gender: GENDER.female, age: 13, home: PLACE_NAMES.okaforHome, parent: KEY.ngozi, appointments: [{ purpose: PURPOSE.okaforParty, place: PLACE_NAMES.okaforDeck, hour: 19, minute: 30, weekday: FRIDAY, dwellMinutes: 210 }] },
+  { ...PERSON, key: "vince", first: "Vince", family: "Mack", descent: descentOf(BACKGROUND.africanAmerican, 10, 0), gender: GENDER.male, age: 52, home: PLACE_NAMES.mackHome, appointments: [{ purpose: PURPOSE.vanRepair, place: PLACE_NAMES.vanAlley, hour: 10, minute: 0, weekday: SATURDAY, dwellMinutes: 150 }] },
+  { ...PERSON, key: "hector", first: "Hector", family: "Ramos", descent: descentOf(BACKGROUND.latino, 7, 1), gender: GENDER.male, age: 45, home: PLACE_NAMES.ramosHome, workplace: PLACE_NAMES.garage, title: "Mechanic", trait: "mechanic" },
   {
     ...ANIMAL,
     key: "biscuit",

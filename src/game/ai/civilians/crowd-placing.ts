@@ -6,6 +6,7 @@ import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { colouringOf } from "./civilian-descent.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
@@ -188,6 +189,7 @@ export class CrowdPlacing {
     const { look, activity, activityClock, activityLeft, partner, surfaceY, feetY } = poses;
     const reading = this.reading;
     look[resident] = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
+    poses.colouring[resident] = colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!);
     activity[resident] = reading.code;
     activityClock[resident] = reading.sinceSeconds;
     activityLeft[resident] = reading.leftSeconds;

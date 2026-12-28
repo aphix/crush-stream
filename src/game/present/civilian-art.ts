@@ -6,7 +6,7 @@ import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { BED_DRAW, BED_KEY_SCALE, DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
-import { dressOfLook, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
+import { dressOfRow, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -63,6 +63,7 @@ export class CivilianArt {
   private readonly detailChunks: number;
   private readonly slotOwner: Int32Array;
   private readonly slotLook: Uint32Array;
+  private readonly slotColouring: Uint8Array;
   private readonly slotMarks: Uint32Array;
   private readonly slotAge: Uint8Array;
   private readonly slotOf: Int32Array;
@@ -91,6 +92,7 @@ export class CivilianArt {
     this.detailChunks = Math.ceil(this.detailSlots / SLOTS_PER_DUMMY_MESH);
     this.slotOwner = new Int32Array(nearSlots).fill(NO_SLOT);
     this.slotLook = new Uint32Array(nearSlots);
+    this.slotColouring = new Uint8Array(nearSlots);
     this.slotMarks = new Uint32Array(nearSlots);
     this.slotAge = new Uint8Array(nearSlots);
     this.slotOf = new Int32Array(capacity).fill(NO_SLOT);
@@ -257,12 +259,13 @@ export class CivilianArt {
 
   private dressSlot(slot: number, poses: CrowdPoses, civilian: number): void {
     const look = poses.look[civilian]!;
-    if (this.dressOf === null) dressOfLook(look, this.dress);
+    if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);
     else this.dressOf(civilian, this.dress);
     this.dress.marks = poses.marks[civilian]!;
     this.dress.age = poses.age[civilian]!;
     this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
     this.slotLook[slot] = look;
+    this.slotColouring[slot] = poses.colouring[civilian]!;
     this.slotMarks[slot] = this.dress.marks;
     this.slotAge[slot] = this.dress.age;
   }
@@ -274,7 +277,8 @@ export class CivilianArt {
     for (let k = 0; k < selected; k++) {
       const civilian = this.nearList[k]!;
       const slot = this.slotOf[civilian]!;
-      if (this.slotLook[slot] !== poses.look[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
+      // The foot cops have one look word between them, each his own skin.
+      if (this.slotLook[slot] !== poses.look[civilian] || this.slotColouring[slot] !== poses.colouring[civilian] || this.slotMarks[slot] !== poses.marks[civilian] || this.slotAge[slot] !== poses.age[civilian]) this.dressSlot(slot, poses, civilian);
       poseCivilian(this.meshOf(slot), this.indexIn(slot), poses, civilian, this.smoothing, this.stoops, this.gaze);
     }
   }
@@ -297,20 +301,20 @@ export class CivilianArt {
   }
 
   /** Civilian `civilian`'s linear shirt, trousers and skin colours made from her look and kept until it changes. */
-  private cacheFigureColours(look: number, civilian: number): void {
-    if (this.dressOf === null) dressOfLook(look, this.dress);
+  private cacheFigureColours(poses: CrowdPoses, civilian: number): void {
+    if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);
     else this.dressOf(civilian, this.dress);
     const at = civilian * FIGURE_COLOUR_CACHE_FLOATS;
     writeLinearColour(this.dress.shirt, this.figureColours, at + SHIRT_AT);
     writeLinearColour(this.dress.pants, this.figureColours, at + TROUSERS_AT);
     writeLinearColour(skinOfLook(this.dress), this.figureColours, at + SKIN_AT);
-    this.figureLook[civilian] = look;
+    this.figureLook[civilian] = poses.look[civilian]!;
     this.figureCached[civilian] = 1;
   }
 
   /** Instance `instance` standing where civilian `civilian` does, in her clothes, striding at her phase. */
   private writeFigure(instance: number, poses: CrowdPoses, civilian: number): void {
-    if (this.figureCached[civilian] === 0 || this.figureLook[civilian] !== poses.look[civilian]) this.cacheFigureColours(poses.look[civilian]!, civilian);
+    if (this.figureCached[civilian] === 0 || this.figureLook[civilian] !== poses.look[civilian]) this.cacheFigureColours(poses, civilian);
     const { matrices, shirts, trousers, skins, gaits } = this.instances;
     const matrixAt = instance * FIGURE_FLOATS.MATRIX;
     const colourAt = instance * FIGURE_FLOATS.COLOUR;

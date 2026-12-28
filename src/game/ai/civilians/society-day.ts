@@ -44,9 +44,10 @@ import {
   STREAM,
   WOUND_DEATH_CHANCE,
 } from "./civilian-constants.ts";
+import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
-import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
+import { EVENT_CODE, jobTitlesOf } from "./civilian-names.ts";
 import { ageOf, CityState, isHomeless, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { goBackHome, isHeld } from "./society-custody.ts";
@@ -57,7 +58,7 @@ import { collectRents, findHome, payDay } from "./society-money.ts";
 import { leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { judgeAbsence } from "./society-work.ts";
-import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
+import { createResident, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -253,11 +254,13 @@ function bearChild(state: CityState, mother: number, day: number, tick: number):
   if (slot === -1 || isHomeFull(state, mother)) return;
   state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = NO_PLACE;
   const gender = drawGender(draw);
+  const descent = childDescent(intAt(state, mother, RESIDENT_INT.descent), intAt(state, mother, RESIDENT_INT.fatherDescent), descentDraws(state.seed, slot, day));
   const spec = {
     species: SPECIES.person,
     gender,
-    firstName: Math.floor(draw() * (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES).length),
+    firstName: drawFirstName(descent, gender, draw),
     familyName: intAt(state, mother, RESIDENT_INT.familyName),
+    descent,
     birthDay: day,
     home: intAt(state, mother, RESIDENT_INT.home),
     parent: mother,
@@ -286,6 +289,7 @@ function rollCourtship(state: CityState, woman: number, age: number, rolls: { co
     const room = state.occupants[intAt(state, woman, RESIDENT_INT.home)]! < HOME_CAPACITY;
     if (!mayConceive || !room || isExpecting(state, woman) || !hasRoomForBaby(state)) return;
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = mate;
+    state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.fatherDescent] = intAt(state, mate, RESIDENT_INT.descent);
     noteEvent(state, woman, EVENT_CODE.expecting, residentName(state, mate), tick);
     if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, day, tick);
   } else if (mate !== NO_PLACE && diff < RELATIONSHIP_DIFF && partner === NO_PLACE) {
@@ -377,11 +381,13 @@ function welcomeNewcomer(state: CityState, slot: number, day: number, tick: numb
   if (home === NO_PLACE) return;
   const gender = drawGender(draw);
   const age = MOVE_IN_AGE_MIN + Math.floor(draw() * (MOVE_IN_AGE_MAX - MOVE_IN_AGE_MIN));
+  const descent = drawDescent(descentDraws(state.seed, slot, day));
   const spec = {
     species: SPECIES.person,
     gender,
-    firstName: Math.floor(draw() * (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES).length),
-    familyName: drawFamilyName(draw),
+    firstName: drawFirstName(descent, gender, draw),
+    familyName: drawFamilyName(descent, draw),
+    descent,
     birthDay: birthDayFor(age, day),
     home,
     parent: NO_PLACE,

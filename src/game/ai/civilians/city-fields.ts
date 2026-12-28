@@ -30,6 +30,7 @@ import {
   SPECIES,
 } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
+import { DESCENT_MOST } from "./civilian-descent.ts";
 import { pendingEvent, subjectInRange } from "./civilian-events.ts";
 import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -93,7 +94,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   alarmTick: TICK,
   alarmDelay: upTo(ALARM_DELAY_STEPS),
   firstName: COUNT,
-  bornName: COUNT,
+  who: COUNT,
   gender: upTo(highest(GENDER)),
   birthDay: EITHER_WAY,
   home: DOOR,
@@ -185,6 +186,8 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   cell: { least: NO_CELL, most: (state) => state.capacity - 1 },
   holds: COUNT,
   rentMissed: upTo(NEVER_TICK, -1),
+  descent: upTo(DESCENT_MOST),
+  fatherDescent: upTo(DESCENT_MOST),
   history: LOG_CODE,
 };
 

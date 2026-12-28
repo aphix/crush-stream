@@ -49,9 +49,10 @@ import {
   WALK_SPEED_SPREAD,
   RENT,
 } from "./civilian-constants.ts";
-import { residentDraws } from "./civilian-draws.ts";
+import { childDescent, descentDraws, drawDescent, drawFamilyName, drawFirstName } from "./civilian-descent.ts";
+import { residentDraws, residentPick } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
-import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
+import { NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
 import { admits, ageOf, CityState, commitResident, isHomeless, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { raiseStandingSigns } from "./feed-signs.ts";
@@ -66,7 +67,7 @@ import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { digGrave } from "./society-funerals.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
-type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
+type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; descent: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
 
 /** A row's job: the place (or none) and the title step; the headcounts follow. */
 export function setWork(state: CityState, resident: number, place: number, title: number): void {
@@ -149,7 +150,8 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alive] = 1;
   ints[base + RESIDENT_INT.species] = spec.species;
   ints[base + RESIDENT_INT.firstName] = spec.firstName;
-  ints[base + RESIDENT_INT.bornName] = spec.familyName;
+  ints[base + RESIDENT_INT.who] = residentPick(state.seed, id, STREAM.who, tick, NEVER_TICK);
+  ints[base + RESIDENT_INT.descent] = spec.descent;
   ints[base + RESIDENT_INT.familyName] = spec.familyName;
   ints[base + RESIDENT_INT.gender] = spec.gender;
   ints[base + RESIDENT_INT.birthDay] = spec.birthDay;
@@ -221,14 +223,6 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   commitResident(state, id);
 }
 
-function drawName(draw: () => number, gender: number): number {
-  return Math.floor(draw() * (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES).length);
-}
-
-export function drawFamilyName(draw: () => number): number {
-  return Math.floor(draw() * FAMILY_NAMES.length);
-}
-
 /** The stones that stand in the graveyard when a city begins, of people who died in the years before. */
 const OLD_STONES = 14;
 const OLD_STONE_YEARS = 40;
@@ -239,14 +233,15 @@ function layOldStones(state: CityState): void {
   for (let stone = 0; stone < OLD_STONES; stone++) {
     const draw = residentDraws(state.seed, stone, STREAM.grave, 0);
     const gender = drawGender(draw);
-    const name = packName(gender, drawName(draw, gender), drawFamilyName(draw));
+    const descent = drawDescent(residentDraws(state.seed, stone, STREAM.grave, 1));
+    const name = packName(gender, drawFirstName(descent, gender, draw), drawFamilyName(descent, draw));
     const died = birthDayFor(((OLD_STONES - stone) * OLD_STONE_YEARS) / OLD_STONES, 0);
     digGrave(state, name, birthDayFor(OLD_STONE_AGE + draw() * OLD_STONE_AGE_SPAN, died), died, -1, NO_PLACE);
   }
 }
 
-function adultSpec(draw: () => number, home: number, age: number, gender: number): ResidentSpec {
-  return { species: SPECIES.person, gender, firstName: drawName(draw, gender), familyName: drawFamilyName(draw), birthDay: birthDayFor(age, 0), home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
+function adultSpec(draw: () => number, home: number, age: number, gender: number, descent: number): ResidentSpec {
+  return { species: SPECIES.person, gender, firstName: drawFirstName(descent, gender, draw), familyName: drawFamilyName(descent, draw), descent, birthDay: birthDayFor(age, 0), home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
 }
 
 /** The golden section: steps of it round a circle never come close together. */
@@ -264,13 +259,13 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
   const adultAge = () => ADULT_AGE_MIN + Math.floor(((spread + (firstId + grownUps++) * AGE_STEP) % 1) * ADULT_AGE_RANGE);
   let id = firstId;
   const leadAge = size > 2 ? PARENT_AGE_MIN + Math.floor(draw() * (PARENT_AGE_MAX - PARENT_AGE_MIN)) : adultAge();
-  const lead = adultSpec(draw, home, leadAge, drawGender(draw));
+  const lead = adultSpec(draw, home, leadAge, drawGender(draw), drawDescent(descentDraws(state.seed, firstId, 0)));
   const adults = [lead];
   const ages = [leadAge];
   if (size >= 2) {
     const coupled = draw() < COUPLE_SHARE;
     const age = coupled ? Math.min(ADULT_AGE_MAX, Math.max(ADULT_AGE_MIN, leadAge + Math.floor((draw() * 2 - 1) * PARTNER_AGE_GAP))) : adultAge();
-    const second = adultSpec(draw, home, age, coupled ? 1 - lead.gender : drawGender(draw));
+    const second = adultSpec(draw, home, age, coupled ? 1 - lead.gender : drawGender(draw), drawDescent(descentDraws(state.seed, firstId + 1, 0), coupled ? lead.descent : null));
     if (coupled) {
       const mansFamily = lead.gender === GENDER.male ? lead.familyName : second.familyName;
       lead.familyName = mansFamily;
@@ -282,12 +277,14 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
     ages.push(age);
   }
   const mother = adults.findIndex((adult) => adult.gender === GENDER.female);
+  const father = lead.partner === NO_PLACE ? 0 : adults[1 - mother]!.descent;
   const parentAge = mother === -1 ? 0 : ages[mother]!;
   const hasChildren = mother !== -1 && parentAge >= PARENT_AGE_MIN && parentAge <= PARENT_AGE_MAX;
   for (const adult of adults) createResident(state, id++, adult, 0);
   for (let member = adults.length; member < size; member++) {
     const age = hasChildren ? Math.floor(draw() * Math.min(CHILD_AGE_LIMIT, parentAge - ADULT_AGE)) : adultAge();
-    const spec = adultSpec(draw, home, age, drawGender(draw));
+    const birthDraws = descentDraws(state.seed, id, 0);
+    const spec = adultSpec(draw, home, age, drawGender(draw), hasChildren ? childDescent(adults[mother]!.descent, father, birthDraws) : drawDescent(birthDraws));
     if (hasChildren) {
       spec.parent = firstId + mother;
       spec.familyName = adults[mother]!.familyName;
@@ -312,6 +309,7 @@ function createCastMembers(state: CityState): void {
       gender: member.gender,
       firstName: CAST_NAME_BASE + castIndex,
       familyName: member.family === "" ? NAME_NONE : CAST_NAME_BASE + castIndex,
+      descent: member.descent,
       birthDay: -member.age,
       home: resolved.home,
       parent: parent ?? NO_PLACE,
@@ -347,7 +345,7 @@ const HOMELESS_SHARE = 0.02;
 function createHomeless(state: CityState, firstId: number, people: number): number {
   for (let id = firstId; id < firstId + people; id++) {
     const draw = residentDraws(state.seed, id, STREAM.street, 0);
-    createResident(state, id, adultSpec(draw, state.index.shelter, ADULT_AGE_MIN + Math.floor(draw() * ADULT_AGE_RANGE), drawGender(draw)), 0);
+    createResident(state, id, adultSpec(draw, state.index.shelter, ADULT_AGE_MIN + Math.floor(draw() * ADULT_AGE_RANGE), drawGender(draw), drawDescent(descentDraws(state.seed, id, 0))), 0);
   }
   return firstId + people;
 }

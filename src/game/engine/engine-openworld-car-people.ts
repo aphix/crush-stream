@@ -1,6 +1,7 @@
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
+import { colouringOf } from "../ai/civilians/civilian-descent.ts";
 import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
@@ -137,7 +138,7 @@ export class CarPeople {
     const kept = this.dresses.get(resident);
     if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;
     const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfPerson(look, marks, age, dress);
+    dressOfPerson(look, colouringOf(state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.descent]!), marks, age, dress);
     this.dresses.set(resident, { look, marks, dress });
     return dress;
   }

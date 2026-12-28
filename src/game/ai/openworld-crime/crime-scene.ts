@@ -52,7 +52,7 @@ const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
  * a frame on a client (which raises no events); then `copPoses` and the overlay on the crowd's poses are ready to draw.
  */
 export class CrimeScene {
-  readonly copPoses: CrowdPoses = newCopPoses();
+  readonly copPoses: CrowdPoses;
   private readonly law: FootLaw;
   private readonly patrol: PatrolCars | null;
   private readonly pack: ChasePack | null;
@@ -92,6 +92,7 @@ export class CrimeScene {
 
   constructor(map: OpenWorldMap, source: OffenceSource, ports: CrimePorts, seed: number) {
     this.ports = ports;
+    this.copPoses = newCopPoses(seed);
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
     this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);

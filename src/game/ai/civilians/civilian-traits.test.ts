@@ -70,7 +70,7 @@ describe("given a crowd with a civilian shown", () => {
 });
 
 describe("given three cities of 60 that live forty days", () => {
-  // mutation: sed -i 's/RESIDENT_INT.bornName\]!, MIX_SALT/RESIDENT_INT.familyName]!, MIX_SALT/' src/game/ai/civilians/civilian-look-word.ts
+  // mutation: sed -i 's/RESIDENT_INT.who\]!, MIX_SALT/RESIDENT_INT.familyName]!, MIX_SALT/' src/game/ai/civilians/civilian-look-word.ts
   it("when women have married and taken their husbands' names, then their looks and traits are those they were born with", () => {
     let renamed = 0;
     for (const seed of [11, 12, 13]) renamed += renamedAfterForty(seed);
@@ -80,13 +80,13 @@ describe("given three cities of 60 that live forty days", () => {
   /** How many women of `seed`'s city took a new name in forty days; each has the look and temper she was born with. */
   function renamedAfterForty(seed: number): number {
     const state = createCityState(seed, buildFixtureMap(), 60);
-    const born = Array.from({ length: state.capacity }, (_, resident) => ({ look: lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE), birthDay: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay], temper: traitOf(state, resident, TRAIT.aggression) }));
+    const born = Array.from({ length: state.capacity }, (_, resident) => ({ look: lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE), birthDay: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay], familyName: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.familyName], temper: traitOf(state, resident, TRAIT.aggression) }));
     runTicks(state, tickOfHour(state, 40, 0));
     let renamed = 0;
     for (let resident = state.cast.length; resident < state.capacity; resident++) {
       const base = resident * RESIDENT_INT_STRIDE;
       if (state.ints[base + RESIDENT_INT.birthDay] !== born[resident]!.birthDay || state.ints[base + RESIDENT_INT.gender] !== GENDER.female || state.ints[base + RESIDENT_INT.partner] === NO_PLACE) continue;
-      if (state.ints[base + RESIDENT_INT.familyName] === state.ints[base + RESIDENT_INT.bornName]) continue;
+      if (state.ints[base + RESIDENT_INT.familyName] === born[resident]!.familyName) continue;
       renamed++;
       expect(lookOf(state.seed, state.ints, base), `the look of resident ${resident}`).toBe(born[resident]!.look);
       expect(traitOf(state, resident, TRAIT.aggression), `the temper of resident ${resident}`).toBe(born[resident]!.temper);

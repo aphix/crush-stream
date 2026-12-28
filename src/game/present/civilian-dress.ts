@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
+import { DARK_HAIRS, DARK_TONE, hairOf, toneOf } from "../ai/civilians/civilian-descent.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
 import { GREY_HAIRS, HAIRS, type DriverLook } from "./driver-look.ts";
@@ -9,13 +10,12 @@ import { FACE, FACES } from "./dummy-faces.ts";
 
 /** The men's faces: the reference's two without a name (the president's and the elder's are people of the course, and the cap man's wears dark glasses). */
 const MAN_FACES = [FACE.MAN, FACE.COP] as const;
-/** The city's skins (sRGB), fair to dark, sixteen draws; from the `DARK_SKINS`-th on the hair is one of the first `DARK_HAIRS` naturals, black to dark brown. */
-const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb77e61, 0xad7559, 0xb48162, 0xa8744f, 0x98654a, 0x98654a, 0x86563e, 0x7f5039, 0x774a35, 0x6b412e, 0x644030, 0x5a3829];
-const DARK_SKINS = 8;
-const DARK_HAIRS = 8;
-/** Nobody's hair is grey before this age; until then it is one of the colours before the greys. */
+/** The city's skins (sRGB), fair to dark, one a tone (`toneOf`). */
+const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb48162, 0xb77e61, 0xad7559, 0xa8744f, 0x98654a, 0x98654a, 0x86563e, 0x7f5039, 0x774a35, 0x6b412e, 0x644030, 0x5a3829];
+/** Nobody's hair is grey before this age; until then it is one of the colours before the greys, which are the natural ones (`hairOf`). */
 const GREY_FROM = 45;
 const UNGREYED = HAIRS.indexOf(GREY_HAIRS[0]!);
+const DYED_HAIRS = HAIRS.slice(UNGREYED + GREY_HAIRS.length);
 /** Sets a look's skin draw apart from its clothes'. */
 const SKIN_SALT = 0x5bd1e995;
 const BYTE_RANGE = 256;
@@ -44,17 +44,23 @@ export function isPoliceLook(look: number): boolean {
 }
 
 /** `out` as row `row` of `poses` is drawn: her clothes, what shows on her, and her age, which her size follows. */
-export function dressOfRow(poses: Pick<CrowdPoses, "look" | "marks" | "age">, row: number, out: DriverLook): void {
-  dressOfPerson(poses.look[row]!, poses.marks[row]!, poses.age[row]!, out);
+export function dressOfRow(poses: Pick<CrowdPoses, "look" | "colouring" | "marks" | "age">, row: number, out: DriverLook): void {
+  dressOfPerson(poses.look[row]!, poses.colouring[row]!, poses.marks[row]!, poses.age[row]!, out);
 }
 
-/** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook`, but no child has a moustache and only the old are grey. */
-export function dressOfPerson(look: number, marks: number, age: number, out: DriverLook): void {
+/** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook` in the skin and hair she was born with (`colouring`; 0: those the look draws), but no child has a moustache or dyed hair and only the old are grey. */
+export function dressOfPerson(look: number, colouring: number, marks: number, age: number, out: DriverLook): void {
   dressOfLook(look, out);
   out.marks = marks;
   out.age = age;
   if (age < ADULT_AGE) out.mustache = false;
-  if (age < GREY_FROM && GREY_HAIRS.includes(out.hair)) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
+  const isGrey = GREY_HAIRS.includes(out.hair);
+  if (colouring === 0) {
+    if (isGrey && age < GREY_FROM) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
+    return;
+  }
+  out.skin = SKINS[toneOf(colouring)]!;
+  if (isGrey ? age < GREY_FROM : age < ADULT_AGE || !DYED_HAIRS.includes(out.hair)) out.hair = HAIRS[hairOf(colouring)]!;
 }
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
@@ -63,7 +69,7 @@ export function dressOfLook(look: number, out: DriverLook): number {
   const scrambled = scrambleLook(look);
   const attire = ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;
   const skin = (scrambleLook(look ^ SKIN_SALT) >>> 16) % SKINS.length;
-  const hairs = skin < DARK_SKINS ? HAIRS.length : DARK_HAIRS;
+  const hairs = skin < DARK_TONE ? HAIRS.length : DARK_HAIRS;
   const wear = ATTIRE_WEAR[attire]!;
   const woman = ((look >>> LOOK.womanShift) & 1) === 1;
   const shirt = wear.shirts[fieldOf(scrambled, LOOK_FIELD.shirt) % wear.shirts.length]!;
