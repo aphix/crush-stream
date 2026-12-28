@@ -41,6 +41,8 @@ const HALF_WAY_S = 0.3;
 const BESIDE_M = 5;
 const BEHIND_M = 4;
 const TOO_FAST_MPS = 8;
+/** Slow enough for the police to hold him in it, and too fast to step out of by himself. */
+const STILL_ROLLS_MPS = 4;
 /** A guest's start car stands this far (m) or more from its start: a reset of it would show. */
 const OFF_ITS_START_M = 20;
 /** The car he left is on the road within this far of the station's door (m): `roadSpotNear`'s reach and a road's width. */
@@ -105,6 +107,25 @@ describe("given the real engine on the open world, the player on foot on the par
     busted();
     rig.run(0.3);
     expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("Under arrest");
+  });
+
+  // mutation: sed -i '/^      if (!this.ride.waiting) this.giveUpSeat();/d' src/game/engine/engine-onfoot.ts
+  it("when the police have him out of a car that still rolls, then its seat is free as soon as he stands in the street, and set down on foot he may get in again", () => {
+    const { table } = rig.engine["desk"];
+    car().spawnFacing(lawnMiddle.x, lawnMiddle.z, 0, STILL_ROLLS_MPS);
+    law().busted(0);
+    expect(table.carOf(0), "control: nobody gets up by himself from a seat that rolls").toBe(0);
+    law().led(car().group.position.x + 3, car().group.position.z);
+    expect(rig.engine["ragdolls"].walker.active, "he stands in the street").toBe(true);
+    expect(table.carOf(0), "the car whose seat he has").toBe(-1);
+    law().delivered(lawnMiddle.x, lawnMiddle.z, 0);
+    rig.run(AFTER_RESET_S);
+    // It was brought to the nearest road: back onto the open lawn, where nothing stands in his way.
+    rig.place(0, lawnMiddle.x + BEHIND_M, lawnMiddle.z);
+    rig.walkToDoor(car());
+    rig.press("Enter");
+    rig.run(1.5);
+    expect(rig.phase(), "after the get-in control at his car's door").toBe("inCar");
   });
 
   it("when his cop leads him five metres from his car, then his walker walks there on its own", () => {
