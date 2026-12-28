@@ -104,6 +104,11 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   complained: act("phoneCall"),
   toldToGoHome: act("idle"),
   embarrassed: { signs: [raise("blinds")] },
+  expecting: mark("expecting"),
+  startedSchool: { signs: [raise("balloons")] },
+  leftSchool: { signs: [raise("balloons")] },
+  leftHome: { signs: [raise("movingBoxes")], lowers: raise("forRent") },
+  takenIn: { signs: [raise("movingBoxes")] },
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -148,4 +153,7 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   mealOut: act("sit"),
   homeward: act("idle"),
   race: act("talk"),
+  school: act("sit"),
+  schoolRun: act("leadChild"),
+  funeral: act("mourn"),
 };

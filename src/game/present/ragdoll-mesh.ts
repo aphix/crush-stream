@@ -332,6 +332,20 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.dolls.needsUpdate = true;
   }
 
+  /** Slot `s`'s whole body, as posed, drawn `size` times as big about the world point (x, y, z): its feet, or what it sits or lies on. Once a frame after its pose; a slot nobody sizes is drawn as posed. */
+  sizeAbout(s: number, size: number, x: number, y: number, z: number): void {
+    const matrix = this.instanceMatrix.array;
+    const at = s * 16;
+    if (((this.veiledSlots >> s) & 1) === 1 || (size === 1 && matrix[at] === 1)) return;
+    matrix[at] = size;
+    matrix[at + 5] = size;
+    matrix[at + 10] = size;
+    matrix[at + 12] = x * (1 - size);
+    matrix[at + 13] = y * (1 - size);
+    matrix[at + 14] = z * (1 - size);
+    this.instanceMatrix.needsUpdate = true;
+  }
+
   /** Slot `s`'s eyes turned in its head by `yaw` (toward its +x) and `pitch` (down) rad: the face print's irises shift by them. Hiding or dressing the slot centres them. */
   eyes(s: number, yaw: number, pitch: number): void {
     const at = (s * ROW_TEXELS + ORBS_AT) * 4 + 3;
@@ -362,7 +376,11 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   /** Point `rest` of the standing body (m), carried by slot `s`'s part `k` as posed now, in the world, into `out`. */
   partPoint(s: number, k: number, rest: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     const at = (s * ROW_TEXELS + 2 * k) * 4;
-    return out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at)).applyMatrix4(this.matrixWorld);
+    out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at));
+    // A hidden or veiled slot (size 0) is still where it was posed.
+    const size = this.instanceMatrix.array[s * 16]!;
+    if (size > 0 && size !== 1) out.multiplyScalar(size).add(_o.fromArray(this.instanceMatrix.array, s * 16 + 12));
+    return out.applyMatrix4(this.matrixWorld);
   }
 
   /** The middle of the holding palm's skin of slot `s` as it stands at rest, into `out`; and how much shorter (m) that arm is than the rig's. */

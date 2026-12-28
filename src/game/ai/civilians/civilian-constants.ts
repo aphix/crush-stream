@@ -1,5 +1,6 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { CRIME_KINDS, EVENT_KINDS, NEEDS, PURPOSES, codesOf } from "./resident-spine.ts";
 
 /** Crowd time runs on one grid: a plan, an event and a society step all land on a tick of 1 / DECISION_HZ crowd seconds. */
@@ -156,8 +157,22 @@ export const RESIDENT_INT = {
   actX: 94,
   actZ: 95,
   actBearing: 96,
-  history: 97,
+  /** LifeCycle. Her place among her home's beds (`Place.beds`), -1: none. */
+  bed: 97,
+  /** The father of the baby she expects, born on the next game day there is room for it; -1: none. */
+  expecting: 98,
+  /** The grown-up a small child is out with, who takes them along wherever they go; and the child a grown-up has along. -1: none. */
+  guardian: 99,
+  charge: 100,
+  /** The grave (its serial number) whose funeral they go to and their spot at it, -1: none; and the tick the family's mourning ends. */
+  funeral: 101,
+  funeralSpot: 102,
+  mournUntil: 103,
+  history: 104,
 } as const;
+/** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
+export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
+export const GRAVE_FIELDS = 5;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
 export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.history + LOG_LINES * HISTORY_FIELDS) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
@@ -304,7 +319,7 @@ export const MOVE_IN_AGE_MAX = 45;
 export const ADULT_AGE_MIN = 18;
 export const ADULT_AGE_MAX = 70;
 export const ADULT_AGE_RANGE = ADULT_AGE_MAX - ADULT_AGE_MIN;
-export const CHILD_AGE_LIMIT = 16;
+export const CHILD_AGE_LIMIT = ADULT_AGE;
 export const COUPLE_SHARE = 0.5;
 /** The share of people who are women. */
 export const FEMALE_SHARE = 0.5;
@@ -314,7 +329,7 @@ export const PARTNER_AGE_GAP = 8;
 /** A home takes this many people before a mover looks elsewhere. */
 export const HOME_CAPACITY = 6;
 /** Jobs: from this age; the share of adults employed at the start; retirement; a floor area per job (m2, a counter or a desk) and the least and most a place employs. */
-export const JOB_AGE = 16;
+export const JOB_AGE = ADULT_AGE;
 export const EMPLOYMENT_RATE = 0.75;
 export const RETIRE_AGE = 65;
 export const AREA_PER_JOB = 45;
@@ -338,15 +353,25 @@ export const ROLL_RANGE = 5000;
 export const FIRE_CHANCE = 30 / ROLL_RANGE;
 export const PROMOTION_CHANCE = 30 / ROLL_RANGE;
 export const INJURY_BASE = 25;
-export const CURE_CHANCE = 50 / ROLL_RANGE;
+export const CURE_CHANCE = 0.3;
 export const MOVE_CHANCE = 8 / ROLL_RANGE;
-export const DEATH_PER_YEAR = 1 / ROLL_RANGE;
-export const INJURED_DEATH_FACTOR = 2;
+/** A year's chance of death for the ill whatever their age, and how many times as often they die of their age; someone run down or beaten into hospital does not come back from it this often. */
+export const ILLNESS_DEATH_CHANCE = 0.02;
+export const INJURED_DEATH_FACTOR = 3;
+export const WOUND_DEATH_CHANCE = 0.06;
+/** A woman has children up to this age, with a man at most this many years from her. */
+export const LAST_BIRTH_AGE = 45;
+export const PARTNER_YEARS = 15;
+/** No baby is conceived while the under-age are over this share of the city: past it the school fills and the streets empty of grown-ups. */
+export const CHILDREN_SHARE_MAX = 0.24;
+/** The chance a day that a grown child of this age moves out of the parents' home. */
+export const LEAVE_HOME_AGE = 20;
+export const LEAVE_HOME_CHANCE = 0.15;
 export const COURTSHIP_ROLL_MIN = 1500;
 export const COURTSHIP_ROLL_MAX = 2500;
 export const COURTSHIP_CENTRE = 2000;
 /** The reference's `diff` (half the distance of the roll from the centre): a baby under BABY_DIFF_BASE - age / 2, a relationship under RELATIONSHIP_DIFF, a break-up over it. */
-export const BABY_DIFF_BASE = 70;
+export const BABY_DIFF_BASE = 100;
 export const RELATIONSHIP_DIFF = 100;
 /** The share of new parents who marry (the reference's 7 in 10). */
 export const MARRY_SHARE = 0.7;
@@ -417,7 +442,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, litter: 40, group: 50, nightlife: 51, antics: 52 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

@@ -1,5 +1,7 @@
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
+import { OLDEST_DRAWN, STATURE_OF_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
@@ -8,7 +10,7 @@ import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
 import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import type { ActivityReading, readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
@@ -33,7 +35,7 @@ export class CrowdPlacing {
   private readonly marksTick: Int32Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, feetY: 0, onCar: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0 };
+  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, feetY: 0, onCar: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0, floorY: 0, abed: false, hidden: false };
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
@@ -53,9 +55,11 @@ export class CrowdPlacing {
     const reading = this.reading;
     const door = this.door;
     const { nodeX, nodeZ } = state.map.graph;
+    const day = dayOf(Math.floor(seconds * DECISION_HZ), state.startHour);
     for (let resident = 0; resident < state.capacity; resident++) {
       const intBase = resident * RESIDENT_INT_STRIDE;
       shown[resident] = 0;
+      poses.abed[resident] = 0;
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
@@ -68,6 +72,13 @@ export class CrowdPlacing {
         continue;
       }
       activityReader(state, resident, seconds, reading);
+      if (reading.hidden) continue;
+      const age = Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, day)));
+      poses.age[resident] = age;
+      if (reading.abed) {
+        this.layAbed(resident, state, poses);
+        continue;
+      }
       const walkSpeed = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
       const atCar = reading.code === ACTIVITY.carIn || reading.code === ACTIVITY.carOut;
       if (atCar) {
@@ -89,7 +100,7 @@ export class CrowdPlacing {
         velocityZ[resident] = 0;
         yaw[resident] = reading.yaw;
         speed[resident] = reading.speed;
-        stride[resident] = reading.walked * STRIDE_RADIANS_PER_METRE;
+        stride[resident] = (reading.walked * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
         if (stoops !== null && reading.fromNode >= 0) {
           poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
@@ -118,7 +129,7 @@ export class CrowdPlacing {
         velocityZ[resident] = pose.dirZ * pose.speed;
         yaw[resident] = pose.yaw;
         speed[resident] = Math.abs(pose.speed);
-        stride[resident] = walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE;
+        stride[resident] = (walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
       }
       shown[resident] = 1;
       present[resident] = 1;
@@ -130,6 +141,19 @@ export class CrowdPlacing {
       this.marksTick[resident] = tick;
       poses.marks[resident] = marksWord(state, resident, tick);
     }
+  }
+
+  /** Someone asleep, from the reading just taken: drawn in her bed and nowhere in the street's way. */
+  private layAbed(resident: number, state: CityState, poses: CrowdPoses): void {
+    const reading = this.reading;
+    this.describe(resident, false, state, poses);
+    poses.abed[resident] = 1;
+    poses.x[resident] = reading.x;
+    poses.z[resident] = reading.z;
+    poses.yaw[resident] = reading.yaw;
+    poses.speed[resident] = 0;
+    poses.stride[resident] = 0;
+    poses.feetY[resident] = reading.floorY;
   }
 
   /** She steps up onto the bonnet `door` has, from the pavement: `ActivityReading.onCar` of the way there. */

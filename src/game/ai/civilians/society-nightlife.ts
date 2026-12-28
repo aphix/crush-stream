@@ -1,14 +1,14 @@
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { drink, drunkOf } from "./civilian-body.ts";
+import { drink, drunkOf, noteMoment } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { ageOf, befriend, noteMoment, startSeeing } from "./society-day.ts";
+import { befriend, startSeeing } from "./society-day.ts";
 import { bondOf, coolTo, FRIEND_BOND } from "./society-friends.ts";
 import { moneyOf } from "./society-meals.ts";
 import { isDwelling, isFighter, isFreePerson, startFight, temperOf } from "./society-reactions.ts";

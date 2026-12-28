@@ -1,9 +1,12 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
   EVENT_KIND,
   FLAG,
+  GRAVE_FIELDS,
   HISTORY_FIELD,
   HISTORY_FIELDS,
   LEG_BEND_STRIDE,
@@ -76,6 +79,10 @@ export class CityState {
   readonly occupants: Uint16Array;
   readonly headcount: Uint16Array;
   readonly fear: Float32Array;
+  /** The newest graves (`GRAVE_FIELD` rows, `graveRow` finds one) and how many the city has dug in all; dirty when this step dug one. */
+  readonly graves = new Int32Array(GRAVE_MAX * GRAVE_FIELDS);
+  graveCount = 0;
+  gravesDirty = false;
   /** People alive (animals are not counted). */
   alive = 0;
   readonly events: PendingEvent[] = [];
@@ -256,6 +263,13 @@ export function setMoodEvent(state: CityState, resident: number, code: number, t
   const base = resident * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.moodEvent] = code;
   state.ints[base + RESIDENT_INT.moodTick] = tick;
+}
+
+/** A resident's age in years on a game day: a named resident's is fixed, everyone else's grows by `YEARS_PER_DAY`. */
+export function ageOf(state: CityState, resident: number, day: number): number {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
+  return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
 }
 
 /** Metres walked at each node of a resident's path from its first; returns the whole walk. */

@@ -219,20 +219,20 @@ export function civilianFigures(capacity: number): CivilianFigures {
   };
 }
 
-/** Instance matrix `at` of `matrices`: the figure with its feet at (x, y, z) facing `yaw`, upright, or `lying` laid flat on its back, its head along `yaw`. */
-export function writeFigureMatrix(matrices: Float32Array, at: number, x: number, y: number, z: number, yaw: number, lying: boolean): void {
-  const turnCos = Math.cos(yaw);
-  const turnSin = Math.sin(yaw);
+/** Instance matrix `at` of `matrices`: the figure `size` times a grown-up's with its feet at (x, y, z) facing `yaw`, upright, or `lying` laid flat on its back, its head along `yaw`. */
+export function writeFigureMatrix(matrices: Float32Array, at: number, x: number, y: number, z: number, yaw: number, lying: boolean, size = 1): void {
+  const turnCos = Math.cos(yaw) * size;
+  const turnSin = Math.sin(yaw) * size;
   matrices[at] = lying ? -turnCos : turnCos;
   matrices[at + 1] = 0;
   matrices[at + 2] = lying ? turnSin : -turnSin;
   matrices[at + 3] = 0;
   matrices[at + 4] = lying ? turnSin : 0;
-  matrices[at + 5] = lying ? 0 : 1;
+  matrices[at + 5] = lying ? 0 : size;
   matrices[at + 6] = lying ? turnCos : 0;
   matrices[at + 7] = 0;
   matrices[at + 8] = lying ? 0 : turnSin;
-  matrices[at + 9] = lying ? 1 : 0;
+  matrices[at + 9] = lying ? size : 0;
   matrices[at + 10] = lying ? 0 : turnCos;
   matrices[at + 11] = 0;
   matrices[at + 12] = x;

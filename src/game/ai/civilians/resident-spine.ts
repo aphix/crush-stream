@@ -61,6 +61,7 @@ const UTILITY: Launch = ["ai/civilians/civilian-plan.ts#chooseByUtility"];
 const STORY: Launch = ["ai/civilians/civilian-plan.ts#keepAppointment"];
 const CANDIDATE: Launch = ["ai/civilians/civilian-plan.ts#candidateFor"];
 const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
+const DUTY = "ai/civilians/society-duties.ts#";
 const OUTINGS = "ai/civilians/society-outings.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
@@ -112,6 +113,10 @@ export const PURPOSES = {
   mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
   homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}breakUp`] },
   race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}callItANight`] },
+  // LifeCycle
+  school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
+  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
+  funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -152,11 +157,11 @@ export const ACTIVITIES = {
   carInLed: { about: "a suspect put into a patrol car by the cop leading her", words: "getting into a patrol car", clip: 1.8, launch: LED },
   carOutLed: { about: "a suspect let out of a patrol car by the cop leading her", words: "getting out of a patrol car", clip: 1.6, launch: LED },
   // PeopleMotion
-  asleep: { about: "lying asleep in bed", words: "asleep", clip: 0, launch: [`${READ}readActivity`] },
-  mourn: { about: "standing with bowed head", words: "paying respects", clip: 0, launch: [`${READ}readActivity`] },
-  leadChild: { about: "leading a small child by the hand", words: "out with a child", clip: 0, launch: [`${READ}readActivity`] },
-  ledByHand: { about: "a small child led by the hand", words: "holding a grown-up's hand", clip: 0, launch: [`${READ}readActivity`] },
-  pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readActivity`] },
+  asleep: { about: "lying asleep in bed", words: "asleep", clip: 0, launch: [`${READ}readAsleep`] },
+  mourn: { about: "standing with bowed head", words: "paying respects", clip: 0, launch: [`${READ}readGraveside`] },
+  leadChild: { about: "leading a small child by the hand", words: "out with a child", clip: 0, launch: [`${READ}readHand`] },
+  ledByHand: { about: "a small child led by the hand", words: "holding a grown-up's hand", clip: 0, launch: [`${READ}readHand`] },
+  pushPram: { about: "pushing a pram", words: "pushing a pram", clip: 0, launch: [`${READ}readHand`] },
   pickUp: { about: "bending to the ground to pick something up or set it down", words: "picking something up", clip: 1.6, launch: [`${READ}readActivity`] },
   tossLitter: { about: "dropping something into a bin", words: "using a bin", clip: 1.3, launch: [`${READ}readActivity`] },
   stagger: { about: "reeling drunk", words: "reeling", clip: 0, launch: [`${ACTS}readWalkingAct`] },
@@ -293,6 +298,12 @@ export const LOG_EVENTS = {
   complained: { about: "called the police about noise in the street", mood: M.annoyed },
   toldToGoHome: { about: "was sent home by the police", mood: M.annoyed },
   embarrassed: { about: "would rather not think about last night", mood: M.worried, stress: 0.05 },
+  // LifeCycle
+  expecting: { about: "is expecting a baby", mood: M.happy },
+  startedSchool: { about: "started school", mood: M.proud },
+  leftSchool: { about: "finished school", mood: M.proud },
+  leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
+  takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */
@@ -309,6 +320,9 @@ export const VENUES = {
   supermarket: { about: "a supermarket", hours: [8, 21], seated: false, counter: true },
   park: { about: "a park or hangout", hours: null, seated: false, counter: false },
   transit: { about: "a bus stop", hours: null, seated: false, counter: false },
+  // LifeCycle
+  school: { about: "the school, its pupils at their desks", hours: [9, 15], seated: true, counter: false },
+  graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
 } as const satisfies Readonly<Record<string, VenueRow>>;
 
 /** Where on a place a feed sign stands; a spot holds one sign, the newest. */

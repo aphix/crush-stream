@@ -1,5 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics-core.js";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { WALK_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
   ASIDE_SECONDS,
@@ -36,15 +38,17 @@ import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
-import { isOffStreet, type CityState } from "./civilian-state.ts";
+import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
-import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
+import { BED_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
-import { VENUE, isCounterVenue, isOutdoorPurpose } from "./society-venues.ts";
+import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
 export class ActivityReading {
@@ -69,6 +73,12 @@ export class ActivityReading {
   x = 0;
   z = 0;
   yaw = 0;
+  /** World y of the floor under her bed: `ACTIVITY.asleep` only. */
+  floorY = 0;
+  /** Asleep in a bed of her own home, whose floor is at `floorY`: not one asleep out on a bench. */
+  abed = false;
+  /** There, but nobody sees her: a baby in the pram, or in a room with the grown-up who brought it. */
+  hidden = false;
 }
 
 /** A fight is a cycle of four slots this long (s): the one who started swings and blocks, the other is hit and swings back. */
@@ -371,10 +381,47 @@ function readWatcher(state: CityState, resident: number, purpose: number, out: A
   }
 }
 
+/** At a funeral: up the graveyard's path from its gate, along the row to her spot, there until it is over with bowed head, and back the same way to be at the gate as her stay ends. */
+function readGraveside(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const ways = mournerWays(state.map.places[place]!);
+  const way = mournerWay(intAt(state, resident, RESIDENT_INT.funeral), intAt(state, resident, RESIDENT_INT.funeralSpot));
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const path = ways[way + MOURNER_WAY.pathMetres]!;
+  const whole = path + ways[way + MOURNER_WAY.rowMetres]!;
+  const leaving = scratch.rest * pace < whole;
+  const fromGate = Math.min(whole, (leaving ? scratch.rest : scratch.age) * pace);
+  out.placed = true;
+  if (fromGate >= whole) {
+    out.fixed = true;
+    out.x = ways[way + MOURNER_WAY.x]!;
+    out.z = ways[way + MOURNER_WAY.z]!;
+    out.yaw = ways[way + MOURNER_WAY.stoneYaw]!;
+    out.code = ACTIVITY.mourn;
+    out.sinceSeconds = scratch.age - whole / pace;
+    out.leftSeconds = scratch.rest - whole / pace;
+    return;
+  }
+  const onPath = fromGate < path;
+  const share = onPath ? fromGate / path : (fromGate - path) / (whole - path);
+  const { doorX, doorZ } = state.map.places[place]!;
+  const turnX = ways[way + MOURNER_WAY.turnX]!;
+  const turnZ = ways[way + MOURNER_WAY.turnZ]!;
+  out.x = onPath ? doorX + (turnX - doorX) * share : turnX + (ways[way + MOURNER_WAY.x]! - turnX) * share;
+  out.z = onPath ? doorZ + (turnZ - doorZ) * share : turnZ + (ways[way + MOURNER_WAY.z]! - turnZ) * share;
+  const yaw = ways[way + (onPath ? MOURNER_WAY.pathYaw : MOURNER_WAY.rowYaw)]!;
+  out.yaw = leaving ? (yaw > 0 ? yaw - Math.PI : yaw + Math.PI) : yaw;
+  out.speed = pace;
+  out.walked = leaving ? 2 * whole - fromGate : fromGate;
+}
+
 function readOutdoor(state: CityState, resident: number, purpose: number, place: number, out: ActivityReading): void {
   const companion = companionIsHere(state, resident);
   const seat = intAt(state, resident, RESIDENT_INT.seat);
   out.partner = companion;
+  if (purpose === PURPOSE.funeral && intAt(state, resident, RESIDENT_INT.funeral) !== NO_PLACE) {
+    readGraveside(state, resident, place, out);
+    return;
+  }
   if (purpose === PURPOSE.stoopSit && seat !== NO_SEAT) {
     readStoopSitting(state, place, seat, out);
     return;
@@ -506,8 +553,19 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
   const left = intAt(state, resident, RESIDENT_INT.leftSpot);
   const ticks = walkOutTicks(state, resident, place, left);
   const since = scratch.clock - (doorTick - ticks) / DECISION_HZ;
-  if (ticks === 0 || since < 0) return;
+  if (ticks === 0) return;
   const seat = leftSpotAt(state, resident, place, left, target);
+  if (since < 0) {
+    // One of a pair who leave together (`planLeg`) has the shorter way to the door: she stays where she was until it is time.
+    scratch.age = ACTIVITY_OPEN_ENDED;
+    scratch.rest = ACTIVITY_OPEN_ENDED;
+    if (seat) readSitting(state, place, left, out, ACTIVITY.sit);
+    else {
+      placeAt(target, false, out);
+      out.code = ACTIVITY.idle;
+    }
+    return;
+  }
   const standing = seat ? ACTIVITY_SECONDS.standUp : 0;
   if (since < standing) {
     scratch.age = ACTIVITY_OPEN_ENDED;
@@ -528,7 +586,7 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const venue = state.venues.venueOf[place]!;
   const worker = intAt(state, resident, RESIDENT_INT.work) === place;
-  if (!worker && !isCounterVenue(venue)) return;
+  if (!worker && !hasRoomFor(venue)) return;
   const spot = intAt(state, resident, RESIDENT_INT.seat);
   const { seatCount } = state.venues;
   if (state.map.places[place]!.aisle !== undefined && readRoom(state, resident, place, worker, spot, out)) return;
@@ -571,6 +629,51 @@ function readIndoors(state: CityState, resident: number, place: number, out: Act
 function hasDoor(state: CityState, place: number): boolean {
   const venue = state.venues.venueOf[place]!;
   return venue !== VENUE.park && venue !== VENUE.transit && venue !== VENUE.other;
+}
+
+/** She lies in her own bed (`RESIDENT_INT.bed`), her head on its pillow; one whose home has no bed for her is not drawn. */
+function readAsleep(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const bed = intAt(state, resident, RESIDENT_INT.bed);
+  const beds = state.map.places[place]!.beds;
+  if (bed === NO_SEAT || beds === undefined) return;
+  const at = bed * BED_STRIDE;
+  out.placed = true;
+  out.fixed = true;
+  out.x = beds[at]!;
+  out.z = beds[at + 1]!;
+  out.yaw = beds[at + 2]!;
+  out.surfaceY = beds[at + 3]!;
+  out.floorY = beds[at + 4]!;
+  out.abed = true;
+  out.code = ACTIVITY.asleep;
+  out.sinceSeconds = scratch.age;
+  out.leftSeconds = scratch.rest;
+}
+
+/** Whether `child` and the grown-up `minder` walk the same leg side by side now: neither held up by a fight. */
+function walkTogether(state: CityState, minder: number, child: number): boolean {
+  if (intAt(state, minder, RESIDENT_INT.charge) !== child || intAt(state, child, RESIDENT_INT.guardian) !== minder || intAt(state, minder, RESIDENT_INT.alive) === 0 || isOffStreet(state, minder, scratch.tick)) return false;
+  if (intAt(state, minder, RESIDENT_INT.asideTick) !== 0 || intAt(state, child, RESIDENT_INT.asideTick) !== 0) return false;
+  return intAt(state, minder, RESIDENT_INT.departTick) === intAt(state, child, RESIDENT_INT.departTick) && intAt(state, minder, RESIDENT_INT.arriveTick) === intAt(state, child, RESIDENT_INT.arriveTick) && intAt(state, minder, RESIDENT_INT.place) === intAt(state, child, RESIDENT_INT.place);
+}
+
+function isBaby(state: CityState, resident: number): boolean {
+  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) === 0 && ageOf(state, resident, dayOf(Math.floor(scratch.tick), state.startHour)) < WALK_AGE;
+}
+
+/** A grown-up walking with a small child: by the hand, or a baby in a pram; and the child by hers. */
+function readHand(state: CityState, resident: number, out: ActivityReading): void {
+  const child = intAt(state, resident, RESIDENT_INT.charge);
+  const minder = intAt(state, resident, RESIDENT_INT.guardian);
+  if (child !== NO_PLACE && walkTogether(state, resident, child)) {
+    out.code = isBaby(state, child) ? ACTIVITY.pushPram : ACTIVITY.leadChild;
+    out.partner = child;
+  } else if (minder !== NO_PLACE && walkTogether(state, minder, resident)) {
+    out.code = ACTIVITY.ledByHand;
+    out.partner = minder;
+  } else return;
+  out.sinceSeconds = scratch.clock - intAt(state, resident, RESIDENT_INT.departTick) / DECISION_HZ;
+  out.leftSeconds = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - scratch.clock;
 }
 
 /** Door clips: the first and last `ACTIVITY_SECONDS.door` of a walk that leaves or enters a building. A leg by car is a walk to it, getting in (a clip, standing at it), the drive (nobody is seen), getting out (a clip) and a walk from it. */
@@ -634,6 +737,9 @@ export function readActivity(state: CityState, resident: number, seconds: number
   out.fixed = false;
   out.fromNode = NO_INDEX;
   out.toNode = NO_INDEX;
+  out.floorY = 0;
+  out.abed = false;
+  out.hidden = false;
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
@@ -642,6 +748,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.clock = seconds;
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
+  if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || tick < arriveTick) {
+    out.hidden = isBaby(state, resident);
+    if (out.hidden) return;
+  }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.asideTick]!) {
     if (ints[base + RESIDENT_INT.act] === ACTIVITY.none) readFight(state, resident, seconds, out);
     else readStreetAct(state, resident, seconds, out);
@@ -650,6 +760,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
+    if (out.code === ACTIVITY.none) readHand(state, resident, out);
     if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
     return;
   }
@@ -668,6 +779,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
+  else if (isAsleep(state, resident, Math.floor(tick))) readAsleep(state, resident, place, out);
   else {
     readIndoors(state, resident, place, out);
     if (out.placed) readRoomAct(state, resident, place, seconds, out);

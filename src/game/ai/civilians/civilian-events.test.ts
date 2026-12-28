@@ -281,22 +281,26 @@ describe("given a car wrecked outside the garage while the mechanic is at work",
   });
 });
 
-describe("given a car wrecked into a family's stoop", () => {
-  const home = placeNamed(map, "Rowhome B2-1");
+describe("given a car wrecked into the stoop of every family", () => {
   const state = freshCity();
   const housemates: number[] = [];
-  for (let resident = state.cast.length; resident < state.capacity; resident++) if (intAt(state, resident, RESIDENT_INT.home) === home && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person) housemates.push(resident);
+  for (let resident = state.cast.length; resident < state.capacity; resident++) if (intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person) housemates.push(resident);
+  const homes = [...new Set(housemates.map((resident) => intAt(state, resident, RESIDENT_INT.home)))];
   const hour = tickOfHour(state, 1, 9);
   runTicks(state, hour - 5);
-  queueEvents(state, hour - 5, [EVENT_KIND.wreck, home, (hour - 5) / 2]);
+  queueEvents(state, hour - 5, homes.flatMap((home) => [EVENT_KIND.wreck, home, (hour - 5) / 2]));
   runTicks(state, 130);
 
-  it("when two and a half days have passed, then the family is still angry, and after four they are not", () => {
-    expect(housemates.length, "people in that home").toBeGreaterThan(0);
+  it("when two and a half days have passed, then whoever of them has had nothing else happen is still angry, and would not be after four", () => {
     runTicks(state, 2 * TICKS_PER_GAME_DAY + 1000);
-    for (const resident of housemates) expect(moodOf(state, resident, state.nextTick - 1), "mood two and a half days on").toBe(MOOD.angry);
-    runTicks(state, 2 * TICKS_PER_GAME_DAY);
-    for (const resident of housemates) expect(moodOf(state, resident, state.nextTick - 1), "mood four days on").not.toBe(MOOD.angry);
+    // Somebody to whom something else has happened since (a child is born, a job lost) feels that.
+    const undisturbed = housemates.filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hurt) === 0 && intAt(state, resident, RESIDENT_INT.moodEvent) === EVENT_CODE.stoopWrecked);
+    expect(undisturbed.length, "people to whom nothing else has happened").toBeGreaterThan(0);
+    const now = state.nextTick - 1;
+    for (const resident of undisturbed) {
+      expect(moodOf(state, resident, now), "mood two and a half days on").toBe(MOOD.angry);
+      expect(moodOf(state, resident, now + 2 * TICKS_PER_GAME_DAY), "mood four days on").not.toBe(MOOD.angry);
+    }
   });
 });
 

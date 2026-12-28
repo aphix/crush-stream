@@ -5,10 +5,11 @@ import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, KIND_WORDS, MOOD } from "./civilian-names.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
+import { noteEvent } from "./civilian-body.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
-import { noteEvent, runGameDay } from "./society-day.ts";
+import { runGameDay } from "./society-day.ts";
 
 const map = buildFixtureMap();
 

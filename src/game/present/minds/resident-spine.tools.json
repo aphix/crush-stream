@@ -17,7 +17,7 @@
   },
   {
     "name": "activity_asleep",
-    "description": "lying asleep in bed. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "lying asleep in bed. Read by ai/civilians/society-activity.ts#readAsleep.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -321,7 +321,7 @@
   },
   {
     "name": "activity_leadChild",
-    "description": "leading a small child by the hand. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "leading a small child by the hand. Read by ai/civilians/society-activity.ts#readHand.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -337,7 +337,7 @@
   },
   {
     "name": "activity_ledByHand",
-    "description": "a small child led by the hand. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "a small child led by the hand. Read by ai/civilians/society-activity.ts#readHand.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -353,7 +353,7 @@
   },
   {
     "name": "activity_mourn",
-    "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "standing with bowed head. Read by ai/civilians/society-activity.ts#readGraveside.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -417,7 +417,7 @@
   },
   {
     "name": "activity_pushPram",
-    "description": "pushing a pram. Read by ai/civilians/society-activity.ts#readActivity.",
+    "description": "pushing a pram. Read by ai/civilians/society-activity.ts#readHand.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1399,6 +1399,22 @@
     }
   },
   {
+    "name": "purpose_funeral",
+    "description": "a funeral: stands at the grave at a funeral (ends standing outdoors, on foot). Launched by ai/civilians/society-duties.ts#attendFuneral.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_homeward",
     "description": "the way home: walks home from an evening or a meal out (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#breakUp.",
     "parameters": {
@@ -1657,6 +1673,38 @@
   {
     "name": "purpose_salPigeons",
     "description": "feeding the pigeons: Sal feeds the pigeons (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_school",
+    "description": "school: goes to school (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#goToSchool.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_schoolRun",
+    "description": "bringing a child to school: brings a child to school (ends standing outdoors, on foot). Launched by ai/civilians/society-duties.ts#goToSchool, ai/civilians/society-duties.ts#fetchFromSchool.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -3,6 +3,7 @@ import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { GENDER, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
+import { noteEvent } from "./civilian-body.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
@@ -11,7 +12,6 @@ import { raiseSign, SIGN_SPOT_COUNT, signAt, signLines } from "./feed-signs.ts";
 import { LOG_EVENTS, NEEDS, PURPOSES } from "./resident-spine.ts";
 import { createCityState } from "./society.ts";
 import { keepNeighboursUp } from "./society-awake.ts";
-import { noteEvent } from "./society-day.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { decideAs, intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
 

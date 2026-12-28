@@ -1,6 +1,7 @@
 import { PREFAB, SURFACE } from "../constants.ts";
 import { OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS, type InteriorPlan } from "./interior-kinds.ts";
+import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { interiorDoor, interiorSpots, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
@@ -11,6 +12,7 @@ import {
   BLOCK_ROW_LETTERS,
   BRICK_SHARE_OF_TEN,
   BUS_STOP,
+  GRAVEYARD,
   HOME_STYLES,
   HOUSE_STOREYS,
   HUNDRED_STEP,
@@ -81,29 +83,33 @@ function furnished(layout: Layout, place: Place): Place {
     plan = planInterior(place);
     layout.plans.set(key, plan);
   }
-  const { seats, stoopSeats, counter, standSpots, aisle, standRoom } = interiorSpots(standing, plan);
-  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}) };
+  const { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom } = interiorSpots(standing, plan);
+  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}) };
 }
 
 /** `Place.openSides` when a side is open, else nothing (the field is absent on a building with neighbours on both sides). */
 const openSidesField = (openSides: number): { openSides?: number } => (openSides === 0 ? {} : { openSides });
 
-/** The sides of a building spanning `lots` that no building stands against (`OPEN_SIDE`): the end of a block's face shows its side wall to the cross street, and a lot beside the lane (`lane`, its index) to the lane. A face's across runs east on the north face and west on the south. */
-function openSidesOf(lots: readonly LotPlan[], lane: number): number {
-  const west = lots[0]!.index === 0 || lots[0]!.index - 1 === lane;
-  const east = lots[lots.length - 1]!.index === LAYOUT.lotsPerFace - 1 || lots[lots.length - 1]!.index + 1 === lane;
+/** The lots of a face with no building on them: the lane's (-1: none) and the graveyard's, `from` up to `to`. */
+type OpenLots = { lane: number; from: number; to: number };
+
+/** The sides of a building spanning `lots` that no building stands against (`OPEN_SIDE`): the end of a block's face shows its side wall to the cross street, and a lot beside an open one to it. A face's across runs east on the north face and west on the south. */
+function openSidesOf(lots: readonly LotPlan[], open: OpenLots): number {
+  const bare = (index: number): boolean => index < 0 || index >= LAYOUT.lotsPerFace || index === open.lane || (index >= open.from && index < open.to);
+  const west = bare(lots[0]!.index - 1);
+  const east = bare(lots[lots.length - 1]!.index + 1);
   const north = lots[0]!.face === "north";
   return ((north ? east : west) ? OPEN_SIDE.plusAcross : 0) | ((north ? west : east) ? OPEN_SIDE.minusAcross : 0);
 }
 
-function layHome(layout: Layout, plan: BlockPlan, blockIndex: number, lot: LotPlan, storeys: number, lane: number, geometry: Geometry): void {
+function layHome(layout: Layout, plan: BlockPlan, blockIndex: number, lot: LotPlan, storeys: number, open: OpenLots, geometry: Geometry): void {
   const style = homeStyleOf(plan, lot);
   const centreZ = (lot.house.z0 + lot.house.z1) / 2;
   const named = NAMED_HOMES.find((home) => isBlock(home, plan) && home.face === lot.face && home.at === lot.index);
   layout.buildings.push({ x: lot.x, z: centreZ, yaw: lot.yaw, depth: geometry.houseDepth, width: lot.width, height: buildingHeight(storeys, false), style, enterable: true });
   layout.links.push({ place: layout.places.length, block: blockIndex, side: lot.face });
   layout.places.push(
-    furnished(layout, { kind: PLACE_KIND.home, name: named?.name ?? addressOf(plan, lot), doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], lane)) }),
+    furnished(layout, { kind: PLACE_KIND.home, name: named?.name ?? addressOf(plan, lot), doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)) }),
   );
   layEll(layout, plan, lot, storeys, style);
 }
@@ -137,7 +143,7 @@ function venueStoreys(venue: Venue, spanned: readonly number[]): number {
   return venue.interior === undefined ? venue.storeys : Math.min(MAX_STOREYS, Math.max(venue.storeys, ...spanned));
 }
 
-function layVenue(layout: Layout, blockIndex: number, lots: readonly LotPlan[], venue: Venue, spanned: readonly number[], lane: number, geometry: Geometry): void {
+function layVenue(layout: Layout, blockIndex: number, lots: readonly LotPlan[], venue: Venue, spanned: readonly number[], open: OpenLots, geometry: Geometry): void {
   const first = lots[0]!;
   const storeys = venueStoreys(venue, spanned);
   const x = (first.x + lots[lots.length - 1]!.x) / 2;
@@ -162,7 +168,7 @@ function layVenue(layout: Layout, blockIndex: number, lots: readonly LotPlan[], 
       sector: venue.sector,
       ...(venue.hours === undefined ? {} : { hours: venue.hours }),
       ...(venue.interior === undefined ? {} : { interior: venue.interior }),
-      ...openSidesField(openSidesOf(lots, lane)),
+      ...openSidesField(openSidesOf(lots, open)),
     }),
   );
 }
@@ -172,25 +178,42 @@ function laneOf(plan: BlockPlan, face: Face): number {
   return face === LANE.face && !plan.park && !LANELESS_BLOCKS.some((block) => isBlock(block, plan)) ? LANE.at : -1;
 }
 
+/** The graveyard on its lots of the face: grass from the sidewalk to the alley, a paved path up its middle, its gate at the street. */
+function layGraveyard(layout: Layout, blockIndex: number, lots: readonly LotPlan[], geometry: Geometry): void {
+  const first = lots[0]!;
+  const x = (first.x + lots[lots.length - 1]!.x) / 2;
+  const ground = { z0: first.lot.z0, z1: first.lot.z1 };
+  layout.areas.push({ surface: SURFACE.cobble, x0: x - GRAVE_PATH_HALF, x1: x + GRAVE_PATH_HALF, ...ground }, { surface: SURFACE.grass, x0: first.lot.x0, x1: lots[lots.length - 1]!.lot.x1, ...ground });
+  layout.links.push({ place: layout.places.length, block: blockIndex, side: first.face });
+  layout.places.push({ kind: PLACE_KIND.hangout, name: GRAVEYARD.name, doorNode: -1, doorX: x, doorZ: first.lineZ, yaw: first.yaw, x, z: (ground.z0 + ground.z1) / 2, width: lots.length * first.width, depth: geometry.lotDepth, storeys: 0, style: NO_STYLE, sector: SECTOR.burial });
+}
+
 /** A face, west to east: each venue its lots, a home on every lot between. */
 function layFace(layout: Layout, plan: BlockPlan, blockIndex: number, face: Face, geometry: Geometry): void {
   const lots = plan.lots.filter((lot) => lot.face === face);
   const venues = VENUE_SPOTS.filter((spot) => isBlock(spot, plan) && spot.face === face);
   const storeys = storeysOfFace(plan.row, plan.column, face === "south", lots.length);
   const lane = laneOf(plan, face);
+  const graves = isBlock(GRAVEYARD, plan) && face === GRAVEYARD.face;
+  const open: OpenLots = { lane, from: graves ? GRAVEYARD.at : 0, to: graves ? GRAVEYARD.at + GRAVEYARD.lots : 0 };
   for (let index = 0; index < lots.length; ) {
     if (index === lane) {
       index++;
       continue;
     }
+    if (graves && index === open.from) {
+      layGraveyard(layout, blockIndex, lots.slice(open.from, open.to), geometry);
+      index = open.to;
+      continue;
+    }
     const venue = venues.find((spot) => spot.at === index)?.venue;
     if (venue) {
       if (lane >= index && lane < index + venue.lots) throw new Error(`${venue.name} stands over the lane of ${blockId(plan)}`);
-      layVenue(layout, blockIndex, lots.slice(index, index + venue.lots), venue, storeys.slice(index, index + venue.lots), lane, geometry);
+      layVenue(layout, blockIndex, lots.slice(index, index + venue.lots), venue, storeys.slice(index, index + venue.lots), open, geometry);
       index += venue.lots;
       continue;
     }
-    layHome(layout, plan, blockIndex, lots[index]!, storeys[index]!, lane, geometry);
+    layHome(layout, plan, blockIndex, lots[index]!, storeys[index]!, open, geometry);
     index++;
   }
 }

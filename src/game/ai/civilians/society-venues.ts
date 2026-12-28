@@ -1,4 +1,4 @@
-import { PLACE_KIND, SEAT_STRIDE, type InteriorKind, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
+import { PLACE_KIND, SEAT_STRIDE, SECTOR, type InteriorKind, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { PLACE_HOURS } from "./civilian-cast.ts";
 import { CLOSED_HOURS_WEIGHT, HOURS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { CLERK_SPOTS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
@@ -9,7 +9,7 @@ export const VENUE = codesOf(VENUES);
 const VENUE_ROWS = Object.values(VENUES);
 const VENUE_COUNT = VENUE_ROWS.length;
 
-const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop };
+const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school };
 /** Exteriors with no interior name their venue by their facade style. */
 const VENUE_OF_STYLE: Readonly<Record<string, number>> = { cornerstore: VENUE.shop, supermarket: VENUE.supermarket };
 
@@ -17,6 +17,7 @@ const VENUE_OF_STYLE: Readonly<Record<string, number>> = { cornerstore: VENUE.sh
 function venueOf(place: Place): number {
   const byInterior = place.interior === undefined ? undefined : VENUE_OF_INTERIOR[place.interior];
   if (byInterior !== undefined) return byInterior;
+  if (place.sector === SECTOR.burial) return VENUE.graveyard;
   const byStyle = VENUE_OF_STYLE[place.style];
   if (byStyle !== undefined) return byStyle;
   switch (place.kind) {
@@ -48,6 +49,11 @@ export function isSeatedVenue(venue: number): boolean {
 /** Venues where a customer buys at a counter: they are served first, then sit. */
 export function isCounterVenue(venue: number): boolean {
   return COUNTER_BY_VENUE[venue] === 1;
+}
+
+/** Venues whose room people who do not work there are drawn in: served at a counter, or straight to a seat (a school's desks). */
+export function hasRoomFor(venue: number): boolean {
+  return COUNTER_BY_VENUE[venue] === 1 || SEATED_BY_VENUE[venue] === 1;
 }
 
 /** One byte per purpose, 1 for walks that end standing at a door in the street rather than inside (drawn there, and witnessed): the drawing asks of every civilian every frame. */

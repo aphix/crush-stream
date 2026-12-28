@@ -1,11 +1,11 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { eat, workOutNeeds } from "./civilian-body.ts";
+import { eat, noteMoment, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { FLAG, JOB_AGE, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { ageOf, befriend, noteMoment } from "./society-day.ts";
+import { befriend } from "./society-day.ts";
 import { cooksAt } from "./society-venues.ts";
 
 /** What someone without a job has to spend, someone in the lowest job, and more for each step up to `TOP_TITLE`. */

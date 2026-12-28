@@ -1,11 +1,14 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { hourOfDay } from "./civilian-clock.ts";
-import { HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
-import { isLoud } from "./feed-signs.ts";
-import { noteEvent } from "./society-day.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
+import { ADULT_AGE, OLD_AGE } from "./civilian-ages.ts";
+import { noteEvent } from "./civilian-body.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
+import { FLAG, FRIDAY, HOUR_WEIGHTS, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { residentDraws } from "./civilian-draws.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
+import { isLoud } from "./feed-signs.ts";
 
 /**
  * Who is awake in each home: what the open world's night windows read. The society has no sleep state of its own; it has rest. A resident who came home for rest (`legPurpose` rest) dwells there to
@@ -37,6 +40,84 @@ export function sleepsAt(restWeight: number, resident: number): boolean {
   return restWeight >= bedtimeOf(resident);
 }
 
+/** The share of grown-ups under `OLD_AGE` who stay out late on a night, and on a Friday's or a Saturday's. */
+const LATE_SHARE = 0.08;
+const LATE_SHARE_WEEKEND = 0.3;
+
+/** The hour of the day (with its fraction) the evening's rest weight reaches `resident`'s bedtime weight. */
+function bedHourOf(resident: number): number {
+  const rest = HOUR_WEIGHTS[NEED.rest];
+  const weight = bedtimeOf(resident);
+  let hour = HOURS_PER_GAME_DAY / 2;
+  while (rest[hour + 1]! < weight) hour++;
+  return hour + (weight - rest[hour]!) / (rest[hour + 1]! - rest[hour]!);
+}
+
+/** The hour of the day the morning's rest weight falls under it. */
+function wakeHourOf(resident: number): number {
+  const rest = HOUR_WEIGHTS[NEED.rest];
+  const weight = bedtimeOf(resident);
+  let hour = 0;
+  while (rest[hour + 1]! >= weight) hour++;
+  return hour + (rest[hour]! - weight) / (rest[hour]! - rest[hour + 1]!);
+}
+
+function tickAtHour(state: CityState, day: number, hour: number): number {
+  return Math.ceil(day * TICKS_PER_GAME_DAY + (hour - state.startHour) * TICKS_PER_GAME_HOUR);
+}
+
+/** The tick `resident` goes to bed: of the night she is in at `tick`, else of the next one. */
+export function bedTickOf(state: CityState, resident: number, tick: number): number {
+  const day = dayOf(tick, state.startHour);
+  return tickAtHour(state, tick < tickAtHour(state, day, wakeHourOf(resident)) ? day - 1 : day, bedHourOf(resident));
+}
+
+/** The tick she gets up after that night. */
+export function wakeTickOf(state: CityState, resident: number, tick: number): number {
+  return tickAtHour(state, dayOf(bedTickOf(state, resident, tick), state.startHour) + 1, wakeHourOf(resident));
+}
+
+/** Grown-ups are in at home by midnight, from a bar or a party (`nightOut`) by two; a child this long before bedtime. */
+const HOME_BY_HOUR = 24;
+const NIGHT_OUT_ENDS_HOUR = 26;
+const WIND_DOWN_TICKS = 20 * TICKS_PER_GAME_MINUTE;
+
+/** The tick `resident` has to be in at home, of the night she is in at `tick` or comes to next. */
+export function homeByTick(state: CityState, resident: number, tick: number, nightOut: boolean): number {
+  const bed = bedTickOf(state, resident, tick);
+  const day = dayOf(bed, state.startHour);
+  if (ageOf(state, resident, day) < ADULT_AGE) return bed - WIND_DOWN_TICKS;
+  return tickAtHour(state, day, nightOut ? NIGHT_OUT_ENDS_HOUR : HOME_BY_HOUR);
+}
+
+/** Whether no bedtime calls `resident` home that night: a criminal, whose work it is, and the grown-ups it is a late night for (never one with a small child along). */
+export function keepsLateHours(state: CityState, resident: number, tick: number): boolean {
+  const { ints } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  if ((ints[base + RESIDENT_INT.flags]! & FLAG.criminal) !== 0) return true;
+  const day = dayOf(bedTickOf(state, resident, tick), state.startHour);
+  const age = ageOf(state, resident, day);
+  if (age < ADULT_AGE || age >= OLD_AGE || ints[base + RESIDENT_INT.charge] !== NO_PLACE) return false;
+  const weekday = weekdayOf(state, day);
+  return residentDraws(state.seed, resident, STREAM.late, day)() < (weekday === FRIDAY || weekday === FRIDAY + 1 ? LATE_SHARE_WEEKEND : LATE_SHARE);
+}
+
+/** The rest weight of the tick last asked for: every resident at home asks it, every frame. */
+const night = { tick: -1, startHour: -1, weight: 0 };
+
+/** Whether `resident` is asleep at decision tick `tick`: at her own home, come to rest, past her bedtime. The windows' light and the bed she is drawn in both read it. */
+export function isAsleep(state: CityState, resident: number, tick: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  if (ints[base + RESIDENT_INT.place] !== ints[base + RESIDENT_INT.home] || ints[base + RESIDENT_INT.legPurpose] !== NEED.rest || tick < ints[base + RESIDENT_INT.arriveTick]!) return false;
+  if (night.tick !== tick || night.startHour !== state.startHour) {
+    night.tick = tick;
+    night.startHour = state.startHour;
+    night.weight = restWeightAt(tick, state.startHour);
+  }
+  return sleepsAt(night.weight, resident);
+}
+
 /** The hour a party's music starts to cost the neighbours their sleep, and how far (m) it carries through the walls: four houses. */
 const QUIET_HOUR = 23;
 const MUSIC_REACH = 25;
@@ -64,15 +145,13 @@ export function keepNeighboursUp(state: CityState, tick: number): void {
 /** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
 export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array): void {
   out.fill(0);
-  const rest = restWeightAt(tick, state.startHour);
   const ints = state.ints;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) continue;
     const place = ints[base + RESIDENT_INT.place]!;
     if (place === NO_PLACE || tick < ints[base + RESIDENT_INT.arriveTick]! || state.index.kindOf[place] !== PLACE_KIND.home) continue;
-    const resting = ints[base + RESIDENT_INT.home] === place && ints[base + RESIDENT_INT.legPurpose] === NEED.rest;
-    if (resting && sleepsAt(rest, resident)) continue;
+    if (isAsleep(state, resident, tick)) continue;
     if (out[place]! < 255) out[place]!++;
   }
   const hour = hourOfDay(tick, state.startHour);

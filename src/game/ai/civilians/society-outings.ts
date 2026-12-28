@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { drunkOf, settleBody, workOutNeeds } from "./civilian-body.ts";
+import { drunkOf, noteMoment, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { DECISION_HZ, DISTANCE_SCALE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -10,9 +10,10 @@ import { doorTick, planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks, type C
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { cueWayHome } from "./society-antics.ts";
+import { joinHands, paceWith } from "./society-children.ts";
 import { isAngry } from "./society-crime.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
-import { befriend, noteMoment } from "./society-day.ts";
+import { befriend } from "./society-day.ts";
 import { gatherMembers, GROUP, GROUP_MOST, isKeptAway, leaveGroup, WAIT_TICKS } from "./society-groups.ts";
 import { eatOnNightOut, servesMeals, settleBill } from "./society-meals.ts";
 import { cueStay } from "./society-nightlife.ts";
@@ -36,6 +37,8 @@ const ON_TO_THE_NEXT = 0.8;
 /** The hours a night is called: nobody orders another round between them. */
 const LATE_HOUR = 1;
 const MORNING_HOUR = 11;
+/** A family with small children sits down in no bar from this hour on. */
+const NO_CHILDREN_HOUR = 18;
 /** People dance from this hour on. */
 const DANCE_HOUR = 20;
 /** When the wildest two are this wild between them (thrill and drink), this share of evenings ends in a race down the street, to a door this near and far (m) on the way home, where they get their breath back (ticks). */
@@ -99,16 +102,17 @@ function walkTogether(state: CityState, party: Int32Array, count: number, tick: 
   let slowest = Infinity;
   for (let at = 0; at < count; at++) {
     company.start = Math.max(company.start, doorTick(state, party[at]!, tick));
-    slowest = Math.min(slowest, paceOf(state, party[at]!));
+    slowest = paceWith(state, party[at]!, tick, slowest);
   }
   for (let at = 0; at < count; at++) {
     const resident = party[at]!;
-    company.pace = races ? paceOf(state, resident) : slowest;
+    company.pace = races || slowest === Infinity ? paceOf(state, resident) : slowest;
     company.lead = at === 0 || races ? -1 : party[0]!;
     settleBody(state, resident, tick);
     workOutNeeds(state, resident, tick);
     if (!planLeg(state, resident, tick, place, purpose, dwell, purpose !== PURPOSE.homeward && !races, company)) leaveGroup(state, resident);
   }
+  joinHands(state, party, count, tick);
 }
 
 /** Those of the first `count` of `members` who are at `place` into `present`: how many. */
@@ -120,9 +124,9 @@ function gatherPresent(state: CityState, count: number, lead: number, place: num
 
 /**
  * Where `count` people led by `lead` go from `from` at `tick`: a place with room for them that stays open long enough once they are there, the nearest but for a seeded draw. For a `meal` one whose kitchen is open and that has a
- * seat for each. `NO_PLACE`: nowhere.
+ * seat for each; with `children`, no bar from `NO_CHILDREN_HOUR` on. `NO_PLACE`: nowhere.
  */
-export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number): number {
+export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number, children = false): number {
   const { placeX, placeZ } = state.index;
   const { seatCount, byVenue } = state.venues;
   const ticks = (meal ? MEAL[0] : ROUND[0]) * TICKS_PER_GAME_MINUTE;
@@ -137,6 +141,7 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
       if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick) continue;
       const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
+      if (children && venue === VENUE.bar && hourOfDay(arrive, state.startHour) >= NO_CHILDREN_HOUR) continue;
       if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
       best = place;
       bestScore = score;
@@ -444,7 +449,8 @@ export function keepCompany(state: CityState, resident: number, tick: number): b
     }
   }
   if (leadAt(state, resident, place, tick) === resident) return out ? leadOn(state, resident, tick) : setOut(state, resident, tick);
-  if (out && isCrowdedOut(state, resident, place, tick)) {
+  // A small child stays by whoever has her along.
+  if (out && intAt(state, resident, RESIDENT_INT.guardian) === NO_PLACE && isCrowdedOut(state, resident, place, tick)) {
     leaveGroup(state, resident);
     return false;
   }

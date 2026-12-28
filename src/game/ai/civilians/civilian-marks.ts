@@ -3,8 +3,8 @@ import { dayOf } from "./civilian-clock.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
-import { ageOf } from "./society-day.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { isExpecting, isMourning } from "./society-family.ts";
 
 /**
  * What shows on a person, in one word the drawing reads; 0 is a plain sober adult of the usual build, so a figure nobody marks is one.
@@ -58,6 +58,8 @@ export function marksWord(state: CityState, resident: number, tick: number): num
   if (blackEyeLeft > 0 && blackEyeLeft <= BLACK_EYE_TICKS) word |= MARK.blackEye;
   if (tick < ints[base + RESIDENT_INT.bandageUntilTick]!) word |= MARK.bandage;
   if (tick < ints[base + RESIDENT_INT.plasterUntilTick]!) word |= MARK.plaster;
+  if (isMourning(state, resident, tick)) word |= MARK.mourning;
+  if (isExpecting(state, resident)) word |= MARK.expecting;
   return word;
 }
 

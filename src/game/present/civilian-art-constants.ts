@@ -14,6 +14,9 @@ export const DETAIL_NEAR_M = 12;
 export const DETAIL_KEEP_M = 15;
 /** A person's size to the sight field (m): the sphere about the chest that must be in view. */
 export const SIGHT_RADIUS = 1;
+/** Someone asleep in bed is drawn within this of the eye only (m), and gives way to anyone on the street half as far off: a home's rooms are seen from its own doorway or inside it. */
+export const BED_DRAW = 14;
+export const BED_KEY_SCALE = 4;
 /** A civilian holding a dummy counts as this share nearer than it is, so two civilians at the cutoff do not trade dummies (and looks) every frame. */
 export const SLOT_KEEP_DISTANCE_SCALE = 0.9;
 /** One `DummyMesh` tracks the slots it draws in a 32-bit mask, so a tier with more near slots spreads them over several. */

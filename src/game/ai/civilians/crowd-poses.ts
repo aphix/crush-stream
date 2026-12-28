@@ -1,4 +1,5 @@
 import { ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
@@ -12,6 +13,10 @@ export type CrowdPoses = {
   /** What shows on her (`civilian-marks.ts`); 0 a plain sober adult of the usual build. */
   marks: Uint32Array;
   shown: Uint8Array;
+  /** 1 for someone asleep in bed: `shown` is 0 (nothing in the street meets her) and only the drawing of the homes looks here. Her row holds the mattress spot (`surfaceY` its top, `feetY` the floor), her head at the yaw's back. */
+  abed: Uint8Array;
+  /** Her age in years: her size, build and gait follow it. */
+  age: Uint8Array;
   /** What she is doing: an `ACTIVITY` code, 0 walking or standing. */
   activity: Uint8Array;
   /** Seconds since her activity began, the clip's own time. */
@@ -36,6 +41,14 @@ export type CrowdPoses = {
   lying: Uint8Array;
 };
 
+/** Whether row `row` is a child: no car, fist, bullet or hook of the game ever meets one, and none is given a body in the ragdolls' world, whose dummies are grown-ups. */
+export function isSmall(poses: Pick<CrowdPoses, "age">, row: number): boolean {
+  return poses.age[row]! < TEEN_AGE;
+}
+
+/** What a row that nobody ages (a cop, a medic, a player) is drawn as. */
+const GROWN_AGE = 30;
+
 export function createCrowdPoses(capacity: number): CrowdPoses {
   return {
     count: capacity,
@@ -47,6 +60,8 @@ export function createCrowdPoses(capacity: number): CrowdPoses {
     look: new Uint32Array(capacity),
     marks: new Uint32Array(capacity),
     shown: new Uint8Array(capacity),
+    abed: new Uint8Array(capacity),
+    age: new Uint8Array(capacity).fill(GROWN_AGE),
     activity: new Uint8Array(capacity),
     activityClock: new Float32Array(capacity),
     activityLeft: new Float32Array(capacity).fill(ACTIVITY_OPEN_ENDED),

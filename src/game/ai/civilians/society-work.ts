@@ -1,11 +1,10 @@
-import { strainOf, stressOf } from "./civilian-body.ts";
+import { noteEvent, strainOf, stressOf } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import { FLAG, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { noteEvent } from "./society-day.ts";
 import { setWork } from "./society.ts";
 
 /** Someone average has had enough of a job at this much stress; discipline bears more and bad nerves less, by up to this much either way: about one working day in eighty ends so, once in a life. */

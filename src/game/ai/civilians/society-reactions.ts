@@ -1,7 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
-import { bandage, bruise, drunkOf, keepNeeds, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
+import { bandage, bruise, drunkOf, keepNeeds, noteEvent, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
   ASIDE_SECONDS,
@@ -53,13 +53,12 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
 import { clearCues } from "./society-cues.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { fightEndTick } from "./society-activity.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 

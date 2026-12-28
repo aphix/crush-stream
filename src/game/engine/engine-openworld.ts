@@ -9,7 +9,6 @@ import type { ChaseHud } from "../hud/hud-store.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
-import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -24,6 +23,7 @@ import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
+import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
@@ -152,6 +152,12 @@ type AnimalDrawing = {
   dispose(): void;
 };
 
+/** What births and deaths leave in the street: `update` once a frame after the crowd's step (`LifeArt`). */
+type LifeDrawing = {
+  update(poses: CrowdPoses, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
+  dispose(): void;
+};
+
 /** The signage on the buildings: `update` once a frame. */
 type PlaceSigns = {
   update(eyeX: number, eyeZ: number, namesOn: boolean, sight: SignSight | null, closed: Uint8Array | null): void;
@@ -237,6 +243,8 @@ export type OpenWorldPorts = {
   makeArt(capacity: number): CrowdArt;
   /** The crowd's cats and dogs drawn; absent: they walk unseen (a harness without art). */
   makeAnimals?(capacity: number): AnimalDrawing;
+  /** The prams and the graveyard's stones (`LifeArt`); a host without them draws none. */
+  makeLife?(capacity: number, places: readonly Place[]): LifeDrawing;
   /** The Track debug button is on: every place's name is printed on its building. */
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
@@ -315,6 +323,7 @@ export class OpenWorldDirector {
   private crowd: CivilianCrowd | null = null;
   private art: CrowdArt | null = null;
   private animals: AnimalDrawing | null = null;
+  private life: LifeDrawing | null = null;
   private signs: PlaceSigns | null = null;
   private feedSigns: FeedSigns | null = null;
   private facades: FacadeArt | null = null;
@@ -843,6 +852,7 @@ export class OpenWorldDirector {
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+    this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
     this.serviceCars.hear(crowd.eventLog());
@@ -913,6 +923,7 @@ export class OpenWorldDirector {
     this.playersArt?.dispose();
     this.playersArt = null;
     this.animals?.dispose();
+    this.life?.dispose();
     this.law?.dispose();
     this.medics?.dispose();
     this.serviceArt?.dispose();
@@ -926,6 +937,7 @@ export class OpenWorldDirector {
     this.doings = null;
     this.ownPet = -1;
     this.animals = null;
+    this.life = null;
     this.law = null;
     this.medics = null;
     this.openers.others = [];
@@ -1517,6 +1529,7 @@ export class OpenWorldDirector {
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count) ?? null;
+    this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.punches = new Uint8Array(this.crowd.poses.count);
     this.punchedAt = new Float64Array(this.crowd.poses.count).fill(-Infinity);
     this.walkerBlows = 0;

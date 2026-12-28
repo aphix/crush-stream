@@ -3,10 +3,10 @@ import { BROKE_AFTER_DAYS, CRIME_LEAN, FLAG, JOB_AGE, NO_PLACE, REFORM_CHANCE, R
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
-import { ageOf, runGameDay } from "./society-day.ts";
+import { runGameDay } from "./society-day.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { intAt, stageResident, type Stage } from "./society.test-util.ts";
 

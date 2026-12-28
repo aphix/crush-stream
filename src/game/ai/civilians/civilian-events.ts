@@ -37,9 +37,9 @@ import {
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
-import { addStress, bandage, bruise, noteSleep, settleBody } from "./civilian-body.ts";
+import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
 import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
+import { ageOf, CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
@@ -52,7 +52,6 @@ import { LITTER } from "./litter-table.ts";
 import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { applyServiceOut } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;

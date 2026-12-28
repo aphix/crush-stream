@@ -35,9 +35,9 @@ import {
   packedNameText,
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
-import { isRunDown, type CityState } from "./civilian-state.ts";
+import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { signLines } from "./feed-signs.ts";
-import { ageOf } from "./society-day.ts";
+import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
 import { stressOf, workOutNeeds } from "./civilian-body.ts";
@@ -98,7 +98,8 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const work = intAt(state, resident, RESIDENT_INT.work);
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
-  return `${name}, ${age}${job} - ${purpose}${idea}${destination}, feeling ${mood}`;
+  const family = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
+  return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}, feeling ${mood}`;
 }
 
 export function historyText(state: CityState, code: number, subject: number): string {
@@ -143,6 +144,11 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.jaywalkArrest: return "was arrested for crossing against the light";
     case EVENT_CODE.sawDanger: return `saw trouble outside ${place()}`;
     case EVENT_CODE.calledAmbulance: return `called an ambulance for ${packedNameText(subject)}`;
+    case EVENT_CODE.expecting: return `is expecting a baby with ${packedNameText(subject)}`;
+    case EVENT_CODE.startedSchool: return "started school";
+    case EVENT_CODE.leftSchool: return "finished school";
+    case EVENT_CODE.leftHome: return `moved out of the parents' home to ${place()}`;
+    case EVENT_CODE.takenIn: return `was taken in by ${packedNameText(subject)}`;
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
     case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;

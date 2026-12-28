@@ -16,7 +16,8 @@ import {
   TICKS_PER_GAME_DAY,
   TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
-import { markDirty, type CityState } from "./civilian-state.ts";
+import { EVENT_STRESS } from "./civilian-names.ts";
+import { logHistory, markDirty, setMoodEvent, setVisitMood, type CityState } from "./civilian-state.ts";
 import { FRAME, TRAIT, traitOf } from "./civilian-traits.ts";
 import { evolveNeeds, topNeed } from "./needs.ts";
 import { VENUE, isOutdoorPurpose } from "./society-venues.ts";
@@ -305,6 +306,22 @@ export function addStress(state: CityState, resident: number, share: number, tic
   settleBody(state, resident, tick);
   const nerves = traitOf(state, resident, TRAIT.neuroticism);
   pull(state, resident, RESIDENT_FLOAT.stress, share > 0 ? 1 : 0, share > 0 ? share * (0.5 + nerves) : -share * (1.5 - nerves));
+  markDirty(state, resident);
+}
+
+/** One event in a resident's life: a line in the log, the mood it leaves, what it does to her nerves, and the row goes out in the answer. */
+export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
+  logHistory(state, resident, code, subject, tick);
+  setMoodEvent(state, resident, code, tick);
+  markDirty(state, resident);
+}
+
+/** Something of an evening out or a walk home: a line, a mood and what it does to her nerves as an event has them, but no grudge is forgotten over it (`setVisitMood`). */
+export function noteMoment(state: CityState, resident: number, code: number, subject: number, tick: number): void {
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
+  logHistory(state, resident, code, subject, tick);
+  setVisitMood(state, resident, code, tick);
   markDirty(state, resident);
 }
 

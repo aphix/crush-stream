@@ -10,7 +10,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
 const furnished = lots.places.filter((place) => place.interior !== undefined);
 const firstOf = (kind: InteriorKind): Place => furnished.find((place) => place.interior === kind)!;
-const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store"];
+const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school"];
 
 const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, at) => MIN_STOREYS + at);
 
@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36 };
 const SOFA_SEATS = 2;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
 
@@ -57,7 +57,7 @@ describe("given every kind of interior built for a place of the map", () => {
         continue;
       }
       expect(counter!.length, `${kind} counter floats`).toBe(2 * COUNTER_STRIDE);
-      expect(counter![3], `${kind} counter top`).toBeGreaterThan(0.9);
+      expect(counter![3], `${kind} counter top (a school's is the teacher's desk)`).toBeGreaterThan(kind === "school" ? 0.7 : 0.9);
       expect(counter![3]).toBe(counter![COUNTER_STRIDE + 3]);
       const turned = Math.abs(counter![2]! - counter![COUNTER_STRIDE + 2]!);
       expect(Math.abs(turned - Math.PI) < 1e-6 || Math.abs(turned - 2 * Math.PI) < 1e-6, `${kind} spots face each other`).toBe(true);

@@ -1,5 +1,6 @@
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { counterStandSpots } from "../../world/openworld/interior-aisle.ts";
+import { birthDayFor } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { giveBody } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
@@ -118,7 +119,7 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
   const fields: Record<number, number> = {
     [RESIDENT_INT.alive]: 1,
     [RESIDENT_INT.species]: SPECIES.person,
-    [RESIDENT_INT.birthDay]: dayOf(stage.tick, state.startHour) - (stage.age ?? 30),
+    [RESIDENT_INT.birthDay]: birthDayFor(stage.age ?? 30, dayOf(stage.tick, state.startHour)),
     [RESIDENT_INT.home]: stage.home ?? stage.place,
     [RESIDENT_INT.work]: stage.work ?? NO_PLACE,
     [RESIDENT_INT.shiftStart]: stage.shiftStart ?? 9,
@@ -164,6 +165,12 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.moodEvent]: stage.moodEvent ?? 0,
     [RESIDENT_INT.moodTick]: stage.tick - 1,
     [RESIDENT_INT.decisionCount]: 0,
+    [RESIDENT_INT.bed]: NO_SEAT,
+    [RESIDENT_INT.expecting]: NO_PLACE,
+    [RESIDENT_INT.guardian]: NO_PLACE,
+    [RESIDENT_INT.charge]: NO_PLACE,
+    [RESIDENT_INT.funeral]: NO_PLACE,
+    [RESIDENT_INT.mournUntil]: 0,
   };
   for (const [field, value] of Object.entries(fields)) ints[base + Number(field)] = value;
   const needs = stage.needs ?? needsWith({});

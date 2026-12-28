@@ -3,13 +3,12 @@ import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STR
 import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
 import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
-import type { CityState } from "../../ai/civilians/civilian-state.ts";
+import { ageOf, type CityState } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
 import { groupOf } from "../../ai/civilians/society-groups.ts";
 import { topNeed } from "../../ai/civilians/needs.ts";
 import { EVENT_KINDS } from "../../ai/civilians/resident-spine.ts";
-import { ageOf } from "../../ai/civilians/society-day.ts";
 import type { CrowdGaze } from "../civilian-gaze.ts";
 import { NEWS_MINUTES, type Situation } from "./thought-situation.ts";
 import { THOUGHT, isArgOf } from "./thought-tools.ts";

@@ -17,7 +17,7 @@ const DIGESTS = {
   "coffee:coffee:5.6:15:4:2": { shell: 431054597, detail: 4280193210 },
   "office:office:11.2:15:4:0": { shell: 1703227350, detail: 1872670633 },
   "store:cornerstore:11.2:15:4:2": { shell: 506315858, detail: 1915573926 },
-  "rowhome:rowbrick:5.6:15:5:2": { shell: 1466990133, detail: 587204238 },
+  "rowhome:rowbrick:5.6:15:5:2": { shell: 1466990133, detail: 2837698311 },
 } as const;
 
 function fnv(floats: Float32Array): number {

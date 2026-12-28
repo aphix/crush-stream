@@ -56,6 +56,7 @@ const TITLES_BY_SECTOR: Readonly<Record<string, readonly string[]>> = {
   Transport: ["Street Sweeper", "Street Cleaner", "Senior Street Cleaner", "Cleaning Foreman", "Head of Street Cleaning"],
   Fitness: ["Front Desk", "Trainer", "Senior Trainer", "Coach", "Gym Manager"],
   Nightlife: ["Waiter", "Cook", "Bartender", "Head Bartender", "Bar Owner"],
+  education: ["Teaching Assistant", "Teacher", "Senior Teacher", "Deputy Head", "Head Teacher"],
 };
 const TITLES_BY_KIND: readonly (readonly string[])[] = [
   ["Housekeeper"],
