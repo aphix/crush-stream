@@ -246,6 +246,14 @@ export class OpenWorldBodies {
     return this.slot[body]!;
   }
 
+  /** Civilian `civilian`, hauled out of a car, lands on the street: a body stood for her at her drawn spot goes down by `strike`, gets up by itself and runs after her spot. Without one to spare she is only drawn. */
+  tumble(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, strike: FigureStrike): void {
+    const slot = this.stand(poses, civilian, eyeX, eyeZ);
+    if (slot < 0) return;
+    this.hookedUntil[this.bodyOf[civilian]!] = -Infinity;
+    this.host.knock(slot, strike);
+  }
+
   /** Whether the hook could stand a body for a civilian who has none now: a body and a pool slot are free (thrown figures may fill the slots), or a body can be let go for her. When not, her reticle must not light. */
   canStand(eyeX: number, eyeZ: number): boolean {
     return this.count() < this.size ? this.nextSlot() >= 0 : this.farthestToRelease(eyeX, eyeZ) !== NOBODY;

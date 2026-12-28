@@ -71,6 +71,7 @@ import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
+import { exitSide } from "./onfoot-doors.ts";
 import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RayNearest } from "./ray-nearest.ts";
@@ -434,6 +435,7 @@ export class CrashEngine extends EngineGarage {
       this.lampBatch.sync(drawn);
       this.partBatch.sync(drawn);
       // In the garage the standing dummy beside the car is the driver, and the showcase's cars show their empty cabins: no one sits in the car there. A car its player left on foot has nobody in it either.
+      this.seated.bearings = this.showOpenWorld ? this.openWorld.seatsShotAt : null;
       this.seated.sync(this.showGarage || this.showShowcase ? [] : drawn, driverLook, uniform, this.awayCar(), this.parkedEmpty, this.riders);
       this.coverBatch.sync(drawn);
       lapPart(PART.batches);
@@ -755,6 +757,8 @@ export class CrashEngine extends EngineGarage {
         const driver = this.desk.table.driverOf(car);
         return driver === own ? -1 : driver;
       },
+      exitSide: (car, side, mayCross) => exitSide(this.live(), this.live()[car]!, this.poles, side, mayCross),
+      driverLook: (car) => this.ragdolls.carDriverLook(car),
       placeCarNear: (actor, x, z, yaw) => {
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.
@@ -776,6 +780,12 @@ export class CrashEngine extends EngineGarage {
       throwFigure: (strike, look, life) => this.ragdolls.throwFigure(strike, this.live(), look, life),
       removeFigure: (slot, spawn) => this.ragdolls.removeDummy(slot, spawn),
       spawnOf: (slot) => this.ragdolls.spawnOf(slot),
+      thrownFrom: (car, out) => {
+        if (!this.ragdolls.thrownFrom(car, _p)) return false;
+        out.x = _p.x;
+        out.z = _p.z;
+        return true;
+      },
       bodies: this.bodyHost,
       footAnchor: (out) => this.onFoot.flow.active && this.bodyHost.motion(WALKER_SLOT, out),
       ownCarIndex: () => this.ownCar(),
