@@ -195,6 +195,9 @@ function neighbourDoor(state: CityState, resident: number, current: number, tick
   return neighbour === -1 ? NO_PLACE : intAt(state, neighbour, RESIDENT_INT.place);
 }
 
+/** The share of nights out that are spent on a bench in the park (`cueBench`), the others in a shop's doorway. */
+const BENCH_SHARE = 0.4;
+
 /** The nearest eatery or shop that is open (or shut for the night) at `tick` with nobody by its door yet. */
 function doorstep(state: CityState, resident: number, current: number, tick: number, hour: number, open: boolean): number {
   let best = NO_PLACE;
@@ -299,7 +302,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.openStudio:
       return openStudio(state, current, tick, hour);
     case TARGET.doorway:
-      return doorstep(state, resident, current, tick, hour, false);
+      return draw() < BENCH_SHARE ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
     case TARGET.pitch:
       return doorstep(state, resident, current, tick, hour, true);
     case TARGET.bottle:

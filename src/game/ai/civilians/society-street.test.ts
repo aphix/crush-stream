@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { planLeg } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
+import { computeTick } from "./civilian-tick.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { runGameDay } from "./society-day.ts";
+import { EVENINGS } from "./society-evenings.ts";
 import { endStreetStay, isHomeless, RENT } from "./society-street.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
@@ -79,6 +82,30 @@ describe("given somebody with no home by a shop's door", () => {
   it("when people come to the door while she asks for change, then the kind ones give; when nobody does, she gets nothing", () => {
     expect(givenBy(true), "with people passing").toBeGreaterThan(5);
     expect(givenBy(false), "with nobody passing").toBe(0);
+  });
+
+  // mutation: sed -i 's/^    else if (purpose === PURPOSE.sleepRough) cueBench(state, resident, tick);/    else if (purpose === PURPOSE.sleepRough) void tick;/' src/game/ai/civilians/society-evenings.ts
+  it("when she sets out for the park to sleep, then on the way she lies down on a bench, and is up again by the next noon", () => {
+    const park = map.places.findIndex((place) => place.name === "Moore Park");
+    let lay = 0;
+    for (let day = 1; day <= 6; day++) {
+      const state = createCityState(5, map, 60);
+      const tick = tickOfHour(state, day, 23);
+      const resident = state.cast.length;
+      stageResident(state, resident, { place: SHELTER, home: SHELTER, tick, dwell: 1, nextDecision: tick + 1 });
+      expect(planLeg(state, resident, tick, park, PURPOSE.sleepRough, 6 * TICKS_PER_GAME_HOUR), "a way there").toBe(true);
+      EVENINGS.afterwards(state, resident, SHELTER, tick);
+      const out = new ActivityReading();
+      let asleep = false;
+      for (let at = tick + 1; at < tick + 13 * TICKS_PER_GAME_HOUR; at++) {
+        computeTick(state, at);
+        readActivity(state, resident, at / DECISION_HZ, out);
+        asleep = out.code === ACTIVITY.asleep;
+        if (asleep) lay++;
+      }
+      expect(asleep, `day ${day}: still lying there at noon`).toBe(false);
+    }
+    expect(lay, "ticks asleep on a bench").toBeGreaterThan(6 * TICKS_PER_GAME_HOUR);
   });
 
   // mutation: sed -i 's/looks: LOOKS.along, code: ACTIVITY.asleep, top: 0.12/looks: LOOKS.along, code: ACTIVITY.idle, top: 0/' src/game/ai/civilians/society-activity.ts

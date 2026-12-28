@@ -18,7 +18,7 @@ import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, VISIT_BASE } from "../ai/civili
 import { isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { ACTIVITIES } from "../ai/civilians/resident-spine.ts";
-import { restWeightAt, sleepsAt } from "../ai/civilians/society-awake.ts";
+import { isAsleep } from "../ai/civilians/society-awake.ts";
 import { NEED_LABELS, clockAt, type LevelHud } from "./mind-readers.ts";
 import type { NeedleHud } from "./needle-report.ts";
 
@@ -30,7 +30,7 @@ export type SocietyHud = { day: number; alive: number; whereabouts: CountHud[]; 
 const LISTED = 4;
 const EVENTS_SHOWN = 6;
 
-type Whereabouts = { label: string; holds(state: CityState, resident: number, tick: number, restWeight: number): boolean };
+type Whereabouts = { label: string; holds(state: CityState, resident: number, tick: number): boolean };
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -44,7 +44,7 @@ function isInside(state: CityState, resident: number, field: number, tick: numbe
 const WHEREABOUTS: readonly Whereabouts[] = [
   { label: "in hospital", holds: isRunDown },
   { label: "in custody", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
-  { label: ACTIVITIES.asleep.words, holds: (state, resident, tick, restWeight) => isInside(state, resident, RESIDENT_INT.home, tick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.rest && sleepsAt(restWeight, resident) },
+  { label: ACTIVITIES.asleep.words, holds: isAsleep },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },
   { label: "on the way", holds: (state, resident, tick) => tick < intAt(state, resident, RESIDENT_INT.arriveTick) },
@@ -107,7 +107,6 @@ function highest(counts: Int32Array, labels: readonly string[]): CountHud[] {
 
 /** Reads every row of `state` once. Pure in the rows and `tick`, so a guest's copy of the society says what the host's does; `needle` is this machine's own. */
 export function societyReport(state: CityState, tick: number, needle: NeedleHud | null): SocietyHud {
-  const restWeight = restWeightAt(tick, state.startHour);
   const hourStart = tick - (tick % TICKS_PER_GAME_HOUR);
   const dayStart = hourStart - hourOfDay(tick, state.startHour) * TICKS_PER_GAME_HOUR;
   const counts = new Int32Array(WHEREABOUTS.length);
@@ -124,7 +123,7 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
       continue;
     }
     alive++;
-    counts[WHEREABOUTS.findIndex((where) => where.holds(state, resident, tick, restWeight))]!++;
+    counts[WHEREABOUTS.findIndex((where) => where.holds(state, resident, tick))]!++;
     moods[moodOf(state, resident, tick)]!++;
     const kind = state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
     evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, needs);

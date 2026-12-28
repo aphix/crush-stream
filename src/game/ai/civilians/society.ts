@@ -335,7 +335,7 @@ function createHomeless(state: CityState, firstId: number, people: number): numb
 }
 
 /** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative: most who live alone or as two are in the flats, the families in the houses. */
-const START_HOUSEHOLD = { flat: [0.45, 1], house: [0.03, 0.12, 0.37, 0.7, 1] } as const;
+const START_HOUSEHOLD = { flat: [0.45, 1], house: [0.08, 0.28, 0.52, 0.78, 1] } as const;
 
 /** The seed moves a home's turn by up to this many turns either way. */
 const RANK_SHUFFLE = 10;

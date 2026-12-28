@@ -27,8 +27,8 @@ const ASK = { from: 14, to: 20, evenings: 0.4, weekend: 2, dayAfter: 0.5, cheerU
 /** Fridays and Saturdays, as days from Monday. */
 const BEFORE_A_DAY_OFF = [4, 5] as const;
 const DAYS_A_WEEK = 7;
-/** Under this age (years) and no more disciplined than this people with a home ask their friends in to play games on this share of the evenings they ask them at all. */
-const GAMER = { age: 50, discipline: 0.6, share: 0.8 } as const;
+/** Under this age (years) and no more disciplined than this people with a home ask their friends in to play games on this share of the evenings they ask them at all, and then between these hours. */
+const GAMER = { age: 50, discipline: 0.6, share: 0.8, from: 17, to: 22 } as const;
 /** Whoever has to be at work within this many hours stays in; for a meal, within `MEAL_CLEAR_HOURS`. */
 const CLEAR_HOURS = 8;
 const MEAL_CLEAR_HOURS = 4;
@@ -171,15 +171,16 @@ function agreeToMeet(state: CityState, count: number, tick: number, place: numbe
 export function callFriendsOut(state: CityState, resident: number, current: number, tick: number): boolean {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
-  if (hour < ASK.from || hour >= ASK.to || current !== intAt(state, resident, RESIDENT_INT.home) || dayOf(intAt(state, resident, RESIDENT_INT.groupTick), state.startHour) === day) return false;
+  if (hour < ASK.from || hour >= GAMER.to || current !== intAt(state, resident, RESIDENT_INT.home) || dayOf(intAt(state, resident, RESIDENT_INT.groupTick), state.startHour) === day) return false;
   if (!canComeOut(state, resident, tick, CLEAR_HOURS) || moneyOf(state, resident) === 0 || ageOf(state, resident, day) < DRINKING_AGE || state.scratchNeeds[NEED.rest]! >= TOO_TIRED) return false;
   const draw = residentDraws(state.seed, resident, STREAM.group, 1 + day);
+  const games = ageOf(state, resident, day) < GAMER.age && traitOf(state, resident, TRAIT.discipline) < GAMER.discipline && !isHomeless(state, resident) && draw() < GAMER.share;
+  if (games ? hour < GAMER.from : hour >= ASK.to) return false;
   // Her mood asks for other people's needs in the same scratch.
   const chance = askChance(state, resident, tick);
   setInt(state, resident, RESIDENT_INT.groupTick, tick);
   const count = draw() < chance ? askFriends(state, resident, tick, draw) : 1;
   if (count < 2) return false;
-  const games = ageOf(state, resident, day) < GAMER.age && traitOf(state, resident, TRAIT.discipline) < GAMER.discipline && !isHomeless(state, resident) && draw() < GAMER.share;
   group.kind = games ? GROUP.gamers : GROUP.friends;
   group.meet = games ? current : meetingPlace(state, count);
   const place = games ? current : pickPlace(state, resident, group.meet, count, tick, false, draw);

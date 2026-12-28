@@ -68,7 +68,7 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
   const { ints } = state;
   const old = ints[row + RESIDENT_INT.home]!;
   retractResident(state, resident);
-  if (state.occupants[old] === 0) raiseSign(state, old, SIGN.forRent, tick);
+  if (state.occupants[old] === 0 && old !== state.index.shelter) raiseSign(state, old, SIGN.forRent, tick);
   moveCarHome(state, resident, old, home, tick);
   ints[row + RESIDENT_INT.home] = home;
   commitResident(state, resident);

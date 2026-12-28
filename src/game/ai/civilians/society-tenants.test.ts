@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { PLACE_NAMES } from "./civilian-cast.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { FLAG, FLAT_CAPACITY, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
+import { isAsleep } from "./society-awake.ts";
 import { DUTIES } from "./society-duties.ts";
 import { keepNight, tendDoors } from "./society-tenants.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
@@ -140,6 +141,22 @@ describe("given somebody at a door of the night", () => {
     const wins = got.filter((purse) => purse > 0).length;
     expect(wins, "won of 200").toBeGreaterThan(50);
     expect(wins, "won of 200").toBeLessThan(100);
+  });
+});
+
+describe("given one who works at the club and one who works at a shop, both at home at rest", () => {
+  // mutation: sed -i 's/^const NIGHT_SHIFT_HOURS = 7;/const NIGHT_SHIFT_HOURS = 0;/' src/game/ai/civilians/society-awake.ts
+  it("when it is one at night and when it is ten in the morning, then the shop's sleeps the night and the club's the morning", () => {
+    const state = city();
+    const asleepAt = (work: number, hour: number): boolean => {
+      const tick = tickOfHour(state, 1, hour);
+      const [resident] = stageAtHome(state, 1, tick, 30);
+      stageResident(state, resident!, { place: HOME, tick, work, purpose: NEED.rest });
+      return isAsleep(state, resident!, tick);
+    };
+    const shop = placeIn(map, PLACE_NAMES.bodega);
+    expect([asleepAt(shop, 1), asleepAt(shop, 10)], "the shop's").toEqual([true, false]);
+    expect([asleepAt(ADULT_PLACES[0]!, 1), asleepAt(ADULT_PLACES[0]!, 10)], "the club's").toEqual([false, true]);
   });
 });
 
