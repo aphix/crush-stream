@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_TICKS, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
@@ -28,16 +32,20 @@ function activityAt(state: CityState, resident: number, tick: number, after: num
 
 type Outcome = { state: CityState; bystander: number; pair: readonly [number, number]; began: number; joined: boolean; parted: boolean };
 
-/** A fight between two others at a door, `count` times, each before one bystander who sits out beside them: a different one every time, all strangers to the two. */
-function fightsWithABystander(count: number): Outcome[] {
+/** Where a fight is, where its bystander sits, and where everybody else is. */
+type Scene = { map: OpenWorldMap; door: number; seat: number; elsewhere: number };
+const BESIDE: Scene = { map: societyMap, door: DOOR, seat: DOOR, elsewhere: ELSEWHERE };
+
+/** A fight between two others at a door, `count` times, each before one bystander who sits out beside them (or where `scene` says): a different one every time, all strangers to the two. */
+function fightsWithABystander(count: number, { map, door, seat, elsewhere }: Scene = BESIDE): Outcome[] {
   return Array.from({ length: count }, (_, at) => {
-    const cast = newCast(NOON);
+    const cast = newCast(NOON, map);
     const { state, resident, neighbour } = cast;
-    const bystanders = stageByTrait(state, cast.tick, ELSEWHERE, TRAIT.aggression).filter((other) => other !== resident && other !== neighbour);
+    const bystanders = stageByTrait(state, cast.tick, elsewhere, TRAIT.aggression).filter((other) => other !== resident && other !== neighbour);
     const bystander = bystanders[at % bystanders.length]!;
     const tick = cast.tick + at * APART;
     for (const person of [resident, neighbour]) stageResident(state, person, { place: DOOR, home: ELSEWHERE, tick, nextDecision: tick + STAY, purpose: PURPOSE.loiter });
-    stageResident(state, bystander, { place: DOOR, tick, nextDecision: tick + STAY, purpose: PURPOSE.stoopSit });
+    stageResident(state, bystander, { place: seat, tick, nextDecision: tick + STAY, purpose: PURPOSE.stoopSit });
     queueEvents(state, tick, [EVENT_KIND.fight, neighbour, tick / DECISION_HZ, EVENT_KIND.alongside, resident, tick / DECISION_HZ]);
     applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
     return {
@@ -50,6 +58,21 @@ function fightsWithABystander(count: number): Outcome[] {
     };
   });
 }
+
+describe("given sixty fights at a house, each in front of somebody who sits out at the next one", () => {
+  // mutation: sed -i 's/^const PART_METRES = 4;/const PART_METRES = 40;/' src/game/ai/civilians/society-reactions.ts
+  it("when it begins, then nobody comes over to part the two, through both front steps, though some join in", () => {
+    const map = buildOpenWorldMap(layOutLots());
+    const houses = map.places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.host === undefined && place.doorNode >= 0 ? [at] : []));
+    const metres = (one: number, other: number): number => hypot2(map.places[one]!.doorX - map.places[other]!.doorX, map.places[one]!.doorZ - map.places[other]!.doorZ);
+    const door = houses[0]!;
+    const seat = houses.find((other) => other !== door && metres(door, other) < 6)!;
+    expect(metres(door, seat), "control: metres to the next house's door").toBeGreaterThan(4);
+    const outcomes = fightsWithABystander(60, { map, door, seat, elsewhere: houses.find((other) => metres(door, other) > 100)! });
+    expect(outcomes.filter((outcome) => outcome.joined).length, "control: joined in").toBeGreaterThan(0);
+    expect(outcomes.filter((outcome) => outcome.parted).length, "came over to part them").toBe(0);
+  });
+});
 
 describe("given two hundred fights, each in front of somebody who sits out beside it", () => {
   const outcomes = fightsWithABystander(200);
