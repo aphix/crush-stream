@@ -1,4 +1,4 @@
-import { detCos } from "../../kernel/physics-core.js";
+import { detCos, detSin } from "../../kernel/physics-core.js";
 import { clamp01 } from "../../kernel/scalar.ts";
 import { mix, unit } from "../scenery-field.ts";
 
@@ -37,8 +37,15 @@ const COVER = { rain: 0.85, storm: 1, fog: 0.6 } as const;
 const WIND = { calm: 0.1, breeze: 0.25, rain: 0.4, storm: 0.85, turns: 3 * HOUR } as const;
 /** How cold it is by the day (drawn) and by the hour, coldest at `at`. */
 const COLD = { base: 0.3, day: 0.5, night: 0.2, at: 5 * HOUR } as const;
-const SALT = { spell: 0x3c6ef372, wind: 0x510e527f, cold: 0x1f83d9ab } as const;
+const SALT = { spell: 0x3c6ef372, wind: 0x510e527f, cold: 0x1f83d9ab, stroke: 0x5be0cd19 } as const;
 const DRAW = { any: 1, lasts: 2, starts: 3, kind: 4, heavy: 5 } as const;
+
+/** Crowd seconds: a storm has one stroke of lightning or none in each turn of `every`, within its first `within`, so no two are nearer than the rest of a turn: no strobe. */
+const STROKE = { every: 9, within: 4, chance: 0.75 } as const;
+/** The farthest (m) from the city's middle a stroke falls. */
+export const STROKE_REACH = 3200;
+/** The nearest (m), and the farthest whose bolt is ever seen; the others light the clouds. */
+const STROKE_FAR = { least: 260, seen: 1100 } as const;
 
 const FORCED: Record<Exclude<WeatherChoice, "auto">, Omit<Weather, "cold">> = {
   clear: { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0.15, wet: 0 },
@@ -83,6 +90,24 @@ function addSpell(seed: number, stretch: number, minute: number, out: Weather): 
   out.cover = Math.max(out.cover, clouds * (isStorm ? COVER.storm : COVER.rain));
   out.wind = Math.max(out.wind, clouds * (isStorm ? WIND.storm : WIND.rain));
   out.wet = Math.max(out.wet, smooth(since / RAMP.fill) * smooth(1 + left / RAMP.dry));
+}
+
+/** A stroke of lightning: the crowd second it falls at, where (m), and whether its bolt is seen. */
+export type Stroke = { at: number; x: number; z: number; hasBolt: boolean };
+
+/** Whether a storm over the city of `seed` has a stroke in the turn that crowd second `seconds` is in, and `out` = it: the same on every machine. */
+export function strokeAt(seed: number, seconds: number, out: Stroke): boolean {
+  const turn = Math.floor(seconds / STROKE.every);
+  const key = mix(seed ^ SALT.stroke, turn);
+  if (unit(mix(key, DRAW.any)) >= STROKE.chance) return false;
+  const bearing = 2 * Math.PI * unit(mix(key, DRAW.kind));
+  // Most fall far off: the square of the draw.
+  const far = STROKE_REACH - (STROKE_REACH - STROKE_FAR.least) * unit(mix(key, DRAW.heavy)) ** 2;
+  out.at = turn * STROKE.every + STROKE.within * unit(mix(key, DRAW.starts));
+  out.x = far * detSin(bearing);
+  out.z = far * detCos(bearing);
+  out.hasBolt = far <= STROKE_FAR.seen;
+  return true;
 }
 
 /**

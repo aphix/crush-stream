@@ -1,6 +1,20 @@
 /** A recording stand-in for an AudioContext: nodes keep the values written to them and count their starts; nothing is heard. */
 export class FakeNode {
-  gain = { value: 1 };
+  /** A gain: the last value written or aimed at, and the most it was ever ramped to. */
+  gain = {
+    value: 1,
+    peak: 0,
+    setValueAtTime(value: number): void {
+      this.value = value;
+    },
+    linearRampToValueAtTime(value: number): void {
+      this.peak = Math.max(this.peak, value);
+      this.value = value;
+    },
+    setTargetAtTime(value: number): void {
+      this.value = value;
+    },
+  };
   frequency = { value: 350 };
   pan = { value: 0 };
   /** A source's rate: the last value written or aimed at. */
@@ -14,6 +28,8 @@ export class FakeNode {
   loop = false;
   buffer: { length: number; sampleRate: number } | null = null;
   started = 0;
+  /** The context's time it was last told to start at. */
+  startsAt = 0;
   stopped = 0;
   onended: (() => void) | null = null;
 
@@ -23,8 +39,9 @@ export class FakeNode {
 
   disconnect(): void {}
 
-  start(): void {
+  start(at = 0): void {
     this.started++;
+    this.startsAt = at;
   }
 
   stop(): void {
@@ -34,6 +51,7 @@ export class FakeNode {
 
 export class FakeContext {
   readonly nodes: FakeNode[] = [];
+  currentTime = 0;
   /** The audio buffers made, with their lengths: what the audio holds resident. */
   readonly buffers: { length: number; sampleRate: number }[] = [];
 

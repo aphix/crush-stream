@@ -679,7 +679,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
-    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm() });
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
@@ -921,6 +921,7 @@ export class CrashEngine extends EngineGarage {
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
       drawWeather: (now, map) => this.weatherArt.draw(now, map),
+      strikeLightning: (stroke) => this.weatherArt.strike(stroke),
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
@@ -2140,7 +2141,7 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
-      this.weatherArt.frame(wallDt * simRate, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
+      this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());

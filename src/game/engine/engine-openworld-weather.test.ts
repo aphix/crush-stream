@@ -5,7 +5,8 @@ import { CROWD_RESIDENTS, CROWD_SEED, newCrowd } from "../ai/civilians/civilian-
 import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import type { Weather, WeatherChoice } from "../world/openworld/weather.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldWeather } from "./engine-openworld-weather.ts";
 
 const FRAME = 1 / FRAME_HZ;
@@ -15,7 +16,12 @@ const map = buildFixtureMap();
 class Machine {
   readonly crowd: CivilianCrowd;
   readonly drawn: (Weather | null)[] = [];
-  readonly weather = new OpenWorldWeather((now) => this.drawn.push(now === null ? null : { ...now }));
+  /** Every stroke of lightning it was told of, and the crowd second it was told at. */
+  readonly strokes: (Stroke & { seen: number })[] = [];
+  readonly weather = new OpenWorldWeather(
+    (now) => void this.drawn.push(now === null ? null : { ...now }),
+    (stroke) => void this.strokes.push({ ...stroke, seen: this.seconds }),
+  );
   seconds = 1;
   private readonly isHost: boolean;
 
@@ -65,6 +71,39 @@ describe("given a player alone in the open world on a clear first morning", () =
     solo.weather.stop();
     expect(solo.drawn.filter((now) => now === null).length, "times it was taken down").toBe(1);
     expect(solo.drawn.at(-1), "the last word").toBe(null);
+  });
+});
+
+describe("given a thunderstorm a host picked and a guest of his", () => {
+  const MINUTES = 3;
+
+  // mutation: sed -i 's/this.stroke.at > before \&\& this.stroke.at <= this.seconds/this.stroke.at <= this.seconds/' src/game/engine/engine-openworld-weather.ts
+  it("when it goes on for three minutes, then both see the same strokes at the same crowd seconds, each once as it falls, none within five seconds of another", () => {
+    const host = new Machine(true);
+    const guest = new Machine(false);
+    host.run(2, "storm");
+    guest.crowd.hear(host.crowd.eventLog());
+    guest.run(2, null);
+    host.run(MINUTES * 60, "storm");
+    guest.run(MINUTES * 60, null);
+    const { strokes } = host;
+    expect(strokes.length, "strokes in three minutes").toBeGreaterThan(MINUTES * 3);
+    // The guest hears of the storm two seconds late, so his first stroke may be the host's second.
+    const from = guest.strokes[0]!.at;
+    expect(firstMismatch(guest.strokes.map((stroke) => [stroke.at, stroke.x, stroke.z]).flat(), strokes.filter((stroke) => stroke.at >= from).map((stroke) => [stroke.at, stroke.x, stroke.z]).flat()), "the guest's strokes against the host's").toBeUndefined();
+    for (const [index, stroke] of strokes.entries()) {
+      expect(stroke.seen - stroke.at, `stroke ${index}: seconds late`).toBeLessThan(2 * FRAME);
+      if (index > 0) expect(stroke.at - strokes[index - 1]!.at, `stroke ${index}: seconds after the one before`).toBeGreaterThan(5 - 1e-6);
+    }
+  });
+
+  // mutation: sed -i 's/this.now.storm < STORM_BREAKS || this.seconds - before > JUMP_S/this.seconds - before > JUMP_S/' src/game/engine/engine-openworld-weather.ts
+  it("when it only rains, or is foggy or clear, then there is no lightning", () => {
+    for (const choice of ["rain", "fog", "clear", "auto"] as const) {
+      const solo = new Machine(true);
+      solo.run(40, choice);
+      expect(solo.strokes, `strokes under ${choice}`).toHaveLength(0);
+    }
   });
 });
 

@@ -107,7 +107,7 @@ export class GameAudio {
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
   private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
-  private ambient: Pick<AmbientBed, "set" | "setRain" | "frame" | "dispose"> | null = null;
+  private ambient: Pick<AmbientBed, "set" | "setRain" | "thunder" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
@@ -389,6 +389,11 @@ export class GameAudio {
     const context = this.context;
     if (!context || !this.ui || !this.uiBudget.take(context.currentTime, 1, UI_LIFE_S)) return;
     this.ui.play(name);
+  }
+
+  /** Lightning struck `distance` m off: its thunder comes when its sound does (`AmbientBed.thunder`). */
+  thunder(distance: number): void {
+    this.ambient?.thunder(distance);
   }
 
   /** A gunshot: one short noise burst through a band-pass. */

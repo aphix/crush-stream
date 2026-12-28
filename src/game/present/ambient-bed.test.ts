@@ -282,6 +282,26 @@ describe("given an AmbientBed on a recording context", () => {
     expect(cheer.gain.value, "faded").toBeLessThan(0.1 * open);
   });
 
+  // mutation: sed -i 's/^    const at = this.ctx.currentTime + distance \/ SOUND_MS;/    const at = this.ctx.currentTime;/' src/game/present/ambient-bed.ts
+  it("when lightning strikes 343 m and 3,087 m off, then its thunder starts one second and nine seconds later, louder and with a crack from the near one, and holds no new buffer", async () => {
+    const { fake, bed } = await loadedBed("openworld", 12);
+    const built = fake.buffers.length;
+    const heard = (distance: number): { starts: number[]; peak: number } => {
+      const before = fake.nodes.length;
+      bed.thunder(distance);
+      const made = fake.nodes.slice(before);
+      return { starts: made.filter((node) => node.started > 0).map((node) => node.startsAt), peak: Math.max(...made.map((node) => node.gain.peak)) };
+    };
+    const near = heard(343);
+    const far = heard(9 * 343);
+    expect(Math.min(...near.starts), "the near one's first clap (s)").toBeCloseTo(1, 6);
+    expect(Math.min(...far.starts), "the far one's (s)").toBeCloseTo(9, 6);
+    expect(near.starts.length, "claps of the near one: a growl, its roll and a crack").toBe(3);
+    expect(far.starts.length, "of the far one").toBe(2);
+    expect(near.peak, "the near one is louder").toBeGreaterThan(2 * far.peak);
+    expect(fake.buffers.length, "no buffer made for it").toBe(built);
+  });
+
   it("when a layer's target falls to nothing, then its sources stop, and when it comes back they start again from the kept buffers without a render", async () => {
     const { fake, bed } = await loadedBed("city", 0);
     const running = fake.loopsStarted();

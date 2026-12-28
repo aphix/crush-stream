@@ -15,18 +15,19 @@ stubBrowser();
 const map = buildOpenWorldMap(layOutLots());
 const COURSE_FOG = 0.0016;
 const LAMPS = [0, 40].map((x) => ({ prefab: PREFAB.acornLamp, x, y: 0, z: 0, yaw: 0, sx: 1, sy: 1, sz: 1 }));
-const FRAME = [1 / FRAME_HZ, "high", 720, false, null] as const;
+const FRAME = [1 / FRAME_HZ, 1 / FRAME_HZ, "high", 720, false, null] as const;
 
-/** The weather's drawing in a scene of its own. */
-function city() {
+/** The weather's drawing in a scene of its own. `calm`: the player's system asks for less motion. */
+function city(calm = false) {
   const scene = new THREE.Scene();
   const stage = new WorldStage(scene);
   const camera = new THREE.PerspectiveCamera();
   const empty = scene.children.length;
   scene.fog = new THREE.FogExp2(0xffffff, COURSE_FOG);
   const view = new ViewDistance(camera, scene);
-  const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {} });
-  return { scene, stage, camera, view, weather, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
+  const thunder: number[] = [];
+  const weather = new EngineWeather({ scene, stage, camera, view, gpu: false, placed: () => LAMPS, queueWarm: () => {}, thunder: (distance) => void thunder.push(distance), reduceMotion: () => calm });
+  return { scene, stage, camera, view, weather, thunder, pick: (choice: WeatherChoice) => weather.draw(weatherAt(1, 0, choice, newWeather()), map), added: () => scene.children.slice(empty) };
 }
 
 describe("given the city's weather as the engine draws it", () => {
@@ -93,6 +94,46 @@ describe("given the city's weather as the engine draws it", () => {
     expect(glowing()[0]!.geometry.drawRange.count, "lamps that glow").toBe(LAMPS.length);
     pick("clear");
     expect(glowing(), "at midnight, clear").toHaveLength(0);
+  });
+
+  /** The light over the city (its hemisphere's) on each frame of the second after a stroke at (x, 0), and whether a bolt was in the picture. */
+  function struck(x: number, hasBolt: boolean, calm = false) {
+    const { weather, stage, pick, added, thunder } = city(calm);
+    stage.setDayHour(0);
+    pick("storm");
+    const dark = stage["hemi"].intensity;
+    const shown = (): number => added().filter((object) => object.visible).length;
+    const without = shown();
+    weather.strike({ at: 0, x, z: 0, hasBolt });
+    const light = [stage["hemi"].intensity - dark];
+    const bolts = [shown() - without];
+    for (let frame = 0; frame < FRAME_HZ; frame++) {
+      weather.frame(...FRAME);
+      light.push(stage["hemi"].intensity - dark);
+      bolts.push(shown() - without);
+    }
+    return { light, bolts, thunder };
+  }
+
+  // mutation: sed -i 's/^    if (this.flash > 0) this.fade(wallDt);/    void 0;/' src/game/engine/engine-weather.ts
+  it("when lightning strikes near, then the night is lit in one pulse that only fades and is gone within 0.7 s, with one bolt in the picture as long; its thunder is sent for with how far off it was", () => {
+    const { light, bolts, thunder } = struck(400, true);
+    expect(light[0]!, "the light at the stroke").toBeGreaterThan(1);
+    for (let frame = 1; frame < light.length; frame++) expect(light[frame]!, `frame ${frame} is no brighter than the one before`).toBeLessThanOrEqual(light[frame - 1]!);
+    const gone = Math.round(0.7 * FRAME_HZ);
+    expect(light[gone], "after 0.7 s").toBe(0);
+    expect(bolts[0], "bolts at the stroke").toBe(1);
+    expect(bolts[gone], "bolts after it").toBe(0);
+    expect(thunder, "thunder sent for").toEqual([400]);
+  });
+
+  // mutation: sed -i 's/ \* (this.host.reduceMotion() ? FAINT_FLASH : 1)//' src/game/engine/engine-weather.ts
+  it("when it strikes far off, then the flash is weaker and no bolt shows; with less motion asked for, a flash is a third at most", () => {
+    const near = struck(400, true).light[0]!;
+    const far = struck(3000, false);
+    expect(far.light[0]!, "a far stroke's light").toBeLessThan(0.5 * near);
+    expect(Math.max(...far.bolts), "bolts").toBe(0);
+    expect(struck(400, true, true).light[0]!, "with less motion").toBeLessThan(near / 3);
   });
 
   // mutation: sed -i 's/^      this.dropArt();/      void 0;/' src/game/engine/engine-weather.ts

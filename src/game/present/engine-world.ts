@@ -326,12 +326,18 @@ export function courseDay(light: Daylight | null, sky?: string): Day {
 
 /** What a closed cloud deck takes of each light (shares), and how far it grays the sky and the light's colours. */
 const OVERCAST = { gray: 0.85, sky: 0.3, sun: 0.92, hemi: 0.2, fill: 0.5, env: 0.35 } as const;
+/** What a thunderstorm takes besides. */
+const STORM_DARK = { sky: 0.38, sun: 0.04, hemi: 0.3, fill: 0.25, env: 0.3 } as const;
+/** What a full flash of lightning adds to the sky's colour (linear), and to the light it sheds. */
+const FLASH_SKY = [0.5, 0.56, 0.72] as const;
+const FLASH_LIGHT = 3;
+const FLASH_COLOUR = new THREE.Color(0xcfdcff);
 /** The deck's gray by a colour's own brightness: a little blue. */
 const CLOUD_TINT = [0.94, 1, 1.07] as const;
 const _cloud = new THREE.Color();
 
 /** Tells the dome `share` through its setter `name`. shortcut: by name, for the dome may not have them yet; call them directly once `SkyDome` does. */
-function tellSky(sky: object, name: "setCover" | "setFog", share: number): void {
+function tellSky(sky: object, name: "setCover" | "setFog" | "setFlash", share: number): void {
   const setter: unknown = Reflect.get(sky, name);
   if (typeof setter === "function") Reflect.apply(setter, sky, [share]);
 }
@@ -395,6 +401,8 @@ export class WorldStage {
   wet = false;
   /** The open world's weather as drawn now (`setWeather`), null outside it. */
   private weather: Weather | null = null;
+  /** How bright lightning lights the city now (0 to 1). */
+  private flash = 0;
   /** Share of the full DAY → NIGHT darkening that night applies (sky, ambient, sun, fill, env, smoke). At 1 the
    * owner found night too dark; 0.62–0.83 is the agreed range. The lamp heads always glow at full night strength. */
   nightDepth = 0.72;
@@ -464,7 +472,7 @@ export class WorldStage {
 
   /** What the clouds leave of a light (0 to 1). */
   private under(light: Exclude<keyof typeof OVERCAST, "gray">): number {
-    return this.weather === null ? 1 : 1 - OVERCAST[light] * this.weather.cover;
+    return this.weather === null ? 1 : 1 - OVERCAST[light] * this.weather.cover - STORM_DARK[light] * this.weather.storm;
   }
 
   /** `colour` grayed as the clouds close. */
@@ -644,6 +652,13 @@ export class WorldStage {
     this.apply();
   }
 
+  /** Lightning's light over the city, 0 to 1. */
+  setFlash(strength: number): void {
+    this.flash = strength;
+    tellSky(this.sky, "setFlash", strength);
+    this.apply();
+  }
+
   /** A knocked-over pole's light pool goes out with it. */
   syncPools(poles: readonly { group: THREE.Group; intact: boolean }[]): void {
     if (!this.night) return;
@@ -700,6 +715,7 @@ export class WorldStage {
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
     this.clouded(sky);
     sky.multiplyScalar(this.under("sky"));
+    if (this.flash > 0) sky.setRGB(sky.r + this.flash * FLASH_SKY[0], sky.g + this.flash * FLASH_SKY[1], sky.b + this.flash * FLASH_SKY[2]);
     this.haze.copy(sky);
     this.scene.fog?.color.copy(sky);
     this.sky.setHaze(sky);
@@ -711,6 +727,10 @@ export class WorldStage {
     mixHex(this.fill.color, day.fill[0], NIGHT.fill[0], k, SUNSET.fill[0], warm);
     this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k) * this.under("fill");
     this.clouded(this.hemi.color);
+    if (this.flash > 0) {
+      this.hemi.intensity += FLASH_LIGHT * this.flash;
+      this.hemi.color.lerp(FLASH_COLOUR, this.flash);
+    }
     this.clouded(this.fill.color);
     if (this.scene.environment) this.scene.environmentIntensity = this.envIntensity;
     const lamps = this.lamps;
