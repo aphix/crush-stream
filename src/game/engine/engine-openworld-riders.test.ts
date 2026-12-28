@@ -2,20 +2,17 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { outSubject } from "../ai/civilians/civilian-events.ts";
-import { ageOf } from "../ai/civilians/civilian-state.ts";
-import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
-import { isFreePerson } from "../ai/civilians/society-reactions.ts";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { blankStrike, stood } from "../scenes/figure-strike.ts";
 import { blankEjection, type Ejection } from "../vehicle/ejection.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
+import { freshCity, somebodies, tripCar } from "./openworld-street.test-util.ts";
 
-/** Seconds the traffic needs to stand its first cars, and the longest until one of them sets out about town. */
-const SETTLE_S = 3;
+/** The longest (s) until one of the traffic's cars sets out about town. */
 const SETS_OUT_WITHIN_S = 120;
 /** How far (m) ahead of the player's own car, in its lane, the car with people in it is stood. */
 const AHEAD_M = 9;
-const GROWN_UP = 18;
 /** The people of a sedan's four seats leave it within this long (s) once it stands. */
 const ALL_OUT_S = 4;
 
@@ -27,36 +24,14 @@ const people = () => world().people;
 
 beforeAll(async () => {
   rig = await OnFootRig.boot("#scene=openworld&seed=beef");
-  rig.run(SETTLE_S);
 });
-beforeEach(() => rig.freshAtWheel());
+beforeEach(() => freshCity(rig));
 afterAll(() => rig.dispose());
 
-/** `count` free grown-ups nobody sees. */
-function somebodies(count: number): number[] {
-  const { state, poses } = crowd();
-  const found: number[] = [];
-  for (let resident = 0; resident < state.capacity && found.length < count; resident++) {
-    if (isFreePerson(state, resident) && poses.shown[resident] === 0 && ageOf(state, resident, 0) >= GROWN_UP && !isOutOfCar(state, resident, crowd().crowdSeconds)) found.push(resident);
-  }
-  expect(found, "free people").toHaveLength(count);
-  return found;
-}
-
-/** A resident's car on a trip, stood ahead of the player's own, with `count` people in its first seats: whoever once got out of it is in it no more. */
+/** A resident's car on a trip, stood ahead of the player's own, with `count` people in its first seats. */
 function carWith(count: number): { id: number; inside: number[] } {
-  const inside = somebodies(count);
-  const own = rig.cars()[0]!.group;
-  const { index } = traffic().spawnDrivenCar(inside[0]!, traffic().nearestSpot(own.position.x, own.position.z), traffic().nearestSpot(own.position.x + 80, own.position.z))!;
-  const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
-  rig.cars()[index]!.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
-  const gone = new Set<number>();
-  people().at = (owner, seat) => {
-    const who = owner === inside[0] ? (inside[seat] ?? -1) : -1;
-    if (who >= 0 && isOutOfCar(crowd().state, who, crowd().crowdSeconds)) gone.add(who);
-    return gone.has(who) ? -1 : who;
-  };
-  people().note(traffic());
+  const inside = somebodies(rig, count);
+  const index = tripCar(rig, inside, AHEAD_M);
   expect(inside.map((_, seat) => people().occupantAt(index, seat)).join(), "control: they sit in it").toBe(inside.join());
   return { id: index, inside };
 }

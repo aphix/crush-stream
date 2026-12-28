@@ -9,6 +9,7 @@ import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { packSeats, readSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -117,7 +118,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     }
   });
 
-  // mutation: sed -i 's/ \&\& !isOutOfCar(state, resident, tick \/ DECISION_HZ);/;/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/ \&\& isUnseenAtHome(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;/ ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when one who drives about town is put out on the host, then the wheel is nobody's on both machines at once, and she is on the street on both", () => {
     for (let car = 0; car < ABOUT; car++) parked.add(FIRST_POOL + car);
     let seconds = host.crowd.crowdSeconds;
@@ -133,6 +134,19 @@ describe("given a host's city and a guest's, and one who joins later", () => {
       expect(one.people.occupantAt(FIRST_POOL, SEAT_DRIVER), `the ${who}'s wheel`).toBe(-1);
       expect(one.crowd.poses.shown[driver], `she is seen by the ${who}`).toBe(1);
     }
+  });
+
+  // mutation: sed -i '/^  return shown/s/ \&\& tick >= state.outOfCars.untilTick\[resident\]!;/;/' src/game/ai/civilians/society-aboard.ts
+  it("when one who drives about town falls out of the car between two ticks of the rows, then the wheel is nobody's at once, though she is drawn nowhere", () => {
+    const car = FIRST_POOL + 1;
+    host.crowd.step(host.crowd.crowdSeconds + 0.2, [], true);
+    const driver = host.people.occupantAt(car, SEAT_DRIVER);
+    expect(driver, "control: somebody drives it").toBeGreaterThanOrEqual(0);
+    const { doorX, doorZ } = map.places[host.crowd.state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!]!;
+    host.crowd.putOut(driver, OUT_HOW.fell, { x: doorX, y: 0, z: doorZ }, { x: 1, z: 0 });
+    host.crowd.fellOut(driver, felled(driver, doorX, 0, doorZ, 1, 0, blankStrike()), false);
+    expect(host.crowd.poses.shown[driver], "drawn on her feet").toBe(0);
+    expect(host.people.occupantAt(car, SEAT_DRIVER), "at the wheel").toBe(-1);
   });
 });
 
