@@ -35,7 +35,7 @@ function takeIn(state: CityState, resident: number, tick: number): void {
 }
 
 describe("given people taken in by the police one after another", () => {
-  // mutation: sed -i 's/ || (intAt(state, resident, RESIDENT_INT.flags) \& FLAG.custody) === 0 || isAway(state, resident)) return false;/) return false;/' src/game/ai/civilians/society-custody.ts
+  // mutation: sed -i 's/ || (intAt(state, resident, RESIDENT_INT.flags) \& (FLAG.custody | FLAG.hurt)) !== FLAG.custody || isAway(state, resident)) return false;/) return false;/' src/game/ai/civilians/society-custody.ts
   it("when one is asked about, then she is held from her arrest until she is let out, in a cell for as long, and nobody else is", () => {
     const { state, tick, people } = wanted(2);
     const [taken, free] = people as [number, number];
