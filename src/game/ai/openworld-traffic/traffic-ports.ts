@@ -43,6 +43,8 @@ export type TrafficPorts = {
   groundAt(x: number, z: number): number;
   /** Puts car `id` away: hidden, still, and not simulated. */
   putAway(id: number): void;
+  /** Kerb car `from` drives on as car `to` of the pool, in its place: whoever sits in it or fights for its wheel goes with it. */
+  carBecomes(from: number, to: number): void;
   /** Car `id` is simulated again (a car put away is not): called when traffic lets go of the pool for good, so a scene that reuses the car finds it running. */
   release(id: number): void;
   /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already: new meshes, materials and buffers, so only as traffic starts. */

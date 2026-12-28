@@ -33,7 +33,7 @@ export const DOG = {
   /** When it does its business on the walk it is on (`NEVER_TICK`: not this time). */
   messTick: 22,
 } as const;
-const DOG_INTS = Object.keys(DOG).length;
+export const DOG_INTS = Object.keys(DOG).length;
 
 /** An owner that is nobody: a stray's. */
 export const STREET = -1;

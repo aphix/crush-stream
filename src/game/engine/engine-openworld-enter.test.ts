@@ -8,6 +8,7 @@ import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { doorSpot } from "./onfoot-doors.ts";
 import { aboutCar, freshCity } from "./openworld-street.test-util.ts";
 import { CALM, TIMID } from "./openworld-wheel.test-util.ts";
 
@@ -21,6 +22,8 @@ const DRIVE_S = 2;
 const DROVE_OFF_M = 3;
 /** How far (m) behind his own car the traffic's car on a trip stands in the row that holds Enter. */
 const TRIP_CAR_BEHIND_M = 5.5;
+/** A resident's empty car counts as this much (m) farther than one of nobody's. */
+const OWNED_FARTHER_M = 1000;
 
 describe("given the real engine in the open world, its player out of his car with a kerb car near", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
@@ -35,7 +38,9 @@ describe("given the real engine in the open world, its player out of his car wit
     for (let index = 1; index < rig.cars().length; index++) {
       const car = rig.cars()[index]!;
       if (!world().canEnter(index) || !car.group.visible) continue;
-      const gap = hypot2(car.group.position.x - own.group.position.x, car.group.position.z - own.group.position.z);
+      // One of nobody's first: a resident may get into hers and drive off while he walks to it.
+      const hers = world()["traffic"]!.cityOwnerOf(index) >= 0 ? OWNED_FARTHER_M : 0;
+      const gap = hers + hypot2(car.group.position.x - own.group.position.x, car.group.position.z - own.group.position.z);
       if (gap >= bestGap) continue;
       bestGap = gap;
       best = index;
@@ -96,7 +101,10 @@ describe("given the real engine in the open world, its player out of his car wit
       const own = rig.cars()[0]!.group.position;
       rig.place(held, own.x - TRIP_CAR_BEHIND_M, own.z);
       rig.getOut();
-      rig.walkToDoor(rig.cars()[held]!);
+      // At the driver's door itself: a walk ends anywhere within 1.3 m of it, and one who stands nearer the rear door gets in there.
+      const door = doorSpot(rig.cars()[held]!, new THREE.Vector3());
+      rig.standAt(door.x, door.z, 0, door.y);
+      rig.run(0.2);
       Object.assign(nerve, TIMID);
       rig.press("Enter");
       rig.run(1.5);
@@ -116,10 +124,11 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.walkToDoor(rig.cars()[target]!);
     rig.press("Enter");
     rig.run(1);
-    expect(rig.engine["seat"].carIndex, "control: he sits in it").toBe(target);
+    const place = () => `${rig.phase()}, seat ${rig.engine["desk"].mySeat()} of car ${rig.engine["desk"].myCar()}, drives car ${rig.engine["race"].self}`;
+    expect(place(), "control: he is at its wheel").toBe(`inCar, seat ${SEAT_DRIVER} of car ${target}, drives car ${target}`);
     rig.run(MINUTE_S);
     const car = rig.cars()[target]!;
-    expect(car.group.visible && !car.stored, "still on the street, not put away").toBe(true);
+    expect(car.group.visible && !car.stored, `still on the street, not put away (${place()})`).toBe(true);
     const before = car.group.position.clone();
     rig.hold("KeyW", DRIVE_S);
     expect(hypot2(car.group.position.x - before.x, car.group.position.z - before.z), "he drove it off").toBeGreaterThan(DROVE_OFF_M);

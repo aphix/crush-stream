@@ -67,27 +67,47 @@ export function FullscreenButton({ className }: { className?: string }) {
   );
 }
 
-/** Whether this browser can go fullscreen at all (not iPhone Safari): the strip makes room for the button only where it will be drawn. */
-function useFullscreenAvailable(): boolean {
-  return useSyncExternalStore(subscribeFullscreen, fullscreenEnabled, () => false);
+/** Opened from the home screen, where the page has the whole screen already. */
+function isInstalled(): boolean {
+  return matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches;
+}
+
+/** Whether the corner has a fullscreen button: where the browser can go fullscreen, and where it can't (on an iPad every one but Safari, on an iPhone all) but the home screen can. */
+function hasFullscreenCorner(): boolean {
+  return fullscreenEnabled() || !isInstalled();
+}
+
+/** Whether the corner's fullscreen button is drawn: the strip makes room for it only then. */
+function useFullscreenCorner(): boolean {
+  return useSyncExternalStore(subscribeFullscreen, hasFullscreenCorner, () => false);
 }
 
 /**
  * The phone's fullscreen toggle, the top-right corner of every screen (a menu, a bench page, a race): 48 px, icon and caption like the strip's
- * buttons, never behind a menu. A tap enters or leaves fullscreen; absent where the browser can't.
+ * buttons, never behind a menu. A tap enters or leaves fullscreen; where the browser can't, it says how to get it from the home screen.
  */
 export function PhoneFullscreenButton() {
-  const enabled = useFullscreenAvailable();
+  const shown = useFullscreenCorner();
   const on = useSyncExternalStore(subscribeFullscreen, inFullscreen, () => false);
-  if (!enabled) return null;
+  const [told, setTold] = useState(false);
+  if (!shown) return null;
+  const tap = (): void => {
+    if (fullscreenEnabled()) toggleFullscreen();
+    else setTold(!told);
+  };
   const label = on ? "Exit fullscreen" : "Fullscreen";
   return (
     <div className="pointer-events-none absolute hud-top hud-right z-20">
       {/* Out of fullscreen, on a phone on its side, the button says its word (a pill): nobody has to guess what the corner icon is, and a browser that dropped fullscreen shows it again this plainly. */}
-      <Button variant="ghost" className={cn(ZONE, STRIP_BUTTON, "pointer-events-auto gap-1.5 [&_svg]:size-6", !on && FULLSCREEN_PILL)} data-touch-control="fullscreen" data-keep-idle aria-label={label} aria-pressed={on} title={label} onClick={toggleFullscreen}>
+      <Button variant="ghost" className={cn(ZONE, STRIP_BUTTON, "pointer-events-auto gap-1.5 [&_svg]:size-6", !on && FULLSCREEN_PILL)} data-touch-control="fullscreen" data-keep-idle aria-label={label} aria-pressed={on} title={label} onClick={tap}>
         {on ? <Minimize /> : <Maximize />}
         {on ? null : <span className="hidden font-display text-sm font-semibold uppercase tracking-wider phone-landscape:inline">Fullscreen</span>}
       </Button>
+      {told ? (
+        <p role="status" className="absolute right-0 top-full mt-2 w-64 rounded-md bg-surface/95 p-3 text-sm text-fg">
+          This browser has no full screen. Tap Share, then Add to Home Screen, and open the game from there. On an iPad, Safari has a full screen too.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -117,7 +137,7 @@ const STRIP_ROOM_PILL = "mr-14 phone-landscape:mr-[9.25rem]";
  * run them: the race's pause and respawn, look back. Capped at 62 % of the screen, so a portrait phone wraps it to a second row.
  */
 function TopStrip({ state, engine }: Pick<HudProps, "state" | "engine">) {
-  const fullscreen = useFullscreenAvailable();
+  const fullscreen = useFullscreenCorner();
   const fullscreenOn = useSyncExternalStore(subscribeFullscreen, inFullscreen, () => false);
   const race = state.race;
   const driving = state.seat === "drive";

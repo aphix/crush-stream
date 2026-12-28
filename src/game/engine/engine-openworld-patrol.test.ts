@@ -74,6 +74,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
       layOnGround(car);
       w.dress(car);
     },
+    carBecomes: () => {},
     putAway: (id) => {
       const car = w.live()[id]!;
       car.stored = true;
