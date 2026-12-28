@@ -213,7 +213,7 @@ describe("given him on foot with something in his hand who lets go of it", () =>
       withThing(HELD.can);
       const { touch } = rig.engine;
       if (button === PAD_BUTTON.lt) touch.held |= 1 << button;
-      else touch.tapped |= 1 << button;
+      else rig.tapPad(button, 0);
       rig.run(2 * FRAME);
       touch.held = 0;
       expect(hands().held, `in his hand after button ${button}`).toBe(HELD.none);

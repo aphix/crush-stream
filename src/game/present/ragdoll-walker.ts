@@ -11,7 +11,7 @@ import { joinUp } from "./ragdoll-joints.ts";
 import { chooseRoute, GETUP_ROUTES, type GetUpRoute, smooth, STAGE, stageAt, standingBearing } from "./walker-getup.ts";
 import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
-import { EDGE_DROP, WALK_STEP, WalkFloor } from "./walker-floor.ts";
+import { EDGE_DROP, TORSO_HEIGHT, WALK_STEP, WalkFloor } from "./walker-floor.ts";
 import { Leap } from "./walker-leap.ts";
 import { HANDS, HIPS, LEAP_END } from "./walker-leap-moves.ts";
 import { LeapPose } from "./walker-leap-pose.ts";
@@ -300,6 +300,7 @@ export class Walker {
     this.touchAgain();
     if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
+    this.leaping = false;
     this.limbsPass(false);
     this.strength = 0;
     this.downFor = 0;
@@ -499,7 +500,7 @@ export class Walker {
     // What stands up beside him on a car is its own cabin, which keeps him from nothing.
     const onCar = this.floor.perch !== null;
     // A car or a crate stands where the floor he knows ends: he walks on onto it.
-    if (this.perches(x, z, yaw, this.floor.level + WALK_STEP, onCar) !== NO_FLOOR) return;
+    if (this.perches(x, z, yaw, this.floor.level + WALK_STEP, onCar ? this.floor.level : NO_FLOOR) !== NO_FLOOR) return;
     if (!onCar && this.keptFrom(x, z)) {
       this.loco.speed = this.loco.accel = 0;
       return;
@@ -516,13 +517,14 @@ export class Walker {
     return this.reach.sweep(fromX, this.floor.level + WALK_STEP + 2 * SHIN, fromZ, 0, SHIN, SHIN, SHIN, x - fromX, 0, z - fromZ) < 1;
   }
 
-  /** The top (m) of something the walk does not know (a car, a crate) that holds his feet at (x, z), facing `yaw`, under height `from`: its tops are his floor from here. `NO_FLOOR` where nothing does. `feet`: his heel or his toe on it is enough. */
-  private perches(x: number, z: number, yaw: number, from: number, feet: boolean): number {
+  /** The top (m) of something the walk does not know (a car, a crate) that holds his feet at (x, z), facing `yaw`, under height `from`: its tops are his floor from here. `NO_FLOOR` where nothing does. With his soles at height `soles` his heel or his toe on it is enough, no more than a step over them: a bench he only stands at is not under him. */
+  private perches(x: number, z: number, yaw: number, from: number, soles: number): number {
     this.floor.perch = null;
     const to = Math.max(this.floor.level - EDGE_DROP, this.floor.under(x, z) + SAME_FLOOR);
-    const top = feet ? this.reach.footing(x, z, yaw, from, to) : this.reach.top(x, z, from, to);
-    if (!Number.isFinite(top)) return NO_FLOOR;
-    this.floor.perch = this.reach;
+    let top = this.reach.top(x, z, from, to);
+    if (top === Infinity) top = NO_FLOOR;
+    if (soles + WALK_STEP > to) top = Math.max(top, this.reach.footing(x, z, yaw, soles + WALK_STEP, to));
+    if (top !== NO_FLOOR) this.floor.perch = this.reach;
     return top;
   }
 
@@ -704,7 +706,7 @@ export class Walker {
     this.hopUp = 0;
     this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
-    const held = this.perches(at.x, at.z, yaw, at.y - HIPS, true);
+    const held = this.perches(at.x, at.z, yaw, at.y - HIPS, at.y - TORSO_HEIGHT);
     if (held !== NO_FLOOR) this.floor.reset(at.x, at.y, at.z, held);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;

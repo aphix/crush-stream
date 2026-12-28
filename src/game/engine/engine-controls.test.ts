@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pressTouchButton, releaseTouchButton } from "../hud/touch-scheme.ts";
 import { DRIVE_KEYS } from "../vehicle/drive-input.ts";
 import { FOOT_TOUCH, PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { pressKey } from "./engine-headless.test-util.ts";
 import { SCENE_KEY_BINDINGS, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
-import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { FRAME, holdPad, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LETTERS = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (letter) => `Key${letter}`);
 /** The keys the last scheme had for the cable, the look back and the camera. */
@@ -84,18 +85,22 @@ function key(code: string): string[] {
   return polled();
 }
 
-/** Button `button` of a pad goes down; `held`: it stays down, as the reel and the look back are read. */
-function pad(button: number, held = false): string[] {
+/** Button `button` of a pad goes down for a poll, after one that saw it up. */
+function pad(button: number): string[] {
+  polled();
   fired.clear();
-  if (held) rig.engine.touch.held = 1 << button;
-  else rig.engine.touch.tapped = 1 << button;
-  return polled();
+  holdPad(button);
+  const did = polled();
+  holdPad(null);
+  return did;
 }
 
-/** A finger goes down on the touch button that raises `button`. */
-function touch(button: number): string[] {
+/** A finger goes down on the touch button that raises `button`; `quick`: and is off it again before the poll. */
+function touch(button: number, quick = false): string[] {
+  polled();
   fired.clear();
-  rig.engine.touch.held = 1 << button;
+  pressTouchButton(rig.engine.touch, button);
+  if (quick) releaseTouchButton(rig.engine.touch, button);
   return polled();
 }
 
@@ -163,10 +168,9 @@ describe("given a pad, in the open world", () => {
   // mutation: sed -i 's/^const INTERACT_BUTTON = 1 << PAD_BUTTON.west;/const INTERACT_BUTTON = 1 << PAD_BUTTON.east;/' src/game/engine/engine-onfoot.ts
   it("when he is out of the car, then X uses, B lets go, RB jumps, View is the camera, and D-pad right reels and does nothing else; at the wheel B is the camera", () => {
     into("on foot with a cable out");
-    expect([pad(PAD_BUTTON.west), pad(PAD_BUTTON.east), pad(PAD_BUTTON.rb), pad(PAD_BUTTON.back), pad(PAD_BUTTON.right), pad(PAD_BUTTON.left)]).toEqual([["use"], ["let go"], ["jump"], ["view"], [], ["cut"]]);
-    expect(pad(PAD_BUTTON.right, true), "D-pad right held").toEqual(["reel"]);
+    expect([pad(PAD_BUTTON.west), pad(PAD_BUTTON.east), pad(PAD_BUTTON.rb), pad(PAD_BUTTON.back), pad(PAD_BUTTON.right), pad(PAD_BUTTON.left)]).toEqual([["use"], ["let go"], ["jump"], ["view"], ["reel"], ["cut"]]);
     into("at the wheel with a cable out");
-    expect([pad(PAD_BUTTON.right, true), pad(PAD_BUTTON.left), pad(PAD_BUTTON.east), pad(PAD_BUTTON.r3, true)]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
+    expect([pad(PAD_BUTTON.right), pad(PAD_BUTTON.left), pad(PAD_BUTTON.east), pad(PAD_BUTTON.r3)]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
   });
 });
 
@@ -175,7 +179,14 @@ describe("given the touch buttons he has out of the car", () => {
   it("when each is tapped with a cable out, then it does its own job alone", () => {
     into("on foot with a cable out");
     const { act, weapon, letGo, view, reel, cut, jump } = FOOT_TOUCH;
-    expect([act, weapon, letGo, view, reel, cut, jump].map(touch)).toEqual([["use"], ["weapon"], ["let go"], ["view"], ["reel"], ["cut"], ["jump"]]);
+    expect([act, weapon, letGo, view, reel, cut, jump].map((button) => touch(button))).toEqual([["use"], ["weapon"], ["let go"], ["view"], ["reel"], ["cut"], ["jump"]]);
     expect(new Set(Object.values(FOOT_TOUCH)).size, "buttons with a bit of their own").toBe(Object.keys(FOOT_TOUCH).length);
+  });
+
+  // mutation: sed -i 's/^  out.touched = out.pressed \& (t.held | t.tapped);/  out.touched = out.pressed \& t.held;/' src/game/vehicle/gamepad.ts
+  it("when the finger is off each again before the frame reads it, then it does that same job, not the one the pad's button of that bit has; only the reel wants holding", () => {
+    into("on foot with a cable out");
+    const { act, weapon, letGo, view, reel, cut, jump } = FOOT_TOUCH;
+    expect([act, weapon, letGo, view, reel, cut, jump].map((button) => touch(button, true))).toEqual([["use"], ["weapon"], ["let go"], ["view"], [], ["cut"], ["jump"]]);
   });
 });

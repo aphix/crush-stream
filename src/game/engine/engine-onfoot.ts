@@ -311,7 +311,11 @@ export class OnFootDirector {
 
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
-    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) this.standOut(x, z, 0, this.flow.car);
+    if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) {
+      this.standOut(x, z, 0, this.flow.car);
+      // Pulled out of his car he had no body yet as the law took him, and nobody gets up from a rolling or a boxed-in seat by himself (`getOut`): on the street he does.
+      if (!this.ride.waiting) this.giveUpSeat();
+    }
     this.steer.lead(x, z);
   }
 
@@ -474,24 +478,22 @@ export class OnFootDirector {
     if (!walker.jump()) walker.ask();
   }
 
-  /** Whether the let-go control is among the buttons `pressed`: the pad's B or the touch strip's own. */
-  lettingGo(pressed: number): boolean {
-    const touched = this.host.touch.held;
+  /** Whether the let-go control is among the buttons `pressed`, `touched` of them by a finger: the pad's B or the touch strip's own. */
+  lettingGo(pressed: number, touched: number): boolean {
     return (pressed & ~touched & LET_GO_BUTTON) !== 0 || (pressed & touched & TOUCH_LET_GO_BUTTON) !== 0;
   }
 
-  /** The pad buttons that went down this poll: true when none is left for the seat (the control, and on foot the seat's buttons). */
-  padPress(pressed: number): boolean {
+  /** The pad buttons that went down this poll, `touched` of them raised by a finger on the touch strip: true when none is left for the seat (the control, and on foot the seat's buttons). */
+  padPress(pressed: number, touched: number): boolean {
     if (!this.host.available()) return false;
-    // The poll has already consumed the touch pad's `tapped`: only a finger still down marks a press as the touch strip's.
-    const byTouch = pressed & this.host.touch.held;
+    const byTouch = pressed & touched;
     const byPad = pressed & ~byTouch;
     if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
     if (this.flow.phase === "onFoot" && ((byPad & JUMP_BUTTON) | (byTouch & TOUCH_JUMP_BUTTON)) !== 0) this.jump();
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
     const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (interacts) this.interact.press();
-    const letsGo = this.armed() && this.lettingGo(pressed) && this.hands.letGo();
+    const letsGo = this.armed() && this.lettingGo(pressed, touched) && this.hands.letGo();
     if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
     // The touch strip's Pause in a race raises the pad's View: it still pauses.
     const pauses = this.host.racing() ? byTouch & VIEW_BUTTON : 0;

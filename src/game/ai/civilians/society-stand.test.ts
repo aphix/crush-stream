@@ -20,6 +20,7 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { CLERK_SPOTS, COUNTER_STRIDE, STAND_SPACING, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { claimSeat, claimStand, releaseSeat } from "./society-seats.ts";
+import { HABITS } from "./society-idle.ts";
 import { newAppointmentSlot, nextAppointment } from "./civilian-story.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { isSeatedVenue } from "./society-venues.ts";
@@ -51,6 +52,8 @@ function busyBar(count: number): { cast: Cast; drinkers: number[] } {
 }
 
 const reading = new ActivityReading();
+/** Somebody who stands does nothing, or has one of her habits. */
+const isStanding = (code: number): boolean => code === ACTIVITY.idle || HABITS.has(code);
 const CROWD_SIZE = 80;
 const CROWD_DRINKERS = 10;
 /** The crowd's clock starts here, so that the staged drinkers set out at a decision tick well after its start. */
@@ -93,7 +96,7 @@ describe("given eight drinkers in at the bar together, which has two seats and a
     expect(STAND_SPACING, "a standing spot's spacing against a body's width").toBeGreaterThan(BODY_GAP);
     for (const resident of standing) {
       placedAt(state, resident, AFTER_BUYING);
-      expect([reading.code, reading.fixed].join("/"), `activity and fixed of standing drinker ${resident}`).toBe([ACTIVITY.idle, true].join("/"));
+      expect([isStanding(reading.code), reading.fixed].join("/"), `standing drinker ${resident} (activity ${reading.code}) stands, and is fixed`).toBe("true/true");
     }
   });
 
@@ -148,7 +151,7 @@ describe("given four clerks at a coffee shop that has clerk spots", () => {
     expect(held.length, "clerks with a spot").toBe(CLERK_SPOTS);
     expect(new Set(held).size, "different spots").toBe(CLERK_SPOTS);
     const placed = clerks.filter((clerk) => intAt(state, clerk, RESIDENT_INT.seat) !== NO_SEAT).map((clerk) => placedAt(state, clerk, AFTER_BUYING)!);
-    expect(placed.every((spot) => spot !== null && spot.code === ACTIVITY.idle), "every clerk with a spot is placed, idle").toBe(true);
+    expect(placed.every((spot) => spot !== null && isStanding(spot.code)), "every clerk with a spot is placed, standing").toBe(true);
     expect(nearestPair(placed), "metres between the two nearest clerks").toBeGreaterThanOrEqual(STAND_SPACING - 0.001);
     const lost = clerks.find((clerk) => intAt(state, clerk, RESIDENT_INT.seat) === NO_SEAT)!;
     expect(placedAt(state, lost, AFTER_BUYING), "where the clerk without a spot is drawn").toBeNull();
@@ -308,7 +311,7 @@ describe("given a customer at a seat or a standing spot in a bar, a coffee shop 
       const door = city.places[place]!;
       const setOff = frames.length - 1 / FRAME_SECONDS;
       expect(frames.every((frame) => frame !== null), `${name}: drawn every frame`).toBe(true);
-      expect(mid.code, `${name}: what she does mid-stay`).toBe(seated ? ACTIVITY.sit : ACTIVITY.idle);
+      expect(seated ? mid.code === ACTIVITY.sit : isStanding(mid.code), `${name}: mid-stay she ${seated ? "sits" : "stands"} (activity ${mid.code})`).toBe(true);
       expect(hypot2(frames[0]!.x - door.doorX, frames[0]!.z - door.doorZ), `${name}: metres from the door, first frame`).toBeLessThan(1);
       expect(hypot2(frames[setOff]!.x - door.doorX, frames[setOff]!.z - door.doorZ), `${name}: metres from the door as her walk sets off`).toBeLessThan(1);
       expect(frames[setOff]!.code, `${name}: the door clip as her walk sets off`).toBe(ACTIVITY.door);
@@ -351,7 +354,7 @@ describe("given Kelly's Tap Room with every seat and standing spot by its counte
     expect(roomers.length, "customers in the standing room").toBe(city.places[KELLYS]!.standRoom!.length);
     const spots = roomers.map((resident) => drawnThrough(state, resident)[(ROOM_STAY / DECISION_HZ / FRAME_SECONDS) >> 1]);
     for (const spot of spots) {
-      expect([spot?.code, spot?.fixed].join("/"), "what she does mid-stay, and fixed").toBe([ACTIVITY.idle, false].join("/"));
+      expect([isStanding(spot!.code), spot!.fixed].join("/"), `mid-stay she stands (activity ${spot!.code}), and is not fixed`).toBe("true/false");
       const towardCustomers = (spot!.x - counter[COUNTER_STRIDE]!) * (counter[0]! - counter[COUNTER_STRIDE]!) + (spot!.z - counter[COUNTER_STRIDE + 1]!) * (counter[1]! - counter[COUNTER_STRIDE + 1]!);
       expect(towardCustomers, "on the customers' side of the counter").toBeGreaterThan(0);
     }
@@ -370,7 +373,7 @@ describe("given Kelly's Tap Room with every seat and standing spot by its counte
 
   it("when one more comes in with the standing room full too, then she stays only to walk in and buy, drawn every frame of it, and walks out from the counter as she leaves", () => {
     stageResident(state, late, { place: HOME_OF_ROOM, tick: ROOM_ARRIVE, purpose: NEED.rest });
-    state.floats[late * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = ROOM_PACE;
+    for (const field of [RESIDENT_FLOAT.speed, RESIDENT_FLOAT.pace]) state.floats[late * RESIDENT_FLOAT_STRIDE + field] = ROOM_PACE;
     expect(sendResidentTo(state, late, ROOM_ARRIVE, KELLYS, PURPOSE.drink, ROOM_STAY), "control: she sets out for the bar").toBe(true);
     expect(intAt(state, late, RESIDENT_INT.seat), "nothing of her own").toBe(NO_SEAT);
     const stay = intAt(state, late, RESIDENT_INT.nextDecisionTick) - intAt(state, late, RESIDENT_INT.arriveTick);

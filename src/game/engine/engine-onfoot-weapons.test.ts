@@ -188,11 +188,9 @@ describe("given the real engine in the open world, its player on foot", () => {
       onFoot.arms.pad(lbPad(false), noTouch);
       expect(onFoot.hud()!.arms!.slot, `after tap ${slot + 1}`).toBe(slot);
     }
-    onFoot.padPress(1 << PAD_BUTTON.rb);
+    onFoot.padPress(1 << PAD_BUTTON.rb, 0);
     expect(onFoot.hud()!.arms, "RB on a pad").toEqual({ slot: 1, name: "Pistol" });
-    rig.engine.touch.held = 1 << PAD_BUTTON.rb;
-    onFoot.padPress(1 << PAD_BUTTON.rb);
-    rig.engine.touch.held = 0;
+    onFoot.padPress(1 << PAD_BUTTON.rb, 1 << PAD_BUTTON.rb);
     expect(onFoot.hud()!.arms, "RB from the touch strip").toEqual({ slot: 2, name: "Shotgun" });
   });
 

@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { workOutNeeds } from "./civilian-body.ts";
-import { dayOf, hourOfDay } from "./civilian-clock.ts";
+import { hourOfDay } from "./civilian-clock.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
-import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { SIGN } from "./feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
@@ -111,14 +110,13 @@ describe("given three friends who have agreed to play games at the home of one o
 
 const ROWHOMES = societyMap.places.flatMap((place, at) => (place.name.startsWith("Rowhome") ? [at] : []));
 
-/** A couple and their boy of eight, hungry at home at ten, in the first of the fixture's homes whose family eats out that day; the tick they are all at one table, and where. */
+/** A couple and their boy of eight, hungry at home at ten, in the first of the fixture's homes, on the first day of a week, whose family eats out; the tick they are all at one table, and where. */
 function familyMeal() {
-  for (const home of ROWHOMES) {
+  for (let at = 0; at < 7 * ROWHOMES.length; at++) {
+    const home = ROWHOMES[at % ROWHOMES.length]!;
     const cast = newCast(10);
     const { state } = cast;
-    // The next Saturday: on a school day this map's walks are too long for a boy who has to be home by ten.
-    let tick = cast.tick;
-    while (weekdayOf(state, dayOf(tick, state.startHour)) !== FRIDAY + 1) tick += TICKS_PER_GAME_DAY;
+    const tick = cast.tick + Math.floor(at / ROWHOMES.length) * TICKS_PER_GAME_DAY;
     const family = [cast.resident, cast.neighbour, cast.victim];
     for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
     for (const [at, person] of family.entries()) stageResident(state, person, { place: home, tick, nextDecision: tick + 1 + at, age: [36, 34, 8][at]!, needs: needsWith({ [NEED.food]: 0.8 }) });
