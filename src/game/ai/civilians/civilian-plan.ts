@@ -73,6 +73,7 @@ import { BENCH_SEATS, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
+import { comeOut } from "./society-custody.ts";
 import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
@@ -700,6 +701,7 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
   } else if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
     state.ints[base + RESIDENT_INT.flags] &= ~FLAG.custody;
     state.ints[base + RESIDENT_INT.cell] = NO_CELL;
+    comeOut(state, resident, tick);
     if (residentDraws(state.seed, resident, STREAM.crime, tick)() < RELEASE_REFORM_CHANCE) state.ints[base + RESIDENT_INT.flags] &= ~FLAG.criminal;
     logHistory(state, resident, EVENT_CODE.released, current, tick);
     setMoodEvent(state, resident, EVENT_CODE.released, tick);

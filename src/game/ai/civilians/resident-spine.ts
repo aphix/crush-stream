@@ -358,6 +358,8 @@ export const LOG_EVENTS = {
   gotChange: { about: "was given some change", mood: M.happy, stress: -0.03 },
   gaveChange: { about: "gave someone in the street some change", mood: M.happy, stress: -0.03 },
   upAllNight: { about: "played games half the night", mood: M.exhausted, stress: -0.05 },
+  // CityServices
+  backWithParent: { about: "a child whose parent was let out is home again", mood: M.happy, stress: -0.3 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

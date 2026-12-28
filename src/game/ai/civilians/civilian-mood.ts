@@ -88,7 +88,10 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const name = residentNameText(state, resident);
   if (isRunDown(state, resident)) return `${name}, in hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
-  if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
+  if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) {
+    const days = dayOf(intAt(state, resident, RESIDENT_INT.nextDecisionTick), state.startHour) - dayOf(tick, state.startHour);
+    return `${name}, in custody${days > 1 ? ` for ${days} more days` : days === 1 ? " until tomorrow" : ""}, feeling ${mood}`;
+  }
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : carSeatOf(state, resident) === SEAT_DRIVER ? DRIVING_WORD : RIDING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
@@ -201,6 +204,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.lostHome: return "could not pay the rent any more and is out on the street";
     case EVENT_CODE.foundHome: return `has a home again: ${place()}`;
     case EVENT_CODE.gotChange: return `was given some change outside ${place()}`;
+    case EVENT_CODE.backWithParent: return `is home again with ${packedNameText(subject)}`;
     case EVENT_CODE.gaveChange: return `gave ${packedNameText(subject)} some change`;
     case EVENT_CODE.upAllNight: return `played games half the night at ${place()}`;
     default: return "";

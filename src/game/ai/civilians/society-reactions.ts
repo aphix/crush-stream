@@ -23,7 +23,6 @@ import {
   FIGHT_WANTED_TICKS,
   FLAG,
   FLEE_INSIDE_MINUTES,
-  JAIL_TICKS,
   JAYWALK_CUSTODY_TICKS,
   JOB_AGE,
   MAX_PATH_NODES,
@@ -53,7 +52,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { clearCues } from "./society-cues.ts";
-import { freeCell } from "./society-custody.ts";
+import { freeCell, holdTicks, leaveChildren } from "./society-custody.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -489,19 +488,22 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   noteEvent(state, resident, code, was, struck);
 }
 
-/** A bust: the wanted (or fighting) resident is taken off the street for `JAIL_TICKS`, then home; crime and fight state clear. Anyone else is left alone (the window the event hid them for still runs: an inline step and the worker must hide the same). */
+/** A bust: the wanted (or fighting) resident is taken off the street for as long as `holdTicks` says, then home; crime and fight state clear. Anyone else is left alone (the window the event hid them for still runs: an inline step and the worker must hide the same). */
 export function applyBust(state: CityState, resident: number, seconds: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const arrestable = (ints[base + RESIDENT_INT.flags]! & FLAG.wanted) !== 0 || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK;
   if (ints[base + RESIDENT_INT.alive] === 0 || !arrestable || (ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) return;
+  const ticks = holdTicks(state, resident, ints[base + RESIDENT_INT.crimeKind]!, tickAt(seconds));
+  ints[base + RESIDENT_INT.holds]++;
   ints[base + RESIDENT_INT.flags] &= ~FLAG.wanted;
   ints[base + RESIDENT_INT.wantedUntilTick] = 0;
   ints[base + RESIDENT_INT.crimeTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.crimeKind] = CRIME_KIND.none;
   ints[base + RESIDENT_INT.crimePlace] = NO_PLACE;
   ints[base + RESIDENT_INT.crimeVictim] = NO_PLACE;
-  takeIntoCustody(state, resident, seconds, JAIL_TICKS, EVENT_CODE.arrested);
+  takeIntoCustody(state, resident, seconds, ticks, EVENT_CODE.arrested);
+  leaveChildren(state, resident, tickAt(seconds));
 }
 
 /** A jaywalker the police caught: an hour in custody, annoyed. Not someone hurt, held already, dead, or a named resident keeping their stories. */

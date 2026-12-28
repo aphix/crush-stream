@@ -116,13 +116,13 @@ export function moveFamily(state: CityState, parent: number, home: number, day: 
   return true;
 }
 
-/** The grown-up who takes in the children left alone at `home`: the nearest other household's with room for one more, or -1. */
-export function foster(state: CityState, home: number, day: number): number {
+/** The grown-up who takes in the children left alone at `home`: the nearest other household's with room for one more, or -1. `without`: one who lives there and will be away. */
+export function foster(state: CityState, home: number, day: number, without = -1): number {
   const { placeX, placeZ } = state.index;
   let best = -1;
   let bestDistance = Infinity;
   for (let other = state.cast.length; other < state.capacity; other++) {
-    if (intAt(state, other, RESIDENT_INT.alive) === 0 || (intAt(state, other, RESIDENT_INT.flags) & FLAG.cast) !== 0 || ageOf(state, other, day) < ADULT_AGE) continue;
+    if (other === without || intAt(state, other, RESIDENT_INT.alive) === 0 || (intAt(state, other, RESIDENT_INT.flags) & (FLAG.cast | FLAG.custody)) !== 0 || ageOf(state, other, day) < ADULT_AGE) continue;
     const place = intAt(state, other, RESIDENT_INT.home);
     if (place === home) return -1;
     const distance = hypot2(placeX[place]! - placeX[home]!, placeZ[place]! - placeZ[home]!);

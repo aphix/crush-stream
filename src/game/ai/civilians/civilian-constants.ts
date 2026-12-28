@@ -172,7 +172,9 @@ export const RESIDENT_INT = {
   purse: 104,
   /** CityServices. The cell she is in while she is held (`cellOf`), -1: none. */
   cell: 105,
-  history: 106,
+  /** How often she has been held for something she did (`holdTicks`). */
+  holds: 106,
+  history: 107,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;

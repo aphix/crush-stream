@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NO_CELL, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
-import type { CityState } from "./civilian-state.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { decideResident } from "./civilian-plan.ts";
+import { logHistory, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { cellOf, isHeld } from "./society-custody.ts";
+import { historyLines } from "./civilian-mood.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
 
@@ -75,5 +79,113 @@ describe("given a city of 60 that lives a day with some of its people taken in",
     }
     expect(held[0]!.length, "control: some are held").toBeGreaterThan(20);
     expect(held[1], "the second machine").toBe(held[0]);
+  });
+});
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Somebody taken in at noon for `kind` who was held `before` times already: the state, who, when, and the nights she stays with the hour she is let out at. */
+function heldFor(kind: number, before: number, more: { ran?: boolean; flags?: number } = {}): { nights: number; hour: number; ticks: number } {
+  const { state, tick, people } = wanted(1);
+  const [one] = people as [number];
+  state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = kind;
+  state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.holds] = before;
+  state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= more.flags ?? 0;
+  if (more.ran === true) logHistory(state, one, EVENT_CODE.ranFromPolice, HOME, tick - 10);
+  takeIn(state, one, tick);
+  const out = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+  return { nights: dayOf(out, state.startHour) - dayOf(tick, state.startHour), hour: hourOfDay(out, state.startHour), ticks: out - tick };
+}
+
+describe("given somebody taken in by the police at noon", () => {
+  // mutation: sed -i 's/ + intAt(state, resident, RESIDENT_INT.holds) \* Math.max(1, first)//' src/game/ai/civilians/society-custody.ts
+  it("when what she did and how often she was held before are read, then the first theft or fight costs her some hours, and each thing worse or more often costs more days, up to a week", () => {
+    const { none, theft, breakIn, mugging } = CRIME_KIND;
+    const cases: readonly [name: string, kind: number, before: number, nights: number][] = [
+      ["a fight", none, 0, 0],
+      ["a theft", theft, 0, 0],
+      ["a second theft", theft, 1, 1],
+      ["a fourth theft", theft, 3, 3],
+      ["a car broken into", breakIn, 0, 1],
+      ["a mugging", mugging, 0, 3],
+      ["a second mugging", mugging, 1, 6],
+      ["a third mugging", mugging, 2, 7],
+      ["a thirtieth theft", theft, 29, 7],
+    ];
+    for (const [name, kind, before, nights] of cases) {
+      const held = heldFor(kind, before);
+      expect(held.nights, `nights for ${name}`).toBe(nights);
+      if (nights === 0) expect(held.ticks, `ticks for ${name}`).toBe(JAIL_TICKS);
+      else expect(held.hour, `the hour she is let out at after ${name}`).toBe(9);
+    }
+  });
+
+  // mutation: sed -i 's/^const RAN_DAYS = 1;/const RAN_DAYS = 0;/' src/game/ai/civilians/society-custody.ts
+  it("when she had run from the police just before, then she is held a day longer for it", () => {
+    expect(heldFor(CRIME_KIND.breakIn, 0, { ran: true }).nights, "nights for a car broken into and running").toBe(2);
+  });
+
+  // mutation: sed -i 's/^  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return JAIL_TICKS;$//' src/game/ai/civilians/society-custody.ts
+  it("when she is one of the named residents, then she is held for some hours whatever she did, and misses no day of her story", () => {
+    expect(heldFor(CRIME_KIND.mugging, 2, { flags: FLAG.cast }).ticks, "ticks held").toBe(JAIL_TICKS);
+  });
+
+  // mutation: sed -i 's/^    comeOut(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
+  it("when she comes out after some days, then she has slept and eaten, is held no more, and the hold is counted", () => {
+    const { state, tick, people } = wanted(1);
+    const [one] = people as [number];
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    takeIn(state, one, tick);
+    const out = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    decideResident(state, one, out);
+    const need = (which: number): number => state.floats[one * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + which]!;
+    expect(need(NEED.food), "hunger as she leaves").toBeLessThanOrEqual(0.36);
+    expect(need(NEED.rest), "tiredness as she leaves").toBeLessThanOrEqual(0.31);
+    expect(intAt(state, one, RESIDENT_INT.holds), "times held").toBe(1);
+    expect(isHeld(state, one, out), "held after").toBe(false);
+  });
+});
+
+describe("given a mother alone with two children who is held for some days", () => {
+  /** She, a boy of eight and a girl of six at one home, a household next door with room, and she is taken in at noon for a mugging. */
+  function motherHeld(room: boolean) {
+    const { state, tick, people } = wanted(4);
+    const [mother, boy, girl, neighbour] = people as [number, number, number, number];
+    const next = placeIn(societyMap, "Rowhome A1-2");
+    for (let other = state.cast.length; other < state.capacity; other++) if (!people.includes(other) && intAt(state, other, RESIDENT_INT.home) === HOME) stageResident(state, other, { place: next, home: next, tick, age: room ? 40 : 10, nextDecision: tick + TICKS_PER_GAME_DAY });
+    for (const [child, age] of [[boy, 8], [girl, 6]] as const) {
+      stageResident(state, child, { place: HOME, home: HOME, tick, age, nextDecision: tick + TICKS_PER_GAME_DAY });
+      state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = mother;
+    }
+    stageResident(state, neighbour, { place: next, home: next, tick, age: 40, nextDecision: tick + TICKS_PER_GAME_DAY });
+    state.occupants[HOME] = 3;
+    if (!room) state.occupants.fill(99);
+    state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    takeIn(state, mother, tick);
+    return { state, tick, mother, children: [boy, girl], out: intAt(state, mother, RESIDENT_INT.nextDecisionTick) };
+  }
+  const homesOf = (state: CityState, people: readonly number[]): number[] => people.map((one) => intAt(state, one, RESIDENT_INT.home));
+
+  // mutation: sed -i 's/^  leaveChildren(state, resident, tickAt(seconds));$//' src/game/ai/civilians/society-reactions.ts
+  it("when she is taken in, then both live with a household that has a grown-up meanwhile, and when she is let out they are home with her again", () => {
+    const { state, mother, children, out } = motherHeld(true);
+    const away = homesOf(state, children);
+    expect(away.every((home) => home !== HOME), "the children live elsewhere").toBe(true);
+    for (const home of away) {
+      let grownUps = 0;
+      for (let other = 0; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.home) === home && !children.includes(other)) grownUps++;
+      expect(grownUps, "somebody lives there with them").toBeGreaterThan(0);
+    }
+    decideResident(state, mother, out);
+    expect(homesOf(state, children).join(), "their home once she is out").toBe(`${HOME},${HOME}`);
+    expect(historyLines(state, children[0]!)[0], "the boy's newest line").toContain("is home again with");
+  });
+
+  // mutation: sed -i 's/ || (isNeededAtHome(state, resident, day) \&\& foster(state, intAt(state, resident, RESIDENT_INT.home), day, resident) === -1)//' src/game/ai/civilians/society-custody.ts
+  it("when nobody has room for them, then she is let out the same day", () => {
+    const { tick, out } = motherHeld(false);
+    expect(out - tick, "ticks held").toBe(JAIL_TICKS);
   });
 });
