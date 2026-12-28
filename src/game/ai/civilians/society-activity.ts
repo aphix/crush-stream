@@ -1,4 +1,5 @@
 import { detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics-core.js";
+import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
@@ -51,7 +52,7 @@ import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walk
 import { goesByBus, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readFidget } from "./society-idle.ts";
-import { paceOnCall } from "./society-phone.ts";
+import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -779,6 +780,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
     if (out.code === ACTIVITY.none) readHand(state, resident, out);
     if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
+    if (out.code === ACTIVITY.none && ints[base + RESIDENT_INT.handTick] === NEVER_TICK && phoneOf(state, resident, Math.floor(tick)) === HELD.none) readFidget(state, resident, seconds, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {

@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { HELD } from "../../world/openworld/held-items.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { DECISION_HZ, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { LegPose, legPose } from "./civilian-leg.ts";
+import { civilianLine } from "./civilian-mood.ts";
+import type { CityState } from "./civilian-state.ts";
+import { isCrossingBetween } from "./society-crossing.ts";
+import { HABITS } from "./society-idle.ts";
+
+const PEOPLE = 150;
+const SEED = 1;
+const map = buildOpenWorldMap(layOutLots());
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+describe("given a game day of the city as it is drawn", () => {
+  // mutation: sed -i 's/^  return pose.waiting || isCrossingBetween(state, pose.from, pose.to) ? HELD.none : HELD.screen;/  return HELD.screen;/' src/game/ai/civilians/society-phone.ts
+  it("when people read their phones as they walk, then they are slower than their pace, and look up at a kerb and on the road", () => {
+    const crowd = newCrowd(map, PEOPLE, SEED);
+    const { poses, state } = crowd;
+    const pose = new LegPose();
+    let reading = 0;
+    let onTheRoad = 0;
+    let atFullPace = 0;
+    for (let tick = 1; tick <= TICKS_PER_GAME_DAY; tick++) {
+      crowd.step(tick / DECISION_HZ, [], true);
+      for (let person = state.cast.length; person < poses.count; person++) {
+        if (poses.shown[person] === 0 || poses.held[person] !== HELD.screen || tick >= intAt(state, person, RESIDENT_INT.arriveTick) || !legPose(state, person, tick / DECISION_HZ, pose)) continue;
+        reading++;
+        if (pose.waiting || isCrossingBetween(state, pose.from, pose.to)) onTheRoad++;
+        const row = person * RESIDENT_FLOAT_STRIDE;
+        if (state.floats[row + RESIDENT_FLOAT.speed]! > 0.85 * state.floats[row + RESIDENT_FLOAT.pace]!) atFullPace++;
+      }
+    }
+    expect(reading, "moments somebody walks and reads").toBeGreaterThan(1000);
+    expect(onTheRoad, "of them at a kerb or on the road").toBe(0);
+    expect(atFullPace, "of them at full pace").toBe(0);
+  });
+
+  // mutation: sed -i 's/^  const first = stay.from + SETTLES_TICKS + (resident % OWN_TICKS);/  const first = 0;/; s/^  const every = ROUND_TICKS + ((resident >> 1) % OWN_TICKS);/  const every = ROUND_TICKS;/' src/game/ai/civilians/society-idle.ts
+  it("when two stand about at one place, then they hardly ever begin the same thing at the same moment", () => {
+    const crowd = newCrowd(map, PEOPLE, SEED);
+    const { poses, state } = crowd;
+    const before = new Uint8Array(poses.count);
+    let begun = 0;
+    let together = 0;
+    for (let tick = 1; tick <= TICKS_PER_GAME_DAY; tick++) {
+      crowd.step(tick / DECISION_HZ, [], true);
+      const beginning = new Set<string>();
+      for (let person = state.cast.length; person < poses.count; person++) {
+        const activity = poses.shown[person] === 1 ? poses.activity[person]! : ACTIVITY.none;
+        if (HABITS.has(activity) && before[person] !== activity) {
+          const what = `${intAt(state, person, RESIDENT_INT.place)} ${activity}`;
+          begun++;
+          if (beginning.has(what)) together++;
+          beginning.add(what);
+        }
+        before[person] = activity;
+      }
+    }
+    expect(begun, "habits begun in a day").toBeGreaterThan(150);
+    expect(together, "begun by two at one place in one tick").toBeLessThan(begun / 50);
+  });
+});
+
+describe("given a host and a guest who steps four times less often", () => {
+  // mutation: sed -i 's/^  let left = drawnFor(state, resident, begins) \* total;/  let left = Math.random() * total;/' src/game/ai/civilians/society-idle.ts
+  it("when three game hours pass, then both have the same people with the same phones in their hands and the same habits", () => {
+    const host = newCrowd(map, PEOPLE, SEED);
+    const guest = newCrowd(map, PEOPLE, SEED);
+    let compared = 0;
+    let differs = 0;
+    for (let step = 1; step <= 3 * 60 * 16; step++) {
+      host.step(step / 16, [], true);
+      if (step % 4 !== 0) continue;
+      guest.hear(host.eventLog());
+      guest.step(step / 16, [], false);
+      for (let person = 0; person < host.poses.count; person++) {
+        if (host.poses.shown[person] === 0 || (host.poses.held[person] === HELD.none && !HABITS.has(host.poses.activity[person]!))) continue;
+        compared++;
+        if (guest.poses.held[person] !== host.poses.held[person] || guest.poses.activity[person] !== host.poses.activity[person]) differs++;
+      }
+    }
+    expect(compared, "moments compared").toBeGreaterThan(1000);
+    expect(differs, "moments they differ").toBe(0);
+  });
+});
+
+describe("given somebody who has come out to phone for an ambulance", () => {
+  // mutation: sed -i '/^  if (purpose === PURPOSE.callAmbulance) return ", on the phone for an ambulance";/d' src/game/ai/civilians/society-phone.ts
+  it("when she is looked at, then the phone is in her hand and her line says what the call is about", () => {
+    const crowd = newCrowd(map, PEOPLE, SEED);
+    const { poses, state } = crowd;
+    crowd.step(60, [], true);
+    const tick = 60 * DECISION_HZ;
+    const person = Array.from({ length: poses.count - state.cast.length }, (_, at) => at + state.cast.length).find((resident) => poses.shown[resident] === 1 && intAt(state, resident, RESIDENT_INT.act) === ACTIVITY.none)!;
+    const base = person * RESIDENT_INT_STRIDE;
+    state.ints[base + RESIDENT_INT.legPurpose] = PURPOSE.callAmbulance;
+    state.ints[base + RESIDENT_INT.arriveTick] = tick - 10;
+    state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + 100;
+    expect(civilianLine(state, person, tick)).toContain("on the phone for an ambulance");
+  });
+});

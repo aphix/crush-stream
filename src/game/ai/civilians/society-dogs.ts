@@ -3,13 +3,13 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { noteEvent, noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay, isDayTick } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { sendResidentTo } from "./civilian-plan.ts";
+import { sendResidentTo, shiftIsDue } from "./civilian-plan.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
@@ -24,7 +24,8 @@ import { isHourIn } from "./society-venues.ts";
 
 /** Tuned for two or three walks a day: people are home from getting up to the early afternoon and again late at night. */
 const WALK_HOURS = [5, 1] as const;
-const WALK_EVERY_TICKS = 4 * TICKS_PER_GAME_HOUR;
+const WALK_EVERY_TICKS = 3 * TICKS_PER_GAME_HOUR;
+const LONG_INDOORS_TICKS = 7 * TICKS_PER_GAME_HOUR;
 /** The game's clock runs sixty times as fast as her legs: 45 m there and back is more than a game hour. */
 const WALK_NEAR = 15;
 const WALK_FAR = 45;
@@ -184,10 +185,22 @@ function placeOfCat(state: CityState, home: number): number {
   return nearest;
 }
 
-/** `resident`, out with a dog, brings it home. True: her next leg is planned. */
+/** Whether the dog of `home` has been indoors for so long that somebody should see to it. */
+function isDogWaiting(state: CityState, home: number, tick: number): boolean {
+  const { dogs } = state;
+  for (let dog = 0; dog < dogs.capacity; dog++) {
+    if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
+  }
+  return false;
+}
+
+/** `resident`, out with a dog, brings it home; one who is done where she is and has nothing to do goes home to a dog that has waited long. True: her next leg is planned. */
 export function keepDogWalk(state: CityState, resident: number, tick: number, current: number): boolean {
   const home = intAt(state, resident, RESIDENT_INT.home);
-  return current !== home && dogOutWith(state, resident) >= 0 && sendResidentTo(state, resident, tick, home, PURPOSE.walkDog, HOME_TICKS);
+  if (current === home) return false;
+  if (dogOutWith(state, resident) >= 0) return sendResidentTo(state, resident, tick, home, PURPOSE.walkDog, HOME_TICKS);
+  const isFree = intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && hasTimeBeforeShift(state, resident, tick, 2);
+  return isFree && isDogWaiting(state, home, tick) && !shiftIsDue(state, resident, current, tick) && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
 }
 
 /** Whether `resident` steps in at her own door in this tick, her coat still on, with nobody to look after there. */

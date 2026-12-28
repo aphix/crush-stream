@@ -7,13 +7,19 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
-import { DOG, NOBODY, STREET } from "./dog-table.ts";
+import { createCrowdPoses } from "./crowd-poses.ts";
+import { CrowdWalkers } from "./crowd-walkers.ts";
+import { DogPlacing } from "./dog-spot.ts";
+import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
+import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { eatFromPlayer, handFedSubject } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
 
 const PEOPLE = 150;
@@ -78,6 +84,75 @@ describe("given a city with strays", () => {
     expect(dogs.get(tamed, DOG.out), "it goes with her").toBe(owner);
     expect(dogs.get(tamed, DOG.leashed), "on a leash").toBe(0);
     expect(logged(state, owner, EVENT_CODE.tookInDog).includes(dogs.get(tamed, DOG.name)), "her log names it").toBe(true);
+  });
+});
+
+describe("given a player with food in his hand and a stray", () => {
+  const PLAYER = 3;
+  /** A stray fed by the player `meals` times, `apart` ticks between two of them. */
+  function fedStray(meals: number, apart: number): { state: CityState; dog: number } {
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    const { dogs } = state;
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at).find((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) === STREET)!;
+    for (let meal = 0; meal < meals; meal++) eatFromPlayer(state, handFedSubject(dog, PLAYER), meal * apart);
+    return { state, dog };
+  }
+
+  // mutation: sed -i 's/^const TRUSTS_AT = 4;/const TRUSTS_AT = 9;/' src/game/ai/civilians/society-dogs.ts
+  it("when it has had four meals hours apart, then it is his and has a name; after three it is still a stray, and four at once are one", () => {
+    const hours = TICKS_PER_GAME_DAY / 6;
+    const won = fedStray(4, hours);
+    expect(won.state.dogs.get(won.dog, DOG.owner), "whose it is").toBe(playerOwner(PLAYER));
+    expect(won.state.dogs.get(won.dog, DOG.name), "its name").toBeGreaterThan(0);
+    expect(won.state.dogs.get(won.dog, DOG.out), "nobody else has it by the leash").toBe(NOBODY);
+    const three = fedStray(3, hours);
+    expect(three.state.dogs.get(three.dog, DOG.owner), "after three meals").toBe(STREET);
+    const gulped = fedStray(4, 1);
+    expect(gulped.state.dogs.get(gulped.dog, DOG.trust), "trust after four meals in two seconds").toBe(1);
+  });
+
+  // mutation: sed -i 's/^const HEEL_M = 0.9;/const HEEL_M = 5;/' src/game/ai/civilians/dog-spot.ts
+  it("when it is his and he runs down the street, then it keeps by him, and is not drawn once he is off his feet", () => {
+    const { state, dog } = fedStray(4, TICKS_PER_GAME_DAY / 6);
+    const people = createCrowdPoses(state.capacity);
+    const walkers = new CrowdWalkers();
+    const dogs = new DogPlacing(state.dogs.capacity);
+    let farthest = 0;
+    for (let step = 1; step <= 120; step++) {
+      walkers.clear();
+      walkers.add(3.5 * (step / 20), 0, 3.5, 0, PLAYER);
+      dogs.fill(step / 20, state, people, walkers, null);
+      if (step > 20) farthest = Math.max(farthest, Math.abs(dogs.poses.x[dog]! - walkers.x[0]!));
+    }
+    expect(dogs.poses.shown[dog], "drawn beside him").toBe(1);
+    expect(farthest, "how far behind it falls (m)").toBeLessThan(2.5);
+    walkers.clear();
+    dogs.fill(6.05, state, people, walkers, null);
+    expect(dogs.poses.shown[dog], "drawn while he drives").toBe(0);
+  });
+});
+
+describe("given two game days of walks", () => {
+  // mutation: sed -i 's/^const CARELESS = 0.42;/const CARELESS = 0;/' src/game/ai/civilians/society-dogs.ts
+  it("when dogs do their business, then the careful bend down for it and leave nothing, and the careless leave it lying", () => {
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    const { dogs, litter } = state;
+    let bagged = 0;
+    let left = 0;
+    for (let tick = 0; tick < 2 * TICKS_PER_GAME_DAY; tick++) {
+      computeTick(state, tick);
+      for (let dog = 0; dog < dogs.capacity; dog++) {
+        const walker = dogs.get(dog, DOG.out);
+        if (!dogs.isDog(dog) || walker < 0 || dogs.get(dog, DOG.messTick) !== tick) continue;
+        const isBending = intAt(state, walker, RESIDENT_INT.act) === ACTIVITY.pickUp && intAt(state, walker, RESIDENT_INT.actTick) === tick;
+        const isLeft = Array.from({ length: LITTER_CAP }, (_, slot) => litter.pieceBase + slot * PIECE_INTS).some((base) => litter.ints[base + PIECE.kind] === LITTER.mess && litter.ints[base + PIECE.tick] === tick);
+        if (isBending) bagged++;
+        if (isLeft) left++;
+        expect(isBending && isLeft, `dog ${dog} at tick ${tick}: bagged and left`).toBe(false);
+      }
+    }
+    expect(bagged, "times bagged").toBeGreaterThan(0);
+    expect(left, "times left").toBeGreaterThan(0);
   });
 });
 

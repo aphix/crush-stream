@@ -7,6 +7,7 @@ import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
 import { DOG, dogName } from "../ai/civilians/dog-table.ts";
+import { HABITS } from "../ai/civilians/society-idle.ts";
 import type { FootHud } from "../hud/hud-store.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { DOING } from "../net/body-codec.ts";
@@ -65,7 +66,7 @@ const KEPT_ARC = 0.25;
 /** A person's body walks up to this far (m) from her spot in the crowd's rows (`openworld-bodies.ts`, `LEASH`). */
 const BODY_STRAY = 3;
 /** Standing about or walking she can be spoken to, or seated; in a fight, a car's door, cuffs or a call she cannot. */
-const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway]);
+const TALKS_WHILE = new Set<number>([ACTIVITY.none, ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.sit, ACTIVITY.sitSteps, ACTIVITY.leadDog, ...HABITS]);
 /** He faces her this long (s), and walks on beside her this far (m) off if she does not stop, this much faster (m/s) a metre he falls behind. Tuned by feel. */
 const TALK_S = 3;
 const TALK_GAP = 1;

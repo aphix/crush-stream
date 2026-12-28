@@ -599,6 +599,19 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
 
 });
 
+describe("given somebody who stands about", () => {
+  // mutation: sed -i 's/^  tracks: \[...weightShift(period, \[0, side\], \[period \/ 2, -side\], \[period, side\]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()\],/  tracks: [loop(CHANNEL.pelvisSide, period, 0, side, period \/ 2, -side, period, side), ...tracks, ...breath()],/' src/game/present/civilian-anim-clips-daily.ts
+  it.each(["handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway"] as const)("when it is %s she does, then neither foot slides on the ground", (name) => {
+    const seconds = ACTIVITY_SECONDS[name] > 0 ? ACTIVITY_SECONDS[name] - 0.8 : 10;
+    const feet = Array.from({ length: Math.floor((seconds - 0.8) * 10) }, (_, at) => clipAt(name, 0.8 + at / 10));
+    for (const side of [MINUS_X, PLUS_X]) {
+      const from = ankle(feet[0]!, side);
+      const slid = Math.max(...feet.map((body) => Math.hypot(ankle(body, side).x - from.x, ankle(body, side).z - from.z)));
+      expect(slid, `the foot on side ${side} (m)`).toBeLessThan(0.02);
+    }
+  });
+});
+
 describe("given an activity that starts or ends while she walks", () => {
   const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway"];
   const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2 };

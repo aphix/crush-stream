@@ -11,15 +11,17 @@ import { isAsleep } from "./society-awake.ts";
 import { goesByBus } from "./society-bus.ts";
 import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 
+/** The small things people do with themselves standing about, or on their way (`readFidget`): nothing they could not break off. */
+export const HABITS: ReadonlySet<number> = new Set([ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway]);
+
 /** What somebody with nothing to do for a while does with the time. */
 export const PASTIME = { none: 0, call: 1, screen: 2, pockets: 3, stretch: 4, watch: 5, shiver: 6, sweat: 7, sway: 8 } as const;
 
-/** Every so many ticks each person thinks of something to do, each at a moment of their own; the share of that time the thing takes is in `PASTIMES`. Tuned by feel. */
-const ROUND_TICKS = 72;
-/** One person's moment is this many ticks after her neighbour's: it shares no factor with the round, so all of its ticks are somebody's. */
-const MOMENT_STEP = 29;
-/** It is not begun this near (ticks) the start or the end of a stay: she comes in, sits down and gets up again first. */
-const SETTLES_TICKS = 6;
+/** Soon after she has come somewhere she thinks of something to do, and again every so many ticks: when, and how often, is her own (up to `OWN_TICKS` more of each), so two who came together do not do it together. Tuned by feel. */
+const ROUND_TICKS = 66;
+const OWN_TICKS = 13;
+/** It is not begun this near (ticks) the start of a stay, nor lasts to this near its end: she comes in, sits down and gets up again first. */
+const SETTLES_TICKS = 4;
 
 type Pastime = { readonly activity: number; readonly ticks: number };
 /** What each is drawn as (a phone's is `ACTIVITY.none`: it is in the hand, whatever the body does) and how long it lasts. */
@@ -41,14 +43,14 @@ const COLD_HOURS = [23, 6] as const;
 const HOT_HOURS = [11, 15] as const;
 const MORNING_HOURS = [5, 9] as const;
 /** As drunk as this she cannot stand still. */
-const UNSTEADY = 0.25;
+const UNSTEADY = 0.15;
 
-/** Purposes at whose end people keep still, or have something else in their hands. */
-const KEEPS_STILL: ReadonlySet<number> = new Set([PURPOSE.funeral, PURPOSE.school, PURPOSE.walkDog, PURPOSE.sweep, PURPOSE.fight, PURPOSE.partFight, PURPOSE.lookOn, PURPOSE.shoplift, PURPOSE.mug, PURPOSE.breakIn, PURPOSE.callAmbulance, PURPOSE.report]);
+/** Purposes that leave nobody a moment for it, or have something else in their hands. */
+const KEEPS_STILL: ReadonlySet<number> = new Set([PURPOSE.flee, PURPOSE.race, PURPOSE.funeral, PURPOSE.school, PURPOSE.walkDog, PURPOSE.sweep, PURPOSE.fight, PURPOSE.partFight, PURPOSE.lookOn, PURPOSE.shoplift, PURPOSE.mug, PURPOSE.breakIn, PURPOSE.callAmbulance, PURPOSE.report]);
 
 const weights = new Float64Array(PASTIMES.length);
-/** The stay `findStay` found: from tick to tick. */
-const stay = { from: 0, until: 0 };
+/** The stay `findStay` found, or the walk: from tick to tick. */
+const stay = { from: 0, until: 0, isWalk: false };
 /** The pastime `pastimeOf` found, from tick to tick. */
 export const pastime = { from: 0, until: 0 };
 
@@ -56,25 +58,32 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** A unit draw of `resident`'s own for `round`: a hash, since a stream made for every person every round is garbage. */
-export function drawnFor(state: CityState, resident: number, round: number): number {
+/** A unit draw of `resident`'s own for `index`: a hash, since a stream made for every person every time is garbage. */
+export function drawnFor(state: CityState, resident: number, index: number): number {
   let hash = Math.imul(state.seed ^ MIX_SALT, MIX_RESIDENT);
   hash = Math.imul(hash ^ (resident + 1), MIX_SALT);
-  hash = Math.imul(hash ^ (hash >>> 15) ^ (round + 1), MIX_INDEX);
+  hash = Math.imul(hash ^ (hash >>> 15) ^ (index + 1), MIX_INDEX);
   hash = Math.imul(hash ^ (hash >>> 13), MIX_RESIDENT);
   return ((hash ^ (hash >>> 16)) >>> 0) / HASH_RANGE;
 }
 
-/** The time `resident` spends where she is at `tick`, a stay or the wait for her bus, into `stay`; false when she is on her way. */
+/** The time `resident` spends where she is at `tick`, a stay or the wait for her bus, or on foot between two doors, into `stay`; false when she rides. */
 function findStay(state: CityState, resident: number, tick: number): boolean {
   const arrive = intAt(state, resident, RESIDENT_INT.arriveTick);
+  stay.isWalk = false;
   if (tick >= arrive) {
     stay.from = arrive;
     stay.until = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
     return tick < stay.until;
   }
   const leaves = intAt(state, resident, RESIDENT_INT.driveLeaveTick);
-  if (leaves === NEVER_TICK || !goesByBus(state, resident)) return false;
+  if (leaves === NEVER_TICK) {
+    stay.from = intAt(state, resident, RESIDENT_INT.departTick);
+    stay.until = arrive;
+    stay.isWalk = true;
+    return tick >= stay.from;
+  }
+  if (!goesByBus(state, resident)) return false;
   const metres = state.pathDistance[resident * MAX_PATH_NODES + intAt(state, resident, RESIDENT_INT.driveFirst)]!;
   stay.from = intAt(state, resident, RESIDENT_INT.departTick) + Math.ceil((metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!) * DECISION_HZ);
   stay.until = leaves;
@@ -85,6 +94,14 @@ function findStay(state: CityState, resident: number, tick: number): boolean {
 function weigh(state: CityState, resident: number, tick: number): void {
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
   const hour = hourOfDay(tick, state.startHour);
+  if (stay.isWalk) {
+    weights.fill(0);
+    weights[PASTIME.none] = 1;
+    weights[PASTIME.watch] = age < PHONE_AGE ? 0 : 0.2 * traitOf(state, resident, TRAIT.discipline);
+    weights[PASTIME.shiver] = isHourIn(hour, COLD_HOURS[0], COLD_HOURS[1]) ? 0.7 : 0;
+    weights[PASTIME.sweat] = isHourIn(hour, HOT_HOURS[0], HOT_HOURS[1]) ? 0.5 : 0;
+    return;
+  }
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   const isOut = isOutdoorPurpose(purpose) || tick < intAt(state, resident, RESIDENT_INT.arriveTick);
   const atWork = purpose === NEED.work;
@@ -101,11 +118,11 @@ function weigh(state: CityState, resident: number, tick: number): void {
   weights[PASTIME.sway] = drunkOf(state, resident, tick) >= UNSTEADY ? 6 : 0;
 }
 
-function drawPastime(state: CityState, resident: number, round: number, begins: number): number {
+function drawPastime(state: CityState, resident: number, begins: number): number {
   weigh(state, resident, begins);
   let total = 0;
   for (let kind = 0; kind < weights.length; kind++) total += weights[kind]!;
-  let left = drawnFor(state, resident, round) * total;
+  let left = drawnFor(state, resident, begins) * total;
   for (let kind = 0; kind < weights.length; kind++) {
     left -= weights[kind]!;
     if (left < 0) return kind;
@@ -113,18 +130,17 @@ function drawPastime(state: CityState, resident: number, round: number, begins: 
   return PASTIME.none;
 }
 
-/** What `resident`, who stands or sits somewhere with nothing to do, does at `tick` (`PASTIME`), its first and last tick into `pastime`: from her rows and the clock alone, in rounds that begin at a moment of her own. */
+/** What `resident`, who stands, sits or walks with nothing else to do, does at `tick` (`PASTIME`), its first and last tick into `pastime`: from her rows and the clock alone. */
 export function pastimeOf(state: CityState, resident: number, tick: number): number {
   if (!findStay(state, resident, tick) || KEEPS_STILL.has(intAt(state, resident, RESIDENT_INT.legPurpose)) || intAt(state, resident, RESIDENT_INT.companion) !== NO_PLACE) return PASTIME.none;
-  const offset = (resident * MOMENT_STEP) % ROUND_TICKS;
-  const round = Math.floor((tick + offset) / ROUND_TICKS);
-  const begins = round * ROUND_TICKS - offset;
-  if (begins < stay.from + SETTLES_TICKS || isAsleep(state, resident, begins)) return PASTIME.none;
-  // Her stay is in the key: the same round of another stay (she was called away) is drawn again.
-  const key = round * NEVER_TICK + stay.from;
-  if (state.pastimeRound[resident] !== key) {
-    state.pastimeRound[resident] = key;
-    state.pastimeDrawn[resident] = drawPastime(state, resident, round, begins);
+  const first = stay.from + SETTLES_TICKS + (resident % OWN_TICKS);
+  if (tick < first) return PASTIME.none;
+  const every = ROUND_TICKS + ((resident >> 1) % OWN_TICKS);
+  const begins = first + Math.floor((tick - first) / every) * every;
+  if (isAsleep(state, resident, begins)) return PASTIME.none;
+  if (state.pastimeRound[resident] !== begins) {
+    state.pastimeRound[resident] = begins;
+    state.pastimeDrawn[resident] = drawPastime(state, resident, begins);
   }
   const drawn = state.pastimeDrawn[resident]!;
   pastime.from = begins;
@@ -132,7 +148,7 @@ export function pastimeOf(state: CityState, resident: number, tick: number): num
   return tick < pastime.until && pastime.until <= stay.until - SETTLES_TICKS ? drawn : PASTIME.none;
 }
 
-/** `resident`, whom `out` has standing about, in the middle of a stretch or a look at her watch, if that is what she does now. */
+/** `resident`, whom `out` has standing about or walking, in the middle of a stretch or a look at her watch, if that is what she does now. */
 export function readFidget(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const { activity } = PASTIMES[pastimeOf(state, resident, Math.floor(seconds * DECISION_HZ))]!;
   if (activity === ACTIVITY.none) return;

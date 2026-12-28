@@ -4,6 +4,7 @@ import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-consta
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import { isSmall, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { HABITS } from "../ai/civilians/society-idle.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
@@ -46,7 +47,7 @@ const ON_STREET = 0.1;
 /** A footprint grown by this much (m) is a building: no body inside it, where the ragdoll world has no floor of its own. */
 const BUILDING_MARGIN = 0.4;
 /** On her feet with time on her hands. */
-const STANDS_ABOUT: readonly number[] = [ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway];
+const STANDS_ABOUT: ReadonlySet<number> = new Set([ACTIVITY.idle, ACTIVITY.talk, ACTIVITY.phoneCall, ACTIVITY.leadDog, ...HABITS]);
 /** What a civilian may be doing and keep her body: standing about, bumped, flinching from a car. The rest (a counter, a door, a seat, a fight, a car's door, an arrest) is posed against something a body cannot stand against. */
 const BODY_ACTIVITY = new Set<number>([ACTIVITY.none, ACTIVITY.bump, ACTIVITY.recoil, ...STANDS_ABOUT]);
 /** Standing about this long (s), a civilian with a body has turned the way she faces, and is drawn as the crowd poses her: a walker has no gestures. */
@@ -408,7 +409,7 @@ export class OpenWorldBodies {
     const pace = poses.speed[civilian]!;
     if (pace < STILL && lag < STAND_REACH) {
       this.host.steer(slot, yaw, 0);
-      if (!kept && this.host.steady(slot) && STANDS_ABOUT.includes(poses.activity[civilian]!)) this.stoodFor[body] = stoodFor + dt;
+      if (!kept && this.host.steady(slot) && STANDS_ABOUT.has(poses.activity[civilian]!)) this.stoodFor[body] = stoodFor + dt;
       return;
     }
     // Pulled from the walker's path, not the torso: the torso's step sway fed back through the pull swings her facing a few times a second.

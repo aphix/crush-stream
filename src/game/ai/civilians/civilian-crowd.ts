@@ -36,6 +36,7 @@ import type { CityState, WeighedOption } from "./civilian-state.ts";
 import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivity } from "./society-activity.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { ideaSubject } from "./society-ideas.ts";
+import { HABITS } from "./society-idle.ts";
 import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
@@ -403,7 +404,8 @@ export class CivilianCrowd {
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       const hitAge = seconds - this.hitSince[resident]!;
-      if (activity[resident] === ACTIVITY.none && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
+      const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);
+      if (isAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
         activity[resident] = ACTIVITY.hit;
         activityClock[resident] = hitAge;
         activityLeft[resident] = ACTIVITY_SECONDS.hit - hitAge;
@@ -411,7 +413,7 @@ export class CivilianCrowd {
         continue;
       }
       const age = seconds - this.bumpSince[resident]!;
-      if (activity[resident] !== ACTIVITY.none || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
+      if (!isAtEase || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
       activity[resident] = ACTIVITY.bump;
       activityClock[resident] = age;
       activityLeft[resident] = ACTIVITY_SECONDS.bump - age;
