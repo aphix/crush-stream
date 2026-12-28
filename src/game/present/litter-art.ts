@@ -59,7 +59,7 @@ const _euler = new THREE.Euler(0, 0, 0, "YXZ");
 const _at = new THREE.Vector3();
 const ONE = new THREE.Vector3(1, 1, 1);
 
-/** All the city's litter in one draw: a batch with an instance for each slot of the table and a heap for each bin, rewritten only when the table changed. */
+/** All the city's litter in one draw (a draw a shown piece, seldom over eight, where the browser lacks `WEBGL_multi_draw`): a batch with an instance for each slot of the table and a heap for each bin, rewritten only when the table changed. */
 export class LitterArt {
   readonly mesh: THREE.BatchedMesh;
   private readonly table: LitterTable;

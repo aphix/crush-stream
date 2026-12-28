@@ -782,6 +782,7 @@ export class OpenWorldDirector {
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
       this.doors?.step(this.crowd.poses);
+      this.serviceCars.disown(this.crowd);
       this.traffic.step(this.seconds, dt);
       this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar());
     }
@@ -1489,6 +1490,7 @@ export class OpenWorldDirector {
     this.shared!.bodyRecords(null, EVERY_KIND, this.ports.ownCarIndex(), crowdSeconds, this.ray.eyeX, this.ray.eyeZ);
     this.seenFrame = null;
     this.medics!.heard = false;
+    this.serviceCars.takeOver();
     this.startCars(map, crowd);
     // Patrol cars are leased when the law is made.
     this.law?.dispose();
@@ -1527,6 +1529,7 @@ export class OpenWorldDirector {
     }
     this.stages.reset();
     this.serviceCars.reset();
+    this.lifted.fill(0);
     this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
