@@ -580,7 +580,8 @@ export class Walker {
     const { pitch, roll } = this.leapPose;
     const left = leap.left;
     this.limbsPass(false);
-    this.enterStand(doll, loco.yaw);
+    // He has come down on it, however deep his knees go.
+    this.enterStand(doll, loco.yaw, HIPS);
     loco.speed = leap.level;
     loco.pitch = pitch;
     loco.roll = roll;
@@ -696,8 +697,8 @@ export class Walker {
     this.yaw = standingBearing(doll.cur, 3, this.yaw);
   }
 
-  /** The root starts from where the torso is, standing still on both feet, facing `yaw`. */
-  private enterStand(doll: Doll, yaw: number): void {
+  /** The root starts from where the torso is, standing still on both feet, facing `yaw`. A top less than `under` m under his torso's centre is no floor of his but something he was stood up in (a bench, a car's bonnet), which `getOut` has him out of. */
+  private enterStand(doll: Doll, yaw: number, under = FALL_HEIGHT): void {
     const at = doll.bodies[0]!.translation();
     this.yaw = yaw;
     this.state = "stand";
@@ -706,7 +707,7 @@ export class Walker {
     this.hopUp = 0;
     this.floor.perch = null;
     this.floor.reset(at.x, at.y, at.z);
-    const held = this.perches(at.x, at.z, yaw, at.y - HIPS, at.y - TORSO_HEIGHT);
+    const held = this.perches(at.x, at.z, yaw, at.y - under, at.y - TORSO_HEIGHT);
     if (held !== NO_FLOOR) this.floor.reset(at.x, at.y, at.z, held);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;

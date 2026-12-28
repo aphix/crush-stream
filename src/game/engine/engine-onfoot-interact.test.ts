@@ -199,12 +199,21 @@ describe("given him seated on a park bench", () => {
     const yaw = seat[SEAT.yaw]!;
     const at = rig.torso();
     const car = rig.cars()[0]!;
+    const from = car.group.position.clone();
+    const way = car.group.getWorldDirection(new THREE.Vector3());
     car.spawnFacing(at.x + 5 * detSin(yaw), at.z + 5 * detCos(yaw), yaw + Math.PI, 14);
     car.group.updateMatrixWorld(true);
-    rig.run(0.6);
-    expect(rig.walker().state, "his walker's state").not.toBe("stand");
-    expect(drawnFigure().shown, "a seated figure left").toBe(false);
-    expect(walkerDrawn(), "the ragdoll drawn").toBe(true);
+    try {
+      rig.run(0.6);
+      expect(rig.walker().state, "his walker's state").not.toBe("stand");
+      expect(drawnFigure().shown, "a seated figure left").toBe(false);
+      expect(walkerDrawn(), "the ragdoll drawn").toBe(true);
+    } finally {
+      // Off the bench again, and what it knocked back on its spot: the rows after this one stand him there.
+      car.spawnFacing(from.x, from.z, Math.atan2(way.x, way.z), 0);
+      rig.engine["race"].resetProps();
+      rig.engine["ragdolls"].clearProps();
+    }
   });
 });
 

@@ -11,6 +11,7 @@ import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
+import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, TOW_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
@@ -2378,7 +2379,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     const { field, traffic } = run;
     // Two cars nobody drives across the mouth of the street, far from the pair.
     const mouthX = network.junctionX[junctionIndex(network, 0, 1)]! + 12;
-    field.ports.ensureCars(field.cars.length + 2, () => undefined);
+    field.ports.ensureCars(field.cars.length + 2, () => null);
     for (const [id, right] of [[field.cars.length - 2, 2.4], [field.cars.length - 1, -2.4]] as const) {
       field.seats.add(id);
       field.cars[id]!.stored = false;
@@ -2386,7 +2387,15 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     }
     const car = run.fromSouth(2);
     traffic["driver"].back.temper[car.index] = 1;
-    const seen = watch(run, [car], DAY_PART_S);
+    const body = field.cars[car.index]!;
+    const edgeX = mouthX - 12;
+    let west = Infinity;
+    const seen = watch(run, [car], DAY_PART_S, () => {
+      const { x, z } = body.group.position;
+      if (x < edgeX + 12 && Math.abs(z - middleZ) < boxHalf) west = Math.min(west, x - edgeX - HALF_LONG * Math.abs(detSin(body.yaw)) - HALF_WIDE * Math.abs(detCos(body.yaw)));
+    });
+    // Its tail comes to a stand at the kerb, a hand's breadth more or less.
+    expect(west, "metres its body reached west of the crossing's middle, where no street goes on").toBeGreaterThan(-boxHalf - 0.1);
     expect(car.arrived, "parked").toBe(true);
     expect(seen.vanished, "put away").toBe(false);
     expect(seen.ways[0]!.stood, "the longest (s) it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
