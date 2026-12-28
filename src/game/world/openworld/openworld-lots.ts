@@ -7,6 +7,7 @@ import { planBlocks } from "./openworld-blocks.ts";
 import { FACING, LAYOUT } from "./openworld-constants.ts";
 import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect, type Side } from "./openworld-layout.ts";
 import {
+  ARTIST_HOMES,
   BACKDROP_MARKET,
   BEYOND,
   BLOCK_ROW_LETTERS,
@@ -112,13 +113,13 @@ function openSidesOf(lots: readonly LotPlan[], open: OpenLots): number {
 function layHome(layout: Layout, plan: BlockPlan, blockIndex: number, lot: LotPlan, storeys: number, open: OpenLots, geometry: Geometry): void {
   const style = homeStyleOf(plan, lot);
   const centreZ = (lot.house.z0 + lot.house.z1) / 2;
-  const named = NAMED_HOMES.find((home) => isBlock(home, plan) && home.face === lot.face && home.at === lot.index);
+  const name = NAMED_HOMES.find((home) => isBlock(home, plan) && home.face === lot.face && home.at === lot.index)?.name ?? addressOf(plan, lot);
   // The ell stands against the middle of the back wall, where the back door is: a house has the one or the other.
   const ell = hasEll(plan, lot);
   layout.buildings.push({ x: lot.x, z: centreZ, yaw: lot.yaw, depth: geometry.houseDepth, width: lot.width, height: buildingHeight(storeys, false), style, enterable: true });
   layout.links.push({ place: layout.places.length, block: blockIndex, side: lot.face });
   layout.places.push(
-    furnished(layout, { kind: PLACE_KIND.home, name: named?.name ?? addressOf(plan, lot), doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)), ...(ell ? {} : { backDoor: true }) }),
+    furnished(layout, { kind: PLACE_KIND.home, name, doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)), ...(ell ? {} : { backDoor: true }), ...(ARTIST_HOMES.includes(name) ? { studio: true } : {}) }),
   );
   if (ell) layEll(layout, plan, lot, storeys, style);
 }

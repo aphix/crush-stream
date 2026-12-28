@@ -58,6 +58,7 @@ export const ROOM_LIGHT: Record<InteriorKind, { color: readonly [number, number,
   pizza: { color: [1, 0.8, 0.5], power: 11, ambient: 0.05 },
   garage: { color: [0.92, 0.98, 1.03], power: 14, ambient: 0.05 },
   club: { color: [1, 0.5, 0.8], power: 6, ambient: 0.05 },
+  parlor: { color: [1, 0.74, 0.44], power: 8, ambient: 0.05 },
   rowhome: { color: [1, 0.82, 0.55], power: 11, ambient: 0.06 },
 };
 

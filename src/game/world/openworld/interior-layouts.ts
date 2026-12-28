@@ -1,6 +1,6 @@
 import { flightHead, type Draft } from "./interior-draft.ts";
 import { CELL_ROW, cellWidth, cotAcross, cotDeep } from "./openworld-cells.ts";
-import { FURNISHING, OPENING, PARTITION, TURN, type Opening, type Rect, type Stairs } from "./interior-kinds.ts";
+import { FURNISHING, OPENING, PARTITION, PICTURE_LIFT, TURN, type Opening, type Rect, type Stairs, type Turn } from "./interior-kinds.ts";
 import { LADDER, ROOF_KIT } from "./openworld-roofs.ts";
 
 /*
@@ -53,12 +53,15 @@ function railStairwell(d: Draft, level: number, flight: Stairs, well: Rect): voi
   d.put("rail", level, footDeep, (well.across0 + well.across1) / 2, toStreet, { width: well.across1 - well.across0 });
 }
 
+/** The low table before a sofa (m). */
+export const LOW_TABLE = { width: 1, depth: 0.5, height: 0.42 } as const;
+
 function layoutRowhomeGround(d: Draft, left: number, right: number, hallEdge: number): void {
   d.crossWall(0, PARLOUR_WALL, hallEdge, right, [doorway(0.9, 1)]);
   d.spineWall(0, hallEdge + PARTITION / 2, PARLOUR_WALL, KITCHEN_WALL);
   d.put("tvUnit", 0, PARLOUR_SEATING, right - FURNISHING.tvUnit.depth / 2, toLeft);
   d.put("screen", 0, PARLOUR_SEATING, right - FURNISHING.screen.depth / 2, toLeft, { lift: 0.5 });
-  d.put("table", 0, PARLOUR_SEATING, 0, toRight, { width: 1, depth: 0.5, height: 0.42 });
+  d.put("table", 0, PARLOUR_SEATING, 0, toRight, LOW_TABLE);
   d.put("sofa", 0, PARLOUR_SEATING, left + FURNISHING.sofa.depth / 2, toRight);
   d.put("plant", 0, PARLOUR_SEATING + PARLOUR_PLANT_STEP, right - 0.3, toStreet);
   d.lamp(0, PARLOUR_SEATING, 0);
@@ -82,6 +85,19 @@ function layoutRowhomeGround(d: Draft, left: number, right: number, hallEdge: nu
   d.lamp(0, 12, 0);
 }
 
+/** An artist's studio in the top front room: the easel at the street windows, whoever paints with her back to the door, a splashed cloth under both, jars and brushes along the right wall, canvases against two walls and a head in clay. */
+function layoutStudioRoom(d: Draft, level: number, left: number, right: number): void {
+  d.put("floorCloth", level, 1.8, 0.4, toStreet);
+  d.put("easel", level, 1.3, 0.4, toStreet);
+  d.put("clayStand", level, 0.95, right - 0.45, toLeft);
+  d.put("jarShelf", level, 3.5, right - FURNISHING.jarShelf.depth / 2, toLeft);
+  d.put("canvases", level, 1.5, left + FURNISHING.canvases.depth / 2, toRight);
+  d.put("canvases", level, UPPER_FRONT_WALL - (PARTITION + FURNISHING.canvases.depth) / 2, 0.6, toStreet);
+  d.put("picture", level, 2.1, right - FURNISHING.picture.depth / 2, toLeft, { lift: PICTURE_LIFT });
+  d.lamp(level, 1.7, -0.7);
+  d.lamp(level, 3.2, 0.9);
+}
+
 /** A floor above the ground floor of a rowhome: two bedrooms and a bath (on the first floor) or a study, the stair lane in the corridor along the left wall, `arrival` the flight that reaches it. */
 function layoutRowhomeUpper(d: Draft, level: number, left: number, right: number, arrival: { flight: Stairs; well: Rect }): void {
   const spine = left + 1.65;
@@ -89,10 +105,13 @@ function layoutRowhomeUpper(d: Draft, level: number, left: number, right: number
   d.spineWall(level, spine, UPPER_FRONT_WALL, UPPER_BACK_WALL, [doorway(6, 0.8)]);
   d.crossWall(level, UPPER_BACK_WALL, left, right, [doorway(-1.5)]);
   railStairwell(d, level, arrival.flight, arrival.well);
-  d.put("bed", level, 2, 1.2, toStreet);
-  d.put("singleBed", level, SINGLE_BED_FRONT, left + FURNISHING.singleBed.width / 2, toStreet);
-  d.put("dresser", level, 3.05, left + 0.25, toRight);
-  d.lamp(level, 2.4, 0);
+  if (d.studio && level === d.floors.length - 1) layoutStudioRoom(d, level, left, right);
+  else {
+    d.put("bed", level, 2, 1.2, toStreet);
+    d.put("singleBed", level, SINGLE_BED_FRONT, left + FURNISHING.singleBed.width / 2, toStreet);
+    d.put("dresser", level, 3.05, left + 0.25, toRight);
+    d.lamp(level, 2.4, 0);
+  }
   d.put("bed", level, 12.5, 0.9, toStreet);
   d.put("singleBed", level, 12.5, SINGLE_BED_BACK_ACROSS, toStreet);
   d.put("dresser", level, d.back - FURNISHING.dresser.depth / 2, 1.8, toStreet);
@@ -153,7 +172,7 @@ const FLAT_BED = 11.4;
 const FLAT_DRESSER_OFF_RIGHT = 0.9;
 
 /** The service stair's strip along a side wall of the shop, behind its partition: which side (-1 left, 1 right), its door near the foot at the back wall, and the room it leaves. */
-export type ServiceStair = { flight: Stairs; well: Rect; side: -1 | 1; innerEdge: number };
+type ServiceStair = { flight: Stairs; well: Rect; side: -1 | 1; innerEdge: number };
 
 /**
  * The flats' service stair, along the `side` wall from the back wall toward the street, walled in with a doorway near its foot and closed across its head; `innerEdge` is the across of the strip's
@@ -171,13 +190,13 @@ export function serviceStair(d: Draft, side: -1 | 1): ServiceStair {
 }
 
 /** A flat over a shop: a living room at the front, a kitchen along the left wall, a bed and a dresser at the back, clear of every stair lane and well. */
-function layoutFlat(d: Draft, level: number, arrival: { flight: Stairs; well: Rect }): void {
+function layoutFlat(d: Draft, level: number, arrival: { flight: Stairs; well: Rect } | null): void {
   const left = -d.half;
   const right = d.half;
-  railStairwell(d, level, arrival.flight, arrival.well);
+  if (arrival !== null) railStairwell(d, level, arrival.flight, arrival.well);
   d.put("tvUnit", level, FLAT_LIVING, right - FURNISHING.tvUnit.depth / 2, toLeft);
   d.put("screen", level, FLAT_LIVING, right - FURNISHING.screen.depth / 2, toLeft, { lift: 0.5 });
-  d.put("table", level, FLAT_LIVING, 0, toRight, { width: 1, depth: 0.5, height: 0.42 });
+  d.put("table", level, FLAT_LIVING, 0, toRight, LOW_TABLE);
   d.put("sofa", level, FLAT_LIVING, left + FURNISHING.sofa.depth / 2, toRight);
   d.put("plant", level, FLAT_LIVING + PARLOUR_PLANT_STEP, left + 0.3, toStreet);
   d.lamp(level, FLAT_LIVING, 0);
@@ -205,6 +224,23 @@ export function layoutFlats(d: Draft, stair: ServiceStair): void {
     d.floor(level + 1, [well]);
   }
   for (let level = 1; level < d.floors.length; level++) layoutFlat(d, level, arrivals[level - 1]!);
+}
+
+/** The drapes over a room of its own's windows: this thick (m), flat against the building's walls, before that room's own. */
+const WINDOW_DRAPE = 0.03;
+
+/** The floors over a shop whose first floor is a room of its own (`Place.sideDoor`): that floor bare behind drawn drapes, a hole in it for the room's stair, and the flats over it, which are reached from the street. */
+export function layoutOverRoom(d: Draft): void {
+  d.floor(1, d.sideHole());
+  const height = d.ceilingOf(1) - d.floors[1]! - 0.05;
+  const hang = (deep: number, across: number, facing: Turn, width: number): void => d.put("drape", 1, deep, across, facing, { width, height, depth: WINDOW_DRAPE });
+  hang(d.front + WINDOW_DRAPE, 0, toStreet, 2 * d.half - 0.1);
+  hang(d.back - WINDOW_DRAPE, 0, toBack, 2 * d.half - 0.1);
+  for (const side of [-1, 1]) hang(d.depth / 2, side * (d.half - WINDOW_DRAPE), side === 1 ? toRight : toLeft, d.back - d.front - 0.1);
+  for (let level = 2; level < d.floors.length; level++) {
+    d.floor(level);
+    layoutFlat(d, level, null);
+  }
 }
 
 /** Shelves and cabinets stand this far (m) off a service stair's partition. */

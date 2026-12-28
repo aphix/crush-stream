@@ -101,6 +101,20 @@ export const FURNISHING = {
   neonName: { ...DRESSING, ...size(3, 0.06, 0.6) },
   neonTube: { ...DRESSING, ...size(5.8, 0.03, 0.04) },
   spotlight: { ...LIGHT, ...size(0.22, 0.22, 0.3) },
+  reception: { ...BARE, ...size(1.6, 0.6, 1.1), post: 0.42 },
+  piano: { ...BARE, ...size(1.5, 0.65, 1.25) },
+  chandelier: { ...LIGHT, ...size(1.1, 1.1, 0.8) },
+  fringeLamp: { ...BARE, ...size(0.36, 0.36, 1.55) },
+  sconce: { ...LIGHT, ...size(0.16, 0.2, 0.26) },
+  drape: { ...DRESSING, ...size(1.6, 0.12, 2.5) },
+  rug: { ...DRESSING, ...size(2.8, 2.6, 0.01) },
+  picture: { ...DRESSING, ...size(1.1, 0.05, 0.75) },
+  roomDoor: { ...DRESSING, ...size(0.95, 0.06, 2.1) },
+  easel: { ...BARE, ...size(0.72, 0.5, 1.75), post: 0.38 },
+  floorCloth: { ...DRESSING, ...size(2.4, 2.5, 0.008) },
+  jarShelf: { ...BARE, ...size(1.3, 0.32, 1.65) },
+  canvases: { ...BARE, ...size(1.2, 0.34, 1) },
+  clayStand: { ...BARE, ...size(0.46, 0.46, 1.35) },
   washer: { ...BARE, ...size(0.68, 0.75, 1.05) },
   dryer: { ...BARE, ...size(0.76, 0.8, 1.95) },
   laundryCart: { ...BARE, ...size(0.8, 0.5, 0.85) },
@@ -146,6 +160,8 @@ export type Furnishing = {
   clerkReach: number;
   /** The colour (sRGB) of its light, in place of the room's; 0: the room's. */
   tint: number;
+  /** What is written on it: a sign's name, a door's number. */
+  label?: string;
 };
 
 /** Where the staff stand behind a counter as a rule (m). */
@@ -191,11 +207,16 @@ export const STREET_SKIN = 0.02;
 /** The most a stair step may rise (m): the walker climbs 0.22 and a person is happiest on less. */
 export const MAX_RISER = 0.19;
 /** The Pit's floor, under the garage's (m): as deep as a stair in the strip along the building's side wall goes in one flight. */
-export const CLUB_FLOOR_Y = -4;
+const CLUB_FLOOR_Y = -4;
 /** The floor behind a side door stands under the shop's beside it (m), so that where both are built the shop's is the one seen. */
 export const SIDE_FLOOR_Y = 0.03;
 /** The ceiling over a side door's stair down, under the shop's own (m). */
 const SIDE_CEILING_Y = 2.65;
+/** A picture on a wall hangs with its lower edge this far (m) over the floor. */
+export const PICTURE_LIFT = 1.35;
+/** The parlor's floor and ceiling stand this far (m) off the floors of the building it is between, and its ceiling is this thick. */
+const PARLOR_CLEAR = 0.02;
+export const PARLOR_CEILING = 0.02;
 /** What a building with a side door leaves free on its ground floor for the stair behind it: from its front this deep, along the party wall from this far across (m). */
 export const SIDE_STRIP = { deep: 7.5, across: 4.1 } as const;
 /** The building's own wall along that strip, and the one the strip has of its own against it (m thick). */
@@ -228,7 +249,7 @@ const ROOF_ALLOWANCE = CORNICE_DEPTH + 0.4;
 const FLOOR_OVER_LINE = 0.1;
 
 /** Whether an interior is a room of its own in another place's building, with a street door at the far end of that building's front and a stair behind it. */
-export const isOwnRoom = (kind: InteriorKind): boolean => kind === "club";
+export const isOwnRoom = (kind: InteriorKind): boolean => kind === "club" || kind === "parlor";
 
 /** Whether an interior's building has a shop's taller ground storey. */
 const hasShopGround = (kind: InteriorKind): boolean => kind !== "rowhome";
@@ -261,6 +282,11 @@ export function storeyLines(storeys: number, shopGround: boolean): number[] {
  */
 export function levelsOf(kind: InteriorKind, storeys: number): { floors: readonly number[]; topCeiling: number } {
   if (kind === "club") return { floors: [CLUB_FLOOR_Y, SIDE_FLOOR_Y], topCeiling: SIDE_CEILING_Y };
+  if (kind === "parlor") {
+    // Its floor and ceiling stand clear of the shop's floors it is between.
+    const shop = levelsOf("barber", storeys);
+    return { floors: [SIDE_FLOOR_Y, shop.floors[1]! + PARLOR_CLEAR], topCeiling: ceilingOver(shop.floors, shop.topCeiling, 1) - PARLOR_CLEAR - PARLOR_CEILING };
+  }
   const lines = storeyLines(storeys, hasShopGround(kind));
   const floors = Array.from({ length: storeys }, (_, level) => (level === 0 ? (kind === "rowhome" ? ROWHOME_FLOOR_Y : SHOP_FLOOR_Y) : lines[level]! + FLOOR_OVER_LINE));
   return { floors, topCeiling: lines[storeys]! - FLOOR_OVER_LINE };
@@ -313,6 +339,7 @@ export const SHOPFRONT = {
   pizza: [doorway(0.55, 1, 2.2)],
   garage: [doorway(0.55, 1, 2.2)],
   club: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
+  parlor: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
 /** Where across a front `width` m wide a side door's middle is (m). */
@@ -346,6 +373,7 @@ export const ROOM_LOOK = {
   school: { floor: 0xa88f63, wall: 0xf0e6c4, ceiling: 0xf6f3e8, trim: 0x7fa39a, wood: 0x9c7443, accent: 0xd98b2b, fabric: 0x3f7f8f },
   station: { floor: 0x7c8480, wall: 0xd6dcd2, ceiling: 0xeef1ee, trim: 0x55636e, wood: 0x6f5a43, accent: 0x26466b, fabric: 0x4a5561 },
   club: { floor: 0x2b2a31, wall: 0x33303c, ceiling: 0x1a191f, trim: 0x201e27, wood: 0x2c2230, accent: 0x6a2f78, fabric: 0x7b1f3f },
+  parlor: { floor: 0x5c3324, wall: 0x7d2230, ceiling: 0xd9c094, trim: 0xb98d3a, wood: 0x4a2a1c, accent: 0xc79a3c, fabric: 0x9b1c2e },
   laundry: { floor: 0xcfd6d4, wall: 0xe4efec, ceiling: 0xf4f7f6, trim: 0xf6f8f7, wood: 0xb9c2c4, accent: 0x1f8a8c, fabric: 0xe08a3c },
   barber: { floor: 0xd8d2c6, wall: 0xe9e2d3, ceiling: 0xf3efe6, trim: 0x2c2a2b, wood: 0x5b3523, accent: 0x8e2430, fabric: 0x7b1f2a },
   pizza: { floor: 0xd9c9ae, wall: 0xf2e6cd, ceiling: 0xf5efe2, trim: 0xf1ead9, wood: 0x6d4326, accent: 0xb3261e, fabric: 0xa8231c },

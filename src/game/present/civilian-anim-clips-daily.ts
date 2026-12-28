@@ -435,6 +435,27 @@ const SWEEP: ClipSpec = {
   ],
 };
 
+/** The hand that holds the palette, before the waist. */
+const PALETTE: ArmPose = [-0.35, 0.12, -0.7, -1.35];
+const PAINTING = 11;
+/** Painting at an easel: strokes across a canvas an arm's length ahead, down to the palette for more, and a look at it with the head on one side. */
+const PAINT: ClipSpec = {
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.gentle,
+  stands: true,
+  tracks: [
+    ...weightShift(PAINTING, [0, 0.025], [4.5, -0.02], [9, 0.025], [PAINTING, 0.025]),
+    hold(armPart(MAIN, "hand"), 1),
+    loop(armPart(MAIN, "handZ"), PAINTING, 0, 0.49, 0.7, 0.45, 1.4, 0.49, 3.2, 0.49, 4.2, 0.3, 5.2, 0.3, 6.2, 0.49, 8, 0.49, 9, 0.36, 10.2, 0.36, PAINTING, 0.49),
+    loop(armPart(MAIN, "handY"), PAINTING, 0, 1.4, 1.4, 1.34, 2.3, 1.28, 3.2, 1.42, 4.2, 1.04, 5.2, 1.04, 6.2, 1.24, 8, 1.18, 9, 1.12, 10.2, 1.12, PAINTING, 1.4),
+    loop(armPart(MAIN, "handOut"), PAINTING, 0, 0.04, 0.7, -0.05, 1.4, 0.06, 2.3, -0.1, 3.2, 0.12, 4.2, -0.1, 5.2, -0.06, 6.2, 0.1, 8, -0.08, PAINTING, 0.04),
+    ...armHeld(OTHER, PALETTE),
+    loop(CHANNEL.torsoTwist, PAINTING, 0, 0, 2.3, -0.05, 4.2, 0.06, 6.2, 0, PAINTING, 0),
+    loop(CHANNEL.torsoPitch, PAINTING, 0, 0.05, 3.2, 0.05, 8, 0.07, 9.2, -0.05, 10.2, -0.05, PAINTING, 0.05),
+    loop(CHANNEL.headPitch, PAINTING, 0, 0.05, 3.2, 0.05, 4.2, 0.42, 5, 0.42, 6, 0.08, 9.2, 0, PAINTING, 0.05),
+  ],
+};
+
 const ARMS_WIDE: ArmPose = [-0.35, 1.05, 0.35, -0.75];
 const HAND_TO_HEART: ArmPose = [-0.35, 0.15, -0.95, -2.05];
 /** Singing out loud: head back, arms wide, one hand to the heart for a line, swaying. */
@@ -527,4 +548,5 @@ export const DAILY_CLIPS = {
   shiver: SHIVER,
   wipeSweat: WIPE_SWEAT,
   sway: SWAY,
+  paint: PAINT,
 } as const satisfies Readonly<Partial<Record<ActivityName, ClipSpec>>>;

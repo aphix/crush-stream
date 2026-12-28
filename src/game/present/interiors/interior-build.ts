@@ -342,7 +342,7 @@ function pushStrip(into: Box[], wall: Wall, boxes: readonly Box[], box: Box, y0:
 }
 
 /** The rooms whose walls are clad to 0.9 m, and in which of the room's colours; the other businesses have a band at 1.1 m. */
-const WAINSCOT: Partial<Record<InteriorPlan["kind"], "wood" | "accent">> = { bar: "wood", barber: "wood", coffee: "accent", pizza: "accent" };
+const WAINSCOT: Partial<Record<InteriorPlan["kind"], "wood" | "accent">> = { bar: "wood", barber: "wood", parlor: "wood", coffee: "accent", pizza: "accent" };
 
 /** The trim on a wall's boxes: a skirting and a crown in the room's trim colour on every wall, one piece; a 0.9 m wainscot (`WAINSCOT`), a band at 1.1 m in an office and a shop (accent), a home has the skirting and crown only, one piece of its own. An envelope wall's trim stands proud toward the room only. */
 function trimPieces(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], floorY: number, ceilingY: number): Piece[] {

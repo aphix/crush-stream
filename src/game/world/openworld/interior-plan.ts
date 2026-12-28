@@ -5,20 +5,20 @@ import { Draft, flightHead, footprintOf, stairBoxes, wallBoxes } from "./interio
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
-import { layoutClub } from "./interior-night-layouts.ts";
+import { layoutClub, layoutParlor } from "./interior-night-layouts.ts";
 import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor">;
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}${place.studio === true ? ":studio" : ""}`;
 }
 
 /**
@@ -35,6 +35,7 @@ export function planInterior(place: PlanPlace): InteriorPlan {
     draft.roof();
     for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
   }
+  draft.studio = place.studio === true;
   LAYOUTS[kind](draft);
   if (place.sideDoor === true) draft.wallOffSideStrip();
   if (place.wayUp === WAY.hatch) layoutRoofLadder(draft);
@@ -205,10 +206,11 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   const seats = new Float32Array(rows.length * SEAT_STRIDE);
   for (const [at, row] of rows.entries()) seats.set(row, at * SEAT_STRIDE);
   const serving = plan.furnishings.find((piece) => piece.serves);
-  const sides = serving === undefined ? null : counterSides(plan, serving);
+  const sides = serving === undefined ? null : counterSides(serving);
   const planStands = sides === null ? new Float32Array(0) : planStandSpots(plan, sides.customer, sides.clerk);
   const posts = planPosts(plan);
-  for (const [at, post] of posts.entries()) planStands.set([post.deep, post.across], 2 * (STAND_COLUMNS + STAND_SPOTS + at));
+  // A place without a counter has no staff to hold them (an easel at home).
+  if (sides !== null) for (const [at, post] of posts.entries()) planStands.set([post.deep, post.across], 2 * (STAND_COLUMNS + STAND_SPOTS + at));
   const tree = planAisle(plan, doorAcrossOf(plan.kind, place.width), planStands);
   const aisle = tree === null ? null : new Float32Array(tree.deep.length * AISLE_STRIDE);
   if (tree !== null) for (let node = 0; node < tree.deep.length; node++) aisle!.set([frame.x(tree.deep[node]!, tree.across[node]!), frame.z(tree.deep[node]!, tree.across[node]!), tree.parent[node]!], node * AISLE_STRIDE);
@@ -223,7 +225,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */
-function counterSides(plan: InteriorPlan, counter: Furnishing): { customer: CounterSide; clerk: CounterSide } {
+function counterSides(counter: Furnishing): { customer: CounterSide; clerk: CounterSide } {
   const [stepDeep, stepAcross] = turnStep(counter.facing);
   const alongDeep = counter.facing === TURN.front || counter.facing === TURN.back;
   const centreDeep = counter.deep + (alongDeep ? 0 : counter.serveAt);

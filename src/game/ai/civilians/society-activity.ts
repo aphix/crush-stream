@@ -40,7 +40,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { hasLeftStreet, legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
-import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
+import { FURNISHING, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, STAIR_ENDS } from "../../world/openworld/walk-graph.ts";
@@ -676,10 +676,29 @@ function standOnOwnFloor(state: CityState, place: number, out: ActivityReading):
   out.feetY = stair[STAIR_ENDS.streetY]! + (stair[STAIR_ENDS.roomY]! - stair[STAIR_ENDS.streetY]!) * share;
 }
 
+/** An artist who is up and in at her own house with a studio paints at its easel; nobody else awake at home is drawn. */
+function readAtEasel(state: CityState, resident: number, place: number, out: ActivityReading): void {
+  const { studio, posts } = state.map.places[place]!;
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (studio !== true || posts === undefined || work === NO_PLACE || state.venues.venueOf[work] !== VENUE.studio || intAt(state, resident, RESIDENT_INT.home) !== place) return;
+  out.placed = true;
+  out.fixed = true;
+  out.x = posts[0]!;
+  out.z = posts[1]!;
+  out.yaw = posts[2]!;
+  out.feetY = posts[3]! - FURNISHING.easel.height;
+  out.code = ACTIVITY.paint;
+  out.sinceSeconds = scratch.age;
+  out.leftSeconds = scratch.rest;
+}
+
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
   const venue = state.venues.venueOf[place]!;
   const worker = isStaffIn(state, resident, place);
-  if (!worker && !hasRoomFor(venue)) return;
+  if (!worker && !hasRoomFor(venue)) {
+    readAtEasel(state, resident, place, out);
+    return;
+  }
   const spot = intAt(state, resident, RESIDENT_INT.seat);
   const { seatCount } = state.venues;
   if (state.map.places[place]!.aisle !== undefined && readRoom(state, resident, place, worker, spot, out)) return;

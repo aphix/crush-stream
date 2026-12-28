@@ -130,7 +130,7 @@ export const PURPOSES = {
   clubNight: { about: "dances the night away at the club", label: "a night at the club", log: "went in to dance at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${TENANTS}goInside`] },
   knock: { about: "knocks at the card room's door", label: "a knock at a door", log: "knocked at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   cards: { about: "plays cards for money", label: "a card game", log: "went in to play cards at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${TENANTS}goInside`] },
-  redLamp: { about: "goes in at the red lamp door", label: "a private visit", log: "went in at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: TABLE },
+  redLamp: { about: "sits in the parlor behind the red lamp door", label: "an evening in the parlor", log: "went in at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: TABLE },
   keepDoor: { about: "keeps the door of a place at night, a job", label: "keeping the door", log: "kept the door of", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${TENANTS}tendDoors`] },
   artShow: { about: "looks at an artist's show", label: "an artist's show", log: "went to see the show at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: TABLE },
   gamerNight: { about: "plays games at a friend's half the night", label: "a night of games", log: "went to play games at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`] },
@@ -210,6 +210,7 @@ export const ACTIVITIES = {
   shiver: { about: "hugging herself against the cold of the night", words: "shivering", clip: 0, launch: [FIDGET] },
   wipeSweat: { about: "wiping the forehead in the heat of noon", words: null, clip: 4, launch: [FIDGET] },
   sway: { about: "swaying on her feet, drunk", words: "swaying", clip: 0, launch: [FIDGET] },
+  paint: { about: "an artist painting at the easel at home", words: "painting", clip: 0, launch: [`${READ}readAtEasel`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -422,7 +423,7 @@ export const VENUES = {
   studio: { about: "an artist's studio", hours: [11, 23], seated: false, counter: false },
   club: { about: "a club in a cellar", hours: [21, 4], seated: true, counter: true, adults: true },
   cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: false, counter: false, adults: true },
-  redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: false, counter: false, adults: true },
+  redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: true, counter: true, adults: true },
   // ShopRooms
   laundry: { about: "a laundry, its customers waiting for their wash", hours: [7, 21], seated: true, counter: true },
   barber: { about: "a barber's, its customers in the chairs", hours: [9, 18], seated: true, counter: true },

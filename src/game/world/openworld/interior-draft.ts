@@ -135,6 +135,8 @@ export class Draft {
   street: InteriorPlan["street"] = 0;
   room: InteriorPlan["room"] = 0;
   inner: InteriorPlan["inner"] = null;
+  /** The house is an artist's (`Place.studio`). */
+  studio = false;
   /** The clear half width between the party walls, and the clear depths from the street wall to the back wall. */
   readonly half: number;
   readonly front = STREET_SKIN + SHELL_WALL;
@@ -144,7 +146,7 @@ export class Draft {
   private readonly windows: readonly RoomWindow[];
   /** Whether the ground floor's back wall has its door (`Place.backDoor`), and its front a side door (`Place.sideDoor`). */
   private readonly backDoor: boolean;
-  private readonly sideDoor: boolean;
+  readonly sideDoor: boolean;
 
   constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = [], backDoor = false, sideDoor = false) {
     this.windows = windows;
@@ -174,7 +176,7 @@ export class Draft {
     this.walls.push({ level, axis: "deep", fixed: across, from, to, thick, openings, shell });
   }
 
-  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt" | "clerkReach" | "tint">> = {}): void {
+  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt" | "clerkReach" | "tint" | "label">> = {}): void {
     const spec = FURNISHING[kind];
     this.furnishings.push({ kind, level, deep, across, facing, width: spec.width, depth: spec.depth, height: spec.height, lift: 0, serves: false, serveAt: 0, clerkReach: CLERK_REACH, tint: 0, ...over });
   }

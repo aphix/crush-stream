@@ -25,13 +25,14 @@ type PlanAisle = { deep: number[]; across: number[]; parent: number[]; room: num
 /** Whoever comes in at a side door stands this far (m) before the stair. */
 const LANDING_STAND = 0.35;
 
-/** The room's boxes that block a body at body height: its walls, and those with its stair treads and furniture. */
+/** The room's boxes that block a body at body height: its walls, and those with its stair treads, the hole a stair from below comes up through and its furniture. */
 function blockers(plan: InteriorPlan): { walls: Box[]; all: Box[] } {
   const floor = plan.floors[plan.room]!;
   const atBody = (box: Box): boolean => box.y1 > floor + BODY_LOW && box.y0 < floor + BODY_HIGH;
   const walls = plan.walls.filter((wall) => wall.level === plan.room).flatMap((wall) => wallBoxes(wall, floor, ceilingOver(plan.floors, plan.topCeiling, plan.room))).filter(atBody);
   const all = [...walls];
   for (const flight of plan.stairs) if (flight.level === plan.room) all.push(...stairBoxes(flight, floor).filter(atBody));
+  if (plan.inner !== null && plan.room > plan.street) all.push({ ...plan.inner.well, y0: floor, y1: floor + BODY_HIGH });
   for (const piece of plan.furnishings) if (piece.level === plan.room) all.push(...[{ ...footprintOf(piece), y0: floor + piece.lift, y1: floor + piece.lift + piece.height }].filter(atBody));
   return { walls, all };
 }

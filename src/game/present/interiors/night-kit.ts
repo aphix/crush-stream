@@ -2,7 +2,8 @@ import * as THREE from "three";
 import type { FurnishingKind } from "../../world/openworld/interior-kinds.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { cornersOf, LIGHT_FLOATS } from "./interior-pack.ts";
-import { BLACK, INSET, part, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
+import { BLACK, INSET, part, PROUD, STEEL, TRIM, WHITE, type Maker } from "./kit-parts.ts";
+import { strokeText } from "./stroke-text.ts";
 
 const CABINET = 0x15151a;
 const CONE = 0x3a3a42;
@@ -12,8 +13,6 @@ const COPPER = 0x8a5a3c;
 /** The dance floor's lights, by where a tile is in its pattern. */
 const TILES = [0xff2fb0, 0x22c8ff, 0x8a3cff, 0xffc23c] as const;
 const TILE = 0.6;
-/** A face laid on another stands this far (m) proud of it, so the two never fight for the depth buffer. */
-const PROUD = 0.012;
 
 /** A flat round of `radius` whose face looks along the piece's front. */
 const round = (radius: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.CircleGeometry(radius, 14).rotateY(Math.PI / 2).translate(x, y, z);
@@ -61,7 +60,7 @@ const djBooth: Maker = (piece, _look, _kind, out) => {
   out.solid.push([part(piece.depth, top - TRIM, piece.width, 0, 0, 0), CABINET], [part(piece.depth + TRIM, TRIM, piece.width + TRIM, 0, top - TRIM, 0), CONE]);
   for (const side of [-1, 1]) {
     out.solid.push([part(0.42, 0.06, 0.46, 0, top, side * 0.6), STEEL], [new THREE.CylinderGeometry(0.17, 0.17, 0.02, 16).translate(0, top + 0.07, side * 0.6), BLACK], [part(0.24, 0.015, 0.02, -0.02, top + 0.085, side * 0.6 + 0.19), WHITE]);
-    out.glow.push([onBeat(part(PROUD, 0.7, 0.05, front + PROUD, 0.12, side * 0.85), side > 0 ? 0 : 0.5), TILES[0]]);
+    out.glow.push([onBeat(part(PROUD, 0.7, 0.05, front + PROUD, 0.12, side * 0.86), side > 0 ? 0 : 0.5), TILES[0]]);
   }
   out.solid.push([part(0.36, 0.1, 0.34, 0, top, 0), BLACK]);
   out.glow.push([part(0.2, 0.01, 0.24, -0.04, top + 0.1, 0), TILES[1]]);
@@ -71,9 +70,9 @@ const djBooth: Maker = (piece, _look, _kind, out) => {
 /** A stack of two cabinets with their cones. */
 const speaker: Maker = (piece, _look, _kind, out) => {
   const front = piece.depth / 2;
-  const low = piece.height * 0.55;
-  out.solid.push([part(piece.depth, low - 0.02, piece.width, 0, 0, 0), CABINET], [part(piece.depth - 0.08, piece.height - low, piece.width - 0.06, 0, low, 0), CABINET]);
-  for (const [radius, y, x] of [[0.28, 0.32, front], [0.28, 0.88, front], [0.22, low + 0.32, front - 0.04], [0.09, low + 0.74, front - 0.04]] as const) out.solid.push([round(radius, x + PROUD, y, 0), CONE], [round(radius * 0.4, x + 2 * PROUD, y, 0), BLACK]);
+  const low = piece.height * 0.53;
+  out.solid.push([part(piece.depth, low - 0.02, piece.width, 0, 0, 0), CABINET], [part(piece.depth - TRIM, piece.height - low, piece.width - TRIM, 0, low, 0), CABINET]);
+  for (const [radius, y, x] of [[0.28, 0.32, front], [0.28, 0.88, front], [0.22, low + 0.32, front - TRIM / 2], [0.09, low + 0.74, front - TRIM / 2]] as const) out.solid.push([round(radius, x + PROUD, y, 0), CONE], [round(radius * 0.43, x + 2 * PROUD, y, 0), BLACK]);
 };
 
 const cashMachine: Maker = (piece, _look, _kind, out) => {
@@ -85,13 +84,13 @@ const cashMachine: Maker = (piece, _look, _kind, out) => {
 /** A shut door in its frame, a restroom's figure on it. */
 const wallDoor: Maker = (piece, look, _kind, out) => {
   const front = piece.depth / 2;
-  out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.trim], [part(PROUD, piece.height - 0.09, piece.width - 0.18, front + PROUD / 2, 0.02, 0), look.accent]);
-  out.solid.push([part(0.05, 0.03, 0.12, front + 0.04, 1, piece.width / 2 - 0.2), STEEL], [round(0.05, front + 2 * PROUD, 1.72, 0), WHITE], [part(PROUD, 0.16, 0.1, front + PROUD, 1.49, 0), WHITE]);
+  out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.trim], [part(PROUD, piece.height - INSET, piece.width - 2 * INSET, front + PROUD / 2, 0.02, 0), look.accent]);
+  out.solid.push([part(0.05, 0.03, 0.12, front + TRIM, 1, piece.width / 2 - 0.2), STEEL], [round(0.05, front + 2 * PROUD, 1.72, 0), WHITE], [part(PROUD, 0.16, 0.1, front + PROUD, 1.49, 0), WHITE]);
 };
 
 const pipes: Maker = (piece, _look, _kind, out) => {
   out.solid.push([pipe(0.1, piece.width, 0, 0.1), STEEL], [pipe(0.05, piece.width, 0.2, 0.12), COPPER], [pipe(0.035, piece.width, -0.18, 0.13), CONE]);
-  for (let strap = 0; strap < 4; strap++) out.solid.push([part(piece.depth + 0.04, 0.02, 0.05, 0, 0.21, (strap - 1.5) * (piece.width / 4)), BLACK]);
+  for (let strap = 0; strap < 4; strap++) out.solid.push([part(piece.depth + TRIM, 0.02, 0.05, 0, 0.21, (strap - 1.5) * (piece.width / 4)), BLACK]);
 };
 
 /** Bare brick laid in courses, each course half a brick on. */
@@ -111,27 +110,11 @@ const brickwork: Maker = (piece, _look, _kind, out) => {
   }
 };
 
-/** A letter's tubes in its own box, one wide and one high: from x, from y, to x, to y. */
-const LETTERS: Readonly<Record<string, readonly (readonly [number, number, number, number])[]>> = {
-  T: [[0, 1, 1, 1], [0.5, 0, 0.5, 1]],
-  H: [[0, 0, 0, 1], [1, 0, 1, 1], [0, 0.5, 1, 0.5]],
-  E: [[0, 0, 0, 1], [0, 0, 1, 0], [0, 0.5, 0.8, 0.5], [0, 1, 1, 1]],
-  P: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 0.5, 1, 1], [0, 0.5, 1, 0.5]],
-  I: [[0.5, 0, 0.5, 1]],
-};
-const NAME = "THE PIT";
 const TUBE = 0.045;
 
-/** The club's name in tubes, read from the piece's front. */
+/** What is written on the piece (`Furnishing.label`) in tubes. */
 const neonName: Maker = (piece, _look, _kind, out) => {
-  const pitch = piece.width / NAME.length;
-  const wide = pitch * 0.68;
-  for (const [at, letter] of [...NAME].entries()) {
-    const left = piece.width / 2 - at * pitch;
-    for (const [x0, y0, x1, y1] of LETTERS[letter] ?? []) {
-      out.glow.push([part(TUBE, (y1 - y0) * piece.height + TUBE, (x1 - x0) * wide + TUBE, 0, y0 * piece.height, left - ((x0 + x1) / 2) * wide), piece.tint]);
-    }
-  }
+  for (const tube of strokeText(piece.label ?? "", piece.width, piece.height, TUBE, 0)) out.glow.push([tube, piece.tint]);
 };
 
 const neonTube: Maker = (piece, _look, _kind, out) => {
@@ -139,7 +122,7 @@ const neonTube: Maker = (piece, _look, _kind, out) => {
 };
 
 const spotlight: Maker = (piece, _look, _kind, out) => {
-  out.solid.push([part(0.04, 0.12, 0.04, 0, piece.height - 0.12, 0), BLACK], [part(piece.depth, 0.16, piece.width, 0, 0.03, 0), BLACK]);
+  out.solid.push([part(0.04, INSET, 0.04, 0, piece.height - INSET, 0), BLACK], [part(piece.depth, 0.16, piece.width, 0, 0.03, 0), BLACK]);
   out.glow.push([part(0.14, 0.02, 0.14, 0, 0.01, 0), piece.tint]);
 };
 

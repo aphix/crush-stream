@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { Track } from "../track.ts";
 import { footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { ceilingOver, FURNISHING, isOwnRoom, type InteriorPlan, type Rect } from "./interior-kinds.ts";
 import { interiorSolids, planInterior } from "./interior-plan.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { layOutLots } from "./openworld-lots.ts";
+import { ARTIST_HOMES } from "./openworld-programme.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAIR_ENDS, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
 
 const lots = layOutLots();
@@ -90,6 +91,65 @@ describe("given the rooms of their own in the shops' buildings", () => {
         const high = seats[seat + 3]! - plan.floors[plan.room]!;
         expect(high > 0.35 && high < 0.9, `${place.name}: seat ${seat / SEAT_STRIDE} ${high.toFixed(2)} m over its floor`).toBe(true);
       }
+    }
+  });
+});
+
+describe("given the parlor over the barber's", () => {
+  const { place, plan } = rooms.find((room) => room.place.interior === "parlor")!;
+  const host = lots.places[place.host!]!;
+  const shop = planInterior(host);
+
+  // mutation: sed -i 's/^  if (plan.inner !== null \&\& plan.room > plan.street) all.push/  if (plan.inner === null) all.push/' src/game/world/openworld/interior-aisle.ts
+  it("when the room is walked, then nobody is ever sent over the open well of its stair", () => {
+    const [stair, aisle] = [place.stair!, place.aisle!];
+    for (let node = 2; node * AISLE_STRIDE < aisle.length; node++) expect(feetAt(place, aisle[node * AISLE_STRIDE]!, aisle[node * AISLE_STRIDE + 1]!), `node ${node}`).toBeCloseTo(stair[STAIR_ENDS.roomY]!, 3);
+  });
+
+  // mutation: sed -i 's/^const PARLOR_CLEAR = 0.02;/const PARLOR_CLEAR = -0.05;/' src/game/world/openworld/interior-kinds.ts
+  it("when its floor and ceiling are laid between the barber's floors, then they stand clear of both, and the barber's own floor there is bare but for the drapes at its windows", () => {
+    expect(plan.floors[plan.room]!, "its floor").toBeGreaterThan(shop.floors[1]!);
+    expect(plan.topCeiling, "its ceiling").toBeLessThan(ceilingOver(shop.floors, shop.topCeiling, 1));
+    expect([...new Set(shop.furnishings.filter((piece) => piece.level === 1).map((piece) => piece.kind))].join(" "), "on that floor of the barber's").toBe("drape");
+  });
+
+  // mutation: sed -i 's/doors: \[11.2, 12.45, 13.7\]/doors: [11.2, 12.45]/' src/game/world/openworld/interior-night-layouts.ts
+  it("when the corridor's doors are read, then they are shut and numbered 1 to 6, and no guest or worker has a spot behind the salon", () => {
+    const labels = plan.furnishings.filter((piece) => piece.kind === "roomDoor").map((piece) => piece.label);
+    expect(labels.sort().join(" ")).toBe("1 2 3 4 5 6");
+    const wall = plan.walls.find((run) => run.level === plan.room && run.axis === "across" && run.openings.length > 0)!.fixed;
+    const spots = [...place.standRoom!].map((node) => [place.aisle![node * AISLE_STRIDE]!, place.aisle![node * AISLE_STRIDE + 1]!] as const);
+    for (let at = 0; at < place.standSpots!.length; at += 2) spots.push([place.standSpots![at]!, place.standSpots![at + 1]!]);
+    for (const [x, z] of spots) expect(place.depth / 2 - ((x - place.x) * detCos(place.yaw) - (z - place.z) * detSin(place.yaw)), `(${x.toFixed(2)}, ${z.toFixed(2)}): metres in from the street`).toBeLessThan(wall);
+  });
+});
+
+describe("given the artists' houses", () => {
+  const houses = lots.places.filter((place) => place.studio === true);
+
+  // mutation: sed -i 's/^  if (d.studio \&\& level === d.floors.length - 1) layoutStudioRoom/  if (d.studio \&\& level < 0) layoutStudioRoom/' src/game/world/openworld/interior-layouts.ts
+  it("when their top floors are read, then each has an easel, a splashed cloth, jars of paint, canvases and clay in the front room, and the houses beside them have none", () => {
+    expect(houses.map((place) => place.name).sort().join(", ")).toBe([...ARTIST_HOMES].sort().join(", "));
+    for (const place of houses) {
+      const plan = planInterior(place);
+      const top = plan.furnishings.filter((piece) => piece.level === plan.floors.length - 1 && piece.deep < 4.7).map((piece) => piece.kind);
+      for (const kind of ["easel", "floorCloth", "jarShelf", "canvases", "clayStand"] as const) expect(top, `${place.name}: its front room`).toContain(kind);
+      expect(planInterior({ ...place, studio: undefined }).furnishings.some((piece) => piece.kind === "easel"), `a house like ${place.name} nobody paints in`).toBe(false);
+    }
+  });
+
+  // mutation: sed -i 's/d.put("easel", level, 1.3, 0.4, toStreet);/d.put("easel", level, 1.3, 0.4, toBack);/' src/game/world/openworld/interior-layouts.ts
+  it("when the spot at the easel is read, then a body has room there, and she stands on the door's side of the canvas, facing it and the street", () => {
+    for (const place of houses) {
+      const plan = planInterior(place);
+      const [x, z, yaw] = place.posts!;
+      const feet = plan.floors[plan.floors.length - 1]!;
+      const gaps = interiorSolids(place).filter((solid) => solid.y1 > feet + 0.1 && solid.y0 < feet + TALL).map((solid) => hypot2(Math.max(solid.x0 - x!, 0, x! - solid.x1), Math.max(solid.z0 - z!, 0, z! - solid.z1)));
+      expect(Math.min(...gaps), `${place.name}: from the nearest solid`).toBeGreaterThan(0.3);
+      const easel = plan.furnishings.find((piece) => piece.kind === "easel")!;
+      const deep = place.depth / 2 - ((x! - place.x) * detCos(place.yaw) - (z! - place.z) * detSin(place.yaw));
+      expect(deep, `${place.name}: behind the easel`).toBeGreaterThan(easel.deep);
+      expect(Math.sin(yaw!) * detCos(place.yaw) - Math.cos(yaw!) * detSin(place.yaw), `${place.name}: toward the street`).toBeCloseTo(1, 3);
     }
   });
 });

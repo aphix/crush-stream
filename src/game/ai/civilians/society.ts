@@ -58,6 +58,7 @@ import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
 import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { VENUE } from "./society-venues.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
 import { giveStartingDogs } from "./dog-homes.ts";
@@ -81,6 +82,17 @@ export function setWork(state: CityState, resident: number, place: number, title
 /** A trade in another's building counts as having this many more staff than it has: the shops in the street are staffed before it. */
 const SIDE_TRADE_STAFF = 2;
 
+/** Whether the studio takes `resident`: one artist from each house with a studio room of its own (`Place.studio`), so an artist's home always shows it. */
+function isStudiosArtist(state: CityState, resident: number, studio: number): boolean {
+  const home = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+  if (home === NO_PLACE || state.map.places[home]!.studio !== true) return false;
+  for (let other = 0; other < state.capacity; other++) {
+    const base = other * RESIDENT_INT_STRIDE;
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.home] === home && state.ints[base + RESIDENT_INT.work] === studio) return false;
+  }
+  return true;
+}
+
 /** The workplace with a free job for `resident` on game day `day` that has the fewest staff, of equals the first from a drawn start, or none: drawn alone, a shop could be left without anybody to open it. */
 export function findWorkplace(state: CityState, resident: number, day: number, draw: () => number): number {
   const list = state.index.workplaces;
@@ -91,7 +103,12 @@ export function findWorkplace(state: CityState, resident: number, day: number, d
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
     const staff = headcount[place]! + (state.map.places[place]!.host === undefined ? 0 : SIDE_TRADE_STAFF);
-    if (staff >= fewest || headcount[place]! >= state.index.jobCapacity[place]! || !admits(state, resident, place, day)) continue;
+    const isFull = headcount[place]! >= state.index.jobCapacity[place]!;
+    if (state.venues.venueOf[place] === VENUE.studio) {
+      if (!isFull && isStudiosArtist(state, resident, place)) return place;
+      continue;
+    }
+    if (staff >= fewest || isFull || !admits(state, resident, place, day)) continue;
     fewest = staff;
     best = place;
   }

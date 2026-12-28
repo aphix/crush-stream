@@ -18,6 +18,8 @@ export const GLASS = 0x7fb4c9;
 /** A board or plate's thickness and the margin it keeps from an edge, and a larger inset (m). */
 export const TRIM = 0.05;
 export const INSET = 0.1;
+/** A face laid on another stands this far (m) proud of it, so the two never fight for the depth buffer. */
+export const PROUD = 0.012;
 
 /** A box of size (sx, sy, sz) centred at (x, z) with its base at `y0`. */
 export const part = (sx: number, sy: number, sz: number, x: number, y0: number, z: number): THREE.BufferGeometry => brick(sx, sy, sz, x, y0 + sy / 2, z);

@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13 };
 const SOFA_SEATS = 2;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
 

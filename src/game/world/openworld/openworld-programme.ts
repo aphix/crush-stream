@@ -178,9 +178,12 @@ export const UNITS: readonly Unit[] = [
   { in: INFILL.name, kind: PLACE_KIND.work, sector: SECTOR.art, level: 3, door: -SIDE_DOOR, name: PLACE_NAMES.studio, hours: [11, 23] },
   { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4], interior: "club" },
   { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, door: -SIDE_DOOR, name: PLACE_NAMES.cardRoom, hours: [20, 4] },
-  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3] },
+  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3], interior: "parlor" },
   { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter },
 ];
+
+/** The houses with a studio in their top front room: whoever works at Top Light Studio lives in one (`findWorkplace`). */
+export const ARTIST_HOMES: readonly string[] = ["834 Moore St", "805 Tasker St", "820 Morris St", "831 Mifflin St"];
 
 /** Every house is its own building prop, one lot wide: its own brick tint and, in time, its own bay. Brick is the street's majority, painted brick the minority. */
 /** The brick rowhome's facade style, and the painted one. */

@@ -41,7 +41,7 @@ export const SECTOR = {
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "club";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "club" | "parlor";
 
 /** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
 export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;
@@ -106,6 +106,8 @@ export type Place = {
   hostStoreys?: number;
   /** A building with a second street door, at the far end of its front, to a room of its own inside it (`SIDE_DOORWAY`). */
   sideDoor?: boolean;
+  /** An artist's house: its top front room is a studio, and its `posts` the spot at the easel. */
+  studio?: boolean;
   /** The ground-floor room's walkable floor as a tree from just inside the street door (`AISLE_STRIDE` floats a node, the door's first): where a customer walks between the door, the counter and her spot. Absent: nobody is walked inside. */
   aisle?: Float32Array;
   /** The `aisle` nodes a customer stands at when every seat and standing spot is taken: on the customers' side of the counter, clear of the furniture, a metre apart. */
@@ -160,6 +162,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     stair: place.stair,
     hostStoreys: place.hostStoreys,
     sideDoor: place.sideDoor,
+    studio: place.studio,
     openSides: place.openSides,
     backDoor: place.backDoor,
     wayUp: place.wayUp,
