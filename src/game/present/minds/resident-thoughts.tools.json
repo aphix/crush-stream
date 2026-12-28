@@ -53,7 +53,9 @@
             "jaywalk",
             "copDown",
             "ambulance",
-            "danger"
+            "danger",
+            "sentHome",
+            "antics"
           ]
         }
       },

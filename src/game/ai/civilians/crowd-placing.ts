@@ -17,6 +17,9 @@ import type { CrowdPoses } from "./crowd-poses.ts";
 /** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
 
+/** Where somebody stands on the bonnet of the car parked nearest (x, z), her feet's height there and the way the car faces; false when none stands near. */
+export type Bonnets = (x: number, z: number, out: DoorSpot) => boolean;
+
 /** Fills the crowd's poses from the brain's rows at a crowd time: each resident's spot, facing, walk and what she is doing. */
 export class CrowdPlacing {
   /** 1 for a resident walking or flinching on a leg that is not a door's spur: the ones `Stoops.keepOut` moves. */
@@ -32,7 +35,7 @@ export class CrowdPlacing {
   private readonly marksTick: Int32Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0, floorY: 0, hidden: false };
+  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, feetY: 0, onCar: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0, floorY: 0, abed: false, hidden: false };
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
@@ -43,8 +46,8 @@ export class CrowdPlacing {
     this.marksTick = new Int32Array(capacity).fill(-1);
   }
 
-  /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `stoops` and `activityReader` are the crowd's. */
-  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, stoops: Stoops | null, activityReader: typeof readActivity): void {
+  /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `bonnets`, `stoops` and `activityReader` are the crowd's. */
+  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, bonnets: Bonnets | null, stoops: Stoops | null, activityReader: typeof readActivity): void {
     const { ints, floats } = state;
     const { yaw, stride, speed, shown, feetY, surfaceY } = poses;
     const { present, fixed, brainX, brainZ, velocityX, velocityZ } = separation;
@@ -72,7 +75,7 @@ export class CrowdPlacing {
       if (reading.hidden) continue;
       const age = Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, day)));
       poses.age[resident] = age;
-      if (reading.code === ACTIVITY.asleep) {
+      if (reading.abed) {
         this.layAbed(resident, state, poses);
         continue;
       }
@@ -132,6 +135,7 @@ export class CrowdPlacing {
       present[resident] = 1;
       fixed[resident] = reading.fixed || atCar ? 1 : 0;
       this.describe(resident, atCar, state, poses);
+      if (reading.onCar > 0 && bonnets !== null && bonnets(reading.x, reading.z, door)) this.liftOntoCar(resident, poses, separation);
       const tick = Math.floor(seconds * DECISION_HZ);
       if (this.marksTick[resident] === tick) continue;
       this.marksTick[resident] = tick;
@@ -152,6 +156,15 @@ export class CrowdPlacing {
     poses.feetY[resident] = reading.floorY;
   }
 
+  /** She steps up onto the bonnet `door` has, from the pavement: `ActivityReading.onCar` of the way there. */
+  private liftOntoCar(resident: number, poses: CrowdPoses, separation: CrowdSeparation): void {
+    const { door, reading } = this;
+    separation.brainX[resident] = reading.x + (door.x - reading.x) * reading.onCar;
+    separation.brainZ[resident] = reading.z + (door.z - reading.z) * reading.onCar;
+    poses.feetY[resident] = door.feetY * reading.onCar;
+    if (reading.onCar === 1) poses.yaw[resident] = door.yaw;
+  }
+
   /** Once she is placed: who she is and what she is doing, from the reading of her activity just taken. */
   private describe(resident: number, atCar: boolean, state: CityState, poses: CrowdPoses): void {
     const { look, activity, activityClock, activityLeft, partner, surfaceY, feetY } = poses;
@@ -162,7 +175,7 @@ export class CrowdPlacing {
     activityLeft[resident] = reading.leftSeconds;
     partner[resident] = reading.partner;
     if (!atCar) {
-      feetY[resident] = 0;
+      feetY[resident] = reading.feetY;
       surfaceY[resident] = reading.surfaceY;
     }
   }

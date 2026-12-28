@@ -96,10 +96,18 @@ function childToFetch(state: CityState, home: number, school: number, tick: numb
   return child;
 }
 
-/** The tick `grownUp` has to leave `from` at (or, there already, go to the door) to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift to go to, or nobody is to be fetched. */
+/** Whether a funeral, a school day or a child to fetch from school keeps `resident` from anything that takes `hours` from `tick` on. */
+export function isSpokenFor(state: CityState, resident: number, tick: number, hours: number): boolean {
+  const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+  if (purpose === PURPOSE.school || purpose === PURPOSE.schoolRun || isFuneralDay(state, resident, tick)) return true;
+  const from = intAt(state, resident, RESIDENT_INT.place);
+  return Math.min(schoolLeaveTick(state, resident, from, tick), fetchLeaveTick(state, resident, from, tick)) < tick + hours * TICKS_PER_GAME_HOUR;
+}
+
+/** The tick `grownUp` has to leave `from` at (or, there already, go to the door) to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift or a funeral to go to, or nobody is to be fetched. */
 export function fetchLeaveTick(state: CityState, grownUp: number, from: number, tick: number): number {
   const school = state.venues.byVenue[VENUE.school]![0];
-  if (school === undefined || from === intAt(state, grownUp, RESIDENT_INT.work) || isSweeping(state, grownUp, tick)) return NEVER_TICK;
+  if (school === undefined || from === intAt(state, grownUp, RESIDENT_INT.work) || isSweeping(state, grownUp, tick) || isFuneralDay(state, grownUp, tick)) return NEVER_TICK;
   const day = dayOf(tick, state.startHour);
   // Nobody is at school then: the household is not looked through.
   const allOut = schoolStart(state, school, day) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + LEAVING_SPREAD_TICKS;

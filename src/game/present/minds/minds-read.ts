@@ -1,11 +1,13 @@
 import { dayOf, hourOfDay } from "../../ai/civilians/civilian-clock.ts";
-import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
 import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
 import { ageOf, type CityState } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
-import { evolveNeeds, topNeed } from "../../ai/civilians/needs.ts";
+import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
+import { groupOf } from "../../ai/civilians/society-groups.ts";
+import { topNeed } from "../../ai/civilians/needs.ts";
 import { EVENT_KINDS } from "../../ai/civilians/resident-spine.ts";
 import type { CrowdGaze } from "../civilian-gaze.ts";
 import { NEWS_MINUTES, type Situation } from "./thought-situation.ts";
@@ -69,9 +71,8 @@ export function readResident(sit: Situation, world: MindsWorld, state: CityState
   sit.purpose = purposeNow(state, resident);
   sit.walking = tick < ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.pathCount]! > 0;
   sit.hasWork = ints[base + RESIDENT_INT.work] !== NO_PLACE;
-  sit.hasCompany = poses.partner[resident]! >= 0;
-  const current = ints[base + RESIDENT_INT.place]!;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, ints[base + RESIDENT_INT.departTick]!, ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[current]!, state.scratchNeeds);
+  sit.hasCompany = poses.partner[resident]! >= 0 || groupOf(state, resident) !== null;
+  workOutNeeds(state, resident, tick);
   sit.topNeed = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
   sit.topLevel = sit.topNeed < 0 ? 0 : state.scratchNeeds[sit.topNeed]!;
   senseAround(sit, world.gaze, poses.x[resident]!, poses.z[resident]!);

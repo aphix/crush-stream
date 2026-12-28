@@ -23,6 +23,7 @@ import { noteEvent } from "./civilian-body.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
+import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { walkMetres } from "./society-cars.ts";
 
 /** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. */
@@ -114,8 +115,8 @@ function isFamilyOf(state: CityState, other: number, dead: number): boolean {
   return intAt(state, other, RESIDENT_INT.partner) === dead || intAt(state, other, RESIDENT_INT.parent) === dead || intAt(state, dead, RESIDENT_INT.parent) === other || intAt(state, other, RESIDENT_INT.home) === intAt(state, dead, RESIDENT_INT.home);
 }
 
-/** A friend works where the dead one did, or liked the same place to go. */
-function isFriendOf(state: CityState, other: number, dead: number): boolean {
+/** Someone who works where the dead one did, or likes the same place to go. */
+function hadToDoWith(state: CityState, other: number, dead: number): boolean {
   const work = intAt(state, dead, RESIDENT_INT.work);
   return (work !== NO_PLACE && intAt(state, other, RESIDENT_INT.work) === work) || intAt(state, other, RESIDENT_INT.favouriteHangout) === intAt(state, dead, RESIDENT_INT.favouriteHangout);
 }
@@ -147,9 +148,12 @@ export function holdFuneral(state: CityState, dead: number, tick: number): void 
     if (invite(state, other, serial, spots, day, promised)) spots++;
   }
   const family = spots;
-  for (let other = state.cast.length; other < state.capacity && spots < family + FRIENDS; other++) {
-    if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || !isFriendOf(state, other, dead)) continue;
-    if (invite(state, other, serial, spots, day, funeralOf(state, other, tick) !== NEVER_TICK)) spots++;
+  // Friends first, then those who knew the dead one from work or the usual haunt.
+  for (const friends of [true, false]) {
+    for (let other = state.cast.length; other < state.capacity && spots < family + FRIENDS; other++) {
+      if (other === dead || intAt(state, other, RESIDENT_INT.alive) === 0 || !(friends ? bondOf(state, other, dead) >= FRIEND_BOND : hadToDoWith(state, other, dead))) continue;
+      if (invite(state, other, serial, spots, day, funeralOf(state, other, tick) !== NEVER_TICK)) spots++;
+    }
   }
 }
 

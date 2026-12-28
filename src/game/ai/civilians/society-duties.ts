@@ -1,22 +1,22 @@
 import { ADULT_AGE, ALONE_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { clearAside } from "./civilian-aside.ts";
+import { workOutNeeds } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, LATERAL_MAX, MAX_PATH_NODES, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
-import { BODY_GAP } from "./civilian-crowd-constants.ts";
+import { FLAG, MAX_PATH_NODES, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
-import { cutDwellForDuty, cutDwellForShift, leftSpotOf, planLeg, sendResidentTo, stayPut, takeSeat, type Duties } from "./civilian-plan.ts";
+import { cutDwellForDuty, cutDwellForShift, leftSpotOf, planLeg, sendResidentTo, stayPut, takeSeat, withChild, type Duties } from "./civilian-plan.ts";
 import { ageOf, logHistory, markDirty, type CityState } from "./civilian-state.ts";
-import { evolveNeeds } from "./needs.ts";
 import { isAsleep } from "./society-awake.ts";
 import { clearDriveLeg } from "./society-cars.ts";
-import { hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, NOT_FREE, olderPupilAtHome, smallPupilAtHome } from "./society-children.ts";
-import { funeralLeaveTick, funeralOverTick } from "./society-funerals.ts";
+import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
+import { clearCues } from "./society-cues.ts";
+import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolOutTick } from "./society-school.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { VENUE } from "./society-venues.ts";
+import { isOutdoorPurpose, VENUE } from "./society-venues.ts";
 
 /** A small child at home is asked again this often what comes next. */
 const HOME_TICKS = 2 * TICKS_PER_GAME_HOUR;
@@ -25,8 +25,6 @@ const OUTING_FROM_HOUR = 8;
 const OUTING_TO_HOUR = 19;
 const OUTING_CHANCE = 0.4;
 const OUTING_SPARE_HOURS = 6;
-/** A child walks this far (m) to the side of the grown-up's line: a body's width and a little, hand in hand. */
-const HAND_GAP = BODY_GAP + 0.02;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -36,7 +34,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
-  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar) return NO_PLACE;
+  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
   if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS)) return NO_PLACE;
   const home = intAt(state, grownUp, RESIDENT_INT.home);
   let child = NO_PLACE;
@@ -51,6 +49,11 @@ function childToTake(state: CityState, grownUp: number, place: number, purpose: 
   return othersIn === 0 || residentDraws(state.seed, grownUp, STREAM.outing, intAt(state, grownUp, RESIDENT_INT.decisionCount))() < OUTING_CHANCE ? child : NO_PLACE;
 }
 
+/** Whether small children would be alone at home if `resident` set out for `place`: hers to mind, and she takes none along. */
+function leavesChildren(state: CityState, resident: number, place: number, purpose: number, tick: number): boolean {
+  return mindsChildren(state, resident, tick) && (isOutdoorPurpose(purpose) || childToTake(state, resident, place, purpose, tick) === NO_PLACE);
+}
+
 /** `child` comes along on the leg `grownUp` has just been given at `tick` (planned with her along): the same way at the same moments, by her side, for a stay of her own until tick `until`. */
 function bringAlong(state: CityState, grownUp: number, child: number, tick: number, purpose: number, until: number): void {
   const { ints, floats } = state;
@@ -60,6 +63,7 @@ function bringAlong(state: CityState, grownUp: number, child: number, tick: numb
   releaseSeat(state, child);
   clearDriveLeg(state, child);
   clearAside(state, child);
+  clearCues(state, child);
   for (const field of [RESIDENT_INT.fromPlace, RESIDENT_INT.place, RESIDENT_INT.departTick, RESIDENT_INT.arriveTick, RESIDENT_INT.pathCount]) ints[base + field] = ints[lead + field]!;
   for (let field: number = RESIDENT_INT.waitCount; field < RESIDENT_INT.leftSpot; field++) ints[base + field] = ints[lead + field]!;
   ints[base + RESIDENT_INT.leftSpot] = left;
@@ -68,18 +72,13 @@ function bringAlong(state: CityState, grownUp: number, child: number, tick: numb
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
   ints[base + RESIDENT_INT.decisionCount]!++;
   ints[base + RESIDENT_INT.flags] = (ints[base + RESIDENT_INT.flags]! & ~FLAG.fromOutside) | (ints[lead + RESIDENT_INT.flags]! & FLAG.fromOutside);
-  ints[base + RESIDENT_INT.guardian] = grownUp;
-  ints[lead + RESIDENT_INT.charge] = child;
+  takeHand(state, grownUp, child);
   const nodes = grownUp * MAX_PATH_NODES;
   state.pathNodes.copyWithin(child * MAX_PATH_NODES, nodes, nodes + ints[lead + RESIDENT_INT.pathCount]!);
   state.pathDistance.copyWithin(child * MAX_PATH_NODES, nodes, nodes + ints[lead + RESIDENT_INT.pathCount]!);
-  const side = floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]!;
-  floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = side > 0 ? side - HAND_GAP : Math.min(LATERAL_MAX, side + HAND_GAP);
   floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed] = floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   logHistory(state, child, VISIT_BASE + purpose, ints[base + RESIDENT_INT.place]!, tick);
   takeSeat(state, child, ints[base + RESIDENT_INT.place]!, purpose);
-  markDirty(state, child);
-  markDirty(state, grownUp);
 }
 
 /** Whether `grownUp` still has `child` along at `tick`, out somewhere at the same place; one at school is there without her until it is out. */
@@ -112,7 +111,7 @@ function takeChargeHome(state: CityState, grownUp: number, tick: number, current
   const child = state.ints[base + RESIDENT_INT.charge]!;
   if (child === NO_PLACE) return false;
   const home = state.ints[base + RESIDENT_INT.home]!;
-  if (current !== home && isAlong(state, grownUp, child, tick) && planLeg(state, grownUp, tick, home, NEED.rest, HOME_TICKS, false, child)) {
+  if (current !== home && isAlong(state, grownUp, child, tick) && planLeg(state, grownUp, tick, home, NEED.rest, HOME_TICKS, false, withChild(state, grownUp, child, tick))) {
     bringAlong(state, grownUp, child, tick, NEED.rest, state.ints[base + RESIDENT_INT.arriveTick]! + HOME_TICKS);
     return true;
   }
@@ -150,12 +149,12 @@ function minorDay(state: CityState, child: number, tick: number, current: number
   state.ints[base + RESIDENT_INT.guardian] = NO_PLACE;
   if (current !== home) {
     const fetcher = fetcherAt(state, child, current, tick);
-    if (fetcher !== NO_PLACE && sendResidentTo(state, fetcher, tick, home, NEED.rest, HOME_TICKS, child)) {
+    if (fetcher !== NO_PLACE && sendResidentTo(state, fetcher, tick, home, NEED.rest, HOME_TICKS, withChild(state, fetcher, child, tick))) {
       bringAlong(state, fetcher, child, tick, NEED.rest, intAt(state, fetcher, RESIDENT_INT.arriveTick) + HOME_TICKS);
       return;
     }
     // The fetcher's needs were worked out for that: the child's again.
-    if (fetcher !== NO_PLACE) evolveNeeds(state.floats, child * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[current]!, state.scratchNeeds);
+    if (fetcher !== NO_PLACE) workOutNeeds(state, child, tick);
     // A baby whose grown-up was run down or taken in is carried home by a neighbour nobody sees.
     const walks = ageOf(state, child, dayOf(tick, state.startHour)) >= WALK_AGE;
     if (!walks || !planLeg(state, child, tick, home, NEED.rest, HOME_TICKS)) stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);
@@ -178,7 +177,7 @@ function goToSchool(state: CityState, pupil: number, tick: number, current: numb
   const out = schoolOutTick(state, pupil, school, tick);
   if (ageOf(state, pupil, dayOf(tick, state.startHour)) < ALONE_AGE) {
     const minder = minderAtHome(state, pupil, tick, SCHOOL_RUN_HOURS);
-    if (minder !== NO_PLACE && sendResidentTo(state, minder, tick, school, PURPOSE.schoolRun, DROP_OFF_TICKS, pupil)) {
+    if (minder !== NO_PLACE && sendResidentTo(state, minder, tick, school, PURPOSE.schoolRun, DROP_OFF_TICKS, withChild(state, minder, pupil, tick))) {
       bringAlong(state, minder, pupil, tick, PURPOSE.school, out);
       return true;
     }
@@ -200,7 +199,7 @@ function leadToSchool(state: CityState, older: number, small: number, tick: numb
 
 /** `pupil` sets off for school and stays until it is `out`, with a small child `along` or none. */
 function startSchoolDay(state: CityState, pupil: number, tick: number, school: number, out: number, along: number): boolean {
-  if (!sendResidentTo(state, pupil, tick, school, PURPOSE.school, out - tick, along)) return false;
+  if (!sendResidentTo(state, pupil, tick, school, PURPOSE.school, out - tick, withChild(state, pupil, along, tick))) return false;
   staysUntil(state, pupil, out);
   return true;
 }
@@ -235,4 +234,14 @@ function keepDuty(state: CityState, resident: number, tick: number, current: num
   return true;
 }
 
-export const DUTIES: Duties = { keep: keepDuty, childToTake, bringAlong };
+/** A grown-up who is out goes home if small children are alone there. */
+function goHomeToChildren(state: CityState, resident: number, tick: number, current: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (current === home || home === NO_PLACE || ageOf(state, resident, dayOf(tick, state.startHour)) < ADULT_AGE || !areChildrenAlone(state, home, tick)) return false;
+  if (!planLeg(state, resident, tick, home, NEED.rest, HOME_TICKS)) return false;
+  cutDwellForShift(state, resident, tick);
+  cutDwellForDuty(state, resident, tick);
+  return true;
+}
+
+export const DUTIES: Duties = { keep: keepDuty, goHomeToChildren, leavesChildren, childToTake, bringAlong };

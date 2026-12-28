@@ -2,6 +2,8 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { PREFAB } from "../constants.ts";
 import { fabricProps } from "./openworld-fabric.ts";
 import { parkProps } from "./openworld-park.ts";
+import { LAMP_FROM_CURB } from "./openworld-constants.ts";
+import { lampStations, sidePoint, sidesOf } from "./openworld-sides.ts";
 import type { BlockRef, Geometry, Lots, PathPlan, Side } from "./openworld-layout.ts";
 import { PLACE_KIND, placeRecord, type OpenWorldMap, type Place, type WalkGraph } from "./walk-graph.ts";
 
@@ -210,5 +212,8 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const graph = builder.toGraph();
   const props = [...fabricProps(lots, graph), ...parkProps(lots)];
   const standing = (prefab: string): Float32Array => Float32Array.from(props.flatMap((prop) => (prop.prefab === prefab ? [prop.x, prop.z] : [])));
-  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench) };
+  // The street lamps' posts, where the course stands them (`furnitureProps`).
+  const lamps = lots.blocks.flatMap((block) => sidesOf(block, geometry).flatMap((side) => lampStations(side).map((along) => sidePoint(side, along, geometry.sidewalk - LAMP_FROM_CURB))));
+  const posts = Float32Array.from(lamps.flatMap((lamp) => [lamp.x, lamp.z]));
+  return { graph, places, portals: Int32Array.from([...stops, ...entrances]), halfX: geometry.halfX, halfZ: geometry.halfZ, bins: standing(PREFAB.litterBin), benches: standing(PREFAB.bench), benchYaws: Float32Array.from(props.flatMap((prop) => (prop.prefab === PREFAB.bench ? [prop.yaw] : []))), posts };
 }

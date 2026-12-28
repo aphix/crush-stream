@@ -30,6 +30,7 @@ import {
   FOLLOW_GAP,
   LOOK_MINIMUM,
   LOOK_SECONDS,
+  PARK_LOOK,
   PASS_PURSUIT,
   PATH_REACH,
   PATH_SAMPLE_STEP,
@@ -114,7 +115,7 @@ export class TrafficDriver {
 
   /** Whether what holds car `id` back, as of its last step, will go, so it is waited out in view: a person (a player on foot included), a standing car whose way round is shut only for now, or a queue behind either. */
   holdWillEnd(id: number): boolean {
-    return this.heldForNow[id] === 1;
+    return this.heldForNow[id]! > 0;
   }
 
   /** Whether car `id`, going `speed` m/s, has come to the end of `route` and stopped. */
@@ -156,8 +157,12 @@ export class TrafficDriver {
     const speed = hypot2(self.vx, self.vz);
     const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
     const passLane = this.pass.offsetAt(id, arc);
-    const reach = passLane === 0 ? clamp(4 + 0.5 * speed, PURSUIT_SHORT, PURSUIT_LONG) : PASS_PURSUIT;
+    const reach = passLane === 0 && route.length - arc > PARK_LOOK ? clamp(4 + 0.5 * speed, PURSUIT_SHORT, PURSUIT_LONG) : PASS_PURSUIT;
     this.aimSegment[id] = pointAtArc(route, arc + reach, this.aimSegment[id]!, this.aim);
+    // Past the route's end the aim goes on straight, along the space: aimed at the end itself, every car drove at it slantwise and stood 26 degrees off its space.
+    const past = Math.max(0, arc + reach - route.length);
+    this.aim.x += this.aim.tx * past;
+    this.aim.z += this.aim.tz * past;
     const swing = chaser === null ? 0 : this.swerveShift(self, chaser);
     const alpha = wrapPi(detAtan2(this.aim.x + this.aim.tz * passLane + detCos(self.yaw) * swing - self.x, this.aim.z - this.aim.tx * passLane - detSin(self.yaw) * swing - self.z) - self.yaw);
     const surface = SURFACES[SURFACE.asphalt];
@@ -261,7 +266,9 @@ export class TrafficDriver {
         const off = hypot2(dx, dz);
         if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
         const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
-        this.heldForNow[id] = this.heldForNow[other.id]!;
+        // One more than the car it stands behind, and none past every car there is: two that stand nose to nose, each behind the other, would keep a hold alive between them that ended long ago.
+        const held = this.heldForNow[other.id]!;
+        this.heldForNow[id] = held === 0 || held >= MAX_CARS ? 0 : held + 1;
         this.lead = other;
         return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
       }

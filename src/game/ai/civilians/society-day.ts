@@ -44,14 +44,13 @@ import {
   WOUND_DEATH_CHANCE,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { noteEvent, setInPlaster } from "./civilian-body.ts";
+import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
 import { ageOf, CityState, markDirty, residentName, retractResident } from "./civilian-state.ts";
-import { SIGN } from "./feed-shown.ts";
-import { raiseSign } from "./feed-signs.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
 import { claimBed, foster, isExpecting, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
+import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
@@ -105,6 +104,7 @@ function rehomeOrphans(state: CityState, home: number, day: number, tick: number
 function die(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   holdFuneral(state, resident, tick);
+  forgetFriend(state, resident);
   releaseSeat(state, resident);
   dropCarLeg(state, resident, tick);
   retractResident(state, resident);
@@ -165,6 +165,18 @@ function rollWork(state: CityState, resident: number, age: number, rolls: { job:
 function link(state: CityState, first: number, second: number): void {
   state.ints[first * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = second;
   state.ints[second * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = first;
+}
+
+/** `resident` likes `other` more by `by` (`warmTo`): a line in her log when that makes them friends. */
+export function befriend(state: CityState, resident: number, other: number, by: number, tick: number): void {
+  if (warmTo(state, resident, other, by)) noteMoment(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
+}
+
+/** Two who are both alone start seeing each other. */
+export function startSeeing(state: CityState, first: number, second: number, tick: number): void {
+  link(state, first, second);
+  noteEvent(state, first, EVENT_CODE.relationship, residentName(state, second), tick);
+  noteEvent(state, second, EVENT_CODE.relationship, residentName(state, first), tick);
 }
 
 /** A grown man of about her age with no partner and another family's name, from the residents after a drawn start. */
@@ -259,9 +271,7 @@ function rollCourtship(state: CityState, woman: number, age: number, rolls: { co
     noteEvent(state, woman, EVENT_CODE.expecting, residentName(state, mate), tick);
     if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, day, tick);
   } else if (mate !== NO_PLACE && diff < RELATIONSHIP_DIFF && partner === NO_PLACE) {
-    link(state, woman, mate);
-    noteEvent(state, woman, EVENT_CODE.relationship, residentName(state, mate), tick);
-    noteEvent(state, mate, EVENT_CODE.relationship, residentName(state, woman), tick);
+    startSeeing(state, woman, mate, tick);
   } else if (diff > RELATIONSHIP_DIFF && partner !== NO_PLACE) {
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
     state.ints[partner * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
@@ -320,6 +330,7 @@ function rollDay(state: CityState, resident: number, mayConceive: boolean, day: 
     die(state, resident, tick);
     return;
   }
+  fadeBonds(state, resident);
   growOlder(state, resident, age, day, tick);
   if (isExpecting(state, resident)) bearChild(state, resident, day, tick);
   rollWork(state, resident, age, rolls, tick);

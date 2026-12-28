@@ -108,20 +108,24 @@ export class PursuitDriver {
     return run >= look ? Infinity : Math.max(SOLID_CREEP, Math.sqrt(2 * CAR_STOP_DECEL * run));
   }
 
-  /** The heading nearest `want` whose way is clear of solids for the next stretch; the one with the longest clear run when none is, each radian of bend costing `AVOID_TURN_COST` m. */
+  /** How far (m) the way along `heading` is clear of solids and people, `length` at most. */
+  private clearRun(self: AiCar, heading: number, length: number): number {
+    const run = this.obstacles === null ? length : this.obstacles.run(self.x, self.z, heading, length);
+    return this.street.clearOfPeople(self.x, self.z, heading, run, CAR_AVOID_SWATH);
+  }
+
+  /** The heading nearest `want` whose way is clear for the next stretch (`clearRun`); the one with the longest clear run when none is, each radian of bend costing `AVOID_TURN_COST` m. */
   private openHeading(slot: number, self: AiCar, want: number, speed: number, aimDistance: number): number {
-    const obstacles = this.obstacles;
-    if (obstacles === null) return want;
     const length = Math.min(aimDistance, clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX));
     let best = want;
-    let bestScore = obstacles.run(self.x, self.z, want, length);
+    let bestScore = this.clearRun(self, want, length);
     if (bestScore >= length) return want;
     const preferred = this.side[slot]!;
     for (let at = 0; at < AVOID_TURNS.length; at++) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const side = attempt === 0 ? preferred : -preferred;
         const heading = want + side * AVOID_TURNS[at]!;
-        const run = obstacles.run(self.x, self.z, heading, length);
+        const run = this.clearRun(self, heading, length);
         const score = run >= length ? Infinity : run - AVOID_TURNS[at]! * AVOID_TURN_COST;
         if (score <= bestScore) continue;
         bestScore = score;

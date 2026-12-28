@@ -133,21 +133,42 @@ export const RESIDENT_INT = {
   plasterUntilTick: 76,
   /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
   fightPartedTick: 77,
-  /** LifeCycle. Her place among her home's beds (`Place.beds`), -1: none. */
-  bed: 78,
-  /** The father of the baby she expects, born on the next game day there is room for it; -1: none. */
-  expecting: 79,
-  /** The grown-up a small child is out with, who takes them along wherever they go; and the child a grown-up has along. -1: none. */
-  guardian: 80,
-  charge: 81,
-  /** The grave (its serial number) whose funeral they go to and their spot at it, -1: none; and the tick the family's mourning ends. */
-  funeral: 82,
-  funeralSpot: 83,
-  mournUntil: 84,
   // CityServices: the tick of her walk she is done with what she carries (NEVER_TICK: nothing) or bends for litter, and what: its `LITTER` kind plus one, or -1 less the piece's slot.
-  handTick: 85,
-  handWhat: 86,
-  history: 87,
+  handTick: 78,
+  handWhat: 79,
+  /** NightLife. The people she likes, one to a slot (`society-friends.ts`): who, times `BOND_STEP`, plus how much (1 to `BOND_MOST`); -1: a free slot. */
+  friend0: 80,
+  friend1: 81,
+  friend2: 82,
+  friend3: 83,
+  /** The group she is out with (`society-groups.ts`): who leads it (-1: none), a `GROUP`, the place they meet at, the one they are off to or at, and the tick they set out together (once she is in none: when she was last out, or asked). */
+  groupLead: 84,
+  groupKind: 85,
+  groupMeet: 86,
+  groupPlace: 87,
+  groupTick: 88,
+  /** What she will do part way through this leg or stay (a `CUE`, `society-nightlife.ts`) and the tick of it (NEVER_TICK: nothing). */
+  cueTick: 89,
+  cue: 90,
+  /** What she does for a while on top of the leg or stay she is on (an `ACTIVITY`, 0: nothing), from and until which tick; in the street, held there by `asideTick`, the spot (cm) and the way she faces (`WALKER_BEARING_STEPS` of a turn). */
+  act: 91,
+  actTick: 92,
+  actUntilTick: 93,
+  actX: 94,
+  actZ: 95,
+  actBearing: 96,
+  /** LifeCycle. Her place among her home's beds (`Place.beds`), -1: none. */
+  bed: 97,
+  /** The father of the baby she expects, born on the next game day there is room for it; -1: none. */
+  expecting: 98,
+  /** The grown-up a small child is out with, who takes them along wherever they go; and the child a grown-up has along. -1: none. */
+  guardian: 99,
+  charge: 100,
+  /** The grave (its serial number) whose funeral they go to and their spot at it, -1: none; and the tick the family's mourning ends. */
+  funeral: 101,
+  funeralSpot: 102,
+  mournUntil: 103,
+  history: 104,
 } as const;
 /** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
 export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
@@ -421,7 +442,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

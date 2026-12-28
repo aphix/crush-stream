@@ -66,6 +66,15 @@ export function isOutdoorPurpose(purpose: number): boolean {
 /** Opening hours [from, to) by venue when the map gives none (a window may wrap midnight; none: open at all hours). */
 const DEFAULT_HOURS: readonly (readonly [number, number] | null)[] = VENUE_ROWS.map((row) => row.hours);
 
+const NO_MEALS = [0, 0] as const;
+const MEALS_BY_VENUE: readonly (readonly [number, number])[] = VENUE_ROWS.map((row) => ("meals" in row ? row.meals : NO_MEALS));
+
+/** Whether the kitchen of a place of `venue` cooks at `hour`: a bar's by day and early evening, when it is a restaurant. */
+export function cooksAt(venue: number, hour: number): boolean {
+  const meals = MEALS_BY_VENUE[venue]!;
+  return hour >= meals[0] && hour < meals[1];
+}
+
 /** Whether `hour` falls in [from, to) on a clock that wraps midnight. */
 export function isHourIn(hour: number, from: number, to: number): boolean {
   return from <= to ? hour >= from && hour < to : hour >= from || hour < to;

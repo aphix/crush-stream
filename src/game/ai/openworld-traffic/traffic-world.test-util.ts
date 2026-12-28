@@ -194,6 +194,23 @@ export function makeTraffic(field: FakeField, size: TestSize = SMALL_FLEET, feed
   return new OpenWorldTraffic(places, field.ports, new ProximitySight(field.ports), { ...size, patrol: size.patrol ?? 0, ambulance: size.ambulance ?? 0, service: size.service ?? 0 }, feed, desk);
 }
 
+/** Half a car's length and width (m). */
+const HALF_LONG = 2.3;
+const HALF_WIDE = 0.95;
+
+/** How far (m) the corners of a car at `a` are outside the body of the one at `b`: negative when one is in it. */
+export function cornerGap(a: AiCar, b: AiCar): number {
+  let least = Infinity;
+  for (const [ahead, side] of [[HALF_LONG, HALF_WIDE], [HALF_LONG, -HALF_WIDE], [-HALF_LONG, HALF_WIDE], [-HALF_LONG, -HALF_WIDE]] as const) {
+    const dx = a.x + ahead * Math.sin(a.yaw) + side * Math.cos(a.yaw) - b.x;
+    const dz = a.z + ahead * Math.cos(a.yaw) - side * Math.sin(a.yaw) - b.z;
+    const along = Math.abs(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) - HALF_LONG;
+    const across = Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) - HALF_WIDE;
+    least = Math.min(least, Math.max(along, across));
+  }
+  return least;
+}
+
 /** The crowd clock a test runs traffic on. */
 export class Clock {
   seconds = 0;

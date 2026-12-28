@@ -1,10 +1,13 @@
 import { ADULT_AGE, ALONE_AGE, SCHOOL_AGE, WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, HOURS_PER_GAME_DAY, NEED, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { FLAG, HOURS_PER_GAME_DAY, LATERAL_MAX, NEED, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { BODY_GAP } from "./civilian-crowd-constants.ts";
+import { ageOf, markDirty, type CityState } from "./civilian-state.ts";
 import { isFuneralDay } from "./society-funerals.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
+/** A child walks this far (m) to the side of the grown-up's line: a body's width and a little, hand in hand. */
+const HAND_GAP = BODY_GAP + 0.02;
 /** Not to be taken anywhere, nor to take anyone: in hospital, in custody, ill, a named resident with a story of their own. */
 export const NOT_FREE = FLAG.hurt | FLAG.custody | FLAG.injured | FLAG.cast;
 
@@ -63,6 +66,72 @@ export function smallPupilAtHome(state: CityState, older: number, tick: number):
 export function isOlderPupil(state: CityState, person: number, day: number): boolean {
   const age = ageOf(state, person, day);
   return age >= ALONE_AGE && age < ADULT_AGE;
+}
+
+/** Whether small children are at home `home` at `tick` with no grown-up in, or on the way there. */
+export function areChildrenAlone(state: CityState, home: number, tick: number): boolean {
+  const day = dayOf(tick, state.startHour);
+  let small = false;
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || !isAbout(state, other)) continue;
+    const age = ageOf(state, other, day);
+    if (age >= ADULT_AGE) return false;
+    if (age < ALONE_AGE && intAt(state, other, RESIDENT_INT.arriveTick) <= tick) small = true;
+  }
+  return small;
+}
+
+/** A living person, neither in hospital nor in custody. */
+function isAbout(state: CityState, person: number): boolean {
+  return intAt(state, person, RESIDENT_INT.alive) === 1 && intAt(state, person, RESIDENT_INT.species) === SPECIES.person && (intAt(state, person, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) === 0;
+}
+
+/**
+ * Whether the small children of `person`'s home need her at `tick`: they are alone there, or she is in with them and it is hers to stay: of the grown-ups there who are not off out with others already,
+ * one a day in turn; whoever is older than they are when there is no grown-up.
+ */
+export function mindsChildren(state: CityState, person: number, tick: number): boolean {
+  const home = intAt(state, person, RESIDENT_INT.home);
+  if (intAt(state, person, RESIDENT_INT.place) !== home) return areChildrenAlone(state, home, tick);
+  const day = dayOf(tick, state.startHour);
+  let small = false;
+  let grown = 0;
+  let before = 0;
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (intAt(state, other, RESIDENT_INT.home) !== home || intAt(state, other, RESIDENT_INT.place) !== home || intAt(state, other, RESIDENT_INT.arriveTick) > tick || !isAbout(state, other)) continue;
+    const age = ageOf(state, other, day);
+    if (age < ALONE_AGE) small = true;
+    if (age < ADULT_AGE || intAt(state, other, RESIDENT_INT.groupLead) !== NO_PLACE) continue;
+    grown++;
+    if (other < person) before++;
+  }
+  return small && (grown === 0 || (ageOf(state, person, day) >= ADULT_AGE && day % grown === before));
+}
+
+/** `child` walks by `grownUp`'s hand, a body's width and a little to the side of her line. */
+export function takeHand(state: CityState, grownUp: number, child: number): void {
+  state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.guardian] = grownUp;
+  state.ints[grownUp * RESIDENT_INT_STRIDE + RESIDENT_INT.charge] = child;
+  const side = state.floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral]!;
+  state.floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.lateral] = side > 0 ? side - HAND_GAP : Math.min(LATERAL_MAX, side + HAND_GAP);
+  markDirty(state, child);
+  markDirty(state, grownUp);
+}
+
+/** The small children among the first `count` of `party`, who have just set out together, each by the hand of someone old enough who leads nobody else. */
+export function joinHands(state: CityState, party: Int32Array, count: number, tick: number): void {
+  const day = dayOf(tick, state.startHour);
+  for (let at = 0; at < count; at++) {
+    const child = party[at]!;
+    if (ageOf(state, child, day) >= ALONE_AGE) continue;
+    for (let by = 0; by < count; by++) {
+      const hand = party[by]!;
+      const led = intAt(state, hand, RESIDENT_INT.charge);
+      if (ageOf(state, hand, day) < ALONE_AGE || (led !== NO_PLACE && led !== child && intAt(state, led, RESIDENT_INT.guardian) === hand)) continue;
+      takeHand(state, hand, child);
+      break;
+    }
+  }
 }
 
 /** The pace `child` holds the grown-up she is with to: a baby is pushed at any pace. */

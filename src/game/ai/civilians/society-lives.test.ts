@@ -143,6 +143,29 @@ describe("given a child of seven whose only grown-up at home has no job", () => 
   });
 });
 
+describe("given a grown-up out in the evening and a child of seven at home", () => {
+  /** Whether the grown-up sets out for home as she decides what comes next, with somebody of `otherAge` in there too. */
+  function goesHome(otherAge: number): boolean {
+    const state = createCityState(1, map, PEOPLE);
+    const evening = tickOfHour(state, schoolDay(state, 1), 19);
+    runTo(state, evening);
+    const home = state.index.homes.find((place) => state.occupants[place] === 0)!;
+    const shop = map.places.findIndex((place) => place.name === "Bodega Supreme");
+    const [grownUp, other, small] = peopleOf(state).slice(-3) as [number, number, number];
+    stageResident(state, other, { place: home, tick: evening, age: otherAge, dwell: 1, nextDecision: evening + TICKS_PER_GAME_HOUR });
+    stageResident(state, small, { place: home, tick: evening, age: 7, dwell: 1, nextDecision: evening + TICKS_PER_GAME_HOUR });
+    stageResident(state, grownUp, { place: shop, home, tick: evening, age: 35, dwell: 1 });
+    computeTick(state, evening);
+    return intAt(state, grownUp, RESIDENT_INT.place) === home;
+  }
+
+  // mutation: sed -i 's/^    if (age >= ADULT_AGE) return false;/    if (age >= 0) return false;/' src/game/ai/civilians/society-children.ts
+  it("when only a twelve-year-old is in with the child, then she goes home; when somebody of forty is, then she stays out", () => {
+    expect(goesHome(12), "with a twelve-year-old").toBe(true);
+    expect(goesHome(40), "with somebody of forty").toBe(false);
+  });
+});
+
 /** Someone living alone with a job, who dies of wounds at `tick`; the serial of the grave dug. */
 function killOneAlone(state: CityState, tick: number): { dead: number; home: number; work: number; serial: number } {
   const dead = peopleOf(state).find((resident) => intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE && state.occupants[intAt(state, resident, RESIDENT_INT.home)] === 1);

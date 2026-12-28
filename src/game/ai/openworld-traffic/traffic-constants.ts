@@ -54,6 +54,8 @@ export const LEFT_TURN_SPEED = 6;
 export const PARK_SPEED = 3;
 /** Distance (m) a car takes to swing between the lane and a space, one smooth step of its lateral offset. */
 export const PARK_SWING = 7;
+/** From this far (m) before its space a car looks only `PASS_PURSUIT` ahead: looking further it cuts into the swing and brushes the car parked behind the space. */
+export const PARK_LOOK = 11;
 /** Route points sampled round a turn's curve (quadratic between the lane ends). */
 export const TURN_STEPS = 6;
 /** Dijkstra penalty (m) of a turn, so trips prefer fewer. */

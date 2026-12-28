@@ -4,6 +4,7 @@ import { HEADING_COUNT, HEADING_DX, HEADING_DZ, laneLength, rightX, rightZ, type
 import { laneOfSpot, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { CRUISE_SPEED, LEFT_TURN_SPEED, NOSE_OVERHANG, PARK_SPEED, PARK_SWING, RIGHT_TURN_SPEED, ROUTE_POINTS, ROUTE_SIGNALS, STOP_MARGIN, TURN_PENALTY, TURN_STEPS } from "./traffic-constants.ts";
 import { phaseOfApproach } from "./traffic-lights.ts";
+import { STANDING, type TrafficContext } from "./traffic-ports.ts";
 
 /** Points of a swing between the lane and a space. */
 const SWING_STEPS = 5;
@@ -101,6 +102,8 @@ function smoothStep(share: number): number {
 export class RoutePlanner {
   private readonly network: RoadNetwork;
   private readonly spots: ParkingSpots;
+  /** Whose each space is and what stands in it; null: every space is free. */
+  private readonly kerb: Pick<TrafficContext, "taken" | "standing"> | null;
   private readonly lanes: number;
   private readonly cost: Float32Array;
   private readonly previous: Int16Array;
@@ -111,9 +114,10 @@ export class RoutePlanner {
   private startAlong = 0;
   private route: TripRoute = new TripRoute();
 
-  constructor(network: RoadNetwork, spots: ParkingSpots) {
+  constructor(network: RoadNetwork, spots: ParkingSpots, kerb: Pick<TrafficContext, "taken" | "standing"> | null = null) {
     this.network = network;
     this.spots = spots;
+    this.kerb = kerb;
     this.lanes = network.junctionCount * HEADING_COUNT;
     this.cost = new Float32Array(this.lanes);
     this.previous = new Int16Array(this.lanes);
@@ -332,15 +336,25 @@ export class RoutePlanner {
     }
   }
 
-  /** The last lane runs to where the swing into the space begins, then swings into it and ends on its middle. */
+  /** Whether the space behind `spot` is somebody's or a car stands in it: then nobody gets into `spot` straight without reversing. */
+  isTight(spot: number): boolean {
+    const { kerb, spots } = this;
+    return kerb !== null && spot > spots.laneStart[laneOfSpot(spots, spot)]! && (kerb.taken[spot - 1] === 1 || kerb.standing[spot - 1] !== STANDING.none);
+  }
+
+  /**
+   * The last lane runs to where the swing into the space begins, then swings into it and ends on its middle: along the kerb a step before that, it straightens out over the last one. Into a tight space
+   * it swings a step less far instead, and stands slantwise: straight in, it would drive through the corner of the car behind.
+   */
   private emitPullIn(spot: number): void {
     const { network, spots } = this;
+    const swingSteps = this.isTight(spot) ? SWING_STEPS + 1 : SWING_STEPS - 1;
     const junction = spots.junction[spot]!;
     const heading = spots.heading[spot]!;
     const swingStart = spots.along[spot]! - PARK_SWING;
     this.pushOnLane(junction, heading, swingStart, network.laneOffset, CRUISE_SPEED);
     for (let step = 1; step <= SWING_STEPS; step++) {
-      const lateral = network.laneOffset + (network.parkingOffset - network.laneOffset) * smoothStep(step / SWING_STEPS);
+      const lateral = network.laneOffset + (network.parkingOffset - network.laneOffset) * smoothStep(Math.min(1, step / swingSteps));
       this.pushOnLane(junction, heading, swingStart + (PARK_SWING * step) / SWING_STEPS, lateral, PARK_SPEED);
     }
   }
