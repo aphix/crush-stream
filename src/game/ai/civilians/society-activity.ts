@@ -1,4 +1,5 @@
 import { detAtan2, detCos, detSin, hypot2, sinCosAt } from "../../kernel/physics-core.js";
+import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf, ticksIntoHour } from "./civilian-clock.ts";
@@ -51,6 +52,8 @@ import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
 import { goesByBus, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
+import { readFidget } from "./society-idle.ts";
+import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { roofSpotOf } from "./society-roof.ts";
 import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
@@ -439,7 +442,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     return;
   }
   const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight || purpose === PURPOSE.meetUp || purpose === PURPOSE.race);
-  out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
+  out.code = purpose === PURPOSE.walkDog ? ACTIVITY.leadDog : talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
 }
@@ -702,7 +705,8 @@ function readHand(state: CityState, resident: number, out: ActivityReading): voi
   } else if (minder !== NO_PLACE && walkTogether(state, minder, resident)) {
     out.code = ACTIVITY.ledByHand;
     out.partner = minder;
-  } else return;
+  } else if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.walkDog) out.code = ACTIVITY.leadDog;
+  else return;
   out.sinceSeconds = scratch.clock - intAt(state, resident, RESIDENT_INT.departTick) / DECISION_HZ;
   out.leftSeconds = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - scratch.clock;
 }
@@ -801,9 +805,11 @@ export function readActivity(state: CityState, resident: number, seconds: number
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick >= ints[base + RESIDENT_INT.departTick]! && tick < arriveTick) {
     readWalk(state, resident, out);
+    if (out.code === ACTIVITY.idle) readFidget(state, resident, seconds, out);
     if (out.code === ACTIVITY.none) readFlinch(state, resident, seconds, out);
     if (out.code === ACTIVITY.none) readHand(state, resident, out);
     if (out.code === ACTIVITY.none) readWalkingAct(state, resident, seconds, out);
+    if (out.code === ACTIVITY.none && ints[base + RESIDENT_INT.handTick] === NEVER_TICK && phoneOf(state, resident, Math.floor(tick)) === HELD.none) readFidget(state, resident, seconds, out);
     return;
   }
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {
@@ -825,6 +831,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   else if (!readOnRoof(state, resident, place, out)) {
     readIndoors(state, resident, place, out);
     if (out.placed) readRoomAct(state, resident, place, seconds, out);
+  }
+  if (out.code === ACTIVITY.idle) {
+    if (isOutdoorPurpose(purpose) && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
+    readFidget(state, resident, seconds, out);
   }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }

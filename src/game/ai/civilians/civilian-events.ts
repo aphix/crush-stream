@@ -47,6 +47,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
+import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -180,6 +181,7 @@ function subjectInRange(state: CityState, kind: number, subject: number): boolea
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  if (kind === EVENT_KIND.handFed) return state.dogs.isDog(dogOfSubject(subject));
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
@@ -274,6 +276,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.gotAway) applyGotAway(state, subject, seconds);
   else if (kind === EVENT_KIND.resisted) applyResisted(state, subject, seconds);
+  else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */

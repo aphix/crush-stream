@@ -26,6 +26,7 @@ import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { DogTable } from "./dog-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { OutOfCars } from "./out-of-car.ts";
@@ -71,6 +72,9 @@ export class CityState {
   /** Per resident, the neuroticism `legPose`'s evading walk last read and the look word it is of (-1: none yet). */
   readonly jumpyLook: Float64Array;
   readonly jumpy: Float64Array;
+  /** Per resident, the tick the last pastime `pastimeOf` drew begins at, and what it drew: drawn once, not every frame. */
+  readonly pastimeRound: Float64Array;
+  readonly pastimeDrawn: Uint8Array;
   /** A civilian run down is off the street from their knock's tick to their return (set at once by the event, never by an answer; cleared when the slot has a new person, on every machine). */
   readonly hiddenFromTick: Int32Array;
   readonly hiddenUntilTick: Int32Array;
@@ -117,6 +121,7 @@ export class CityState {
   /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
   busSeen: Float64Array | null = null;
   readonly litter: LitterTable;
+  readonly dogs: DogTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -132,12 +137,14 @@ export class CityState {
   /** Set only while a decision is replayed for the debug view: the candidates are noted here. */
   weighing: Weighing | null = null;
 
-  constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number) {
+  /** `people`: how many the city begins with, which says how many dogs it has. */
+  constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number, people: number) {
     this.seed = seed;
     this.map = map;
     this.index = index;
     this.venues = buildVenueIndex(map);
     this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
+    this.dogs = new DogTable(people);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);
@@ -153,6 +160,8 @@ export class CityState {
     this.legBend = new Float64Array(capacity * LEG_BEND_STRIDE);
     this.jumpyLook = new Float64Array(capacity).fill(-1);
     this.jumpy = new Float64Array(capacity);
+    this.pastimeRound = new Float64Array(capacity).fill(-1);
+    this.pastimeDrawn = new Uint8Array(capacity);
     this.hiddenFromTick = new Int32Array(capacity);
     this.hiddenUntilTick = new Int32Array(capacity);
     this.outOfCars = new OutOfCars(capacity);

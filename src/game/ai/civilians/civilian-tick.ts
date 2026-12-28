@@ -8,6 +8,7 @@ import { runAntic } from "./society-antics.ts";
 import { keepNeighboursUp } from "./society-awake.ts";
 import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
+import { stepDogs } from "./society-dogs.ts";
 import { DUTIES } from "./society-duties.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
@@ -54,6 +55,7 @@ function stepTick(state: CityState, tick: number): void {
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
   tipBins(state, tick);
+  stepDogs(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

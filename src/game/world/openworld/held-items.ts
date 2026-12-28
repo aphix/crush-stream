@@ -4,8 +4,8 @@
 export const PALM_OUT = 0.24;
 export const PALM_UP = 0.715;
 
-/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground. */
-export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole";
+/** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground; low before her, to be read. */
+export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole" | "read";
 /** What using it does. */
 type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
@@ -64,6 +64,7 @@ const HELD_ITEMS = {
   litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true },
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },
   newsBox: { ...LOAD, name: "News box", throwSpeed: 5.5 },
+  screen: { ...WEAPON, name: "Phone", carry: "read", grip: [0.037, -0.01, 0], use: "none", throwSpeed: 11, setDown: true },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

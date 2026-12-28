@@ -39,11 +39,13 @@ import {
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
+import { dogName } from "./dog-table.ts";
 import { signLines } from "./feed-signs.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
 import { stressOf, workOutNeeds } from "./civilian-body.ts";
+import { phoneWords } from "./society-phone.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 
 /** Stress from this level on shows: the quarrelsome are annoyed by everything, the others worry. */
@@ -102,7 +104,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const entry = work === NO_PLACE ? undefined : state.map.places[work]!;
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
   const family = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
-  return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}, feeling ${mood}`;
+  return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}${phoneWords(state, resident, tick)}, feeling ${mood}`;
 }
 
 /** The subject of an `onWhim` line: where she went, and what for. */
@@ -157,6 +159,9 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.leftSchool: return "finished school";
     case EVENT_CODE.leftHome: return `moved out of the parents' home to ${place()}`;
     case EVENT_CODE.takenIn: return `was taken in by ${packedNameText(subject)}`;
+    case EVENT_CODE.fedStray: return `fed a stray dog outside ${place()}`;
+    case EVENT_CODE.tookInDog: return `took in a stray and called it ${dogName(subject)}`;
+    case EVENT_CODE.tookOverDog: return `looks after ${dogName(subject)} from now on`;
     case EVENT_CODE.onWhim: return `on a whim, ${PURPOSE_LOG_TEXT[Math.floor(subject / state.index.placeCount)]!} ${placeName(state, subject % state.index.placeCount)}`;
     case EVENT_CODE.ranFromPolice: return "ran from the police";
     case EVENT_CODE.gotAway: return "got away from the police";

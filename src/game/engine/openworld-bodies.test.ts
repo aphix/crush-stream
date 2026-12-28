@@ -650,6 +650,30 @@ describe("given bodies and the scene is left", () => {
   });
 });
 
+describe("given a body whose civilian stops to stand about", () => {
+  // mutation: sed -i 's/^const POSED_AFTER = 0.5;/const POSED_AFTER = 5000;/' src/game/engine/openworld-bodies.ts
+  it("when she has stood for a second, then the crowd draws her where the body stands and the body is not drawn; when she walks on, then the body is drawn again and she is not", () => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 2, 0);
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    expect([bodies.drawn[0], host.veiled.has(slot)], "walking: the body is what is drawn").toEqual([1, false]);
+    const body = host.bodies.get(slot)!;
+    poses.x[0] = body.x + SIDE_ERROR_M;
+    poses.z[0] = body.z;
+    poses.speed[0] = 0;
+    poses.activity[0] = ACTIVITY.handsInPockets;
+    run(Math.round(1 / STEP));
+    expect([bodies.drawn[0], host.veiled.has(slot)], "standing: the crowd draws her").toEqual([0, true]);
+    expect(bodies.held[0], "the body still stands for her, to be met").toBe(1);
+    expect(Math.hypot(poses.x[0]! - body.x, poses.z[0]! - body.z), "she is drawn off her body (m)").toBeLessThan(0.05);
+    poses.speed[0] = 1.4;
+    poses.activity[0] = ACTIVITY.none;
+    run(1);
+    expect([bodies.drawn[0], host.veiled.has(slot)], "walking on").toEqual([1, false]);
+  });
+});
+
 describe("given bodies standing for two civilians whose gaze is turned", () => {
   it("when the necks are aimed, then each body's neck turns by its civilian's head and torso turn together and nods by her pitch, and a civilian with no body turns none", () => {
     const { host, poses, bodies, run } = world();

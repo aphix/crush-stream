@@ -24,6 +24,8 @@ export type TickAnswer = {
   graves: Int32Array;
   /** The whole litter table (`LitterTable.ints`) when it changed, else empty. */
   litter: Int32Array;
+  /** The whole dog table (`DogTable.ints`) when it changed, else empty. */
+  dogs: Int32Array;
 };
 
 /** Numbers a changed sign takes in an answer: its slot, the sign, the tick it comes down. */
@@ -33,7 +35,7 @@ export type FromCivilianWorker = { kind: "answer"; answer: TickAnswer } | { kind
 
 /** The buffers of an answer, for the transfer list. */
 export function answerBuffers(answer: TickAnswer): ArrayBuffer[] {
-  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer, answer.litter.buffer, answer.graves.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer, answer.litter.buffer, answer.dogs.buffer, answer.graves.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
 function packSigns(state: CityState): Int32Array {
@@ -65,6 +67,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     fear: state.fearDirty ? state.fear.slice() : new Float32Array(0),
     graves: new Int32Array(state.gravesDirty ? 1 + state.graves.length : 0),
     litter: state.litter.dirty ? state.litter.ints.slice() : new Int32Array(0),
+    dogs: state.dogs.dirty ? state.dogs.ints.slice() : new Int32Array(0),
   };
   if (state.gravesDirty) {
     answer.graves[0] = state.graveCount;
@@ -86,6 +89,7 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
   state.fearDirty = false;
   state.gravesDirty = false;
   state.litter.dirty = false;
+  state.dogs.dirty = false;
   return answer;
 }
 
@@ -136,6 +140,7 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     state.litter.ints.set(answer.litter);
     state.litter.version++;
   }
+  if (answer.dogs.length > 0) state.dogs.ints.set(answer.dogs);
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;
 }

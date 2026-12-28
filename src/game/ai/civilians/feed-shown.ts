@@ -115,6 +115,9 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   ranFromPolice: { signs: [raise("wanted", "there")] },
   gotAway: { signs: [raise("blinds")] },
   foughtPolice: mark("blackEye"),
+  fedStray: act("feedDog"),
+  tookInDog: act("feedDog"),
+  tookOverDog: act("idle"),
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -163,4 +166,6 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   schoolRun: act("leadChild"),
   lift: act("idle"),
   funeral: act("mourn"),
+  walkDog: act("leadDog"),
+  seekStray: act("feedDog"),
 };

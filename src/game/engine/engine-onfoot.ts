@@ -648,6 +648,7 @@ export class OnFootDirector {
       return;
     }
     if (flow.phase === "onFoot") {
+      this.interact.isSeen = this.footView !== "first";
       if (!this.host.available()) ragdolls.walker.command = 0;
       else if (!this.armed() || !this.interact.hold(wallDt)) this.steer.walk(wallDt, this.armed());
       this.runDown();

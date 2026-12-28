@@ -36,6 +36,7 @@ import type { CityState, WeighedOption } from "./civilian-state.ts";
 import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivity } from "./society-activity.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { ideaSubject } from "./society-ideas.ts";
+import { HABITS } from "./society-idle.ts";
 import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
@@ -43,6 +44,7 @@ import { buildingAt, nearestNode, nodeToward } from "./crowd-places.ts";
 import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
+import { DogPlacing } from "./dog-spot.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
@@ -69,6 +71,7 @@ export class CivilianCrowd {
   activityReader: typeof readActivity = readActivity;
   /** Who is in danger of a car and who is down awaiting an ambulance; its `onAmbulanceCall` is called on the host. */
   readonly aftermath: CrowdAftermath;
+  readonly dogs: DogPlacing;
   readonly walkers = new CrowdWalkers();
   readonly separation: CrowdSeparation;
   private readonly remote: CivilianRemote;
@@ -110,6 +113,7 @@ export class CivilianCrowd {
     const { capacity } = remote.state;
     this.poses = createCrowdPoses(capacity);
     this.separation = new CrowdSeparation(capacity);
+    this.dogs = new DogPlacing(remote.state.dogs.capacity);
     this.log = new CrowdEventLog(capacity, remote);
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(capacity);
@@ -152,6 +156,7 @@ export class CivilianCrowd {
       keepOverlaidOut(this.stoops, this.poses, this.separation);
     }
     liftWalkers(this.stoops, this.poses, this.separation);
+    this.dogs.fill(crowdSeconds, this.remote.state, this.poses, this.walkers, this.stoops);
     if (authority) {
       this.findPunches();
       this.findHits(cars, crowdSeconds);
@@ -399,7 +404,8 @@ export class CivilianCrowd {
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       const hitAge = seconds - this.hitSince[resident]!;
-      if (activity[resident] === ACTIVITY.none && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
+      const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);
+      if (isAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
         activity[resident] = ACTIVITY.hit;
         activityClock[resident] = hitAge;
         activityLeft[resident] = ACTIVITY_SECONDS.hit - hitAge;
@@ -407,7 +413,7 @@ export class CivilianCrowd {
         continue;
       }
       const age = seconds - this.bumpSince[resident]!;
-      if (activity[resident] !== ACTIVITY.none || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
+      if (!isAtEase || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
       activity[resident] = ACTIVITY.bump;
       activityClock[resident] = age;
       activityLeft[resident] = ACTIVITY_SECONDS.bump - age;

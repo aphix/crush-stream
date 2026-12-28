@@ -44,7 +44,7 @@ const RECOVER_SECONDS = 0.6;
 const PUNCH_SECONDS = 0.45;
 const PUNCH_STRENGTH = 4;
 /** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
-const HOLD_ARM = { aimed: [-1.45, -0.1], upright: [-0.25, -1.4], front: [-0.5, -1], ear: [-0.75, -2.35], pole: [-0.45, -0.95], hanging: null } as const satisfies Record<Carry, readonly [number, number] | null>;
+const HOLD_ARM = { aimed: [-1.45, -0.1], upright: [-0.25, -1.4], front: [-0.5, -1], ear: [-0.75, -2.35], pole: [-0.45, -0.95], hanging: null, read: [-0.45, -1.5] } as const satisfies Record<Carry, readonly [number, number] | null>;
 /** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, aimed past it by the arm's own weight on its motors: solved on the standing body, the elbow clear of its limit. */
 const SIP_ARM = -1.1;
 const SIP_TURN = -0.88;

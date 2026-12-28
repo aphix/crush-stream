@@ -730,8 +730,27 @@ const HOLD_HAND = {
   pole: { over: 0.2, ahead: 0.36, out: 0.22 },
   front: { over: 0.24, ahead: 0.44, out: 0.24 },
   hanging: null,
+  read: { over: 0.42, ahead: 0.34, out: 0.06 },
 } as const satisfies Record<Carry, { over: number; ahead: number; out: number } | null>;
 const HELD_SIDE = 1;
+/** Reading, her head is down this far (rad), and the hand bobs by this much (m) as the thumb goes over the screen (`ActivityPose.use`). */
+const READING_NOD = 0.5;
+const SCROLL_BOB = 0.008;
+
+/** Standing, her other arm lies across her waist under it: folded, it would hide the thing (m, her frame). */
+const UNDER_IT = { up: 1.02, ahead: 0.24, out: -0.08 } as const;
+
+/** Her eyes are on what she reads, whatever else goes on around her. */
+function readScreen(activity: number): void {
+  channels[CHANNEL.headPitch] = READING_NOD;
+  channels[CHANNEL.headYaw] = 0;
+  if (activity !== ACTIVITY.idle) return;
+  const arm = armChannel(1 - HELD_SIDE, 0);
+  channels[arm + ARM.hand] = 1;
+  channels[arm + ARM.handY] = UNDER_IT.up;
+  channels[arm + ARM.handZ] = UNDER_IT.ahead;
+  channels[arm + ARM.handOut] = UNDER_IT.out;
+}
 
 /** Whether the arm that holds something is posed by what it holds, not by a clip that moves it (`side: "held"`). */
 const armHolds = (pose: ActivityPose): boolean => pose.held !== HELD.none && (pose.activity >= ACTIVITY_CODES || (CLIP_SIDES[pose.activity] !== CLIP_SIDE.held && CLIP_SIDES[pose.activity] !== CLIP_SIDE.left));
@@ -742,9 +761,10 @@ function holdItem(pose: ActivityPose, sink: PoseSink, slot: number): void {
   if (hands === 1 && !isWeapon(pose.held) && sink.armShort !== undefined) scratch[HOLD_SHORT] = sink.armShort(slot);
   const at = HOLD_HAND[carry];
   if (at === null) return;
+  const bob = carry === "read" ? SCROLL_BOB * Math.sin(2 * Math.PI * pose.use) : 0;
   for (let side = HELD_SIDE; side > HELD_SIDE - hands; side--) {
     const arm = armChannel(side, 0);
-    channels[arm + ARM.handY] = HIP_Y + at.over - channels[CHANNEL.pelvisDrop]!;
+    channels[arm + ARM.handY] = HIP_Y + at.over + bob - channels[CHANNEL.pelvisDrop]!;
     channels[arm + ARM.handZ] = at.ahead;
     channels[arm + ARM.handOut] = at.out;
     channels[arm + ARM.hand] = 1;
@@ -818,7 +838,8 @@ export function poseActivity(sink: PoseSink, slot: number, pose: ActivityPose, s
     plantOnTreads(pose);
     levelClimbingFeet();
   }
-  if (pose.gazed && !isAtCarDoor(pose.activity)) applyGaze(pose);
+  if (pose.held === HELD.screen) readScreen(pose.activity);
+  else if (pose.gazed && !isAtCarDoor(pose.activity)) applyGaze(pose);
   solveLegs(sink, slot);
   const seated = channels[CHANNEL.seat]! > NEGLIGIBLE_WEIGHT;
   if (!pose.onSpur && (seated || getsOnOrOffStoop(pose.activity))) {
