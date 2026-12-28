@@ -2,12 +2,13 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
-import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStore } from "./interior-layouts.ts";
-import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
+import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m) and whether a ladder goes up from its top room. */
 type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "wayUp">;
@@ -135,6 +136,21 @@ function turnStep(turn: Turn): readonly [number, number] {
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
 type InteriorSpots = { seats: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null };
+
+/** The police station's holding cells; null in any other place. */
+export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
+  if (plan.kind !== "station") return null;
+  const frame = new Frame(place);
+  return cellsOf({
+    half: plan.width / 2 - PARTY_WALL,
+    back: plan.depth - STREET_SKIN - SHELL_WALL,
+    floorY: plan.floors[0]!,
+    ceilingY: ceilingOver(plan.floors, plan.topCeiling, 0),
+    doorAcross: doorAcrossOf(plan.kind, place.width),
+    at: (deep, across, turn) => ({ x: frame.x(deep, across), z: frame.z(deep, across), yaw: frame.yaw(turn) }),
+    solid: (box) => frame.solid(box),
+  });
+}
 
 export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)): InteriorSpots {
   const frame = new Frame(place);

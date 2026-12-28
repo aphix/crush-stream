@@ -69,6 +69,8 @@ export const FURNISHING = {
   dresser: { ...BARE, ...size(1, 0.5, 0.9) },
   bathtub: { ...BARE, ...size(1.7, 0.75, 0.55) },
   toilet: { ...BARE, ...size(0.4, 0.7, 0.7) },
+  cot: { ...BARE, ...size(1.95, 0.7, 0.45) },
+  bars: { ...BARE, ...size(1, 0.06, 2.4) },
   basin: { ...BARE, ...size(0.5, 0.4, 0.85) },
   tvUnit: { ...BARE, ...size(1.4, 0.45, 0.5) },
   poolTable: { ...BARE, ...size(2.4, 1.3, 0.85) },
@@ -239,6 +241,7 @@ export const SHOPFRONT = {
   office: [doorway(0, 1.5, 2.4)],
   store: [doorway(0.9, 0.9, 2.1)],
   school: [doorway(0, 1.5, 2.4)],
+  station: [doorway(0, 1.5, 2.4)],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
 /** The back door of a rowhome, into the yard. */
@@ -260,4 +263,5 @@ export const ROOM_LOOK = {
   office: { floor: 0x6c7077, wall: 0xe6e9ec, ceiling: 0xf2f4f6, trim: 0xd0d5da, wood: 0x8a735a, accent: 0x2e5f8a, fabric: 0x3b4650 },
   store: { floor: 0xb9b4a8, wall: 0xeae3cf, ceiling: 0xf1eee2, trim: 0xd9d2bf, wood: 0x7a5a3a, accent: 0xc0392b, fabric: 0x2b5ea8 },
   school: { floor: 0xa88f63, wall: 0xf0e6c4, ceiling: 0xf6f3e8, trim: 0x7fa39a, wood: 0x9c7443, accent: 0xd98b2b, fabric: 0x3f7f8f },
+  station: { floor: 0x7c8480, wall: 0xd6dcd2, ceiling: 0xeef1ee, trim: 0x55636e, wood: 0x6f5a43, accent: 0x26466b, fabric: 0x4a5561 },
 } as const satisfies Record<InteriorKind, Record<string, number>>;

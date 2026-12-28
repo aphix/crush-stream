@@ -2,7 +2,7 @@ import { PREFAB, SURFACE } from "../constants.ts";
 import { OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
-import { interiorDoor, interiorSpots, planInterior, planKey } from "./interior-plan.ts";
+import { interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect } from "./openworld-layout.ts";
@@ -86,7 +86,8 @@ function furnished(layout: Layout, place: Place): Place {
     layout.plans.set(key, plan);
   }
   const { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom } = interiorSpots(standing, plan);
-  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}) };
+  const cells = placeCells(standing, plan);
+  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}), ...(cells === null ? {} : { cells }) };
 }
 
 /** `Place.openSides` when a side is open, else nothing (the field is absent on a building with neighbours on both sides). */

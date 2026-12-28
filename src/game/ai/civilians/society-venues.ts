@@ -9,7 +9,7 @@ export const VENUE = codesOf(VENUES);
 const VENUE_ROWS = Object.values(VENUES);
 const VENUE_COUNT = VENUE_ROWS.length;
 
-const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school };
+const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school, station: VENUE.office };
 /** Exteriors with no interior name their venue by their facade style. */
 const VENUE_OF_STYLE: Readonly<Record<string, number>> = { cornerstore: VENUE.shop, supermarket: VENUE.supermarket };
 

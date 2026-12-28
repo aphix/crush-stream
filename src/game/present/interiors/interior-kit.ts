@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FURNISHING, ROOM_LOOK, type Furnishing, type FurnishingKind } from "../../world/openworld/interior-kinds.ts";
+import { CELL_ROW } from "../../world/openworld/openworld-cells.ts";
 import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
 import { cyl, type Piece } from "../prefab-pieces.ts";
@@ -143,6 +144,26 @@ const hatchway: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.trim], [part(piece.depth - 2 * TRIM, 0.01, piece.width - 2 * TRIM, 0, -0.01, 0), BLACK]);
 };
 
+/** Bars this thick stand this far apart (m) between rails, one of them at a door's head. */
+const BAR = 0.03;
+const BAR_GAP = 0.12;
+const BAR_RAIL = 0.06;
+
+const bars: Maker = (piece, _look, _kind, out) => {
+  const gaps = Math.round(piece.width / BAR_GAP);
+  for (let bar = 0; bar <= gaps; bar++) out.solid.push([part(BAR, piece.height, BAR, 0, 0, (bar / gaps - 0.5) * (piece.width - BAR)), STEEL]);
+  const rails = piece.lift > 0 ? [0, piece.height - BAR_RAIL] : [0, CELL_ROW.doorTop, piece.height - BAR_RAIL];
+  for (const up of rails) out.solid.push([part(BAR_RAIL, BAR_RAIL, piece.width, 0, up, 0), STEEL]);
+};
+
+/** An iron frame on four legs, a thin mattress and a folded blanket. */
+const cot: Maker = (piece, look, _kind, out) => {
+  const mattress = 0.1;
+  const frame = piece.height - mattress;
+  for (const end of [-1, 1]) for (const side of [-1, 1]) out.solid.push([part(BAR, frame, BAR, side * (piece.depth / 2 - BAR), 0, end * (piece.width / 2 - BAR)), STEEL]);
+  out.solid.push([part(piece.depth, TRIM, piece.width, 0, frame - TRIM, 0), STEEL], [part(piece.depth - TRIM, mattress, piece.width - TRIM, 0, frame, 0), WHITE], [part(piece.depth - INSET, 0.02, piece.width / 3, 0, piece.height, 0), look.fabric]);
+};
+
 const jukebox: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.accent]);
   out.glow.push([part(0.02, 0.9, piece.width - 0.15, piece.depth / 2, 0.3, 0), 0xffb347]);
@@ -210,6 +231,8 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   dresser,
   bathtub,
   toilet,
+  cot,
+  bars,
   basin,
   tvUnit,
   poolTable,
