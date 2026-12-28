@@ -29,6 +29,7 @@ import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { addDecks, addTunnels, addWalls, pillarPieces } from "./track-structures.ts";
 import { PropTumble } from "./prop-tumble.ts";
 import { FoliagePoof } from "./foliage-poof.ts";
+import { type CourseHydrants, hydrantWaterOf } from "./hydrant-water.ts";
 import { foliageTint } from "./prefabs-foliage.ts";
 import { PARKED_PAINTS } from "./prefabs-car.ts";
 import { assetTint, disposeAssetMaterials, isAssetFamily } from "./scenery-assets-art.ts";
@@ -50,7 +51,7 @@ import { StreetNameBlades } from "./street-name-blades.ts";
  * own level as the layer hint, so a road under a bridge and the deck above it both sit right.
  */
 
-type RaceMeshKind = "road" | "runoff" | "terrain" | "wall" | "marking" | "kerb" | "deck" | "pillar" | "tunnel" | "prop";
+type RaceMeshKind = "road" | "runoff" | "terrain" | "wall" | "marking" | "kerb" | "deck" | "pillar" | "tunnel" | "prop" | "water";
 /** Street furniture whose sun shadow a phone does not draw: on its 512 map a hydrant, bench or bin shadow moves no pixel by more than 4/255 (measured at eight views, hours 13 and 17), and each kind is one shadow draw. Not the cafe set and the dumpster: their shade is metres across. */
 const PHONE_NO_SHADOW: ReadonlySet<PrefabId> = new Set<PrefabId>([PREFAB.hydrant, PREFAB.bollard, PREFAB.litterBin, PREFAB.bench, PREFAB.bikeRack, PREFAB.newsBox, PREFAB.parkingMeter, PREFAB.cellarDoor]);
 
@@ -79,6 +80,8 @@ export class TrackArt {
   private party: ReadonlySet<Placed> = new Set();
   /** The bushes and flower beds a car drives through, puffed away (`FoliagePoof`). */
   readonly foliage: FoliagePoof;
+  /** The water of the course's broken hydrants, null where none stands. */
+  readonly hydrants: CourseHydrants | null;
   private readonly m4 = new THREE.Matrix4();
   private readonly col = new THREE.Color();
   private readonly stage: Pick<WorldStage, "look">;
@@ -233,6 +236,12 @@ export class TrackArt {
     if (this.streetNames !== null) this.add(this.streetNames.mesh, { kind: "prop", prefab: PREFAB.streetSign }, false);
     const names = this.streetNames;
     if (names !== null) this.props.followers.push((index, by) => names.move(index, by));
+    this.hydrants = hydrantWaterOf(placed, mats.plain);
+    const water = this.hydrants;
+    if (water !== null) {
+      for (const mesh of [water.stubs, water.puddles.mesh, water.spray.mesh]) this.add(mesh, { kind: "water" }, false);
+      this.props.followers.push((index, _by, broken) => water.follow(index, broken));
+    }
     this.sceneryPlaced = drawn;
     this.scenery = this.tumble(drawn, mats);
     this.foliage = new FoliagePoof(drawn, this.scenery, mats.plain);
@@ -329,6 +338,7 @@ export class TrackArt {
     this.grounds?.dispose();
     this.debug?.dispose();
     this.streetNames?.dispose();
+    this.hydrants?.dispose();
     this.dropBackdrop();
     disposeAssetMaterials(this.assetMaterials);
     const geos = new Set<THREE.BufferGeometry>();

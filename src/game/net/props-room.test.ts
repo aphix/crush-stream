@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { type CourseHydrants, hydrantWaterOf } from "../present/hydrant-water.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
@@ -171,6 +174,98 @@ describe("given a host and a guest in the open world", () => {
     expect(good[0], "the message's type").toBe(MSG.props);
     queue.take(new Reader().reset(good));
     expect(queue["held"].length, "control: the good one alone is held").toBe(1);
+  });
+});
+
+/** The hydrants' water of `w`'s race, which runs headless and draws none of its own; `on`: the world whose course it is of (a guest has none before he joins). */
+function waterOf(w: World, on = w): CourseHydrants {
+  stubBrowser();
+  const water = hydrantWaterOf(on.race["placed"], new THREE.MeshBasicMaterial())!;
+  Object.defineProperty(w.race, "hydrants", { value: water });
+  return water;
+}
+
+describe("given a host and a guest in the open world, each drawing its hydrants' water", () => {
+  // mutation: sed -i 's/^      if (fresh) this.hydrants?.burst(i);/      void fresh;/' src/game/engine/engine-race-field.ts
+  it("when the host's car breaks a hydrant, then its water runs on both machines", () => {
+    const s = room();
+    s.join();
+    const [host, guest] = [waterOf(s.hw), waterOf(s.gw)];
+    const index = driveAt(s.hw, PREFAB.hydrant, 20);
+    s.step(45);
+    expect(s.hw.race.propKnocked(index), "control: the host's is broken").toBe(true);
+    expect([host.active, guest.active], "water: host, guest").toEqual([true, true]);
+  });
+
+  // mutation: sed -i 's/^      this.art?.props.lean(index, x, z);/      this.hydrants?.burst(index);/' src/game/engine/engine-race-field.ts
+  it("when the host's car only leans one, then none runs on either", () => {
+    const s = room();
+    s.join();
+    const [host, guest] = [waterOf(s.hw), waterOf(s.gw)];
+    const index = driveAt(s.hw, PREFAB.hydrant, 9, NOSE_TO_IT);
+    s.step(45);
+    const posts = s.hw.race["solids"].posts!;
+    expect(posts.lean(posts.slotOf(index)), "control: the host's lean (rad)").toBeGreaterThan(0.05);
+    expect([host.active, guest.active], "water: host, guest").toEqual([false, false]);
+  });
+
+  // mutation: sed -i 's/^    const fresh = this.following;/    const fresh = true;/' src/game/net/props-link.ts
+  it("when a guest joins after one broke, then it is down on his machine with no water; when another breaks then, that one runs", () => {
+    const s = room();
+    const old = driveAt(s.hw, PREFAB.hydrant, 20);
+    s.step(45);
+    const guest = waterOf(s.gw, s.hw);
+    s.join();
+    expect(s.gw.race.propKnocked(old), "broken on the late guest's machine").toBe(true);
+    expect(guest.active, "water of the old break").toBe(false);
+    const index = driveAt(s.hw, PREFAB.hydrant, 20);
+    s.step(45);
+    expect(s.gw.race.propKnocked(index), "control: the second is broken there too").toBe(true);
+    expect(guest.active, "water of the new break").toBe(true);
+  });
+});
+
+describe("given a guest's queue of the host's props", () => {
+  /** A queue, the message the host sends at `time` (s), and whether each message applied was told as news of the moment. */
+  function queued() {
+    const w = makeWorld();
+    w.race.showLobby("oval");
+    const queue = new PropsQueue();
+    const told: boolean[] = [];
+    const state = { reel: false };
+    const race = Object.assign(Object.create(w.race) as typeof w.race, { hearProps: (_key: unknown, _moved: unknown, fresh: boolean) => told.push(fresh) > 0 });
+    const game = { race: () => race, reelPlaying: () => state.reel, clearScene: () => {} };
+    const send = (time: number): void => {
+      const out = new Writer();
+      writeProps(out, w.race, time);
+      queue.take(new Reader().reset(out.done().slice()));
+    };
+    return { queue, told, state, game, send };
+  }
+
+  // mutation: sed -i 's/^      if (rt - this.newest.time > FRESH_S) this.following = false;//' src/game/net/props-link.ts
+  it("when the first comes, one in time, and two at once after his page slept, then only the one in time is news of the moment", () => {
+    const { queue, told, game, send } = queued();
+    send(1);
+    queue.due(1, game);
+    send(5);
+    queue.due(5.1, game);
+    send(10);
+    send(60);
+    queue.due(60, game);
+    expect(told).toEqual([false, true, false]);
+  });
+
+  // mutation: sed -i '/^      this.applied = false;$/{n;s/^      this.following = false;$//}' src/game/net/props-link.ts
+  it("when a reel has played over them, then what is told again after it is no news", () => {
+    const { queue, told, state, game, send } = queued();
+    send(1);
+    queue.due(1, game);
+    state.reel = true;
+    queue.due(2, game);
+    state.reel = false;
+    queue.due(3, game);
+    expect(told).toEqual([false, false]);
   });
 });
 

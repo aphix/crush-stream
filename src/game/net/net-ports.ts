@@ -39,8 +39,8 @@ export interface NetRace {
   readonly propsSerial: number;
   /** Host: which props are off their spots, which posts lean (`writeCourseKey`) and where the bins are (`MovedProps.write`), into `w`. */
   writeProps(w: Writer): void;
-  /** Client: the course's props go where the host's are, a newly knocked one flying from the car that met it. False, and nothing done, when one off its spot here stands there: clear the scene, then ask again. */
-  hearProps(key: CourseKey, moved: MovedProps): boolean;
+  /** Client: the course's props go where the host's are, a newly knocked one flying from the car that met it. False, and nothing done, when one off its spot here stands there: clear the scene, then ask again. `fresh`: what is news here has only now happened there. */
+  hearProps(key: CourseKey, moved: MovedProps, fresh: boolean): boolean;
   showLobby(trackId: string): void;
   seatLobby(self: number): void;
   command(cmd: RaceCommand): void;
