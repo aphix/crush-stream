@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { workOutNeeds } from "./civilian-body.ts";
-import { hourOfDay } from "./civilian-clock.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { SIGN } from "./feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
@@ -26,6 +28,10 @@ const EVENING = 16;
 const TILL_THEY_MEET = 3 * TICKS_PER_GAME_HOUR;
 /** An evening out is over, with everybody home, this long after it began. */
 const OVER_BY = 18 * TICKS_PER_GAME_HOUR;
+
+/** A child who comes home between these hours comes home late. */
+const LATE_HOUR = 23;
+const EARLY_HOUR = 10;
 
 /** Three friends at their homes at four who have agreed to meet at the first one's at seven, everybody else staying in, so there is room in the bar; `late` leaves the third at home until the evening is over. */
 function threeFriends(late: number, kind: number = GROUP.friends) {
@@ -202,6 +208,37 @@ describe("given a city left to itself for a game week", () => {
     const [one, two] = [createCityState(3, societyMap, 60), createCityState(3, societyMap, 60)];
     expect(runTicks(one, 3 * TICKS_PER_GAME_DAY) === runTicks(two, 3 * TICKS_PER_GAME_DAY), "the ticks' answers are the same").toBe(true);
     expect(stateDigest(one), "the states at the end").toBe(stateDigest(two));
+  });
+});
+
+describe("given the school days of two cities", () => {
+  // mutation: sed -i 's/^const CHILDREN_HOME_HOUR = 22;/const CHILDREN_HOME_HOUR = 34;/' src/game/ai/civilians/society-invitations.ts
+  it("when households take their children out to eat, then every child is home again before eleven", () => {
+    let home = 0;
+    const late: string[] = [];
+    for (const seed of [1, 2]) {
+      const state = createCityState(seed, city, 150);
+      /** The children out for a meal, and whether they set out on a school day. */
+      const out = new Map<number, boolean>();
+      watch(state, 7 * TICKS_PER_GAME_DAY, (tick) => {
+        const day = dayOf(tick, state.startHour);
+        for (let child = state.cast.length; child < state.capacity; child++) {
+          if (intAt(state, child, RESIDENT_INT.alive) !== 1 || intAt(state, child, RESIDENT_INT.species) !== SPECIES.person || ageOf(state, child, day) >= ADULT_AGE) continue;
+          if (intAt(state, child, RESIDENT_INT.legPurpose) === PURPOSE.mealOut) {
+            if (!out.has(child)) out.set(child, weekdayOf(state, day) <= FRIDAY);
+          } else if (out.has(child) && intAt(state, child, RESIDENT_INT.place) === intAt(state, child, RESIDENT_INT.home) && intAt(state, child, RESIDENT_INT.arriveTick) <= tick) {
+            const wasSchoolDay = out.get(child);
+            out.delete(child);
+            if (wasSchoolDay !== true) continue;
+            home++;
+            const hour = hourOfDay(tick, state.startHour);
+            if (hour >= LATE_HOUR || hour < EARLY_HOUR) late.push(`seed ${seed}: ${child}, ${hour} o'clock`);
+          }
+        }
+      });
+    }
+    expect(home, "control: children home from a meal out").toBeGreaterThan(3);
+    expect(late.join("; "), "children home late").toBe("");
   });
 });
 

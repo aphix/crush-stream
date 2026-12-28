@@ -33,7 +33,7 @@ import { applyAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 import { CarsAboard } from "./society-aboard.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { carStandsAt } from "./society-cars.ts";
+import { carStandsAt, chooseCar, walkMetres } from "./society-cars.ts";
 import { fillCommuterFeed } from "./society-commuters.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { decideAs, farthestWorkplace, intAt, nearestPlace, nearestWorkplace, needsWith, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
@@ -190,6 +190,28 @@ describe("given a trip of less than three blocks, and a car standing too far fro
     expect([row(RESIDENT_INT.carOwner), row(RESIDENT_INT.driveFirst)].join("/"), "car owner of the leg, node they get in at").toBe([NO_PLACE, NO_INDEX].join("/"));
     expect(carStandsAt(cast.state, owner, row(RESIDENT_INT.arriveTick)), "where the car stands").toBe(farCar);
     expect(cast.state.floats[owner * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed], "metres a second of the leg: a walk's").toBeLessThan(DRIVE_SPEED);
+  });
+});
+
+describe("given a car owner out at any door of the city, their car left at any other", () => {
+  // mutation: sed -i 's/Math.min(FETCH_CAR_METRES, metres)/FETCH_CAR_METRES/' src/game/ai/civilians/society-cars.ts
+  it("when they go home, then no car they take stands farther from them than home is: they would be there sooner on foot", () => {
+    const { state, tick, resident } = newCast(MORNING);
+    withoutOtherCars(state, HOME, [resident]);
+    const doors = societyMap.places.flatMap((place, at) => (place.doorNode >= 0 && at !== HOME ? [at] : []));
+    let taken = 0;
+    const farther: string[] = [];
+    for (const from of doors) {
+      for (const car of doors) {
+        stageResident(state, resident, { place: from, home: HOME, tick, flags: FLAG.hasCar, carPlace: car });
+        const metres = walkMetres(state, from, HOME);
+        if (chooseCar(state, resident, from, HOME, NEED.rest, metres, tick) !== resident) continue;
+        taken++;
+        if (from !== car && walkMetres(state, from, car) > metres) farther.push(`${societyMap.places[from]!.name} to ${societyMap.places[car]!.name}`);
+      }
+    }
+    expect(taken, "control: cars taken").toBeGreaterThan(doors.length);
+    expect(farther.slice(0, 3).join("; "), "cars farther off than home").toBe("");
   });
 });
 

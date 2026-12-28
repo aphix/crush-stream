@@ -106,6 +106,11 @@ function gatherPresent(state: CityState, count: number, lead: number, place: num
   return there;
 }
 
+/** The earliest tick a party that walks at `pace` m/s is `home` again from a meal at `place`, if it sets out from `from` at `tick`. */
+export function homeAgainTick(state: CityState, from: number, place: number, home: number, pace: number, tick: number): number {
+  return tick + MEAL[0] * TICKS_PER_GAME_MINUTE + Math.ceil(((walkMetres(state, from, place) + walkMetres(state, place, home)) / pace) * DECISION_HZ);
+}
+
 /**
  * Where `count` people led by `lead` go from `from` at `tick`: a place with room for them that stays open long enough once they are there, the nearest but for a seeded draw. For a `meal` one whose kitchen is open and that has a
  * seat for each; with small children, who walk at `childPace` m/s (0: none), no bar they would reach after `NO_CHILDREN_HOUR`. None from which they would not be home by tick `homeBy` at `pace` m/s. `NO_PLACE`: nowhere.
@@ -128,7 +133,7 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
       if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
       if (childPace > 0 && venue === VENUE.bar && hourOfDay(tick + Math.ceil((walkMetres(state, from, place) / childPace) * DECISION_HZ), state.startHour) >= NO_CHILDREN_HOUR) continue;
-      if (homeBy < Infinity && tick + ticks + Math.ceil(((walkMetres(state, from, place) + walkMetres(state, place, home)) / pace) * DECISION_HZ) > homeBy) continue;
+      if (homeBy < Infinity && homeAgainTick(state, from, place, home, pace, tick) > homeBy) continue;
       best = place;
       bestScore = score;
     }

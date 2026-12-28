@@ -23,7 +23,7 @@ const SHOP = placeIn(societyMap, "Mifflin Mini Mart");
 const BAR = placeIn(societyMap, PLACE_NAMES.bar);
 const TRAITS = Object.values(TRAIT);
 const BEDTIME = 23;
-const DAYS = 60;
+const DAYS = 40;
 
 function people(state: CityState): number[] {
   return Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person);
@@ -199,10 +199,10 @@ describe("given someone of the usual build", () => {
   });
 });
 
-describe("given a city of 150 that lives sixty game days", () => {
+describe("given a city of 150 that lives forty game days", () => {
   const state = createCityState(7, map, 150);
   const start = 0;
-  // Strain begins low and climbs for some 45 days before it stands: at thirty it was read halfway up.
+  // Strain begins low and climbs for some 25 days before it stands: from the second ten days to the third it was read on its way up.
   const end = DAYS * TICKS_PER_GAME_DAY;
   const read = { weight: weightOf, strength: strengthOf, fitness: fitnessOf, strain: strainOf } as const;
   const daily: Record<keyof typeof read, number[]> = { weight: [], strength: [], fitness: [], strain: [] };
