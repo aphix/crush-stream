@@ -109,7 +109,7 @@ describe("given something up to his waist before a runner", () => {
 describe("given something over his waist before him", () => {
   for (const { it: what, top, deep } of [{ it: "a wall up to his chest", top: 1.35, deep: 3 }, { it: "a wall he just reaches", top: 2.2, deep: 3 }, { it: "a thin garden wall", top: 1.7, deep: 0.25 }])
     // mutation: sed -i 's/^const FINGERS = 2.3;/const FINGERS = 1.2;/' src/game/present/walker-leap.ts
-    it(`when he leaps at ${what}, then he pulls himself up by its edge and stands on it`, async () => {
+    it(`when he jumps at ${what}, then he pulls himself up by its edge and stands on it`, async () => {
       const c = await onCourse([across(EDGE, deep, top)]);
       c.goTo(EDGE - 1, WALK_SPEED);
       const climb = c.leap(2.2, { stops: true });
@@ -158,7 +158,7 @@ describe("given a walker with something in his hands", () => {
 describe("given a walker who runs off an edge", () => {
   for (const { drop, state, from, to } of [{ drop: 0.9, state: "stand", from: 1, to: 1 }, { drop: 2.6, state: "stand", from: 0.3, to: 0.8 }, { drop: 5, state: "down", from: 0, to: 0 }])
     // mutation: sed -i 's/^const HARD = 8;/const HARD = 80;/; s/^const SOFT = 5.5;/const SOFT = 1;/' src/game/present/walker-leap.ts
-    it(`when it is ${drop} m high, then he ${state === "down" ? "comes down as a ragdoll" : from === 1 ? "runs on" : "staggers and runs on"}`, async () => {
+    it(`when the edge is ${drop} m high, then he ${state === "down" ? "comes down as a ragdoll" : from === 1 ? "runs on" : "staggers and runs on"}`, async () => {
       const c = await onCourse([across(-5, 8, drop)], { start: drop });
       c.goTo(2, RUN_SPEED);
       const fall = c.leap(1.6, { jumps: false });
