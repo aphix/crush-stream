@@ -319,25 +319,28 @@ describe("given the hours in which households sit down to dinner", () => {
   // mutation: sed -i 's/if (poses.atWheel\[resident\] === 0) this.layAbed/this.layAbed/' src/game/ai/civilians/crowd-placing.ts
   // mutation: sed -i 's/if (abed\[resident\] !== 0 || stayLeft/if (stayLeft/' src/game/ai/civilians/society-aboard.ts
   it("when cars go about town meanwhile, then nobody who sits at a table is at a wheel too, and who is at one when the others sit down drives on", () => {
-    const { crowd, people } = machine();
-    const { traffic } = trafficOf(crowd);
-    let diners = 0;
-    let drivers = 0;
     let both = 0;
-    for (let seconds = STEP; seconds <= 14.5 * 60; seconds += STEP) {
-      crowd.step(seconds, [], true);
-      people.read();
-      people.note(traffic);
-      if (seconds < 12.5 * 60) continue;
-      for (let resident = 0; resident < PEOPLE; resident++) diners += crowd.poses.abed[resident]!;
-      for (let car = 0; car < ABOUT; car++) {
-        const driver = people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
-        if (driver < 0) continue;
-        drivers++;
-        both += crowd.poses.abed[driver]!;
+    let missed = 0;
+    for (let seed = 1; seed <= 7; seed++) {
+      const { crowd, people } = machine(seed);
+      const { traffic } = trafficOf(crowd);
+      const { state, poses } = crowd;
+      const homeOf = (resident: number): number => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+      const isAtHome = (resident: number): boolean => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place] === homeOf(resident);
+      for (let seconds = STEP; seconds <= 14.5 * 60; seconds += STEP) {
+        crowd.step(seconds, [], true);
+        people.read();
+        people.note(traffic);
+        if (seconds < 12.5 * 60) continue;
+        for (let car = 0; car < ABOUT; car++) {
+          const driver = people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
+          if (driver < 0) continue;
+          both += poses.abed[driver]!;
+          if (isAtHome(driver) && poses.abed.some((sits, other) => sits === 1 && other !== driver && homeOf(other) === homeOf(driver))) missed++;
+        }
       }
     }
-    expect(Math.min(diners, drivers), "control: steps at table, steps at a wheel").toBeGreaterThan(20);
+    expect(missed, "control: steps somebody drove while the rest of her house sat at table").toBeGreaterThan(20);
     expect(both, "steps somebody was both").toBe(0);
   });
 });
