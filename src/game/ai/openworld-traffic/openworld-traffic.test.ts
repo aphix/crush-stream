@@ -2378,7 +2378,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     const { field, traffic } = run;
     // Two cars nobody drives across the mouth of the street, far from the pair.
     const mouthX = network.junctionX[junctionIndex(network, 0, 1)]! + 12;
-    field.ports.ensureCars(field.cars.length + 2, () => undefined);
+    field.ports.ensureCars(field.cars.length + 2, () => null);
     for (const [id, right] of [[field.cars.length - 2, 2.4], [field.cars.length - 1, -2.4]] as const) {
       field.seats.add(id);
       field.cars[id]!.stored = false;

@@ -726,7 +726,7 @@ function restHands(): void {
 const HOLD_HAND = {
   upright: { over: 0.28, ahead: 0.38, out: 0.2, turn: 0 },
   aimed: { over: 0.47, ahead: 0.6, out: 0.22, turn: 0 },
-  ear: { over: EAR.up - HIP_Y, ahead: EAR.ahead, out: EAR.out, turn: EAR.turn },
+  ear: { over: EAR.up - HIP_Y, ahead: EAR.ahead, out: EAR.aside, turn: EAR.turn },
   pole: { over: 0.2, ahead: 0.36, out: 0.22, turn: 0 },
   front: { over: 0.24, ahead: 0.44, out: 0.24, turn: 0 },
   hanging: null,
