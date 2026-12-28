@@ -28,12 +28,12 @@ function liveADay(ask: boolean): { answers: string; end: string; weighed: number
   return { answers: answers.join(), end: stateDigest(state), weighed };
 }
 
-/** Whether `resident` walks where her own choice sent her: not a shift that was due, a visit that called her out, others she goes along with, a hand she is led by, a way home from a shut place, or a named resident's story. */
+/** Whether `resident` walks where her own choice sent her: not a shift that was due, a visit that called her out, others she goes along with, a hand she is led by, a way home from a shut place, a dog that has to go out, a stray she feeds, or a named resident's story. */
 function walksByChoice(state: CityState, resident: number): boolean {
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 || intAt(state, resident, RESIDENT_INT.pathCount) === 0) return false;
   if (intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.guardian) !== NO_PLACE) return false;
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  return purpose !== NEED.work && purpose !== NEED.rest && purpose !== PURPOSE.flee;
+  return purpose !== NEED.work && purpose !== NEED.rest && purpose !== PURPOSE.flee && purpose !== PURPOSE.walkDog && purpose !== PURPOSE.seekStray;
 }
 
 /** Of a day's walks by choice, how many there were and how many have their own purpose and place first when they are weighed again at once. */

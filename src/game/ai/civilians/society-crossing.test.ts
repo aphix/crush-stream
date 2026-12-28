@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { DECISION_HZ, LATERAL_MAX, MAX_PATH_NODES, MAX_WAITS, NEED, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { DECISION_HZ, FLAG, LATERAL_MAX, MAX_PATH_NODES, MAX_WAITS, NEED, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
@@ -9,7 +11,7 @@ import { openWorldSignals, type PedestrianSignals } from "./civilian-signals.ts"
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { createCityState } from "./society.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { intAt, stageResident } from "./society.test-util.ts";
@@ -117,18 +119,29 @@ describe("given lights that always give the walk", () => {
   });
 });
 
+const recklessnessOf = (state: CityState, resident: number): number => (traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2;
+const isReading = (state: CityState, resident: number): boolean => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.reading) !== 0;
+
+/** Every walker of \`state\` planned across the road now, from its door. */
+function sendAllAcross(state: CityState, each: (resident: number, waits: number) => void): void {
+  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] !== 1) continue;
+    stageResident(state, resident, { place: ACROSS.from, home: ACROSS.from, tick: START_TICK, nextDecision: START_TICK + DWELL_TICKS });
+    state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
+    sendResidentTo(state, resident, START_TICK, ACROSS.to, NEED.errand, DWELL_TICKS);
+    each(resident, intAt(state, resident, RESIDENT_INT.waitCount));
+  }
+}
+
 describe("given the walkers of eight cities planned across the same road against lights that hold them", () => {
   const waiters: number[] = [];
   const darters: number[] = [];
   for (let seed = 1; seed <= SEEDS; seed++) {
     const state = createCityState(seed, map, 60, redForAWhile);
-    for (let resident = state.cast.length; resident < state.capacity; resident++) {
-      if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] !== 1) continue;
-      stageResident(state, resident, { place: ACROSS.from, home: ACROSS.from, tick: START_TICK, nextDecision: START_TICK + DWELL_TICKS });
-      state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] = 1.4;
-      sendResidentTo(state, resident, START_TICK, ACROSS.to, NEED.errand, DWELL_TICKS);
-      (intAt(state, resident, RESIDENT_INT.waitCount) > 0 ? waiters : darters).push((traitOf(state, resident, TRAIT.thrill) + 1 - traitOf(state, resident, TRAIT.discipline)) / 2);
-    }
+    // Whoever reads her phone does not choose: her row is the next one.
+    sendAllAcross(state, (resident, waits) => {
+      if (!isReading(state, resident)) (waits > 0 ? waiters : darters).push(recklessnessOf(state, resident));
+    });
   }
   const mean = (list: readonly number[]): number => list.reduce((sum, value) => sum + value, 0) / list.length;
 
@@ -138,6 +151,40 @@ describe("given the walkers of eight cities planned across the same road against
     expect(share, "share who go against the light").toBeGreaterThan(0.08);
     expect(share, "share who go against the light").toBeLessThan(0.25);
     expect(mean(darters) - mean(waiters), "mean recklessness of those who go against it over those who wait").toBeGreaterThan(RECKLESS_GAP);
+  });
+});
+
+describe("given careful people sent across a road at red lights fifty times each, some of them reading their phones", () => {
+  /** Under this recklessness hardly anybody goes against a light by choice: 4 in 100 at most. */
+  const CAREFUL = 0.4;
+  const went = { readers: 0, readersAcross: 0, others: 0, othersAcross: 0, young: 0, youngAcross: 0 };
+  for (let seed = 1; seed <= SEEDS; seed++) {
+    const state = createCityState(seed, map, 60, redForAWhile);
+    const today = dayOf(START_TICK, state.startHour);
+    for (let round = 0; round < 50; round++) {
+      sendAllAcross(state, (resident, waits) => {
+        if (recklessnessOf(state, resident) >= CAREFUL) return;
+        const isAcross = waits === 0 ? 1 : 0;
+        const isYoung = ageOf(state, resident, today) < ADULT_AGE;
+        const who = !isReading(state, resident) ? "others" : isYoung ? "young" : "readers";
+        went[who]++;
+        went[`${who}Across`] += isAcross;
+      });
+    }
+  }
+
+  // mutation: sed -i 's/^const HEAD_DOWN = 0.15;/const HEAD_DOWN = 0;/' src/game/ai/civilians/society-phone.ts
+  it("when grown-ups read as they walk, then about 15 in 100 go on across without a stop, and of those who look where they go hardly one does", () => {
+    expect(went.readers, "walks with a phone").toBeGreaterThan(500);
+    expect(went.readersAcross / went.readers, "share of them straight on across").toBeGreaterThan(0.11);
+    expect(went.readersAcross / went.readers, "share of them straight on across").toBeLessThan(0.2);
+    expect(went.othersAcross / went.others, "share of the others").toBeLessThan(0.04);
+  });
+
+  // mutation: sed -i 's/ < HEAD_DOWN \&\& ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE;/ < HEAD_DOWN;/' src/game/ai/civilians/society-phone.ts
+  it("when the young read, then they look up at the kerb like anybody else", () => {
+    expect(went.young, "their walks with a phone").toBeGreaterThan(100);
+    expect(went.youngAcross / went.young, "share of them straight on across").toBeLessThan(0.05);
   });
 });
 
