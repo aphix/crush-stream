@@ -73,6 +73,7 @@ async function atCar(speed: number, atDoor: boolean, aside = 0): Promise<string>
 
 describe("given a walker who sprints, nothing pressed", () => {
   for (const { what, blocks, start } of VAULTED)
+    // mutation: sed -i 's/const passes = solid \& ~0xffff;/const passes = solid;/' src/game/present/ragdoll-walker.ts
     // mutation: sed -i 's/(this.sprinting \&\& this.mayLeap/(this.leaping \&\& this.mayLeap/' src/game/present/ragdoll-walker.ts
     it(`when he runs at ${what}, then he goes over it by himself and hardly slows`, async () => {
       const took = (await onCourse(blocks, { start })).sprint(RUN_S);

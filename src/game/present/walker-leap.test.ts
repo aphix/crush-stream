@@ -27,7 +27,8 @@ afterEach(() => {
 
 describe("given a man who is stood up with his toes at a bench or a wall", () => {
   for (const top of [0.45, 0.8])
-    // mutation: sed -i 's/this.reach.footing(x, z, yaw, soles + WALK_STEP, to)/this.reach.footing(x, z, yaw, from, to)/' src/game/present/ragdoll-walker.ts
+    // Two limits keep its top from being his floor, a step over his soles and a fall's height under his chest: either alone is enough here.
+    // mutation: sed -i 's/this.reach.footing(x, z, yaw, soles + WALK_STEP, to)/this.reach.footing(x, z, yaw, from, to)/; s/doll: Doll, yaw: number, under = FALL_HEIGHT)/doll: Doll, yaw: number, under = HIPS)/' src/game/present/ragdoll-walker.ts
     it(`when it is ${top} m high, then he stands before it on the ground, not on it, and stays on his feet`, async () => {
       const c = await onCourse([across(0.1, 0.5, top)]);
       c.restand();
@@ -35,6 +36,15 @@ describe("given a man who is stood up with his toes at a bench or a wall", () =>
       c.run(1);
       expect(c.walker.state).toBe("stand");
     });
+
+  // mutation: sed -i 's/this.reach.footing(x, z, yaw, soles + WALK_STEP, to)/this.reach.footing(x, z, yaw, from, to)/' src/game/present/ragdoll-walker.ts
+  it("when he jumps on the spot with his heels at a low wall, then he comes down on the ground before it, not on it, and stays on his feet", async () => {
+    const c = await onCourse([across(-0.56, 0.5, 0.8)]);
+    const jump = c.leap(1.5);
+    expect(jump.kinds, "control: he jumps").toBe("jump");
+    expect(jump.level, "his floor (m)").toBeCloseTo(0, 2);
+    expect(jump.state).toBe("stand");
+  });
 });
 
 describe("given a man who is stood up where something stands already", () => {
@@ -194,8 +204,9 @@ describe("given something over his waist before him", () => {
 
   // mutation: sed -i 's/^    return this.free(x, top + STAND_CLEAR + STAND_HALF, z, 0, STAND_ACROSS, STAND_HALF, STAND_DEEP) ? top : NO_FLOOR;/    return top;/' src/game/present/walker-reach.ts
   it("when there is no room on top for him to stand, or it is higher than he reaches, then he only jumps, and stays on his side of it", async () => {
-    const shelf = { x0: -4, x1: 4, z0: EDGE, z1: EDGE + 2, y0: 2.6, y1: 3 };
-    for (const { blocks, floors } of [{ blocks: [across(EDGE, 2, 3)], floors: [] }, { blocks: [across(EDGE, 2, 1.4)], floors: [shelf] }]) {
+    /** A wall up to his chest with a shelf `room` m over it: 1.2 m he does not get in under, 1.5 m he does, but not upright. */
+    const shelved = (room: number) => ({ blocks: [across(EDGE, 2, 1.4)], floors: [{ x0: -4, x1: 4, z0: EDGE, z1: EDGE + 2, y0: 1.4 + room, y1: 1.8 + room }] });
+    for (const { blocks, floors } of [{ blocks: [across(EDGE, 2, 3)], floors: [] }, shelved(1.2), shelved(1.5)]) {
       const c = await onCourse(blocks, { floors });
       c.goTo(EDGE - 0.8, WALK_SPEED);
       const jump = c.leap(1.5);
@@ -242,8 +253,9 @@ describe("given a walker who runs off an edge", () => {
 });
 
 describe("given a course of walls, crates and railings a walker leaps at from every side", () => {
-  // mutation: sed -i "s/const passes = solid & ~0xffff;/const passes = solid;/" src/game/present/ragdoll-walker.ts
-  it("when he has come down each time, then his torso and head were never in a solid and no part of him is left in one", async () => {
+  // mutation: sed -i 's/limb.setCollisionGroups(on ? passes : solid);/limb.setCollisionGroups(passes);/' src/game/present/ragdoll-walker.ts
+  // mutation: sed -i 's/for (let k = FIRST_LIMB; k < bodies.length; k++) {/for (let k = 0; k < bodies.length; k++) {/' src/game/present/ragdoll-walker.ts
+  it("when he has come down each time and walks up against what he leapt at, then his torso and head were never in a solid and no part of him is left in one", async () => {
     const things = [[across(EDGE, 0.06, 1)], [across(EDGE, 0.8, 0.8), across(EDGE + 1.3, 0.4, 2.6)], [{ x0: -0.3, x1: 0.5, z0: EDGE, z1: EDGE + 0.7, top: 1.3 }], [across(EDGE, 0.3, 0.6), across(EDGE + 0.9, 0.06, 1.1)]];
     for (const [k, blocks] of things.entries())
       for (const heading of [-0.5, 0, 0.45])
@@ -255,6 +267,14 @@ describe("given a course of walls, crates and railings a walker leaps at from ev
           expect(leap.inside, said).toBe("");
           expect(leap.state, said).not.toBe("leap");
           expect(c.inside(), `${said}: when he is down`).toBe("");
+          if (speed === SPRINT_SPEED) continue;
+          // His limbs passed through it on his way over: they are to be solid again.
+          c.walker.heading = c.part(0).z > EDGE + 0.3 ? Math.PI : 0;
+          c.walker.command = WALK_SPEED;
+          c.run(1.2, () => c.walker.ask());
+          c.walker.command = 0;
+          c.run(0.6);
+          expect(c.inside(), `${said}: standing against it`).toBe("");
         }
   });
 });
