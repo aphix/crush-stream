@@ -112,9 +112,9 @@ describe("given a city whose first home puts a banner out", () => {
     const { x, z } = map.places[home]!;
     art.update(state, 10, x, z);
     const standing = art.count;
-    const doors = new Set(map.places.flatMap((place) => (place.host !== undefined && hasOwnDoor(place, map.places[place.host]!) ? [`${place.doorX},${place.doorZ}`] : []))).size;
+    const doors = new Set(map.places.flatMap((place) => (place.host !== undefined && place.interior === undefined && hasOwnDoor(place, map.places[place.host]!) ? [`${place.doorX},${place.doorZ}`] : []))).size;
     expect(doors, "control: some flats and trades have a street door of their own").toBeGreaterThan(4);
-    // The mast, the coop, the street doors, the shelter's board and the studio's window; the club's neon and the red lamp are out by day.
+    // The mast, the coop, the street doors, the shelter's board and the studio's window; the club and the parlor have a real door each, and by day the club's neon and the red lamp are out.
     expect(standing, "what stands for good").toBe(2 + doors + 1 + 1);
     const before = art.mesh.geometry.drawRange.count;
     raiseSign(state, home, SIGN.welcomeBanner, 10);
