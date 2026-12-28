@@ -605,7 +605,7 @@ function isNightOut(state: CityState, place: number, purpose: number): boolean {
 }
 
 /** The tick `resident` has to leave `from`, where her row has her, at to be home in time (`homeByTick`), reckoned at `tick`; her bedtime itself when that is home, `NEVER_TICK` for one who stays out late. The way is only looked up when it could be before `until`. */
-function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
+export function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (home === NO_PLACE || keepsLateHours(state, resident, tick)) return NEVER_TICK;
   if (from === home) return bedTickOf(state, resident, tick);
@@ -629,7 +629,7 @@ function turnIn(state: CityState, resident: number, tick: number, current: numbe
 }
 
 /** Whether `resident` would set out too late for `place` (for `purpose`) to be home in time (`homeByTick`) after `LEAST_OUTING_TICKS` there. */
-function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number, purpose: number): boolean {
+export function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number, purpose: number): boolean {
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (home === NO_PLACE || place === home || keepsLateHours(state, resident, tick)) return false;
   const left = homeByTick(state, resident, tick, isNightOut(state, place, purpose)) - LEAST_OUTING_TICKS - tick;

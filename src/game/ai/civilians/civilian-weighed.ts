@@ -23,7 +23,7 @@ function setOutTick(state: CityState, resident: number, place: number, before: n
 }
 
 /** The tick of the decision `resident` acts on now: a leg departs only once she has walked out of the room, so a walk's is its line in her log. */
-function lastDecisionTick(state: CityState, resident: number): number {
+export function lastDecisionTick(state: CityState, resident: number): number {
   const departTick = intAt(state, resident, RESIDENT_INT.departTick);
   if (intAt(state, resident, RESIDENT_INT.pathCount) === 0) return departTick;
   const logged = setOutTick(state, resident, intAt(state, resident, RESIDENT_INT.place), departTick + 1);

@@ -40,14 +40,16 @@ describe("given the minds of people as they set out", () => {
     expect(passedOver.filter((mind) => mind.verdict !== "The shift was due").length, "told another reason").toBe(0);
   });
 
-  // mutation: sed -i 's/^  if (isSentHome .*$//' src/game/hud/mind-readers.ts
-  it("when going home scored best, then nothing more is said; when staying on scored best, then the panel says the place had shut or was full", () => {
+  // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isTooLateFor`
+  it("when going home scored best, then nothing more is said; when something else did, then the panel says what sent them home: a small child, that it was too late for the other thing, or a place that had shut or was full", () => {
     const minds = mindsSettingOut(NEED.rest);
     const byChoice = minds.filter((mind) => mind.options[0]?.chosen === true);
     const sent = minds.filter((mind) => mind.options.length > 0 && !mind.options[0]!.chosen);
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
-    expect(sent.filter((mind) => !mind.verdict!.endsWith("had shut or was full: home")).length, "sent home for another reason").toBe(0);
+    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home");
+    expect(sent.some(({ verdict }) => verdict!.endsWith("home before bedtime")), "control: some were too far from home for it").toBe(true);
+    expect(sent.filter((mind) => !isTold(mind)).length, "sent home for another reason").toBe(0);
   });
 });

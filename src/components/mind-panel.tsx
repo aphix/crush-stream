@@ -3,7 +3,7 @@ import { Ellipsis, Sparkles } from "lucide-react";
 import { PanelHeader } from "@/components/hud-panels";
 import { FOLDED, UNFOLDED_SCROLL, usePanelFold } from "@/components/use-panel-fold";
 import type { CrashEngine } from "@/game/engine/engine";
-import { HEAD_BOX } from "@/game/hud/head-labels";
+import { HEAD_BOX, headHeight, isShortThought } from "@/game/hud/head-labels";
 import type { HeadHud, LevelHud, MindHud } from "@/game/hud/mind-readers";
 import type { MindNeedleHud, NeedleHud } from "@/game/hud/needle-report";
 import type { SocietyHud } from "@/game/hud/society-report";
@@ -44,7 +44,7 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
             labels.current[at] = label;
           }}
           className="absolute left-0 top-0 flex flex-col justify-end"
-          style={{ ...HEAD_BOX, transform: "translate(-9999px, 0)" }}
+          style={{ width: HEAD_BOX.width, height: headHeight(window.innerWidth), transform: "translate(-9999px, 0)" }}
         >
           <div className="rounded-md bg-surface/85 px-1.5 py-0.5 text-center text-xs leading-4 text-fg">
             {head.lines.map((line, row) => (
@@ -53,7 +53,7 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
               </p>
             ))}
             {head.thought === null ? null : (
-              <p className="line-clamp-2 italic">
+              <p className={cn("italic", isShortThought(window.innerWidth) ? "truncate" : "line-clamp-2")}>
                 <ThoughtMark by={head.thought.by} />
                 {head.thought.text}
               </p>
