@@ -21,15 +21,21 @@ const TURN_SPEED = 2;
 const BACK_SPEED = 3;
 /** The wheel's lock turns the car this much (rad) a metre at `TURN_SPEED`: a circle of about 2.5 m. */
 const LOCK_PER_M = 0.4;
+/** The shares of that lock a driver tries, the most first: the car turns about its middle, so beside a parked car full lock swings its tail into that; rolling straight makes room for the next stretch. */
+const LOCKS = [1, 0.5, 0.25, 0] as const;
+const NO_WAY = -1;
 /** A car in the turn looks this far (m) on, forward or back, before it rolls on. */
-const TURN_LOOK = 0.9;
-/** Room (m) a turning car leaves to other cars, to the kerb and to a person. */
-const CAR_ROOM = 0.35;
+const TURN_LOOK = 0.7;
+/** A turn that takes more stretches of `TURN_LOOK` than this, there and back, is not begun. */
+const TURN_STRETCHES = 48;
+/** Room (m) a turning car leaves to other cars, more in a turn it only thinks through (it does not drive it to the inch), to the kerb and to a person. */
+const CAR_ROOM = 0.3;
+const THOUGHT_ROOM = 0.55;
 const KERB_ROOM = 0.15;
 const PERSON_ROOM = 1.2;
 /** It has turned once it faces within this (rad) of the other way: its new way takes it from there. */
 const TURNED = 0.5;
-/** It asks again whether it can turn this often (s), and gives a turn that gets nowhere up after this long (s). */
+/** It asks again whether it can turn this often (s), and gives a turn it has hardly begun, or backing that gets nowhere, up after this long (s). */
 const ASK_SECONDS = 0.5;
 const TURN_PATIENCE = 40;
 /** Two cars nearer than this (m) do not turn at once. */
@@ -44,7 +50,9 @@ const BACK_LEAN_PER_M = 0.25;
 /** It turns only from its own lane, its middle no farther than this (m) off the lane's line. */
 const IN_LANE = 0.8;
 
-/** A driver who gets no further gives up after a time and goes another way: he turns in the road, or, where a car stands beside him, backs down his lane to where he can. The last of a queue goes first. State per car id; allocates nothing after construction. */
+type Pose = { x: number; z: number; yaw: number };
+
+/** A driver who gets no further gives up after a time and goes another way: he turns in the road, or, where there is no room for it, backs down his lane to where there is. The last of a queue goes first. State per car id; allocates nothing after construction. */
 export class TurnBack {
   private readonly network: RoadNetwork;
   private readonly street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables };
@@ -67,8 +75,9 @@ export class TurnBack {
   private readonly lane = new Int16Array(MAX_CARS);
   private readonly gear = new Int8Array(MAX_CARS);
   private readonly found = { along: 0, side: 0 };
-  /** Where a car would be a little further on in its turn (`fits`). */
-  private readonly next = { x: 0, z: 0, yaw: 0 };
+  /** Where a car would be a little further on (`fits`), and where it is in a turn that is only thought through (`canTurn`). */
+  private readonly next: Pose = { x: 0, z: 0, yaw: 0 };
+  private readonly thought: Pose = { x: 0, z: 0, yaw: 0 };
 
   constructor(network: RoadNetwork, street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables }, pass: StandingPass, streets: ShutStreets) {
     this.network = network;
@@ -139,10 +148,10 @@ export class TurnBack {
     const isFollowed = seconds - this.followedAt[id]! < ASK_SECONDS;
     if ((isFollowed && !pushes) || this.turnsNear(self, others, seconds)) return;
     // One stuck on its way round somebody backs into its own lane first.
-    const hasRoom = Math.abs(found.side - network.laneOffset) < IN_LANE && this.pass.roomToTurn(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, others, seconds);
+    this.lane[id] = lane;
+    const hasRoom = Math.abs(found.side - network.laneOffset) < IN_LANE && this.canTurn(self, heading, others, seconds);
     if (!hasRoom && isFollowed) return;
     this.streets.remember(id, lane, seconds);
-    this.lane[id] = lane;
     this.gear[id] = 1;
     this.turnsFrom[id] = seconds;
     this.phase[id] = hasRoom ? PHASE.turning : PHASE.backing;
@@ -166,31 +175,64 @@ export class TurnBack {
     else out.brake = 1;
   }
 
-  /** Full lock to the left, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. */
+  /** Whether the car can turn round where it is: nobody comes while it does, and it gets round between what stands there now, forward and back as `turnRound` goes. */
+  private canTurn(self: AiCar, heading: number, others: readonly AiCar[], seconds: number): boolean {
+    if (!this.pass.roomToTurn(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, others, seconds)) return false;
+    const { thought, next } = this;
+    thought.x = self.x;
+    thought.z = self.z;
+    thought.yaw = self.yaw;
+    let gear = 1;
+    let isStuck = false;
+    for (let stretch = 0; stretch < TURN_STRETCHES; stretch++) {
+      if (hasTurnedFrom(heading, thought.yaw)) return true;
+      if (this.lockThatFits(self.id, thought, heading, gear, others, THOUGHT_ROOM) === NO_WAY) {
+        if (isStuck) return false;
+        isStuck = true;
+        gear = -gear;
+        continue;
+      }
+      isStuck = false;
+      thought.x = next.x;
+      thought.z = next.z;
+      thought.yaw = next.yaw;
+    }
+    return false;
+  }
+
+  /** To the left, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. */
   private turnRound(self: AiCar, heading: number, others: readonly AiCar[], seconds: number, out: DriveInput): void {
     const id = self.id;
     out.brake = 1;
-    if (Math.abs(wrapPi(HEADING_YAW[(heading + 2) % HEADING_COUNT]! - self.yaw)) < TURNED) {
+    if (hasTurnedFrom(heading, self.yaw)) {
       this.phase[id] = PHASE.turned;
       return;
     }
-    if (seconds - this.turnsFrom[id]! > TURN_PATIENCE) {
+    // One that stands across the road goes on trying: left so, it would shut the street itself.
+    if (seconds - this.turnsFrom[id]! > TURN_PATIENCE && Math.abs(wrapPi(HEADING_YAW[heading]! - self.yaw)) < TURNED) {
       this.forget(id);
       return;
     }
     const gear = this.gear[id]!;
-    if (!this.fits(self, heading, gear, others)) {
-      if (hypot2(self.vx, self.vz) < STANDING_SPEED && this.fits(self, heading, -gear, others)) this.gear[id] = -gear;
+    const lock = this.lockThatFits(id, self, heading, gear, others, CAR_ROOM);
+    if (lock === NO_WAY) {
+      if (hypot2(self.vx, self.vz) < STANDING_SPEED && this.lockThatFits(id, self, heading, -gear, others, CAR_ROOM) !== NO_WAY) this.gear[id] = -gear;
       return;
     }
-    out.steer = 1;
+    out.steer = lock;
     this.roll(self, gear, TURN_SPEED, out);
+  }
+
+  /** The most of the lock to the left with which the car at `from` gets on in gear `gear` with `room` m to every other; `NO_WAY` when it cannot. Where that takes it into `next`. */
+  private lockThatFits(id: number, from: Pose, heading: number, gear: number, others: readonly AiCar[], room: number): number {
+    for (let at = 0; at < LOCKS.length; at++) if (this.fits(id, from, heading, gear, LOCKS[at]!, others, room)) return LOCKS[at]!;
+    return NO_WAY;
   }
 
   /** Back down the lane, straight along its line, until there is room to turn; a car behind, a person or the junction it came from stops it. */
   private backDown(self: AiCar, heading: number, others: readonly AiCar[], seconds: number, out: DriveInput): void {
     const id = self.id;
-    const { network, pass } = this;
+    const { network } = this;
     const junction = Math.floor(this.lane[id]! / HEADING_COUNT);
     const dx = self.x - network.junctionX[junction]!;
     const dz = self.z - network.junctionZ[junction]!;
@@ -198,8 +240,9 @@ export class TurnBack {
     out.brake = 1;
     if (this.askAt[id]! <= seconds && Math.abs(right) < IN_LANE) {
       this.askAt[id] = seconds + ASK_SECONDS;
-      if (pass.roomToTurn(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, others, seconds)) {
+      if (this.canTurn(self, heading, others, seconds)) {
         this.phase[id] = PHASE.turning;
+        this.gear[id] = 1;
         this.turnsFrom[id] = seconds;
         return;
       }
@@ -209,10 +252,12 @@ export class TurnBack {
       return;
     }
     const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
-    if (along - HALF_LONG < network.stopBar || !pass.clearBehind(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, HALF_LONG + BACK_ROOM, others)) return;
+    if (along - HALF_LONG < network.stopBar || !this.pass.clearBehind(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, HALF_LONG + BACK_ROOM, others)) return;
     // Rolling back, a nose turned to the right takes the car to the left.
     const lean = clamp(-right * BACK_LEAN_PER_M, -BACK_LEAN, BACK_LEAN);
-    out.steer = clamp(2 * wrapPi(HEADING_YAW[heading]! + lean - self.yaw), -1, 1);
+    const steer = clamp(2 * wrapPi(HEADING_YAW[heading]! + lean - self.yaw), -1, 1);
+    if (this.fits(id, self, heading, -1, steer, others, CAR_ROOM)) out.steer = steer;
+    else if (!this.fits(id, self, heading, -1, 0, others, CAR_ROOM)) return;
     this.roll(self, -1, BACK_SPEED, out);
   }
 
@@ -223,29 +268,29 @@ export class TurnBack {
     out.throttle = gear * clamp(target / (gear > 0 ? DRIVE.maxFwd : DRIVE.maxRev) + (target - along) * 0.15, 0, 1);
   }
 
-  /** Whether the car, `TURN_LOOK` m further on in its turn in gear `gear`, is still on the road, clear of every car (or on its way clear of one) and of everybody on foot. */
-  private fits(self: AiCar, heading: number, gear: number, others: readonly AiCar[]): boolean {
+  /** Whether car `id` at `from`, `TURN_LOOK` m further on in gear `gear` with the wheel at `steer`, is still on the road, `room` m clear of every car (or on its way clear of one) and of everybody on foot. Where that is into `next`. */
+  private fits(id: number, from: Pose, heading: number, gear: number, steer: number, others: readonly AiCar[], room: number): boolean {
     const { network, next } = this;
-    const bend = LOCK_PER_M * TURN_LOOK;
-    next.yaw = self.yaw + bend;
-    next.x = self.x + gear * TURN_LOOK * detSin(self.yaw + bend / 2);
-    next.z = self.z + gear * TURN_LOOK * detCos(self.yaw + bend / 2);
-    const junction = Math.floor(this.lane[self.id]! / HEADING_COUNT);
+    const bend = LOCK_PER_M * steer * TURN_LOOK;
+    next.yaw = from.yaw + bend;
+    next.x = from.x + gear * TURN_LOOK * detSin(from.yaw + bend / 2);
+    next.z = from.z + gear * TURN_LOOK * detCos(from.yaw + bend / 2);
+    const junction = Math.floor(this.lane[id]! / HEADING_COUNT);
     const right = (next.x - network.junctionX[junction]!) * rightX(heading) + (next.z - network.junctionZ[junction]!) * rightZ(heading);
     const noseAcross = Math.abs(detSin(next.yaw) * rightX(heading) + detCos(next.yaw) * rightZ(heading));
     const sideAcross = Math.sqrt(Math.max(0, 1 - noseAcross * noseAcross));
     const reach = Math.abs(right) + HALF_LONG * noseAcross + HALF_WIDE * sideAcross;
-    if (reach > network.boxHalf - KERB_ROOM && Math.abs(right) >= Math.abs((self.x - network.junctionX[junction]!) * rightX(heading) + (self.z - network.junctionZ[junction]!) * rightZ(heading))) return false;
+    if (reach > network.boxHalf - KERB_ROOM && Math.abs(right) >= Math.abs((from.x - network.junctionX[junction]!) * rightX(heading) + (from.z - network.junctionZ[junction]!) * rightZ(heading))) return false;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
-      if (other.id === self.id || hypot2(other.x - next.x, other.z - next.z) > 2 * HALF_LONG + 2) continue;
+      if (other.id === id || hypot2(other.x - next.x, other.z - next.z) > 2 * HALF_LONG + 2) continue;
       const gap = bodyGap(next, other);
-      if (gap < CAR_ROOM && gap < bodyGap(self, other)) return false;
+      if (gap < room && gap < bodyGap(from, other)) return false;
     }
     return !this.someoneNear(next);
   }
 
-  private someoneNear(car: { x: number; z: number; yaw: number }): boolean {
+  private someoneNear(car: Pose): boolean {
     const { people, walkers } = this.street;
     if (people !== null) for (let index = 0; index < people.count; index++) if (people.shown[index] === 1 && pointGap(car, people.x[index]!, people.z[index]!) < PERSON_ROOM) return true;
     if (walkers !== null) for (let index = 0; index < walkers.count; index++) if (pointGap(car, walkers.x[index]!, walkers.z[index]!) < PERSON_ROOM) return true;
@@ -253,8 +298,13 @@ export class TurnBack {
   }
 }
 
+/** Whether a car that turns back in a lane of heading `heading` faces the other way at `yaw`. */
+function hasTurnedFrom(heading: number, yaw: number): boolean {
+  return Math.abs(wrapPi(HEADING_YAW[(heading + 2) % HEADING_COUNT]! - yaw)) < TURNED;
+}
+
 /** How far (m) the point (x, z) is outside the body of `car`; 0 and under in it. */
-function pointGap(car: { x: number; z: number; yaw: number }, x: number, z: number): number {
+function pointGap(car: Pose, x: number, z: number): number {
   const sin = detSin(car.yaw);
   const cos = detCos(car.yaw);
   const dx = x - car.x;
@@ -263,11 +313,11 @@ function pointGap(car: { x: number; z: number; yaw: number }, x: number, z: numb
 }
 
 /** How far (m) the corners of each of two cars are outside the other's body; under 0 where one is in it. */
-function bodyGap(a: { x: number; z: number; yaw: number }, b: { x: number; z: number; yaw: number }): number {
+function bodyGap(a: Pose, b: Pose): number {
   return Math.min(cornersFrom(a, b), cornersFrom(b, a));
 }
 
-function cornersFrom(a: { x: number; z: number; yaw: number }, b: { x: number; z: number; yaw: number }): number {
+function cornersFrom(a: Pose, b: Pose): number {
   const sin = detSin(a.yaw);
   const cos = detCos(a.yaw);
   let least = Infinity;

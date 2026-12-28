@@ -145,21 +145,14 @@ export class StandingPass {
     return null;
   }
 
-  /** Whether car `self`, on a street going (tx, tz), has the room to turn in it now: no car stands in the oncoming lane beside it or comes there while it turns, and nobody is on foot in the road. */
+  /** Whether car `self`, on a street going (tx, tz), has the road to itself for a turn: nobody comes there in the oncoming lane while it turns, and nobody is on foot in the road. */
   roomToTurn(self: AiCar, tx: number, tz: number, others: readonly AiCar[], seconds: number): boolean {
     const { line, network } = this;
     line.x = self.x;
     line.z = self.z;
     line.tx = tx;
     line.tz = tz;
-    if (this.personOnRoad(TURN_ROOM)) return false;
-    const oncoming = 2 * network.laneOffset;
-    for (let index = 0; index < others.length; index++) {
-      const other = others[index]!;
-      this.place(other.x, other.z);
-      if (other.id !== self.id && Math.abs(this.along) < TURN_ROOM && Math.abs(this.left - oncoming) < sideReach(other, tx, tz)) return false;
-    }
-    return !this.someoneComes(self, oncoming, TURN_ROOM - FOLLOW_GAP, TURN_SECONDS, others, seconds);
+    return !this.personOnRoad(TURN_ROOM) && !this.someoneComes(self, 2 * network.laneOffset, TURN_ROOM - FOLLOW_GAP, TURN_SECONDS, others, seconds);
   }
 
   /** Whether the lane going (tx, tz) is clear for `room` m behind the middle of car `self`: of the bodies of cars and of everybody on foot. */

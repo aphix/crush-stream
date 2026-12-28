@@ -138,6 +138,8 @@ export const PASS_GREEN_STOOD = 3;
 
 /** A cable that lies within this far (m) of the line a car drives is in its way: half the car and a hand's breadth. */
 export const CABLE_REACH = 1.25;
+/** Room (m) more than to any other car a driver leaves to one on a cable: its driver rolls it back and forth as far as that gives. */
+export const CABLE_ROLL = 2.5;
 /**
  * Seconds (a game hour is 60) a driver stands before he gives up and turns back, when no way leads round what holds him: the most `hothead`, the most `careful`, and one on a call (`urgent`). Where it may yet go by itself `jam` more (a car in a
  * queue stands up to 57 s between two greens of its light), `urgentJam` for one on a call, and behind somebody on foot `person` in all. From `longest` on he turns out of the middle of a queue too, if he has the room.

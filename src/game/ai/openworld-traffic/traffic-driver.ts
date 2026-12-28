@@ -14,6 +14,7 @@ import {
   ARRIVED_DISTANCE,
   ARRIVED_SPEED,
   CABLE_REACH,
+  CABLE_ROLL,
   BOX_BLOCKING_SPEED,
   BOX_PATIENCE,
   BRAKE_OFF,
@@ -291,8 +292,10 @@ export class TrafficDriver {
         if (Math.abs(dx) > TURNED_REACH || Math.abs(dz) > TURNED_REACH) continue;
         const off = hypot2(dx, dz);
         if (off > PATH_REACH && (!onStraight || off > sideReach(other, sample.tx, sample.tz))) continue;
-        const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
         this.lead = other;
+        // One on a cable rolls to and fro, or stops dead when it is taut: followed at its speed and as near as any other, it was run into.
+        if (this.cables.holds(other.id)) return Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP - CABLE_ROLL));
+        const leadSpeed = Math.max(0, other.vx * sample.tx + other.vz * sample.tz);
         return leadSpeed + Math.sqrt(2 * FOLLOW_BRAKE * Math.max(0, ahead - FOLLOW_GAP));
       }
       if (this.cables.count > 0 && this.cableAcross(id, sample.x, sample.z, others)) {
