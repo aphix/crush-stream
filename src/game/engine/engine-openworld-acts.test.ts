@@ -38,7 +38,7 @@ function rig(guest = false) {
   const getOuts: number[] = [];
   const looks: Looked[] = [];
   /** What the host's hook was asked for: fires, cuts (the actor) and winch changes. */
-  const hooks = { fires: [] as HookFire[], cuts: [] as number[], reels: [] as { actor: number; on: boolean }[] };
+  const hooks = { fires: [] as HookFire[], cuts: [] as number[], reels: [] as { actor: number; on: boolean }[], breaks: [] as number[] };
   const met = { along: null as number | null };
   const turned: { dx: number; dz: number }[] = [];
   /** The hand the gun is in (null: no gun shown) and how far (m) its tip is from the hand along the barrel; and the z of each wall that stands across the street (a wall is between two points when they lie either side of it). */
@@ -67,6 +67,7 @@ function rig(guest = false) {
       hookFire: (actor, ray, sawPerson) => void hooks.fires.push({ actor, eyeZ: ray.eyeZ, sawPerson }),
       hookCut: (actor) => void hooks.cuts.push(actor),
       hookReel: (actor, on) => void hooks.reels.push({ actor, on }),
+      breakOut: (actor) => void hooks.breaks.push(actor),
       seatedCar: (actor) => seated.get(actor) ?? -1,
       getIn: (actor, car) => {
         getIns.push({ actor, car });
@@ -315,6 +316,7 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
     const r = rig();
     expect(r.acts.hear(GUEST, actAt(ACT.getOut, 0, 0)), "the notice to one with no seat").toBe(SEATS_NOTICE.none);
     expect(r.getOuts, "got out").toHaveLength(0);
+    expect(r.hooks.breaks.join(), "who is let out of a crashed police car, if he sits in one").toBe(String(GUEST));
     r.seated.set(GUEST, 0);
     expect(r.acts.hear(GUEST, actAt(ACT.getOut, 0, 0)), "the notice to one with a seat").toBe(SEATS_NOTICE.none);
     expect(r.getOuts, "got out of his seat").toHaveLength(1);

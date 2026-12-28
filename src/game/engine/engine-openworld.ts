@@ -863,6 +863,16 @@ export class OpenWorldDirector {
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
+  /** Whether this machine's player can climb out of the crashed police car he sits in, arrested (`OpenWorldLaw.canBreakOut`). */
+  canBreakOut(): boolean {
+    return this.law?.canBreakOut() === true;
+  }
+
+  /** Host: player `actor` does so. */
+  breakOut(actor: number): void {
+    this.law?.breakOut(actor);
+  }
+
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
     if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);

@@ -243,6 +243,7 @@ function room(bodies: boolean) {
         hookFire: (actor, ray) => void hooks.push({ actor, eyeX: ray.eyeX }),
         hookCut: () => {},
         hookReel: () => {},
+        breakOut: () => {},
       },
       s.director,
     );

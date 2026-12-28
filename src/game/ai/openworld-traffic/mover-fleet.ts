@@ -804,6 +804,13 @@ export class MoverFleet {
     this.driver.streets.forget(this.first + slot);
   }
 
+  /** Whether nobody would notice what changes about pool car `id` now: no eye sees it and no player is near it. */
+  isUnwatched(id: number): boolean {
+    const slot = id - this.first;
+    const car = this.context.ports.cars()[id];
+    return slot >= 0 && slot < this.size && car !== undefined && this.unseenAndFar(slot, car);
+  }
+
   /** No eye sees the car and no player is near it. */
   private unseenAndFar(slot: number, car: TrafficCar): boolean {
     const { sight, sightBase } = this.context;

@@ -30,7 +30,7 @@ function hotheadsRun(scene: number, isSomeoneThere: boolean): { slant: number; s
   const person = { x: x[scene]! + Math.cos(yaw[scene]!) * toLane, z: z[scene]! - Math.sin(yaw[scene]!) * toLane };
   if (isSomeoneThere) traffic.setPeople({ count: 1, x: Float32Array.of(person.x), z: Float32Array.of(person.z), shown: Uint8Array.of(1) });
   let cameOut = false;
-  const hooks = { arrived: () => void (cameOut = true), busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true };
+  const hooks = { arrived: () => void (cameOut = true), busted: () => {}, delivered: () => {}, crashed: () => {}, hunt: () => idleDrive(), yields: () => true };
   const ports = new TrafficPatrolPorts(traffic, () => {});
   const patrol = new PatrolCars(ports, hooks, null, 12, HOTHEAD_SEED);
   while (clock.seconds < START_SECONDS) stepField(field, traffic, clock);

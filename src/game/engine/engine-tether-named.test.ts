@@ -88,6 +88,7 @@ function hostHears(towardX: number, named: number, herAt: { x: number; y: number
       hookFire: (actor, ray, sawPerson) => void director.fireFor(actor, ray, sawPerson),
       hookCut: () => {},
       hookReel: () => {},
+      breakOut: () => {},
     },
     { punch: () => {}, shoot: () => 0, meet: () => 0, wallBetween: () => false, placeNamed: (_kind, _id, _x, _y, _z, out) => (Object.assign(out, herAt), true), shotFired: () => {} },
   );

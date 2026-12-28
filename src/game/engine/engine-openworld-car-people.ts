@@ -21,6 +21,8 @@ const NOBODY = -1;
 const NAMELESS = -2;
 /** The seat of a patrol car somebody under arrest rides in: behind, on the far side from the driver. */
 const CUSTODY_SEAT = 3;
+/** For a car nobody had time for as it set out (a round before breakfast) somebody is looked for again this often (s), while nobody looks at it: its driver's looks change. */
+const ASK_AGAIN_SECONDS = 10;
 /** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides. */
 const STANDS_SPEED = 1;
 const LONGEST_SLIDE = 4;
@@ -39,6 +41,7 @@ export class CarPeople {
   private seats: CarsAboard | null = null;
   /** Host: by car, who drives it about town. */
   private readonly drivers = new Int16Array(MAX_CARS).fill(NOBODY);
+  private asksAgainAt = 0;
   /** By car, who was last at its wheel, for the figure a crash throws out of it. */
   private readonly lastDriver = new Int16Array(MAX_CARS).fill(NOBODY);
   /** Host: by car, the seconds until the next of its people gets out of it (`letOut`); 0 while nobody has to. */
@@ -62,6 +65,7 @@ export class CarPeople {
     this.crowd = null;
     this.seats = null;
     this.drivers.fill(NOBODY);
+    this.asksAgainAt = 0;
     this.lastDriver.fill(NOBODY);
     this.outIn.fill(0);
     this.dresses.clear();
@@ -85,10 +89,14 @@ export class CarPeople {
   /** Host, once a step: whose each of `traffic`'s cars is, and who drives those that go about town, into the table every machine has. */
   note(traffic: OpenWorldTraffic): void {
     const table = this.table();
+    const { crowdSeconds } = this.crowd!;
+    const asksAgain = crowdSeconds >= this.asksAgainAt;
+    if (asksAgain) this.asksAgainAt = crowdSeconds + ASK_AGAIN_SECONDS;
     for (let car = 0; car < MAX_CARS; car++) {
       const owner = traffic.cityOwnerOf(car);
+      const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.drivers[car] === NAMELESS && traffic.isUnwatched(car));
       if (!traffic.goesAbout(car)) this.drivers[car] = NOBODY;
-      else if (this.drivers[car] === NOBODY) this.drivers[car] = this.pick(car);
+      else if (isNamedNow) this.drivers[car] = this.pick(car);
       const driver = this.drivers[car]!;
       // A player who takes a car with people of the city in the back has them along.
       if (owner < 0 && table.driverOf(car) >= 0 && this.takenMask(car) !== 0) continue;

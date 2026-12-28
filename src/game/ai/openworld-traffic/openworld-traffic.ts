@@ -216,6 +216,11 @@ export class OpenWorldTraffic {
     return this.movers.leftBy(carIndex) >= 0;
   }
 
+  /** Whether nobody would notice what changes about driven car `carIndex` now (`MoverFleet.isUnwatched`). */
+  isUnwatched(carIndex: number): boolean {
+    return this.movers.isUnwatched(carIndex);
+  }
+
   /** Whether pool car `carIndex` is out about town with somebody at its wheel, on a trip that is nobody's of the city's rows. */
   goesAbout(carIndex: number): boolean {
     return this.movers.goesAbout(carIndex) && this.context.humans[carIndex] !== 1 && this.context.ports.cars()[carIndex]?.driverOut === null;

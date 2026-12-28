@@ -71,6 +71,9 @@ const BENCH_IN = 0.11;
 /** Where a suspect rides: the far seat of a patrol car's back bench (seat 3), this far (m) across the cabin from its driver's seat and this far behind it. */
 export const FAR_BACK_SEAT = { across: 2 * CAR_STYLES.police.seats.front[0] - BENCH_IN, behind: CAR_STYLES.police.seats.front[2] - CAR_STYLES.police.seats.rear![1] } as const;
 
+/** From where a person stands at a patrol car's driver's door to where one stands at its far back door: so far (m) across the car and so far (m) back along it. */
+export const FAR_BACK_DOOR = { across: 2 * (CAR_STYLES.police.seats.front[0] + CAR_DOOR.outFromSeat), behind: FAR_BACK_SEAT.behind } as const;
+
 /** Seconds into the clip (`ACTIVITY.carIn`, `ACTIVITY.carOut`) the door starts and stops opening, and starts and stops closing. */
 const DOOR_TIMES = {
   carIn: { openFrom: 0.3, openTo: 1, closeFrom: 1.8, closeTo: 2.6 },

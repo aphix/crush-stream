@@ -3,7 +3,8 @@ import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.
 import type { PathFinder } from "../civilians/walk-path.ts";
 import type { CaseTable } from "./case-table.ts";
 import type { OffenceSource } from "./offence-source.ts";
-import { COPS_PER_CASE, DANGER_RADIUS, DANGER_WEIGHT, FLEE_GAP_CAP, FLEE_KEEP_GAP, FLEE_MIN_LEG, FLEE_REACH, FLEE_REACHED, FLEE_TRAVEL_WEIGHT, FOOT_COP_COUNT, HIDE_LEAD } from "./crime-constants.ts";
+import { COP_SIGHT, COPS_PER_CASE, DANGER_RADIUS, DANGER_WEIGHT, FLEE_GAP_CAP, FLEE_KEEP_GAP, FLEE_MIN_LEG, FLEE_REACH, FLEE_REACHED, FLEE_TRAVEL_WEIGHT, FOOT_COP_COUNT, HIDE_LEAD, HOME_CLEAR } from "./crime-constants.ts";
+import type { FootCops } from "./foot-cops.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
 
 /** Where a suspect runs: to a hiding place they reach well before the cops (an alley, an open bar, their own door), by streets the cops are not on; with none such, to the street corner farthest from the cops. */
@@ -20,8 +21,11 @@ export class Flight {
   private readonly barPlaces: Int32Array;
   private readonly barNodes: Int32Array;
 
-  constructor(map: OpenWorldMap, walkers: FootWalkers, finder: PathFinder, table: CaseTable, source: Pick<OffenceSource, "homeNode" | "isOpen">) {
+  private readonly cops: Pick<FootCops, "onStreet">;
+
+  constructor(map: OpenWorldMap, walkers: FootWalkers, finder: PathFinder, table: CaseTable, source: Pick<OffenceSource, "homeNode" | "isOpen">, cops: Pick<FootCops, "onStreet">) {
     this.map = map;
+    this.cops = cops;
     this.walkers = walkers;
     this.finder = finder;
     this.table = table;
@@ -48,7 +52,9 @@ export class Flight {
     const x = this.walkers.x[walker]!;
     const z = this.walkers.z[walker]!;
     this.fillDanger(caseIndex);
-    const hide = this.hideAhead(caseIndex, slot, seconds, x, z);
+    if (this.table.brokeOut[slot] === 1) this.fearCopsInSight(x, z);
+    const home = this.homeAhead(slot);
+    const hide = home >= 0 ? home : this.hideAhead(caseIndex, slot, seconds, x, z);
     this.table.hideNode[slot] = hide;
     return this.walkers.plan(walker, this.finder, hide >= 0 ? hide : this.corner(caseIndex, slot, x, z), this.danger, DANGER_WEIGHT);
   }
@@ -68,6 +74,29 @@ export class Flight {
   private fillDanger(caseIndex: number): void {
     const { nodeX, nodeZ } = this.map.graph;
     for (let node = 0; node < nodeX.length; node++) this.danger[node] = Math.max(0, 1 - this.copGap(caseIndex, nodeX[node]!, nodeZ[node]!) / DANGER_RADIUS);
+  }
+
+  /** She who broke out keeps away from every cop she can see from (x, z), whatever case he is on. */
+  private fearCopsInSight(x: number, z: number): void {
+    const { nodeX, nodeZ } = this.map.graph;
+    const { walkers, danger } = this;
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
+      const copX = walkers.x[cop]!;
+      const copZ = walkers.z[cop]!;
+      if (!this.cops.onStreet(cop) || hypot2(copX - x, copZ - z) > COP_SIGHT) continue;
+      for (let node = 0; node < nodeX.length; node++) danger[node] = Math.max(danger[node]!, 1 - hypot2(copX - nodeX[node]!, copZ - nodeZ[node]!) / DANGER_RADIUS);
+    }
+  }
+
+  /** The door of the home of suspect `slot`, who broke out of a wrecked police car, unless the cops saw her go in there or any stands by it; -1 for anybody else. */
+  private homeAhead(slot: number): number {
+    if (this.table.brokeOut[slot] === 0) return -1;
+    const home = this.source.homeNode(this.table.resident[slot]!);
+    if (home < 0 || home === this.table.spoiltNode[slot]) return -1;
+    const { walkers } = this;
+    const { nodeX, nodeZ } = this.map.graph;
+    for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (this.cops.onStreet(cop) && hypot2(walkers.x[cop]! - nodeX[home]!, walkers.z[cop]! - nodeZ[home]!) <= HOME_CLEAR) return -1;
+    return home;
   }
 
   /** The nearest hiding place's door that suspect `slot` reaches `HIDE_LEAD` m ahead of the nearest cop: an alley's, a bar's that is open, her own; not the one the cops have seen her make for. -1 with none. */
