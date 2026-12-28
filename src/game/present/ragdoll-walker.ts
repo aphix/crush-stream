@@ -13,12 +13,12 @@ import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { EDGE_DROP, TORSO_HEIGHT, WALK_STEP, WalkFloor } from "./walker-floor.ts";
 import { Leap } from "./walker-leap.ts";
-import { HANDS, HIPS, LEAP_END } from "./walker-leap-moves.ts";
+import { HANDS, HIPS, LEAP_END, RIDE_MOST } from "./walker-leap-moves.ts";
 import { LeapPose } from "./walker-leap-pose.ts";
 import { Reach } from "./walker-reach.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
 import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL } from "./walker-motors.ts";
-import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
+import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness, wrapAngle } from "./walker-math.ts";
 
 /**
  * The player's body on foot: a dummy of the ragdoll pool held up and walked. His root is driven, not simulated: a kinematic frame moves at the speed
@@ -100,8 +100,6 @@ const FIRST_LIMB = 2;
 /** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
 const LEAP_STRENGTH = 0.5;
 const LANDING_S = 0.15;
-/** Something he stands on that moves carries him up to this speed (m/s); faster, he loses his footing. */
-const RIDE_MOST = 3;
 /** A climb that goes on more than this (m) from one frame to the next has gone through the dark under a roof. */
 const HANGS_APART = 0.6;
 /** Back out of a slot he hung in (`Leap.back`) he does not walk into it again: he stops with its edge this far (m) before him, for as long as he goes at it and this long (s) after. Only where he hung: this far (m) ahead of him at most, and no farther (m) to a side than his shoulder. */
@@ -109,8 +107,9 @@ const SLOT_TOES = 0.15;
 const SLOT_S = 1;
 const SLOT_AHEAD = 1;
 const SLOT_ASIDE = 0.3;
-/** In a leap his torso turns to its lean at this rate (1/s). */
+/** In a leap his torso turns to its lean at this rate (1/s), and to the edge he caught at this one. */
 const LEAP_TURN = 14;
+const EDGE_TURN = 12;
 /** His feet's parts (`PARTS`), and a foot's half extents. */
 const FEET = [10, 11] as const;
 const FOOT_HALF = PARTS[10].h;
@@ -171,15 +170,17 @@ export class Walker {
   private leaping = false;
   /** He sprints this frame (`sprints`), and a car's door is offered to him. */
   private sprinting = false;
+  /** The jump control is down this frame (`holdsJump`). */
+  private clinging = false;
   private atDoor = false;
   /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
   private gripping = false;
   /** His limbs meet nothing now (`limbsPass`). */
   private passing = false;
   private landing = 0;
-  /** Another player's walker in a leap of his: the leap (`Leap.word`, -1: none) and where his own machine has him (x, y, z and velocity). */
+  /** Another player's walker in a leap of his: the leap (`Leap.word`, -1: none) and where his own machine has him (x, y, z, velocity and the way he faces). */
   private told = -1;
-  private readonly toldAt = new Float64Array(6);
+  private readonly toldAt = new Float64Array(7);
   private readonly ride = new Float64Array(2);
   /** Where he last hung in a slot (x, z m), how long (s) he still minds it, and whether it keeps him where he stands. */
   private readonly slot = new Float64Array(2);
@@ -307,7 +308,7 @@ export class Walker {
   /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
   drop(cold = false): void {
     this.touchAgain();
-    if (this.state !== "down") this.doll?.fall.begin(cold);
+    if (this.state !== "down") this.doll?.fall.begin(cold, this.state === "leap" && !cold ? this.leapPose.clock : 0);
     this.state = "down";
     this.leaping = false;
     this.limbsPass(false);
@@ -400,6 +401,11 @@ export class Walker {
     this.atDoor = atDoor;
   }
 
+  /** The jump control is held: for the next frame he catches an edge before him in the air whatever way he steers. */
+  holdsJump(): void {
+    this.clinging = true;
+  }
+
   /** What holds him up is gone or let go of: he falls from where his torso is, going (vx, vz) m/s over the ground. */
   fall(vx: number, vz: number): void {
     if (this.doll === null || !this.up) return;
@@ -410,7 +416,7 @@ export class Walker {
   }
 
   /** Another player's walker: on his own machine he is in the leap `word` (`Leap.word`) at `to`, or, -1, in none any more: then he comes down here by himself. */
-  mirrors(to: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, word: number): void {
+  mirrors(to: { x: number; y: number; z: number; vx: number; vy: number; vz: number; heading: number }, word: number): void {
     if (this.doll === null || (word < 0 && this.told < 0)) return;
     if (word < 0) this.leap.comesDown();
     else if (this.state === "stand") this.fall(to.vx, to.vz);
@@ -421,6 +427,7 @@ export class Walker {
     this.toldAt[3] = to.vx;
     this.toldAt[4] = to.vy;
     this.toldAt[5] = to.vz;
+    this.toldAt[6] = to.heading;
   }
 
   /** What his hands are free to do (`HANDS`). */
@@ -484,6 +491,7 @@ export class Walker {
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
+    this.clinging = false;
     // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
     if (this.state === "stand") this.walk(doll, step, out, at);
     this.steer(step);
@@ -587,7 +595,7 @@ export class Walker {
   private fly(doll: Doll, dt: number): void {
     const { leap } = this;
     if (this.told >= 0) leap.mirror(dt, this.toldAt, this.told, this.floor.level);
-    const end = this.told >= 0 ? LEAP_END.none : leap.step(dt, doll.cur, this.heading, this.command);
+    const end = this.told >= 0 ? LEAP_END.none : leap.step(dt, doll.cur, this.heading, this.command, this.clinging);
     if (end === LEAP_END.felled) {
       this.drop();
       return;
@@ -596,6 +604,7 @@ export class Walker {
       this.land(doll);
       return;
     }
+    if (leap.caught >= 0) this.loco.yaw += wrapAngle(leap.yaw - this.loco.yaw) * Math.min(1, EDGE_TURN * dt);
     this.limbsPass(leap.rounds);
     this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets, this.gait.rates);
     if (this.hold !== null) this.heldArm();

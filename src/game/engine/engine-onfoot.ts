@@ -507,6 +507,12 @@ export class OnFootDirector {
     if (!walker.jump()) walker.ask();
   }
 
+  /** The jump control is down. A finger's button is among the pad's too, and the touch strip's weapon button is the pad's jump. */
+  private isJumpHeld(): boolean {
+    const { keys, pad, touch } = this.host;
+    return keys.has(SEAT_KEYS.jump) || ((pad.held & ~touch.held & JUMP_BUTTON) | (touch.held & TOUCH_JUMP_BUTTON)) !== 0;
+  }
+
   /** Whether the let-go control is among the buttons `pressed`, `touched` of them by a finger: the pad's B or the touch strip's own. */
   lettingGo(pressed: number, touched: number): boolean {
     return (pressed & ~touched & LET_GO_BUTTON) !== 0 || (pressed & touched & TOUCH_LET_GO_BUTTON) !== 0;
@@ -691,6 +697,7 @@ export class OnFootDirector {
     }
     if (flow.phase === "onFoot") {
       this.interact.isSeen = this.footView !== "first";
+      if (this.host.available() && this.isJumpHeld()) ragdolls.walker.holdsJump();
       if (!this.host.available()) ragdolls.walker.command = 0;
       else if (!this.armed() || !this.interact.hold(wallDt)) this.steer.walk(wallDt, this.armed());
       this.runDown();
