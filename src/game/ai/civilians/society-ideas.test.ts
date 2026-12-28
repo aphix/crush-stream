@@ -51,7 +51,7 @@ describe("given a reckless and a careful person with the same three things to do
   const state = createCityState(IDEA_SEED, societyMap, IDEA_PEOPLE);
   const { reckless, careful } = recklessAndCareful(state);
 
-  // mutation: sed -i 's/const GIVE = { ear: 0.12, thrill: 0.3,/const GIVE = { ear: 0.12, thrill: 0,/' src/game/ai/civilians/society-ideas.ts
+  // mutation: sed -i 's/drunk: 0.3, discipline: 0.2 } as const;/drunk: 0.3, discipline: 0 } as const;/' src/game/ai/civilians/society-ideas.ts
   it("when an idea lies a little behind the best, then the reckless one takes it and the careful one does not", () => {
     expect(answerIdea(state, reckless, 0, BEST, CLOSE), "the reckless one").toBe(IDEA_ANSWER.took);
     expect(answerIdea(state, careful, 0, BEST, CLOSE), "the careful one").toBe(IDEA_ANSWER.refused);
