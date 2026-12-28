@@ -10,6 +10,7 @@ import { HELD } from "../world/openworld/held-items.ts";
 import { type DriverLook, driverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
+import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
 import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
@@ -166,7 +167,14 @@ function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lane
 /** Whether a vertex blends the torso with an upper arm, by its `bones`. */
 const isArmpit = ([a, b, w]: Lanes): boolean => a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w! > 0 && w! < 1;
 
-/** The vertices of `mesh`'s slot that are read: one in so many of the face, of the armpits, of the forearms a wrap goes on, of the rest of the body and of what is worn. */
+/** Whether a face's vertex, by its `print`, lies on an eye or the mouth. */
+function isFeature([u, v]: Lanes): boolean {
+  const { metres, eyeV, eyeX, mouthY } = PAINT_LOOK;
+  const [x, y] = [Math.abs(u! - 0.5) * metres[0]!, (v! - eyeV) * metres[1]!];
+  return (x < 0.025 && Math.abs(y - mouthY) < 0.009) || (Math.abs(x - eyeX) < 0.016 && Math.abs(y) < 0.008);
+}
+
+/** The vertices of `mesh`'s slot that are read: every one of the eyes and the mouth, one in so many of the rest of the face, of the armpits, of the forearms a wrap goes on, of the rest of the body and of what is worn. */
 function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes> }[] {
   const { geometry } = mesh;
   const flags = mesh["rows"][FLAGS_AT * 4]!;
@@ -174,12 +182,15 @@ function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes>
   const out: { vertex: number; held: Record<string, Lanes> }[] = [];
   for (let vertex = 0, seen = 0; vertex < print.count; vertex++) {
     if (!isDrawn(kinds.getY(vertex), flags)) continue;
-    const every = print.getW(vertex) > 0 ? 11 : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : 307;
+    const every = print.getW(vertex) > 0 ? (isFeature([print.getX(vertex), print.getY(vertex)]) ? 1 : 11) : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : 307;
     if (seen++ % every !== 0) continue;
     out.push({ vertex, held: Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])) });
   }
   return out;
 }
+
+/** Whether the GLSL's `face` is wet at a face's point under the eyes: a lip. */
+const isWetLip = (face: GlslValue | undefined, [, v]: Lanes): boolean => typeof face === "object" && "wet" in face && Number(face.wet) > 0.2 && v! < PAINT_LOOK.eyeV - 0.02 / PAINT_LOOK.metres[1]!;
 
 /** Both shaders at every sampled point of `look`: the furthest their places, normals, colours and finishes are apart, and how many points the GLSL painted, haired and wrapped near the eye. */
 function compared(look: DriverLook) {
@@ -187,7 +198,7 @@ function compared(look: DriverLook) {
   let span = 0;
   const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
   const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
-  const seen = { points: 0, armpits: 0, painted: 0, haired: 0, wrapped: 0 };
+  const seen = { points: 0, armpits: 0, painted: 0, wetLips: 0, haired: 0, wrapped: 0 };
   for (const { held } of sampled(mesh)) {
     const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
     worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
@@ -202,6 +213,7 @@ function compared(look: DriverLook) {
       worst.finish = Math.max(worst.finish, apart(["dollRoughness", "dollEnv", "dollHeight"].map((name) => Number(drawn(name))), readAt(graphs.finish, mesh, held, across)));
       if (where !== "near") continue;
       seen.painted += Number(Number(drawn("faceNearness") ?? 0) > 0);
+      seen.wetLips += Number(isWetLip(drawn("face"), held[PRINT_ATTRIBUTE]!));
       seen.haired += Number(Number(drawn("hairOn") ?? 0) > 0.1);
       seen.wrapped += Number(Number(drawn("wrapOn") ?? 0) > 0.1);
     }
@@ -217,6 +229,7 @@ describe("given people of every kind the crowd draws, their dummies' GLSL run be
       expect(1 - Math.cos(RAISED), "control: the arms' raise").toBeGreaterThan(ARMPIT_RAISE_TO);
       expect(seen.armpits, "control: points of the armpits").toBeGreaterThan(3);
       expect(seen.painted, "control: points of a painted face").toBeGreaterThan(15);
+      expect(seen.wetLips, "control: points of the lips").toBeGreaterThan(0);
       expect(seen.haired, "control: points under painted hair").toBeGreaterThan(0);
       expect(seen.wrapped > 0, "control: a wrap is drawn on those who wear one").toBe((look.marks! & (MARK.bandage | MARK.plaster)) !== 0);
       expect(worst.place, "the furthest a vertex is off (m)").toBeLessThan(OFF.place);

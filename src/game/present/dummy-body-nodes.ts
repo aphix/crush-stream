@@ -15,7 +15,7 @@ export type RowReader = (x: Int | number, slot: Int) => Vec4;
 
 /**
  * The values a graph reads in more than one branch, each worked out once, in the order held, where `run` stands. A `select` is a branch in WGSL, and what three first meets inside one it works out again in the next:
- * unheld, the dummies' vertex stage was nine times as long. A screen derivative or a picture must be held too: neither has a value in a branch a quad's lanes split.
+ * unheld, the dummies' vertex stage was five times as long. A screen derivative or a picture must be held too: neither has a value in a branch a quad's lanes split.
  */
 export class HeldValues {
   private readonly values: Node[] = [];
