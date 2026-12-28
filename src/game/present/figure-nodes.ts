@@ -55,7 +55,7 @@ function turned(v: Node<"vec2">, angle: Scalar, pivot: Node<"vec2">): Node<"vec2
   return asNode(pivot.add(vec2(d.x.mul(cos(angle)).sub(d.y.mul(sin(angle))), d.x.mul(sin(angle)).add(d.y.mul(cos(angle))))), "vec2");
 }
 
-/** A cat or dog: its head and tail turned at their roots, each leg swung and folded, the body sat up or laid down by the instance's pose, the colour by role from its coat and accent. */
+/** A cat or dog: its head nodded, its head and tail turned at their roots, each leg swung and folded, the body sat up or laid down by the instance's pose, the colour by role from its coat and accent. */
 function animalNodes(node: NodeMaterial): void {
   const look = carLookOf(node);
   const rank = look.beginPatch();
@@ -73,7 +73,7 @@ function animalNodes(node: NodeMaterial): void {
   const rig = attribute(ANIMAL_RIG, "vec4");
   const pose = attribute(ANIMAL_POSE, "vec4");
   const lift = attribute(ANIMAL_LIFT, "vec2");
-  const turns = attribute(ANIMAL_TURNS, "vec2");
+  const turns = attribute(ANIMAL_TURNS, "vec3");
   const part = rig.x;
   // animalByLeg: the instance's four per-leg values, the one for this vertex's leg.
   const byLeg = (name: string): Node<"float"> => {
@@ -84,6 +84,7 @@ function animalNodes(node: NodeMaterial): void {
   const near = (id: number): Node<"bool"> => abs(part.sub(id)).lessThan(0.5);
   const isHead = near(PART.head);
   const yaw = asNode(select(isHead, turns.x, select(near(PART.tail), turns.y, float(0))), "float");
+  const nod = asNode(select(isHead, turns.z, float(0)), "float");
   const root = asNode(vec2(0, select(isHead, foot.y, foot.y.negate())), "vec2");
   const front = step(part, PART.frontRight + 0.5);
   const isLeg = step(PART.frontLeft - 0.5, part);
@@ -98,8 +99,9 @@ function animalNodes(node: NodeMaterial): void {
   const zero = asNode(vec2(0), "vec2");
   const keep = float(1).sub(paw);
   look.add(look.normalLocals, rank, (normal) => {
-    const xz = turned(asNode(normal.xz, "vec2"), yaw.negate(), zero);
-    const yz = turned(turned(turned(asNode(vec2(normal.y, xz.y), "vec2"), leg.mul(keep), zero), body.mul(keep), zero), pitch.mul(keep), zero);
+    const nodded = turned(asNode(normal.yz, "vec2"), nod, zero);
+    const xz = turned(asNode(vec2(normal.x, nodded.y), "vec2"), yaw.negate(), zero);
+    const yz = turned(turned(turned(asNode(vec2(nodded.x, xz.y), "vec2"), leg.mul(keep), zero), body.mul(keep), zero), pitch.mul(keep), zero);
     return vec3(xz.x, yz.x, yz.y);
   });
   // animalPlace: the leg's stretch, swing and fold, the sitting turn, the lying drop, then the pitch and lift.
@@ -111,8 +113,9 @@ function animalNodes(node: NodeMaterial): void {
     return asNode(vec2(pitched.x.add(shift), pitched.y), "vec2");
   };
   look.add(look.positions, rank, (position) => {
-    const xz = turned(asNode(position.xz, "vec2"), yaw.negate(), root);
-    const yz = asNode(vec2(position.y, xz.y), "vec2");
+    const nodded = turned(asNode(position.yz, "vec2"), nod, asNode(foot.zy, "vec2"));
+    const xz = turned(asNode(vec2(position.x, nodded.y), "vec2"), yaw.negate(), root);
+    const yz = asNode(vec2(nodded.x, xz.y), "vec2");
     const rigPivot = asNode(rig.zw, "vec2");
     const spot = place(yz, rigPivot);
     const toe = vec2(PAW_HEIGHT * 0.5, rig.w.add(foot.x.mul(PAW_FORWARD)));

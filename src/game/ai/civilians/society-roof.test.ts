@@ -1,0 +1,127 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
+import { hourOfDay } from "./civilian-clock.ts";
+import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { runTicks } from "./civilian-run.test-util.ts";
+import type { CityState } from "./civilian-state.ts";
+import { hasStoop, homeFrontages } from "../../world/openworld/openworld-facade-solids.ts";
+import { Stoops } from "../../world/openworld/openworld-stoops.ts";
+import { newCrowd } from "./civilian-crowd.test-util.ts";
+import { ActivityReading, readActivity } from "./society-activity.ts";
+import { createCityState } from "./society.ts";
+
+/** Nobody is down from a roof and up again in fewer seconds than the lowest one's stairs take twice. */
+const SOONEST_BACK_S = 12;
+
+/** What a day of the drawn crowd shows of its roofs: how often somebody is drawn up there, sitting or standing; who went between the street's level and a roof, or to another spot of it, with no moment out of sight; and who was gone from her spot for less than the stairs take. */
+function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low: string[]; jumps: string[]; blinks: string[] } {
+  const crowd = newCrowd(map, RESIDENTS, 5);
+  const stooped = map.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
+  crowd.stoops = new Stoops(homeFrontages(stooped), stooped.map((place) => place.doorNode));
+  const { poses, state } = crowd;
+  const reading = new ActivityReading();
+  const was = Array.from({ length: poses.count }, () => ({ shown: false, up: false, x: 0, z: 0 }));
+  const lastUp = new Float64Array(poses.count).fill(-Infinity);
+  const seen = { sitting: 0, standing: 0, low: [] as string[], jumps: [] as string[], blinks: [] as string[] };
+  for (let tick = 1; tick < TICKS_PER_GAME_DAY; tick++) {
+    const seconds = tick / DECISION_HZ;
+    crowd.step(seconds, [], true);
+    for (let resident = 0; resident < poses.count; resident++) {
+      const last = was[resident]!;
+      const now = { shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > UP, x: poses.x[resident]!, z: poses.z[resident]! };
+      was[resident] = now;
+      if (!now.shown) continue;
+      const who = `resident ${resident} at ${seconds} s`;
+      if (last.shown && last.up !== now.up) seen.jumps.push(who);
+      if (last.shown && last.up && now.up && Math.abs(last.x - now.x) + Math.abs(last.z - now.z) > 0.5) seen.jumps.push(`${who}, over the roof`);
+      readActivity(state, resident, seconds, reading);
+      if (reading.placed && reading.feetY > UP && !now.up) seen.low.push(who);
+      if (!now.up) continue;
+      seen[poses.activity[resident] === ACTIVITY.idle ? "standing" : "sitting"]++;
+      if (!last.shown && seconds - lastUp[resident]! < SOONEST_BACK_S) seen.blinks.push(who);
+      lastUp[resident] = seconds;
+    }
+  }
+  return seen;
+}
+
+const RESIDENTS = 150;
+/** Under this height (m) nobody is on a roof: the lowest stands higher. */
+const UP = 5;
+/** How often (ticks) the city is looked at: four times a game hour. */
+const LOOK_EVERY = 30;
+
+type Sight = { resident: number; tick: number; hour: number; place: number; x: number; z: number; feetY: number; code: number };
+
+/** Everybody seen on a roof over a game day of the city, a quarter hour apart. */
+function watch(state: CityState): Sight[] {
+  const seen: Sight[] = [];
+  const reading = new ActivityReading();
+  for (let tick = 0; tick < TICKS_PER_GAME_DAY; tick += LOOK_EVERY) {
+    runTicks(state, LOOK_EVERY);
+    const at = state.nextTick - 1;
+    for (let resident = 0; resident < state.capacity; resident++) {
+      readActivity(state, resident, at / DECISION_HZ, reading);
+      if (reading.placed && reading.feetY > UP) seen.push({ resident, tick: at, hour: hourOfDay(at, state.startHour), place: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, x: reading.x, z: reading.z, feetY: reading.feetY, code: reading.code });
+    }
+  }
+  return seen;
+}
+
+describe("given the city of 150 people over a game day", () => {
+  const map = buildOpenWorldMap(layOutLots());
+  let seen: Sight[] = [];
+  let drawn: ReturnType<typeof watchDrawn>;
+  beforeAll(() => {
+    const state = createCityState(5, map, RESIDENTS);
+    runTicks(state, TICKS_PER_GAME_DAY / 2);
+    seen = watch(state);
+    drawn = watchDrawn(map);
+  }, 60_000);
+
+  // mutation: sed -i 's/^  out.feetY = spots\[at + 4\]!;/  out.feetY = 0;/' src/game/ai/civilians/society-activity.ts
+  it("when its roofs are looked at, then some of its people are up there, some of them sitting and in the evening two together, each on the roof of the house they are in", () => {
+    expect(new Set(seen.map((each) => each.resident)).size, "people seen on a roof").toBeGreaterThan(5);
+    expect(seen.some((each) => each.code === ACTIVITY.sit), "somebody sits up there").toBe(true);
+    const pairs = seen.filter((each, at) => seen.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
+    expect(pairs.some((each) => each.hour >= 18 && each.hour < 23), "two together of an evening").toBe(true);
+    for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
+  });
+
+  // mutation: sed -i 's/ || isOnAir(state, resident, tick)) return false;/) return false;/' src/game/ai/civilians/society-awake.ts
+  it("when the pirate radio is on the air after midnight, then Dee is up at her mast and not in bed, in her chair the whole three hours but for the stairs", () => {
+    const radio = map.places.findIndex((place) => place.name === PLACE_NAMES.deeHome);
+    const onAir = seen.filter((each) => each.place === radio && each.hour < 3);
+    expect(onAir.length, "of twelve looks in her first three hours, those that find her").toBeGreaterThanOrEqual(10);
+    const inChair: readonly number[] = [ACTIVITY.sitDown, ACTIVITY.sit, ACTIVITY.standUp];
+    expect(onAir.every((each) => inChair.includes(each.code)), "in her chair").toBe(true);
+    expect(onAir.filter((each) => each.code !== ACTIVITY.sit).length, "looks that catch her sitting down or getting up").toBeLessThanOrEqual(1);
+  });
+
+  // mutation: sed -i 's/ \&\& feetY\[resident\] === 0 \&\& (onSpur/ \&\& (onSpur/' src/game/ai/civilians/crowd-placing.ts
+  it("when the crowd is drawn over a day, then whoever is up on a roof is drawn up there, sitting or standing, and not down in the house under it", () => {
+    expect(drawn.low.slice(0, 4), "drawn down in the house").toEqual([]);
+    expect(drawn.sitting, "ticks somebody is drawn in a chair on a roof").toBeGreaterThan(100);
+    expect(drawn.standing, "ticks somebody is drawn at a parapet").toBeGreaterThan(20);
+  });
+
+  // mutation: sed -i 's/^  if (leftSpot === LEFT_ROOF) return roofStairTicks(state, place);/  if (leftSpot === LEFT_ROOF) return 0;/' src/game/ai/civilians/society-aisle.ts
+  it("when somebody goes up to a roof or comes down from it, then nobody sees her jump: she is out of sight on the stairs in between", () => {
+    expect(drawn.jumps.slice(0, 4)).toEqual([]);
+  });
+
+  // mutation: sed -i 's/ - (staysOn ? TICKS_PER_GAME_HOUR : 0);/;/' src/game/ai/civilians/society-roof.ts
+  it("when somebody up there stays on for another round, then she does not vanish from her chair and come back", () => {
+    expect(drawn.blinks.slice(0, 4)).toEqual([]);
+  });
+
+  // mutation: sed -i 's/bed > 1 ||/bed > 9 ||/; s/FIRST_CHAIR + bed;$/FIRST_CHAIR;/' src/game/ai/civilians/society-roof.ts
+  it("when two are on one roof, then no two of them are on one spot of it", () => {
+    const spots = seen.map((each) => `${each.tick} ${each.x} ${each.z}`);
+    expect(new Set(spots).size).toBe(spots.length);
+  });
+});

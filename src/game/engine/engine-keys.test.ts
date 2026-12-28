@@ -11,7 +11,7 @@ const SEAT_MODES = ["global", "follow", "drive"] as const;
 
 describe("given the key tables the engine reads", () => {
   it("when the driving keys are listed, then the wheel, pedals, handbrake, boost, camera and reset are in the list", () => {
-    for (const code of ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "ShiftLeft", "KeyV", "KeyR", "Escape", "Backquote"]) {
+    for (const code of ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight", "Space", "ShiftLeft", "KeyV", "KeyR", "Escape", "KeyC", "KeyQ", "KeyX"]) {
       expect(DRIVING_CODES.includes(code), `${code} is a driving key`).toBeTruthy();
     }
   });

@@ -8,6 +8,8 @@ import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld
 import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenFacades } from "../facades.ts";
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
+import { RoofFloors } from "../roof-floors.ts";
+import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
@@ -53,6 +55,8 @@ type Entry = {
   shellDimmed: boolean;
   halfDepth: number;
   halfWidth: number;
+  /** The building's roof (m). */
+  roofTop: number;
   firstDoor: number;
   doorCount: number;
   shellBuilt: boolean;
@@ -138,6 +142,9 @@ export class InteriorSet {
   /** The player's walker this frame, null while he sits in a car. */
   private walker: DoorOpeners["walker"] = null;
   private readonly baker = new RoomBaker();
+  /** What stands on the roofs, for the physics. */
+  private readonly roofs: RoofFloors;
+  private readonly roofWorks: RoofWorks;
   /** The x, z of every building whose room is built whole (its envelope and its rooms above), as the facade's shader takes them. */
   private readonly builtAt: Float32Array;
   /** The nearest businesses in view and the nearest built buildings the facade lists (entry indices, nearest first), filled each frame. */
@@ -157,8 +164,12 @@ export class InteriorSet {
   /** This frame's seconds: a double handed to a method may be boxed anew at each call, so the methods read it here. */
   private readonly seconds = new Float64Array(1);
 
-  constructor(map: Pick<OpenWorldMap, "places">) {
+  constructor(map: Pick<OpenWorldMap, "places" | "roofs" | "ways">, roofReach: number = ROOF_WORKS_REACH.desktop) {
     this.group.name = "interiors";
+    this.roofs = new RoofFloors(map.roofs ?? []);
+    this.roofWorks = new RoofWorks(map, roofReach);
+    this.group.add(this.roofWorks.mesh);
+    const roofTops = new Map((map.roofs ?? []).map(({ roof }) => [`${roof.x},${roof.z}`, roof.top]));
     this.builtAt = new Float32Array(FACADE_OPEN_SLOT_FLOATS * FACADE_OPEN_MAX);
     const plans = new Map<string, InteriorPlan>();
     const lights = new Map<string, RoomLight>();
@@ -175,7 +186,7 @@ export class InteriorSet {
         lights.set(key, lightingOf(plan));
       }
       const doors = interiorDoors(place, plan);
-      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome", shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, solids: SOLIDS.none });
+      this.entries.push({ place, plan, light: lights.get(key)!, placeIndex, business: place.interior !== "rowhome", shopfront: false, closing: false, locked: false, dimmed: false, shellDimmed: false, halfDepth: drawnHalf(place.depth), halfWidth: drawnHalf(place.width), roofTop: roofTops.get(`${place.x},${place.z}`) ?? Infinity, firstDoor: leaves.length, doorCount: doors.length, shellBuilt: false, detailBuilt: false, shellSlot: NO_SLOT, shellGlassSlot: NO_SLOT, detailSlot: NO_SLOT, glowSlot: NO_SLOT, detailGlassSlot: NO_SLOT, solids: SOLIDS.none });
       leaves.push(...doors);
     }
     this.distance = new Float64Array(this.entries.length);
@@ -225,7 +236,8 @@ export class InteriorSet {
     this.left = BAKE_CORNERS_PER_FRAME;
     this.nextAt = -1;
     this.walker = openers.walker;
-    let solidsChanged = false;
+    this.roofWorks.update(eyeX, eyeZ);
+    let solidsChanged = this.roofs.update(eyeX, eyeZ, openers.high === true);
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
       const view = this.viewOf(entry, at, sight);
@@ -291,6 +303,7 @@ export class InteriorSet {
     if (distance >= SHELL_NEAR && !entry.shellBuilt && !entry.detailBuilt) return VIEW.kept;
     const { place } = entry;
     aimAtFront(sight, entry, place.x, place.z, 0);
+    sight.probe.under = entry.roofTop;
     const seen = sight.playerInside() || entry.shopfront || (distance < SHELL_NEAR && this.openDoorSeen(entry, sight));
     sight.recordSighting(id, seen);
     if (seen) return VIEW.wanted;
@@ -520,12 +533,14 @@ export class InteriorSet {
   }
 
   private heldSolids(): InteriorSolid[] {
-    return this.entries.flatMap((entry) => (entry.solids === SOLIDS.full ? interiorSolids(entry.place, entry.plan) : entry.solids === SOLIDS.vestibule ? vestibuleSolids(entry.place, entry.plan) : []));
+    const rooms = this.entries.flatMap((entry) => (entry.solids === SOLIDS.full ? interiorSolids(entry.place, entry.plan) : entry.solids === SOLIDS.vestibule ? vestibuleSolids(entry.place, entry.plan) : []));
+    return [...rooms, ...this.roofs.boxes()];
   }
 
   dispose(): void {
     if (this.entries.some((entry) => entry.solids !== SOLIDS.none)) this.solidsListener?.([]);
     for (const packed of [this.shells, this.details, this.glows, this.glass]) packed.dispose();
+    this.roofWorks.dispose();
     setOpenFacades(this.builtAt, 0);
     setDarkFacades(this.darkPositions, 0);
     this.doors.dispose();

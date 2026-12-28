@@ -2,19 +2,25 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import type { PathFinder } from "../civilians/walk-path.ts";
 import type { CaseTable } from "./case-table.ts";
+import type { OffenceSource } from "./offence-source.ts";
 import { COPS_PER_CASE, DANGER_RADIUS, DANGER_WEIGHT, FLEE_GAP_CAP, FLEE_KEEP_GAP, FLEE_MIN_LEG, FLEE_REACH, FLEE_REACHED, FLEE_TRAVEL_WEIGHT, FOOT_COP_COUNT, HIDE_LEAD } from "./crime-constants.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
 
-/** Where a suspect runs: to a hiding place they reach well before the cops, by streets the cops are not on; with none such, to the street corner farthest from the cops. */
+/** Where a suspect runs: to a hiding place they reach well before the cops (an alley, an open bar, their own door), by streets the cops are not on; with none such, to the street corner farthest from the cops. */
 export class Flight {
   private readonly map: OpenWorldMap;
   private readonly walkers: FootWalkers;
   private readonly finder: PathFinder;
   private readonly table: CaseTable;
   private readonly danger: Float32Array;
+  private readonly source: Pick<OffenceSource, "homeNode" | "isOpen">;
+  private readonly alleys: ReadonlySet<number>;
   private readonly hideNodes: Int32Array;
+  /** The bars: each one's place in the map and its door. */
+  private readonly barPlaces: Int32Array;
+  private readonly barNodes: Int32Array;
 
-  constructor(map: OpenWorldMap, walkers: FootWalkers, finder: PathFinder, table: CaseTable) {
+  constructor(map: OpenWorldMap, walkers: FootWalkers, finder: PathFinder, table: CaseTable, source: Pick<OffenceSource, "homeNode" | "isOpen">) {
     this.map = map;
     this.walkers = walkers;
     this.finder = finder;
@@ -23,15 +29,26 @@ export class Flight {
     const hides: number[] = [];
     for (const place of map.places) if (place.kind === PLACE_KIND.hide && place.doorNode >= 0) hides.push(place.doorNode);
     this.hideNodes = Int32Array.from(hides);
+    this.alleys = new Set(hides);
+    this.source = source;
+    const bars: number[] = [];
+    for (let place = 0; place < map.places.length; place++) if (map.places[place]!.interior === "bar" && map.places[place]!.doorNode >= 0) bars.push(place);
+    this.barPlaces = Int32Array.from(bars);
+    this.barNodes = Int32Array.from(bars, (place) => map.places[place]!.doorNode);
+  }
+
+  /** Whether the door at `node` is an alley's, which hides whoever is in it from no cop who looks. */
+  isAlley(node: number): boolean {
+    return this.alleys.has(node);
   }
 
   /** Plans the run of the suspect in subject slot `slot` of case `caseIndex` and records the hiding place it ends at (-1: none). A suspect with no hiding place to run for keeps running for the corner they chose until they reach it or a cop comes near it, so a replan does not turn them round. False when no route exists. */
-  plan(caseIndex: number, slot: number): boolean {
+  plan(caseIndex: number, slot: number, seconds: number): boolean {
     const walker = FOOT_COP_COUNT + slot;
     const x = this.walkers.x[walker]!;
     const z = this.walkers.z[walker]!;
     this.fillDanger(caseIndex);
-    const hide = this.hideAhead(caseIndex, x, z);
+    const hide = this.hideAhead(caseIndex, slot, seconds, x, z);
     this.table.hideNode[slot] = hide;
     return this.walkers.plan(walker, this.finder, hide >= 0 ? hide : this.corner(caseIndex, slot, x, z), this.danger, DANGER_WEIGHT);
   }
@@ -53,15 +70,19 @@ export class Flight {
     for (let node = 0; node < nodeX.length; node++) this.danger[node] = Math.max(0, 1 - this.copGap(caseIndex, nodeX[node]!, nodeZ[node]!) / DANGER_RADIUS);
   }
 
-  /** The nearest hiding place's door that the suspect reaches `HIDE_LEAD` m ahead of the nearest cop; -1 with none. */
-  private hideAhead(caseIndex: number, x: number, z: number): number {
+  /** The nearest hiding place's door that suspect `slot` reaches `HIDE_LEAD` m ahead of the nearest cop: an alley's, a bar's that is open, her own; not the one the cops have seen her make for. -1 with none. */
+  private hideAhead(caseIndex: number, slot: number, seconds: number, x: number, z: number): number {
     const { nodeX, nodeZ } = this.map.graph;
+    const alleys = this.hideNodes.length;
+    const bars = this.barNodes.length;
     let best = -1;
     let bestGap = Infinity;
-    for (let at = 0; at < this.hideNodes.length; at++) {
-      const node = this.hideNodes[at]!;
+    for (let at = 0; at <= alleys + bars; at++) {
+      const node = at < alleys ? this.hideNodes[at]! : at < alleys + bars ? this.barNodes[at - alleys]! : this.source.homeNode(this.table.resident[slot]!);
+      if (node < 0 || node === this.table.spoiltNode[slot]) continue;
       const own = hypot2(nodeX[node]! - x, nodeZ[node]! - z);
       if (own >= bestGap || own + HIDE_LEAD > this.copGap(caseIndex, nodeX[node]!, nodeZ[node]!)) continue;
+      if (at >= alleys && at < alleys + bars && !this.source.isOpen(this.barPlaces[at - alleys]!, seconds)) continue;
       bestGap = own;
       best = node;
     }

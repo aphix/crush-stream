@@ -1,4 +1,4 @@
-import { detAtan2 } from "../../kernel/physics-core.js";
+import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -6,6 +6,75 @@ import type { CityState } from "./civilian-state.ts";
 
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
+
+/** Seats this near (m) each other are one table's; a group's other seats are at most `NEXT_TABLE` from the first. */
+const TABLE_REACH = 2.2;
+const NEXT_TABLE = 3.5;
+
+/** `resident` holds `seat` of the owner table of `place` from now on. */
+function hold(state: CityState, resident: number, place: number, seat: number): void {
+  state.seatOwner[state.venues.seatBase[place]! + seat] = resident;
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat] = seat;
+}
+
+/** Whether `seat` of `place` is free and in its own room: neither on the stoop nor in a flat over it. */
+function isFreeInRoom(state: CityState, place: number, seat: number): boolean {
+  const { seats, counter } = state.map.places[place]!;
+  if (seat < state.venues.stoopCount[place]! || state.seatOwner[state.venues.seatBase[place]! + seat] !== NO_PLACE) return false;
+  return counter === undefined || seats![seat * SEAT_STRIDE + 3]! <= counter[3]!;
+}
+
+/** How many seats of `place`'s room nobody holds; `freeStands`: how many of its standing spots. */
+export function freeSeats(state: CityState, place: number): number {
+  let free = 0;
+  for (let seat = 0; seat < state.venues.seatCount[place]!; seat++) if (isFreeInRoom(state, place, seat)) free++;
+  return free;
+}
+
+export function freeStands(state: CityState, place: number): number {
+  const { seatBase, seatCount, standCount } = state.venues;
+  let free = 0;
+  for (let stand = 0; stand < standCount[place]!; stand++) if (state.seatOwner[seatBase[place]! + seatCount[place]! + stand] === NO_PLACE) free++;
+  return free;
+}
+
+/** Metres between two seats of `place`. */
+function seatGap(state: CityState, place: number, one: number, two: number): number {
+  const seats = state.map.places[place]!.seats!;
+  return hypot2(seats[one * SEAT_STRIDE]! - seats[two * SEAT_STRIDE]!, seats[one * SEAT_STRIDE + 1]! - seats[two * SEAT_STRIDE + 1]!);
+}
+
+/** A seat at `place` for `resident`, out with the group `lead` leads: he takes the one with the most free seats round it, the others the free one nearest his. False: none that near. */
+export function claimTable(state: CityState, resident: number, place: number, lead: number): boolean {
+  const { seatBase, seatCount } = state.venues;
+  const his = state.ints[lead * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!;
+  const seated = lead !== resident && his !== NO_SEAT && his < seatCount[place]! && state.seatOwner[seatBase[place]! + his] === lead;
+  let best = NO_SEAT;
+  let bestWorth = seated ? -NEXT_TABLE : -1;
+  for (let seat = 0; seat < seatCount[place]!; seat++) {
+    if (!isFreeInRoom(state, place, seat)) continue;
+    let worth = 0;
+    if (seated) worth = -seatGap(state, place, seat, his);
+    else for (let other = 0; other < seatCount[place]!; other++) if (other !== seat && isFreeInRoom(state, place, other) && seatGap(state, place, seat, other) <= TABLE_REACH) worth++;
+    if (worth <= bestWorth) continue;
+    bestWorth = worth;
+    best = seat;
+  }
+  if (best === NO_SEAT) return false;
+  hold(state, resident, place, best);
+  return true;
+}
+
+/** A spot in the standing room of `place` to dance on, the farthest from its counter first; false when there is none. */
+export function claimFloor(state: CityState, resident: number, place: number): boolean {
+  const { seatBase, seatCount, standCount } = state.venues;
+  for (let stand = standCount[place]! - 1; stand >= STAND_SPOTS; stand--) {
+    if (state.seatOwner[seatBase[place]! + seatCount[place]! + stand] !== NO_PLACE) continue;
+    hold(state, resident, place, seatCount[place]! + stand);
+    return true;
+  }
+  return false;
+}
 
 /** Gives the resident the first free stoop seat (or indoor seat) at `place` from a drawn start; false when none is free. One holder per seat. An indoor seat higher than the counter's top is in a flat over the shop, not its room: never a customer's. */
 export function claimSeat(state: CityState, resident: number, place: number, stoop: boolean): boolean {
@@ -21,8 +90,7 @@ export function claimSeat(state: CityState, resident: number, place: number, sto
     const seat = first + ((start + step) % count);
     const slot = seatBase[place]! + seat;
     if (state.seatOwner[slot] !== NO_PLACE || seats![seat * SEAT_STRIDE + 3]! > highest) continue;
-    state.seatOwner[slot] = resident;
-    state.ints[row + RESIDENT_INT.seat] = seat;
+    hold(state, resident, place, seat);
     return true;
   }
   return false;
@@ -107,15 +175,20 @@ export function claimStand(state: CityState, resident: number, place: number, cl
   const { seatBase, seatCount, standCount, clerkCount } = state.venues;
   const first = seatCount[place]! + (clerk ? standCount[place]! : 0);
   const count = clerk ? clerkCount[place]! : standCount[place]!;
-  const row = resident * RESIDENT_INT_STRIDE;
   for (let spot = 0; spot < count; spot++) {
     const slot = seatBase[place]! + first + spot;
     if (state.seatOwner[slot] !== NO_PLACE) continue;
-    state.seatOwner[slot] = resident;
-    state.ints[row + RESIDENT_INT.seat] = first + spot;
+    hold(state, resident, place, first + spot);
     return true;
   }
   return false;
+}
+
+/** Whether she is in `place` as its staff: it employs her, and she holds no customer's seat or spot there. One hired where she sits (the jobs go round at midnight) stays a customer until she leaves: read as staff, her stool's number made a clerk's spot that does not exist. */
+export function isStaffIn(state: CityState, resident: number, place: number): boolean {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const spot = state.ints[row + RESIDENT_INT.seat]!;
+  return state.ints[row + RESIDENT_INT.work] === place && (spot === NO_SEAT || spot >= state.venues.seatCount[place]! + state.venues.standCount[place]!);
 }
 
 /** Frees the seat or standing spot a resident holds at the place they are at (their row's place), if any. */

@@ -1,15 +1,18 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { describe, expect, it } from "vitest";
-import { CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
+import { PARK_DISTANCE, PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
-import { PursuitDriver } from "./pursuit-driver.ts";
+import { brakeForPeople, PursuitDriver } from "./pursuit-driver.ts";
 import { Obstacles } from "../obstacles.ts";
 import { blankAiCar } from "../derby-ai.ts";
-import { idleDrive } from "../../vehicle/car-drive.ts";
+import { idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
+import { classStats } from "../../vehicle/vehicle-classes.ts";
+import { SURFACES } from "../../world/catalog.ts";
 import type { PropCollider } from "../../world/placements.ts";
+import { turnRate } from "../race-ai.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
 
 const RUNS = 200;
@@ -32,7 +35,7 @@ const PATROL_CAR_INDEX = 1;
 const SHARE_BAND = 0.1;
 /** The race brake's latch lets a car run this far (m/s) over the speed it wants before it bites (`BRAKE_ON` in race-ai.ts). */
 const BRAKE_LATCH = 1.5;
-const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {} };
+const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true };
 /** The first run of a seed is a careful one under this seed, a hothead's under the other. */
 const CAREFUL_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, false);
 const HOTHEAD_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, true);
@@ -209,27 +212,33 @@ describe("a chased traffic car runs from the patrol car", () => {
     street.snaps[runner]!.x += RUNAWAY_JUMP;
     street.snaps[runner]!.vx = 0;
     street.snaps[runner]!.vz = 0;
-    runFor(run, CAR_LOST_SECONDS + 2);
-    expect(street.evading[runner], "the chase is over").toBe(-1);
+    runFor(run, CAR_LOST_SECONDS + CAR_LINGER_SECONDS + 2);
+    expect(run.scene.chaseOf(runner, { cops: 0, hold: 0, left: 0 }), "the chase is over").toBe(false);
+    expect(street.evading[runner], "the runner drives as traffic again").toBe(-1);
   });
 });
 
 describe("a patrol car brakes for a car in its way", () => {
-  it("stops short of a car standing on its line instead of driving into it", () => {
+  // mutation: sed -i 's/this.carLimit(self, others, targetId), //' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("stops short of a car standing on its line instead of driving into it, on the way where the hothead himself drives", () => {
     const run = harness([0, 0, 0], { withCars: true, seed: HOTHEAD_SEED });
     const street = run.street!;
     street.leaseAt = { x: 0, z: 0, yaw: EAST };
     const blocker = street.addCar(BLOCKER_X, 0, EAST, 0, 3, true);
-    run.offences.x[1] = 60;
+    // Far enough past the blocker that he has not yet begun to line up with the kerb (`PARK_DISTANCE`) when he comes to it.
+    run.offences.x[1] = BLOCKER_X + 2 * PARK_DISTANCE;
     run.offences.commitCrime(1);
     runFor(run, 1);
+    // Twenty seconds: he is up behind it after eight, and at half a minute the call is given up and the traffic parks his car.
     let closest = Infinity;
-    for (let step = 0; step < 400; step++) {
+    for (let step = 0; step < 20 / CRIME_STEP_SECONDS; step++) {
       runFor(run, CRIME_STEP_SECONDS);
+      expect(run.scene["patrol"]!.wheel[0], "control: he has the wheel himself").toBe(1);
       const patrolCar = street.snaps[PATROL_CAR_INDEX]!;
       closest = Math.min(closest, hypot2(street.snaps[blocker]!.x - patrolCar.x, street.snaps[blocker]!.z - patrolCar.z));
     }
     expect(closest, "nearest it came to the car in its way").toBeGreaterThan(CAR_AVOID_GAP - 2);
+    expect(closest, "control: it did come up to it").toBeLessThan(CAR_AVOID_GAP + 2);
   });
 });
 
@@ -273,8 +282,82 @@ describe("the pursuit strip counts what chases the player's car", () => {
     const { run, player } = playerChase();
     const strip = { cops: 0, hold: 0, left: 0 };
     runFor(run, 30);
-    expect(run.playerBusts.join(","), "the player's car busted").toBe(String(player));
+    expect(run.footBusts, "he was arrested, out of his car").toHaveLength(1);
     expect(run.scene.chaseOf(player, strip), "the chase is over").toBe(false);
+  });
+});
+
+describe("given a hothead's car that is lining up with the kerb after its case", () => {
+  // mutation: sed -i 's/^        this.toTraffic(best);//' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when an arrest far off calls it, then the traffic drives it there: it went on lining up, straight out of the city, and the two waited and walked", () => {
+    const street = new FakeStreet();
+    street.leaseAt = { x: 0, z: 0, yaw: EAST };
+    const patrol = new PatrolCars(street, NO_HOOKS, null, 12, HOTHEAD_SEED);
+    patrol.dispatchToScene(0, 60, 0, 0);
+    patrol.finishCase(0, 1);
+    expect(street.drivers[0], "control: it drives itself").not.toBeNull();
+    expect(patrol.carForArrest(1, 0, 200, 0, 2), "the car that comes").toBe(0);
+    expect(street.drivers[0], "the law's driver at its wheel").toBeNull();
+    expect(street.redirects.at(-1)?.x, "where the traffic drives it").toBe(200);
+  });
+});
+
+describe("given each of the police cars, the foot cops' own too", () => {
+  // mutation: sed -i 's/new Backoff(PATROL_SLOTS)/new Backoff(MAX_OF_A_CASE)/; s/^const GROUND = /const MAX_OF_A_CASE = 2;\nconst GROUND = /' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it drives itself, then its wheel and pedals are numbers and it goes ahead: a cop's own car went off to nowhere at all", () => {
+    const driver = new PursuitDriver(null, new FakeStreet());
+    const self = { ...blankAiCar(0), vz: 8 };
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      const out = idleDrive();
+      driver.drive(slot, self, [self], -1, 10, 80, 0, 0, 0, Infinity, 1 / FRAME_HZ, out);
+      expect(out.steer, `car ${slot}: its wheel, towards the aim`).toBeGreaterThan(0);
+      expect(out.throttle, `car ${slot}: its throttle`).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("given a police car at 10 m/s and somebody on foot near it", () => {
+  /** What is left of full throttle at `steer` in a car at the origin facing +z, with one person at (x, z). */
+  function pedalsWith(x: number, z: number, steer: number, throttle = 1, speed = 10): DriveInput {
+    const street = new FakeStreet();
+    street.people.count = 1;
+    street.people.x[0] = x;
+    street.people.z[0] = z;
+    const out = { ...idleDrive(), throttle, steer };
+    brakeForPeople(street, { ...blankAiCar(0), vz: speed }, 0, 200, out);
+    return out;
+  }
+
+  it("when he stands on the inside of the bend the car turns into, then it brakes; driving straight on past him or turning away it does not", () => {
+    expect(pedalsWith(3.8, 8, 1).brake, "turning towards him").toBe(1);
+    expect(pedalsWith(3.8, 8, 0).brake, "straight on").toBe(0);
+    expect(pedalsWith(3.8, 8, -1).brake, "turning away").toBe(0);
+  });
+
+  // mutation: sed -i 's/^const TURN_STEPS = 3;/const TURN_STEPS = 1;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when he stands anywhere on the way the bend takes the car in the next second, then it brakes, at any speed and however hard it turns", () => {
+    for (const speed of [6, 10, 15, 20]) {
+      for (const steer of [-1, -0.5, 0.5, 1]) {
+        const rate = steer * turnRate(classStats("sedan"), speed, SURFACES.asphalt);
+        for (let tenth = 5; tenth <= 10; tenth++) {
+          const turned = (rate * tenth) / 10;
+          const x = (speed / rate) * (1 - Math.cos(turned));
+          const z = (speed / rate) * Math.sin(turned);
+          expect(pedalsWith(x, z, steer, 1, speed).brake, `${speed} m/s, wheel ${steer}: he stands where the car is in ${tenth / 10} s`).toBe(1);
+        }
+      }
+    }
+  });
+
+  // mutation: sed -i 's/ out.throttle < 0, aimX, aimZ) >= / false, aimX, aimZ) >= /' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it backs off and he stands behind it, then it stays where it is, and one ahead does not keep it from backing off", () => {
+    expect(pedalsWith(0, -4, 0, -1, 0).throttle, "behind it").toBe(0);
+    expect(pedalsWith(0, 4, 0, -1, 0).throttle, "ahead of it").toBe(-1);
+  });
+
+  // mutation: sed -i 's/ >= Math.max(speed, STANDING_SPEED)) return;/ >= speed) return;/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it stands right before him, then it does not creep into him", () => {
+    expect(pedalsWith(0, 4, 0, 1, 0).brake).toBe(1);
   });
 });
 

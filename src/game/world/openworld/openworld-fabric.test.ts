@@ -14,6 +14,7 @@ import { STREETS_X, STREETS_Z } from "./openworld-programme.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
 import { allFaces, assetIndex, cornersOf, fabricCourse, inStrip, onFace, roadDepth } from "./openworld-fabric.test-util.ts";
 import { sidesOf, type BlockSide } from "./openworld-sides.ts";
+import { serviceKerbs } from "./openworld-transit.ts";
 import { PLACE_KIND } from "./walk-graph.ts";
 import { LATERAL_MAX } from "../../ai/civilians/civilian-constants.ts";
 
@@ -322,6 +323,17 @@ describe("given the shipped layout", () => {
     expect(boxes.length, "boxes read").toBeGreaterThan(100);
     expect(furniture.length, "pieces of furniture read").toBeGreaterThan(90);
     expect(furniture.filter(inABox).slice(0, 3).map((prop) => `${keyOf(prop)} at ${prop.x.toFixed(2)}, ${prop.z.toFixed(2)}`).join("; "), "pieces inside a box").toBe("");
+  });
+
+  // mutation: sed -i '/^  standStops(lanes, lots, props);/d' src/game/world/openworld/openworld-fabric.ts
+  it("when each of the bus's stops is read, then a bus stop's sign stands within 12 m of it on its own curb, with a bench or a shelter", () => {
+    const { bus, spots } = serviceKerbs();
+    expect(bus.length, "stops").toBeGreaterThan(3);
+    for (const [stop, spot] of bus.entries()) {
+      const beside = laid.filter((prop) => hypot2(prop.x - spots.x[spot]!, prop.z - spots.z[spot]!) < 12 && Math.abs(prop.z - spots.z[spot]!) < 5);
+      expect(beside.filter((prop) => prop.prefab === PREFAB.busStopSign).length, `signs at stop ${stop}`).toBe(1);
+      expect(beside.filter((prop) => prop.prefab === PREFAB.bench || prop.prefab === PREFAB.busShelter).length, `benches and shelters at stop ${stop}`).toBeGreaterThan(0);
+    }
   });
 
   it("when the cellar doors are read, then about the seeded share of the rowhomes has one, each on the sidewalk between the property line and the clear path", () => {

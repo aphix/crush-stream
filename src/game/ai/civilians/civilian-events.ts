@@ -1,6 +1,6 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { hourOfDay, tickAt } from "./civilian-clock.ts";
+import { dayOf, hourOfDay, tickAt } from "./civilian-clock.ts";
 import {
   CENTIMETRES_PER_METRE,
   CLOSED_DAYS,
@@ -10,6 +10,7 @@ import {
   FLAG,
   HOSPITAL_NEEDS,
   HOSPITAL_TICKS,
+  IDEA_TICKS,
   JAIL_TICKS,
   JAYWALK_CUSTODY_TICKS,
   KNOCK_FEAR,
@@ -19,6 +20,7 @@ import {
   MECHANIC_REACH,
   NEED,
   NEED_COUNT,
+  NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
@@ -36,22 +38,97 @@ import {
 } from "./civilian-constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { legPose, placeNow } from "./civilian-leg.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
-import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, nearestPlaceTo, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
+import { addStress, bandage, bruise, noteEvent, noteSleep, settleBody } from "./civilian-body.ts";
+import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
+import { ageOf, CityState, logHistory, markDirty, residentName, setClosedUntil, setMoodEvent, type PendingEvent } from "./civilian-state.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { applyBust, applyCrime, applyJaywalk, applyKnockWitness, applyPush, raiseFear, reactToCrime, releaseFightPartner, startFight } from "./society-reactions.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
+import { applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
+import { applySentHome, catchOn } from "./society-antics.ts";
+import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
+import { clearCues } from "./society-cues.ts";
+import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
-import { dropCarLeg } from "./society-cars.ts";
+import { LITTER } from "./litter-table.ts";
+import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
+import { applyServiceOut, leaveCar } from "./society-outage.ts";
+import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
+import { applyOutOfCar } from "./society-out-of-car.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { noteEvent } from "./society-day.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
+/** An event's subject is a u16 on the wire: a spot's axis goes in centimetres from the map's middle, and a piece's kind and height (cm) share one. */
+const WORD = 65536;
+const LITTER_KINDS = 8;
+/** The host's piece and a peer's lie within this far (m) of each other. */
+const PICKED_WITHIN = 0.3;
+
+/** The subject of a `spotX` or `spotZ` event for `metres`. */
+export function spotSubject(metres: number): number {
+  return Math.max(0, Math.min(WORD - 1, Math.round(metres * CENTIMETRES_PER_METRE) + WORD / 2));
+}
+
+/** The subject of a `litterDown` event: a piece of `kind` (`LITTER`) lying `height` m over the ground. */
+export function litterSubject(kind: number, height: number): number {
+  return kind + LITTER_KINDS * Math.max(0, Math.min(WORD / LITTER_KINDS - 1, Math.round(height * CENTIMETRES_PER_METRE)));
+}
+
+/** An `outOfCar` event's subject is the resident and, over this, how she came out (`OUT_HOW`). */
+const OUT_HOW_UNIT = 8192;
+/** The triples after it: where it was, and the walk node she makes for. */
+const OUT_PARTS = 3;
+
+/** The subject of an `outOfCar` event: `resident` came out `how` (`OUT_HOW`). */
+export function outSubject(resident: number, how: number): number {
+  return resident + OUT_HOW_UNIT * how;
+}
+
+/** The metres a `spotX` or `spotZ` event's `subject` stands for. */
+function metresOf(subject: number): number {
+  return (subject - WORD / 2) / CENTIMETRES_PER_METRE;
+}
+
+/** The `outOfCar` event at `at`, whose row changes at tick `reactionTick`: from now on she stands beside the car (`OutOfCars`). The resident, -1 for one that does not hold together. */
+function noteOutOfCar(state: CityState, events: ArrayLike<number>, at: number, reactionTick: number): number {
+  const seconds = events[at + 2]!;
+  const resident = events[at + 1]! % OUT_HOW_UNIT;
+  const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
+  const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
+  const node = partyAt(events, at + 3 * EVENT_TRIPLE, EVENT_KIND.outWay, seconds);
+  const how = Math.floor(events[at + 1]! / OUT_HOW_UNIT);
+  if (x < 0 || z < 0 || node < 0 || node >= state.index.nodeCount || how > OUT_HOW.fell || !subjectInRange(state, EVENT_KIND.knock, resident)) return -1;
+  const { outOfCars } = state;
+  outOfCars.second[resident] = seconds;
+  outOfCars.untilTick[resident] = reactionTick;
+  outOfCars.x[resident] = metresOf(x);
+  outOfCars.z[resident] = metresOf(z);
+  outOfCars.node[resident] = node;
+  outOfCars.how[resident] = how;
+  outOfCars.newest = resident;
+  outOfCars.heard++;
+  return resident;
+}
+
+/** The subject of the event at `at` when it is a `kind` of second `seconds`, else -1. */
+function partyAt(events: ArrayLike<number>, at: number, kind: number, seconds: number): number {
+  const named = events[at + 1]!;
+  return at + EVENT_TRIPLE <= events.length && events[at] === kind && events[at + 2] === seconds && Number.isInteger(named) && named >= 0 && named < WORD ? named : -1;
+}
+
 function nextHourTick(tick: number): number {
   return Math.ceil(tick / TICKS_PER_GAME_HOUR) * TICKS_PER_GAME_HOUR;
+}
+
+/** An event as it waits in the queue: when the society hears of it follows from its kind and its reaction tick. `reactionDone`: that tick has been stepped. */
+export function pendingEvent(event: Omit<PendingEvent, "societyTick" | "reactionDone">, reactionDone: boolean): PendingEvent {
+  // An idea is kept until the decision it is for (`ideaOf`); it has no society side.
+  const societyTick = event.kind === EVENT_KIND.idea ? event.reactionTick + IDEA_TICKS : nextHourTick(event.reactionTick);
+  return { ...event, societyTick, reactionDone };
 }
 
 /**
@@ -76,10 +153,22 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       if (!subjectInRange(state, EVENT_KIND.knock, subject)) continue;
       if (party === EVENT_KIND.alongside && subjectInRange(state, EVENT_KIND.knock, named)) subject += state.capacity * (named + 1);
     }
-    if (!subjectInRange(state, kind, subject)) continue;
+    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) {
+      const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
+      const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
+      if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
+      at += 2 * EVENT_TRIPLE;
+      subject += WORD * (x + WORD * z);
+    }
     const happened = tickAt(seconds);
     const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);
-    state.events.push({ kind, subject, seconds, bearing, byCar, reactionTick, societyTick: nextHourTick(reactionTick), reactionDone: false });
+    if (kind === EVENT_KIND.outOfCar) {
+      subject = noteOutOfCar(state, events, at, reactionTick);
+      if (subject < 0) continue;
+      at += OUT_PARTS * EVENT_TRIPLE;
+    }
+    if (!subjectInRange(state, kind, subject)) continue;
+    state.events.push(pendingEvent({ kind, subject, seconds, bearing, byCar, reactionTick }, false));
     const hiddenTicks = kind === EVENT_KIND.knock ? HOSPITAL_TICKS : kind === EVENT_KIND.bust ? JAIL_TICKS : kind === EVENT_KIND.jaywalk ? JAYWALK_CUSTODY_TICKS : 0;
     if (hiddenTicks === 0) continue;
     state.hiddenFromTick[subject] = happened;
@@ -87,13 +176,21 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
   }
 }
 
-/** A knock's, crime's, bust's, jaywalk arrest's or ambulance call's subject is a resident, a wreck's a place with a door, a danger's a walk-graph node, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
-function subjectInRange(state: CityState, kind: number, subject: number): boolean {
+/** The kinds whose subject is a resident. */
+const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted]);
+
+/** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
+export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
+  if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
+  if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
+  if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
-  return (kind === EVENT_KIND.knock || kind === EVENT_KIND.crime || kind === EVENT_KIND.bust || kind === EVENT_KIND.jaywalk || kind === EVENT_KIND.ambulance) && subject < state.capacity;
+  if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
+  return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
 
 /** The knocked civilian is out of the neighbourhood's streets and in hospital until `HOSPITAL_TICKS` after the knock, then home: their row says so, whatever they were doing. */
@@ -101,13 +198,19 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) return;
-  endFight(state, resident);
   const struck = tickAt(seconds);
+  settleBody(state, resident, struck);
+  if (ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK) bruise(state, resident, struck);
+  bandage(state, resident, struck + HOSPITAL_TICKS);
+  addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
+  endFight(state, resident);
+  clearCues(state, resident);
+  const byCar = isOutOfCar(state, resident, seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
-  dropCarLeg(state, resident, struck);
+  leaveCar(state, resident, struck);
   const at = placeNow(state, resident, struck);
-  const spotX = onLeg ? state.pose.x : state.index.placeX[at]!;
-  const spotZ = onLeg ? state.pose.z : state.index.placeZ[at]!;
+  const spotX = byCar ? state.outOfCars.x[resident]! : onLeg ? state.pose.x : state.index.placeX[at]!;
+  const spotZ = byCar ? state.outOfCars.z[resident]! : onLeg ? state.pose.z : state.index.placeZ[at]!;
   const home = ints[base + RESIDENT_INT.home]!;
   // While her row still names the place it is at: a spot is held from the moment she sets out for it.
   releaseSeat(state, resident);
@@ -123,9 +226,23 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(struck + HOSPITAL_TICKS, tick + 1);
   for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = HOSPITAL_NEEDS[need]!;
-  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state, spotX, spotZ, NO_PLACE), struck);
+  noteSleep(state, resident, ageOf(state, resident, dayOf(tick, state.startHour)));
+  logHistory(state, resident, EVENT_CODE.knocked, nearestPlaceTo(state.index, spotX, spotZ, NO_PLACE), struck);
   setMoodEvent(state, resident, EVENT_CODE.knocked, struck);
   markDirty(state, resident);
+}
+
+/** A player's litter event (`subject` as `queueEvents` packs it): the piece lies there from now on, or the one there is gone. */
+function applyLitter(state: CityState, kind: number, subject: number, tick: number): void {
+  const what = subject % WORD;
+  const x = metresOf(Math.floor(subject / WORD) % WORD);
+  const z = metresOf(Math.floor(subject / (WORD * WORD)));
+  if (kind === EVENT_KIND.litterDown) {
+    dropLitter(state, what % LITTER_KINDS, x, z, tick, Math.floor(what / LITTER_KINDS) / CENTIMETRES_PER_METRE);
+    return;
+  }
+  const slot = litterNear(state, x, z, PICKED_WITHIN);
+  if (slot >= 0) takeLitter(state, slot);
 }
 
 /** A crash near the garage gets the mechanic out to look: from the garage, to the wreck (or the next door over when the garage itself was hit). */
@@ -139,7 +256,7 @@ function sendMechanicOut(state: CityState, wreckPlace: number, tick: number): vo
     const base = resident * RESIDENT_INT_STRIDE;
     const dwellingAtGarage = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.place] === garage && tick >= state.ints[base + RESIDENT_INT.arriveTick]! && tick < state.ints[base + RESIDENT_INT.nextDecisionTick]!;
     if (!dwellingAtGarage || (state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0) continue;
-    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state, placeX[garage]!, placeZ[garage]!, garage);
+    const destination = wreckPlace !== garage ? wreckPlace : nearestPlaceTo(state.index, placeX[garage]!, placeZ[garage]!, garage);
     sendResidentTo(state, resident, tick, destination, PURPOSE.mechanicOut, MECHANIC_LOOK_MINUTES * TICKS_PER_GAME_MINUTE);
   }
 }
@@ -156,6 +273,16 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+  else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
+  else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
+  else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
+  else if (kind === EVENT_KIND.outOfCar) applyOutOfCar(state, subject, tick);
+  else if (kind === EVENT_KIND.ran) {
+    applyRan(state, subject, seconds);
+    releaseFightPartner(state, subject);
+  } else if (kind === EVENT_KIND.gotAway) applyGotAway(state, subject, seconds);
+  else if (kind === EVENT_KIND.resisted) applyResisted(state, subject, seconds);
+  else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */
@@ -170,6 +297,8 @@ function drawOthersIn(state: CityState, event: PendingEvent, tick: number): void
     const node = kind === EVENT_KIND.wreck ? state.index.doorNode[subject]! : subject;
     alarmAt(state, nodeX[node]!, nodeZ[node]!, tick, NO_PLACE, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
   } else if (kind === EVENT_KIND.crime) reactToCrime(state, subject, tick);
+  else if (kind === EVENT_KIND.antics) catchOn(state, subject, tick);
+  else if (kind === EVENT_KIND.outOfCar && state.outOfCars.how[subject] === OUT_HOW.pulled) alarmAt(state, state.outOfCars.x[subject]!, state.outOfCars.z[subject]!, tick, subject, LOOK_ON_CRASH_MINUTES, ATTENTION_CRASH);
   else if (kind === EVENT_KIND.push) applyPush(state, subject, seconds, tick, event.bearing, event.byCar);
   else if (kind === EVENT_KIND.fight) startFight(state, subject % state.capacity, Math.floor(subject / state.capacity) - 1, seconds, tick, event.bearing, event.byCar);
 }

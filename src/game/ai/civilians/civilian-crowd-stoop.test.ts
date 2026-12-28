@@ -737,15 +737,20 @@ describe("given a resident who walks out of a rowhome's door, sits down on its t
     for (let at = 1; at < frames.length; at++) expect(Math.abs(frames[at]!.hips - frames[at - 1]!.hips) * MM, `hips change at ${frames[at]!.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(HOMECOMING_FRAME_MM);
   });
 
-  it("when she comes home up the steps, then no part of a shoe is inside a step, and the lower of her soles is never far over the tread under it", () => {
-    const stoops = new Stoops([HOUSE], [EDGE.from]);
-    const { crowd, person } = leaving(stoops, true);
-    const foot = (EDGE.length - STOOP.run) / PACE;
-    const frames = drawFrames(crowd, person, stoops, foot - 0.6, foot + STOOP.run / PACE);
-    expect(frames.some((frame) => frame.feetY > STOOP.sill - STOOP.rise / 2), "she reaches the landing").toBe(true);
-    for (const frame of frames) {
-      expect(frame.deepestFoot * MM, `deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
-      expect(frame.float * MM, `her lower sole over its tread at ${frame.at.toFixed(3)} s (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
+  it("when she comes home up the steps, then no part of a shoe is inside a step, and the lower of her soles is far over the tread under it for one frame at most: the one before a toe is past a riser's edge, wherever the frames fall", () => {
+    /** Where in a frame the drawing starts: at one start alone the frame before the edge was met or missed by luck. */
+    const STARTS = 12;
+    for (let start = 0; start < STARTS; start++) {
+      const stoops = new Stoops([HOUSE], [EDGE.from]);
+      const { crowd, person } = leaving(stoops, true);
+      const foot = (EDGE.length - STOOP.run) / PACE;
+      const frames = drawFrames(crowd, person, stoops, foot - 0.6 + (start / STARTS) * FRAME_S, foot + STOOP.run / PACE);
+      expect(frames.some((frame) => frame.feetY > STOOP.sill - STOOP.rise / 2), "she reaches the landing").toBe(true);
+      for (const [at, frame] of frames.entries()) {
+        expect(frame.deepestFoot * MM, `start ${start}: deepest shoe vertex in the steps at ${frame.at.toFixed(3)} s (mm)`).toBeGreaterThanOrEqual(-SOLE_MM);
+        const stays = Math.min(frame.float, frames[at + 1]?.float ?? 0);
+        expect(stays * MM, `start ${start}: her lower sole over its tread at ${frame.at.toFixed(3)} s and a frame later (mm)`).toBeLessThanOrEqual(CLIMB_FLOAT_MM);
+      }
     }
   });
 });

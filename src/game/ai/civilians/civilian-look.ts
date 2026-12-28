@@ -7,7 +7,7 @@ import { SPECIES } from "./civilian-constants.ts";
 import { ACTIVITY, ACTIVITY_SECONDS, activityLine } from "./civilian-activity.ts";
 import { buildingLines, civilianLine, historyLines } from "./civilian-mood.ts";
 import type { CityState } from "./civilian-state.ts";
-import type { CrowdPoses } from "./crowd-poses.ts";
+import { isSmall, type CrowdPoses } from "./crowd-poses.ts";
 
 /** The eye and the way it looks (a unit vector), written by whoever owns the camera. */
 export class LookRay {
@@ -73,16 +73,15 @@ const _low = new Float64Array(3);
 const _high = new Float64Array(3);
 /** The look panel's building meeting (`lookAtOf`). */
 const _placeMeeting: Meeting = { index: -1, along: Infinity };
-/** Per place of a map: the cosine and sine of its yaw, worked out once a map: a trig call's result is boxed, and a look turns into several buildings. */
-const YAW_TRIG = new WeakMap<object, Float64Array>();
+/** Per place of a map: the cosine and sine of its yaw and how high (m) its roof is drawn, worked out once a map: a trig call's result is boxed, and a look turns into several buildings. */
+const PLACE_BLOCKS = new WeakMap<object, Float64Array>();
+const BLOCK_STRIDE = 3;
 
-function buildYawTrig(places: OpenWorldMap["places"]): Float64Array {
-  const table = new Float64Array(places.length * 2);
-  for (let place = 0; place < places.length; place++) {
-    table[place * 2] = detCos(places[place]!.yaw);
-    table[place * 2 + 1] = detSin(places[place]!.yaw);
-  }
-  YAW_TRIG.set(places, table);
+function buildPlaceBlocks({ places, roofs }: OpenWorldMap): Float64Array {
+  const table = new Float64Array(places.length * BLOCK_STRIDE);
+  const tops = new Map((roofs ?? []).map(({ roof }) => [`${roof.x},${roof.z}`, roof.top]));
+  for (const [place, entry] of places.entries()) table.set([detCos(entry.yaw), detSin(entry.yaw), tops.get(`${entry.x},${entry.z}`) ?? entry.storeys * STOREY_HEIGHT], place * BLOCK_STRIDE);
+  PLACE_BLOCKS.set(places, table);
   return table;
 }
 
@@ -125,7 +124,7 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
   const low = _low;
   const high = _high;
   const flat = ray.dirX * ray.dirX + ray.dirZ * ray.dirZ;
-  const trig = YAW_TRIG.get(map.places) ?? buildYawTrig(map.places);
+  const blocks = PLACE_BLOCKS.get(map.places) ?? buildPlaceBlocks(map);
   for (let place = 0; place < map.places.length; place++) {
     const entry = map.places[place]!;
     if (entry.doorNode < 0) continue;
@@ -137,8 +136,8 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
     const gapZ = fromZ + nearest * ray.dirZ;
     const half = (entry.depth + entry.width) / 2;
     if (gapX * gapX + gapZ * gapZ > half * half) continue;
-    const cos = trig[place * 2]!;
-    const sin = trig[place * 2 + 1]!;
+    const cos = blocks[place * BLOCK_STRIDE]!;
+    const sin = blocks[place * BLOCK_STRIDE + 1]!;
     origin[0] = fromX * cos - fromZ * sin;
     origin[1] = ray.eyeY;
     origin[2] = fromX * sin + fromZ * cos;
@@ -149,7 +148,7 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
     low[1] = 0;
     low[2] = -entry.width / 2;
     high[0] = entry.depth / 2;
-    high[1] = entry.storeys * STOREY_HEIGHT;
+    high[1] = blocks[place * BLOCK_STRIDE + 2]!;
     high[2] = entry.width / 2;
     let enter = 0;
     let leave = Infinity;
@@ -179,20 +178,22 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
 /** Whether the level point (x, z) lies inside the footprint of place `place` of the map (the box `placeMet` enters). Allocates nothing. */
 export function insidePlace(map: OpenWorldMap, place: number, x: number, z: number): boolean {
   const entry = map.places[place]!;
-  const trig = YAW_TRIG.get(map.places) ?? buildYawTrig(map.places);
+  const blocks = PLACE_BLOCKS.get(map.places) ?? buildPlaceBlocks(map);
+  const cos = blocks[place * BLOCK_STRIDE]!;
+  const sin = blocks[place * BLOCK_STRIDE + 1]!;
   const fromX = x - entry.x;
   const fromZ = z - entry.z;
-  const across = fromX * trig[place * 2]! - fromZ * trig[place * 2 + 1]!;
-  const along = fromX * trig[place * 2 + 1]! + fromZ * trig[place * 2]!;
+  const across = fromX * cos - fromZ * sin;
+  const along = fromX * sin + fromZ * cos;
   return Math.abs(across) <= entry.depth / 2 && Math.abs(along) <= entry.width / 2;
 }
 
 /** The shown figure among the first `count` of `poses`, not marked in `skip`, whose chest (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`) the ray passes within `radius` m, the nearest, nearer than `reach` m: its index and the distance along the ray into `out` (index -1, `reach`: none). A bullet's test, as `residentMet` is the look's (`peopleOnly`: a cat or dog is passed, as the hook does). Allocates nothing. */
-export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" | "look" | "activity" | "activityClock" | "surfaceY">, count: number, skip: Uint8Array | null, ray: LookRay, radius: number, reach: number, out: Meeting, peopleOnly = false): Meeting {
+export function chestMet(poses: Pick<CrowdPoses, "x" | "z" | "feetY" | "shown" | "look" | "age" | "activity" | "activityClock" | "surfaceY">, count: number, skip: Uint8Array | null, ray: LookRay, radius: number, reach: number, out: Meeting, peopleOnly = false): Meeting {
   out.index = -1;
   out.along = reach;
   for (let figure = 0; figure < count; figure++) {
-    if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1)) continue;
+    if (poses.shown[figure] === 0 || (skip !== null && skip[figure] === 1) || isSmall(poses, figure)) continue;
     if (peopleOnly && poses.look[figure]! >>> LOOK.speciesShift !== SPECIES.person) continue;
     const px = poses.x[figure]! - ray.eyeX;
     const py = chestY(poses, figure) - ray.eyeY;

@@ -1,4 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { wrapPi } from "../../kernel/scalar.ts";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import {
@@ -22,6 +23,7 @@ import {
   RECOIL_STEP_METRES,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
+  TICKS_PER_GAME_DAY,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS } from "./civilian-crowd-constants.ts";
@@ -31,8 +33,8 @@ import { historyLines } from "./civilian-mood.ts";
 import { sendResidentTo } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
-import { ambulanceCaller } from "./society-alarm.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { ambulanceCaller, callAmbulanceFor } from "./society-alarm.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { intAt, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
 
@@ -106,7 +108,7 @@ describe("given forty people out at a door and a danger seen from a node thirty 
     expect(wentIn.length, "people who went in").toBeGreaterThan(0);
     expect(lookingOn.length + wentIn.length, "people who did either").toBe(alarmed.length);
     for (const resident of lookingOn) {
-      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - before, `ticks resident ${resident} looks on`).toBe(Math.round(LOOK_ON_CRASH_MINUTES * (NEURO_LOOK_ON_FLOOR + residentNeuroticism(state, resident)) * TICKS_PER_GAME_MINUTE));
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - before, `ticks resident ${resident} looks on`).toBe(Math.round(LOOK_ON_CRASH_MINUTES * (NEURO_LOOK_ON_FLOOR + traitOf(state, resident, TRAIT.neuroticism)) * TICKS_PER_GAME_MINUTE));
       expect(intAt(state, resident, RESIDENT_INT.alarmX), "hazard x in centimetres").toBe(Math.round(hazardX * CENTIMETRES_PER_METRE));
       expect(intAt(state, resident, RESIDENT_INT.alarmZ), "hazard z in centimetres").toBe(Math.round(hazardZ * CENTIMETRES_PER_METRE));
       expect(intAt(state, resident, RESIDENT_INT.alarmVictim), "who was hurt").toBe(NO_PLACE);
@@ -115,8 +117,8 @@ describe("given forty people out at a door and a danger seen from a node thirty 
   });
 
   it("when the jumpy are compared with the calm, then those who looked up are the jumpier, and the jumpier were quicker to start, each on a step of their own", () => {
-    const notice = alarmed.map((resident) => residentNeuroticism(state, resident));
-    const ignored = people.filter((resident) => !alarmed.includes(resident)).map((resident) => residentNeuroticism(state, resident));
+    const notice = alarmed.map((resident) => traitOf(state, resident, TRAIT.neuroticism));
+    const ignored = people.filter((resident) => !alarmed.includes(resident)).map((resident) => traitOf(state, resident, TRAIT.neuroticism));
     const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
     expect(mean(notice) - mean(ignored), "neuroticism of those who reacted over those who did not").toBeGreaterThan(0.05);
     const steps = alarmed.map((resident) => intAt(state, resident, RESIDENT_INT.alarmDelay));
@@ -142,7 +144,7 @@ describe("given forty people out at a door and a danger seen from a node thirty 
     expect(startYaw, "yaw as they turn to it").toBeCloseTo(wanted, 5);
     const gapBefore = hypot2(hazardX - startX, hazardZ - startZ);
     readActivity(state, watcher, noticed + ACTIVITY_SECONDS.recoil / 2, reading);
-    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * residentNeuroticism(state, watcher));
+    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * traitOf(state, watcher, TRAIT.neuroticism));
     expect(hypot2(hazardX - reading.x, hazardZ - reading.z) - gapBefore, "metres further from it at the clip's middle").toBeCloseTo(step, 2);
     readActivity(state, watcher, noticed + ACTIVITY_SECONDS.recoil + 0.1, reading);
     expect(reading.code, "activity once the flinch is over").toBe(ACTIVITY.idle);
@@ -181,7 +183,7 @@ describe("given thirty people walking out of the same door when a danger is seen
     const [onX, onZ] = [pose.x, pose.z];
     readActivity(state, walker, middle, reading);
     expect([reading.code, reading.placed].join("/"), "activity at the clip's middle").toBe([ACTIVITY.recoil, true].join("/"));
-    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * residentNeuroticism(state, walker));
+    const step = RECOIL_STEP_METRES * (RECOIL_CALM_SHARE + (1 - RECOIL_CALM_SHARE) * traitOf(state, walker, TRAIT.neuroticism));
     expect(hypot2(reading.x - onX, reading.z - onZ), "metres off the walk at the clip's middle").toBeCloseTo(step, 2);
     expect(hypot2(hazardX - reading.x, hazardZ - reading.z) - hypot2(hazardX - onX, hazardZ - onZ), "metres further from the hazard").toBeGreaterThan(step * 0.8);
     readActivity(state, walker, noticed + ACTIVITY_SECONDS.recoil + 0.1, reading);
@@ -256,7 +258,7 @@ describe("given someone run down at a door with nine people out at it", () => {
     expect(watchers.length, "people looking on").toBeGreaterThan(0);
     const reading = new ActivityReading();
     for (const resident of watchers) {
-      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - reactionTick, "ticks they look on").toBe(Math.round(LOOK_ON_DOWNED_MINUTES * (NEURO_LOOK_ON_FLOOR + residentNeuroticism(state, resident)) * TICKS_PER_GAME_MINUTE));
+      expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick) - reactionTick, "ticks they look on").toBe(Math.round(LOOK_ON_DOWNED_MINUTES * (NEURO_LOOK_ON_FLOOR + traitOf(state, resident, TRAIT.neuroticism)) * TICKS_PER_GAME_MINUTE));
       expect(intAt(state, resident, RESIDENT_INT.alarmVictim), "who was hurt").toBe(victim);
       readActivity(state, resident, reactionTick / DECISION_HZ + intAt(state, resident, RESIDENT_INT.alarmDelay) / ALARM_DELAY_STEPS_PER_SECOND + 0.1, reading);
       expect(reading.partner, "who they look at").toBe(victim);
@@ -300,6 +302,59 @@ describe("given people out at one door whom cars run down within the same tick",
     applyReactionEvents(state, called + EVENT_LEAD_TICKS);
     expect(historyLines(state, third).join("|"), "the third one's log").toContain("called an ambulance for ");
     expect(historyLines(state, next).join("|"), "the second one's log").not.toContain("called an ambulance");
+  });
+});
+
+/** One who walks from `HOME`'s door to the taco spot, `ticks` into her walk, and one who lies run down at that door; nobody stands out anywhere. */
+function passerBy(ticks: number): { state: CityState; walker: number; down: number; tick: number } {
+  const cast = newCast(NOON);
+  const { state } = cast;
+  const [walker, down] = [cast.resident, cast.resident + 1];
+  withoutOtherCars(state, HOME, [walker, down]);
+  stageResident(state, walker, { place: HOME, home: HOME, tick: cast.tick, age: 30 });
+  sendResidentTo(state, walker, cast.tick, FAR_PLACE, NEED.errand, 100);
+  stageResident(state, down, { place: HOME, home: HOME, tick: cast.tick, nextDecision: cast.tick + DWELL_TICKS });
+  const base = down * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.flags] |= FLAG.hurt;
+  state.ints[base + RESIDENT_INT.knockX] = Math.round(door.doorX * CENTIMETRES_PER_METRE);
+  state.ints[base + RESIDENT_INT.knockZ] = Math.round(door.doorZ * CENTIMETRES_PER_METRE);
+  return { state, walker, down, tick: intAt(state, walker, RESIDENT_INT.departTick) + ticks };
+}
+
+describe("given someone run down with nobody at a door and one walking by", () => {
+  // mutation: sed -i 's/ || (sees === SEES.walking \&\& !canStopToPhone(state, resident, tick))) continue;/ || sees === SEES.walking) continue;/' src/game/ai/civilians/society-alarm.ts
+  it("when the call is made, then she stops where she is, phones looking at who is down for the call's minutes, and walks on, there that much later", () => {
+    const { state, walker, down, tick } = passerBy(8);
+    const arrive = intAt(state, walker, RESIDENT_INT.arriveTick);
+    const pose = new LegPose();
+    legPose(state, walker, tick / DECISION_HZ, pose);
+    const [x, z] = [pose.x, pose.z];
+    expect(ambulanceCaller(state, down, tick, true), "who would phone").toBe(walker);
+    callAmbulanceFor(state, down, tick);
+    const lasts = CALL_MINUTES * TICKS_PER_GAME_MINUTE;
+    const reading = new ActivityReading();
+    readActivity(state, walker, (tick + lasts / 2) / DECISION_HZ, reading);
+    expect([reading.code, reading.placed, reading.partner].join("/"), "activity, placed, who she looks at").toBe([ACTIVITY.phoneCall, true, down].join("/"));
+    expect(hypot2(reading.x - x, reading.z - z), "metres from where she stopped").toBeLessThan(0.02);
+    expect(Math.abs(wrapPi(reading.yaw - detAtan2(door.doorX - x, door.doorZ - z))), "radians off facing the one who is down").toBeLessThan(0.05);
+    expect(intAt(state, walker, RESIDENT_INT.arriveTick) - arrive, "ticks later at the taco spot").toBe(lasts);
+    readActivity(state, walker, (tick + lasts + 2) / DECISION_HZ, reading);
+    expect(reading.code, "activity after the call").toBe(ACTIVITY.none);
+    legPose(state, walker, (tick + lasts + 4) / DECISION_HZ, pose);
+    expect(hypot2(pose.x - x, pose.z - z), "metres walked on two seconds after it").toBeGreaterThan(1);
+    expect(historyLines(state, walker)[0], "the newest line of her log").toContain("called an ambulance for ");
+  });
+
+  // mutation: sed -i 's/^  return ints\[base + RESIDENT_INT.charge\] === NO_PLACE.*$/  return true;/' src/game/ai/civilians/society-alarm.ts
+  it("when she has a child by the hand, or is a child, then nobody phones", () => {
+    const { state, walker, down, tick } = passerBy(8);
+    const base = walker * RESIDENT_INT_STRIDE;
+    state.ints[base + RESIDENT_INT.charge] = down;
+    expect(ambulanceCaller(state, down, tick), "with a child by the hand").toBe(-1);
+    state.ints[base + RESIDENT_INT.charge] = NO_PLACE;
+    expect(ambulanceCaller(state, down, tick), "control: alone").toBe(walker);
+    state.ints[base + RESIDENT_INT.birthDay] = Math.floor(tick / TICKS_PER_GAME_DAY) - 8;
+    expect(ambulanceCaller(state, down, tick), "at eight years old").toBe(-1);
   });
 });
 

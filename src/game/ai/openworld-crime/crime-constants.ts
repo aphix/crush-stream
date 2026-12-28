@@ -31,11 +31,9 @@ export const MAX_ROUTE_NODES = 64;
 export const COP_DOWN_SECONDS = 20;
 /** A cop's knock heard this late (s) or later is history: he goes down, but nobody is thrown. */
 export const HEARD_COP_DOWN_LATE_SECONDS = 2;
-/** Paces (m/s): a patrolling cop's walk, a cop's sprint after a suspect, and the sprint a fleeing suspect makes (a drawn share of the span per resident, always slower than the cop). */
+/** Paces (m/s): a patrolling cop's walk and a cop's sprint after a suspect (hers is `runPaceOf`). */
 export const COP_PATROL_SPEED = 1.4;
 export const COP_RUN_SPEED = 4.8;
-export const FLEE_SPEED_MIN = 3.2;
-export const FLEE_SPEED_SPAN = 0.8;
 
 /** A cop sees a suspect within this many metres in a straight line and a runner at a red light within `RED_LIGHT_SIGHT`: the sidewalks' sight lines are short, and the city's walls hold the rest. */
 export const COP_SIGHT = 40;
@@ -43,10 +41,8 @@ export const RED_LIGHT_SIGHT = 60;
 /** The player on foot is held by a cop within this many metres of him while he moves slower than this (m/s): standing, or creeping: the bust hold of a car held slow beside a chasing cop, on foot. */
 export const FOOT_HOLD_REACH = 3;
 export const FOOT_HOLD_SPEED = 1;
-/** A chase of the player on foot that has not held him this long (s) since it began is given up: he got away. */
-export const PLAYER_CHASE_GIVE_UP_SECONDS = 45;
 /** A chase or arrest of a player the host told of this long (s) or more after it happened is history: a peer joining late opens none of it. */
-export const HEARD_FOOT_LATE_SECONDS = PLAYER_CHASE_GIVE_UP_SECONDS;
+export const HEARD_FOOT_LATE_SECONDS = 45;
 /** The player on foot faces the way he last moved at over this speed (m/s); standing still he keeps his last facing. */
 export const FACING_SPEED = 0.3;
 /** A person's eyes stand this high (m) over the ground: a sight line between two people runs at this height, over railings and parked cars, not through a building. */
@@ -58,6 +54,19 @@ export const CROSSING_KERB_SHARE = 0.15;
 export const CROSSING_ALIGNMENT = 0.7;
 /** A cop stops chasing a jaywalker after this long (s): they have walked on and it was only a light. */
 export const JAYWALK_GIVE_UP_SECONDS = 30;
+/** A cop calls out to a suspect this near (m), and cops within `NEAR_COPS_REACH` m of her count as standing there. */
+export const HAIL_REACH = 12;
+export const NEAR_COPS_REACH = 20;
+/** She bolts: the cops about her stand startled this long (s), which is her head start. */
+export const STARTLED_SECONDS = 1;
+/** He stands this far (m) off one who talks back or fights; the talk lasts this long (s), the struggle this long (six blows). */
+export const FACE_GAP = 1.1;
+export const TALK_SECONDS = 6;
+export const STRUGGLE_SECONDS = 3.6;
+/** One who gave up and has had no cop about her this long (s) runs after all. */
+export const LONE_SECONDS = 4;
+/** One who fell over drunk as she ran and lies there this long (s) with no cop come has crept off. */
+export const FALLEN_SECONDS = 20;
 /** A cop this close (m) lays hands on a suspect: an arm's reach plus a shoulder's width. */
 export const BUST_REACH = 1.6;
 /** Seconds the cuffs take (the cuffing clip's length, so the grip and the clip are one number); the arrest is raised when she is let out of the cop's hands: at the cuffs on a map with no police station, else at the station. */
@@ -69,10 +78,14 @@ export const ESCORT_AHEAD_DISTANCE = 12;
 export const ESCORT_ARRIVE = 2;
 /** Led along the street, she is walked to a corner at least this far (m) from where she was cuffed, so the walk away is seen. */
 export const ESCORT_MIN_DISTANCE = 6;
-/** With a police station: she is led to the case's patrol car for at most this long (s), then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway. */
-export const CAR_BOARD_SECONDS = 60;
-export const STATION_ESCORT_SECONDS = 300;
-/** A cop's car this near (m) to where he cuffed her stays put and she is led to it; one farther is called to the kerb nearest her; a cop and his suspect within this many metres of the car's driver's door get in. */
+/** With a police station: the car there, she is led to it for at most this long (s), which is the way to the crossing and back when it stands across the street, then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
+export const CAR_BOARD_SECONDS = 130;
+export const STATION_ESCORT_SECONDS = 600;
+/** Cuffed farther than this (m, straight) from the station's door she rides: about a block and a half, a hundred seconds at the escort's walk. Nearer, they walk. */
+export const RIDE_FROM = 120;
+/** The two wait for a car called to them this long (s): most come within a minute, one that has to go round some blocks and find a space in two. */
+export const CAR_COME_SECONDS = 130;
+/** A police car standing this near (m) to where he cuffed her stays put and she is led to it; one farther is called to the kerb nearest them; a cop and his suspect within `BOARD_REACH` m of the car's driver's door get in. */
 export const HOME_CAR_NEAR = 30;
 export const BOARD_REACH = 0.3;
 /** A cop this far (m) or less from a car's door, or from the way round the car to it, leaves the sidewalk's nodes and walks straight there. */
@@ -88,10 +101,9 @@ export const CAR_STANDING_SPEED = 0.5;
 /** A patrol car with a suspect aboard that has not come to the station in this long (s) stops where it can and lets them out there. */
 export const CONVEY_GIVE_UP_SECONDS = 90;
 
-/** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; each one keeps attacking with this chance (a seeded draw of their fight). */
+/** A cop this close (m) to a fight shouts at it, and the fighters have this many seconds to stop; what each does then is his own will (`willOf`). */
 export const FIGHT_WARN_REACH = 6;
 export const WARN_SECONDS = 2;
-export const RESIST_CHANCE = 0.35;
 
 /** A flight is planned round the cops: a node within this many metres of one is feared (linearly less to nothing at the edge), at the path finder's weight. */
 export const DANGER_RADIUS = 30;
@@ -102,17 +114,22 @@ export const FLEE_REPLAN_STEPS = 10;
 /** A suspect at their hiding place's door (m) is inside; a cop this close (m) to it searches the alley. */
 export const HIDE_ARRIVE = 1;
 export const HIDE_SEARCH_REACH = 3;
-/** A cop at the door finds the hider with this chance (one seeded draw per case); the search is given up after `SEARCH_SECONDS` of hiding, a flight with no hiding place after `FLEE_GIVE_UP_SECONDS`. */
+/** A runner nobody has had in sight for this long (s) may slip indoors; the cops run for where they last saw her once that is `TRAIL_SECONDS` ago. */
+export const UNSEEN_SECONDS = 2;
+export const TRAIL_SECONDS = 4;
+/** The society hears that somebody ran a few seconds late (`EVENT_LEAD_TICKS`): the law does not take her for a free woman before this long (s). */
+export const RAN_HEARD_SECONDS = 9;
+/** A cop at the door finds the hider with this chance (one seeded draw per case); the search is given up after `SEARCH_SECONDS` of hiding, any flight after `FLEE_GIVE_UP_SECONDS`. */
 export const FIND_CHANCE = 0.6;
 export const SEARCH_SECONDS = 25;
-export const FLEE_GIVE_UP_SECONDS = 90;
+export const FLEE_GIVE_UP_SECONDS = 150;
 /** A hiding place must be this much (m) nearer the suspect than the nearest cop to be run for; else the flight takes the farthest street corner from the cops. */
 export const HIDE_LEAD = 5;
 /** The farthest-corner choice caps a cop gap at this many metres and charges this share of a metre of lead per metre run. */
 export const FLEE_GAP_CAP = 200;
 export const FLEE_TRAVEL_WEIGHT = 0.5;
 
-/** Patrol cars at most; one that comes to a scene stops this far (m) from it and its cop steps out; a car chase is given up after this long (s) or when the runner is this far (m) off for `CAR_LOST_SECONDS`. */
+/** Patrol cars a case or a chase calls at most; one that comes to a scene stops `CAR_ARRIVE_DISTANCE` m from it and its cop steps out, and gives up after `SCENE_GIVE_UP_SECONDS`; one on a chase drops out when the runner is `CAR_LOST_DISTANCE` m off for `CAR_LOST_SECONDS`. */
 export const MAX_PATROL_CARS = 2;
 /** Each foot cop has a patrol car of his own, parked at the kerb nearest his beat's start: the cars after the ones a case calls. */
 export const HOME_CARS = PATROL_COPS;
@@ -120,7 +137,31 @@ export const PATROL_SLOTS = MAX_PATROL_CARS + HOME_CARS;
 export const CAR_ARRIVE_DISTANCE = 14;
 /** A patrol car kept off the scene by the people round it has come when it is this near (m). */
 export const CROWD_ARRIVE_DISTANCE = 35;
-export const CAR_CHASE_GIVE_UP_SECONDS = 60;
+export const SCENE_GIVE_UP_SECONDS = 60;
+/** A police car that has driven itself lines up with the street from this far (m) from the scene, so that it ends along the kerb as everybody's does. */
+export const PARK_DISTANCE = 45;
+/** It lines up at this pace (m/s), looking this far (m) down the lane, for at most this long (s); the traffic takes it only with this much lane (m) left before its space (its `REJOIN_LEAD` and `PARK_SWING`), or it would go round the block. */
+export const LINE_UP_SPEED = 8;
+export const LINE_UP_LEAD = 7;
+export const LINE_UP_SECONDS = 12;
+export const LINE_UP_RUN = 16;
+/** One that would come to stand farther than this (m) past the scene drives nearer first, up to `LINE_UP_NOW` m from it: another street, or the other side of this one, may do better. */
+export const LINE_UP_PAST = 12;
+export const LINE_UP_NOW = 20;
+/** A cop gets out of a car slower than this (m/s); one after somebody who has left his car has so long (s) to stop beside it. */
+export const STEP_OUT_SPEED = 3;
+export const STEP_OUT_SECONDS = 5;
+/** A car taken from somebody is looked for this long (s); its owner has told the police of it after so long (s), and then they have so long (s) to get it in sight. */
+export const STOLEN_SECONDS = 180;
+export const STOLEN_TOLD_SECONDS = 20;
+export const STOLEN_SEARCH_SECONDS = 15;
+/** The police in a car see the one they chase this far (m) past nothing solid. */
+export const CAR_SIGHT = 90;
+/** No resident at the wheel is chased longer than this (s). */
+export const DRIVER_CHASE_SECONDS = 180;
+/** A police car standing free within this many metres joins a hunt from where it stands; else one comes from the pool; else one standing within the second. */
+export const ENLIST_NEAR = 150;
+export const ENLIST_FAR = 240;
 export const CAR_LOST_DISTANCE = 220;
 export const CAR_LOST_SECONDS = 10;
 /** A patrol car aims this many seconds ahead of the car it chases (at most). */
@@ -154,6 +195,8 @@ export const CAR_AVOID_SWATH = 2.2;
 export const CAR_AVOID_GAP = 5;
 /** The patrol driver plans its stop behind a car with this deceleration (m/s2): the traffic's own comfortable stop (`STOP_BRAKE`), which the brake's ramp reaches without overshooting the gap. */
 export const CAR_AVOID_DECEL = 3.2;
+/** A police driver sees people this long (s) before he has to brake for them: the pedal's ramp and the car's own pace meanwhile. */
+export const BRAKE_SECONDS = 0.6;
 /** Wanting to stand still under this speed (m/s), the patrol car holds the brake: the race brake's latch does not bite within about 1.5 m/s of its target, so a car would coast on. */
 export const HOLD_BRAKE_SPEED = 2.5;
 /** A patrol car's siren makes a traffic car it is within this many metres of pull over, and stop. */
@@ -164,7 +207,7 @@ export const IMPOUND_SECONDS = 10;
 export const CAR_LINGER_SECONDS = 8;
 
 /** Seeded draw streams: one per kind of choice, so adding one never moves another. */
-export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, flee: 3, find: 4, resist: 5, hothead: 6, patrolPause: 7, fleeCorner: 8 } as const;
+export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11 } as const;
 /** A draw's hash input: the seed's low bits, the stream and the index scaled apart so no two choices share an input. */
 export const DRAW_SEED_MASK = 0xffff;
 export const DRAW_SEED_SCALE = 0.01;

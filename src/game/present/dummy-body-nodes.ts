@@ -1,0 +1,203 @@
+import { abs, atan, cos, exp, float, length, max, min, mix, normalize, select, sin, smoothstep, vec2, vec3 } from "three/tsl";
+import { type Node, VarNode } from "three/webgpu";
+import { asNode, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
+import { MARK, PERSON_LOOK } from "./dummy-person.ts";
+import { LEFT_ARM, HEAD, RIGHT_ARM, LEFT_LEG, RIGHT_FOOT, ROLE } from "./dummy-rig.ts";
+import { HAND_LOOK } from "./hand-close.ts";
+
+/** The node graphs of what makes a body at rest this person's (`closeHandGlsl`, `PERSON_SHAPE`): the hand closed round what it holds, then her weight, strength, years and marks. */
+
+export type Int = Node<"int">;
+export type Vec2 = Node<"vec2">;
+export type Vec4 = Node<"vec4">;
+/** The texel `x` of slot `slot`'s row of the pose texture. */
+export type RowReader = (x: Int | number, slot: Int) => Vec4;
+
+/**
+ * The values a graph reads in more than one branch, each worked out once, in the order held, where `run` stands. A `select` is a branch in WGSL, and what three first meets inside one it works out again in the next:
+ * unheld, the dummies' vertex stage was nine times as long. A screen derivative or a picture must be held too: neither has a value in a branch a quad's lanes split.
+ */
+export class HeldValues {
+  private readonly values: Node[] = [];
+
+  hold<T extends string>(value: Node<T>): Node<T> {
+    const held = new VarNode<T, Node<T>>(value);
+    this.values.push(held);
+    return held;
+  }
+
+  /** `row` with every texel named by number held: the fragment reads the same dozen in most of its branches. */
+  texels(row: RowReader): RowReader {
+    const known = new Map<number, Vec4>();
+    return (x, slot) => {
+      if (typeof x !== "number") return row(x, slot);
+      const texel = known.get(x) ?? this.hold(row(x, slot));
+      known.set(x, texel);
+      return texel;
+    };
+  }
+
+  /** Called in the setup of the stage that reads them, before its first branch. */
+  run(): void {
+    for (const value of this.values) value.toStack();
+  }
+}
+
+/** 1 where `condition` holds, else 0. */
+export const flag = (condition: Node<"bool">): Scalar => select(condition, 1, 0);
+/** `x` times itself: `pow` of a value under 0 is undefined. */
+export const squared = (x: Scalar): Scalar => x.mul(x);
+/** Whether the marks word `word` holds `bit` (`MARK`). */
+export const marked = (word: Int, bit: number): Node<"bool"> => word.bitAnd(bit).notEqual(0);
+/** -1 where her struck eye and wrapped arm are the -x ones, else 1 (`STRUCK_SIDE_GLSL`). */
+export const struckSideOf = (word: Int): Scalar => select(marked(word, PERSON_LOOK.struckLeft), -1, 1);
+
+type Placed = { position: Rgb; normal: Rgb };
+type Build = { woman: Node<"bool">; portly: Node<"bool"> };
+
+/** `dollCloseFinger`: a finger straightened from its loose curl and bent round the thing. */
+function closedFinger(p: Rgb, n: Rgb, knuckle: Vec2, palm: Vec2, grip: Scalar, lean: Vec2): Placed {
+  const { restBend, halfFinger, followsBy } = HAND_LOOK;
+  const curls = p.y.lessThan(knuckle.y);
+  const from = p.x.sub(knuckle.x);
+  const across = vec2(from.add(restBend), knuckle.y.sub(p.y));
+  const curled = select(curls, atan(across.y, across.x), 0);
+  const y = select(curls, knuckle.y.sub(curled.mul(restBend)), p.y);
+  const away = select(curls, length(across).sub(restBend), from);
+  const bend = grip.add(halfFinger);
+  const middle = palm.y.add(lean.y.mul(p.z));
+  const angle = max(0, middle.sub(y).div(bend));
+  const out = bend.add(away);
+  const x = knuckle.x
+    .sub(bend)
+    .add(out.mul(cos(angle)))
+    .add(lean.x.mul(p.z).mul(min(1, angle.div(followsBy))));
+  const turned = angle.sub(curled);
+  return {
+    position: vec3(x, max(y, middle).sub(out.mul(sin(angle))), p.z),
+    normal: vec3(n.x.mul(cos(turned)).add(n.y.mul(sin(turned))), n.y.mul(cos(turned)).sub(n.x.mul(sin(turned))), n.z),
+  };
+}
+
+/** `dollCloseThumb`: the thumb turned across the hand and round the thing on the wrist's side. */
+function closedThumb(p: Rgb, n: Rgb, palm: Vec2, up: Scalar, grip: Scalar, lean: Vec2): Placed {
+  const { thumb, halfThumb } = HAND_LOOK;
+  const along = p.z.sub(thumb.from);
+  const aside = p.x.sub(palm.x.sub(thumb.inward).sub(along.mul(thumb.slantsIn)));
+  const over = p.y.sub(palm.y.add(up).sub(along.mul(thumb.slantsDown)));
+  const turn = min(thumb.turn, along.div(thumb.bend));
+  const straight = along.sub(turn.mul(thumb.bend));
+  const z = sin(turn).mul(thumb.bend).add(thumb.from).add(straight.mul(cos(turn))).add(aside.mul(sin(turn)));
+  const around = float(1).sub(cos(turn)).mul(thumb.bend).add(straight.mul(sin(turn))).sub(aside.mul(cos(turn)));
+  const base = vec2(grip.sub(thumb.inward), up).sub(lean.mul(thumb.from));
+  const lies = grip.add(halfThumb);
+  const away = mix(length(base), lies, turn.div(thumb.turn)).add(over);
+  const angle = atan(base.y, base.x).add(around.div(lies));
+  const share = smoothstep(0, thumb.ease, along);
+  const outward = vec2(cos(angle), sin(angle));
+  const onward = vec2(outward.y.negate(), outward.x);
+  const placed = vec2(palm.x.sub(grip), palm.y).add(lean.mul(z)).add(outward.mul(away));
+  const turned = outward.mul(n.y).add(onward.mul(n.z.mul(sin(turn)).sub(n.x.mul(cos(turn)))));
+  return {
+    position: mix(p, vec3(placed, z), share),
+    normal: normalize(mix(n, vec3(turned, n.z.mul(cos(turn)).add(n.x.mul(sin(turn)))), share)),
+  };
+}
+
+/** `dollCloseHand`: a vertex of the holding hand closed round a thing `radius` m in radius whose axis leans by `lean`; skin that would be inside it lies on it. */
+export function closedHand(held: HeldValues, p: Rgb, n: Rgb, { woman, portly }: Build, radius: Scalar, lean: Vec2): Placed {
+  const { hands, thumb, leastFist, overKnuckles } = HAND_LOOK;
+  const pointOf = (of: "knuckle" | "palm"): Vec2 => held.hold(asNode(select(woman, vec2(...hands.woman[of]), select(portly, vec2(...hands.portly[of]), vec2(...hands.man[of]))), "vec2"));
+  const [knuckle, palm] = [pointOf("knuckle"), pointOf("palm")];
+  const up = select(woman, hands.woman.thumbUp, select(portly, hands.portly.thumbUp, hands.man.thumbUp));
+  const grip = held.hold(max(radius, leastFist));
+  const isThumb = held.hold(p.z.greaterThan(thumb.from).and(p.y.greaterThan(knuckle.y.add(overKnuckles))));
+  const [finger, turned] = [closedFinger(p, n, knuckle, palm, grip, lean), closedThumb(p, n, palm, up, grip, lean)];
+  const position = held.hold(asNode(select(isThumb, turned.position, finger.position), "vec3"));
+  const from = held.hold(asNode(position.xy.sub(vec2(palm.x.sub(grip), palm.y).add(lean.mul(position.z))), "vec2"));
+  const gap = held.hold(length(from));
+  const inside = gap.lessThan(radius).and(gap.greaterThan(0));
+  const pushed = select(inside, position.xy.add(from.mul(radius.div(gap).sub(1))), position.xy);
+  return { position: vec3(pushed, position.z), normal: select(isThumb, turned.normal, finger.normal) };
+}
+
+const bell = (d: Scalar, r: number): Scalar => exp(squared(d).negate().div(r * r));
+/** 1 between `from` and `to`, easing in over the first pair and out over the second. */
+const between = (y: Scalar, [from, full]: readonly [number, number], [last, gone]: readonly [number, number]): Scalar => smoothstep(from, full, y).mul(float(1).sub(smoothstep(last, gone, y)));
+
+/** A vertex of a body at rest: the bones it rides (weight `w` on `b`), its role, how much of it a cast or a bandage is on (null: a pass that draws none). */
+type Vertex = { p: Rgb; n: Rgb; role: Int; a: Int; b: Int; w: Scalar; wrapped: Scalar | null };
+/** Whose body it is, as `personOf` reads her row: weight and strength about the usual build, childhood and old age (0 to 1), her marks. */
+type Person = { dw: Scalar; ds: Scalar; child: Scalar; elder: Scalar; word: Int; woman: Node<"bool"> };
+/** Where a vertex is on the body: how much of it the arms and the legs carry, clear of the armpit, its side and how far out it is. */
+type Spot = { armShare: Scalar; legShare: Scalar; fromArm: Scalar; fromPit: Scalar; side: Scalar; ax: Scalar };
+
+/** The torso thickened about its middle and each leg about its own, the shoulders and chest by strength, the belly and the back's folds by weight. */
+function trunkShaped(p: Rgb, { dw, ds, elder, word, woman }: Person, { legShare, fromArm, fromPit, side, ax }: Spot): Rgb {
+  const { y } = p;
+  const waist = between(y, [0.98, 1.05], [1.1, 1.18]);
+  const girth = p.xz.mul(dw.mul(0.3).mul(float(1).sub(smoothstep(1.36, 1.48, y))).sub(ds.mul(0.08).mul(waist)).mul(fromPit).mul(fromArm));
+  const thigh = vec2(p.x.sub(side.mul(0.09)), p.z).mul(dw.mul(0.46).mul(smoothstep(0.08, 0.6, y)));
+  const level = mix(girth, thigh, legShare);
+  const shoulder = between(y, [1.32, 1.4], [1.46, 1.5]);
+  const chest = between(y, [1.12, 1.22], [1.3, 1.4]);
+  const strong = ds.mul(fromArm);
+  const expecting = select(woman.and(marked(word, MARK.expecting)), 0.035, 0);
+  const heavy = max(0, dw);
+  const belly = heavy.mul(0.06).add(expecting).mul(between(y, [1, 1.12], [1.2, 1.3])).mul(fromArm).mul(float(1).sub(legShare));
+  const folds = heavy.mul(0.02).mul(bell(y.sub(0.84), 0.035).add(bell(y.sub(1), 0.035)).sub(bell(y.sub(0.92), 0.03).mul(1.6)));
+  return vec3(
+    p.x.add(level.x).add(p.x.mul(strong).mul(shoulder.mul(0.12).add(chest.mul(0.24)))),
+    y.sub(elder.mul(0.012).mul(shoulder).mul(smoothstep(0.08, 0.16, ax))),
+    p.z.add(level.y).add(p.z.mul(strong).mul(chest).mul(0.24)).add(select(p.z.greaterThan(0), belly, 0)).add(select(p.z.lessThan(-0.02), folds, 0)),
+  );
+}
+
+/** The arm thickened about its own middle, thinned by age. */
+function armShaped(p: Rgb, { dw, ds, elder }: Person, { fromArm, fromPit, side }: Spot): Rgb {
+  const gain = ds.mul(0.24).add(dw.mul(0.22)).mul(fromArm).mul(fromPit).sub(elder.mul(0.08)).mul(between(p.y, [0.8, 0.9], [1.3, 1.36]));
+  return vec3(p.x.add(p.x.sub(side.mul(0.24)).mul(gain)), p.y, p.z.add(p.z.mul(gain)));
+}
+
+/** How far a head's skin at `p` moves: the sockets, brow ridges, cheeks and jaw of her sex and years. */
+function featuresMoved(p: Rgb, { dw, child, elder, woman }: Person, { side, ax }: Spot): Rgb {
+  const { y } = p;
+  const eye = bell(ax.sub(0.037), 0.02).mul(bell(y.sub(1.62), 0.02));
+  const brow = bell(ax.sub(0.037), 0.03).mul(bell(y.sub(1.64), 0.016));
+  const cheek = bell(ax.sub(0.055), 0.022).mul(bell(y.sub(1.58), 0.02));
+  const jaw = bell(ax.sub(0.055), 0.03).mul(bell(y.sub(1.52), 0.018));
+  const ridge = select(woman, 0.55, 1).mul(elder.mul(0.45).add(1)).mul(brow).mul(0.005);
+  const full = child.mul(1.3).sub(elder.mul(0.8)).add(dw).mul(cheek).mul(0.004);
+  const wide = child.mul(cheek).mul(0.003).add(select(woman, -0.002, 0.003).mul(float(1).sub(elder.mul(0.4))).mul(jaw));
+  return vec3(side.mul(wide), elder.mul(bell(p.x, 0.025)).mul(bell(y.sub(1.51), 0.012)).mul(-0.004), eye.mul(-0.008).add(ridge).add(full));
+}
+
+/** `personOf`: where a rest vertex stands on the body of whoever `row`'s person texel (`person`) says she is. */
+export function personShaped(held: HeldValues, { p, n, role, a, b, w, wrapped }: Vertex, person: Vec4, word: Int, woman: Node<"bool">): Rgb {
+  const who: Person = { dw: held.hold(person.x.sub(0.5)), ds: held.hold(person.y.sub(0.5)), child: held.hold(float(1).sub(smoothstep(6, 18, person.z))), elder: held.hold(smoothstep(65, 85, person.z)), word, woman };
+  const shareOf = (first: number, last: number): Scalar => {
+    const on = (bone: Int): Scalar => flag(bone.greaterThanEqual(first).and(bone.lessThanEqual(last)));
+    return held.hold(mix(on(a), on(b), w));
+  };
+  const ax = held.hold(abs(p.x));
+  const armShare = shareOf(LEFT_ARM, RIGHT_ARM + 1);
+  const headShare = shareOf(HEAD, HEAD);
+  const spot: Spot = {
+    armShare,
+    legShare: shareOf(LEFT_LEG, RIGHT_FOOT),
+    fromArm: held.hold(abs(armShare.sub(0.5)).mul(2)),
+    fromPit: held.hold(smoothstep(0.02, 0.08, length(vec2(ax.sub(0.17), p.y.sub(1.22))))),
+    side: held.hold(select(p.x.lessThan(0), -1, 1)),
+    ax,
+  };
+  const onArm = p.y.greaterThan(0.8).and(length(vec2(ax.sub(0.24), p.z)).lessThan(0.14));
+  let out = held.hold(asNode(select(armShare.lessThan(0.5), trunkShaped(p, who, spot), select(onArm, armShaped(p, who, spot), p)), "vec3"));
+  if (wrapped !== null) out = out.add(n.mul(flag(marked(word, MARK.plaster)).mul(PERSON_LOOK.castThick).mul(wrapped).mul(between(p.y, [0.735, 0.765], [1, 1.03]))));
+  const onHead = headShare.greaterThan(0.35);
+  const neck = flag(onHead.and(p.y.greaterThan(1.4)).and(p.y.lessThan(1.51)).and(ax.lessThan(0.07)));
+  const thick = who.ds.mul(0.22).add(who.dw.mul(0.16)).sub(who.elder.mul(0.16)).add(who.child.mul(0.06)).mul(neck).add(1);
+  out = vec3(out.x.mul(thick), out.y, out.z.mul(thick));
+  const crown = vec3(0, 1.5, 0);
+  out = held.hold(asNode(out.sub(crown).mul(who.child.mul(0.16).mul(flag(onHead.and(p.y.greaterThan(1.48)))).add(1)).add(crown), "vec3"));
+  return asNode(select(headShare.greaterThan(0.99).and(role.equal(ROLE.SKIN)), out.add(featuresMoved(p, who, spot)), out), "vec3");
+}

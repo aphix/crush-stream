@@ -1,0 +1,228 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { diffuseColor, instanceIndex, normalViewGeometry, positionView, positionViewDirection, vec3 } from "three/tsl";
+import { MeshStandardNodeMaterial, type Node } from "three/webgpu";
+import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { must } from "../kernel/must.test-util.ts";
+import { carLookOf, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
+import { applyNodePatches } from "../vehicle/material-seam.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { type DriverLook, driverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
+import { provideDummyNodes } from "./dummy-nodes.ts";
+import { MARK } from "./dummy-person.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
+import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
+import { faceReliefMap, printMap } from "./dummy-texture.ts";
+import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
+import { type NodeValue, valueOf } from "./node-graph.test-util.ts";
+import { PARTS } from "./ragdoll-body.ts";
+import { DummyMesh } from "./ragdoll-mesh.ts";
+import { buildShader, shaderRenderer } from "./wgsl-build.test-util.ts";
+
+stubBrowser();
+
+/** The skin's look is on, as on the high tiers: its share of a point is read through it. */
+const sssBefore = SKIN_SSS.value;
+beforeAll(() => {
+  provideDummyNodes();
+  SKIN_SSS.value = 1;
+});
+afterAll(() => {
+  SKIN_SSS.value = sssBefore;
+});
+
+/** What a pixel spans (m): where the paint is whole, where it goes over into the picture, and down the street. */
+const SPANS = { near: 0.0011, edge: 0.0033, far: 0.006 } as const;
+/** Every point is a metre from the eye, straight ahead, its normal turned a little away. */
+const EYE = { view: [0, 0, 1], normal: [0, 0.6, 0.8] } as const;
+/** The textures by the numbers the GLSL is handed for its samplers. */
+const SAMPLER = { dolls: 0, prints: 1, faceRelief: 2, fabrics: 3, decals: 4 } as const;
+/** A decal's flat texel that paints nothing. */
+const NO_DECAL = [DECAL_FLAT / 255, DECAL_FLAT / 255, 1, 0] as const;
+/** How far apart the two may be: the GLSL prints some of its numbers with five decimals. */
+const OFF = { place: 2e-5, shade: 2e-3 } as const;
+
+const ATTRIBUTES = ["position", "normal", BONES_ATTRIBUTE, KINDS_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE] as const;
+
+type Marks = { weight?: number; strength?: number; drunk?: number; band?: number; spirits?: number; bits?: number };
+
+/** A crowd marks word (`dummy-person.ts`): weight and strength in sixteenths, 8 the usual; the age band, 3 an adult. */
+const marksOf = ({ weight = 8, strength = 8, drunk = 0, band = 3, spirits = 0, bits = 0 }: Marks): number => (weight ^ 8) | ((strength ^ 8) << 4) | (drunk << 8) | ((band ^ 3) << 11) | (spirits << 14) | bits;
+
+const person = (who: number, over: Partial<DriverLook>, marks: Marks): DriverLook => ({ ...driverLook(1, 0), woman: false, who, ...over, marks: marksOf(marks) });
+
+const PEOPLE: Readonly<Record<string, DriverLook>> = {
+  "a drunk woman with a black eye and a bandage": person(11, { woman: true }, { drunk: 6, spirits: 1, bits: MARK.blackEye | MARK.bandage }),
+  "a strong bearded man with his arm in plaster": person(23, {}, { strength: 15, weight: 5, spirits: 2, bits: MARK.plaster }),
+  "an old heavy woman": person(38, { woman: true }, { weight: 15, band: 6 }),
+  "a child": person(52, {}, { band: 1, weight: 4 }),
+  "an old portly man with a black eye": person(67, { portly: true }, { band: 5, bits: MARK.blackEye }),
+  "a woman who is expecting": person(74, { woman: true }, { bits: MARK.expecting }),
+};
+
+/** A texel of a texture that is only read: smooth, and other for each texture, layer and level. */
+const picture = (sampler: number, [u, v]: readonly number[], layer: number, level: number): readonly number[] => [1, 2, 3, 4].map((lane) => 0.5 + 0.5 * Math.sin(u! * 3.1 * lane + v! * 5.7 + layer * 1.3 + level * 0.4 + sampler * lane));
+
+type Lanes = readonly number[];
+const lanes = (value: GlslValue | NodeValue): Lanes => (typeof value === "object" ? (value as Lanes) : [Number(value)]);
+/** The furthest two lanes are apart; a lane that is no number in both (the normal of a corner that has none, made a unit long) is alike. */
+const apart = (a: Lanes, b: Lanes): number => Math.max(...a.map((lane, at) => (Object.is(lane, b[at]) ? 0 : Math.abs(lane - b[at]!))));
+
+/** How far his arms are raised (rad): past where the armpit's corrective has all its share. */
+const RAISED = 1.3;
+
+/** `look` with his arms raised and every other part turned a little, so that blended skin is, his holding hand round a thing whose axis leans. */
+function standing(look: DriverLook): DummyMesh {
+  const mesh = new DummyMesh(1);
+  mesh.dress(0, false, look);
+  const [centre, turn] = [new THREE.Vector3(), new THREE.Quaternion()];
+  for (const [k, { c }] of PARTS.entries()) {
+    const raised = k === LEFT_ARM ? -RAISED : k === RIGHT_ARM ? RAISED : -0.04 * (k % 5);
+    mesh.pose(0, k, centre.fromArray(c), turn.setFromEuler(new THREE.Euler(0.06 * (k % 3), 0.05 * (k % 4), raised)));
+  }
+  mesh.closeHand(0, HELD.cup, new THREE.Vector3(0.25, 0.2, 1).normalize());
+  mesh.eyes(0, 0.25, 0.1);
+  return mesh;
+}
+
+/** The dummies' lit patch alone on a material that reads `mesh`'s pose texture. */
+function patchedMaterial(mesh: DummyMesh): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial();
+  applyDolls(material, mesh["dolls"], true, { value: -1 });
+  return material;
+}
+
+const texelOf = (mesh: DummyMesh, texel: number, row: number): Lanes => Array.from(mesh["rows"].subarray((row * ROW_TEXELS + texel) * 4, (row * ROW_TEXELS + texel + 1) * 4));
+
+/** The patch's two GLSL stages without three's own, run for one vertex and for the point of the skin at it. */
+function glslOf(mesh: DummyMesh, span: () => number) {
+  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <map_fragment>\n}" };
+  const material = patchedMaterial(mesh);
+  Reflect.apply(material.onBeforeCompile, material, [shader]);
+  const read = (sampler: GlslValue, at: GlslValue, level: GlslValue = 0): GlslValue => (sampler === SAMPLER.decals ? NO_DECAL : picture(Number(sampler), lanes(at), lanes(at)[2] ?? 0, Number(level)));
+  const builtins = {
+    texelFetch: (sampler: GlslValue, at: GlslValue) => (sampler === SAMPLER.dolls ? texelOf(mesh, lanes(at)[0]!, lanes(at)[1]!) : NO_DECAL),
+    texture: read,
+    texture2D: read,
+    textureLod: read,
+    fwidth: (value: GlslValue) => (typeof value === "object" ? lanes(value).map(span) : span()),
+    dFdx: () => [span(), 0],
+  };
+  return { vertex: glslProgram(shader.vertexShader, builtins), fragment: glslProgram(shader.fragmentShader, builtins) };
+}
+
+/** What the fragment is handed that is the same at every point. */
+const HANDED = { ...SAMPLER, vViewPosition: EYE.view, vNormal: EYE.normal, diffuseColor: [1, 1, 1, 1], uSkinSss: 1, uViewHidden: -1 };
+const VARYINGS = ["vPrint", "vDollRole", "vDollRegion", "vDollOwn", "vDollColour", "vDollSlot", "vDollWord", "vDollNeckHeight"] as const;
+const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
+
+type Shading = { height: Scalar; roughness: Scalar; env: Scalar };
+type Skin = { position: Rgb; normal: Rgb };
+
+/** The dummies' node graphs as a build of the material leaves them: the skinned vertex, the colour over the map, and the finish. */
+function graphsOf(mesh: DummyMesh): { place: Node; normal: Node; colour: Node; finish: Node } {
+  const material = patchedMaterial(mesh);
+  const node = new MeshStandardNodeMaterial();
+  applyNodePatches(material, node);
+  const look = carLookOf(node);
+  const missing = (): never => {
+    throw new Error("the dummies' patch made no graph");
+  };
+  let colour: Rgb | null = null;
+  // Layers run from the highest rank down: this one is last.
+  look.add(look.mapColours, -1, (value) => (colour = value));
+  buildShader(shaderRenderer(element()), new THREE.InstancedMesh(mesh.geometry, material, 1), node);
+  const [skin, shading] = [look.once<Skin>("doll-skin", missing), look.once<Shading>("doll-shading", missing)];
+  return { place: skin.position, normal: skin.normal, colour: colour ?? missing(), finish: vec3(shading.roughness, shading.env, shading.height) };
+}
+
+/** Works the graphs out at a vertex whose attributes are `held`, a pixel spanning `span` m. */
+function readAt(graph: Node, mesh: DummyMesh, held: Readonly<Record<string, Lanes>>, span: number): Lanes {
+  const samplers = new Map<unknown, number>([[printMap(), SAMPLER.prints], [faceReliefMap(), SAMPLER.faceRelief], [FABRIC_MAP, SAMPLER.fabrics]]);
+  const given = new Map<Node, NodeValue>([[diffuseColor, [1, 1, 1, 1]], [instanceIndex, 0], [positionView, EYE.view.map((lane) => -lane)], [positionViewDirection, EYE.view], [normalViewGeometry, EYE.normal]]);
+  const value = valueOf(graph, (node, work) => {
+    const known = given.get(node);
+    if (known !== undefined) return known;
+    if (node.type === "AttributeNode") return held[String(Reflect.get(node, "_attributeName"))];
+    if (node.type === "MathNode" && Reflect.get(node, "method") === "dFdx") return [span, 0];
+    if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") {
+      const of = work(Reflect.get(node, "aNode") as Node);
+      return typeof of === "object" ? of.map(() => span) : span;
+    }
+    if (node.type !== "TextureNode") return undefined;
+    const map: unknown = Reflect.get(node, "value");
+    if (map === DOLL_LOOK.decals) return NO_DECAL;
+    const [at, layer, level] = ["uvNode", "depthNode", "levelNode"].map((key) => Reflect.get(node, key) as Node | null).map((input) => (input === null ? [0] : lanes(work(input))));
+    if (map === mesh["dolls"]) return texelOf(mesh, at![0]!, at![1]!);
+    const sampler = samplers.get(map);
+    must(sampler !== undefined, "a texture both shaders read");
+    return picture(sampler, at!, layer![0]!, level![0]!);
+  });
+  return lanes(value);
+}
+
+/** Whether a vertex blends the torso with an upper arm, by its `bones`. */
+const isArmpit = ([a, b, w]: Lanes): boolean => a === TORSO && (b === LEFT_ARM || b === RIGHT_ARM) && w! > 0 && w! < 1;
+
+/** The vertices of `mesh`'s slot that are read: one in so many of the face, of the armpits, of the forearms a wrap goes on, of the rest of the body and of what is worn. */
+function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes> }[] {
+  const { geometry } = mesh;
+  const flags = mesh["rows"][FLAGS_AT * 4]!;
+  const [print, kinds, bones] = [geometry.getAttribute(PRINT_ATTRIBUTE), geometry.getAttribute(KINDS_ATTRIBUTE), geometry.getAttribute(BONES_ATTRIBUTE)];
+  const out: { vertex: number; held: Record<string, Lanes> }[] = [];
+  for (let vertex = 0, seen = 0; vertex < print.count; vertex++) {
+    if (!isDrawn(kinds.getY(vertex), flags)) continue;
+    const every = print.getW(vertex) > 0 ? 11 : print.getW(vertex) < 0 ? 47 : isArmpit([bones.getX(vertex), bones.getY(vertex), bones.getZ(vertex)]) ? 13 : vertex < BODY_VERTICES ? 101 : 307;
+    if (seen++ % every !== 0) continue;
+    out.push({ vertex, held: Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))])) });
+  }
+  return out;
+}
+
+/** Both shaders at every sampled point of `look`: the furthest their places, normals, colours and finishes are apart, and how many points the GLSL painted, haired and wrapped near the eye. */
+function compared(look: DriverLook) {
+  const mesh = standing(look);
+  let span = 0;
+  const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
+  const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
+  const seen = { points: 0, armpits: 0, painted: 0, haired: 0, wrapped: 0 };
+  for (const { held } of sampled(mesh)) {
+    const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
+    worst.normal = Math.max(worst.normal, apart(lanes(vertex("objectNormal")!), readAt(graphs.normal, mesh, held, 0)));
+    const handed = { ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, vertex(name)!])) };
+    seen.points++;
+    seen.armpits += Number(isArmpit(held[BONES_ATTRIBUTE]!));
+    for (const [where, across] of Object.entries(SPANS)) {
+      span = across;
+      const drawn = glsl.fragment(handed);
+      worst.colour = Math.max(worst.colour, apart(lanes(drawn("diffuseColor")!).slice(0, 3), readAt(graphs.colour, mesh, held, across)));
+      worst.finish = Math.max(worst.finish, apart(["dollRoughness", "dollEnv", "dollHeight"].map((name) => Number(drawn(name))), readAt(graphs.finish, mesh, held, across)));
+      if (where !== "near") continue;
+      seen.painted += Number(Number(drawn("faceNearness") ?? 0) > 0);
+      seen.haired += Number(Number(drawn("hairOn") ?? 0) > 0.1);
+      seen.wrapped += Number(Number(drawn("wrapOn") ?? 0) > 0.1);
+    }
+  }
+  return { worst, seen };
+}
+
+describe("given people of every kind the crowd draws, their dummies' GLSL run beside their node graph", () => {
+  for (const [who, look] of Object.entries(PEOPLE)) {
+    it(`when ${who} holds something up, then both put each point of the skin and clothes at one place and draw it in one colour, roughness, sheen and relief, near the eye and far`, () => {
+      const { worst, seen } = compared(look);
+      expect(seen.points, "control: points read").toBeGreaterThan(60);
+      expect(1 - Math.cos(RAISED), "control: the arms' raise").toBeGreaterThan(ARMPIT_RAISE_TO);
+      expect(seen.armpits, "control: points of the armpits").toBeGreaterThan(3);
+      expect(seen.painted, "control: points of a painted face").toBeGreaterThan(15);
+      expect(seen.haired, "control: points under painted hair").toBeGreaterThan(0);
+      expect(seen.wrapped > 0, "control: a wrap is drawn on those who wear one").toBe((look.marks! & (MARK.bandage | MARK.plaster)) !== 0);
+      expect(worst.place, "the furthest a vertex is off (m)").toBeLessThan(OFF.place);
+      expect(worst.normal, "the furthest a normal is off").toBeLessThan(OFF.shade);
+      expect(worst.colour, "the furthest a colour is off").toBeLessThan(OFF.shade);
+      expect(worst.finish, "the furthest a roughness, a sheen or a relief is off").toBeLessThan(OFF.shade);
+    });
+  }
+});

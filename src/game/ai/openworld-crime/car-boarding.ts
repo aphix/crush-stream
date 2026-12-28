@@ -4,7 +4,7 @@ import { CAR_DOOR, carDoorOpenness } from "../civilians/civilian-car-door.ts";
 import { BESIDE_COP } from "./crime-constants.ts";
 
 /**
- * A cop and his suspect getting into his car and out of it by its one open door, one at a time. In: he pulls it open and steps back from the car, she goes in past him and over to the far seat, he gets in after her
+ * A cop and his suspect getting into his car and out of it by its one open door, one at a time. In: he pulls it open and steps back from the car, she goes in past him and between the front seats to the far back one, he gets in after her
  * and pulls it shut. Out: he opens it, gets out and steps back, she comes out past him and aside, he shoves it shut. Pure in the seconds since they began, so the law, the drawing and the door read one plan.
  */
 
@@ -20,7 +20,7 @@ const STEPS_BACK = 0.75;
 const IN = { copStands: 0.55, sheGoes: 0.65, sheIn: 1.1, copIsBack: 1.1, copComes: 1.5, copActs: 2.05, copResumes: 0.8 } as const;
 /** A player on foot, who has no clip, is gone from the street through the door this long (s) into the boarding: at the door since `IN.sheIn`, and before his cop is on it. */
 export const PLAYER_IN_SECONDS = 1.4;
-/** Seconds into the getting out: she moves over from the far seat as he leaves the near one, he is on his feet and steps back, she is out and goes aside, he comes to the door and shoves it shut, his clip taken up at `copResumes`. */
+/** Seconds into the getting out: she comes forward from the back seat as he leaves the near front one, he is on his feet and steps back, she is out and goes aside, he comes to the door and shoves it shut, his clip taken up at `copResumes`. */
 const OUT = { sheMoves: 0.9, copStands: 1.5, copIsBack: 2.05, sheIsOut: 2.5, copComes: 2.5, sheIsAside: 2.95, copActs: 3, copResumes: 1.5 } as const;
 
 /** How long each takes the two of them (s). */

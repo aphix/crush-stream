@@ -1,18 +1,25 @@
+import { usesFarDoor } from "./society-cars.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
+import { ACTIVITY, isSittingOrRising } from "./civilian-activity.ts";
+import { STATURE_OF_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
+import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
-import type { CityState } from "./civilian-state.ts";
-import type { ActivityReading, readActivity } from "./society-activity.ts";
+import { drawnAgeOf, type CityState } from "./civilian-state.ts";
+import { ActivityReading, type readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
 /** Where the driver's door of resident `resident`'s car stands (the spot and facing of a person at it, her feet's height there, her seat top's and her soles' on the cabin floor), filled for activity `code` (`ACTIVITY.carIn` or `carOut`); false when she has no car to be at. */
 export type DriverDoors = (resident: number, code: number, out: DoorSpot) => boolean;
+
+/** Where somebody stands on the bonnet of the car parked nearest (x, z), her feet's height there and the way the car faces; false when none stands near. */
+export type Bonnets = (x: number, z: number, out: DoorSpot) => boolean;
 
 /** Fills the crowd's poses from the brain's rows at a crowd time: each resident's spot, facing, walk and what she is doing. */
 export class CrowdPlacing {
@@ -25,9 +32,12 @@ export class CrowdPlacing {
   readonly spurLeft: Float32Array;
   /** 1 for a resident standing at a stoop's door or flinching on its spur: the ones `Stoops.keepOn` holds on the stone. */
   readonly doorStanding: Uint8Array;
+  /** The tick each resident's marks were last read at: they are asked for once a tick, not every frame. */
+  private readonly marksTick: Int32Array;
   private readonly door: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
   private readonly pose = new LegPose();
-  private readonly reading: ActivityReading = { code: ACTIVITY.none, sinceSeconds: 0, leftSeconds: ACTIVITY_OPEN_ENDED, partner: NOT_A_CIVILIAN, surfaceY: 0, speed: 0, walked: 0, placed: false, fixed: false, fromNode: -1, toNode: -1, x: 0, z: 0, yaw: 0 };
+  /** Of the class, not a literal like it: with two shapes of reading V8 boxes the numbers `readActivity` writes into it, for everybody asked about. */
+  private readonly reading = new ActivityReading();
 
   constructor(capacity: number) {
     this.laneWalking = new Uint8Array(capacity);
@@ -35,10 +45,11 @@ export class CrowdPlacing {
     this.wayZ = new Float32Array(capacity);
     this.spurLeft = new Float32Array(capacity);
     this.doorStanding = new Uint8Array(capacity);
+    this.marksTick = new Int32Array(capacity).fill(-1);
   }
 
-  /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `stoops` and `activityReader` are the crowd's. */
-  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, stoops: Stoops | null, activityReader: typeof readActivity): void {
+  /** `poses` and the brain spots of `separation` for crowd time `seconds`; `driverDoors`, `bonnets`, `stoops` and `activityReader` are the crowd's. */
+  fillPoses(seconds: number, state: CityState, poses: CrowdPoses, separation: CrowdSeparation, driverDoors: DriverDoors | null, bonnets: Bonnets | null, stoops: Stoops | null, activityReader: typeof readActivity): void {
     const { ints, floats } = state;
     const { yaw, stride, speed, shown, feetY, surfaceY } = poses;
     const { present, fixed, brainX, brainZ, velocityX, velocityZ } = separation;
@@ -46,9 +57,11 @@ export class CrowdPlacing {
     const reading = this.reading;
     const door = this.door;
     const { nodeX, nodeZ } = state.map.graph;
+    const day = dayOf(Math.floor(seconds * DECISION_HZ), state.startHour);
     for (let resident = 0; resident < state.capacity; resident++) {
       const intBase = resident * RESIDENT_INT_STRIDE;
       shown[resident] = 0;
+      poses.abed[resident] = 0;
       present[resident] = 0;
       poses.onSpur[resident] = 0;
       this.laneWalking[resident] = 0;
@@ -61,6 +74,13 @@ export class CrowdPlacing {
         continue;
       }
       activityReader(state, resident, seconds, reading);
+      if (reading.hidden) continue;
+      const age = drawnAgeOf(state, resident, day);
+      poses.age[resident] = age;
+      if (reading.abed) {
+        this.layAbed(resident, state, poses);
+        continue;
+      }
       const walkSpeed = floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
       const atCar = reading.code === ACTIVITY.carIn || reading.code === ACTIVITY.carOut;
       if (atCar) {
@@ -75,6 +95,7 @@ export class CrowdPlacing {
         feetY[resident] = door.feetY;
         surfaceY[resident] = door.surfaceY;
         poses.floorY[resident] = door.floorY;
+        poses.farDoor[resident] = usesFarDoor(state, resident) ? 1 : 0;
       } else if (reading.placed) {
         brainX[resident] = reading.x;
         brainZ[resident] = reading.z;
@@ -82,7 +103,7 @@ export class CrowdPlacing {
         velocityZ[resident] = 0;
         yaw[resident] = reading.yaw;
         speed[resident] = reading.speed;
-        stride[resident] = reading.walked * STRIDE_RADIANS_PER_METRE;
+        stride[resident] = (reading.walked * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
         if (stoops !== null && reading.fromNode >= 0) {
           poses.onSpur[resident] = stoops.leadsToDoor(reading.fromNode, reading.toNode) ? 1 : 0;
           this.doorStanding[resident] = poses.onSpur[resident] === 1 && !reading.fixed ? 1 : 0;
@@ -111,13 +132,55 @@ export class CrowdPlacing {
         velocityZ[resident] = pose.dirZ * pose.speed;
         yaw[resident] = pose.yaw;
         speed[resident] = Math.abs(pose.speed);
-        stride[resident] = walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE;
+        stride[resident] = (walkSpeed * (seconds - ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ) * STRIDE_RADIANS_PER_METRE) / STATURE_OF_AGE[age]!;
       }
       shown[resident] = 1;
       present[resident] = 1;
       fixed[resident] = reading.fixed || atCar ? 1 : 0;
       this.describe(resident, atCar, state, poses);
+      if (reading.onCar > 0 && bonnets !== null && bonnets(reading.x, reading.z, door)) this.liftOntoCar(resident, poses, separation);
+      const tick = Math.floor(seconds * DECISION_HZ);
+      if (this.marksTick[resident] === tick) continue;
+      this.marksTick[resident] = tick;
+      poses.marks[resident] = marksWord(state, resident, tick);
     }
+  }
+
+  /** Somebody who came out of a car this instant (`isOutOfCar`) is placed beside it at crowd time `seconds`, on ground `groundY`, before the next step places everybody: a body can be stood for her and a strike take her there. */
+  standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivity): void {
+    const reading = this.reading;
+    activityReader(state, resident, seconds, reading);
+    poses.age[resident] = drawnAgeOf(state, resident, dayOf(Math.floor(seconds * DECISION_HZ), state.startHour));
+    this.describe(resident, false, state, poses);
+    poses.x[resident] = reading.x;
+    poses.z[resident] = reading.z;
+    poses.yaw[resident] = reading.yaw;
+    poses.speed[resident] = 0;
+    poses.stride[resident] = 0;
+    poses.feetY[resident] = groundY;
+    poses.shown[resident] = 1;
+  }
+
+  /** Someone asleep, from the reading just taken: drawn in her bed and nowhere in the street's way. */
+  private layAbed(resident: number, state: CityState, poses: CrowdPoses): void {
+    const reading = this.reading;
+    this.describe(resident, false, state, poses);
+    poses.abed[resident] = 1;
+    poses.x[resident] = reading.x;
+    poses.z[resident] = reading.z;
+    poses.yaw[resident] = reading.yaw;
+    poses.speed[resident] = 0;
+    poses.stride[resident] = 0;
+    poses.feetY[resident] = reading.floorY;
+  }
+
+  /** She steps up onto the bonnet `door` has, from the pavement: `ActivityReading.onCar` of the way there. */
+  private liftOntoCar(resident: number, poses: CrowdPoses, separation: CrowdSeparation): void {
+    const { door, reading } = this;
+    separation.brainX[resident] = reading.x + (door.x - reading.x) * reading.onCar;
+    separation.brainZ[resident] = reading.z + (door.z - reading.z) * reading.onCar;
+    poses.feetY[resident] = door.feetY * reading.onCar;
+    if (reading.onCar === 1) poses.yaw[resident] = door.yaw;
   }
 
   /** Once she is placed: who she is and what she is doing, from the reading of her activity just taken. */
@@ -130,7 +193,7 @@ export class CrowdPlacing {
     activityLeft[resident] = reading.leftSeconds;
     partner[resident] = reading.partner;
     if (!atCar) {
-      feetY[resident] = 0;
+      feetY[resident] = reading.feetY;
       surfaceY[resident] = reading.surfaceY;
     }
   }
@@ -140,7 +203,10 @@ export class CrowdPlacing {
 export function liftWalkers(stoops: Stoops | null, poses: CrowdPoses, separation: CrowdSeparation): void {
   if (stoops === null) return;
   const { x, z, feetY, shown, onSpur, activity } = poses;
-  for (let resident = 0; resident < separation.capacity; resident++) if (shown[resident] === 1 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  for (let resident = 0; resident < separation.capacity; resident++) {
+    // Whoever is up somewhere already (in a chair on a roof) stands where her reading has her: no stoop is under her.
+    if (shown[resident] === 1 && feetY[resident] === 0 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  }
 }
 
 /** The residents the overlay moved off the spot `separate` drew (the law's suspects, running or led) are kept out of the stoops like the lane's walkers, unless the overlay marked them `onSpur` (the law's walkers, on the graph: lifted, not moved): the rest still stand where `separate` left them and are not touched. */

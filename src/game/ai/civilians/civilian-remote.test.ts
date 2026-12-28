@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { cityDifference } from "./city-compare.test-util.ts";
+import { packCity } from "./city-snapshot.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, NEVER_TICK, PLAN_LEAD_TICKS, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
@@ -149,6 +151,33 @@ describe("given the brain in a worker thread and the same brain computing in the
   });
 });
 
+describe("given a guest's brain in a worker thread that starts from the city a host packed at tick 1306, with a wreck of tick 1300 in it that has yet to come true", () => {
+  // mutation: sed -i 's/signals, city: copy }, copy === null/signals, city: null }, copy === null/' src/game/ai/civilians/civilian-remote.ts
+  it("when the next 400 ticks are taken, then every answer comes from the worker and is the one the host's brain has", async () => {
+    const from = 1306;
+    const ticks = 400;
+    const host = CivilianRemote.open(noFailure);
+    host.init(SEED, buildFixtureMap(), RESIDENTS);
+    for (let tick = 0; tick < from; tick++) {
+      host.post(tick, eventsAt(tick));
+      host.take(tick);
+    }
+    expect(host.state.events.length, "control: an event waits").toBeGreaterThan(0);
+    usePageWorker(SpyWorker);
+    const guest = CivilianRemote.open(noFailure);
+    expect(guest.init(SEED, buildFixtureMap(), RESIDENTS, false, packCity(host.state, new Float64Array(0))), "the log that came with it").not.toBe(null);
+    for (let tick = from; tick < from + ticks; tick++) {
+      host.post(tick, eventsAt(tick));
+      guest.post(tick, eventsAt(tick));
+    }
+    await SpyWorker.last.whenAnswered(ticks);
+    for (let tick = from; tick < from + ticks; tick++) expect(answerDigest(guest.take(tick)), `answer of tick ${tick}`).toBe(answerDigest(host.take(tick)));
+    expect(guest.usingWorker, "the worker is still at it").toBe(true);
+    expect(guest.traffic.lateAnswers, "answers the main thread did not wait for").toBe(0);
+    expect(cityDifference(host.state, guest.state), "the two cities after it").toBe(null);
+  });
+});
+
 /** The answers a worker would send for ticks 0..`last`, computed on a state of its own. */
 function workersAnswers(last: number): TickAnswer[] {
   const state = createCityState(SEED, map, RESIDENTS);
@@ -276,14 +305,14 @@ describe("given the worker's module loaded against a scripted scope", () => {
   });
 
   it("when it is told the city and the tick to reach, then it answers each tick in order, handing over every buffer of each answer", async () => {
-    await hear({ kind: "init", seed: SEED, playableResidents: RESIDENTS, map, signals: false });
+    await hear({ kind: "init", seed: SEED, playableResidents: RESIDENTS, map, signals: false, city: null });
     await hear({ kind: "plan", tick: 4, events: Float64Array.of(EVENT_KIND.wreck, placeNamed(map, PLACE_NAMES.bodega), 1) });
     const ticks: number[] = [];
     for (const entry of sent) {
       if (entry.message.kind !== "answer") continue;
       const { answer } = entry.message;
       ticks.push(answer.tick);
-      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}`).toBe(6);
+      expect(entry.transfer.length, `buffers handed over with tick ${answer.tick}: rows, ints, floats, paths, closures, signs, fear, litter, dogs, graves`).toBe(10);
       expect(firstMismatch(entry.transfer.map((buffer) => buffer.byteLength), answerBuffers(answer).map((buffer) => buffer.byteLength)), `sizes handed over with tick ${answer.tick}`).toBeUndefined();
     }
     expect(firstMismatch(ticks, [0, 1, 2, 3, 4]), "ticks answered").toBeUndefined();

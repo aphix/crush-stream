@@ -34,7 +34,9 @@ const FOOT_TOP = 0.1;
  * The body's bones, roles and prints, from the man's fit: the three builds share one topology, so a vertex is the same
  * anatomy on each. Neck skin begins where the neck's blend is done, all round: below it the shirt's neckline is the slot's
  * cut (front and back), so it follows the trapezius instead of cutting the mesh's rings in a zigzag. The face is the slot's
- * face print, projected flat from the front.
+ * face print, projected flat from the front; the scalp under the hair has its place on that print too, at no weight, or the whole
+ * picture would be squeezed into the triangles between skin and hair. A print weight under 0 is the forearm's share of a vertex:
+ * where a cast or a bandage goes on.
  */
 function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: number[] } {
   const head = measureHead(fit);
@@ -63,8 +65,8 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
       const [, halfDepth, middleZ] = headAt(head, y);
       const frontness = (z - middleZ) / halfDepth;
       if (y > head.chin + height * scalpHairline(detAtan2(Math.abs(x), z))) kind = y > head.chin + RIM_AT * height ? HAIR : LOCKS;
-      else printed = [0.5 + x / (2 * FACE_HALF_WIDTH), (y - head.chin) / (FACE_SPAN * height), NO_PRINT[2], smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness)];
-    }
+      printed = [0.5 + x / (2 * FACE_HALF_WIDTH), (y - head.chin) / (FACE_SPAN * height), NO_PRINT[2], kind === SKIN ? smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness) : 0];
+    } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], -fit.elbowWeight[i]!];
     roleKind.push(kind, EVERY_BUILD);
     print.push(...printed);
   }

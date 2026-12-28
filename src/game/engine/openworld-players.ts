@@ -2,11 +2,11 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
-import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, heldOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
-import { blankStrike, fell, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, footing, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PART_SLOTS } from "../vehicle/part-state.ts";
@@ -48,8 +48,8 @@ function lookHash(look: DriverLook): number {
   return (Math.imul(h, 31) + (look.tie ?? -1)) | 0;
 }
 
-/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, and how he holds a cup (`CrowdPoses.cup`). */
-export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; cup: number };
+/** This machine's own player drawn as a figure of the crowd in his walker's place: his spot, facing, stride and pace, the ground under his feet, the seat or counter top (world y), his clip with its second and the seconds it has `left`, what is in his hand (`HELD`) and how far through a use of it he is (`CrowdPoses.use`). */
+export type FigurePose = { x: number; z: number; yaw: number; stride: number; speed: number; feetY: number; surfaceY: number; activity: number; clock: number; left: number; held: number; use: number };
 
 /** What a guest's own walker is told (`obey`): the engine's ports to knock it, to stagger it and to drag it. */
 type OwnWalkerPorts = { knockWalker(vx: number, vy: number, vz: number): boolean; staggerWalker(dirX: number, dirZ: number): void; dragWalker(t: BodyMotion): void };
@@ -91,7 +91,7 @@ export class OpenWorldPlayers {
   private ownShots = 0;
   private readonly ownFar = new Float32Array(3);
   /** Host: per guest, the arms byte and the far end of his latest shot (m) as his machine last sent them. */
-  private readonly footArms = new Uint8Array(MAX_CARS);
+  private readonly footArms = new Uint16Array(MAX_CARS);
   private readonly footFar = new Float32Array(3 * MAX_CARS);
   /** This machine's own player and, on the host, each guest as his machine last sent it: what he does (`DOING`) and at which seat, animal or place. */
   private readonly saysDoing = new Uint8Array(MAX_CARS);
@@ -112,7 +112,7 @@ export class OpenWorldPlayers {
   readonly figured = new Uint8Array(MAX_CARS);
   readonly armsPlace: BodyMotion[] = Array.from({ length: MAX_CARS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }));
   /** One sight-field player a car: where its walker is drawn. */
-  private readonly sights: { group: { position: { x: number; z: number } } }[] = Array.from({ length: MAX_CARS }, () => ({ group: { position: { x: 0, z: 0 } } }));
+  private readonly sights: { group: { position: { x: number; y: number; z: number } } }[] = Array.from({ length: MAX_CARS }, () => ({ group: { position: { x: 0, y: 0, z: 0 } } }));
   private readonly capacity: number;
 
   constructor(capacity: number) {
@@ -139,7 +139,8 @@ export class OpenWorldPlayers {
     poses.activity[car] = figure.activity;
     poses.activityClock[car] = figure.clock;
     poses.activityLeft[car] = figure.left;
-    poses.cup[car] = figure.cup;
+    poses.held[car] = figure.held;
+    poses.use[car] = figure.use;
   }
 
   /** Host: guest `car`'s walker as his machine sent it, heard at wall second `now`. */
@@ -253,8 +254,9 @@ export class OpenWorldPlayers {
       this.movedTo(car, crowdSeconds);
       const ground = activeGround().heightAt(_place.x, _place.z, _place.y);
       if (ground === NO_FLOOR) continue;
+      const feet = footing(_place.y, ground);
       for (let i = 0; i < cars.length; i++) {
-        const by = runDownBy(cars[i]!, _place.x, _place.z, ground, PART_SLOTS);
+        const by = runDownBy(cars[i]!, _place.x, _place.z, feet, PART_SLOTS);
         if (by === RUN_DOWN.no) continue;
         if (by === RUN_DOWN.byPart) {
           const own = this.motion[car]!;
@@ -349,13 +351,13 @@ export class OpenWorldPlayers {
     return at;
   }
 
-  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` is a body the crowd steps round, never a shove. */
-  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number): void {
+  /** Every machine, before the crowd steps: every player of `frame` but car `ownCar` and whoever `isOverStreet` is a body the crowd steps round, never a shove. */
+  feed(frame: BodyFrame | null, walkers: CrowdWalkers, ownCar: number, crowdSeconds: number, isOverStreet: (x: number, y: number, z: number) => boolean): void {
     if (frame === null) return;
     for (let at = 0; at < frame.count; at++) {
       if (frame.kind[at] !== BODY_KIND.player || frame.id[at] === ownCar) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
-      walkers.addBody(_target.x, _target.z, _target.vx, _target.vz);
+      if (!isOverStreet(_target.x, _target.y, _target.z)) walkers.addBody(_target.x, _target.z, _target.vx, _target.vz, frame.id[at]);
     }
   }
 
@@ -387,9 +389,9 @@ export class OpenWorldPlayers {
     }
   }
 
-  /** This machine's player holds weapon slot `slot` (`WEAPON_ORDER` of the arms) from now on. */
-  setOwnWeapon(slot: number): void {
-    this.ownWeapon = slot;
+  /** This machine's player holds thing `held` (`HELD`) from now on. */
+  setOwnWeapon(held: number): void {
+    this.ownWeapon = held;
   }
 
   /** This machine's player took a sip: his counter steps, as a shot's does. */
@@ -399,7 +401,12 @@ export class OpenWorldPlayers {
 
   /** This machine's player fired: his shot counter steps (it wraps) and the far end of his tracer is (x, y, z). */
   noteShot(x: number, y: number, z: number): void {
-    this.ownShots = (this.ownShots + 1) & SHOT_COUNT_MASK;
+    this.noteSip();
+    this.noteSpot(x, y, z);
+  }
+
+  /** Where this machine's player last put something, or took it from. */
+  noteSpot(x: number, y: number, z: number): void {
     this.ownFar[0] = x;
     this.ownFar[1] = y;
     this.ownFar[2] = z;
@@ -414,12 +421,18 @@ export class OpenWorldPlayers {
       if (frame.kind[at] !== BODY_KIND.player || car === ownCar || car >= MAX_CARS) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, this.armsPlace[car]!);
       this.armsSeen[car] = 1;
-      this.armsWeapon[car] = weaponOfArms(frame.arms[at]!);
+      this.armsWeapon[car] = heldOfArms(frame.arms[at]!);
       this.armsShots[car] = shotsOfArms(frame.arms[at]!);
       this.doing[car] = doingOf(frame.activity[at]!);
       this.doingAt[car] = frame.target[at]!;
       for (let axis = 0; axis < 3; axis++) this.armsFar[3 * car + axis] = frame.armsFar[3 * at + axis]!;
     }
+  }
+
+  /** Every machine: some other player on foot stands or climbs more than `height` m up. */
+  anyAbove(height: number): boolean {
+    for (let car = 0; car < MAX_CARS; car++) if (this.armsSeen[car] === 1 && this.armsPlace[car]!.y > height) return true;
+    return false;
   }
 
   /** Guest: the first hook end player `car` holds, as `frame` has it, into `out`; false when his record says he holds none. */
@@ -461,6 +474,7 @@ export class OpenWorldPlayers {
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
       const sight = this.sights[frame.id[at]!]!;
       sight.group.position.x = _target.x;
+      sight.group.position.y = _target.y;
       sight.group.position.z = _target.z;
       out[count++] = sight;
     }

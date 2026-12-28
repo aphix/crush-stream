@@ -1,4 +1,4 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { blankStrike, fell, felled, type FigureStrike } from "../../scenes/figure-strike.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { activeGround } from "../../world/ground.ts";
@@ -6,6 +6,7 @@ import { EVENT_KIND, EVENT_TRIPLE } from "./civilian-constants.ts";
 import { HEARD_KNOCK_LATE_SECONDS, HEARD_KNOCK_QUEUE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
+import { isOutOfCar } from "./out-of-car.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
 /** Where a throw of `resident` starts at (x, z): the stoop step she was last drawn on (`feetY`, a world height), the ground's where it is higher, as the bodies read it, so she is not thrown from inside the steps. */
@@ -61,7 +62,16 @@ export class HeardKnocks {
         struck.push(felledBy(poses, resident, by, blankStrike()));
         continue;
       }
-      if (!legPose(state, resident, at, this.pose)) continue;
+      if (isOutOfCar(state, resident, at)) {
+        this.pose.x = state.outOfCars.x[resident]!;
+        this.pose.z = state.outOfCars.z[resident]!;
+      } else if (!legPose(state, resident, at, this.pose)) {
+        // Run down where she stood (at a grave, on a stoop): from where she was last drawn, the way she faced.
+        this.pose.x = poses.x[resident]!;
+        this.pose.z = poses.z[resident]!;
+        this.pose.dirX = detSin(poses.yaw[resident]!);
+        this.pose.dirZ = detCos(poses.yaw[resident]!);
+      }
       let nearest = -1;
       let nearestDistance = Infinity;
       for (let carIndex = 0; carIndex < cars.length; carIndex++) {

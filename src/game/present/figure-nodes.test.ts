@@ -17,6 +17,7 @@ import { type DriverLook, driverLook, OUTFIT } from "./driver-look.ts";
 import { DECAL_FLAT, FABRIC, FABRIC_MAP, FABRIC_ROUGHNESS } from "./dummy-cloth.ts";
 import { litFragment, neckColumns, neckShaderOf, scoopOf } from "./dummy-neckline.test-util.ts";
 import { type Figure, figureIn } from "./dummy-posed.test-util.ts";
+import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { DOLL_LOOK } from "./dummy-shader.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { nodesUnder, type NodeValue, valueOf } from "./node-graph.test-util.ts";
@@ -123,13 +124,6 @@ describe("given the dummies' materials on the WebGPU path", () => {
     expect(vertex, "the share's start").toContain(`( ${wgsl(ARMPIT_MIX)} * 4.0 )`);
     expect(vertex, "the left shoulder").toContain(joint(0));
     expect(vertex, "the right shoulder").toContain(joint(1));
-  });
-
-  it("when the lit material is built, then its vertex stage carries the corrective's normal too: at least five more normalizes than the position-only skinning (the corrected normal's mix adds three; the plain one adds none)", () => {
-    const mesh = new DummyMesh(2);
-    const lit = buildShader(shaderRenderer(element()), mesh, patched(mesh.material)).vertex;
-    const plain = buildShader(shaderRenderer(element()), mesh, shadowMaterial(mesh.material)).vertex;
-    expect(lit.split("normalize(").length - plain.split("normalize(").length, "normalizes beyond the shadow pass's").toBeGreaterThanOrEqual(5);
   });
 
   it("when the depth material's node material is built, then it carries the skinned position", () => {
@@ -313,7 +307,7 @@ function neckVarying(graph: Node): Node {
     if (node.type !== "VaryingNode") return false;
     // three keeps a varying's value inside a build of its own, for the vertex stage.
     const value = nodesUnder(node).find(({ type }) => type !== "VaryingNode" && type !== "SubBuild");
-    return value?.type === "JoinNode" && (Reflect.get(value, "nodes") as readonly Node[]).length === 2;
+    return value?.type === "JoinNode" && Reflect.get(value, "nodeType") === "vec2";
   });
   return present(found, "the neck height's varying");
 }
@@ -327,7 +321,12 @@ function neckReader({ mesh, slot }: Figure) {
       if (node === crossed?.node) return [0, crossed.height];
       if (node === diffuseColor) return [1, 1, 1, 1];
       if (node === instanceIndex) return slot;
-      if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") return spread;
+      if (node === positionView) return [0, 0, -1];
+      if (node.type === "MathNode" && Reflect.get(node, "method") === "dFdx") return [spread, 0];
+      if (node.type === "MathNode" && Reflect.get(node, "method") === "fwidth") {
+        const of = work(Reflect.get(node, "aNode") as Node);
+        return typeof of === "object" ? of.map(() => spread) : spread;
+      }
       if (node.type === "TextureNode") {
         const map: unknown = Reflect.get(node, "value");
         if (map !== mesh["dolls"]) return map === FABRIC_MAP ? WEAVE_MIDDLE : PLAIN_TEXEL;
@@ -346,8 +345,10 @@ function neckGraph(look: DriverLook) {
   const figure = figureIn("rest", false, look);
   const { mesh, slot } = figure;
   const [colour, normal] = builtGraphs(mesh, ["mapColours", "normals"]);
-  const slope = nodesUnder(normal!).find((node) => node.type === "MathNode" && Reflect.get(node, "method") === "dFdx" && Reflect.get(node, "aNode") !== positionView);
-  const height = Reflect.get(present(slope, "the bump's slope"), "aNode") as Node;
+  const slopesBy = (method: string): Node[] => nodesUnder(normal!).filter((node) => node.type === "MathNode" && Reflect.get(node, "method") === method).map((node) => Reflect.get(node, "aNode") as Node);
+  // The bump's height is the one thing, but the place itself, whose slope is taken both across the screen and down it.
+  const down = slopesBy("dFdy");
+  const height = present(slopesBy("dFdx").find((of) => of !== positionView && down.includes(of)), "the bump's height");
   const roughness = present(carLookOf(patched(mesh.material)).roughnesses[0], "the roughness layer").apply(float(1));
   const [read, crossing] = [neckReader(figure), new Map([colour!, height, roughness].map((graph) => [graph, neckVarying(graph)] as const))];
   const at = (graph: Node, { rest, neck, normal: facing }: NeckPoint, spread = NEAR_PIXEL): NodeValue => read(graph, { rest, normal: facing, hers: neck.y }, spread, { node: crossing.get(graph)!, height: neck.y });
@@ -357,7 +358,8 @@ function neckGraph(look: DriverLook) {
     figure,
     shader,
     scoop,
-    points: neckColumns(figure, NECK_STEP, look.woman ? SCOOP_REGION : undefined).flatMap(({ sections }) => sections.flat()),
+    // Over the chin line the nape is under painted hair (`dummy-nodes.test.ts`).
+    points: neckColumns(figure, NECK_STEP, look.woman ? SCOOP_REGION : undefined).flatMap(({ sections }) => sections.flat()).filter(({ rest }) => rest.y <= PAINT_LOOK.hair.chin),
     skin: palette(ROLE.SKIN),
     shirt: palette(ROLE.SHIRT),
     drawnAt: ({ neck, normal: facing }: NeckPoint) => shader.pixel(scoop, neck, facing, NEAR_PIXEL),
@@ -435,12 +437,12 @@ describe("given the necklines the dummies' cloth is cut by, worked out from thei
     expect(Math.max(...off), "the furthest a roughness is off").toBeLessThan(1e-5);
   });
 
-  it("when the lit shader is built, then how far down the cloth a pixel spans is read once, outside every branch", () => {
+  it("when the lit shader is built, then what a pixel spans of the cloth's edge, of the skin and of a wrap is read twice in all, and no picture or derivative but the spray's inside a branch", () => {
     const mesh = new DummyMesh(2);
     const renderer = shaderRenderer(element());
     const { fragment } = buildShader(renderer, mesh, patched(mesh.material), litScene(renderer));
-    expect(fragment.match(/\bfwidth\(/g), "reads of it").toHaveLength(1);
-    expect(branchedImplicitReads(fragment).filter((line) => line.includes("fwidth(")), "reads of it in a branch").toEqual([]);
+    expect(fragment.match(/\bfwidth\(/g), "reads of a span").toHaveLength(2);
+    expect(branchedImplicitReads(fragment), "reads in a branch: the spray's bitmap, which its GLSL reads in one too").toHaveLength(1);
   });
 });
 

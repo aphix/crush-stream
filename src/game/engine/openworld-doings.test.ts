@@ -1,12 +1,15 @@
-import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, CUP_SLOT, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
-import { Cups } from "../present/hand-items.ts";
-import { RemoteCups } from "./engine-remote-cups.ts";
+import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { raisedAt } from "../present/hand-grips.ts";
+import { LADDER } from "../world/openworld/openworld-roofs.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { WAY } from "../world/openworld/walk-graph.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { likesHand, OpenWorldDoings, PET_S } from "./openworld-doings.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
 
@@ -20,9 +23,11 @@ const BODY_SLOT = 5;
 const STANDS = { x: 0, z: 0.8 };
 const SEATS = Float64Array.of(0, 0, 0, 0.48, 0, 0.3, 0, 0.8, -1);
 const COUNTER = [0, 1.5, 0, 1.1];
-const HAND = new THREE.Vector3(0.2, 1.1, 1.1);
 
-type Says = { doing?: number; target?: number; slot?: number; shots?: number };
+/** A ladder on a wall at z 1.32, the climber's line through where he stands. */
+const LADDER_WAY: WayUp = { roof: 0, place: 0, kind: WAY.ladder, x: STANDS.x, z: STANDS.z + LADDER.climber, outX: 0, outZ: -1, sideX: 1, sideZ: 0, foot: 0, top: 9, landings: [], topX: 0, topZ: 2 };
+
+type Says = { doing?: number; target?: number; slot?: number; shots?: number; y?: number };
 
 /** One other player as this machine reads him, and what drawing his doings asked of the world. */
 function watched() {
@@ -31,8 +36,11 @@ function watched() {
   const pets: { animal: number; seconds: number }[] = [];
   const veiled = new Set<number>();
   const body = { slot: -1 };
+  /** The leap his body was last told of (-1: none). */
+  const told = { leap: -1 };
   const doings = new OpenWorldDoings({
     players,
+    ways: () => [LADDER_WAY],
     seats: () => SEATS,
     animalAt: (civilian, out) => {
       Object.assign(out, { x: 0, z: 1.2, dog: true });
@@ -41,15 +49,16 @@ function watched() {
     counterAt: (place) => (place === SHOP ? COUNTER : undefined),
     crowdSeconds: () => 0,
     slotOf: () => body.slot,
-    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), holdCup: () => {} },
+    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), leap: (_slot, _to, word) => void (told.leap = word) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
+    feed: () => {},
   });
   /** A frame in which his record says `says` (null: he is in a car). */
   const draw = (says: Says | null): void => {
     clearBodyFrame(frame);
     if (says !== null) {
       const at = addBodyRecord(frame, BODY_KIND.player, CAR, BODY_POSTURE.stand);
-      frame.pos.set([STANDS.x, 1, STANDS.z], 3 * at);
+      frame.pos.set([STANDS.x, says.y ?? 1, STANDS.z], 3 * at);
       frame.heading[at] = Math.PI;
       frame.activity[at] = says.doing ?? DOING.none;
       frame.target[at] = says.target ?? 0;
@@ -63,8 +72,8 @@ function watched() {
     for (let f = 0; f < Math.round(seconds / FRAME); f++) draw(says);
   };
   const { poses } = players;
-  const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, cup: poses.cup[CAR]! });
-  return { players, doings, pets, veiled, body, draw, run, seen };
+  const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, held: poses.held[CAR]!, raised: raisedAt(poses.use[CAR]!) });
+  return { players, doings, pets, veiled, body, told, draw, run, seen };
 }
 
 const SITS = { doing: DOING.sit, target: 0 };
@@ -96,6 +105,17 @@ describe("given another player whose record says he sits on a street seat", () =
     expect(w.veiled.size, "bodies not drawn").toBe(0);
   });
 
+  // mutation: sed -i 's/players.doing\[car\] === DOING.leap \&\& place/false \&\& place/' src/game/engine/openworld-doings.ts
+  it("when his record says he is in a leap, then his body is told which and stays the one drawn, and is told when he is down", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(FRAME, { doing: DOING.leap, target: 4321 });
+    expect(w.told.leap, "in the air").toBe(4321);
+    expect(fieldOff({ figure: w.seen().shown, bodiesNotDrawn: w.veiled.size }, { figure: false, bodiesNotDrawn: 0 }), "what is drawn").toBeUndefined();
+    w.run(FRAME, {});
+    expect(w.told.leap, "on his feet").toBe(-1);
+  });
+
   it("when his body is stood again in the same slot while he sits, then that body is not drawn either", () => {
     const w = watched();
     w.body.slot = BODY_SLOT;
@@ -115,6 +135,22 @@ describe("given another player whose record says he sits on a street seat", () =
     }
     w.run(FRAME, {});
     expect(w.doings.takes(0), "on his feet").toBe(false);
+  });
+});
+
+describe("given another player whose record says he is on a ladder", () => {
+  // mutation: sed -i 's/^    this.figures\[car\]!.hang(this.world.ways()\[way\]!, place.x, place.y - TORSO_ABOVE_FEET/    this.figures[car]!.hang(this.world.ways()[way]!, place.x, 0/' src/game/engine/openworld-doings.ts
+  it("when he is five metres up it, then he is drawn climbing with his feet at that height, and higher as his record rises; and one that is not near him is refused", () => {
+    const w = watched();
+    const { poses } = w.players;
+    w.run(FRAME, { doing: DOING.climb, target: 0, y: 5 + TORSO_ABOVE_FEET });
+    expect(w.seen().activity, "his clip").toBe(ACTIVITY.climb);
+    expect(poses.feetY[CAR], "his feet (m)").toBeCloseTo(5, 4);
+    const clock = poses.activityClock[CAR]!;
+    w.run(FRAME, { doing: DOING.climb, target: 0, y: 5.3 + TORSO_ABOVE_FEET });
+    expect(poses.feetY[CAR], "his feet a rung higher (m)").toBeCloseTo(5.3, 4);
+    expect(poses.activityClock[CAR]! - clock, "turns of the climb in a rung").toBeCloseTo(0.5, 3);
+    expect(w.doings.fits(DOING.climb, 0, STANDS.x + 30, STANDS.z), "a ladder 30 m from him").toBe(false);
   });
 });
 
@@ -155,55 +191,34 @@ describe("given another player who pets a dog", () => {
     expect(w.seen().shown, "drawn as a figure").toBe(false);
   });
 
-  it("when a hand is offered at any time, then a dog always likes it, and a cat at some times and not at others", () => {
+  // mutation: sed -i 's/ || heldItem(held).use === "eat"//' src/game/engine/openworld-doings.ts
+  it("when a hand is offered at any time, then a dog always likes it, and a cat at some times and not at others, but always one with food in it", () => {
     const times = Array.from({ length: 20 }, (_, at) => at * 15);
-    expect(times.every((seconds) => likesHand(true, DOG, seconds)), "the dog").toBe(true);
-    const liked = times.filter((seconds) => likesHand(false, DOG, seconds)).length;
+    expect(times.every((seconds) => likesHand(true, DOG, seconds, HELD.none)), "the dog").toBe(true);
+    expect(times.every((seconds) => likesHand(false, DOG, seconds, HELD.takeaway)), "the cat, fed").toBe(true);
+    const liked = times.filter((seconds) => likesHand(false, DOG, seconds, HELD.none)).length;
     expect(liked, "times of 20 the cat likes it").toBeGreaterThan(10);
     expect(liked, "times of 20 the cat likes it").toBeLessThan(17);
   });
 });
 
 describe("given another player with a coffee cup", () => {
-  /** His cup drawn at `HAND`, frame by frame. */
-  function drinking() {
-    const w = watched();
-    const cups = new Cups();
-    const remote = new RemoteCups(cups, (_car, out) => out.copy(HAND) === out);
-    const run = (seconds: number, says: Says | null): void => {
-      for (let f = 0; f < Math.round(seconds / FRAME); f++) {
-        w.draw(says);
-        remote.frame(w.doings);
-      }
-    };
-    run(1, { slot: CUP_SLOT, shots: 4 });
-    return { w, cups, run };
-  }
-
   it("when his sip counter steps, then the cup goes to his mouth once and comes down again", () => {
-    const { w, cups, run } = drinking();
-    expect(cups.carried.count, "cups in the others' hands").toBe(1);
-    expect(w.seen().cup, "held, not raised").toBeCloseTo(1, 5);
-    run(0.6, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().cup, "at his mouth").toBeGreaterThan(1.9);
-    run(1.5, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().cup, "down again").toBeCloseTo(1, 5);
-  });
-
-  it("when he lets go of it on foot, then it falls from his hand; when he gets into a car with it, it does not", () => {
-    const { cups, run } = drinking();
-    run(FRAME, null);
-    expect([cups.carried.count, cups.dropped.count], "in the car: carried and dropped").toEqual([0, 0]);
-    run(FRAME, { slot: CUP_SLOT, shots: 4 });
-    run(FRAME, {});
-    expect([cups.carried.count, cups.dropped.count], "let go: carried and dropped").toEqual([0, 1]);
+    const { run, seen } = watched();
+    run(1, { slot: HELD.cup, shots: 4 });
+    expect(seen().held, "in his hand").toBe(HELD.cup);
+    expect(seen().raised, "held, not raised").toBe(0);
+    run(0.6, { slot: HELD.cup, shots: 5 });
+    expect(seen().raised, "at his mouth").toBeGreaterThan(0.9);
+    run(1.5, { slot: HELD.cup, shots: 5 });
+    expect(seen().raised, "down again").toBe(0);
   });
 });
 
 describe("given another player seated with a cup", () => {
   it("when 600 frames are drawn, then they allocate under 8 KB", () => {
     const w = watched();
-    const says = { ...SITS, slot: CUP_SLOT };
+    const says = { ...SITS, slot: HELD.cup };
     w.run(2, says);
     const frames = (): void => {
       for (let f = 0; f < 600; f++) w.doings.frame(FRAME);

@@ -1,0 +1,134 @@
+import { hypot2 } from "../../kernel/physics-core.js";
+import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { FLAG, HOME_CAPACITY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { ageOf, commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
+import { SIGN } from "./feed-shown.ts";
+import { raiseSign } from "./feed-signs.ts";
+import { moveCarHome } from "./society-cars.ts";
+import { releaseSeat } from "./society-seats.ts";
+
+/** Two sleepers this near (m) lie in one double bed. */
+const BED_MATE_REACH = 0.8;
+/** The beds of the home being looked at that somebody has: no home has more than four upper floors of six. */
+const TAKEN = new Uint8Array(64);
+
+function intAt(state: CityState, resident: number, field: number): number {
+  return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Whether `resident` mourns someone of the family now. */
+export function isMourning(state: CityState, resident: number, tick: number): boolean {
+  return tick < intAt(state, resident, RESIDENT_INT.mournUntil);
+}
+
+/** Whether `resident` is expecting a baby. */
+export function isExpecting(state: CityState, resident: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.expecting) !== NO_PLACE;
+}
+
+/** The other place of the double bed that place `at` is in, or -1 in a single one. */
+function mateOf(beds: Float32Array, at: number): number {
+  for (const other of [at - 1, at + 1]) {
+    if (other < 0 || other * BED_STRIDE >= beds.length || beds[other * BED_STRIDE + 4] !== beds[at * BED_STRIDE + 4]) continue;
+    if (hypot2(beds[other * BED_STRIDE]! - beds[at * BED_STRIDE]!, beds[other * BED_STRIDE + 1]! - beds[at * BED_STRIDE + 1]!) < BED_MATE_REACH) return other;
+  }
+  return -1;
+}
+
+/** Gives `resident` a place in her home's beds, hers until she moves: beside her partner, else a bed nobody has, else the first free place; none where the home has no beds or they are all taken. */
+export function claimBed(state: CityState, resident: number): void {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const home = state.ints[row + RESIDENT_INT.home]!;
+  state.ints[row + RESIDENT_INT.bed] = NO_SEAT;
+  const beds = home === NO_PLACE ? undefined : state.map.places[home]!.beds;
+  if (beds === undefined) return;
+  const count = beds.length / BED_STRIDE;
+  TAKEN.fill(0);
+  let besidePartner = -1;
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === resident || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.home) !== home) continue;
+    const bed = intAt(state, other, RESIDENT_INT.bed);
+    if (bed === NO_SEAT || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person) continue;
+    TAKEN[bed] = 1;
+    if (state.ints[row + RESIDENT_INT.partner] === other) besidePartner = mateOf(beds, bed);
+  }
+  let first = besidePartner !== -1 && TAKEN[besidePartner] === 0 ? besidePartner : -1;
+  for (let bed = 0; bed < count && first === -1; bed++) {
+    const mate = mateOf(beds, bed);
+    if (TAKEN[bed] === 0 && (mate === -1 || TAKEN[mate] === 0)) first = bed;
+  }
+  for (let bed = 0; bed < count && first === -1; bed++) if (TAKEN[bed] === 0) first = bed;
+  state.ints[row + RESIDENT_INT.bed] = first;
+}
+
+/** `resident` lives at `home` from now on: the headcounts, her car and her bed follow, and if she is at the old home she is at the new one. */
+export function moveHome(state: CityState, resident: number, home: number, tick: number): void {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const { ints } = state;
+  const old = ints[row + RESIDENT_INT.home]!;
+  retractResident(state, resident);
+  if (state.occupants[old] === 0) raiseSign(state, old, SIGN.forRent, tick);
+  moveCarHome(state, resident, old, home, tick);
+  ints[row + RESIDENT_INT.home] = home;
+  commitResident(state, resident);
+  claimBed(state, resident);
+  if (ints[row + RESIDENT_INT.place] === old && tick >= ints[row + RESIDENT_INT.arriveTick]!) {
+    releaseSeat(state, resident);
+    ints[row + RESIDENT_INT.place] = home;
+    ints[row + RESIDENT_INT.fromPlace] = home;
+    ints[row + RESIDENT_INT.pathCount] = 0;
+    ints[row + RESIDENT_INT.legPurpose] = NEED.rest;
+    ints[row + RESIDENT_INT.leftSpot] = NO_SEAT;
+  }
+  markDirty(state, resident);
+}
+
+/** The others who live with `resident` and are of age (`grownUp`), or under it. */
+function housemates(state: CityState, resident: number, grownUp: boolean, day: number): number {
+  let count = 0;
+  for (let other = 0; other < state.capacity; other++) if (livesWith(state, other, resident) && ageOf(state, other, day) >= ADULT_AGE === grownUp) count++;
+  return count;
+}
+
+function livesWith(state: CityState, other: number, resident: number): boolean {
+  return other !== resident && intAt(state, other, RESIDENT_INT.alive) === 1 && intAt(state, other, RESIDENT_INT.species) === SPECIES.person && intAt(state, other, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home);
+}
+
+/** Whether children would be left alone at home if `resident` moved out of it. */
+export function isNeededAtHome(state: CityState, resident: number, day: number): boolean {
+  return housemates(state, resident, false, day) > 0 && housemates(state, resident, true, day) === 0;
+}
+
+/** `parent` moves to `home` with her under-age children, and with any others who have nobody else there (they are hers from now on); false, and nobody moves, when it has no room for them all. */
+export function moveFamily(state: CityState, parent: number, home: number, day: number, tick: number): boolean {
+  const alone = isNeededAtHome(state, parent, day);
+  const comesAlong = (child: number): boolean => livesWith(state, child, parent) && ageOf(state, child, day) < ADULT_AGE && (alone || intAt(state, child, RESIDENT_INT.parent) === parent);
+  let people = 1;
+  for (let child = 0; child < state.capacity; child++) if (comesAlong(child)) people++;
+  if (state.occupants[home]! + people > HOME_CAPACITY) return false;
+  for (let child = 0; child < state.capacity; child++) {
+    if (!comesAlong(child)) continue;
+    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
+    moveHome(state, child, home, tick);
+  }
+  moveHome(state, parent, home, tick);
+  return true;
+}
+
+/** The grown-up who takes in the children left alone at `home`: the nearest other household's with room for one more, or -1. */
+export function foster(state: CityState, home: number, day: number): number {
+  const { placeX, placeZ } = state.index;
+  let best = -1;
+  let bestDistance = Infinity;
+  for (let other = state.cast.length; other < state.capacity; other++) {
+    if (intAt(state, other, RESIDENT_INT.alive) === 0 || (intAt(state, other, RESIDENT_INT.flags) & FLAG.cast) !== 0 || ageOf(state, other, day) < ADULT_AGE) continue;
+    const place = intAt(state, other, RESIDENT_INT.home);
+    if (place === home) return -1;
+    const distance = hypot2(placeX[place]! - placeX[home]!, placeZ[place]! - placeZ[home]!);
+    if (distance >= bestDistance || state.occupants[place]! >= HOME_CAPACITY) continue;
+    bestDistance = distance;
+    best = other;
+  }
+  return best;
+}

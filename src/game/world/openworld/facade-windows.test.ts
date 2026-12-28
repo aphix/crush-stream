@@ -10,7 +10,7 @@ import { BAY, bayStackOf } from "./openworld-facade-solids.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { LANE, LANELESS_BLOCKS } from "./openworld-programme.ts";
-import type { InteriorKind, Place } from "./walk-graph.ts";
+import { type InteriorKind, type Place, SECTOR } from "./walk-graph.ts";
 
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
@@ -21,7 +21,7 @@ const NOMINAL_STOREY = 3;
 /** How far (m) an opening's edge may stand from its facade window's. */
 const TOLERANCE = 0.03;
 /** The lowest a window's sill may stand over its storey's floor (m): knee height for a room's, none for an office's curtain wall. */
-const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5 };
+const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0 };
 const FACES = [FACADE_FACE.plusAcross, FACADE_FACE.street, FACADE_FACE.minusAcross, FACADE_FACE.back] as const;
 
 /** The wall of `plan` on `face` at `level`: the street and back walls run across, the two party walls along the depth. */
@@ -108,19 +108,24 @@ describe("given the places at the ends of a block's faces", () => {
     return Math.abs(place.x + place.width / 2 - lane.lot.x0) < 1e-6 || Math.abs(place.x - place.width / 2 - lane.lot.x1) < 1e-6;
   };
 
-  it("when each place's open sides are read, then exactly the places at a block's end or beside its lane have one, and it stands on the block's end or the lane's edge", () => {
+  const graveyard = lots.places.find((place) => place.sector === SECTOR.burial)!;
+  /** Whether `x` is an edge of the graveyard, on its own face. */
+  const onGraveyard = (place: Place, x: number): boolean => Math.abs(place.z - graveyard.z) < graveyard.depth && Math.abs(Math.abs(x - graveyard.x) - graveyard.width / 2) < 1e-6;
+  const besideGraveyard = (place: Place): boolean => onGraveyard(place, place.x + place.width / 2) || onGraveyard(place, place.x - place.width / 2);
+
+  it("when each place's open sides are read, then exactly the places at a block's end, beside its lane or beside the graveyard have one, and it stands on that edge", () => {
     let corners = 0;
     let lanesides = 0;
     for (const place of furnished) {
       const sides = [OPEN_SIDE.plusAcross, OPEN_SIDE.minusAcross].filter((side) => ((place.openSides ?? 0) & side) !== 0);
-      expect(sides.length > 0, `${place.name} open side where it ends a block or stands by the lane`).toBe(atEnd(place) || besideLane(place));
+      expect(sides.length > 0, `${place.name} open side where it ends a block or stands by the lane or the graveyard`).toBe(atEnd(place) || besideLane(place) || besideGraveyard(place));
       if (atEnd(place)) corners++;
       if (besideLane(place)) lanesides++;
       for (const side of sides) {
         const x = place.x + detSin(place.yaw) * (side === OPEN_SIDE.plusAcross ? 1 : -1) * (place.width / 2);
         const lane = laneLotOf(place);
         const onLane = lane !== undefined && (Math.abs(x - lane.lot.x0) < 1e-6 || Math.abs(x - lane.lot.x1) < 1e-6);
-        expect(Math.abs(Math.abs(x - blockOf(place).centreX) - reach) < 1e-6 || onLane, `${place.name}: the open side stands on the block's end or the lane's edge`).toBe(true);
+        expect(Math.abs(Math.abs(x - blockOf(place).centreX) - reach) < 1e-6 || onLane || onGraveyard(place, x), `${place.name}: the open side stands on the block's end or the lane's or the graveyard's edge`).toBe(true);
       }
     }
     expect(corners, "places at a block's end").toBeGreaterThan(0);

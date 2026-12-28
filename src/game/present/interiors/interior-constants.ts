@@ -47,6 +47,7 @@ export const ROOM_LIGHT: Record<InteriorKind, { color: readonly [number, number,
   coffee: { color: [1, 0.8, 0.52], power: 12, ambient: 0.06 },
   office: { color: [0.95, 1, 1.05], power: 20, ambient: 0.08 },
   store: { color: [1, 0.97, 0.9], power: 18, ambient: 0.08 },
+  school: { color: [1, 0.96, 0.86], power: 18, ambient: 0.08 },
   rowhome: { color: [1, 0.82, 0.55], power: 11, ambient: 0.06 },
 };
 

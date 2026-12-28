@@ -4,14 +4,16 @@ import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constan
 import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
 import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
+import { CLIMB_CYCLE } from "../present/civilian-anim-clips-climb.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
+import { HELD, isWeapon } from "../world/openworld/held-items.ts";
+import { onLadder, rungBaseOf, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
-import type { CupGrip } from "./cup-grip.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** A seat's are `stepIn` to `stepOut`; a clip is knelt or bought through, then he straightens. */
-type Phase = "none" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten";
+type Phase = "none" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten" | "climb";
 
 /** He has turned to the seat within this far (rad). Tuned by feel. */
 export const FACED = 0.2;
@@ -32,12 +34,10 @@ const STROKE_HZ = 1.2;
 /** The `buy` clip's length (s), and how fast he breaks it off (s). */
 const BUY_S = ACTIVITY_SECONDS.buy;
 const BUY_BLEND_S = 0.35;
-/** A cup this faintly held keeps the hand it goes to free of the clip's main limbs (`ActivityPose.cup`). */
-const HAND_KEPT = 1e-5;
 
 /** A player on foot drawn as a figure of the crowd while he sits, kneels or buys, from where his body stands and back to it: the same for this machine's own player and for everybody else's. */
 export class ActFigure {
-  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, cup: 0 };
+  readonly pose: FigurePose = { x: 0, z: 0, yaw: 0, stride: 0, speed: 0, feetY: 0, surfaceY: 0, activity: ACTIVITY.none, clock: 0, left: ACTIVITY_OPEN_ENDED, held: 0, use: 0 };
   phase: Phase = "none";
   /** The seconds the next `step` takes (a double handed across a call is boxed; a field is written in place). */
   dt = 0;
@@ -102,10 +102,28 @@ export class ActFigure {
     this.phase = "clip";
   }
 
+  /** He is on the ladder of `way`, or steps onto it or off it, his feet at (x, feet, z): hands and feet are on the rungs whatever his pace, for the clip's clock is his height. */
+  hang(way: WayUp, x: number, feet: number, z: number, yaw: number): void {
+    const { pose } = this;
+    const on = onLadder(way, x, feet, z);
+    const step = this.phase === "climb" ? hypot2(x - pose.x, z - pose.z) : 0;
+    this.phase = "climb";
+    pose.x = x;
+    pose.z = z;
+    pose.yaw = yaw;
+    pose.feetY = feet;
+    pose.left = ACTIVITY_OPEN_ENDED;
+    pose.activity = on ? ACTIVITY.climb : ACTIVITY.none;
+    pose.clock = on ? (feet - rungBaseOf(way)) / CLIMB_CYCLE.rise + CLIMB_CYCLE.ahead : 0;
+    pose.speed = on || step === 0 ? 0 : WALK_SPEED;
+    pose.stride += step * STRIDE_RADIANS_PER_METRE;
+  }
+
   /** The way out: back up and off the seat, or up off his knee. */
   leave(): void {
     const { pose } = this;
-    if (this.phase === "stepIn") this.phase = "stepOut";
+    if (this.phase === "climb") this.end();
+    else if (this.phase === "stepIn") this.phase = "stepOut";
     else if (this.phase === "sitDown" || this.phase === "seated") {
       pose.clock = this.phase === "seated" ? SIT_TO : Math.min(pose.clock, SIT_TO);
       pose.activity = ACTIVITY.sitDown;
@@ -116,9 +134,10 @@ export class ActFigure {
     }
   }
 
-  /** His right hand holds `cup`, or is free for the one he is handed. */
-  holdCup(cup: CupGrip): void {
-    this.pose.cup = cup.held ? cup.grip() : this.pose.activity === ACTIVITY.buy ? HAND_KEPT : 0;
+  /** Thing `id` is in his hand, `use` through a use of it; a weapon is put by while he sits or kneels. */
+  holds(id: number, use: number): void {
+    this.pose.held = isWeapon(id) ? HELD.none : id;
+    this.pose.use = use;
   }
 
   /** It is over this instant: his own body is drawn. */
@@ -147,7 +166,7 @@ export class ActFigure {
     } else if (this.phase === "straighten") {
       pose.left -= dt * STRAIGHTEN_RATE;
       if (pose.left <= 0) this.end();
-    } else if (this.phase !== "none") this.stepSeat();
+    } else if (this.phase !== "none" && this.phase !== "climb") this.stepSeat();
   }
 
   private stepSeat(): void {

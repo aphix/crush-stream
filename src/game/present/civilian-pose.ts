@@ -1,7 +1,7 @@
-import { ACTIVITY_OPEN_ENDED, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
+import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
@@ -22,6 +22,7 @@ const pose: ActivityPose = {
   hasPartner: false,
   bearing: 0,
   variant: 0,
+  marks: 0,
   nerve: 0,
   onSpur: false,
   stoops: null,
@@ -29,8 +30,12 @@ const pose: ActivityPose = {
   gazeYaw: 0,
   gazePitch: 0,
   gazeTorso: 0,
-  cup: 0,
+  held: 0,
+  use: 0,
+  farDoor: false,
 };
+
+const carried = { x: 0, z: 0, seated: 0 };
 
 const liftX = new Float32Array(1);
 const liftZ = new Float32Array(1);
@@ -56,6 +61,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
   pose.onSpur = poses.onSpur[civilian] === 1;
+  pose.variant = poses.look[civilian]!;
+  pose.marks = poses.marks[civilian]!;
   smoothing.walk(civilian, pose);
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
@@ -64,8 +71,9 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;
   pose.floor = poses.floorY[civilian]! - pose.y;
-  pose.cup = poses.cup[civilian]!;
-  pose.variant = poses.look[civilian]!;
+  pose.held = poses.held[civilian]!;
+  pose.use = poses.use[civilian]!;
+  pose.farDoor = poses.farDoor[civilian] === 1;
   smoothing.refreshNerve(poses.look, civilian);
   pose.nerve = smoothing.nerve[civilian]!;
   pose.gazed = gaze !== null;
@@ -84,4 +92,16 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     pose.bearing = Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
   }
   poseActivity(mesh, slot, pose, smoothing, civilian);
+  if (isAtCarDoor(pose.activity)) {
+    // A child ends on the car's seat, not beside it: her size is taken about where the clip has brought her.
+    readCarried(pose, carried);
+    mesh.sizeAbout(slot, carried.x, pose.y + pose.surface * carried.seated, carried.z);
+  } else mesh.sizeAbout(slot, pose.x, pose.y + pose.surface * offFeet(), pose.z);
+}
+
+/** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
+function offFeet(): number {
+  if (pose.activity === ACTIVITY.sit || pose.activity === ACTIVITY.asleep) return 1;
+  if (pose.activity === ACTIVITY.sitDown) return Math.min(1, pose.clock / ACTIVITY_SECONDS.sitDown);
+  return pose.activity === ACTIVITY.standUp ? Math.max(0, 1 - pose.clock / ACTIVITY_SECONDS.standUp) : 0;
 }

@@ -29,16 +29,22 @@ export type TrafficPorts = {
   hasGuest(): boolean;
   /** The hook has a cable on car `id`: it is towed or dragged, so it is neither put away nor stood elsewhere meanwhile. */
   roped(id: number): boolean;
+  /** A player rides in car `id` and none drives it: it is not put away under him, and sets out on no new trip. */
+  ridden(id: number): boolean;
+  /** Every cable of the hook that has a car on it, a row of `CABLE_ROW` numbers each, into `out`; how many. */
+  cables(out: Float64Array): number;
   /** Stands car `id` on (x, z) facing `yaw`, repaired and at rest, drawn and simulated, in paint `colour` (sRGB; null: the car's own). */
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */
   sirens(id: number, on: boolean): void;
-  /** Car `id`'s driver's door stands open `radians` (0: shut and latched). */
-  openDoor(id: number, radians: number): void;
+  /** Car `id`'s driver's door, or the `far` one across from it, stands open `radians` (0: shut and latched). */
+  openDoor(id: number, radians: number, far?: boolean): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
   /** Puts car `id` away: hidden, still, and not simulated. */
   putAway(id: number): void;
+  /** Kerb car `from` drives on as car `to` of the pool, in its place: whoever sits in it or fights for its wheel goes with it. */
+  carBecomes(from: number, to: number): void;
   /** Car `id` is simulated again (a car put away is not): called when traffic lets go of the pool for good, so a scene that reuses the car finds it running. */
   release(id: number): void;
   /** Car `id` is rebuilt as a car of body `style` (and that body's class), unless it is one already: new meshes, materials and buffers, so only as traffic starts. */
@@ -120,7 +126,7 @@ export function spotUnseen(context: TrafficContext, spot: number): boolean {
   const z = spots.z[spot]!;
   for (let index = 0; index < context.snaps.length; index++) {
     const car = context.snaps[index]!;
-    if (context.ports.seated(car.id) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
+    if ((context.ports.seated(car.id) || context.ports.ridden(car.id)) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
   }
   return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS);
 }

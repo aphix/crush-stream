@@ -9,6 +9,7 @@ import { blankStrike } from "../scenes/figure-strike.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { GUARD_DOWN, SQUAD_ALARM, SQUAD_DOWN, SQUAD_SHOT, SQUAD_TARGET, squadStateLength } from "../scenes/lawn-guard.ts";
 import { readCourseKey } from "./course-key.ts";
+import { deflate, inflate } from "./deflate.ts";
 import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapshot, Reader, writeEjection, Writer, type NetLayout } from "./codec.ts";
 
 /**
@@ -642,7 +643,7 @@ const REPLAY_VERSION = 288;
 /** Bounds a decoder enforces (a clip is ≤ 13 s at ≤ 300 steps/s, ≤ 15 keyframes). */
 const MAX_STEPS = 8192;
 const MAX_KEYS = 64;
-/** The deflated size the recorder budgets a reel's clips to (`CrashRecorder`). A reel over it still goes whole, in `reelParts` frames. */
+/** The deflated size the recorder budgets a reel's clips to (`CrashRecorder`). A reel over it still goes whole, in `messageParts` frames. */
 export const REEL_BUDGET = 240 * 1024;
 const SAVE_MAGIC = 0x4c484353; // "SCHL"
 const utf8 = (s: string): number => Math.min(255, new TextEncoder().encode(s).length);
@@ -1083,35 +1084,6 @@ function readVip(r: Reader, steps: number, nc: number): ClipVip {
 /** A decoder never inflates past this (a hostile peer's or a corrupt store's deflate bomb). */
 const INFLATE_MAX = 4 << 20;
 
-/** deflate-raw (the platform's `CompressionStream`): a reel's clips shrink about 4× (inputs and keyframes repeat). */
-async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
-}
-
-/** Inflate at most `INFLATE_MAX` bytes; RangeError on bad or oversized data. */
-async function inflate(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
-  const reader = new Blob([data.slice()]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
-  const parts: Uint8Array[] = [];
-  let n = 0;
-  try {
-    for (let r = await reader.read(); !r.done; r = await reader.read()) {
-      n += r.value.length;
-      if (n > INFLATE_MAX) throw new RangeError("inflates past the cap");
-      parts.push(r.value);
-    }
-  } catch (e) {
-    await reader.cancel().catch(() => {});
-    throw e instanceof RangeError ? e : new RangeError("bad deflate data");
-  }
-  const out = new Uint8Array(n);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
-}
-
 function clipsBytes(clips: readonly HighlightClip[]): Uint8Array<ArrayBuffer> {
   const w = new Writer(1 + clips.reduce((n, c) => n + clipBytes(c), 0));
   w.u8(clips.length);
@@ -1120,7 +1092,7 @@ function clipsBytes(clips: readonly HighlightClip[]): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * The reel as one message (`reelParts` frames it for the wire): `MSG.reel`, seed (u32), the host-clock second every
+ * The reel as one message (`messageParts` frames it for the wire): `MSG.reel`, seed (u32), the host-clock second every
  * peer starts the reel at (f64), then every clip deflated. The host plays the clips it sent, so every peer shows the same ones.
  */
 export async function packReel(reel: Reel, startAt: number): Promise<Uint8Array<ArrayBuffer>> {
@@ -1141,7 +1113,7 @@ export async function unpackReel(data: Uint8Array, L: NetLayout): Promise<{ reel
   const seed = r.u32();
   const startAt = r.f64();
   if (!Number.isFinite(startAt)) throw new RangeError("reel clock");
-  const body = r.reset(await inflate(data.subarray(13)));
+  const body = r.reset(await inflate(data.subarray(13), INFLATE_MAX));
   const n = body.u8();
   const clips: HighlightClip[] = [];
   for (let k = 0; k < n; k++) clips.push(readClip(body, L));
@@ -1210,7 +1182,7 @@ export async function decodeSaved(text: string, L: NetLayout): Promise<Highlight
   try {
     const bad = checkHeader(r);
     if (bad) return bad;
-    return readClip(r.reset(await inflate(bytes.subarray(11))), L);
+    return readClip(r.reset(await inflate(bytes.subarray(11), INFLATE_MAX)), L);
   } catch (e) {
     if (e instanceof RangeError) return "corrupt";
     throw e;

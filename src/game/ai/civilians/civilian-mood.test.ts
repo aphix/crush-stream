@@ -5,10 +5,11 @@ import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, KIND_WORDS, MOOD } from "./civilian-names.ts";
 import { runTicks, tickOfHour } from "./civilian-run.test-util.ts";
+import { noteEvent } from "./civilian-body.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
-import { noteEvent, runGameDay } from "./society-day.ts";
+import { runGameDay } from "./society-day.ts";
 
 const map = buildFixtureMap();
 
@@ -49,6 +50,7 @@ describe("given an employed adult dwelling at their workplace", () => {
   state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.arriveTick] = tick;
   state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.pathCount] = 0;
   state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] = NEED.work;
+  state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.bodyTick] = tick;
 
   function setNeeds(values: number): void {
     for (let need = 0; need < NEED_COUNT; need++) state.floats[worker * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = need === values ? 0.9 : 0.1;

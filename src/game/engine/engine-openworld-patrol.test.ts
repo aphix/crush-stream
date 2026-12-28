@@ -10,6 +10,7 @@ import type { TrafficPorts } from "../ai/openworld-traffic/traffic-ports.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
+import { idleDrive } from "../vehicle/car-drive.ts";
 import { activeGround, setGround } from "../world/ground.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-course.ts";
@@ -63,6 +64,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
     cars: () => w.live(),
     ensureCars: (count) => host.setCarCount(count),
     seated: (id) => id === 0,
+    ridden: () => false,
     place: (id, x, z, yaw) => {
       const car = w.live()[id]!;
       car.stored = false;
@@ -72,6 +74,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
       layOnGround(car);
       w.dress(car);
     },
+    carBecomes: () => {},
     putAway: (id) => {
       const car = w.live()[id]!;
       car.stored = true;
@@ -80,6 +83,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
     },
     hasGuest: () => false,
     roped: () => false,
+    cables: () => 0,
     markPolice: () => {},
     sirens: () => {},
     openDoor: () => {},
@@ -89,7 +93,7 @@ function openWorldLobby(movers: number, patrol: number): { w: World; traffic: Op
       w.live()[id]!.stored = false;
     },
   };
-  const traffic = new OpenWorldTraffic([], ports, new ProximitySight(ports), { movers, kerb: 0, patrol, ambulance: 0 }, null);
+  const traffic = new OpenWorldTraffic([], ports, new ProximitySight(ports), { movers, kerb: 0, patrol, ambulance: 0, service: 0 }, null);
   w.race.freeDrivers = traffic;
   return { w, traffic, colliders: w.race["colliders"] };
 }
@@ -133,7 +137,7 @@ describe("given a patrol car sent across a block of the open world's course", ()
       return leased;
     };
     const arrivals: { x: number; z: number }[] = [];
-    const patrol = new PatrolCars(new TrafficPatrolPorts(traffic, () => {}), { arrived: (_caseIndex, x, z) => void arrivals.push({ x, z }), busted: () => {}, delivered: () => {} }, null, 12, CAREFUL_SEED);
+    const patrol = new PatrolCars(new TrafficPatrolPorts(traffic, () => {}), { arrived: (_caseIndex, x, z) => void arrivals.push({ x, z }), busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true }, null, 12, CAREFUL_SEED);
     expect(patrol.dispatchToScene(0, spots.x[targetSpot]!, spots.z[targetSpot]!, 0), "a patrol car was leased").toBe(true);
     const index = leased!.index;
     let touched = 0;

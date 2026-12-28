@@ -19,14 +19,15 @@ import { detSin, detCos, detAtan2 } from "../kernel/physics-core.js";
  * `hold`: a hidden host's heartbeat (its tab cannot render, so nothing else comes); `hello`: type,
  * `NET_VERSION`, the player's name (`Writer.str`; the host cleans it, `cleanName`); `reel`: the end-of-race
  * highlight reel (`reel-codec.ts`; the message itself is `MSG.reel`, but on the wire it travels as `reelPart` frames,
- * `reel-wire.ts`), sent once, reliably; `eject`: a driver was thrown out (`writeEject`), reliably; `look`: a player's car and
+ * `message-parts.ts`), sent once, reliably; `eject`: a driver was thrown out (`writeEject`), reliably; `look`: a player's car and
  * driver look with their spray paint (`look-codec.ts`), once per player, reliably; `roster`: the host's peer-to-car table for
  * proximity voice (`roster-codec.ts`), to every guest, reliably, when a seat changes and with every keyframe; `crowd`: the open world's crowd clock and event log (`crowd-codec.ts`), to every guest, reliably, with every keyframe and when an event is added;
  * `act`: a guest on foot did something the host decides (a punch, a shot, getting in or out, taking a bin or letting go of it; `act-codec.ts`), to the host, reliably, 17 bytes or 26; `seats`: who sits where (`seats-codec.ts`), to every guest, reliably, on every change and with every keyframe, and to the guest whose act was refused;
+ * `city`: a guest's bare type byte asks the host for his open-world city, and the host answers with it (`city-snapshot.ts`), deflated and in `message-parts.ts` frames (`city-wire.ts`), both reliably;
  * `props`: which of the course's props are knocked off their spots, which posts lean, and who carries which bin or where it lies (`props-link.ts`), to every guest, reliably, when one changes and for 10 s after a guest joined with every keyframe;
  * `bodies`: the people the host decides about (civilians, players, foot cops, medics; `body-codec.ts`, `body-wire.ts`), to every guest with every second snapshot (15 Hz), always, empty or not, so a silent link is a down link; `foot`: a guest's own player on foot (`body-codec.ts`, `body-wire.ts`), to the host with every second input packet (15 Hz), 35 bytes.
  */
-export const MSG = { snapshot: 1, input: 2, hello: 3, assign: 4, race: 5, derby: 6, hold: 7, reel: 8, eject: 9, reelPart: 10, look: 11, roster: 12, crowd: 13, bodies: 14, foot: 15, act: 16, seats: 17, props: 18 } as const;
+export const MSG = { snapshot: 1, input: 2, hello: 3, assign: 4, race: 5, derby: 6, hold: 7, reel: 8, eject: 9, reelPart: 10, look: 11, roster: 12, crowd: 13, bodies: 14, foot: 15, act: 16, seats: 17, props: 18, city: 19 } as const;
 
 /**
  * Wire format version, carried by hello and assign: peers on different builds (an auto-deploy mid-session)
@@ -121,8 +122,10 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 86: who looks for work gets it where the fewest work, staff work a shift of hours wherever they work, set out in time for its start, before the place opens too, however tired, the last clerk at a counter stays on until another is in or it shuts, and who is run down gives up the seat or spot she held. A peer on 85 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
 87: whoever the host's event names (run down, arrested, the criminal, the mechanic by a wreck) changes in the society at the same tick on every peer, six seconds after it (`EVENT_LEAD_TICKS`), as everyone drawn into it does; until 86 it was the tick each peer's brain heard of it, and a decision that fell between the ticks of two peers parted their cities for good. And an arrested suspect and her cop walk round the patrol car and get into it and out of it one after the other, which every peer's law times: the crowd's rows carry two activities more (`carInLed`, `carOutLed`), and an `arrestRide` names the second the two start getting in (it was the second the car drove off), an `arrestAlight` the second they start getting out, at the station or where the car found no way there, or the second it is known that they do not ride in it after all. A peer on 86 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
 88: `ACT.hookCut` says in its `arg` whether every cable goes or only the first end he holds, and a player's cables stay when he gets into a car or out of one, his reel and cut taken from the wheel. A host on 87 would cut the cables of a guest who only calls off a misclick.
+89: whoever is hired where she sits as a customer stays one until she leaves (`isStaffIn`); until 88 she was drawn at no place at all from the tick she got the job, and could stop the ragdolls' world. A peer on 88 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
+90: the living city. A resident's row has the traits, body, drink, stress, group and act fields of `RESIDENT_INT` and `RESIDENT_FLOAT`; `EVENT_KIND`, `PURPOSE`, `ACTIVITY` and the life log's codes have more entries, and walk codes start after them; the host tells of the bus, the rubbish truck, litter and a street's fooling; what a hand holds is one word for residents and players (`packArms`), and `DOING` has a leap and a climb. A seat's answer says that a driver locks, holds on or stops (`SEATS_NOTICE`). Who joins gets the host's city as it stands (`MSG.city`), not only the log of its events. Every peer lives the society through itself, so an 89 would see other people doing other things.
 */
-export const NET_VERSION = 88;
+export const NET_VERSION = 90;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;

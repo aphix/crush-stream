@@ -23,9 +23,11 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, lowestPoint, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
+import { Fall } from "./ragdoll-fall.ts";
 import { Walker } from "./ragdoll-walker.ts";
+import { limber } from "./walker-motors.ts";
 import { Untangle } from "./ragdoll-untangle.ts";
 import { boxesOf, groundColliders, GroundHold, GroundTiles, type Pole } from "./ragdoll-ground.ts";
 import { boxColliders, courseSolids, removeColliders, type Solid } from "./ragdoll-solids.ts";
@@ -149,6 +151,8 @@ export abstract class RagdollPool {
   lookOf: (car: number) => { person: PersonPick; personSpray: SprayBitmap } | null = () => null;
   /** Each car's driver look as `carDriverLook` last built it, with what it was built from. */
   protected readonly carLooks = new Map<number, { seed: number; person: PersonPick | null; look: DriverLook }>();
+  /** The look of the resident of the open world at the wheel of car `car`, null for a driver who is nobody's; none set outside it. */
+  cityLook: ((car: number) => DriverLook | null) | null = null;
   /** The look of the player who is actor `actor` (this browser's, or a netplay peer's), null for none: how a seated player is dressed (`riderLook`). */
   actorLookOf: (actor: number) => { person: PersonPick; personSpray: SprayBitmap } | null = () => null;
   protected readonly riderLooks = new Map<number, { seed: number; person: PersonPick | null; look: DriverLook }>();
@@ -244,8 +248,8 @@ export abstract class RagdollPool {
   protected lastSlot = 0;
   /** The cars' proxies in the dummies' world. */
   protected readonly proxies = new CarProxies(this.dolls);
-  /** A walker struck hard enough (`knocksDown`) by a loose part or a knocked prop goes limp: the walker of pool slot `slot`. */
-  protected readonly goLimp = (slot: number): void => this.walkers[slot]!.struck();
+  /** A walker struck hard enough (`knocksDown`) by a loose part or a knocked prop goes limp: the walker of pool slot `slot` (`cold`: struck on the head). */
+  protected readonly goLimp = (slot: number, cold = false): void => this.walkers[slot]!.struck(cold);
   /** The sim's loose car parts and wheels in the dummies' world: slow ones block them, fast ones strike them (`goLimp`). Near a knocked prop or carton, they and the parts that stand out of a car's body meet it. */
   protected readonly loose = new LooseProxies(this.goLimp, this.proxies.strikes, (x, y, z, r) => this.props.touches(_near.set(x, y, z), r, 0, 0) || this.boxes.touches(_near, r));
   /** The tether's cables that end in this world (`Ropes`), and where they stood after the last frame (`command`: how many rope commands this world has heard). */
@@ -349,7 +353,7 @@ export abstract class RagdollPool {
       return body;
     });
     const joints = joinUp(R, world, bodies);
-    this.dolls.push({ bodies, joints, loose: false, braced: false, live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
+    this.dolls.push({ bodies, joints, loose: false, braced: false, fall: new Fall(), live: false, age: 0, life: LIFE, still: 0, under: new GroundHold(), car: -1, rides: false, prev: new Float32Array(PARTS.length * 7), cur: new Float32Array(PARTS.length * 7), ground: false, settled: false, calm: 0, speed: 0, vel: new Float32Array(3), driven: false, ropes: 0, apart: -1, early: false, stepped: false });
     if (this.walkerList.length <= s) this.walkerList.push(new Walker());
     this.equipFloor(this.walkerList[s]!);
     this.purses?.build();
@@ -378,6 +382,8 @@ export abstract class RagdollPool {
 
   /** Car `car`'s driver as he sits in it and is thrown from it: a player's own look when his car is a player's (`ownLook`, the same in every scene and seed), else the seed's drawn one. Kept per car while its seed and pick stand (picks are replaced, never mutated): the seated drivers ask every frame. */
   carDriverLook(car: number): DriverLook {
+    const resident = this.cityLook?.(car) ?? null;
+    if (resident !== null) return resident;
     const person = this.lookOf(car)?.person ?? null;
     const kept = this.carLooks.get(car);
     if (kept && kept.seed === this.lookSeed && kept.person === person) return kept.look;
@@ -419,6 +425,23 @@ export abstract class RagdollPool {
     return this.spawn(t, slot, life);
   }
 
+  /** Where the driver a crash threw out of car `car` is now (his torso) into `p`; false when none is about. One the car ran down is not taken for him. */
+  thrownFrom(car: number, p: THREE.Vector3): boolean {
+    const slot = this.thrownSlot(car);
+    return slot >= 0 && this.torso(slot, p, null);
+  }
+
+  /** The slot of the driver a crash threw out of car `car`, who lies there for `life` more seconds (none given: for as long as he would); -1 when none is about. */
+  thrownSlot(car: number, life?: number): number {
+    for (let s = 0; s < this.dolls.length; s++) {
+      const doll = this.dolls[s];
+      if (doll?.car !== car || !doll.braced) continue;
+      if (life !== undefined) doll.life = doll.age + life;
+      return s;
+    }
+    return -1;
+  }
+
   /** Slot `s`'s torso centre after the last step into `p`, and its velocity (world) into `v` unless null; false while no dummy is out in it. */
   torso(s: number, p: THREE.Vector3, v: THREE.Vector3 | null): boolean {
     const d = this.dolls[s];
@@ -436,6 +459,13 @@ export abstract class RagdollPool {
     const d = this.dolls[s];
     if (!d?.live) return;
     this.place(_p.set(d.cur[0]!, d.cur[1]!, d.cur[2]!), _q.set(d.cur[3]!, d.cur[4]!, d.cur[5]!, d.cur[6]!), v, _w.set(0, 0, 0), Infinity, s);
+  }
+
+  /** Slot `s`'s dummy `d` is drawn as tall as whoever he is, about the point under his torso at the height of his lowest: he stands or lies on what holds him. His colliders stay a grown-up's. */
+  protected drawSized(s: number, d: Doll): void {
+    if (!this.mesh.isSized(s)) return;
+    lowestPoint(d.cur, _s);
+    this.mesh.sizeAbout(s, d.cur[0]!, _s.y, d.cur[2]!);
   }
 
   /** The dummies' instanced mesh: what a press picks a dummy from (its instance is his pool slot). */
@@ -530,11 +560,16 @@ export abstract class RagdollPool {
       for (const joint of d.joints) this.world!.removeImpulseJoint(joint, false);
       d.joints = joinUp(this.R!, this.world!, d.bodies);
     }
+    const onFeet = t.armsDown === true && t.loose !== true;
+    if (onFeet) {
+      limber(this.world!, d.joints);
+      d.fall.begin();
+    } else d.fall.end();
     d.apart = t.car;
     d.early = t.seated === true;
     d.stepped = false;
     d.braced = t.loose === true;
-    d.loose = t.loose === true;
+    d.loose = t.loose === true || onFeet;
     this.buildGround();
     this.holdGround(d.under, t.p.x, t.p.z);
     d.live = true;
@@ -579,6 +614,7 @@ export abstract class RagdollPool {
     }
     const { look, spray } = this.dressingOf(t, dressed);
     this.mesh.dress(slot, t.cop, look);
+    this.drawSized(slot, d);
     this.mesh.spray(slot, spray);
     if (t.purse ?? (look.woman && !t.cop)) this.purses?.launch(slot, t.car, t.p, t.v, this.lookSeed);
     this.wake();

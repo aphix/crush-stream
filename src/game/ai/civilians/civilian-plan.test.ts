@@ -3,16 +3,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, MAX_PATH_NODES, NEED, NEED_COUNT, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, MAX_PATH_NODES, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { decideResident, sendResidentTo } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
 import { weekdayOf } from "./civilian-story.ts";
-import { ageOf } from "./society-day.ts";
+import { keepsLateHours } from "./society-awake.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 
@@ -28,6 +28,13 @@ function adultWhere(state: CityState, fits: (resident: number) => boolean): numb
     if (intAt(state, resident, RESIDENT_INT.alive) === 1 && ageOf(state, resident, 0) >= JOB_AGE && fits(resident)) return resident;
   }
   throw new Error("no such resident");
+}
+
+/** The first game day from the second on whose night `resident` stays out late: on any other she sets out for nothing at ten. */
+function lateDay(state: CityState, resident: number): number {
+  let day = 2;
+  while (!keepsLateHours(state, resident, tickOfHour(state, day, 22))) day++;
+  return day;
 }
 
 /** Has resident `resident` dwelling at `place` since `tick` with the given needs, as a decision at `tick` will find them. */
@@ -173,21 +180,21 @@ describe("given a shop and a workplace that are shut, with nobody afraid of them
 
   it("when the only open shop is open as she decides but her walk there ends after it shuts, then she sets out and finds it shut: no stay there, she decides again at its door; at noon she stays", () => {
     const bodega = placeNamed(map, PLACE_NAMES.bodega);
-    const errandAt = (tickOf: (state: CityState) => number) => {
+    const errandAt = (tickOf: (state: CityState, day: number) => number) => {
       const state = createCityState(5, map, 60);
-      for (const shop of state.index.byKind[PLACE_KIND.shop]!) if (shop !== bodega) state.closedUntilTick[shop] = TICKS_PER_GAME_DAY * 10;
+      for (const shop of state.index.byKind[PLACE_KIND.shop]!) if (shop !== bodega) state.closedUntilTick[shop] = TICKS_PER_GAME_DAY * 1000;
       const resident = adultWhere(state, () => true);
       state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteShop] = bodega;
-      const tick = tickOf(state);
+      const tick = tickOf(state, lateDay(state, resident));
       dwellingWithNeeds(state, resident, intAt(state, resident, RESIDENT_INT.home), tick, needsOf(NEED.errand));
       decideResident(state, resident, tick);
       const arrive = intAt(state, resident, RESIDENT_INT.arriveTick);
       return { state, tick, place: intAt(state, resident, RESIDENT_INT.place), walk: arrive - tick, stay: intAt(state, resident, RESIDENT_INT.nextDecisionTick) - arrive };
     };
-    const noon = errandAt((state) => tickOfHour(state, 2, 12));
+    const noon = errandAt((state, day) => tickOfHour(state, day, 12));
     expect(noon.place, "control: at noon she heads for the bodega").toBe(bodega);
     expect(noon.stay, "control: at noon she stays there (ticks)").toBeGreaterThan(0);
-    const late = errandAt((state) => tickOfHour(state, 2, 22) - Math.floor(noon.walk / 2));
+    const late = errandAt((state, day) => tickOfHour(state, day, 22) - Math.floor(noon.walk / 2));
     const weightAt = (tick: number): number => late.state.venues.hourWeight[bodega * HOURS_PER_GAME_DAY + hourOfDay(tick, late.state.startHour)]!;
     expect(weightAt(late.tick), "control: open as she decides").toBe(1);
     expect(weightAt(late.tick + late.walk), "control: shut when her walk ends").toBeLessThan(1);
@@ -199,15 +206,16 @@ describe("given a shop and a workplace that are shut, with nobody afraid of them
     const bodega = placeNamed(map, PLACE_NAMES.bodega);
     const codeLeaving = (hour: number, walkBack: (walk: number) => number): number => {
       const state = createCityState(5, map, 60);
-      for (const shop of state.index.byKind[PLACE_KIND.shop]!) if (shop !== bodega) state.closedUntilTick[shop] = TICKS_PER_GAME_DAY * 10;
+      for (const shop of state.index.byKind[PLACE_KIND.shop]!) if (shop !== bodega) state.closedUntilTick[shop] = TICKS_PER_GAME_DAY * 1000;
       const resident = adultWhere(state, () => true);
       state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteShop] = bodega;
       // She also likes to eat from the bodega (open when she would get there at either hour), so her favourite's draw is taken at both: a diner shut by her arrival at 22 would not take it, and her pick would move.
       state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.favouriteFood] = bodega;
-      const probe = tickOfHour(state, 2, 12);
+      const day = lateDay(state, resident);
+      const probe = tickOfHour(state, day, 12);
       dwellingWithNeeds(state, resident, intAt(state, resident, RESIDENT_INT.home), probe, needsOf(NEED.errand));
       decideResident(state, resident, probe);
-      const tick = tickOfHour(state, 2, hour) - walkBack(intAt(state, resident, RESIDENT_INT.arriveTick) - probe);
+      const tick = tickOfHour(state, day, hour) - walkBack(intAt(state, resident, RESIDENT_INT.arriveTick) - probe);
       dwellingWithNeeds(state, resident, intAt(state, resident, RESIDENT_INT.home), tick, needsOf(NEED.errand));
       decideResident(state, resident, tick);
       expect(intAt(state, resident, RESIDENT_INT.place), `control: at ${hour} she heads for the bodega`).toBe(bodega);
@@ -280,7 +288,7 @@ function edgeExists(from: number, to: number): boolean {
 }
 
 describe("given the neighbourhood living through a game day", () => {
-  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; tick: number }[] = [];
+  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; carLeaves: number; tick: number }[] = [];
   const placesEverIn = new Set<number>();
   beforeAll(() => {
     liveThrough(1, (state, tick, rows) => {
@@ -289,7 +297,7 @@ describe("given the neighbourhood living through a game day", () => {
       placesEverIn.add(intAt(state, resident, RESIDENT_INT.place));
       if (count === 0) continue;
       const nodes = Array.from(state.pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + count));
-      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), tick });
+      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), carLeaves: intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE ? NEVER_TICK : intAt(state, resident, RESIDENT_INT.driveLeaveTick), tick });
     }
     });
   });
@@ -300,7 +308,9 @@ describe("given the neighbourhood living through a game day", () => {
       expect(leg.nodes[0], `first node of a walk from ${map.places[leg.from]!.name}`).toBe(map.places[leg.from]!.doorNode);
       expect(leg.nodes[leg.nodes.length - 1], `last node of a walk to ${map.places[leg.to]!.name}`).toBe(map.places[leg.to]!.doorNode);
       for (let step = 1; step < leg.nodes.length; step++) expect(edgeExists(leg.nodes[step - 1]!, leg.nodes[step]!), `street from ${leg.nodes[step - 1]} to ${leg.nodes[step]}`).toBe(true);
-      expect(leg.departTick, "tick a walk sets out on").toBeLessThanOrEqual(leg.tick);
+      if (leg.carLeaves === NEVER_TICK) expect(leg.departTick, "tick a walk sets out on").toBeLessThanOrEqual(leg.tick);
+      // Whoever rides with somebody, or waits for her riders, sets out in time for the car.
+      else expect(leg.departTick, "tick one who goes by car sets out on").toBeLessThan(leg.carLeaves);
     }
   });
 
@@ -320,7 +330,7 @@ describe("given a resident whose walk is under way", () => {
     computeTick(state, tick);
     for (let resident = 0; resident < state.capacity; resident++) {
       const legTicks = intAt(state, resident, RESIDENT_INT.arriveTick) - intAt(state, resident, RESIDENT_INT.departTick);
-      if (intAt(state, resident, RESIDENT_INT.pathCount) > 4 && legTicks > 40 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person) walker = resident;
+      if (intAt(state, resident, RESIDENT_INT.pathCount) > 4 && legTicks > 40 && intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person) walker = resident;
     }
   }
   const depart = intAt(state, walker, RESIDENT_INT.departTick) / DECISION_HZ;

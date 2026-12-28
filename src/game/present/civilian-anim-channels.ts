@@ -2,17 +2,17 @@
  * Body channels: pelvis offsets (m), torso and head angles (rad), the weights `seat` (pelvis onto the seat), `plant` (feet held on the floor) and
  * `lookAtPartner`; `bodyYaw` (rad, left positive) turns the whole body about where it stands and
  * `shiftSide` (left) and `shiftForward` (m, in the frame she began in) walk it off that spot; the three `reach` weights put a hand on a car door's
- * outer handle, inner handle or outer panel (the arm and the place follow the door's swing); `lap` lays both hands palm down on her thighs.
+ * outer handle, inner handle or outer panel (the arm and the place follow the door's swing).
  */
-export const CHANNEL = { pelvisDrop: 0, pelvisForward: 1, pelvisSide: 2, torsoPitch: 3, torsoRoll: 4, torsoTwist: 5, headPitch: 6, headYaw: 7, seat: 8, plant: 9, lookAtPartner: 10, bodyYaw: 11, shiftSide: 12, shiftForward: 13, reachOutsideHandle: 14, reachInsideHandle: 15, reachOutsidePanel: 16, lap: 17 } as const;
-const BODY_CHANNELS = 18;
+export const CHANNEL = { pelvisDrop: 0, pelvisForward: 1, pelvisSide: 2, torsoPitch: 3, torsoRoll: 4, torsoTwist: 5, headPitch: 6, headYaw: 7, seat: 8, plant: 9, lookAtPartner: 10, bodyYaw: 11, shiftSide: 12, shiftForward: 13, reachOutsideHandle: 14, reachInsideHandle: 15, reachOutsidePanel: 16 } as const;
+const BODY_CHANNELS = 17;
 
-/** An arm's channels: angles (rad), the elbow's bend, `hand` (0..1) to reach `handZ` ahead, `handY` high and `handOut` away from the middle line instead, and the forearm's `roll` about its own length. */
-export const ARM = { swing: 0, out: 1, twist: 2, sweep: 3, elbow: 4, hand: 5, handZ: 6, handY: 7, handOut: 8, roll: 9 } as const;
-const ARM_FIELDS = 10;
-/** A leg's channels: angles (rad), the knee's bend, where `plant` puts the ankle ahead of the hip (m), how far a planted foot is turned over its toes (0 flat, a quarter turn on its toes, near a half turn on its instep, toes back), and how high (m) the floor it is planted on is. */
-export const LEG = { swing: 0, out: 1, knee: 2, footZ: 3, turnedOver: 4, raise: 5 } as const;
-const LEG_FIELDS = 6;
+/** An arm's channels: angles (rad), the elbow's bend, `hand` (0..1) to reach `handZ` ahead, `handY` high and `handOut` away from the middle line instead, the forearm's `roll` about its own length, and `lap` (0..1) to lie palm down on her thigh. */
+export const ARM = { swing: 0, out: 1, twist: 2, sweep: 3, elbow: 4, hand: 5, handZ: 6, handY: 7, handOut: 8, roll: 9, lap: 10 } as const;
+const ARM_FIELDS = 11;
+/** A leg's channels: angles (rad), the knee's bend, where `plant` puts the ankle ahead of the hip (m), how far a planted foot is turned over its toes (0 flat, a quarter turn on its toes, near a half turn on its instep, toes back), how high (m) the floor it is planted on is, and how far a foot that is not planted is turned over its toes past what its shin gives it. */
+export const LEG = { swing: 0, out: 1, knee: 2, footZ: 3, turnedOver: 4, raise: 5, rolled: 6 } as const;
+const LEG_FIELDS = 7;
 export const CHANNELS = BODY_CHANNELS + 2 * ARM_FIELDS + 2 * LEG_FIELDS;
 
 export const armChannel = (side: number, field: number): number => BODY_CHANNELS + side * ARM_FIELDS + field;
@@ -28,7 +28,7 @@ const SIDE_PLUS_X = 1;
 export const sideSign = (side: number): number => side * 2 - 1;
 
 const MIRRORED_BODY = new Set<number>([CHANNEL.pelvisSide, CHANNEL.torsoRoll, CHANNEL.torsoTwist, CHANNEL.headYaw]);
-const OUTWARD_ARM = new Set<number>([ARM.out, ARM.twist, ARM.sweep]);
+const OUTWARD_ARM = new Set<number>([ARM.out, ARM.twist, ARM.sweep, ARM.roll]);
 
 const EXPRESSIVE_BODY = new Set<number>([CHANNEL.pelvisSide, CHANNEL.torsoPitch, CHANNEL.torsoRoll, CHANNEL.torsoTwist, CHANNEL.headPitch, CHANNEL.headYaw]);
 const EXPRESSIVE_ARM = new Set<number>([ARM.swing, ARM.out, ARM.elbow]);
@@ -38,7 +38,12 @@ export const EXPRESSIVE = new Uint8Array(CHANNELS);
 for (let channel = 0; channel < BODY_CHANNELS; channel++) EXPRESSIVE[channel] = EXPRESSIVE_BODY.has(channel) ? 1 : 0;
 for (const side of [SIDE_MINUS_X, SIDE_PLUS_X]) for (const field of EXPRESSIVE_ARM) EXPRESSIVE[armChannel(side, field)] = 1;
 
-/** Per mirror index (0: the main side is -x, 1: +x) and authored channel: the channel it drives, and the sign its value takes. Lateral angles are authored positive toward the main side, arm out, twist and sweep positive outward. */
+/** 1 for what a clip that only stands leaves to her walk as she goes: the hips, the planting and the legs. */
+export const LOWER_BODY = new Uint8Array(CHANNELS);
+for (const channel of [CHANNEL.pelvisDrop, CHANNEL.pelvisForward, CHANNEL.pelvisSide, CHANNEL.plant]) LOWER_BODY[channel] = 1;
+LOWER_BODY.fill(1, legChannel(SIDE_MINUS_X, 0));
+
+/** Per mirror index (0: the main side is -x, 1: +x) and authored channel: the channel it drives, and the sign its value takes. Lateral angles are authored positive toward the main side, arm out, twist and sweep positive outward, roll positive palm up. */
 export const MIRROR_CHANNEL = new Int32Array(2 * CHANNELS);
 export const MIRROR_SIGN = new Float64Array(2 * CHANNELS);
 

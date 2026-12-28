@@ -1,3 +1,5 @@
+import type { RoofSolids, WayUp } from "./openworld-ways-up.ts";
+
 export const PLACE_KIND = { home: 0, work: 1, food: 2, shop: 3, hangout: 4, hide: 5, transit: 6 } as const;
 export type PlaceKind = (typeof PLACE_KIND)[keyof typeof PLACE_KIND];
 
@@ -27,13 +29,23 @@ export const SECTOR = {
   residential: "residential",
   worship: "worship",
   police: "police",
+  education: "education",
+  burial: "burial",
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school";
+
+/** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
+export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;
+export type WayKind = (typeof WAY)[keyof typeof WAY];
 
 /** Floats per seat in `Place.seats`: x, z (world m, the seat's centre), yaw (the way a sitter faces, as a walking civilian's yaw: atan2(dirX, dirZ)), height (world y of the seat's top). */
 export const SEAT_STRIDE = 4;
+/** Floats per sleeper's place in `Place.beds`: x, z (world m, the middle of where the sleeper lies), yaw (from the pillow to the foot), the mattress's top and the floor under the bed (world y). */
+export const BED_STRIDE = 5;
+/** Floats per spot in `Place.roofSpots`: x, z, yaw (as a seat's), the seat's top (0: she stands) and the roof (world y). */
+export const ROOF_SPOT_STRIDE = 5;
 /** Floats per spot in `Place.counter`: x, z, yaw (as a seat's), counter-top height (world y). */
 export const COUNTER_STRIDE = 4;
 /** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first). */
@@ -69,6 +81,8 @@ export type Place = {
   seats?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
+  /** Every sleeper's place in the interior's beds: `BED_STRIDE` floats each, a double bed's two side by side, in a stable order that is a place's identity. */
+  beds?: Float32Array;
   /** It is on a rowhome's roof: its door is the house's own, at the top of the house's stoop. */
   onRowhomeRoof?: boolean;
   /** Two spots, `COUNTER_STRIDE` floats each: where a customer stands to buy, then where the clerk stands. */
@@ -81,6 +95,10 @@ export type Place = {
   standRoom?: Uint16Array;
   /** Its building's sides with no building against them (`OPEN_SIDE` bits), whose facade shows windows a room behind must look out of. Absent: none. */
   openSides?: number;
+  /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
+  roofSpots?: Float32Array;
+  /** How its roof is reached (`WAY`). Absent: it is not. */
+  wayUp?: WayKind;
   /** Game hours the place is open, [from, to); `to` below `from` wraps past midnight. Absent: always open. */
   hours?: readonly [from: number, to: number];
 };
@@ -107,15 +125,18 @@ export function placeRecord(place: Place, doorNode: number): Place {
     interior: place.interior,
     seats: place.seats,
     stoopSeats: place.stoopSeats,
+    beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,
     counter: place.counter,
     aisle: place.aisle,
     standRoom: place.standRoom,
     standSpots: place.standSpots,
     openSides: place.openSides,
+    wayUp: place.wayUp,
+    roofSpots: place.roofSpots,
     hours: place.hours,
   };
 }
 
-/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. */
-export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number };
+/** `halfX`, `halfZ`: half the playable area's side along x and along z (m). Places with `doorNode = -1` lie beyond the walls; `portals` are the nodes where their residents enter and leave. `bins`, `benches`, `posts` (street lamps): where the street's and the park's stand (x, z pairs; absent: it has none). `sniffed`: the lamps and the street trees, which a dog on a leash stops at. `roofs`, `ways`: the roofs with what stands on them, and the ways up onto them (absent: it has none). */
+export type OpenWorldMap = { graph: WalkGraph; places: readonly Place[]; portals: Int32Array; halfX: number; halfZ: number; bins?: Float32Array; benches?: Float32Array; benchYaws?: Float32Array; posts?: Float32Array; sniffed?: Float32Array; roofs?: readonly RoofSolids[]; ways?: readonly WayUp[] };

@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { PLACE_KIND, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
@@ -15,6 +16,7 @@ import {
   FAVOURITE_CHANCE,
   FEAR_AVOID,
   FLAG,
+  FLEE_FITNESS_SPAN,
   FLEE_SPEED_FACTOR,
   FRIDAY,
   HOURS_PER_GAME_DAY,
@@ -23,6 +25,7 @@ import {
   NEED,
   NEED_COUNT,
   NEVER_TICK,
+  NO_IDEA,
   NIGHT_FEAR_WEIGHT,
   NIGHT_FROM_HOUR,
   NIGHT_TO_HOUR,
@@ -50,23 +53,39 @@ import {
   TICKS_PER_GAME_HOUR,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { clearAside, drawnAt, setAside } from "./civilian-aside.ts";
+import { fitnessOf, keepNeeds, noteEvent, noteSleep, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
-import { CityState, logHistory, markDirty, measurePath, setMoodEvent, setVisitMood } from "./civilian-state.ts";
+import { ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood } from "./civilian-state.ts";
 import { nextAppointment, weekdayOf } from "./civilian-story.ts";
-import { ageOf } from "./society-day.ts";
+import { paceWith } from "./society-children.ts";
+import { diesOfWounds } from "./society-day.ts";
+import { hasHadEnough, noteStayAway, staysAway, walkOut } from "./society-work.ts";
 import { crimeKindOf } from "./society-crime.ts";
-import { dwellTicksOf, evolveNeeds, needWeight } from "./needs.ts";
-import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
-import { clearWaits, planWaits } from "./society-crossing.ts";
-import { claimSeat, claimStand, releaseSeat } from "./society-seats.ts";
+import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awake.ts";
+import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
+import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
+import { dwellTicksOf, needWeight } from "./needs.ts";
+import { BENCH_SEATS, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
+import { busTrip, planBus } from "./society-bus.ts";
+import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
+import { clearCues } from "./society-cues.ts";
+import { ideaOf, noteWhim } from "./society-ideas.ts";
+import { leaveGroup } from "./society-groups.ts";
+import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
+import { paceOnPhone } from "./society-phone.ts";
+import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
+import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
+import { isOnRoof, LEFT_ROOF } from "./society-roof.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { placeNow } from "./civilian-leg.ts";
-import { INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
-import { isCounterVenue, isOutdoorPurpose, isSeatedVenue } from "./society-venues.ts";
-import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
+import { boardTicks, placeNow } from "./civilian-leg.ts";
+import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
+import { hasRoomFor, isCounterVenue, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -74,33 +93,6 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
   return state.closedUntilTick[place]! <= tick;
-}
-
-/** Whether `place` is within its opening hours at `tick`: the reading its sign shows (`fillClosedPlaces`). */
-function withinHours(state: CityState, place: number, tick: number): boolean {
-  return state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hourOfDay(tick, state.startHour)]! >= 1;
-}
-
-/** Customers leave a place over its last this many ticks open, each by her number, so they do not all come out of its door at once. */
-const CLOSING_STAGGER_TICKS = 30;
-
-/** Ticks from `tick` until `place` is outside its hours, at most `limit`: how long customer `resident` may stay in it (she leaves a little early, by her number). 0: it is shut now. */
-function ticksOpen(state: CityState, place: number, resident: number, tick: number, limit: number): number {
-  let at = tick;
-  while (at - tick < limit) {
-    if (!withinHours(state, place, at)) return at === tick ? 0 : Math.max(1, at - tick - (resident % CLOSING_STAGGER_TICKS));
-    at += TICKS_PER_GAME_HOUR - ((at + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR);
-  }
-  return limit;
-}
-
-/**
- * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
- * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
- */
-export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
-  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, arrive, ticks) : ticks;
-  return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -118,8 +110,9 @@ function distanceBetween(state: CityState, from: number, to: number): number {
   return hypot2(placeX[to]! - placeX[from]!, placeZ[to]! - placeZ[from]!);
 }
 
-/** Whether `place` can take resident `resident` setting out from `from` at `tick`: not wrecked, and within its hours by the soonest she could be at its door (walks take game hours: one open now that will be shut when she gets there is no candidate; the place she is at is judged now). */
+/** Whether `place` can take resident `resident` setting out from `from` at `tick`: not wrecked, no bar for one under age, and within its hours by the soonest she could be at its door (walks take game hours: one open now that will be shut when she gets there is no candidate; the place she is at is judged now). */
 function openOnArrival(state: CityState, resident: number, from: number, place: number, tick: number): boolean {
+  if (state.venues.venueOf[place] === VENUE.bar && ageOf(state, resident, dayOf(tick, state.startHour)) < ADULT_AGE) return false;
   return isOpen(state, place, tick) && withinHours(state, place, soonestArrival(state, resident, from, place, tick));
 }
 
@@ -145,7 +138,7 @@ function soonestArrival(state: CityState, resident: number, from: number, to: nu
 }
 
 /** Ticks a resident walks from one place's door to another's setting out at `tick`, along the way the walk is found (`planLeg`: the hour's fear weighed in), or -1 when it cannot. */
-function walkTicks(state: CityState, resident: number, from: number, to: number, tick: number): number {
+export function walkTicks(state: CityState, resident: number, from: number, to: number, tick: number): number {
   const metres = walkMetres(state, from, to, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1);
   if (metres < 0) return -1;
   return Math.max(1, Math.ceil((metres / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ));
@@ -160,12 +153,10 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   // The way `planLeg` will find (0 where there is none: it plans no leg either). A multiple of the straight line took a commute along one street for too long, and they stood at a shut door.
   const metres = Math.max(0, walkMetres(state, from, work, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1));
-  const owner = chooseCar(state, resident, from, NEED.work, metres, tick);
-  if (owner === NO_PLACE) return tick + ticksOf(metres / pace);
-  // The drive goes round no feared corner, this does: with up to eight wrecks about, still nobody was at the door too early for it.
-  const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick));
-  return tick + ticksOf(toCar / pace + metres / DRIVE_SPEED) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
+  const owner = chooseCar(state, resident, from, work, NEED.work, metres, tick);
+  return tick + (owner === NO_PLACE ? ticksOf(metres / pace) : driveTicks(state, from, owner, metres, pace, tick));
 }
+
 
 /** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
 function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
@@ -175,7 +166,7 @@ function canStartShift(state: CityState, resident: number, from: number, tick: n
 }
 
 /** Whether `resident` has to set out from `from` for their shift now: they would be there `SHIFT_DUE_MINUTES` before its start or up to an hour after it. Weighed against their other needs, one woken for it slept on, and the shop had nobody to open it. */
-function shiftIsDue(state: CityState, resident: number, from: number, tick: number): boolean {
+export function shiftIsDue(state: CityState, resident: number, from: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   if (work === from || !canStartShift(state, resident, from, tick) || state.venues.opensAt[work]! < 0) return false;
   const due = SHIFT_DUE_MINUTES * TICKS_PER_GAME_MINUTE;
@@ -189,19 +180,25 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   state.chosenPlace = NO_PLACE;
   const person = intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
   const day = dayOf(tick, state.startHour);
-  const adult = person && ageOf(state, resident, day) >= JOB_AGE;
+  const age = person ? ageOf(state, resident, day) : 0;
+  const adult = age >= JOB_AGE;
   if (need === NEED.rest) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   else if (need === NEED.solitude) state.chosenPlace = nearestOpen(state, resident, PLACE_KIND.hide, current, tick, hour);
   else if (need === NEED.work) {
-    if (adult && canStartShift(state, resident, current, tick)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.work);
-  } else if (need === NEED.food) state.chosenPlace = favouriteOrNearest(state, RESIDENT_INT.favouriteFood, PLACE_KIND.food, resident, current, tick, hour, draw);
+    if (adult && canStartShift(state, resident, current, tick) && !staysAway(state, resident, tick)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.work);
+  } else if (need === NEED.food && eatsAtHome(state, resident)) state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
+  else if (need === NEED.food) state.chosenPlace = nearerKitchen(state, resident, current, favouriteOrNearest(state, RESIDENT_INT.favouriteFood, PLACE_KIND.food, resident, current, tick, hour, draw), tick);
   else if (need === NEED.social) {
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
     const partyHour = hour >= PARTY_FIRST_HOUR && hour <= PARTY_LAST_HOUR;
     if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE) {
       state.chosenPlace = deck;
       state.chosenPurpose = PURPOSE.partyGuest;
-    } else state.chosenPlace = favouriteOrNearest(state, RESIDENT_INT.favouriteHangout, PLACE_KIND.hangout, resident, current, tick, hour, draw);
+    } else {
+      state.chosenPlace = favouriteOrNearest(state, RESIDENT_INT.favouriteHangout, PLACE_KIND.hangout, resident, current, tick, hour, draw);
+      const drinks = age >= DRINKING_AGE && (hour >= DRINKS_FROM_HOUR || isNight(hour)) && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.drinker) !== 0;
+      if (drinks && state.chosenPlace !== NO_PLACE && state.venues.venueOf[state.chosenPlace] === VENUE.bar) state.chosenPurpose = PURPOSE.drink;
+    }
   } else if (adult && state.index.exitStops.length > 0 && draw() < EXIT_STOP_SHARE) {
     state.chosenPlace = state.index.exitStops[Math.floor(draw() * state.index.exitStops.length)]!;
     state.chosenPurpose = PURPOSE.busAway;
@@ -211,14 +208,32 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   }
 }
 
+/** `chosen`, the eatery `resident` would go to from `current`, or a bar that cooks at this hour and is nearer. */
+function nearerKitchen(state: CityState, resident: number, current: number, chosen: number, tick: number): number {
+  const bars = state.venues.byVenue[VENUE.bar!]!;
+  let best = chosen;
+  let bestDistance = chosen === NO_PLACE ? Infinity : distanceBetween(state, current, chosen);
+  for (let at = 0; at < bars.length; at++) {
+    const bar = bars[at]!;
+    const distance = distanceBetween(state, current, bar);
+    if (distance >= bestDistance || !servesMeals(state, bar, tick) || !openOnArrival(state, resident, current, bar, tick)) continue;
+    bestDistance = distance;
+    best = bar;
+  }
+  return best;
+}
+
+/** Company sought in a bar is a drink from this hour on; by day it is a restaurant. */
+const DRINKS_FROM_HOUR = 16;
+
 function favouriteOrNearest(state: CityState, field: number, kind: number, resident: number, current: number, tick: number, hour: number, draw: () => number): number {
   const favourite = intAt(state, resident, field);
   if (favourite !== NO_PLACE && openOnArrival(state, resident, current, favourite, tick) && draw() < FAVOURITE_CHANCE) return favourite;
   return nearestOpen(state, resident, kind, current, tick, hour);
 }
 
-/** The place and purpose with the highest utility (urgency x the hour's weight, falling with distance and with fear at the door), a need's or an interaction row's (`society-table.ts`); `state.chosenPlace` is none when nothing beats `STAY_UTILITY`. */
-function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number): void {
+/** The place and purpose with the highest utility (urgency x the hour's weight, falling with distance and with fear at the door), a need's or an interaction row's (`society-table.ts`); `state.chosenPlace` is none when nothing beats `STAY_UTILITY`. An `idea` (`ideaOf`) wins over them all if it can be done: true then. */
+export function chooseByUtility(state: CityState, resident: number, current: number, tick: number, hour: number, draw: () => number, idea: number = NO_IDEA): boolean {
   const person = intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
   const shiftStart = shiftStartOf(state, resident);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
@@ -238,18 +253,20 @@ function chooseByUtility(state: CityState, resident: number, current: number, ti
     const door = state.index.doorNode[place]!;
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((urgency * weight * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[door]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
-    if (utility <= bestUtility) continue;
-    bestUtility = utility;
+    state.weighing?.options.push({ purpose: state.chosenPurpose, place, need, row: -1, score: utility });
+    const worth = need === idea ? Infinity : utility;
+    if (worth <= bestUtility) continue;
+    bestUtility = worth;
     bestPlace = place;
     bestPurpose = state.chosenPurpose;
   }
   state.chosenPlace = bestPlace;
   state.chosenPurpose = bestPurpose;
-  considerInteractions(state, resident, current, tick, hour, bestUtility, draw);
+  return considerInteractions(state, resident, current, tick, hour, bestUtility, draw, idea - NEED_COUNT) === Infinity;
 }
 
 /** A customer takes a free seat at a coffee shop, bar or diner for a dwell worth sitting through, else a standing spot of their own at a counter; staff take a clerk's spot; someone sitting out takes a stoop seat; someone standing at a door in the street takes nothing. */
-function takeSeat(state: CityState, resident: number, place: number, purpose: number): void {
+export function takeSeat(state: CityState, resident: number, place: number, purpose: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   if (purpose === PURPOSE.stoopSit) {
     claimSeat(state, resident, place, true);
@@ -265,7 +282,12 @@ function takeSeat(state: CityState, resident: number, place: number, purpose: nu
   }
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
-  if (isSeatedVenue(venue) && claimSeat(state, resident, place, false)) return;
+  const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  if (state.map.places[place]!.onRowhomeRoof === true) {
+    claimSeat(state, resident, place, false);
+    return;
+  }
+  if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
   if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
   // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
   const walkIn = state.ints[base + RESIDENT_INT.pathCount]! > 0 ? walkInTicks(state, resident, place) : 0;
@@ -285,14 +307,17 @@ function fullBesideHer(state: CityState, resident: number, place: number): boole
 }
 
 /** Where she is in `place` at `tick`, as the reader draws her stay (`planRoom`): her seat or spot, `LEFT_LANE` at her buying lane, `LEFT_DOOR` at (or out at) its door, else none (no aisle there, not in it, or not drawn there). Part way along a walk in the room, the end she is nearer in time. */
-function leftSpotOf(state: CityState, resident: number, place: number, tick: number): number {
+export function leftSpotOf(state: CityState, resident: number, place: number, tick: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const ints = state.ints;
-  if (state.map.places[place]!.aisle === undefined || tick < ints[base + RESIDENT_INT.arriveTick]! || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return NO_SEAT;
+  if (tick < ints[base + RESIDENT_INT.arriveTick]! || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return NO_SEAT;
+  // Read a tick before: her stay ends at `tick`, and the hour with it.
+  if (tick > ints[base + RESIDENT_INT.arriveTick]! && ints[base + RESIDENT_INT.species] === SPECIES.person && !isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && isOnRoof(state, resident, place, tick - 1)) return LEFT_ROOF;
+  if (state.map.places[place]!.aisle === undefined) return NO_SEAT;
   if (ints[base + RESIDENT_INT.nextDecisionTick] === ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!)) return LEFT_DOOR;
   const held = ints[base + RESIDENT_INT.seat]!;
-  const worker = ints[base + RESIDENT_INT.work] === place;
-  if (ints[base + RESIDENT_INT.species] !== SPECIES.person || (!worker && !isCounterVenue(state.venues.venueOf[place]!))) return NO_SEAT;
+  const worker = isStaffIn(state, resident, place);
+  if (ints[base + RESIDENT_INT.species] !== SPECIES.person || (!worker && !hasRoomFor(state.venues.venueOf[place]!))) return NO_SEAT;
   AISLE_WALK[WALK.stay] = (ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
   if (!planRoom(state, resident, place, worker, held)) return NO_SEAT;
   const age = (tick - ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
@@ -328,17 +353,40 @@ function leavesFight(state: CityState, resident: number, tick: number): boolean 
   return intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.fight && drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, fought);
 }
 
+/** The tick `resident` can be at the door of the place she is in at `tick`, once she has walked out of its room. */
+export function doorTick(state: CityState, resident: number, tick: number): number {
+  const out = walkingOutUntil(state, resident, tick);
+  const place = placeNow(state, resident, tick);
+  return out >= 0 ? out : tick + walkOutTicks(state, resident, place, leftSpotOf(state, resident, place, tick));
+}
+
+/** Another round keeps the spot she has, or she takes one at the table (`claimTable`) or on the floor (`claimFloor`). */
+export const STAY_SPOT = { keep: 0, table: 1, floor: 2 } as const;
+
+/** A leg or stay written into the row begins: for `purpose`, with nobody and nothing on her mind yet, from the needs last worked out. */
+function beginAnew(state: CityState, resident: number, tick: number, purpose: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.legPurpose] = purpose;
+  state.ints[base + RESIDENT_INT.companion] = NO_PLACE;
+  state.ints[base + RESIDENT_INT.decisionCount]++;
+  state.ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
+  clearCues(state, resident);
+  keepNeeds(state, resident);
+  noteSleep(state, resident, ageOf(state, resident, dayOf(tick, state.startHour)));
+}
+
 /** The resident dwells where they are until `nextDecision`: no leg. */
-function stayPut(state: CityState, resident: number, tick: number, place: number, dwellTicks: number, purpose: number): void {
+export function stayPut(state: CityState, resident: number, tick: number, place: number, dwellTicks: number, purpose: number, spot: number = STAY_SPOT.keep): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const fromFight = leavesFight(state, resident, tick);
-  const floatBase = resident * RESIDENT_FLOAT_STRIDE;
   // A customer's another round where she is keeps the seat or spot she holds: she does not move to another each time.
   const here = placeNow(state, resident, tick) === place;
-  const keeps = here && state.ints[base + RESIDENT_INT.place] === place && state.ints[base + RESIDENT_INT.work] !== place && state.ints[base + RESIDENT_INT.seat] !== NO_SEAT && !isOutdoorPurpose(purpose);
+  const keeps = spot === STAY_SPOT.keep && here && state.ints[base + RESIDENT_INT.place] === place && state.ints[base + RESIDENT_INT.work] !== place && state.ints[base + RESIDENT_INT.seat] !== NO_SEAT && !isOutdoorPurpose(purpose);
   // Where she was, so a stay that moves her within the room is walked: nothing when she keeps her spot; still walking out, where that walk started.
   const out = walkingOutUntil(state, resident, tick);
-  const left = keeps || !here ? NO_SEAT : out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, place, tick);
+  const at = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, place, tick);
+  // A seat she keeps but has not come to yet (still at the door, or buying) is walked to; up on the roof she is there already.
+  const left = !here ? NO_SEAT : !keeps || (out < 0 && at < NO_SEAT) ? at : NO_SEAT;
   // A stay out at the door of the room she is in (a fight aside, which starts where it is raised) begins once she has walked out to it.
   const walkOut = here && isOutdoorPurpose(purpose) && purpose !== PURPOSE.fight ? (out >= 0 ? out - tick : walkOutTicks(state, resident, place, left)) : 0;
   if (!keeps) releaseSeat(state, resident);
@@ -349,12 +397,9 @@ function stayPut(state: CityState, resident: number, tick: number, place: number
   state.ints[base + RESIDENT_INT.arriveTick] = tick + walkOut;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + walkOut + Math.max(1, dwellTicks);
   state.ints[base + RESIDENT_INT.pathCount] = 0;
-  state.ints[base + RESIDENT_INT.legPurpose] = purpose;
-  state.ints[base + RESIDENT_INT.companion] = NO_PLACE;
-  state.ints[base + RESIDENT_INT.decisionCount]++;
   clearDriveLeg(state, resident);
-  for (let need = 0; need < NEED_COUNT; need++) state.floats[floatBase + RESIDENT_FLOAT.needs + need] = state.scratchNeeds[need]!;
-  if (!keeps) takeSeat(state, resident, place, purpose);
+  beginAnew(state, resident, tick, purpose);
+  if (!keeps && !(spot === STAY_SPOT.floor && claimFloor(state, resident, place))) takeSeat(state, resident, place, purpose);
   if (fromFight) setAside(state, resident, fought.x, fought.z, tick);
   else clearAside(state, resident);
   markDirty(state, resident);
@@ -364,54 +409,97 @@ function ticksOf(seconds: number): number {
   return Math.ceil(seconds * DECISION_HZ);
 }
 
-/** Where a trip by car puts the ticks: the driver walks to the car at their own pace, gets in (a clip), drives and parks, gets out (a clip), then walks in; the leg's ticks and the car's are written here. Returns the leg's length in ticks. */
+/** Where a trip by car puts the ticks: the driver walks to the car at the leg's pace, gets in (a clip, or two in turn), drives and parks, gets out as they got in, then walks in; the leg's ticks and the car's are written here. Returns the leg's length in ticks. */
 function timeCarLeg(state: CityState, resident: number, tick: number, owner: number, stand: number, destination: number, metres: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
-  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const toCar = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!;
   const toKerb = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
-  const leaveTick = tick + ticksOf(toCar / pace) + CAR_IN_TICKS;
+  const leaveTick = tick + ticksOf(toCar / pace) + boardTicks(state, resident, CAR_IN_TICKS);
   const parkTick = leaveTick + ticksOf((toKerb - toCar) / DRIVE_SPEED) + PARK_TICKS;
   reserveCar(state, resident, owner, stand, destination, leaveTick, parkTick);
-  return Math.max(1, parkTick + CAR_OUT_TICKS + ticksOf((metres - toKerb) / pace) - tick);
+  return Math.max(1, parkTick + boardTicks(state, resident, CAR_OUT_TICKS) + ticksOf((metres - toKerb) / pace) - tick);
+}
+
+/** The rear seat across from the driver's side: a child gets in there by the kerb, and nobody waits for her at a door. */
+export const CHILD_SEAT = 3;
+
+/**
+ * People who go together: the tick they are all at the door, the pace (m/s) they keep, and whose way and waits at the lights they take (-1: her own). Whoever leads takes the car of `owner` (-1: with a `child` along the one that
+ * suits, if any; else on foot), in which two `turns` at a door; whoever goes with a leader who drives has seat `seat` in it. `from`: the walk node she sets out from, when it is no door.
+ */
+export type Company = { start: number; pace: number; lead: number; owner: number; seat: number; turns: boolean; child: boolean; from?: number };
+
+/** Company on foot. */
+export const onFoot = (): Company => ({ start: 0, pace: 0, lead: -1, owner: NO_PLACE, seat: 0, turns: false, child: false });
+
+const handInHand: Company = { ...onFoot(), seat: CHILD_SEAT, child: true };
+
+/** `resident` with the small `child` she takes along from `tick` on (`Duties.bringAlong`, once her leg is planned): no faster than the child. Null for `NO_PLACE`, nobody. */
+export function withChild(state: CityState, resident: number, child: number, tick: number): Company | null {
+  if (child === NO_PLACE) return null;
+  handInHand.turns = false;
+  handInHand.child = true;
+  handInHand.start = Math.max(doorTick(state, resident, tick), doorTick(state, child, tick));
+  handInHand.pace = paceWith(state, child, tick, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!);
+  return handInHand;
+}
+
+/** The owner of the car `resident` takes from `current` to `destination`, `metres` away: with company the one they agreed on, or one with a bench for a child; none, she walks. */
+function carFor(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, company: Company | null): number {
+  if (company !== null && (company.owner !== NO_PLACE || !company.child)) return company.owner;
+  // Whoever fetches a child from school has her along on the way back.
+  return chooseCar(state, resident, current, destination, purpose, metres, tick, company === null && purpose !== PURPOSE.schoolRun ? 1 : BENCH_SEATS);
 }
 
 /**
  * Plans the walk from where resident `resident` dwells to `destination` and a stay there, by car when one of the household's is free and within a short walk and the trip is long (`chooseCar`): the walk to the car,
  * the drive, the walk in, all one leg of the path. False (nothing written) when no walk of the allowed length exists. The needs it keeps are `state.scratchNeeds`.
  * A `customer`'s stay ends when the place shuts; one who reaches it shut finds the door closed: no seat, no dwell, she decides again there.
+ * With `company` she sets off when they all do, at their pace, and waits at the lights where whoever leads does, or rides in her car.
  */
-function planLeg(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number, customer = false): boolean {
+export function planLeg(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number, customer = false, company: Company | null = null): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
   const floatBase = resident * RESIDENT_FLOAT_STRIDE;
   const current = placeNow(state, resident, tick);
   const hour = hourOfDay(tick, state.startHour);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
-  const count = state.finder.find(state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
+  // Whoever rides in the leader's car goes her way: nothing to look up. From a node of the street (`Company.from`) she is in no room to walk out of.
+  const rides = company !== null && company.lead >= 0 && intAt(state, company.lead, RESIDENT_INT.carOwner) !== NO_PLACE;
+  const street = company?.from;
+  const count = rides ? 1 : state.finder.find(street ?? state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
   if (count === 0) return false;
   const fromFight = leavesFight(state, resident, tick);
   // Still walking out of a room (a reaction re-plans her): that walk goes on to the door, and the new leg sets off from it.
-  const out = walkingOutUntil(state, resident, tick);
-  const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, current, tick);
+  const out = street === undefined ? walkingOutUntil(state, resident, tick) : -1;
+  const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : street === undefined ? leftSpotOf(state, resident, current, tick) : NO_SEAT;
   releaseSeat(state, resident);
   state.ints[base + RESIDENT_INT.pathCount] = count;
   let metres = measurePath(state, resident);
   clearDriveLeg(state, resident);
-  const owner = chooseCar(state, resident, current, purpose, metres, tick);
+  const owner = rides ? NO_PLACE : carFor(state, resident, current, destination, purpose, metres, tick, company);
   const stand = owner === NO_PLACE ? NO_PLACE : carStandsAt(state, owner, tick);
   const byCar = owner !== NO_PLACE && planCarPath(state, resident, current, stand, destination, fearWeight);
   if (byCar) metres = measurePath(state, resident);
-  const pace = state.floats[floatBase + RESIDENT_FLOAT.pace]!;
-  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * (purpose === PURPOSE.flee ? FLEE_SPEED_FACTOR : 1);
+  if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
+  const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
+  const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
+  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? paceOnPhone(state, resident, tick, purpose) : 1;
+  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
+  // After her speed: when she has to set out for his car is reckoned with it.
+  if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
   clearWaits(state, resident);
-  // The leg sets off once she has walked out of the room she was in.
-  const start = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);
-  const legTicks = byCar ? timeCarLeg(state, resident, start, owner, stand, destination, metres) : Math.max(1, ticksOf(metres / state.floats[floatBase + RESIDENT_FLOAT.speed]!)) + planWaits(state, resident, start);
+  // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together do not take it.
+  const ready = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);
+  const byBus = company === null && !byCar && planBus(state, resident, ready, ready === tick, current, destination, purpose, metres, fearWeight);
+  const start = byBus ? busTrip.start : rides ? carRide.start : company === null ? ready : Math.max(ready, company.start);
+  const waits = byCar || byBus || rides ? 0 : company !== null && company.lead >= 0 ? takeWaits(state, resident, company.lead) : planWaits(state, resident, start);
+  const legTicks = byBus ? busTrip.ticks : rides ? carRide.ticks : byCar ? timeCarLeg(state, resident, start, owner, stand, destination, metres) : Math.max(1, ticksOf(metres / state.floats[floatBase + RESIDENT_FLOAT.speed]!)) + waits;
   const arrive = start + legTicks;
   const stay = stayOnArrival(state, resident, destination, arrive, Math.max(1, dwellTicks), customer);
   // A leg from a door she found shut (a stay of 0) or stood outside at is not drawn coming out of it.
-  if (out < 0 && (state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!))) state.ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
+  if (out < 0 && (street !== undefined || state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!))) state.ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
   else state.ints[base + RESIDENT_INT.flags] &= ~FLAG.fromOutside;
   state.ints[base + RESIDENT_INT.leftSpot] = left;
   state.ints[base + RESIDENT_INT.fromPlace] = current;
@@ -419,30 +507,44 @@ function planLeg(state: CityState, resident: number, tick: number, destination: 
   state.ints[base + RESIDENT_INT.departTick] = start;
   state.ints[base + RESIDENT_INT.arriveTick] = start + legTicks;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = start + legTicks + stay;
-  state.ints[base + RESIDENT_INT.legPurpose] = purpose;
-  state.ints[base + RESIDENT_INT.companion] = NO_PLACE;
-  state.ints[base + RESIDENT_INT.decisionCount]++;
-  for (let need = 0; need < NEED_COUNT; need++) state.floats[floatBase + RESIDENT_FLOAT.needs + need] = state.scratchNeeds[need]!;
+  beginAnew(state, resident, tick, purpose);
   logHistory(state, resident, VISIT_BASE + purpose, destination, tick);
   if (PURPOSE_MOODS[purpose]! !== -1) setVisitMood(state, resident, VISIT_BASE + purpose, tick);
   if (stay > 0) takeSeat(state, resident, destination, purpose);
   if (fromFight) setAside(state, resident, fought.x, fought.z, tick);
   else clearAside(state, resident);
+  packHands(state, resident, tick);
   markDirty(state, resident);
   return true;
 }
 
-/** Sends a resident who is dwelling to `destination` now (a story's or an event's errand), with their needs worked out to `tick`; false when no walk exists. */
-export function sendResidentTo(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number): boolean {
-  const base = resident * RESIDENT_INT_STRIDE;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[state.ints[base + RESIDENT_INT.place]!]!, state.scratchNeeds);
-  return planLeg(state, resident, tick, destination, purpose, dwellTicks);
+/** A sweeper stands this long (game minutes) at a door he has swept to, and waits this long at the depot when nothing lies about. */
+const SWEEP_MINUTES = 4;
+const DEPOT_MINUTES = 15;
+
+/** A sweeper on his shift goes on to the oldest litter in the city, or waits at the bus stop, his depot, while there is none; false for anyone else. */
+function sweepOn(state: CityState, resident: number, current: number, tick: number): boolean {
+  if (!isSweeping(state, resident, tick)) return false;
+  state.scratchNeeds[NEED.work] = 0;
+  const next = nextToSweep(state, current);
+  if (next !== NO_PLACE) return planLeg(state, resident, tick, next, PURPOSE.sweep, SWEEP_MINUTES * TICKS_PER_GAME_MINUTE);
+  const depot = intAt(state, resident, RESIDENT_INT.work);
+  if (depot !== current) return planLeg(state, resident, tick, depot, NEED.work, DEPOT_MINUTES * TICKS_PER_GAME_MINUTE);
+  stayPut(state, resident, tick, depot, DEPOT_MINUTES * TICKS_PER_GAME_MINUTE, NEED.work);
+  return true;
+}
+
+/** Sends a resident who is dwelling to `destination` now (a story's or an event's errand, with `company` as `planLeg`), with their needs worked out to `tick`; false when no walk exists. */
+export function sendResidentTo(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number, company: Company | null = null): boolean {
+  settleBody(state, resident, tick);
+  workOutNeeds(state, resident, tick);
+  return planLeg(state, resident, tick, destination, purpose, dwellTicks, false, company);
 }
 
 /** A resident is made to dwell at `place` (where they are, by default) for `purpose` until `dwellTicks` have gone, with their needs worked out to `tick`. */
 export function standOutside(state: CityState, resident: number, tick: number, purpose: number, dwellTicks: number, place = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!): void {
-  const base = resident * RESIDENT_INT_STRIDE;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[state.ints[base + RESIDENT_INT.place]!]!, state.scratchNeeds);
+  settleBody(state, resident, tick);
+  workOutNeeds(state, resident, tick);
   stayPut(state, resident, tick, place, dwellTicks, purpose);
 }
 
@@ -451,7 +553,9 @@ function keepAppointment(state: CityState, resident: number, tick: number, curre
   const slot = state.appointment;
   if (!nextAppointment(state, resident, Math.max(intAt(state, resident, RESIDENT_INT.storyTick), tick), slot)) return false;
   const walk = slot.place === current ? 0 : leaveTicks(state, resident, tick, current, slot.place);
-  if (walk < 0 || !isOpen(state, slot.place, tick) || tick < slot.arriveTick - walk - SCHEDULE_SLACK_TICKS) return false;
+  // Come to a door with no time left to walk in and out again before she is due elsewhere, she goes straight on.
+  const inAndOut = slot.place !== current && leftSpotOf(state, resident, current, tick) === LEFT_DOOR ? 2 * longestWalkOutTicks(state, resident, current) : 0;
+  if (walk < 0 || !isOpen(state, slot.place, tick) || tick < slot.arriveTick - walk - SCHEDULE_SLACK_TICKS - inAndOut) return false;
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.storyTick] = slot.arriveTick;
   if (slot.place === current) stayPut(state, resident, tick, current, slot.arriveTick + slot.dwellTicks - tick, slot.purpose);
   else if (!planLeg(state, resident, tick, slot.place, slot.purpose, slot.dwellTicks)) return false;
@@ -483,7 +587,7 @@ function cutDwellForAppointment(state: CityState, resident: number, tick: number
 }
 
 /** Staff do not sleep through their shift: the dwell just planned is cut to end in time to walk there, each a little before the hour by their number; one that would end before they were well in the room is not, and they are late. */
-function cutDwellForShift(state: CityState, resident: number, tick: number): void {
+export function cutDwellForShift(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const work = state.ints[base + RESIDENT_INT.work]!;
   const place = state.ints[base + RESIDENT_INT.place]!;
@@ -495,6 +599,87 @@ function cutDwellForShift(state: CityState, resident: number, tick: number): voi
   const leaveBy = starts - (arrivalAtWork(state, resident, place, there) - there) - (resident % CLOSING_STAGGER_TICKS);
   if (leaveBy <= there + longestWalkOutTicks(state, resident, place) || leaveBy >= state.ints[base + RESIDENT_INT.nextDecisionTick]!) return;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = leaveBy;
+}
+
+/** No way through the streets is longer than this many times the straight line: with more time than that left, it is not looked up. */
+const WAY_AT_MOST = 3;
+/** Nobody sets out in the evening for less than this long somewhere. */
+const LEAST_OUTING_TICKS = 20 * TICKS_PER_GAME_MINUTE;
+
+/** Decision ticks `resident` takes over `metres` at `tick`, no faster than the child she has along. */
+function ticksOver(state: CityState, resident: number, tick: number, metres: number): number {
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const child = intAt(state, resident, RESIDENT_INT.charge);
+  return Math.ceil((metres / (child === NO_PLACE ? pace : paceWith(state, child, tick, pace))) * DECISION_HZ);
+}
+
+/** Whether a stay at `place` for `purpose` is an evening out, which goes on after others are home. */
+function isNightOut(state: CityState, place: number, purpose: number): boolean {
+  return purpose === PURPOSE.partyGuest || state.venues.venueOf[place] === VENUE.bar;
+}
+
+/** The tick `resident` has to leave `from`, where her row has her, at to be home in time (`homeByTick`), reckoned at `tick`; her bedtime itself when that is home, `NEVER_TICK` for one who stays out late. The way is only looked up when it could be before `until`. */
+export function homeLeaveTick(state: CityState, resident: number, from: number, tick: number, until: number): number {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (home === NO_PLACE || keepsLateHours(state, resident, tick)) return NEVER_TICK;
+  if (from === home) return bedTickOf(state, resident, tick);
+  const homeBy = homeByTick(state, resident, tick, isNightOut(state, from, intAt(state, resident, RESIDENT_INT.legPurpose)));
+  const atLeast = homeBy - ticksOver(state, resident, tick, WAY_AT_MOST * distanceBetween(state, from, home));
+  if (atLeast > until) return atLeast;
+  const metres = walkMetres(state, from, home);
+  return metres < 0 ? NEVER_TICK : homeBy - ticksOver(state, resident, tick, metres) - longestWalkOutTicks(state, resident, from);
+}
+
+/** Bedtime, or the time to set out home for it: she goes home and stays in bed until she gets up. */
+function turnIn(state: CityState, resident: number, tick: number, current: number): boolean {
+  if (tick < homeLeaveTick(state, resident, current, tick, tick)) return false;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const home = state.ints[base + RESIDENT_INT.home]!;
+  const wake = wakeTickOf(state, resident, tick);
+  if (current === home) stayPut(state, resident, tick, home, wake - tick, NEED.rest);
+  else if (planLeg(state, resident, tick, home, NEED.rest, 1)) state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, wake);
+  else return false;
+  return true;
+}
+
+/** Whether `resident` would set out too late for `place` (for `purpose`) to be home in time (`homeByTick`) after `LEAST_OUTING_TICKS` there. */
+export function isTooLateFor(state: CityState, resident: number, tick: number, current: number, place: number, purpose: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  if (home === NO_PLACE || place === home || keepsLateHours(state, resident, tick)) return false;
+  const left = homeByTick(state, resident, tick, isNightOut(state, place, purpose)) - LEAST_OUTING_TICKS - tick;
+  const straight = distanceBetween(state, current, place) + distanceBetween(state, place, home);
+  if (ticksOver(state, resident, tick, straight) > left) return true;
+  if (ticksOver(state, resident, tick, WAY_AT_MOST * straight) <= left) return false;
+  return ticksOver(state, resident, tick, walkMetres(state, current, place) + walkMetres(state, place, home)) > left;
+}
+
+/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral, or a child of hers the way home from school with her, that she can still get to from here. */
+function missesDuty(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
+  const mourns = funeralLeaveTick(state, resident, current, tick) !== NEVER_TICK;
+  if (work) return mourns && isFuneralDay(state, resident, tick);
+  const fetches = fetchLeaveTick(state, resident, current, tick) !== NEVER_TICK;
+  if (!mourns && !fetches) return false;
+  const there = tick + ticksOver(state, resident, tick, walkMetres(state, current, place));
+  return (mourns && isTooShort(there, funeralLeaveTick(state, resident, place, there))) || (fetches && isTooShort(there, fetchLeaveTick(state, resident, place, there)));
+}
+
+/** Whether a stay from tick `there` that has to end at `leaveBy` (`NEVER_TICK`: it is too late by then) is not worth setting out for. */
+function isTooShort(there: number, leaveBy: number): boolean {
+  return leaveBy === NEVER_TICK || leaveBy < there + LEAST_OUTING_TICKS;
+}
+
+/** A funeral, school, a child to be fetched from it or (unless she is at work, or resting at home already) bedtime is not stayed through: the dwell just planned is cut to end in time to walk there, once she has had time to walk into the room and out. */
+export function cutDwellForDuty(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const place = state.ints[base + RESIDENT_INT.place]!;
+  const there = Math.max(tick, state.ints[base + RESIDENT_INT.arriveTick]!);
+  const until = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
+  const staysOn = state.ints[base + RESIDENT_INT.legPurpose] === (place === state.ints[base + RESIDENT_INT.home] ? NEED.rest : NEED.work);
+  const bed = staysOn ? NEVER_TICK : homeLeaveTick(state, resident, place, there, until);
+  const leaveBy = Math.min(bed, funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
+  if (leaveBy >= until) return;
+  const least = there + 1 + 2 * longestWalkOutTicks(state, resident, place);
+  state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.min(until, Math.max(least, leaveBy));
 }
 
 /** Whether `resident` ends a shift as the only clerk at `place`'s counter with its doors open: they stay on until another has come in, or it shuts. */
@@ -531,11 +716,20 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
   }
 }
 
+/** The fight of `resident` is over at `tick`: whoever swung at somebody and was neither parted from them nor taken away has won it. */
+export function finishFight(state: CityState, resident: number, tick: number): void {
+  const other = intAt(state, resident, RESIDENT_INT.fightPartner);
+  const fought = intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK && intAt(state, resident, RESIDENT_INT.fightPartedTick) === NEVER_TICK;
+  if (fought && other > resident) noteEvent(state, resident, EVENT_CODE.wonFight, residentName(state, other), tick);
+  endFight(state, resident);
+}
+
 /** `resident` is in no fight any more. */
 export function endFight(state: CityState, resident: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   state.ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   state.ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
+  state.ints[base + RESIDENT_INT.fightPartedTick] = NEVER_TICK;
 }
 
 /** A neighbour dwelling at home comes out to talk or argue at the door from when the visitor gets there until the visitor leaves. */
@@ -548,14 +742,20 @@ function pullOut(state: CityState, neighbour: number, tick: number, purpose: num
   state.ints[at + RESIDENT_INT.companion] = visitor;
 }
 
-/** Someone out on their stoop within chatting distance who is on their own: the two talk. */
+/** Two who do not know each other talk when their sociability comes to this between them: two in three pairs do. */
+const STRANGERS_TALK = 0.9;
+
+/** Someone out on their stoop within chatting distance who is on their own: the two talk, unless they keep to themselves. */
 function linkNearbySitter(state: CityState, resident: number, tick: number): void {
   const home = intAt(state, resident, RESIDENT_INT.place);
+  const sociable = traitOf(state, resident, TRAIT.sociability);
   for (let other = 0; other < state.capacity; other++) {
     const base = other * RESIDENT_INT_STRIDE;
     if (other === resident || state.ints[base + RESIDENT_INT.legPurpose] !== PURPOSE.stoopSit || state.ints[base + RESIDENT_INT.companion] !== NO_PLACE) continue;
     if (state.ints[base + RESIDENT_INT.alive] === 0 || state.ints[base + RESIDENT_INT.arriveTick]! > tick || state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) continue;
     if (distanceBetween(state, home, state.ints[base + RESIDENT_INT.place]!) > SITTER_CHAT_REACH) continue;
+    const housemates = state.ints[base + RESIDENT_INT.home] === intAt(state, resident, RESIDENT_INT.home);
+    if (!housemates && sociable + traitOf(state, other, TRAIT.sociability) < STRANGERS_TALK) continue;
     state.ints[base + RESIDENT_INT.companion] = resident;
     state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = other;
     markDirty(state, other);
@@ -573,25 +773,78 @@ function afterInteraction(state: CityState, resident: number, tick: number, row:
   else if (crimeKindOf(row.purpose) !== CRIME_KIND.none) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeVictim] = partner;
 }
 
-/** A resident let out of custody away from home (the police station) goes home, whatever they would have chosen. */
-function goHomeFromCustody(state: CityState, resident: number, current: number): void {
-  if (current === intAt(state, resident, RESIDENT_INT.home)) return;
+/** Home, whatever they would have chosen: someone let out of custody, or for whom it is too late in the evening for what they chose. */
+function chooseHome(state: CityState, resident: number): void {
   state.chosenPlace = intAt(state, resident, RESIDENT_INT.home);
   state.chosenPurpose = NEED.rest;
   state.chosenRow = -1;
 }
 
-/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment first, else the best need or table row by utility; a leg to the place, or a stay. */
-export function decideResident(state: CityState, resident: number, tick: number): void {
+/** What has a claim on a person before her own wishes, and the child a grown-up takes along (`society-duties.ts`): handed in, since they plan their legs with this file. */
+export type Duties = {
+  /** What `resident` does now whatever she would rather; true: her next leg or stay is planned. */
+  keep(state: CityState, resident: number, tick: number, current: number): boolean;
+  /** She has no shift to go to, is out, and small children are alone at her home: true, she is on her way there. */
+  goHomeToChildren(state: CityState, resident: number, tick: number, current: number): boolean;
+  /** Whether small children would be left at home without a grown-up if she set out for `place`. */
+  leavesChildren(state: CityState, resident: number, place: number, purpose: number, tick: number): boolean;
+  /** The small child she takes along to `place`, or `NO_PLACE`. */
+  childToTake(state: CityState, resident: number, place: number, purpose: number, tick: number): number;
+  /** `child` comes along on the leg `resident` has just been given, for a stay of her own until tick `until`. */
+  bringAlong(state: CityState, resident: number, child: number, tick: number, purpose: number, until: number): void;
+};
+
+/** Drink that took at least this share of a night's rest is felt in the morning (over three drinks still in the body at bedtime); a night is at least this long in bed (game minutes). */
+const HANGOVER_LOSS = 0.25;
+const NIGHT_MINUTES = 150;
+
+function wakesHungover(state: CityState, resident: number, tick: number): boolean {
+  if (state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.sleepLoss]! < HANGOVER_LOSS) return false;
+  return tick - intAt(state, resident, RESIDENT_INT.arriveTick) >= NIGHT_MINUTES * TICKS_PER_GAME_MINUTE;
+}
+
+/** One who walks out of a job stands out at its door this long (game minutes) before she goes. */
+const WALK_OUT_MINUTES = 10;
+
+/** What evenings and meals out have to say to a decision (`society-evenings.ts`): handed in, since they plan their legs with this file. */
+export type Evenings = {
+  /** She does what the people she is out with do; false: she decides for herself. */
+  keepCompany(state: CityState, resident: number, tick: number): boolean;
+  /** She calls friends out, or takes the household out to eat. */
+  goOut(state: CityState, resident: number, current: number, tick: number): boolean;
+  /** She wakes with a hangover. */
+  morningAfter(state: CityState, resident: number, tick: number): void;
+  /** Her next leg or stay is written, after one at `current`. */
+  afterwards(state: CityState, resident: number, current: number, tick: number): void;
+};
+
+/** Resident `resident`'s decision at the end of a dwell, at `tick`: a named resident's appointment first; for anybody else whoever she is out with, then her duties; then the best need or table row by utility; a leg to the place, or a stay. */
+export function decideResident(state: CityState, resident: number, tick: number, evenings: Evenings | null = null, duties: Duties | null = null): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const current = state.ints[base + RESIDENT_INT.place]!;
   const hour = hourOfDay(tick, state.startHour);
   const letOut = (state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, state.ints[base + RESIDENT_INT.departTick]!, state.ints[base + RESIDENT_INT.arriveTick]!, tick, state.index.kindOf[current]!, state.scratchNeeds);
+  if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 && diesOfWounds(state, resident, tick)) return;
+  settleBody(state, resident, tick);
+  workOutNeeds(state, resident, tick);
+  finishMeal(state, resident, tick);
   noteReturn(state, resident, tick, current);
-  endFight(state, resident);
+  finishFight(state, resident, tick);
+  if (wakesHungover(state, resident, tick)) {
+    noteEvent(state, resident, EVENT_CODE.hungover, current, tick);
+    evenings?.morningAfter(state, resident, tick);
+  }
   const named = (state.ints[base + RESIDENT_INT.flags]! & FLAG.cast) !== 0;
-  if (named && keepAppointment(state, resident, tick, current)) return;
+  if (letOut) leaveGroup(state, resident);
+  // Nobody is asked out who has a duty that day: a small child at the family's table goes where they go.
+  else if (!named && evenings?.keepCompany(state, resident, tick) === true) return;
+  if (named ? keepAppointment(state, resident, tick, current) : duties?.keep(state, resident, tick, current) === true) return;
+  if (!named && hasHadEnough(state, resident, tick)) {
+    stayPut(state, resident, tick, current, WALK_OUT_MINUTES * TICKS_PER_GAME_MINUTE, PURPOSE.stormOut);
+    walkOut(state, resident, tick);
+    return;
+  }
+  if (!letOut && !isFuneralDay(state, resident, tick) && sweepOn(state, resident, current, tick)) return;
   if (aloneAtCounter(state, resident, current, tick)) {
     // The same stay, longer: another one would begin her time at work anew, and could move her along the counter.
     state.ints[base + RESIDENT_INT.nextDecisionTick] = tick + staffTicksLeft(state, current, tick, STAY_MINUTES * TICKS_PER_GAME_MINUTE);
@@ -600,9 +853,36 @@ export function decideResident(state: CityState, resident: number, tick: number)
     return;
   }
   const draw = residentDraws(state.seed, resident, STREAM.decision, state.ints[base + RESIDENT_INT.decisionCount]!);
-  if (!named && !letOut && shiftIsDue(state, resident, current, tick) && planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) return;
-  chooseByUtility(state, resident, current, tick, hour, draw);
-  if (letOut) goHomeFromCustody(state, resident, current);
+  if (!named && !letOut && !isFuneralDay(state, resident, tick) && shiftIsDue(state, resident, current, tick)) {
+    if (staysAway(state, resident, tick)) noteStayAway(state, resident, tick);
+    else if (planLeg(state, resident, tick, state.ints[base + RESIDENT_INT.work]!, NEED.work, dwellTicksOf(PLACE_KIND.work, draw()))) {
+      cutDwellForDuty(state, resident, tick);
+      return;
+    }
+  }
+  if (!named && !letOut) {
+    const mayGoHome = !missesDuty(state, resident, tick, current, state.ints[base + RESIDENT_INT.home]!, false);
+    if (mayGoHome && duties?.goHomeToChildren(state, resident, tick, current) === true) return;
+    if (evenings?.goOut(state, resident, current, tick) === true) return;
+  }
+  const whimPlace = chooseByUtility(state, resident, current, tick, hour, draw, ideaOf(state, resident, tick)) ? state.chosenPlace : NO_PLACE;
+  const whimPurpose = state.chosenPurpose;
+  const goesOut = !named && state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
+  const toWork = state.chosenPurpose === NEED.work;
+  const tooLate = goesOut && !toWork && isTooLateFor(state, resident, tick, current, state.chosenPlace, state.chosenPurpose);
+  // Only an evening out that still fits in goes before bed.
+  const nightOut = goesOut && !tooLate && isNightOut(state, state.chosenPlace, state.chosenPurpose);
+  if (!named && !letOut && !nightOut && turnIn(state, resident, tick, current)) {
+    cutDwellForShift(state, resident, tick);
+    cutDwellForDuty(state, resident, tick);
+    return;
+  }
+  if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || tooLate) chooseHome(state, resident);
+  else if (goesOut && (missesDuty(state, resident, tick, current, state.chosenPlace, toWork) || (!toWork && duties?.leavesChildren(state, resident, state.chosenPlace, state.chosenPurpose, tick) === true))) {
+    // She waits where she is until it is time.
+    state.chosenPlace = NO_PLACE;
+    state.chosenRow = -1;
+  }
   const purpose = state.chosenPurpose;
   const row = state.chosenRow >= 0 ? INTERACTIONS[state.chosenRow]! : null;
   const walksAway = state.chosenPlace !== NO_PLACE && state.chosenPlace !== current;
@@ -612,7 +892,7 @@ export function decideResident(state: CityState, resident: number, tick: number)
   if (purpose === PURPOSE.busAway) dwell = Math.round((AWAY_MINUTES[0] + (AWAY_MINUTES[1] - AWAY_MINUTES[0]) * draw()) * TICKS_PER_GAME_MINUTE);
   else if (row !== null) dwell = Math.round((row.dwell[0] + (row.dwell[1] - row.dwell[0]) * draw()) * TICKS_PER_GAME_MINUTE);
   // Staff stay a shift wherever they work: a shop's own dwell is its customers', and its clerk left after 10 to 35 minutes.
-  else dwell = dwellTicksOf(purpose === NEED.work ? PLACE_KIND.work : kind, draw());
+  else dwell = dwellTicksOf(purpose === NEED.work ? PLACE_KIND.work : purpose === NEED.food ? PLACE_KIND.food : kind, draw());
   const customer = purpose !== NEED.work && !isOutdoorPurpose(purpose);
   const home = state.ints[base + RESIDENT_INT.home]!;
   const atWork = current === state.ints[base + RESIDENT_INT.work];
@@ -627,7 +907,9 @@ export function decideResident(state: CityState, resident: number, tick: number)
   const fitsHome = !mustLeave || !named || walkFitsBeforeAppointment(state, resident, tick, current, home);
   const shutIn = mustLeave && fitsHome;
   const shutOut = mustLeave && !fitsHome && (closedUp || shutNow);
-  if (place !== NO_PLACE && place !== current && planLeg(state, resident, tick, place, purpose, dwell, customer)) {
+  const along = duties !== null && customer && walksAway && !named && current === home ? duties.childToTake(state, resident, state.chosenPlace, purpose, tick) : NO_PLACE;
+  if (place !== NO_PLACE && place !== current && planLeg(state, resident, tick, place, purpose, dwell, customer, withChild(state, resident, along, tick))) {
+    if (along !== NO_PLACE) duties?.bringAlong(state, resident, along, tick, purpose, state.ints[base + RESIDENT_INT.nextDecisionTick]!);
     if (row !== null) afterInteraction(state, resident, tick, row);
   } else if (!(shutIn && (place !== current || customer) && planLeg(state, resident, tick, home, NEED.rest, dwellTicksOf(PLACE_KIND.home, draw())))) {
     if (shutOut) stayPut(state, resident, tick, current, STAY_MINUTES * TICKS_PER_GAME_MINUTE, PURPOSE.loiter);
@@ -640,6 +922,12 @@ export function decideResident(state: CityState, resident: number, tick: number)
       if (row !== null) afterInteraction(state, resident, tick, row);
     }
   }
-  if (named) cutDwellForAppointment(state, resident, tick);
-  else cutDwellForShift(state, resident, tick);
+  if (named) {
+    cutDwellForAppointment(state, resident, tick);
+    return;
+  }
+  cutDwellForShift(state, resident, tick);
+  cutDwellForDuty(state, resident, tick);
+  evenings?.afterwards(state, resident, current, tick);
+  if (whimPlace !== NO_PLACE) noteWhim(state, resident, whimPlace, whimPurpose, tick);
 }

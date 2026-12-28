@@ -34,6 +34,8 @@ export const PLACE_NAMES = {
   bar: "Mifflin Bar",
   busStop: "Moore Bus Stop",
   policeStation: "Moore St Police Station",
+  school: "Moore St School",
+  graveyard: "St. Brendan's Graveyard",
 } as const;
 
 export const PARK_NAME = "Moore Park";
@@ -63,8 +65,9 @@ const LAUNDROMAT: Venue = { ...SHOP, name: "Spin Cycle Laundry", style: SHOPS, k
 const BARBER: Venue = { ...SHOP, name: "Cut Above Barbers", style: SHOPS, kind: PLACE_KIND.work, sector: SECTOR.services, hours: [9, 18] };
 const PIZZA: Venue = { ...SHOP, name: "Slice Brothers Pizza", style: SHOPS, kind: PLACE_KIND.food, sector: SECTOR.food, hours: [11, 2] };
 const GARAGE: Venue = { ...SHOP, name: PLACE_NAMES.garage, style: "warehouse", kind: PLACE_KIND.work, sector: SECTOR.auto, hours: [7, 17] };
-const BAR: Venue = { ...SHOP, name: PLACE_NAMES.bar, style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [16, 2], interior: "bar" };
-const TAP_ROOM: Venue = { ...SHOP, name: "Kelly's Tap Room", style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [15, 2], interior: "bar" };
+// Both open for lunch: they are restaurants till the evening (`VENUES.bar`'s meals).
+const BAR: Venue = { ...SHOP, name: PLACE_NAMES.bar, style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };
+const TAP_ROOM: Venue = { ...SHOP, name: "Kelly's Tap Room", style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };
 const COFFEE_GRIND: Venue = { ...NARROW_SHOP, name: "Daily Grind Coffee", style: "coffee", kind: PLACE_KIND.food, sector: SECTOR.cafe, hours: [6, 15], interior: "coffee" };
 const COFFEE_BEAN: Venue = { ...NARROW_SHOP, name: "Bean There Cafe", style: "coffee", kind: PLACE_KIND.food, sector: SECTOR.cafe, hours: [7, 17], interior: "coffee" };
 const INSURANCE: Venue = { ...SHOP, name: "Pennworth Insurance & Realty", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };
@@ -78,6 +81,8 @@ const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style:
  */
 const CHURCH: Venue = { name: "St. Brendan's Church", style: "church", kind: PLACE_KIND.hangout, sector: SECTOR.worship, lots: 3, shopGround: false, storeys: 3, hours: [7, 20] };
 const INFILL: Venue = { name: "Moore Street Lofts", style: "infill", kind: PLACE_KIND.home, sector: SECTOR.residential, lots: 2, shopGround: false, storeys: 4 };
+/** The school, across Moore St from the park, in an office's brick and glass. */
+const SCHOOL: Venue = { ...SHOP, name: PLACE_NAMES.school, style: "office", kind: PLACE_KIND.work, sector: SECTOR.education, hours: [9, 15], interior: "school" };
 
 /** The block rows, north to south. */
 const ROW = { A: 0, B: 1, C: 2 } as const;
@@ -102,6 +107,7 @@ export const VENUE_SPOTS: readonly (Spot & { venue: Venue })[] = [
   { row: ROW.B, column: 2, face: "north", at: 12, venue: LAW_OFFICE },
   { row: ROW.A, column: 0, face: "north", at: 6, venue: CHURCH },
   { row: ROW.C, column: 1, face: "south", at: 12, venue: INFILL },
+  { row: ROW.C, column: 1, face: "north", at: 14, venue: SCHOOL },
   { row: ROW.B, column: 2, face: "south", at: 0, venue: POLICE_STATION },
 ];
 
@@ -111,6 +117,9 @@ export const VENUE_SPOTS: readonly (Spot & { venue: Venue })[] = [
  */
 export const LANE = { face: "south", at: 10 } as const satisfies { face: Face; at: number };
 export const LANELESS_BLOCKS: readonly { row: number; column: number }[] = [{ row: ROW.B, column: 2 }];
+
+/** The graveyard: these lots of a face, from the street to the alley, with no building on them, beside the church. */
+export const GRAVEYARD = { row: ROW.A, column: 0, face: "north", at: 9, lots: 4, name: PLACE_NAMES.graveyard } as const satisfies Spot & { lots: number; name: string };
 
 /** Homes the cast lives in, by name instead of address. */
 export const NAMED_HOMES: readonly (Spot & { name: string })[] = [

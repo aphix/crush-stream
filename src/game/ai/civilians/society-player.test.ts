@@ -8,9 +8,11 @@ import { historyLines, moodOf } from "./civilian-mood.ts";
 import { MOOD } from "./civilian-names.ts";
 import { ActivityReading, WalkerStrike, findWalkerStrike, readActivity } from "./society-activity.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
-import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { TRAIT } from "./civilian-traits.ts";
 
 const NOON = 12;
+const MORNING = 8;
 const HOME_A1 = placeIn(societyMap, "Rowhome A1-1");
 const HOME_A1_NEXT = placeIn(societyMap, "Rowhome A1-2");
 /** The player stands to the victim's +x side: a quarter turn from +z, in the wire's steps. */
@@ -21,10 +23,12 @@ const CALM_SHARE: readonly [number, number] = [0.06, 0.2];
 
 type ShoveTally = { fights: number; withPlayer: number; facingHim: number; wanted: number };
 
-/** `PUSHES` pushes on a calm resident at their door, each the triples `logOf` gives at its tick; what the fights they made were. */
+/** `PUSHES` pushes on a calm resident of a middling temper at their door, each the triples `logOf` gives at its tick; what the fights they made were. All on one day: a birthday would make another person of them. */
 function tallyPushes(logOf: (victim: number, seconds: number) => number[]): ShoveTally {
-  const cast = newCast(NOON);
-  const { state, resident } = cast;
+  const cast = newCast(MORNING);
+  const { state } = cast;
+  const tempers = stageByTrait(state, cast.tick, HOME_A1, TRAIT.aggression);
+  const resident = tempers[tempers.length >> 1]!;
   const tally = { fights: 0, withPlayer: 0, facingHim: 0, wanted: 0 };
   for (let push = 0; push < PUSHES; push++) {
     const tick = cast.tick + 4 * push;

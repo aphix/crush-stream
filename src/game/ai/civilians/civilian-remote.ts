@@ -1,10 +1,12 @@
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { takeCity } from "./city-snapshot.ts";
 import { PLAN_LEAD_TICKS } from "./civilian-constants.ts";
 import { queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer, type FromCivilianWorker, type TickAnswer, type ToCivilianWorker } from "./civilian-wire.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
+import { buildCityTransit } from "./city-transit.ts";
 import { createCityState } from "./society.ts";
 
 /** Messages and bytes posted to the worker, messages heard from it, and the answers that came after the main thread had computed the tick itself. */
@@ -78,13 +80,23 @@ export class CivilianRemote {
     return this.worker !== null;
   }
 
-  /** Starts the city: builds the mirror and has the worker build its own from the same seed and map. */
-  init(seed: number, map: OpenWorldMap, playableResidents: number, signals = false): void {
-    this.mirror = createCityState(seed, map, playableResidents, signals ? openWorldSignals() : null);
+  /**
+   * Starts the city: builds the mirror and has the worker build its own from the same seed and map. `city`: the host's as he packed it, which both take instead of a new one; returns the host's event log at that moment, or null
+   * for a new city (none was given, or it was no good: said in the console).
+   */
+  init(seed: number, map: OpenWorldMap, playableResidents: number, signals = false, city: Uint8Array | null = null): Float64Array | null {
+    this.mirror = createCityState(seed, map, playableResidents, signals ? openWorldSignals() : null, signals ? buildCityTransit(map, playableResidents) : null);
     this.heard.clear();
-    if (this.worker === null) return;
-    const wire = mapForWorker(map);
-    this.send({ kind: "init", seed, playableResidents, map: wire.map, signals }, wire.buffers);
+    const log = city === null ? null : takeCity(this.mirror, city);
+    const isTaken = log !== null && typeof log !== "string";
+    if (typeof log === "string") console.warn("Crush Stream: the host's city was no good, so it is worked out from his events:", log);
+    this.postedThrough = this.mirror.nextTick - 1;
+    if (this.worker !== null) {
+      const wire = mapForWorker(map);
+      const copy = isTaken ? city!.slice() : null;
+      this.send({ kind: "init", seed, playableResidents, map: wire.map, signals, city: copy }, copy === null ? wire.buffers : [...wire.buffers, copy.buffer]);
+    }
+    return isTaken ? log : null;
   }
 
   /** Events (kind, subject, seconds triples) for the brain ahead of the next tick it has not planned. No tick is asked for with them: a burst of them would run the plans on past the tick its last ones are due. */

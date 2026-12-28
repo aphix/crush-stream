@@ -3,27 +3,30 @@ import { PAD_BUTTON, padButtonName, type PadFamily } from "../vehicle/gamepad.ts
 const WEAPON_KEYS_HINT = ["1 Fists", "2 Pistol", "3 Shotgun", "4 Rifle", "0 Hook"] as const;
 
 /** The shoulder, trigger and View buttons as each pad family names them (the face buttons come from `padButtonName`); a generic pad is named as the standard mapping's Xbox layout. */
-const XBOX_PARTS = { lb: "LB", lt: "LT", rt: "RT", view: "View" };
-const PAD_PARTS: Record<PadFamily, { lb: string; lt: string; rt: string; view: string }> = {
+const XBOX_PARTS = { lb: "LB", rb: "RB", lt: "LT", rt: "RT", view: "View" };
+const PAD_PARTS: Record<PadFamily, { lb: string; rb: string; lt: string; rt: string; view: string }> = {
   xbox: XBOX_PARTS,
-  playstation: { lb: "L1", lt: "L2", rt: "R2", view: "Create" },
+  playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", view: "Create" },
   generic: XBOX_PARTS,
 };
 
 /**
  * The walker's controls as the HUD's key line, behind `prompt` (what the control does now, or why it refused) when there is one: GTA's on-foot layout.
  * `pad`: the connected pad's family (null: keyboard and mouse), named in its own glyphs. `arms`: the weapon in hand, marked `▸` on a keyboard; with it
- * RT fires, hold LB opens the weapon wheel and A alone runs. `racing`: View pauses the race, so B (Circle) is the camera. `cables`: the hook's cables out, shown on the marked hook.
+ * RT fires, hold LB opens the weapon wheel and A alone runs. `cables`: the hook's cables out, shown on the marked hook.
  */
-export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { slot: number } | null = null, cables = 0, racing = false): string {
+export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { slot: number } | null = null, cables = 0, thing: { name: string; use: string } | null = null): string {
   const names = pad === null ? null : PAD_PARTS[pad];
   const sprint = pad === null ? "" : padButtonName(pad, PAD_BUTTON.south);
   const getIn = pad === null ? "" : padButtonName(pad, PAD_BUTTON.north);
   const parts = names
-    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, "left stick click walk slowly", "right stick look", `${racing ? padButtonName(pad!, PAD_BUTTON.east) : names.view} camera`, `${getIn} get in at your car's driver door`]
-    : ["W/A/S/D walk", "Shift run", "Space walk slowly", "drag look", "; mouse look", "V camera", `${arms === null ? "Enter" : "F"} get in at your car's driver door`];
-  const marked = WEAPON_KEYS_HINT.map((hint, slot) => (slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
-  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, `${names.lt} aim`, `${names.rt} fire`, "D-pad → interact", "hold D-pad ↓ back to your car"] : [...marked, "scroll or hold Tab weapons", "right button aim", "left click fire", "E interact", "hold R back to your car"];
+    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, `${names.rb} jump, vault, climb`, "left stick click walk slowly", "right stick look", `${names.view} camera`, `${getIn} get in at your car's driver door`]
+    : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", `${arms === null ? "Enter" : "F"} get in at your car's driver door`];
+  const marked = WEAPON_KEYS_HINT.map((hint, slot) => (thing === null && slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
+  const fire = thing === null ? "fire" : thing.use.toLowerCase();
+  const aims = thing === null ? "aim" : "aim a throw";
+  const letsGo = thing === null ? "let go" : `set down the ${thing.name.toLowerCase()}`;
+  const weapons = arms === null ? [] : names ? [`hold ${names.lb} weapon wheel`, `tap ${names.lb} arm / put away`, `${names.lt} ${aims}`, `${names.rt} ${fire}`, `${padButtonName(pad!, PAD_BUTTON.west)} interact`, `${padButtonName(pad!, PAD_BUTTON.east)} ${letsGo}`, "hold D-pad ↓ back to your car"] : [...marked, "scroll or hold Tab weapons", `right button ${aims}`, `left click ${fire}`, "E interact", `G ${letsGo}`, "hold R back to your car"];
   const all = [...parts, ...weapons];
   return (prompt === null ? all : [prompt, ...all]).join(" · ");
 }
@@ -36,14 +39,14 @@ export function driveKeys(pad: boolean, boostable: boolean): string {
   const boost = boostable ? [pad ? "A boost" : "Shift boost"] : [];
   const parts = pad
     ? ["RT gas", "LT brake, then reverse", "left stick steer", "X handbrake", ...boost, "B view", "R3 look back", "right stick look", "LB/RB car", "D-pad ↓ recover", "Back watch"]
-    : ["W gas", "S brake, then reverse", "A/D steer", "Space handbrake", ...boost, "drag look", "V view", "` look back", "R recover", "Esc watch"];
+    : ["W gas", "S brake, then reverse", "A/D steer", "Space handbrake", ...boost, "drag look", "V view", "C look back", "R recover", "Esc watch"];
   return parts.join(" · ");
 }
 
 /** `keys` (the wheel's key line) with what else he can do there after it: the hook's `cables` he tows by reeled in and cut, and `prompt`, the way out of the car. */
 export function withWheelExtras(keys: string, pad: boolean, cables: number, prompt: string | null): string {
   const parts = [keys];
-  if (cables > 0) parts.push(pad ? "D-pad → (hold) reel the cable in · D-pad ← cut it" : "] (hold) reel the cable in · Del cut it");
+  if (cables > 0) parts.push(pad ? "D-pad → (hold) reel the cable in · D-pad ← cut it" : "Q (hold) reel the cable in · X cut it");
   if (prompt !== null) parts.push(prompt);
   return parts.join(" · ");
 }

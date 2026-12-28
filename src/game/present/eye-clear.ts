@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { FLEET_HALF } from "../vehicle/car-rig.ts";
-import { boxHit, CINE, gatherIn, inside, type Occluder, type Sight, solidAt } from "./spectate-cam.ts";
+import { boxHit, CINE, gatherIn, type Occluder, probeIn, type Sight, solidAt } from "./spectate-cam.ts";
 import { NEAR_BOX, NEAR_PAD, NEAR_X0, NEAR_X1, NEAR_Z0, NEAR_Z1, PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z, RAY, RAY_FROM, RAY_PAD, RAY_T, RAY_TO, RAY_VX, RAY_VY, RAY_VZ, RAY_X, RAY_Y, RAY_Z } from "./sight-scratch.ts";
 import { Spring } from "./spring.ts";
 
@@ -368,12 +368,16 @@ export class EyeClear {
     RAY[RAY_VY] = this.uy;
     RAY[RAY_VZ] = this.uz;
     RAY[RAY_TO] = len;
+    PROBE[PROBE_X] = this.sx + this.ux * len;
+    PROBE[PROBE_Y] = this.sy + this.uy * len;
+    PROBE[PROBE_Z] = this.sz + this.uz * len;
+    PROBE[PROBE_PAD] = CINE.pad;
     const boxes = this.boxes;
     for (let i = 0; i < boxes.length; i++) {
       const o = boxes[i]!;
       RAY[RAY_FROM] = OWN;
       RAY[RAY_PAD] = 0;
-      if (!boxHit(o) && !inside(o, this.sx + this.ux * len, this.sy + this.uy * len, this.sz + this.uz * len, CINE.pad)) continue;
+      if (!boxHit(o) && !probeIn(o)) continue;
       RAY[RAY_FROM] = 0;
       RAY[RAY_PAD] = CINE.pad;
       if (boxHit(o)) reach = Math.min(reach, Math.max(0, RAY[RAY_T]!));

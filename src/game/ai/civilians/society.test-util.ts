@@ -1,6 +1,8 @@
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
 import { counterStandSpots } from "../../world/openworld/interior-aisle.ts";
+import { birthDayFor } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
+import { giveBody } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   EVENT_LEAD_TICKS,
@@ -18,10 +20,12 @@ import {
   RESIDENT_INT_STRIDE,
   SPECIES,
   SPECIES_SPEED,
+  TICKS_PER_GAME_DAY,
 } from "./civilian-constants.ts";
 import { buildFixtureMap, type PlaceSpec } from "./civilian-graph.test-util.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
+import { traitOf } from "./civilian-traits.ts";
 import { walkMetres } from "./society-cars.ts";
 import { isFighter } from "./society-reactions.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -115,7 +119,7 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
   const fields: Record<number, number> = {
     [RESIDENT_INT.alive]: 1,
     [RESIDENT_INT.species]: SPECIES.person,
-    [RESIDENT_INT.birthDay]: dayOf(stage.tick, state.startHour) - (stage.age ?? 30),
+    [RESIDENT_INT.birthDay]: birthDayFor(stage.age ?? 30, dayOf(stage.tick, state.startHour)),
     [RESIDENT_INT.home]: stage.home ?? stage.place,
     [RESIDENT_INT.work]: stage.work ?? NO_PLACE,
     [RESIDENT_INT.shiftStart]: stage.shiftStart ?? 9,
@@ -150,12 +154,23 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.fightTick]: NEVER_TICK,
     [RESIDENT_INT.fightPartner]: NO_PLACE,
     [RESIDENT_INT.fightBearing]: NO_BEARING,
+    [RESIDENT_INT.fightPartedTick]: NEVER_TICK,
+    [RESIDENT_INT.groupLead]: NO_PLACE,
+    [RESIDENT_INT.groupTick]: stage.tick - 2 * TICKS_PER_GAME_DAY,
+    [RESIDENT_INT.cueTick]: NEVER_TICK,
+    [RESIDENT_INT.act]: 0,
     [RESIDENT_INT.asideX]: 0,
     [RESIDENT_INT.asideZ]: 0,
     [RESIDENT_INT.asideTick]: 0,
     [RESIDENT_INT.moodEvent]: stage.moodEvent ?? 0,
     [RESIDENT_INT.moodTick]: stage.tick - 1,
     [RESIDENT_INT.decisionCount]: 0,
+    [RESIDENT_INT.bed]: NO_SEAT,
+    [RESIDENT_INT.expecting]: NO_PLACE,
+    [RESIDENT_INT.guardian]: NO_PLACE,
+    [RESIDENT_INT.charge]: NO_PLACE,
+    [RESIDENT_INT.funeral]: NO_PLACE,
+    [RESIDENT_INT.mournUntil]: 0,
   };
   for (const [field, value] of Object.entries(fields)) ints[base + Number(field)] = value;
   const needs = stage.needs ?? needsWith({});
@@ -163,10 +178,23 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     floats[floatBase + RESIDENT_FLOAT.needs + need] = needs[need]!;
     floats[floatBase + RESIDENT_FLOAT.rates + need] = stage.risePerHour?.[need] ?? 0;
   }
+  floats[floatBase + RESIDENT_FLOAT.drunk] = floats[floatBase + RESIDENT_FLOAT.sleepLoss] = 0;
+  giveBody(state, resident, stage.tick);
   // A spare slot never had a row: its person walks at a person's pace.
   if (floats[floatBase + RESIDENT_FLOAT.pace] === 0) floats[floatBase + RESIDENT_FLOAT.pace] = floats[floatBase + RESIDENT_FLOAT.speed] = SPECIES_SPEED[SPECIES.person];
   state.hiddenFromTick[resident] = NEVER_TICK;
   state.hiddenUntilTick[resident] = NEVER_TICK;
+}
+
+/** Everybody of `state` but the named, set down at `place` thirty years old at `tick` (a trait goes with the birthday, which `stageResident` writes), from the least to the most of `trait`. */
+export function stageByTrait(state: CityState, tick: number, place: number, trait: number): number[] {
+  const people: number[] = [];
+  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 0) continue;
+    stageResident(state, resident, { place, tick, nextDecision: tick + TICKS_PER_GAME_DAY });
+    people.push(resident);
+  }
+  return people.sort((first, second) => traitOf(state, first, trait) - traitOf(state, second, trait));
 }
 
 /** Whether `resident` is one who comes to blows and is out on foot from `tick` until well after a fight raised now begins. */

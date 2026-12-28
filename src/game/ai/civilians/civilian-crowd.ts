@@ -3,6 +3,7 @@ import { blankStrike, CAR_REACH_SQUARED, felled, FLYING_NOTES, flyingNear, noteF
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
@@ -28,18 +29,23 @@ import {
   WRECK_LOCKOUT_SECONDS,
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
+import { outSubject, spotSubject } from "./civilian-events.ts";
+import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
-import type { CityState } from "./civilian-state.ts";
+import type { CityState, WeighedOption } from "./civilian-state.ts";
 import { CivilianBlow, findCivilianBlow, knockoutBlow, readActivity } from "./society-activity.ts";
 import { CrimeDesk } from "./society-crime.ts";
+import { ideaSubject } from "./society-ideas.ts";
+import { HABITS } from "./society-idle.ts";
 import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
-import { buildingAt, nearestNode } from "./crowd-places.ts";
-import { CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
+import { buildingAt, nearestNode, nodeToward } from "./crowd-places.ts";
+import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
-import { createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
+import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
+import { DogPlacing } from "./dog-spot.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
@@ -58,12 +64,15 @@ export class CivilianCrowd {
   overlay: CrowdOverlay | null = null;
   /** Where a resident the society has getting into or out of her car stands (the traffic's car, the body style's door): none set, and she is not drawn. Every peer fills the same spot: it is a pure function of the brain's rows and the parking space. */
   driverDoors: DriverDoors | null = null;
+  /** The parked cars' bonnets, for whoever dances on one: none set, she dances beside it. */
+  bonnets: Bonnets | null = null;
   /** The rowhomes' stoops: a civilian walking out of or into a door on one is lifted to its step (`feetY`), the same on every peer. None set, the ground is flat. */
   stoops: Stoops | null = null;
   /** What the society says each resident is doing: its own reader, set by a test that needs one the brain does not give yet. */
   activityReader: typeof readActivity = readActivity;
   /** Who is in danger of a car and who is down awaiting an ambulance; its `onAmbulanceCall` is called on the host. */
   readonly aftermath: CrowdAftermath;
+  readonly dogs: DogPlacing;
   readonly walkers = new CrowdWalkers();
   readonly separation: CrowdSeparation;
   private readonly remote: CivilianRemote;
@@ -93,17 +102,20 @@ export class CivilianCrowd {
   private readonly knockoutAt: Uint8Array;
   /** The crowd second of the step before this one: where the blows `findPunches` looks for begin. */
   private blowsFrom = 0;
+  private heldTick = -1;
   private readonly blow = new CivilianBlow();
   /** The flying bodies of the car `findHits` is at. */
   private readonly flying = new Float64Array(FLYING_NOTES);
 
-  constructor(map: OpenWorldMap, seed: number, playableResidents: number, remote: CivilianRemote, signals = false) {
-    remote.init(seed, map, playableResidents, signals);
+  /** `city`: the host's as he packed it (`packed`), for a guest who joined it late: this crowd goes on from there. Without one, or with one that is no good, it begins at the city's first tick. */
+  constructor(map: OpenWorldMap, seed: number, playableResidents: number, remote: CivilianRemote, signals = false, city: Uint8Array | null = null) {
+    const log = remote.init(seed, map, playableResidents, signals, city);
     this.remote = remote;
     this.map = map;
     const { capacity } = remote.state;
     this.poses = createCrowdPoses(capacity);
     this.separation = new CrowdSeparation(capacity);
+    this.dogs = new DogPlacing(remote.state.dogs.capacity);
     this.log = new CrowdEventLog(capacity, remote);
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(capacity);
@@ -118,6 +130,16 @@ export class CivilianCrowd {
     this.knockoutAt = new Uint8Array(capacity);
     this.blowsLanded = new Float64Array(capacity).fill(-Infinity);
     this.wreckedAt = new Float64Array(map.places.length).fill(-Infinity);
+    if (log === null) return;
+    this.log.adopt(log);
+    this.started = true;
+    this.advancedThrough = remote.state.nextTick - 1;
+    this.seconds = this.advancedThrough / DECISION_HZ;
+  }
+
+  /** The city as it stands, for who joins now: its rows and tables after the last tick taken, the events told and not yet come true, and the log they are in. Null before the first step. */
+  packed(): Uint8Array<ArrayBuffer> | null {
+    return this.started ? packCity(this.state, this.log.view()) : null;
   }
 
   get state(): CityState {
@@ -139,13 +161,14 @@ export class CivilianCrowd {
     this.authority = authority;
     this.advanceBrain(tickAt(crowdSeconds));
     this.seconds = crowdSeconds;
-    this.placing.fillPoses(crowdSeconds, this.remote.state, this.poses, this.separation, this.driverDoors, this.stoops, this.activityReader);
+    this.placing.fillPoses(crowdSeconds, this.remote.state, this.poses, this.separation, this.driverDoors, this.bonnets, this.stoops, this.activityReader);
     this.separate(crowdSeconds);
     if (this.overlay !== null) {
       this.overlay(this.poses, crowdSeconds, authority);
       keepOverlaidOut(this.stoops, this.poses, this.separation);
     }
     liftWalkers(this.stoops, this.poses, this.separation);
+    this.dogs.fill(crowdSeconds, this.remote.state, this.poses, this.walkers, this.stoops);
     if (authority) {
       this.findPunches();
       this.findHits(cars, crowdSeconds);
@@ -172,14 +195,18 @@ export class CivilianCrowd {
 
   /** A hard hit of a car on something that is no building's, near enough a street, is a crash for those who see it: one in `CRASH_LOCKOUT_SECONDS`. */
   private noteCrash(x: number, z: number): void {
-    if (this.seconds - this.lastCrashSeconds < CRASH_LOCKOUT_SECONDS) return;
+    if (this.seconds - this.lastCrashSeconds >= CRASH_LOCKOUT_SECONDS && this.alarm(x, z)) this.lastCrashSeconds = this.seconds;
+  }
+
+  /** Something frightening happens at (x, z) that hurts nobody on foot (a crash, somebody shot in a car): those who see it take fright. False too far from any street, or without authority. */
+  alarm(x: number, z: number): boolean {
     const node = nearestNode(this.map, x, z);
-    if (node === NO_PLACE) return;
+    if (!this.authority || node === NO_PLACE) return false;
     const { nodeX, nodeZ } = this.map.graph;
-    if (hypot2(nodeX[node]! - x, nodeZ[node]! - z) > CRASH_NODE_REACH) return;
-    this.lastCrashSeconds = this.seconds;
+    if (hypot2(nodeX[node]! - x, nodeZ[node]! - z) > CRASH_NODE_REACH) return false;
     this.log.logHostEvent(EVENT_KIND.danger, node, this.seconds);
     this.log.postBatch();
+    return true;
   }
 
   /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. */
@@ -193,6 +220,41 @@ export class CivilianCrowd {
   raisePair(kind: number, first: number, second: number, seconds = this.seconds): void {
     if (!this.authority) return;
     this.log.logPair(kind, first, second, seconds);
+    this.log.postBatch();
+  }
+
+  /** Resident `resident` takes `idea` at the decision she has next (`society-ideas.ts`); a client's call does nothing. */
+  raiseIdea(resident: number, idea: WeighedOption): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(EVENT_KIND.idea, ideaSubject(this.state, resident, idea), this.seconds);
+    this.log.postBatch();
+  }
+
+  /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
+  raiseLitter(kind: number, what: number, x: number, z: number): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(kind, what, this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
+    this.log.postBatch();
+  }
+
+  /** `resident` came out of a car at `spot`, `how` (`OUT_HOW`), the car behind her as she looks along `away`: the event, and she is drawn there from this instant. A client's call does nothing. */
+  putOut(resident: number, how: number, spot: { x: number; y: number; z: number }, away: { x: number; z: number }): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(EVENT_KIND.outOfCar, outSubject(resident, how), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(spot.x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(spot.z), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.outWay, nodeToward(this.map, spot.x, spot.z, away.x, away.z), this.seconds);
+    this.log.postBatch();
+    this.placing.standOut(resident, this.seconds, this.remote.state, this.poses, spot.y, this.activityReader);
+  }
+
+  /** Host: `resident`, just put out of a car (`putOut`), is down there: a knock like a car's, thrown by `strike`; `thrown`: she lies there already and no figure is thrown for her. */
+  fellOut(resident: number, strike: FigureStrike, thrown: boolean): void {
+    if (!this.authority) return;
+    this.knockDown(resident, this.seconds, strike);
+    if (thrown) this.struck.pop();
     this.log.postBatch();
   }
 
@@ -295,6 +357,19 @@ export class CivilianCrowd {
     }
     this.noteContacts(seconds);
     this.writeActivity(seconds);
+    this.writeHeld(seconds);
+  }
+
+  /** What each one has in the hand, read from the rows once a tick, and how far through a sip or a bite of it. */
+  private writeHeld(seconds: number): void {
+    const { held, use } = this.poses;
+    const tick = tickAt(seconds);
+    const ticked = tick !== this.heldTick;
+    this.heldTick = tick;
+    for (let resident = 0; resident < this.separation.capacity; resident++) {
+      if (ticked) held[resident] = heldOf(this.state, resident, tick);
+      use[resident] = held[resident] === 0 ? 0 : tastingOf(held[resident]!, resident, seconds);
+    }
   }
 
   /** Pairs whose brain spots touch bump (every peer draws it); on the host, a hard collision or a player's shove is a push event. */
@@ -341,7 +416,8 @@ export class CivilianCrowd {
     for (let resident = 0; resident < this.separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       const hitAge = seconds - this.hitSince[resident]!;
-      if (activity[resident] === ACTIVITY.none && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
+      const isAtEase = activity[resident] === ACTIVITY.none || HABITS.has(activity[resident]!);
+      if (isAtEase && hitAge >= 0 && hitAge < ACTIVITY_SECONDS.hit) {
         activity[resident] = ACTIVITY.hit;
         activityClock[resident] = hitAge;
         activityLeft[resident] = ACTIVITY_SECONDS.hit - hitAge;
@@ -349,7 +425,7 @@ export class CivilianCrowd {
         continue;
       }
       const age = seconds - this.bumpSince[resident]!;
-      if (activity[resident] !== ACTIVITY.none || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
+      if (!isAtEase || age < 0 || age >= ACTIVITY_SECONDS.bump) continue;
       activity[resident] = ACTIVITY.bump;
       activityClock[resident] = age;
       activityLeft[resident] = ACTIVITY_SECONDS.bump - age;
@@ -385,15 +461,15 @@ export class CivilianCrowd {
     this.log.logPair(EVENT_KIND.push, victim, pusher, seconds);
   }
 
-  /** The shown civilian nearest a punch thrown at (x, z) along (dirX, dirZ), within its reach and arc, whom no body stands for (`held`); -1 for none, or without authority. */
-  punchTarget(x: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null): number {
+  /** The shown civilian nearest a punch thrown at (x, z), his feet at `feet` m, along (dirX, dirZ), within its reach and arc, whom no body stands for (`held`); -1 for none, or without authority. */
+  punchTarget(x: number, feet: number, z: number, dirX: number, dirZ: number, held: Uint8Array | null): number {
     if (!this.authority) return -1;
-    const { x: px, z: pz, shown } = this.poses;
+    const { x: px, z: pz, shown, feetY } = this.poses;
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
-      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident)) continue;
-      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!);
+      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident) || isSmall(this.poses, resident)) continue;
+      const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = resident;
@@ -406,6 +482,13 @@ export class CivilianCrowd {
     if (!this.authority) return;
     this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
     this.hitSince[resident] = seconds;
+    this.log.postBatch();
+  }
+
+  /** Host: `resident` has a score to settle with the player at (x, z): she may turn on him, as after a shove. */
+  goFor(resident: number, x: number, z: number, seconds: number): void {
+    if (!this.authority) return;
+    this.raiseBearingPush(resident, x, z, seconds, EVENT_KIND.walker);
     this.log.postBatch();
   }
 
@@ -448,6 +531,7 @@ export class CivilianCrowd {
         const spotX = x[resident]!;
         const spotZ = z[resident]!;
         const animal = this.isAnimal(resident);
+        if (isSmall(this.poses, resident)) continue;
         if (coming && !animal) this.aftermath.watchApproach(resident, carIndex, spotX - carX, spotZ - carZ, car.velocity.x, car.velocity.z, carSpeed, seconds);
         const apartX = carX - spotX;
         const apartZ = carZ - spotZ;

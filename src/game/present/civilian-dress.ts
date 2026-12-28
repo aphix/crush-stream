@@ -1,12 +1,19 @@
 import * as THREE from "three";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
 import { HAIRS, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 
-/** A bareheaded man's faces: the reference's two without a name (the president's and the elder's are people of the course); a capped man wears the cap man's. */
-const BARE_MAN_FACES = [FACE.MAN, FACE.COP] as const;
+/** The men's faces: the reference's two without a name (the president's and the elder's are people of the course, and the cap man's wears dark glasses). */
+const MAN_FACES = [FACE.MAN, FACE.COP] as const;
+/** The city's skins (sRGB), fair to dark, sixteen draws; from the `DARK_SKINS`-th on the hair is one of the first `DARK_HAIRS` naturals, black to dark brown. */
+const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb77e61, 0xad7559, 0xb48162, 0xa8744f, 0x98654a, 0x98654a, 0x86563e, 0x7f5039, 0x774a35, 0x6b412e, 0x644030, 0x5a3829];
+const DARK_SKINS = 8;
+const DARK_HAIRS = 8;
+/** Sets a look's skin draw apart from its clothes'. */
+const SKIN_SALT = 0x5bd1e995;
 const BYTE_RANGE = 256;
 const BYTE_MAX = 255;
 const COLOUR_CHANNELS = 3;
@@ -32,11 +39,20 @@ export function isPoliceLook(look: number): boolean {
   return (look & LOOK.hashMask) === POLICE_HASH;
 }
 
+/** `out` as row `row` of `poses` is drawn: her clothes, what shows on her, and her age, which her size follows. */
+export function dressOfRow(poses: Pick<CrowdPoses, "look" | "marks" | "age">, row: number, out: DriverLook): void {
+  dressOfLook(poses.look[row]!, out);
+  out.marks = poses.marks[row]!;
+  out.age = poses.age[row]!;
+}
+
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */
 export function dressOfLook(look: number, out: DriverLook): number {
   if (isPoliceLook(look)) return dressPolice(look, out);
   const scrambled = scrambleLook(look);
   const attire = ATTIRE_DRAWS[fieldOf(scrambled, LOOK_FIELD.attire)]!;
+  const skin = (scrambleLook(look ^ SKIN_SALT) >>> 16) % SKINS.length;
+  const hairs = skin < DARK_SKINS ? HAIRS.length : DARK_HAIRS;
   const wear = ATTIRE_WEAR[attire]!;
   const woman = ((look >>> LOOK.womanShift) & 1) === 1;
   const shirt = wear.shirts[fieldOf(scrambled, LOOK_FIELD.shirt) % wear.shirts.length]!;
@@ -45,11 +61,13 @@ export function dressOfLook(look: number, out: DriverLook): number {
   out.outfit = woman ? wear.outfitWoman : wear.outfitMan;
   out.shirt = shirt;
   out.pants = wear.trousers.length === 0 ? shirt : wear.trousers[fieldOf(scrambled, LOOK_FIELD.trousers) % wear.trousers.length]!;
-  out.hair = HAIRS[fieldOf(scrambled, LOOK_FIELD.hair) % HAIRS.length]!;
+  out.hair = HAIRS[fieldOf(scrambled, LOOK_FIELD.hair) % hairs]!;
   out.hat = capped ? (attire === ATTIRE.DELIVERY ? shirt : CAP_COLOURS[fieldOf(scrambled, LOOK_FIELD.shirt) % CAP_COLOURS.length]!) : null;
   out.mustache = !woman && fieldOf(scrambled, LOOK_FIELD.moustache) < MOUSTACHE_DRAWS;
   out.shades = attire !== ATTIRE.SCRUBS && fieldOf(scrambled, LOOK_FIELD.shades) < SHADES_DRAWS;
-  out.face = woman ? FACE.WOMAN : capped ? FACE.CAP_MAN : BARE_MAN_FACES[fieldOf(scrambled, LOOK_FIELD.face) % BARE_MAN_FACES.length]!;
+  out.face = woman ? FACE.WOMAN : MAN_FACES[fieldOf(scrambled, LOOK_FIELD.face) % MAN_FACES.length]!;
+  out.who = look;
+  out.skin = SKINS[skin]!;
   return attire;
 }
 
@@ -65,12 +83,14 @@ function dressPolice(look: number, out: DriverLook): number {
   out.mustache = false;
   out.shades = false;
   out.face = woman ? FACE.WOMAN : FACE.COP;
+  out.who = look;
+  out.skin = undefined;
   return ATTIRE.SUIT;
 }
 
 /** The skin (sRGB) a dressed face shows. */
 export function skinOfLook(look: DriverLook): number {
-  return FACES[look.face!]!.skin;
+  return look.skin ?? FACES[look.face!]!.skin;
 }
 
 /** sRGB colour `hex` as linear red, green and blue written at `target[at ..]`. */

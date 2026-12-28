@@ -2,6 +2,9 @@ import { detAtan2, detCos, detSin } from "./physics-core.js";
 
 /** Scalar helpers every context shares (kernel: imports only physics-core; `once` memoizes a constant, nothing here holds state). */
 
+/** A direction (a unit vector, or metres) whose level part is under this is straight up or down: it has no heading. */
+export const STRAIGHT_UP = 1e-6;
+
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }

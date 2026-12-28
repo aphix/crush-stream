@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { Reader, Writer } from "./codec.ts";
-import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DID_HARM, DOING, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms, WEAPON_SLOTS, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
+import { addBodyRecord, addHidden, BODY_FLAG, BODY_FRAME_MAX, BODY_KIND, BODY_POSTURE, CABLE_END, clearBodyFrame, copyBodyFrame, DID_HARM, DOING, heldOfArms, HIDDEN_MAX, makeBodyFrame, makeFootRecord, packArms, PLAYER_FLAG, POSTURE_MASK, readBodyFrame, readFoot, SHOT_COUNT_MASK, shotsOfArms, writeBodyFrame, writeFoot, type BodyFrame, type FootRecord } from "./body-codec.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
+import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
 
 const CIVILIAN = 17;
 const PLAYER_CAR = 3;
@@ -22,12 +23,12 @@ const CROWD_TIME_AT = 3;
 const RECORD_COUNT_AT = 11;
 const FIRST_RECORD_AT = 12;
 const PLAYER_RECORD_AT = 32;
-const MEDIC_RECORD_AT = 59;
-const CABLE_COUNT_AT = 79;
-const CABLE_FIRST_END_AT = 80;
-const HIDDEN_COUNT_AT = 102;
-const FRAME_BYTES = 105;
-/** Where a player record's arms byte is, in the sample's message. */
+const MEDIC_RECORD_AT = 60;
+const CABLE_COUNT_AT = 80;
+const CABLE_FIRST_END_AT = 81;
+const HIDDEN_COUNT_AT = 103;
+const FRAME_BYTES = 106;
+/** Where a player record's arms word is, in the sample's message: what is in his hands, then his counter. */
 const PLAYER_ARMS_AT = PLAYER_RECORD_AT + 20;
 /** Where a record's activity byte is in it. */
 const ACTIVITY_AT = 17;
@@ -87,7 +88,7 @@ describe("given a frame of a standing pinned civilian, a struck player lying, a 
   it("when it is written and read back and copied, then every person's kind, id, posture, flags and activity read back exactly, each place within 1 cm, each velocity within 1 cm/s, each facing within 1.4 degrees, the cable's ends, its length within 1 cm and its strain within 1/255, and the hidden civilian's index exactly", () => {
     const original = sampleFrame();
     const bytes = sent(original);
-    expect(bytes.length, "message length: 12 + 20 x 3 + 7 (the player's arms) + 1 + 22 x 1 + 1 + 2 x 1").toBe(FRAME_BYTES);
+    expect(bytes.length, "message length: 12 + 20 x 3 + 8 (the player's arms) + 1 + 22 x 1 + 1 + 2 x 1").toBe(FRAME_BYTES);
     const read = makeBodyFrame();
     expect(readBodyFrame(bytes, new Reader(), read), "the message is taken").toBe(true);
     const copy = makeBodyFrame();
@@ -131,26 +132,26 @@ describe("given a frame of a standing pinned civilian, a struck player lying, a 
     expect(read.state[0], "his state").toBe(state);
   });
 
-  it("when a player's record carries his arms and a held first end, then it is 7 bytes longer than a civilian's and 13 with the held end, and each reads back: the arms byte exactly, the far end of his shot and the held end within 1 cm; a player not holding one costs 7", () => {
+  it("when a player's record carries his arms and a held first end, then it is 8 bytes longer than a civilian's and 14 with the held end, and each reads back: the arms word exactly, the far end of his shot and the held end within 1 cm; a player not holding one costs 8", () => {
     const frame = makeBodyFrame();
     const holder = addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR, BODY_POSTURE.stand | PLAYER_FLAG.holds);
     frame.arms[holder] = packArms(4, 9);
     frame.armsFar.set([12.34, 1.5, -56.78], 3 * holder);
     frame.holdAt.set([-3.21, 0.8, 99.99], 3 * holder);
     const bare = addBodyRecord(frame, BODY_KIND.player, PLAYER_CAR + 1, BODY_POSTURE.stand);
-    frame.arms[bare] = packArms(1, 31);
+    frame.arms[bare] = packArms(HELD.newsBox, 31);
     const bytes = sent(frame);
-    expect(bytes.length, "12 + (20 + 7 + 6) + (20 + 7) + 1 + 1").toBe(12 + 33 + 27 + 2);
+    expect(bytes.length, "12 + (20 + 8 + 6) + (20 + 8) + 1 + 1").toBe(12 + 34 + 28 + 2);
     const read = makeBodyFrame();
     expect(readBodyFrame(bytes, new Reader(), read), "the message is taken").toBe(true);
-    expect([weaponOfArms(read.arms[holder]!), shotsOfArms(read.arms[holder]!)], "holder's weapon and shots").toEqual([4, 9]);
-    expect([weaponOfArms(read.arms[bare]!), shotsOfArms(read.arms[bare]!)], "the other's weapon and shots").toEqual([1, 31]);
+    expect([heldOfArms(read.arms[holder]!), shotsOfArms(read.arms[holder]!)], "holder's weapon and shots").toEqual([4, 9]);
+    expect([heldOfArms(read.arms[bare]!), shotsOfArms(read.arms[bare]!)], "the other's news box (the last thing of the list) and shots").toEqual([14, 31]);
     for (let axis = 0; axis < 3; axis++) {
       expect(Math.abs(read.armsFar[3 * holder + axis]! - frame.armsFar[3 * holder + axis]!), `far end ${axis} (m)`).toBeLessThanOrEqual(CENTIMETRE);
       expect(Math.abs(read.holdAt[3 * holder + axis]! - frame.holdAt[3 * holder + axis]!), `held end ${axis} (m)`).toBeLessThanOrEqual(CENTIMETRE);
       expect(read.holdAt[3 * bare + axis], `no held end ${axis}`).toBe(0);
     }
-    expect(read.id[bare], "the record after a 33-byte one is read from the right place").toBe(PLAYER_CAR + 1);
+    expect(read.id[bare], "the record after a 34-byte one is read from the right place").toBe(PLAYER_CAR + 1);
   });
 
   it("when a place 400 m out is written and read, then it reads 327.67 m: held at the edge, not wrapped", () => {
@@ -233,8 +234,8 @@ describe("given a bodies message a peer tampered with", () => {
     { it: "a hidden count of 25", data: withByte(HIDDEN_COUNT_AT, HIDDEN_MAX + 1) },
     { it: "a civilian struck", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.struck) },
     { it: "a player a pose record", data: withByte(PLAYER_RECORD_AT + STATE_AT, BODY_FLAG.pose) },
-    { it: "a player's arms slot of 6", data: withByte(PLAYER_ARMS_AT, WEAPON_SLOTS) },
-    { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.buy + 1) },
+    { it: "a player with a thing in his hands that this build does not know", data: withByte(PLAYER_ARMS_AT, HELD_COUNT) },
+    { it: "a player who does what nobody can", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.leap + 1) },
     { it: "a player who sits with no seat after his arms", data: withByte(PLAYER_RECORD_AT + ACTIVITY_AT, DOING.sit) },
     { it: "a player that holds a first end with no point after his arms", data: withByte(PLAYER_RECORD_AT + STATE_AT, PLAYER_FLAG.holds | BODY_FLAG.struck | BODY_POSTURE.down) },
     { it: "a pose record roped", data: withByte(FIRST_RECORD_AT + STATE_AT, BODY_FLAG.pose | BODY_FLAG.roped) },
@@ -259,9 +260,9 @@ describe("given a bodies message a peer tampered with", () => {
 /** The foot message's layout the tampered rows poke at: the state byte's and the crowd time's offsets. */
 const FOOT_STATE_AT = 11;
 const FOOT_CROWD_TIME_AT = 3;
-const FOOT_LENGTH = 35;
+const FOOT_LENGTH = 36;
 const FOOT_ARMS_AT = 25;
-const FOOT_DOING_AT = 32;
+const FOOT_DOING_AT = 33;
 
 function footSample(): FootRecord {
   const foot = makeFootRecord();
@@ -302,7 +303,7 @@ describe("given a foot message", () => {
     for (const bad of tampered) expect(readFoot(bad, new Reader(), makeFootRecord()), "a tampered foot message").toBe(false);
   });
 
-  it("when his arms byte and the far end of his latest shot are written and read back, then the weapon slot and shot count read back exactly and the far end within 1 cm, and the shot counter wraps", () => {
+  it("when his arms word and the far end of his latest shot are written and read back, then what he holds and his shot count read back exactly and the far end within 1 cm, and the shot counter wraps", () => {
     const foot = footSample();
     foot.arms = packArms(3, SHOT_COUNT_MASK);
     foot.farX = -44.44;
@@ -312,15 +313,15 @@ describe("given a foot message", () => {
     writeFoot(writer, foot);
     const into = makeFootRecord();
     expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
-    expect(weaponOfArms(into.arms), "weapon slot").toBe(3);
+    expect(heldOfArms(into.arms), "the rifle").toBe(3);
     expect(shotsOfArms(into.arms), "shot count").toBe(SHOT_COUNT_MASK);
     for (const axis of ["farX", "farY", "farZ"] as const) expect(Math.abs(into[axis] - foot[axis]), `${axis} (m)`).toBeLessThanOrEqual(CENTIMETRE);
     expect(shotsOfArms(packArms(3, SHOT_COUNT_MASK + 1)), "one shot past the counter's range").toBe(0);
   });
 
-  it("when a foot message names arms slot 6 (past the arms' list), then it is refused", () => {
-    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS), new Reader(), makeFootRecord()), "an arms slot of 6").toBe(false);
-    expect(readFoot(withFootByte(FOOT_ARMS_AT, WEAPON_SLOTS - 1), new Reader(), makeFootRecord()), "the last arms slot").toBe(true);
+  it("when a foot message names a thing in his hands past the list of them, then it is refused", () => {
+    expect(readFoot(withFootByte(FOOT_ARMS_AT, HELD_COUNT), new Reader(), makeFootRecord()), "one past the list").toBe(false);
+    expect(readFoot(withFootByte(FOOT_ARMS_AT, HELD_COUNT - 1), new Reader(), makeFootRecord()), "the last of the list").toBe(true);
   });
 
   it("when he pets animal 700, then both read back; and a message with a thing nobody does is refused", () => {
@@ -332,7 +333,7 @@ describe("given a foot message", () => {
     const into = makeFootRecord();
     expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
     expect(fieldOff({ doing: into.doing, animal: into.target }, { doing: DOING.pet, animal: 700 }), "what he does, and to which").toBeUndefined();
-    expect(readFoot(withFootByte(FOOT_DOING_AT, DOING.buy + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
+    expect(readFoot(withFootByte(FOOT_DOING_AT, Math.max(...Object.values(DOING)) + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
   });
 });
 
@@ -354,7 +355,7 @@ describe("given the people frame and the foot message every machine writes each 
   const BOUND_BYTES = 8192;
   const WARM_LOOPS = 400;
   /** The sample frame's bytes, the holder's record added to it (20 + 7 + 6) and the foot message's. */
-  const HOLDER_RECORD_BYTES = 33;
+  const HOLDER_RECORD_BYTES = 34;
 
   it("when a frame with armed players, one holding a first end, and a foot message are written 600 times, then all of it allocates under 8 KB", () => {
     const frame = sampleFrame();

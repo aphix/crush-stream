@@ -2,6 +2,8 @@
 export type Spot = { x: number; z: number };
 /** A person on the street: where, and which way they face (a unit vector on the ground). */
 export type Walk = { x: number; z: number; dirX: number; dirZ: number };
+/** What decides how somebody takes the police, each 0 to 1 (`traitOf` and the body's rows). */
+export type Nerve = { thrill: number; neuroticism: number; aggression: number; discipline: number; sociability: number; strength: number; fitness: number; weight: number; drunk: number };
 /** Whether a person standing at (ax, az) sees one at (bx, bz): nothing solid between their eyes. */
 export type LineOfSight = (ax: number, az: number, bx: number, bz: number) => boolean;
 
@@ -40,6 +42,14 @@ export interface OffenceSource {
   knocked(resident: number): boolean;
   /** The tick the first call reporting the resident's offence ends (a witness within reach phoning it in), `NEVER_TICK` while nobody is. */
   reportDoneTick(resident: number): number;
+  /** What the resident is made of and how drunk she is at `seconds`, into `out`. */
+  nerveOf(resident: number, seconds: number, out: Nerve): void;
+  /** What a suspect of a `kind` case (`CASE_KIND`) with nerve `nerve` does with `cops` cops about her (`WILL`), by the draw `unit`. */
+  willOf(resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number;
+  /** The walk-graph node at the resident's own door, -1 for none. */
+  homeNode(resident: number): number;
+  /** Whether place `place` of the map lets anyone in at `seconds`. */
+  isOpen(place: number, seconds: number): boolean;
 }
 
 /** What the engine does for the player on foot the cops arrest, on the machine whose player he is (the host's own, or a guest's: the host's events and the cop's place as that machine draws him drive it). */
@@ -59,8 +69,14 @@ export interface LawPorts {
   bust(resident: number, seconds: number): void;
   /** A walker taken off the street for crossing against the signal. */
   jaywalked(resident: number, seconds: number): void;
+  /** The suspect `resident` took to her heels with a cop in sight; got away from the cops who were after her; fought the cop who laid hands on her. */
+  ran(resident: number, seconds: number): void;
+  gotAway(resident: number, seconds: number): void;
+  resisted(resident: number, seconds: number): void;
   /** Foot cop `cop` run down by a car. */
   copDown(cop: number, seconds: number): void;
+  /** Patrol car `carIndex` has come for the arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop, who waited for it, at crowd second `seconds`; `NO_CAR_COMES`: they walk. */
+  carComes(resident: number, carIndex: number, seconds: number): void;
   /** The arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop start getting into patrol car `carIndex` of the engine's list at crowd second `seconds`. */
   rode(resident: number, carIndex: number, seconds: number): void;
   /** The arrested `resident` and her cop start getting out of patrol car `carIndex` at crowd second `seconds`: it is at the station, or it found no way there; or they do not ride in it after all. */
@@ -69,6 +85,16 @@ export interface LawPorts {
   footChased(actor: number, cop: number, seconds: number): void;
   /** Foot cop `cop` has player `actor` on foot in custody at crowd second `seconds`: the host's event, which every other peer's law takes the same arrest from. */
   footArrested(actor: number, cop: number, seconds: number): void;
+  /** The chase of player `actor`, on foot or in a car, is on step `step` of the ladder (`CHASE_STEP`, `none`: over) from crowd second `seconds`: the host's word, for his own strip. */
+  chaseStep(actor: number, step: number, seconds: number): void;
+  /** The player (actor) at the wheel of car `carIndex` of the engine's list, -1 for none. */
+  driverActor(carIndex: number): number;
+  /** Where whoever sits at the wheel of car `carIndex` of the engine's list comes out, into `out`; false for no such car. */
+  driverDoor(carIndex: number, out: Spot): boolean;
+  /** The car player `actor` drives, -1 for none. */
+  carOfActor(actor: number): number;
+  /** The resident at the wheel of car `carIndex` comes out of it: pulled out, or by herself; false when nobody of the city's did. */
+  driverOut(carIndex: number, pulled: boolean): boolean;
   /** The actor (car index) this machine's player is: the one whose arrest `footArrest` leads. */
   self(): number;
   /** The host puts player `actor`'s car fresh on the road nearest (x, z), facing `yaw`, where the law sets him down: a guest's car is the host's to move. False where there is no clear spot. */

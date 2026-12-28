@@ -1,5 +1,6 @@
+import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, MAX_JOBS, MIN_JOBS, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
+import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, MAX_JOBS, MIN_JOBS, NO_PLACE, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
 import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
 import { KIND_COUNT } from "./civilian-names.ts";
 
@@ -19,6 +20,8 @@ export type MapIndex = {
   placesOfBlock: readonly Int32Array[];
   /** Places of each kind with a door on the walk graph. */
   byKind: readonly Int32Array[];
+  /** The homes people live in: those with beds; every home on a map whose homes have none (a map with no interiors). */
+  homes: Int32Array;
   workplaces: Int32Array;
   jobCapacity: Uint16Array;
   /** Bus stops at a portal of the map: a visitor who goes there leaves the neighbourhood. */
@@ -42,6 +45,21 @@ function listWhere(count: number, keep: (place: number) => boolean): Int32Array 
   const found: number[] = [];
   for (let place = 0; place < count; place++) if (keep(place)) found.push(place);
   return Int32Array.from(found);
+}
+
+/** The place inside the walls nearest (x, z) but `except`, the lower number on a tie; none when there is no other. */
+export function nearestPlaceTo(index: MapIndex, x: number, z: number, except: number): number {
+  const { placeX, placeZ, doorNode } = index;
+  let best = NO_PLACE;
+  let bestDistance = Infinity;
+  for (let place = 0; place < index.placeCount; place++) {
+    if (doorNode[place]! < 0 || place === except) continue;
+    const distance = hypot2(placeX[place]! - x, placeZ[place]! - z);
+    if (distance >= bestDistance) continue;
+    bestDistance = distance;
+    best = place;
+  }
+  return best;
 }
 
 export function buildMapIndex(map: OpenWorldMap): MapIndex {
@@ -70,6 +88,8 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     jobCapacity[place] = employs ? Math.min(MAX_JOBS, Math.max(MIN_JOBS, Math.round((entry.width * entry.depth * entry.storeys) / AREA_PER_JOB))) : 0;
   }
   const portalNodes = new Set(map.portals);
+  const isHome = (place: number): boolean => kindOf[place] === PLACE_KIND.home && doorNode[place]! >= 0 && publicPlace[place] === 1;
+  const withBeds = listWhere(placeCount, (place) => isHome(place) && map.places[place]!.beds !== undefined);
   return {
     placeCount,
     nodeCount: map.graph.nodeX.length,
@@ -81,6 +101,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     blockOf,
     placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block)),
     byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1)),
+    homes: withBeds.length > 0 ? withBeds : listWhere(placeCount, isHome),
     workplaces: listWhere(placeCount, (place) => jobCapacity[place]! > 0),
     jobCapacity,
     exitStops: listWhere(placeCount, (place) => kindOf[place] === PLACE_KIND.transit && portalNodes.has(doorNode[place]!)),

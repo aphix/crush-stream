@@ -14,6 +14,7 @@ import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
 import { ARM, blendPose, MASS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { HEAD } from "./dummy-rig.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
 import { assertFloorBoxes, type FloorBox } from "./walker-floor.ts";
@@ -221,6 +222,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
     if (placed < 0) return placed;
     this.walkers[placed]!.attach(this.R, this.world, this.dolls[placed]!, yaw);
+    this.walkers[placed]!.armShort = this.mesh.armShort(placed);
     return placed;
   }
 
@@ -240,8 +242,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   strikeWalker(slot: number, point: THREE.Vector3, direction: THREE.Vector3, speed: number): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
-    strikeAt(d.bodies, point, direction, speed);
-    this.walkers[slot]!.struck();
+    this.walkers[slot]!.struck(strikeAt(d.bodies, point, direction, speed) === HEAD);
   }
 
   /** A blow that does not fell by itself: the part at `point` is struck as `strikeWalker` strikes it, and the walker keeps his feet. */
@@ -560,9 +561,10 @@ export abstract class RagdollThrower extends RagdollStepper {
   /** Rope commands sent so far: each carries its number, and the world's answer says how many it has heard (`ropeReport.command`). */
   private ropesSent = 0;
 
-  /** Cable `slot` ties `a` to `b` in the dummies' world, the worker's or this thread's: the number of the command, or -1 when no world is up to hold it. */
+  /** Cable `slot` ties `a` to `b` in the dummies' world, the worker's or this thread's: the number of the command, or -1 when no world is up to hold it. An end on a dummy is where he is drawn (`ropeDrawnAt`). */
   ropeAttach(slot: number, a: RopeEnd, b: RopeEnd): number {
     this.pick();
+    for (const end of [a, b]) if (end.kind === "doll") this.mesh.posedAt(end.id, _p.fromArray(end.at)).toArray(end.at);
     return this.ropeCommand({ type: "rope", command: this.ropesSent + 1, slot, a, b });
   }
 
@@ -593,6 +595,11 @@ export abstract class RagdollThrower extends RagdollStepper {
     else this.ropes.reel(m.slot ?? -1, m.on);
     this.ropeReport.command = m.command;
     this.ropes.finish(0, this.ropeReport.floats);
+  }
+
+  /** Point `p` a cable holds slot `slot`'s dummy by, as the world reports it, moved to where he is drawn. */
+  ropeDrawnAt(slot: number, p: THREE.Vector3): THREE.Vector3 {
+    return this.mesh.drawnAt(slot, p);
   }
 
   /** Slot `slot` has a dummy out (a rope may be tied to him). */
@@ -707,6 +714,7 @@ export abstract class RagdollThrower extends RagdollStepper {
         this.mesh.pose(s, k, _p, _q);
         if (this.debug.on) this.debug.pose(s, k, _p, _q);
       }
+      this.drawSized(s, d);
     }
     this.live = live;
     this.mesh.visible = live > 0;

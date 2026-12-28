@@ -7,12 +7,14 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { bPillarBand } from "../vehicle/car-lines.ts";
 import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
+import { seatHip } from "../vehicle/car-seats.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
-import { FOREARM_LENGTH, SIP } from "./civilian-anim-rig.ts";
+import { HELD, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
+import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { ankle, type Capture, clipAt, elbow, facing, FOREARM, gap, handTip, HEAD, hip, leaning, MINUS_X, PLUS_X, pointOn, posed, SHIN, THIGH, TIGHT, TORSO, UPPER_ARM, WALKING } from "./civilian-anim.test-util.ts";
 import { HAND_LENGTH } from "./dummy-fit.ts";
-import { CUP_IN_HAND, Cups } from "./hand-items.ts";
+import { type Bodies, poseHeld } from "./hand-grips.ts";
 import { PARTS } from "./ragdoll-body.ts";
 
 const FRAME_SECONDS = 1 / FRAME_HZ;
@@ -25,16 +27,16 @@ describe("given a customer at a counter", () => {
   const TAKE_AT = 2.6;
   const REACH = 0.03;
 
-  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then her main hand is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its hand-over at a %f m counter, then the hand that holds nothing is over the counter, a hand's breadth above it, half a metre ahead", (counter) => {
     const body = clipAt("buy", HAND_OVER_AT, { surface: counter });
-    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
-    expect(handTip(body, MINUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
+    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.08, 0.5))).toBeLessThan(REACH);
+    expect(handTip(body, PLUS_X).y, "her other hand hangs").toBeLessThan(counter - 0.15);
   });
 
-  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then her other hand is out over it for the goods", (counter) => {
+  it.each(COUNTER_TOPS)("when the clip is at its take at a %f m counter, then the hand that will hold the goods is out over it for them", (counter) => {
     const body = clipAt("buy", TAKE_AT, { surface: counter });
-    expect(handTip(body, MINUS_X).distanceTo(new THREE.Vector3(-0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
-    expect(handTip(body, PLUS_X).y, "her main hand is back").toBeLessThan(counter - 0.1);
+    expect(handTip(body, PLUS_X).distanceTo(new THREE.Vector3(0.1, counter + 0.14, 0.46))).toBeLessThan(REACH);
+    expect(handTip(body, MINUS_X).y, "the hand she paid with is back").toBeLessThan(counter - 0.1);
   });
 });
 
@@ -107,31 +109,28 @@ describe("given a civilian sitting down on seats of each height the interiors pu
 
   it("when he sits at a café table with a cup, then it is held over the tabletop and a sip brings it to his face; petting, it stays in that hand and the other one pets", () => {
     const seat = { surface: 0.47 };
-    const held = handTip(clipAt("sit", 0.5, { ...seat, cup: 1 }), PLUS_X);
+    const held = handTip(clipAt("sit", 0.5, { ...seat, held: HELD.cup }), PLUS_X);
     expect(held.y, "the hand with the cup over the floor (m): the top is at 0.74").toBeGreaterThan(0.8);
     expect(held.z, "and ahead of his hips").toBeGreaterThan(0.25);
-    const sipping = handTip(clipAt("sit", 0.5, { ...seat, cup: 2 }), PLUS_X);
+    const sipping = handTip(clipAt("sit", 0.5, { ...seat, held: HELD.cup, use: 0.5 }), PLUS_X);
     expect(sipping.y - held.y, "how far a sip lifts the hand (m)").toBeGreaterThan(0.2);
-    const petting = clipAt("kneel", 2, { cup: 1 });
+    const petting = clipAt("kneel", 2, { held: HELD.cup });
     expect(handTip(petting, MINUS_X).y, "the petting hand is the lower one").toBeLessThan(handTip(petting, PLUS_X).y - 0.1);
   });
 
   it("when he sips, standing or at a café table, then the cup's rim is at his lips and his fingers are farther from his eyes than it is", () => {
     const rim = new THREE.Vector3(0, 0.067, -0.042);
     const headAt = (body: Capture, x: number, y: number, z: number): THREE.Vector3 => pointOn(body, HEAD, new THREE.Vector3(x - PARTS[HEAD].c[0], y - PARTS[HEAD].c[1], z - PARTS[HEAD].c[2]));
-    const [armX, armY, armZ] = PARTS[FOREARM[PLUS_X]].c;
-    const inForearm = CUP_IN_HAND.clone().sub(new THREE.Vector3(armX, armY, armZ));
-    for (const [name, body] of [["standing", posed({ cup: 2 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, cup: 2 })]] as const) {
-      const cups = new Cups();
-      cups.pose(pointOn(body, FOREARM[PLUS_X], inForearm.clone()), 0, SIP.tilt);
-      cups.held.updateMatrixWorld();
-      const edge = cups.held.localToWorld(rim.clone());
+    for (const [name, body] of [["standing", posed({ held: HELD.cup, use: 0.5 })], ["seated", clipAt("sit", 0.5, { surface: 0.47, held: HELD.cup, use: 0.5 })]] as const) {
+      const cup = new THREE.Matrix4();
+      const drawn: Bodies = { partPoint: (_row, part, rest, out) => out.copy(pointOn(body, part, rest.clone().sub(new THREE.Vector3(...PARTS[part]!.c)))), closeHand: () => {}, palmRest: (_row, out) => void out.set(PALM_OUT, PALM_UP, 0) };
+      expect(poseHeld(drawn, 0, HELD.cup, { yaw: 0, use: 0.5 }, cup), "control: it is in his hand").toBe(true);
+      const edge = rim.clone().applyMatrix4(cup);
       expect(edge.distanceTo(headAt(body, 0, 1.51, 0.12)), `${name}: the rim from his mouth (m)`).toBeLessThan(0.04);
       for (const side of [-1, 1]) {
         const eye = headAt(body, side * 0.037, 1.61, 0.115);
         expect(handTip(body, PLUS_X).distanceTo(eye), `${name}: his fingertips from the eye at ${side} (m), against the rim's`).toBeGreaterThan(edge.distanceTo(eye));
       }
-      cups.dispose();
     }
   });
 
@@ -428,6 +427,21 @@ describe("given a civilian getting into and out of a car by its driver's door, s
     }
   });
 
+  // mutation: sed -i 's/, 1.27, SEAT_ASIDE, 1.78, BENCH_ASIDE)/)/' src/game/present/civilian-anim-clips.ts
+  it.each([["carInLed", ACTIVITY_SECONDS.carInLed], ["carOutLed", 0]] as const)("when a suspect is led into a patrol car or begins to be led out of it (%s), then she sits on its far back seat, not beside the cop at the wheel", (name, clock) => {
+    const style = CAR_STYLES.police;
+    const seat = seatHip(style, 3, { x: 0, y: 0, z: 0 });
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
+    // The clip's frame at the door spot of a car facing +z: she faces the car, so ahead of her is across it, and her left is its front or its tail.
+    const body = clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY });
+    const pelvis = hip(body, PLUS_X).add(hip(body, MINUS_X)).multiplyScalar(0.5);
+    const across = door.x + pelvis.x * Math.cos(door.yaw) + pelvis.z * Math.sin(door.yaw);
+    const along = door.z - pelvis.x * Math.sin(door.yaw) + pelvis.z * Math.cos(door.yaw);
+    expect(Math.abs(across - seat.x), "across the car from the seat's middle (m)").toBeLessThan(0.15);
+    expect(Math.abs(along - seat.z), "along it (m)").toBeLessThan(0.05);
+  });
+
   it.each([["carOut", 0], ["carOut", 0.3], ["carIn", 2.3], ["carIn", ACTIVITY_SECONDS.carIn]] as const)("when she sits with her hand on the inner handle (%s, %f s), then her elbow is beside her chest, not in it (it was 3 cm from its middle)", (name, clock) => {
     const body = clipAt(name, clock, CAR);
     const inChest = elbow(body, PLUS_X).sub(body.centres[TORSO]!).applyQuaternion(body.turns[TORSO]!.clone().invert());
@@ -552,10 +566,14 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
     expect(handTip(body, other).z, "the other hand in front of her").toBeGreaterThan(0.15);
   });
 
-  it("when she is on the phone, then she stands as she would standing still", () => {
-    const body = clipAt("phoneCall", 2);
+  it("when she is on the phone, then her feet stay where she stands while her weight goes from one leg to the other", () => {
     const standing = posed({});
-    for (const part of [...THIGH, ...SHIN, 10, 11]) expect(body.centres[part]!.distanceTo(standing.centres[part]!), `part ${part}`).toBeLessThan(TIGHT);
+    const hips = Array.from({ length: 14 }, (_, second) => {
+      const body = clipAt("phoneCall", 1 + second);
+      for (const side of [MINUS_X, PLUS_X]) expect(ankle(body, side).distanceTo(ankle(standing, side)), `ankle ${side} at ${1 + second} s (m)`).toBeLessThan(0.005);
+      return hip(body, PLUS_X).x;
+    });
+    expect(Math.max(...hips) - Math.min(...hips), "how far her hips go from side to side (m)").toBeGreaterThan(0.04);
   });
 
   it("when she looks across to what she is calling about, then her head turns toward it", () => {
@@ -581,9 +599,22 @@ describe("given a witness to a crash: the phone call, the person on the ground, 
 
 });
 
+describe("given somebody who stands about", () => {
+  // mutation: sed -i 's/^  tracks: \[...weightShift(period, \[0, side\], \[period \/ 2, -side\], \[period, side\]), hold(CHANNEL.pelvisDrop, 0.005), ...tracks, ...breath()\],/  tracks: [loop(CHANNEL.pelvisSide, period, 0, side, period \/ 2, -side, period, side), ...tracks, ...breath()],/' src/game/present/civilian-anim-clips-daily.ts
+  it.each(["handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway"] as const)("when it is %s she does, then neither foot slides on the ground", (name) => {
+    const seconds = ACTIVITY_SECONDS[name] > 0 ? ACTIVITY_SECONDS[name] - 0.8 : 10;
+    const feet = Array.from({ length: Math.floor((seconds - 0.8) * 10) }, (_, at) => clipAt(name, 0.8 + at / 10));
+    for (const side of [MINUS_X, PLUS_X]) {
+      const from = ankle(feet[0]!, side);
+      const slid = Math.max(...feet.map((body) => Math.hypot(ankle(body, side).x - from.x, ankle(body, side).z - from.z)));
+      expect(slid, `the foot on side ${side} (m)`).toBeLessThan(0.02);
+    }
+  });
+});
+
 describe("given an activity that starts or ends while she walks", () => {
-  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil"];
-  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9 };
+  const EASED_IN: readonly ActivityName[] = ["idle", "talk", "buy", "door", "sitDown", "bump", "swing", "block", "hit", "cuffing", "arresting", "escorting", "carIn", "phoneCall", "kneel", "recoil", "handsUp", "asleep", "mourn", "leadChild", "ledByHand", "pushPram", "pickUp", "tossLitter", "stagger", "dance", "sweep", "sing", "howl", "hugPost", "wearBin", "feedDog", "leadDog", "handsInPockets", "stretch", "checkWatch", "shiver", "wipeSweat", "sway"];
+  const ACTIVE_CLOCKS: Readonly<Record<ActivityName, number>> = { none: 0, idle: 10.5, talk: 2, buy: 1, door: 0.9, sitDown: 1, sit: 3, standUp: 0.5, bump: 0.12, swing: 0.3, block: 1, hit: 0.1, sitSteps: 5, cuffing: 1.2, cuffed: 3, arresting: 0.6, escorting: 2, carIn: 1.5, carOut: 1, phoneCall: 2, kneel: 2, recoil: 0.25, carInLed: 0.9, carOutLed: 0.9, asleep: 3, mourn: 3, leadChild: 5.5, ledByHand: 4, pushPram: 4, pickUp: 0.8, tossLitter: 0.6, stagger: 2, dance: 3, cheers: 1, sweep: 2, sing: 2, howl: 2, hugPost: 2, wearBin: 2, handsUp: 2, climb: 2, feedDog: 2, leadDog: 6, handsInPockets: 3, stretch: 2, checkWatch: 1.5, shiver: 2, wipeSweat: 1.5, sway: 2 };
   const WITH_PARTNER = { hasPartner: true, bearing: 0.6, surface: 0.9, ...WALKING } as const;
 
   it.each(EASED_IN)("when %s begins, then she is in her walk's pose at the first instant", (name) => {

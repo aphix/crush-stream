@@ -71,9 +71,16 @@ const HAIR_SLANT = 0.5;
 export const hairShare = (y: number, out: number): number => smooth(HAIR_FROM, HAIR_TO, y - HAIR_SLANT * Math.max(0, out - NECK_HALF_WIDTH));
 /** The fingers (m above the fitted fingertip) curl toward the palm, `FINGER_CURL` rad at the tip: the reference's relaxed hands. */
 const FINGERS = 0.09;
-const FINGER_CURL = 0.9;
+const FINGER_CURL = 1.15;
+/** The radius (m) of the arc they lie on at rest. */
+export const FINGER_REST_BEND = FINGERS / FINGER_CURL;
 /** The knuckles' line is read off the hand's vertices this close (m) to its height. */
 const KNUCKLE_BAND = 0.004;
+/** The baked hands hold their fingers spread; at rest this share of it is left. They are told apart this far (m) under the knuckles, where over this much (m) of air is between two. */
+const SPLAY_KEPT = 0.2;
+const PARTED_AT = 0.03;
+const BETWEEN_FINGERS = 0.012;
+const FINGER_COUNT = 4;
 
 const vec3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const DOWN = vec3(0, -1, 0);
@@ -265,7 +272,36 @@ function fitBody(raw: Float32Array, width = 1): Fit {
     neckWeight[i] = neckShare(y, out);
     if (shoulder >= 1) fingertipY = Math.min(fingertipY, point.y);
   }
-  return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY };
+  return { tpose, rest, shoulderWeight, elbowWeight, hipWeight, neckWeight, fingertipY, knuckle: [0, 0] };
+}
+
+/** `fit`'s fingers laid side by side in place (`SPLAY_KEPT`), each as thick as it was: the whole finger moves with its own middle line. */
+function closeRanks(fit: Fit): Fit {
+  const { rest } = fit;
+  const knuckle = fit.fingertipY + FINGERS;
+  const [along, row]: [number[], number[]] = [[], []];
+  for (let i = 0; i < fit.shoulderWeight.length; i++) {
+    if (fit.shoulderWeight[i]! < 1) continue;
+    const down = knuckle - rest[i * 3 + 1]!;
+    if (Math.abs(down) <= KNUCKLE_BAND) row.push(rest[i * 3 + 2]!);
+    else if (Math.abs(down - PARTED_AT) <= KNUCKLE_BAND) along.push(rest[i * 3 + 2]!);
+  }
+  along.sort((a, b) => a - b);
+  const starts = along.flatMap((z, at) => (at === 0 || z - along[at - 1]! > BETWEEN_FINGERS ? [at] : []));
+  if (starts.length !== FINGER_COUNT) throw new RangeError(`${starts.length} fingers on a hand`);
+  const ends = starts.map((_, finger) => (starts[finger + 1] ?? along.length) - 1);
+  const [back, front] = [Math.min(...row), Math.max(...row)];
+  const width = (front - back) / FINGER_COUNT;
+  // How far each finger's middle, and the air behind it, goes sideways for each metre down from the knuckles.
+  const leans = starts.map((start, finger) => ((along[start]! + along[ends[finger]!]!) / 2 - (back + (finger + 0.5) * width)) / PARTED_AT);
+  const airs = starts.slice(1).map((start, finger) => ((along[start]! + along[ends[finger]!]!) / 2 - (back + (finger + 1) * width)) / PARTED_AT);
+  for (let i = 0; i < fit.shoulderWeight.length; i++) {
+    const down = knuckle - rest[i * 3 + 1]!;
+    if (fit.shoulderWeight[i]! < 1 || down <= 0) continue;
+    const finger = airs.filter((lean, at) => rest[i * 3 + 2]! > back + (at + 1) * width + lean * down).length;
+    rest[i * 3 + 2]! -= (1 - SPLAY_KEPT) * leans[finger]! * down;
+  }
+  return fit;
 }
 
 /**
@@ -273,7 +309,7 @@ function fitBody(raw: Float32Array, width = 1): Fit {
  * vertex keeps its distance along it; `fingertipY`, and so the wrist, stays the straight hand's.
  */
 function curlFingers(fit: Fit): Fit {
-  const [rest, knuckle, radius] = [fit.rest, fit.fingertipY + FINGERS, FINGERS / FINGER_CURL];
+  const [rest, knuckle, radius] = [fit.rest, fit.fingertipY + FINGERS, FINGER_REST_BEND];
   const [sum, count] = [[0, 0], [0, 0]];
   for (let i = 0; i < fit.shoulderWeight.length; i++) {
     if (fit.shoulderWeight[i]! < 1 || Math.abs(rest[i * 3 + 1]! - knuckle) > KNUCKLE_BAND) continue;
@@ -289,16 +325,17 @@ function curlFingers(fit: Fit): Fit {
     rest[i * 3] = pivot + side * (arc * Math.cos(angle) - radius);
     rest[i * 3 + 1] = knuckle - arc * Math.sin(angle);
   }
+  fit.knuckle = [sum[1]! / count[1]!, knuckle];
   return fit;
 }
 
-const woman = curlFingers(shape(fitBody(bodyPositions("slenderWoman"), WOMAN_NARROW), WOMAN));
+const woman = curlFingers(closeRanks(shape(fitBody(bodyPositions("slenderWoman"), WOMAN_NARROW), WOMAN)));
 archFeet(woman.rest);
 curveHips(woman);
 /** The men's feet are lifted onto the floor only under this height (m), within the sole: a lift carried up to the ankle slides the instep's shoe collar over a longer foot and swings it lower when the ankle bends. */
 const SOLE_LIFT_END = 0.06;
-const man = curlFingers(shape(fitBody(bodyPositions("slenderMan")), MAN));
-const portly = curlFingers(shape(fitBody(bodyPositions("obeseMan")), PORTLY));
+const man = curlFingers(closeRanks(shape(fitBody(bodyPositions("slenderMan")), MAN)));
+const portly = curlFingers(closeRanks(shape(fitBody(bodyPositions("obeseMan")), PORTLY)));
 groundFeet(man.rest, SOLE_LIFT_END);
 groundFeet(portly.rest, SOLE_LIFT_END);
 const fits = { man, woman, portly };

@@ -1,23 +1,28 @@
-import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { ADULT_AGE, ageDeathChance, birthDayFor, paceShareOf, SCHOOL_AGE, YEARS_PER_DAY } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   BABY_DIFF_BASE,
   BIRTH_CAP_SHARE,
+  CAR_SHARE,
+  CHILDREN_SHARE_MAX,
   COURTSHIP_CENTRE,
   COURTSHIP_ROLL_MAX,
   COURTSHIP_ROLL_MIN,
   CURE_CHANCE,
-  DEATH_PER_YEAR,
   FEAR_DAY_DECAY,
   FEAR_FLOOR,
   FIRE_CHANCE,
   FLAG,
   GENDER,
   HOME_CAPACITY,
+  ILLNESS_DEATH_CHANCE,
   INJURED_DEATH_FACTOR,
   INJURY_BASE,
   JOB_AGE,
   JOB_FIND_CHANCE,
+  LAST_BIRTH_AGE,
+  LEAVE_HOME_AGE,
+  LEAVE_HOME_CHANCE,
   MARRY_SHARE,
   MOVE_CHANCE,
   MOVE_IN_AGE_MAX,
@@ -25,36 +30,30 @@ import {
   NEVER_TICK,
   NO_PLACE,
   PARTNER_SCAN,
+  PARTNER_YEARS,
   PROMOTION_CHANCE,
   RELATIONSHIP_DIFF,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
   RETIRE_AGE,
   ROLL_RANGE,
   SPECIES,
   STREAM,
+  WOUND_DEATH_CHANCE,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
+import { noteEvent, noteMoment, setInPlaster } from "./civilian-body.ts";
 import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-names.ts";
-import { CityState, commitResident, logHistory, markDirty, residentName, retractResident, setMoodEvent } from "./civilian-state.ts";
-import { dropCarLeg, moveCarHome } from "./society-cars.ts";
+import { ageOf, CityState, markDirty, residentName, retractResident } from "./civilian-state.ts";
 import { rollCrimeDay } from "./society-crime.ts";
+import { claimBed, foster, isExpecting, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
+import { fadeBonds, forgetFriend, warmTo } from "./society-friends.ts";
+import { holdFuneral, vacatedHome } from "./society-funerals.ts";
+import { leaveCar } from "./society-outage.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
-
-/** A resident's age in years on a game day: a named resident's is fixed, everyone else's is a year a day (the reference ages a year in each of its steps). */
-export function ageOf(state: CityState, resident: number, day: number): number {
-  const base = resident * RESIDENT_INT_STRIDE;
-  const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
-  return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : day - birthDay;
-}
-
-/** One event in a resident's life: a line in the log, the mood it leaves, and the row goes out in the answer. */
-export function noteEvent(state: CityState, resident: number, code: number, subject: number, tick: number): void {
-  logHistory(state, resident, code, subject, tick);
-  setMoodEvent(state, resident, code, tick);
-  markDirty(state, resident);
-}
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -64,6 +63,14 @@ function isLivingPerson(state: CityState, resident: number): boolean {
   return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
 }
 
+/** Whether someone whose stay in hospital ends at `tick` died there of being run down or beaten: they are dead from now. */
+export function diesOfWounds(state: CityState, resident: number, tick: number): boolean {
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;
+  if (residentDraws(state.seed, resident, STREAM.wound, intAt(state, resident, RESIDENT_INT.knockTick))() >= WOUND_DEATH_CHANCE) return false;
+  die(state, resident, tick);
+  return true;
+}
+
 /** The lowest free slot after the named residents (a dead resident's, or one never lived in), or -1. */
 function firstFreeSlot(state: CityState): number {
   for (let slot = state.cast.length; slot < state.capacity; slot++) if (intAt(state, slot, RESIDENT_INT.alive) === 0) return slot;
@@ -71,7 +78,7 @@ function firstFreeSlot(state: CityState): number {
 }
 
 function emptiestHome(state: CityState, draw: number): number {
-  const homes = state.index.byKind[PLACE_KIND.home]!;
+  const { homes } = state.index;
   let best = NO_PLACE;
   for (let step = 0; step < homes.length; step++) {
     const home = homes[(Math.floor(draw * homes.length) + step) % homes.length]!;
@@ -81,24 +88,25 @@ function emptiestHome(state: CityState, draw: number): number {
   return best;
 }
 
-function mourn(state: CityState, dead: number, tick: number): void {
-  const home = intAt(state, dead, RESIDENT_INT.home);
-  const name = residentName(state, dead);
-  for (let other = 0; other < state.capacity; other++) {
-    if (other === dead || !isLivingPerson(state, other)) continue;
-    const family = intAt(state, other, RESIDENT_INT.partner) === dead || intAt(state, other, RESIDENT_INT.parent) === dead || intAt(state, other, RESIDENT_INT.home) === home;
-    if (!family) continue;
-    if (intAt(state, other, RESIDENT_INT.partner) === dead) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
-    if (intAt(state, other, RESIDENT_INT.parent) === dead) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = NO_PLACE;
-    noteEvent(state, other, EVENT_CODE.lostSomeone, name, tick);
+/** The children `home`'s last grown-up leaves behind go to live with the nearest household that has room. */
+function rehomeOrphans(state: CityState, home: number, day: number, tick: number): void {
+  for (let child = state.cast.length; child < state.capacity; child++) {
+    if (!isLivingPerson(state, child) || intAt(state, child, RESIDENT_INT.home) !== home || ageOf(state, child, day) >= ADULT_AGE) continue;
+    const parent = foster(state, home, day);
+    if (parent === -1) return;
+    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
+    moveHome(state, child, intAt(state, parent, RESIDENT_INT.home), tick);
+    noteEvent(state, child, EVENT_CODE.takenIn, residentName(state, parent), tick);
   }
 }
 
+/** `resident` dies at `tick`: a funeral is set, the family mourns, the home, the bed and the job are free, and children left alone are taken in. */
 function die(state: CityState, resident: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
-  mourn(state, resident, tick);
+  holdFuneral(state, resident, tick);
+  forgetFriend(state, resident);
   releaseSeat(state, resident);
-  dropCarLeg(state, resident, tick);
+  leaveCar(state, resident, tick);
   retractResident(state, resident);
   state.ints[base + RESIDENT_INT.alive] = 0;
   state.ints[base + RESIDENT_INT.pathCount] = 0;
@@ -106,6 +114,7 @@ function die(state: CityState, resident: number, tick: number): void {
   state.ints[base + RESIDENT_INT.arriveTick] = tick;
   state.ints[base + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
   markDirty(state, resident);
+  rehomeOrphans(state, intAt(state, resident, RESIDENT_INT.home), dayOf(tick, state.startHour), tick);
 }
 
 function retire(state: CityState, resident: number, tick: number): void {
@@ -158,38 +167,73 @@ function link(state: CityState, first: number, second: number): void {
   state.ints[second * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = first;
 }
 
-/** A man over working age with no partner and another family's name, from the residents after a drawn start. */
+/** `resident` likes `other` more by `by` (`warmTo`): a line in her log when that makes them friends. */
+export function befriend(state: CityState, resident: number, other: number, by: number, tick: number): void {
+  if (warmTo(state, resident, other, by)) noteMoment(state, resident, EVENT_CODE.newFriend, residentName(state, other), tick);
+}
+
+/** Two who are both alone start seeing each other. */
+export function startSeeing(state: CityState, first: number, second: number, tick: number): void {
+  link(state, first, second);
+  noteEvent(state, first, EVENT_CODE.relationship, residentName(state, second), tick);
+  noteEvent(state, second, EVENT_CODE.relationship, residentName(state, first), tick);
+}
+
+/** A grown man of about her age with no partner and another family's name, from the residents after a drawn start. */
 function findMate(state: CityState, woman: number, day: number, pick: number): number {
   const family = intAt(state, woman, RESIDENT_INT.familyName);
+  const age = ageOf(state, woman, day);
   const start = Math.floor(pick * state.capacity);
   for (let step = 0; step < PARTNER_SCAN; step++) {
     const man = (start + step) % state.capacity;
     if (!isLivingPerson(state, man) || intAt(state, man, RESIDENT_INT.gender) !== GENDER.male) continue;
     if (intAt(state, man, RESIDENT_INT.flags) & FLAG.cast || intAt(state, man, RESIDENT_INT.partner) !== NO_PLACE) continue;
-    if (ageOf(state, man, day) < JOB_AGE || intAt(state, man, RESIDENT_INT.familyName) === family) continue;
+    const mans = ageOf(state, man, day);
+    if (mans < ADULT_AGE || Math.abs(mans - age) > PARTNER_YEARS || intAt(state, man, RESIDENT_INT.familyName) === family) continue;
     return man;
   }
   return NO_PLACE;
 }
 
-function marry(state: CityState, woman: number, man: number, tick: number): void {
+/** They marry and live together, with the under-age children of both: at his home, else at hers, else (neither has room) each where they were. */
+function marry(state: CityState, woman: number, man: number, day: number, tick: number): void {
   link(state, woman, man);
   state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.familyName] = intAt(state, man, RESIDENT_INT.familyName);
   const manHome = intAt(state, man, RESIDENT_INT.home);
-  if (intAt(state, woman, RESIDENT_INT.home) !== manHome && state.occupants[manHome]! < HOME_CAPACITY) {
-    retractResident(state, woman);
-    state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.home] = manHome;
-    commitResident(state, woman);
-  }
+  const womanHome = intAt(state, woman, RESIDENT_INT.home);
+  if (womanHome === manHome) claimBed(state, woman);
+  else if (!moveFamily(state, woman, manHome, day, tick)) moveFamily(state, man, womanHome, day, tick);
   noteEvent(state, woman, EVENT_CODE.married, residentName(state, man), tick);
   noteEvent(state, man, EVENT_CODE.married, residentName(state, woman), tick);
 }
 
-/** A baby at the mother's home, when the population is under its birth cap and a slot is free; true if one was born. */
-function bearChild(state: CityState, mother: number, father: number, day: number, tick: number): boolean {
+/** Whether the city has room for one more baby, those on the way counted: asked as one is conceived, so that none has to wait to be born. */
+function hasRoomForBaby(state: CityState): boolean {
+  let people = state.alive;
+  for (let resident = state.cast.length; resident < state.capacity; resident++) if (isExpecting(state, resident) && isLivingPerson(state, resident)) people++;
+  return people < state.targetPopulation * (1 + BIRTH_CAP_SHARE);
+}
+
+/** `mother`'s home is full: she moves to the emptiest one with her children, and the partner she lives with comes too. */
+function makeRoomForBaby(state: CityState, mother: number, pick: number, day: number, tick: number): void {
+  const partner = intAt(state, mother, RESIDENT_INT.partner);
+  const together = partner !== NO_PLACE && intAt(state, partner, RESIDENT_INT.home) === intAt(state, mother, RESIDENT_INT.home) && !isNeededAtHome(state, partner, day);
+  const home = emptiestHome(state, pick);
+  if (home === NO_PLACE || !moveFamily(state, mother, home, day, tick)) return;
+  noteEvent(state, mother, EVENT_CODE.moved, home, tick);
+  if (!together || state.occupants[home]! >= HOME_CAPACITY - 1) return;
+  moveHome(state, partner, home, tick);
+  noteEvent(state, partner, EVENT_CODE.moved, home, tick);
+}
+
+/** The baby `mother` expects is born at her home the day after; while no slot is free, or no home has room for them, once there is one. */
+function bearChild(state: CityState, mother: number, day: number, tick: number): void {
+  const father = intAt(state, mother, RESIDENT_INT.expecting);
   const slot = firstFreeSlot(state);
-  if (slot === -1 || state.alive >= state.targetPopulation * (1 + BIRTH_CAP_SHARE)) return false;
   const draw = residentDraws(state.seed, mother, STREAM.birth, day);
+  if (state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) makeRoomForBaby(state, mother, draw(), day, tick);
+  if (slot === -1 || state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) return;
+  state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = NO_PLACE;
   const gender = drawGender(draw);
   const spec = {
     species: SPECIES.person,
@@ -205,27 +249,29 @@ function bearChild(state: CityState, mother: number, father: number, day: number
   };
   createResident(state, slot, spec, tick);
   state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.childCount]++;
-  state.ints[father * RESIDENT_INT_STRIDE + RESIDENT_INT.childCount]++;
   noteEvent(state, slot, EVENT_CODE.born, residentName(state, mother), tick);
   noteEvent(state, mother, EVENT_CODE.baby, residentName(state, slot), tick);
+  // He may have died since, and somebody else have his row.
+  if (father === slot || intAt(state, mother, RESIDENT_INT.partner) !== father) return;
+  state.ints[father * RESIDENT_INT_STRIDE + RESIDENT_INT.childCount]++;
   noteEvent(state, father, EVENT_CODE.baby, residentName(state, slot), tick);
-  return true;
 }
 
-/** The reference's courtship band: a woman over 16 may have a baby with (and marry) a partner, start a relationship, or end one. */
-function rollCourtship(state: CityState, woman: number, age: number, rolls: { court: number; pick: number; marry: number }, day: number, tick: number): void {
+/** The reference's courtship band: a grown woman may expect a baby by (and marry) a partner, start a relationship, or end one. */
+function rollCourtship(state: CityState, woman: number, age: number, rolls: { court: number; pick: number; marry: number }, mayConceive: boolean, day: number, tick: number): void {
   const roll = rolls.court * ROLL_RANGE;
   if (roll <= COURTSHIP_ROLL_MIN || roll >= COURTSHIP_ROLL_MAX) return;
   const diff = Math.abs(roll - COURTSHIP_CENTRE) / 2;
   const partner = intAt(state, woman, RESIDENT_INT.partner);
   const mate = partner !== NO_PLACE ? partner : findMate(state, woman, day, rolls.pick);
-  if (mate !== NO_PLACE && diff < BABY_DIFF_BASE - age / 2) {
-    if (!bearChild(state, woman, mate, day, tick)) return;
-    if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, tick);
+  if (mate !== NO_PLACE && age <= LAST_BIRTH_AGE && diff < BABY_DIFF_BASE - age / 2) {
+    const room = state.occupants[intAt(state, woman, RESIDENT_INT.home)]! < HOME_CAPACITY;
+    if (!mayConceive || !room || isExpecting(state, woman) || !hasRoomForBaby(state)) return;
+    state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = mate;
+    noteEvent(state, woman, EVENT_CODE.expecting, residentName(state, mate), tick);
+    if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, day, tick);
   } else if (mate !== NO_PLACE && diff < RELATIONSHIP_DIFF && partner === NO_PLACE) {
-    link(state, woman, mate);
-    noteEvent(state, woman, EVENT_CODE.relationship, residentName(state, mate), tick);
-    noteEvent(state, mate, EVENT_CODE.relationship, residentName(state, woman), tick);
+    startSeeing(state, woman, mate, tick);
   } else if (diff > RELATIONSHIP_DIFF && partner !== NO_PLACE) {
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
     state.ints[partner * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
@@ -241,42 +287,66 @@ function rollHealth(state: CityState, resident: number, age: number, roll: numbe
     noteEvent(state, resident, EVENT_CODE.cured, NO_PLACE, tick);
   } else if (!injured && roll < (INJURY_BASE + age) / ROLL_RANGE) {
     setFlag(state, resident, FLAG.injured, true);
+    setInPlaster(state, resident, tick);
     noteEvent(state, resident, EVENT_CODE.injured, NO_PLACE, tick);
   }
 }
 
-function rollMove(state: CityState, resident: number, pick: number, tick: number): void {
-  if (intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0) return;
+function rollMove(state: CityState, resident: number, pick: number, event: number, day: number, tick: number): void {
+  if (intAt(state, resident, RESIDENT_INT.partner) !== NO_PLACE || intAt(state, resident, RESIDENT_INT.childCount) > 0 || isNeededAtHome(state, resident, day)) return;
   const home = emptiestHome(state, pick);
   if (home === NO_PLACE || home === intAt(state, resident, RESIDENT_INT.home)) return;
-  retractResident(state, resident);
-  moveCarHome(state, resident, intAt(state, resident, RESIDENT_INT.home), home, tick);
-  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] = home;
-  commitResident(state, resident);
-  noteEvent(state, resident, EVENT_CODE.moved, home, tick);
+  moveHome(state, resident, home, tick);
+  noteEvent(state, resident, event, home, tick);
+}
+
+/** What a birthday changes: the pace, and at their ages the first day of school and the last, with (for some) a car. */
+function growOlder(state: CityState, resident: number, age: number, day: number, tick: number): void {
+  const before = ageOf(state, resident, day - 1);
+  if (before === age || before < 0) return;
+  state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace] *= paceShareOf(age) / paceShareOf(before);
+  markDirty(state, resident);
+  if (before < SCHOOL_AGE && age >= SCHOOL_AGE) noteEvent(state, resident, EVENT_CODE.startedSchool, NO_PLACE, tick);
+  if (before >= ADULT_AGE || age < ADULT_AGE) return;
+  noteEvent(state, resident, EVENT_CODE.leftSchool, NO_PLACE, tick);
+  if (residentDraws(state.seed, resident, STREAM.trait, 1 + day)() >= CAR_SHARE) return;
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.hasCar;
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carPlace] = intAt(state, resident, RESIDENT_INT.home);
+}
+
+function livesWithParent(state: CityState, resident: number): boolean {
+  const parent = intAt(state, resident, RESIDENT_INT.parent);
+  return parent !== NO_PLACE && intAt(state, parent, RESIDENT_INT.home) === intAt(state, resident, RESIDENT_INT.home);
 }
 
 /** One resident's day: the reference's chances, drawn from a stream keyed by (seed, resident, day) in a fixed order. */
-function rollDay(state: CityState, resident: number, day: number, tick: number): void {
+function rollDay(state: CityState, resident: number, mayConceive: boolean, day: number, tick: number): void {
   const draw = residentDraws(state.seed, resident, STREAM.day, day);
   const rolls = { job: draw(), work: draw(), court: draw(), health: draw(), move: draw(), death: draw(), pick: draw(), marry: draw(), crime: draw() };
   const age = ageOf(state, resident, day);
   const injured = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.injured) !== 0;
-  if (rolls.death < age * DEATH_PER_YEAR * (injured ? INJURED_DEATH_FACTOR : 1)) {
+  const yearly = injured ? ILLNESS_DEATH_CHANCE + ageDeathChance(age) * INJURED_DEATH_FACTOR : ageDeathChance(age);
+  if (rolls.death < yearly * YEARS_PER_DAY) {
     die(state, resident, tick);
     return;
   }
+  fadeBonds(state, resident);
+  growOlder(state, resident, age, day, tick);
+  if (isExpecting(state, resident)) bearChild(state, resident, day, tick);
   rollWork(state, resident, age, rolls, tick);
   rollCrimeDay(state, resident, age, rolls.crime, tick);
-  if (age >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === GENDER.female) rollCourtship(state, resident, age, rolls, day, tick);
+  if (age >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === GENDER.female) rollCourtship(state, resident, age, rolls, mayConceive, day, tick);
   rollHealth(state, resident, age, rolls.health, tick);
-  if (age >= JOB_AGE && rolls.move < MOVE_CHANCE) rollMove(state, resident, rolls.pick, tick);
+  if (age >= JOB_AGE && rolls.move < MOVE_CHANCE) rollMove(state, resident, rolls.pick, EVENT_CODE.moved, day, tick);
+  else if (age >= LEAVE_HOME_AGE && rolls.move < LEAVE_HOME_CHANCE && livesWithParent(state, resident)) rollMove(state, resident, rolls.pick, EVENT_CODE.leftHome, day, tick);
 }
 
-/** Someone new moves into a free slot to keep the city near its target population. */
+/** Someone new moves into a free slot to keep the city near its target population: into a home a death left empty, else into the emptiest. */
 function welcomeNewcomer(state: CityState, slot: number, day: number, tick: number): void {
   const draw = residentDraws(state.seed, slot, STREAM.arrival, day);
-  const home = emptiestHome(state, draw());
+  const pick = draw();
+  const vacated = vacatedHome(state, tick);
+  const home = vacated !== NO_PLACE ? vacated : emptiestHome(state, pick);
   if (home === NO_PLACE) return;
   const gender = drawGender(draw);
   const age = MOVE_IN_AGE_MIN + Math.floor(draw() * (MOVE_IN_AGE_MAX - MOVE_IN_AGE_MIN));
@@ -285,7 +355,7 @@ function welcomeNewcomer(state: CityState, slot: number, day: number, tick: numb
     gender,
     firstName: Math.floor(draw() * (gender === GENDER.female ? FEMALE_NAMES : MALE_NAMES).length),
     familyName: drawFamilyName(draw),
-    birthDay: day - age,
+    birthDay: birthDayFor(age, day),
     home,
     parent: NO_PLACE,
     partner: NO_PLACE,
@@ -309,8 +379,11 @@ function fadeFear(state: CityState): void {
 export function runGameDay(state: CityState, tick: number): void {
   const day = dayOf(tick, state.startHour);
   fadeFear(state);
+  let children = 0;
+  for (let resident = 0; resident < state.capacity; resident++) if (isLivingPerson(state, resident) && ageOf(state, resident, day) < ADULT_AGE) children++;
+  const mayConceive = children < CHILDREN_SHARE_MAX * state.targetPopulation;
   for (let resident = state.cast.length; resident < state.capacity; resident++) {
-    if (isLivingPerson(state, resident) && !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast)) rollDay(state, resident, day, tick);
+    if (isLivingPerson(state, resident) && !(intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast)) rollDay(state, resident, mayConceive, day, tick);
   }
   while (state.alive < state.targetPopulation) {
     const slot = firstFreeSlot(state);

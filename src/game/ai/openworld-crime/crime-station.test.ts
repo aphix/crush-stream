@@ -7,7 +7,7 @@ import { CAR_DOOR } from "../civilians/civilian-car-door.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { CAR_LINGER_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_COP_COUNT, GRIP_SECONDS, MAX_PATROL_CARS, PATROL_COPS } from "./crime-constants.ts";
-import { footX, harness, KERB_CAR_OFFSET, kerbCar, NODE_SPACING, runFor, runUntil, STATION_NODE, type Harness } from "./crime-fixture.test-util.ts";
+import { footX, harness, KERB_CAR_OFFSET, kerbCar, NODE_SPACING, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
@@ -17,7 +17,6 @@ const CRIME_X = 20;
 const CAR_CRIME_X = 60;
 const CROSSING_X = 65;
 /** The station's door on the line city, and the least a cuffed suspect takes to be walked to it (s) from where she is cuffed. */
-const STATION_X = STATION_NODE * NODE_SPACING;
 const walkSeconds = (fromX: number): number => (STATION_X - fromX - ESCORT_ARRIVE) / ESCORT_SPEED;
 
 /** The harness's street, which a row that asks for cars has. */
@@ -191,8 +190,11 @@ describe("given a patrol car parked at the kerb of the sidewalk an arrested civi
     expect(read.longest, "to the car: his longest step (m)").toBeLessThan(0.3);
     runUntil(run, PAIR_SECONDS.boarding + 1, () => table.mode[0] === SUBJECT_MODE.conveyed);
     parked.x = STATION_X - 6;
+    // Let out in the second it drove off, they would have had no ride and be led on from where they got in.
+    runFor(run, 5);
     arrests.alight(0, run.scene.foot.seconds);
     runUntil(run, PAIR_SECONDS.alighting + 1, () => table.mode[0] === SUBJECT_MODE.escorted);
+    expect(walkers.x[COP], "they get out at the station").toBeGreaterThan(STATION_X - 12);
     walkUntil(SUBJECT_MODE.free);
     expect(read.deepest, "from the car: the deepest in its outline (m)").toBeLessThan(0);
     expect(run.busts, "she is at the station").toHaveLength(1);
@@ -220,7 +222,8 @@ describe("the foot cops' own patrol cars, on a map with a police station", () =>
     }
   });
 
-  it("when a cop makes an arrest with no case car at the scene, then his own car is called to him and takes her to the station", () => {
+  // mutation: sed -i 's/      if (gap >= bestGap || (atScene/      if (gap >= -1 || (atScene/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when a cop makes an arrest with no case car at the scene, then a cop's parked car is called to him and takes her to the station", () => {
     const run = homeRun();
     const street = streetOf(run);
     run.offences.x[CRIMINAL] = CRIME_X;
@@ -232,5 +235,46 @@ describe("the foot cops' own patrol cars, on a map with a police station", () =>
     expect(street.snaps[street.redirects.find((call) => call.x === CRIME_X)?.handle ?? 0]!.x, "the car was called to where they stand").toBeGreaterThan(CRIME_X - 5);
     runUntil(run, 90, () => run.busts.length > 0);
     expect(run.busts, "busts raised at the station").toHaveLength(1);
+  });
+});
+
+describe("given an arrest and how far it is to the police station", () => {
+  /** She is cuffed at x = `at` with a police car standing by; run until she is at the station. */
+  function takenFrom(at: number): Harness {
+    const run = harness([at, 0, 0], { station: true, withCars: true });
+    streetOf(run).leaseAt = { x: at, z: -20, yaw: 0 };
+    run.offences.x[CRIMINAL] = at;
+    run.offences.commitCrime(CRIMINAL);
+    runUntil(run, 2 * walkSeconds(at) + 60, () => run.busts.length > 0);
+    expect(run.busts, "she is at the station").toHaveLength(1);
+    return run;
+  }
+
+  // mutation: sed -i 's/^export const RIDE_FROM = 120;/export const RIDE_FROM = 60;/' src/game/ai/openworld-crime/crime-constants.ts
+  it("when it is a block, then they walk though a car stands there; when it is farther, they ride", () => {
+    const near = takenFrom(90);
+    expect(near.rodes, "rides for 110 m").toHaveLength(0);
+    const far = takenFrom(60);
+    expect(far.rodes, "rides for 140 m").toHaveLength(1);
+  });
+
+  // mutation: sed -i 's/    if (best < 0) best = this.begin(PATROL_MODE.called, x, z, seconds);/    if (best < 0) return -1;/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when it is far and every police car is away, then the two wait where she was cuffed, a car comes from the station without its siren, and they ride", () => {
+    const run = harness([40, 0, 0], { station: true, withCars: true });
+    const street = streetOf(run);
+    street.leaseAt = { x: STATION_X, z: -20, yaw: 0 };
+    run.offences.x[WALKER] = CROSSING_X;
+    run.signals.against = true;
+    const { table } = run.scene.foot;
+    runUntil(run, 40, () => table.mode[0] === SUBJECT_MODE.escorted);
+    const waitX = footX(run, table.holder[0]!);
+    runFor(run, 3);
+    expect(street.leases, "cars sent for").toBe(1);
+    expect(street.sirens[0], "its siren").toBe(false);
+    expect(hypot2(street.snaps[0]!.vx, street.snaps[0]!.vz), "still on its way (m/s)").toBeGreaterThan(0);
+    expect(footX(run, table.holder[0]!), "they wait").toBeCloseTo(waitX, 1);
+    runUntil(run, walkSeconds(CROSSING_X), () => run.jaywalks.length > 0);
+    expect(run.jaywalks.map((arrest) => arrest.resident).join(), "at the station before a walk would be").toBe(String(WALKER));
+    expect(run.rodes, "by car").toHaveLength(1);
   });
 });

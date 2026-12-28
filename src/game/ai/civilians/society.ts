@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { ADULT_AGE, birthDayFor, paceShareOf } from "./civilian-ages.ts";
 import { CAST } from "./civilian-cast.ts";
 import { dayOf, startHourOf } from "./civilian-clock.ts";
 import {
@@ -19,6 +20,7 @@ import {
   FLAG,
   GENDER,
   GROWTH_HEADROOM,
+  HOME_CAPACITY,
   INITIAL_SPREAD_TICKS,
   JOB_AGE,
   LATERAL_MAX,
@@ -43,16 +45,24 @@ import {
   SPECIES,
   SPECIES_SPEED,
   STREAM,
+  TICKS_PER_GAME_DAY,
   WALK_SPEED_SPREAD,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
-import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf } from "./civilian-names.ts";
-import { CityState, commitResident, retractResident } from "./civilian-state.ts";
+import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
+import { ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
+import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
+import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
+import { giveStartingDogs } from "./dog-homes.ts";
+import { claimBed } from "./society-family.ts";
+import { clearFriends, giveStartingFriends } from "./society-friends.ts";
+import { digGrave } from "./society-funerals.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
 type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
@@ -104,7 +114,7 @@ function favouriteNear(state: CityState, kind: number, home: number, draw: () =>
 function giveTraits(state: CityState, id: number, spec: ResidentSpec, tick: number): void {
   const base = id * RESIDENT_INT_STRIDE;
   const draw = residentDraws(state.seed, id, STREAM.trait, 0);
-  const age = spec.flags & FLAG.cast ? -spec.birthDay : dayOf(tick, state.startHour) - spec.birthDay;
+  const age = ageOf(state, id, dayOf(tick, state.startHour));
   if (draw() < COFFEE_FAN_SHARE) state.ints[base + RESIDENT_INT.flags] |= FLAG.coffeeFan;
   if (draw() < DRINKER_SHARE) state.ints[base + RESIDENT_INT.flags] |= FLAG.drinker;
   if (draw() >= CAR_SHARE || age < JOB_AGE || (spec.flags & FLAG.cast) !== 0) return;
@@ -126,6 +136,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.alive] = 1;
   ints[base + RESIDENT_INT.species] = spec.species;
   ints[base + RESIDENT_INT.firstName] = spec.firstName;
+  ints[base + RESIDENT_INT.bornName] = spec.familyName;
   ints[base + RESIDENT_INT.familyName] = spec.familyName;
   ints[base + RESIDENT_INT.gender] = spec.gender;
   ints[base + RESIDENT_INT.birthDay] = spec.birthDay;
@@ -154,6 +165,7 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.fightTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.fightPartner] = NO_PLACE;
   ints[base + RESIDENT_INT.fightBearing] = NO_BEARING;
+  ints[base + RESIDENT_INT.fightPartedTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.carPlace] = NO_PLACE;
   ints[base + RESIDENT_INT.carTo] = NO_PLACE;
   ints[base + RESIDENT_INT.carLeaveTick] = NEVER_TICK;
@@ -164,10 +176,28 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.driveLeaveTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.driveParkTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmTick] = NEVER_TICK;
+  ints[base + RESIDENT_INT.handTick] = NEVER_TICK;
   ints[base + RESIDENT_INT.alarmVictim] = NO_PLACE;
-  if (person) giveTraits(state, id, spec, tick);
+  ints[base + RESIDENT_INT.bed] = NO_SEAT;
+  ints[base + RESIDENT_INT.expecting] = NO_PLACE;
+  ints[base + RESIDENT_INT.guardian] = NO_PLACE;
+  ints[base + RESIDENT_INT.charge] = NO_PLACE;
+  ints[base + RESIDENT_INT.funeral] = NO_PLACE;
+  clearFriends(state, id);
+  ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupPlace] = NO_PLACE;
+  ints[base + RESIDENT_INT.groupTick] = tick - 2 * TICKS_PER_GAME_DAY;
+  ints[base + RESIDENT_INT.cueTick] = NEVER_TICK;
+  if (person) {
+    giveTraits(state, id, spec, tick);
+    giveBody(state, id, tick);
+    claimBed(state, id);
+  }
   rollNeeds(floats, floatBase, draw);
-  const pace = SPECIES_SPEED[spec.species]! * spec.paceFactor * (1 + (draw() * 2 - 1) * WALK_SPEED_SPREAD);
+  // A named resident's age never changes: their own pace factor says how they walk.
+  const ageShare = person && (spec.flags & FLAG.cast) === 0 ? paceShareOf(ageOf(state, id, dayOf(tick, state.startHour))) : 1;
+  const pace = SPECIES_SPEED[spec.species]! * spec.paceFactor * ageShare * (1 + (draw() * 2 - 1) * WALK_SPEED_SPREAD);
   floats[floatBase + RESIDENT_FLOAT.pace] = pace;
   floats[floatBase + RESIDENT_FLOAT.speed] = pace;
   floats[floatBase + RESIDENT_FLOAT.lateral] = (draw() * 2 - 1) * LATERAL_MAX;
@@ -184,8 +214,24 @@ export function drawFamilyName(draw: () => number): number {
   return Math.floor(draw() * FAMILY_NAMES.length);
 }
 
+/** The stones that stand in the graveyard when a city begins, of people who died in the years before. */
+const OLD_STONES = 14;
+const OLD_STONE_YEARS = 40;
+const OLD_STONE_AGE = 60;
+const OLD_STONE_AGE_SPAN = 35;
+
+function layOldStones(state: CityState): void {
+  for (let stone = 0; stone < OLD_STONES; stone++) {
+    const draw = residentDraws(state.seed, stone, STREAM.grave, 0);
+    const gender = drawGender(draw);
+    const name = packName(gender, drawName(draw, gender), drawFamilyName(draw));
+    const died = birthDayFor(((OLD_STONES - stone) * OLD_STONE_YEARS) / OLD_STONES, 0);
+    digGrave(state, name, birthDayFor(OLD_STONE_AGE + draw() * OLD_STONE_AGE_SPAN, died), died, -1, NO_PLACE);
+  }
+}
+
 function adultSpec(draw: () => number, home: number, age: number, gender: number): ResidentSpec {
-  return { species: SPECIES.person, gender, firstName: drawName(draw, gender), familyName: drawFamilyName(draw), birthDay: -age, home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
+  return { species: SPECIES.person, gender, firstName: drawName(draw, gender), familyName: drawFamilyName(draw), birthDay: birthDayFor(age, 0), home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
 }
 
 /** One household of `size` at `home`, made from its own draws: an adult, a partner (half the time) or a flatmate, then children of a parent in the years for it, else more adults. Returns the next free resident id. */
@@ -193,11 +239,12 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
   const draw = residentDraws(state.seed, home, STREAM.create, 2);
   const adultAge = () => ADULT_AGE_MIN + Math.floor(draw() * ADULT_AGE_RANGE);
   let id = firstId;
-  const lead = adultSpec(draw, home, adultAge(), drawGender(draw));
+  const leadAge = adultAge();
+  const lead = adultSpec(draw, home, leadAge, drawGender(draw));
   const adults = [lead];
+  const ages = [leadAge];
   if (size >= 2) {
     const coupled = draw() < COUPLE_SHARE;
-    const leadAge = -lead.birthDay;
     const age = coupled ? Math.min(ADULT_AGE_MAX, Math.max(ADULT_AGE_MIN, leadAge + Math.floor((draw() * 2 - 1) * PARTNER_AGE_GAP))) : adultAge();
     const second = adultSpec(draw, home, age, coupled ? 1 - lead.gender : drawGender(draw));
     if (coupled) {
@@ -208,13 +255,14 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
       second.partner = firstId;
     }
     adults.push(second);
+    ages.push(age);
   }
   const mother = adults.findIndex((adult) => adult.gender === GENDER.female);
-  const parentAge = -lead.birthDay;
+  const parentAge = mother === -1 ? 0 : ages[mother]!;
   const hasChildren = mother !== -1 && parentAge >= PARENT_AGE_MIN && parentAge <= PARENT_AGE_MAX;
   for (const adult of adults) createResident(state, id++, adult, 0);
   for (let member = adults.length; member < size; member++) {
-    const age = hasChildren ? Math.floor(draw() * CHILD_AGE_LIMIT) : adultAge();
+    const age = hasChildren ? Math.floor(draw() * Math.min(CHILD_AGE_LIMIT, parentAge - ADULT_AGE)) : adultAge();
     const spec = adultSpec(draw, home, age, drawGender(draw));
     if (hasChildren) {
       spec.parent = firstId + mother;
@@ -256,7 +304,7 @@ function createCastMembers(state: CityState): void {
 function giveStartingJobs(state: CityState, firstGenerated: number, end: number): void {
   for (let id = firstGenerated; id < end; id++) {
     const base = id * RESIDENT_INT_STRIDE;
-    const age = -state.ints[base + RESIDENT_INT.birthDay]!;
+    const age = ageOf(state, id, 0);
     if (age < JOB_AGE || age >= RETIRE_AGE) continue;
     const draw = residentDraws(state.seed, id, STREAM.create, 3);
     const place = draw() < EMPLOYMENT_RATE ? findWorkplace(state, draw) : NO_PLACE;
@@ -266,32 +314,53 @@ function giveStartingJobs(state: CityState, firstGenerated: number, end: number)
 }
 
 function giveStartingCriminals(state: CityState, firstGenerated: number, end: number): void {
-  for (let id = firstGenerated; id < end; id++) startingCrime(state, id, -state.ints[id * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay]!, residentDraws(state.seed, id, STREAM.crime, 0)());
+  for (let id = firstGenerated; id < end; id++) startingCrime(state, id, ageOf(state, id, 0), residentDraws(state.seed, id, STREAM.crime, 0)());
+}
+
+/** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative. */
+const START_HOUSEHOLD = [0.25, 0.55, 0.75, 0.9, 1] as const;
+
+/** The homes the city's first households take, in an order of the seed's own, and how many people each has: drawn sizes, larger only where the homes would run out. */
+function startingHouseholds(seed: number, homes: Int32Array, people: number): { home: number; size: number }[] {
+  const ranked = Array.from(homes, (home) => ({ home, rank: residentDraws(seed, home, STREAM.create, 4)() })).sort((first, second) => first.rank - second.rank || first.home - second.home);
+  const out: { home: number; size: number }[] = [];
+  let left = people;
+  for (let at = 0; at < ranked.length && left > 0; at++) {
+    const { home } = ranked[at]!;
+    const sizeDraw = residentDraws(seed, home, STREAM.create, 5)();
+    const drawn = 1 + START_HOUSEHOLD.findIndex((chance) => sizeDraw < chance);
+    const size = Math.min(left, HOME_CAPACITY, Math.max(drawn, Math.ceil(left / (ranked.length - at))));
+    out.push({ home, size });
+    left -= size;
+  }
+  return out;
 }
 
 /**
  * The people of the neighbourhood from a seed and the map, at crowd time 0: the named cast (animals too), then `playableResidents` people in all (the cast counts among them) spread
  * over the homes, adults in work at the start in the proportion `EMPLOYMENT_RATE`. Nobody lives, works or goes beyond the walls.
  */
-export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null): CityState {
+export function createCityState(seed: number, map: OpenWorldMap, playableResidents: number, signals: PedestrianSignals | null = null, transit: CityTransit | null = null): CityState {
   const index = buildMapIndex(map);
   const cast = resolveCast(index);
   const castHomes = castHomesOf(cast);
-  const homes = index.byKind[PLACE_KIND.home]!.filter((home) => !castHomes.has(home));
+  const homes = index.homes.filter((home) => !castHomes.has(home));
   const castPeople = cast.filter((resolved) => resolved.member.species === SPECIES.person).length;
   const generated = homes.length === 0 ? 0 : Math.max(0, playableResidents - castPeople);
   const capacity = cast.length + generated + Math.ceil(generated * GROWTH_HEADROOM) + MIN_SPARE_SLOTS;
   const startWeekday = Math.floor(residentDraws(seed, 0, STREAM.week, 0)() * DAYS_PER_WEEK);
-  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity);
+  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity, castPeople + generated);
   state.signals = signals;
+  state.transit = transit;
   state.targetPopulation = castPeople + generated;
   createCastMembers(state);
   let id = cast.length;
-  for (let slot = 0; slot < homes.length && generated > 0; slot++) {
-    const size = Math.floor(generated / homes.length) + (slot < generated % homes.length ? 1 : 0);
-    if (size > 0) id = composeHousehold(state, id, homes[slot]!, size);
-  }
+  for (const { home, size } of startingHouseholds(seed, homes, generated)) id = composeHousehold(state, id, home, size);
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
+  layOldStones(state);
+  giveStartingFriends(state, cast.length, id);
+  giveStartingDogs(state, cast.length, id);
+  raiseStandingSigns(state);
   return state;
 }

@@ -1,5 +1,5 @@
 import type { Obstacles } from "../ai/obstacles.ts";
-import { actorOfCopSubject, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
+import { actorOfCopSubject, CHASE_STEP_STRIDE, copOfCopSubject, EVENT_KIND, EVENT_TRIPLE, PLAYER_ACTORS, playerCopSubject } from "../ai/civilians/civilian-constants.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import type { ChaseHud } from "../hud/hud-store.ts";
@@ -7,28 +7,48 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
-import { COP_LOOK, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
 import type { FootArrestPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
+import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
 import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.ts";
 import { TrafficPatrolPorts, type TrafficApi } from "../ai/openworld-crime/traffic-patrol-ports.ts";
 import { TrafficSignals } from "../ai/openworld-crime/traffic-signals.ts";
 import { ArrestRides } from "./engine-openworld-arrest-rides.ts";
+import { doorSpot } from "./onfoot-doors.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { SURVIVAL } from "../match/survival.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { wayDown } from "../world/openworld/openworld-ways-up.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
+import * as THREE from "three";
+
+const _door = new THREE.Vector3();
 
 /** Where an actor on foot stands (m, the ground's height included), which way he faces (rad) and how he moves (m/s: his walker's own velocity, which the law judges his pace by). */
 export type ActorPlace = { x: number; y: number; z: number; heading: number; velocityX: number; velocityZ: number };
+
+/** A player whose torso is this far (m) over the ground a car stands on, within `ON_CAR_M` of its middle, is up on it. */
+const ON_CAR_UP = 1.6;
+const ON_CAR_M = 1.8;
+/** Whoever has his torso this high (m) is up a ladder or on a roof, over anybody standing on a car: no cop climbs after him, they wait where he has to come down. */
+const OUT_OF_REACH = 3.3;
+/** The pace (m/s) the law is told of him up there: nobody holds him, however still he stands. */
+const NOT_HELD_PACE = 9;
+const _down = { x: 0, z: 0 };
+/** Somebody this near (m) sees him play the fool, one of them every so often (s). */
+const FOOL_SEEN_M = 14;
+const FOOL_EVERY_S = 8;
 
 /** The foot cops' drawing: the crowd art over their own poses. */
 type CopArt = {
@@ -53,6 +73,12 @@ export type LawEnginePorts = {
   traffic(): TrafficApi | null;
   /** The course's solids the patrol cars bend round; null: they drive straight. */
   solids(): Obstacles | null;
+  /** Survival's hunters on the city's course; none: a chase stays with the cars that follow. */
+  hunters?: MakeHunters;
+  /** The player (actor) at the wheel of car `carIndex`, -1 for none. */
+  driverActor(carIndex: number): number;
+  /** The resident at the wheel of car `carIndex` comes out by the driver's door, `how` (`OUT_HOW`): her id, -1 for nobody (`OpenWorldDirector.putOut`). */
+  driverOut(carIndex: number, how: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
@@ -77,6 +103,7 @@ export type LawEnginePorts = {
  */
 export class OpenWorldLaw {
   private readonly scene: CrimeScene;
+  private readonly map: OpenWorldMap;
   private readonly crowd: CivilianCrowd;
   private readonly ports: LawEnginePorts;
   private readonly art: CopArt;
@@ -87,11 +114,17 @@ export class OpenWorldLaw {
   /** Per actor, the way he last moved (a unit vector): which way he faces while he stands still. */
   private readonly facingX = new Float64Array(PLAYER_ACTORS);
   private readonly facingZ = new Float64Array(PLAYER_ACTORS).fill(1);
+  private readonly nuisances: NuisanceWatch;
+  /** Per player: the crowd second of the last `chaseStep` of him this peer took. */
+  private readonly stepHeardAt = new Float64Array(PLAYER_ACTORS).fill(-1);
+  /** The crowd second somebody last saw a player play the fool. */
+  private fooledAt = -Infinity;
   private shoveSeconds: number;
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
 
   constructor(map: OpenWorldMap, crowd: CivilianCrowd, ports: LawEnginePorts, seed: number) {
+    this.map = map;
     this.crowd = crowd;
     this.ports = ports;
     // A law made over a city already under way answers no shove from before it.
@@ -105,10 +138,27 @@ export class OpenWorldLaw {
         bust: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.bust, resident, seconds),
         jaywalked: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.jaywalk, resident, seconds),
         copDown: (cop, seconds) => crowd.raiseEvent(EVENT_KIND.copDown, cop, seconds),
+        ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
+        gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
+        resisted: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.resisted, resident, seconds),
+        carComes: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestCar, resident, carIndex, seconds),
         rode: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestRide, resident, carIndex, seconds),
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
+        chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
+        driverActor: (carIndex) => ports.driverActor(carIndex),
+        carOfActor: (actor) => this.carOfActor(actor),
+        driverDoor: (carIndex, out) => {
+          const car = ports.cars()[carIndex];
+          if (car === undefined) return false;
+          doorSpot(car, _door);
+          out.x = _door.x;
+          out.z = _door.z;
+          return true;
+        },
+        driverOut: (carIndex, pulled) => ports.driverOut(carIndex, pulled ? OUT_HOW.pulled : OUT_HOW.fled) >= 0,
+        hunters: ports.hunters ?? null,
         self: () => ports.ownActor(),
         // A released player's car goes near the drop-off, or back to its spawn when no clear spot is found there.
         placeCarNear: (actor, x, z, yaw) => {
@@ -124,6 +174,13 @@ export class OpenWorldLaw {
       },
       seed,
     );
+    this.nuisances = new NuisanceWatch({
+      state: crowd.state,
+      poses: crowd.poses,
+      cops: this.scene.copPoses,
+      copSees: (x, z) => this.scene.foot.copWhoSees(x, z) >= 0,
+      sentHome: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.sentHome, resident, seconds),
+    });
     this.unlisten = traffic?.onRedLightRun((carIndex, x, z) => void this.scene.reportRedLight(carIndex, x, z)) ?? null;
     this.art = ports.makeArt(FOOT_COP_COUNT);
     crowd.overlay = (poses, crowdSeconds, authority) => {
@@ -137,6 +194,10 @@ export class OpenWorldLaw {
       this.scene.heardPoses = heard;
       this.scene.stoops = crowd.stoops;
       this.scene.step(crowdSeconds, authority, poses, ports.cars());
+      if (authority) {
+        this.nuisances.step(crowdSeconds);
+        this.noteFooling(crowdSeconds);
+      }
       if (heard) {
         const dt = Math.max(0, crowdSeconds - this.lastOverlay);
         shared.poseRows(shared.frame, BODY_KIND.civilian, poses, false, crowdSeconds, dt);
@@ -174,14 +235,14 @@ export class OpenWorldLaw {
     return this.scene.patrolling;
   }
 
-  /** After the crowd's step (the law advanced and overlaid the crowd's poses inside it, before the cars' hits): throws the fighters it took down, in their own clothes, and the cops run down, in uniform. */
+  /** After the crowd's step (the law advanced and overlaid the crowd's poses inside it, before the cars' hits): throws the fighters it took down and the cops run down, each as drawn. */
   throwTakedowns(): void {
     const strikes = this.scene.takeStrikes();
     const copStrikes = this.scene.takeCopStrikes();
     // A guest with the host's frame throws none: the host's ragdolls come in its records (lists still drained).
     if (this.scene.heardPoses) return;
-    for (let at = 0; at < strikes.length; at++) this.throwDressed(strikes[at]!, this.crowd.poses.look[strikes[at]!.guard]!, personOf(BODY_KIND.civilian, strikes[at]!.guard, this.crowd.poses.count));
-    for (let at = 0; at < copStrikes.length; at++) this.throwDressed(copStrikes[at]!, COP_LOOK, personOf(BODY_KIND.cop, copStrikes[at]!.guard, this.crowd.poses.count));
+    for (let at = 0; at < strikes.length; at++) this.throwDressed(strikes[at]!, BODY_KIND.civilian, this.crowd.poses);
+    for (let at = 0; at < copStrikes.length; at++) this.throwDressed(copStrikes[at]!, BODY_KIND.cop, this.scene.copPoses);
   }
 
   /** Before each crowd step: every foot cop on the street is a body the civilians step round (he gives no way and shoves nobody), where he was drawn last. */
@@ -204,8 +265,44 @@ export class OpenWorldLaw {
         facingX[actor] = place.velocityX / speed;
         facingZ[actor] = place.velocityZ / speed;
       }
-      this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor);
+      const up = there && place.y > OUT_OF_REACH && wayDown(this.map, place.x, place.z, _down);
+      this.scene.setFoot(there, up ? _down.x : place.x, up ? _down.z : place.z, facingX[actor]!, facingZ[actor]!, up ? NOT_HELD_PACE : there ? speed : 0, actor);
     }
+  }
+
+  /** Host: a player up on a car makes a fool of himself, and the walker nearest him sees it (`EVENT_KIND.antics`): she joins in, or laughs. */
+  private noteFooling(seconds: number): void {
+    if (seconds - this.fooledAt < FOOL_EVERY_S) return;
+    const { place } = this;
+    const cars = this.ports.cars();
+    for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
+      if (!this.ports.actorPlace(actor, place)) continue;
+      let isUp = false;
+      for (let at = 0; at < cars.length && !isUp; at++) {
+        const { position } = cars[at]!.group;
+        isUp = !cars[at]!.stored && place.y - position.y > ON_CAR_UP && hypot2(position.x - place.x, position.z - place.z) < ON_CAR_M;
+      }
+      const witness = isUp ? this.nearestWalker(place.x, place.z) : -1;
+      if (witness < 0) continue;
+      this.fooledAt = seconds;
+      this.crowd.raiseEvent(EVENT_KIND.antics, witness, seconds);
+      return;
+    }
+  }
+
+  /** The civilian on foot nearest (x, z) within `FOOL_SEEN_M`, -1 for none. */
+  private nearestWalker(x: number, z: number): number {
+    const { poses } = this.crowd;
+    let nearest = -1;
+    let nearestGap = FOOL_SEEN_M;
+    for (let resident = 0; resident < poses.count; resident++) {
+      if (poses.shown[resident] === 0 || poses.speed[resident]! <= 0) continue;
+      const gap = hypot2(poses.x[resident]! - x, poses.z[resident]! - z);
+      if (gap >= nearestGap) continue;
+      nearestGap = gap;
+      nearest = resident;
+    }
+    return nearest;
   }
 
   /** The crowd's log's shoves by players on foot (a `walker` triple follows the push it belongs to) since the last one this law answered: a cop who sees one comes for the one who shoved. */
@@ -232,20 +329,29 @@ export class OpenWorldLaw {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       const kind = log[at]!;
-      if (kind !== EVENT_KIND.footChase && kind !== EVENT_KIND.footArrest) continue;
       const subject = log[at + 1]!;
+      if (kind === EVENT_KIND.chaseStep) this.hearChaseStep(subject, log[at + 2]!);
+      if (kind !== EVENT_KIND.footChase && kind !== EVENT_KIND.footArrest) continue;
       if (kind === EVENT_KIND.footChase) this.scene.hearFootChase(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
       else this.scene.hearFootArrest(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
     }
   }
 
-  /** A dummy for `strike` dressed from `lookWord`, reported to the engine as person `person`'s (`LawEnginePorts.threw`); its slot, -1 for none. */
-  private throwDressed(strike: FigureStrike, lookWord: number, person: number): number {
+  /** The host's word of a chase's step, taken once, when this peer's clock reaches it. */
+  private hearChaseStep(subject: number, seconds: number): void {
+    const actor = Math.floor(subject / CHASE_STEP_STRIDE);
+    if (actor >= PLAYER_ACTORS || seconds <= this.stepHeardAt[actor]! || seconds > this.scene.foot.seconds) return;
+    this.stepHeardAt[actor] = seconds;
+    this.scene.hearChaseStep(actor, subject % CHASE_STEP_STRIDE);
+  }
+
+  /** A dummy for `strike` of somebody of `kind`, dressed as her row of `poses` is drawn, reported to the engine as hers (`LawEnginePorts.threw`); its slot, -1 for none. */
+  private throwDressed(strike: FigureStrike, kind: number, poses: CrowdPoses): number {
     if (!this.ports.anyoneNear(strike.x, strike.z)) return -1;
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(lookWord, look);
+    dressOfRow(poses, strike.guard, look);
     const slot = this.ports.throwFigure(strike, look);
-    if (slot >= 0) this.ports.threw(person, slot);
+    if (slot >= 0) this.ports.threw(personOf(kind, strike.guard, this.crowd.poses.count), slot);
     return slot;
   }
 
@@ -255,7 +361,7 @@ export class OpenWorldLaw {
     let slot = -1;
     const strikes = this.scene.takeCopStrikes();
     for (let at = 0; at < strikes.length; at++) {
-      const thrown = this.throwDressed(strikes[at]!, COP_LOOK, personOf(BODY_KIND.cop, strikes[at]!.guard, this.crowd.poses.count));
+      const thrown = this.throwDressed(strikes[at]!, BODY_KIND.cop, this.scene.copPoses);
       if (strikes[at]!.guard === cop) slot = thrown;
     }
     return slot;
@@ -298,6 +404,22 @@ export class OpenWorldLaw {
     this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
   }
 
+  /** Player `actor` took car `carIndex` from whoever drove it, at crowd second `seconds` (the host's call): the police are after it once a cop sees it or the one put out has told them. */
+  carTaken(carIndex: number, seconds: number, actor = this.ports.ownActor()): void {
+    this.scene.carTaken(carIndex, seconds, actor);
+  }
+
+  private carOfActor(actor: number): number {
+    const count = this.ports.cars().length;
+    for (let car = 0; car < count; car++) if (this.ports.driverActor(car) === actor) return car;
+    return -1;
+  }
+
+  /** The arrested resident on the back seat of police car `carIndex`, on her way to the station; -1 for none. She is drawn on foot again in the step it turns -1. */
+  riderOf(carIndex: number): number {
+    return this.scene.foot.arrests.riderOf(carIndex);
+  }
+
   /** The pursuit strip's numbers for player `actor` on foot into `out`: see `PlayerLaw.chaseOf`. */
   footChaseOf(out: ChaseHud, actor = this.ports.ownActor()): boolean {
     return this.scene.footChaseOf(out, actor);
@@ -314,9 +436,14 @@ export class OpenWorldLaw {
     if (!strike.loose) this.scene.noteKnock(strike.car, strike.x, strike.z);
   }
 
+  /** Whether a foot cop sees what happens at (x, z). */
+  sees(x: number, z: number): boolean {
+    return this.scene.foot.copSees(x, z, COP_SIGHT);
+  }
+
   /** Player `actor`'s punch lands on a foot cop (the scene refuses without authority). */
-  punchCop(x: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
-    return this.scene.punchCop(x, z, dirX, dirZ, seconds, actor);
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.ownActor()): boolean {
+    return this.scene.punchCop(x, feet, z, dirX, dirZ, seconds, actor);
   }
 
   /** Player `actor`'s punch landed on a civilian: the law hears a shove, or (`grave`, a knock-out) knows of the fight at once. */

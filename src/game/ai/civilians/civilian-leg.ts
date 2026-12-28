@@ -1,8 +1,13 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { ALARM_DELAY_STEPS_PER_SECOND, ASIDE_SECONDS, CAR_OUT_TICKS, CENTIMETRES_PER_METRE, DECISION_HZ, EVADE_HOLD_SECONDS, EVADE_LEAST_HOLD_SECONDS, EVADE_PACE_CALM, EVADE_PACE_JUMPY, EVADE_REACH, FIGHT_BACK_TICKS, FIGHT_TICKS, FLAG, LATERAL_FADE_DISTANCE, LEG_BEND_STRIDE, MAX_PATH_NODES, NEVER_TICK, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
-import { noteNeuroticism } from "./civilian-temperament.ts";
+import { noteNeuroticism } from "./civilian-traits.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
+
+/** The ticks the car on `resident`'s leg stands with its doors open for all who go by it to get in, or out: twice the clip's where two of them take turns at one door. */
+export function boardTicks(state: CityState, resident: number, clipTicks: number): number {
+  return (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.takesTurns) === 0 ? clipTicks : 2 * clipTicks;
+}
 
 /** Where a walker is and which way it faces (heading 0 = +Z, positive toward +X): the out parameter of the position functions. */
 export class LegPose {
@@ -156,6 +161,7 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   const speed = floats[floatBase + RESIDENT_FLOAT.speed]!;
   const leaveTick = ints[intBase + RESIDENT_INT.driveLeaveTick]!;
   let walked = speed * (seconds - departSeconds);
+  let atRest = false;
   out.waiting = false;
   if (leaveTick === NEVER_TICK && ints[intBase + RESIDENT_INT.waitCount]! > 0) {
     out.clock = seconds;
@@ -164,11 +170,16 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   }
   if (leaveTick !== NEVER_TICK) {
     const parkSeconds = ints[intBase + RESIDENT_INT.driveParkTick]! / DECISION_HZ;
-    if (seconds < leaveTick / DECISION_HZ) walked = Math.min(walked, pathDistance[first + ints[intBase + RESIDENT_INT.driveFirst]!]!);
+    if (seconds < leaveTick / DECISION_HZ) {
+      const toCar = pathDistance[first + ints[intBase + RESIDENT_INT.driveFirst]!]!;
+      // At the car, or the stop, before it is time: she stands there.
+      if (walked >= toCar) atRest = true;
+      walked = Math.min(walked, toCar);
+    }
     else if (seconds < parkSeconds) return false;
-    else walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - parkSeconds - CAR_OUT_TICKS / DECISION_HZ);
+    else walked = pathDistance[first + ints[intBase + RESIDENT_INT.driveLast]!]! + speed * Math.max(0, seconds - parkSeconds - boardTicks(state, resident, CAR_OUT_TICKS) / DECISION_HZ);
   }
-  out.speed = out.waiting ? 0 : speed;
+  out.speed = out.waiting || atRest ? 0 : speed;
   if (fought) out.speed *= FOUGHT[1]!;
   out.evading = false;
   if (ints[intBase + RESIDENT_INT.alarmTick] !== NEVER_TICK && leaveTick === NEVER_TICK) {

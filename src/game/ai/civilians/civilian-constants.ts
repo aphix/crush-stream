@@ -1,5 +1,6 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { CRIME_KINDS, EVENT_KINDS, NEEDS, PURPOSES, codesOf } from "./resident-spine.ts";
 
 /** Crowd time runs on one grid: a plan, an event and a society step all land on a tick of 1 / DECISION_HZ crowd seconds. */
@@ -32,8 +33,8 @@ export const GENDER = { female: 0, male: 1 } as const;
 export const SPECIES = { person: 0, cat: 1, dog: 2 } as const;
 /** What a leg is for: a need's number, or one of the stories (`civilian-cast.ts`) or the bus out of the neighbourhood (the spine's rows, coded on from the needs). */
 export const PURPOSE = codesOf(PURPOSES, NEED_COUNT);
-/** What `RESIDENT_INT.flags` holds: in hospital, without a job, hurting, out of work while the workplace is closed, a named resident (no society chances, fixed age); jobless long enough to be broke, a criminal, wanted for an open crime or fight, in custody, a car owner, a coffee fan, a drinker, set out from outside a door (she found it shut, or stood out at it). */
-export const FLAG = { hurt: 1, jobless: 2, injured: 4, laidOff: 8, cast: 16, broke: 32, criminal: 64, wanted: 128, custody: 256, hasCar: 512, coffeeFan: 1024, drinker: 2048, fromOutside: 4096 } as const;
+/** What `RESIDENT_INT.flags` holds: in hospital, without a job, hurting, out of work while the workplace is closed, a named resident (no society chances, fixed age); jobless long enough to be broke, a criminal, wanted for an open crime or fight, in custody, a car owner, a coffee fan, a drinker, set out from outside a door (she found it shut, or stood out at it); on a leg by car the seat she has (`carSeatOf`: across from the driver's side, on the rear bench) and whether two get in at one of its doors, one after the other. */
+export const FLAG = { hurt: 1, jobless: 2, injured: 4, laidOff: 8, cast: 16, broke: 32, criminal: 64, wanted: 128, custody: 256, hasCar: 512, coffeeFan: 1024, drinker: 2048, fromOutside: 4096, seatAcross: 8192, seatBehind: 16384, takesTurns: 32768 } as const;
 /** A resident's integer row: society fields, then the leg and dwell the crowd walks, then the life log ring (`LOG_LINES` of `HISTORY_FIELDS`). -1 in a place field: none. */
 export const RESIDENT_INT = {
   /** The first 16 are what the crowd reads of every civilian every frame, in the one cache line (64 bytes) a row starts on: keep them together. */
@@ -56,7 +57,8 @@ export const RESIDENT_INT = {
   /** The moment after `alarmTick` they noticed it, in `ALARM_DELAY_STEPS_PER_SECOND` steps. */
   alarmDelay: 15,
   firstName: 16,
-  familyName: 17,
+  /** The family name she was born with: her looks and her traits are read from it, so marrying changes neither. */
+  bornName: 17,
   gender: 18,
   birthDay: 19,
   home: 20,
@@ -123,14 +125,76 @@ export const RESIDENT_INT = {
   asideX: 69,
   asideZ: 70,
   asideTick: 71,
-  history: 72,
+  // PersonCore: her name now, the tick `RESIDENT_FLOAT`'s body and state were worked out to, and the ticks marks on her last until (0: none).
+  familyName: 72,
+  bodyTick: 73,
+  blackEyeUntilTick: 74,
+  bandageUntilTick: 75,
+  plasterUntilTick: 76,
+  /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
+  fightPartedTick: 77,
+  // CityServices: the tick of her walk she is done with what she carries (NEVER_TICK: nothing) or bends for litter, and what: its `LITTER` kind plus one, or -1 less the piece's slot.
+  handTick: 78,
+  handWhat: 79,
+  /** NightLife. The people she likes, one to a slot (`society-friends.ts`): who, times `BOND_STEP`, plus how much (1 to `BOND_MOST`); -1: a free slot. */
+  friend0: 80,
+  friend1: 81,
+  friend2: 82,
+  friend3: 83,
+  /** The group she is out with (`society-groups.ts`): who leads it (-1: none), a `GROUP`, the place they meet at, the one they are off to or at, and the tick they set out together (once she is in none: when she was last out, or asked). */
+  groupLead: 84,
+  groupKind: 85,
+  groupMeet: 86,
+  groupPlace: 87,
+  groupTick: 88,
+  /** What she will do part way through this leg or stay (a `CUE`, `society-nightlife.ts`) and the tick of it (NEVER_TICK: nothing). */
+  cueTick: 89,
+  cue: 90,
+  /** What she does for a while on top of the leg or stay she is on (an `ACTIVITY`, 0: nothing), from and until which tick; in the street, held there by `asideTick`, the spot (cm) and the way she faces (`WALKER_BEARING_STEPS` of a turn). */
+  act: 91,
+  actTick: 92,
+  actUntilTick: 93,
+  actX: 94,
+  actZ: 95,
+  actBearing: 96,
+  /** LifeCycle. Her place among her home's beds (`Place.beds`), -1: none. */
+  bed: 97,
+  /** The father of the baby she expects, born on the next game day there is room for it; -1: none. */
+  expecting: 98,
+  /** The grown-up a small child is out with, who takes them along wherever they go; and the child a grown-up has along. -1: none. */
+  guardian: 99,
+  charge: 100,
+  /** The grave (its serial number) whose funeral they go to and their spot at it, -1: none; and the tick the family's mourning ends. */
+  funeral: 101,
+  funeralSpot: 102,
+  mournUntil: 103,
+  history: 104,
 } as const;
+/** What the city keeps of a grave (`CityState.graves`): the packed name, the game days of birth and death, the tick its funeral begins and its stone stands from, and the home the dead one left (-1: none). */
+export const GRAVE_FIELD = { name: 0, bornDay: 1, diedDay: 2, funeralTick: 3, home: 4 } as const;
+export const GRAVE_FIELDS = 5;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
 export const RESIDENT_INT_STRIDE = Math.ceil((RESIDENT_INT.history + LOG_LINES * HISTORY_FIELDS) / ROW_ALIGN_INTS) * ROW_ALIGN_INTS;
-/** A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's). */
-export const RESIDENT_FLOAT = { needs: 0, rates: NEED_COUNT, speed: 2 * NEED_COUNT, lateral: 2 * NEED_COUNT + 1, pace: 2 * NEED_COUNT + 2 } as const;
-export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.pace + 1;
+/**
+ * A resident's float row: the needs as they stood at the decision that made the leg, their rise rates (per game hour), the speed of the leg or stay they are on (m/s), their lateral offset (m) and their own walking pace (m/s: the leg's speed is this, or the drive's);
+ * then body and state, each 0..1, as they stood at `RESIDENT_INT.bodyTick` (weight, strength and fitness: 0.5 is the usual build; strain: the stress of the last days), and the share of its rest that this stay at home loses to drink.
+ */
+export const RESIDENT_FLOAT = {
+  needs: 0,
+  rates: NEED_COUNT,
+  speed: 2 * NEED_COUNT,
+  lateral: 2 * NEED_COUNT + 1,
+  pace: 2 * NEED_COUNT + 2,
+  drunk: 2 * NEED_COUNT + 3,
+  stress: 2 * NEED_COUNT + 4,
+  weight: 2 * NEED_COUNT + 5,
+  strength: 2 * NEED_COUNT + 6,
+  fitness: 2 * NEED_COUNT + 7,
+  strain: 2 * NEED_COUNT + 8,
+  sleepLoss: 2 * NEED_COUNT + 9,
+} as const;
+export const RESIDENT_FLOAT_STRIDE = RESIDENT_FLOAT.sleepLoss + 1;
 /** A tick no decision ever reaches, and no place. */
 export const NEVER_TICK = 2147483647;
 export const NO_PLACE = -1;
@@ -145,12 +209,17 @@ export const CAST_TITLE_BASE = 100;
  * An `ambulance` (someone run down has stayed down long enough for a call; subject: them) makes the nearest person out at a door the caller; a `danger` (a crash, or a car heading at someone; subject: the walk-graph node nearest) alarms those who see it.
  * An `ambulanceStage` (the ambulance changed state or car; subject: its car index times 4 plus its state) tells a client where the ambulance is, which it has no traffic to know: it rides the log and the brain drops it.
  * An `arrestRide` (an arrested resident and her cop start getting into a patrol car) and an `arrestAlight` (they start getting out: it is at the station, or it found no way there; or they do not ride in it after all) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to have the pair get in and out as the host's does (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
+ * An `arrestCar` is two triples in the same way, before them: the car the pair waits for has come (`NO_CAR_COMES`: none does, they walk), so a client's pair waits as long and walks to the same car.
  */
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
 /** A `footChase` (the cops were sent after a player on foot) and a `footArrest` (a cop has a player on foot in custody) name the player and the cop in one subject (`playerCopSubject`); every peer's law opens the chase and the arrest of that player at that second, the machine whose player it is leads him through it, and the brain drops both. */
 export const EVENT_KIND = codesOf(EVENT_KINDS);
 /** The subject of actor 0's arrest in a ride or alighting (the wire's subject is 16 bits: no resident is this); actor `n`'s is `n` below it. */
 const ARREST_PLAYER_RESIDENT = 65535;
+/** A `chaseStep` names a player and the step the police's chase of him is on: the actor times this and the step (0: it is over). His own machine shows it, and ends his chase on foot with it. */
+export const CHASE_STEP_STRIDE = 8;
+/** The car of an `arrestCar` when no patrol car takes the two: no car of the engine's list is this. */
+export const NO_CAR_COMES = 255;
 /** Players on foot the law tracks at once: one actor (a car index) for each seat of a room. */
 export const PLAYER_ACTORS = 8;
 /** The subject naming actor `actor`'s arrest in an `arrestRide` or `arrestAlight`. */
@@ -222,6 +291,8 @@ export const RADIO_HOUR = 0;
 export const RADIO_BLOCKS = [0, 1] as const;
 /** The static annoys its hearers for the night (game hours), not into the next evening: 18 h of it each midnight left two blocks annoyed most of the day and sent them drinking to forget. */
 export const STATIC_HOLD_TICKS = 3 * TICKS_PER_GAME_HOUR;
+/** A hangover is over by the afternoon. */
+export const HANGOVER_HOLD_TICKS = 7 * TICKS_PER_GAME_HOUR;
 
 /** The walk: speed (m/s) by species is a person's brisk pace, a cat's trot and a dog's lope, each with +-15 % per resident; lateral offsets of +-1 m keep walkers apart, fading in over the first and last 3 m of a path. */
 export const SPECIES_SPEED = [1.4, 2.2, 2.6] as const;
@@ -253,7 +324,7 @@ export const MOVE_IN_AGE_MAX = 45;
 export const ADULT_AGE_MIN = 18;
 export const ADULT_AGE_MAX = 70;
 export const ADULT_AGE_RANGE = ADULT_AGE_MAX - ADULT_AGE_MIN;
-export const CHILD_AGE_LIMIT = 16;
+export const CHILD_AGE_LIMIT = ADULT_AGE;
 export const COUPLE_SHARE = 0.5;
 /** The share of people who are women. */
 export const FEMALE_SHARE = 0.5;
@@ -263,7 +334,7 @@ export const PARTNER_AGE_GAP = 8;
 /** A home takes this many people before a mover looks elsewhere. */
 export const HOME_CAPACITY = 6;
 /** Jobs: from this age; the share of adults employed at the start; retirement; a floor area per job (m2, a counter or a desk) and the least and most a place employs. */
-export const JOB_AGE = 16;
+export const JOB_AGE = ADULT_AGE;
 export const EMPLOYMENT_RATE = 0.75;
 export const RETIRE_AGE = 65;
 export const AREA_PER_JOB = 45;
@@ -287,15 +358,25 @@ export const ROLL_RANGE = 5000;
 export const FIRE_CHANCE = 30 / ROLL_RANGE;
 export const PROMOTION_CHANCE = 30 / ROLL_RANGE;
 export const INJURY_BASE = 25;
-export const CURE_CHANCE = 50 / ROLL_RANGE;
+export const CURE_CHANCE = 0.3;
 export const MOVE_CHANCE = 8 / ROLL_RANGE;
-export const DEATH_PER_YEAR = 1 / ROLL_RANGE;
-export const INJURED_DEATH_FACTOR = 2;
+/** A year's chance of death for the ill whatever their age, and how many times as often they die of their age; someone run down or beaten into hospital does not come back from it this often. */
+export const ILLNESS_DEATH_CHANCE = 0.02;
+export const INJURED_DEATH_FACTOR = 3;
+export const WOUND_DEATH_CHANCE = 0.06;
+/** A woman has children up to this age, with a man at most this many years from her. */
+export const LAST_BIRTH_AGE = 45;
+export const PARTNER_YEARS = 15;
+/** No baby is conceived while the under-age are over this share of the city: past it the school fills and the streets empty of grown-ups. */
+export const CHILDREN_SHARE_MAX = 0.24;
+/** The chance a day that a grown child of this age moves out of the parents' home. */
+export const LEAVE_HOME_AGE = 20;
+export const LEAVE_HOME_CHANCE = 0.15;
 export const COURTSHIP_ROLL_MIN = 1500;
 export const COURTSHIP_ROLL_MAX = 2500;
 export const COURTSHIP_CENTRE = 2000;
 /** The reference's `diff` (half the distance of the roll from the centre): a baby under BABY_DIFF_BASE - age / 2, a relationship under RELATIONSHIP_DIFF, a break-up over it. */
-export const BABY_DIFF_BASE = 70;
+export const BABY_DIFF_BASE = 100;
 export const RELATIONSHIP_DIFF = 100;
 /** The share of new parents who marry (the reference's 7 in 10). */
 export const MARRY_SHARE = 0.7;
@@ -366,7 +447,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, grave: 19, outing: 20, late: 21, wound: 22, litter: 40, group: 50, nightlife: 51, antics: 52, ride: 60, roof: 70, pets: 80 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;
@@ -378,6 +459,9 @@ export const CENTIMETRES_PER_METRE = 100;
 /** What a crime is, in `RESIDENT_INT.crimeKind` (0 none). */
 export const CRIME_KIND = codesOf(CRIME_KINDS);
 export const NO_SEAT = -1;
+/** Nobody's idea (`society-ideas.ts`), and how long (ticks) one waits for the decision it is for. */
+export const NO_IDEA = -1;
+export const IDEA_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * A drive: a trip of at least `DRIVE_MIN_BLOCKS` blocks (a block's walk is about `BLOCK_WALK_METRES`: the grid's pitch is 123 m along its long side and 75 m along the short) is made by car when one of the household's, standing
@@ -387,7 +471,11 @@ export const NO_SEAT = -1;
 const DRIVE_MIN_BLOCKS = 3;
 const BLOCK_WALK_METRES = 100;
 export const DRIVE_MIN_METRES = DRIVE_MIN_BLOCKS * BLOCK_WALK_METRES;
+/** Two or more who go together take a car from this far (m) on: loading it up is worth less of a walk to them. */
+export const SHARED_DRIVE_METRES = 150;
 export const CAR_WALK_METRES = 150;
+/** Somebody on the way home walks this far (m) to a car of theirs that was left standing about, to bring it back. */
+export const FETCH_CAR_METRES = 250;
 export const DRIVE_SPEED = 6;
 const PARK_SECONDS = 8;
 export const PARK_TICKS = PARK_SECONDS * DECISION_HZ;
@@ -428,11 +516,14 @@ export const RELEASE_REFORM_CHANCE = 0.4;
 /** The corner is feared this much after a crime or a fight (see `KNOCK_FEAR`). */
 export const CRIME_FEAR = 0.6;
 export const FIGHT_FEAR = 0.3;
-/** Witnesses are people standing at a door within this many metres of a crime or fight; this share of them report it (a minute's phone call), the rest run home (`FLEE_SPEED_FACTOR` times their pace) and stay in. */
+/** Witnesses are people standing at a door within this many metres of a crime or fight; this share of them report it (a minute's phone call), more of the generous and fewer of the nervous by `REPORT_LEAN` times the difference, the rest run home (`FLEE_SPEED_FACTOR` times their pace) and stay in. */
 export const WITNESS_RADIUS = 45;
 export const REPORT_SHARE = 0.6;
+export const REPORT_LEAN = 0.8;
 export const REPORT_MINUTES = 4;
 export const FLEE_SPEED_FACTOR = 1.8;
+/** The fittest run this much faster for it than someone of the usual fitness, the least fit as much slower. */
+export const FLEE_FITNESS_SPAN = 0.25;
 export const FLEE_INSIDE_MINUTES = 30;
 /** A game day's chance of turning to crime (adults of working age): the base, and what being out of work, broke, angry, or young adds; the chance of giving it up (twice with a job); jobless days that make someone broke; young is under this age. */
 export const CRIME_LEAN = { base: 0.003, unemployed: 0.015, broke: 0.025, angry: 0.02, young: 0.015 } as const;
@@ -440,7 +531,7 @@ export const REFORM_CHANCE = 0.2;
 export const EMPLOYED_REFORM_FACTOR = 2;
 export const BROKE_AFTER_DAYS = 3;
 export const YOUNG_AGE_MAX = 25;
-/** Fights: the chance a push puts the two at each other's throats, times this when either is angry; a fight lasts this many ticks (8 s). */
+/** Fights: the chance a push puts the two at each other's throats, times this when either is angry, times the temper of the one pushed (`temperOf`); a fight lasts this many ticks (8 s). */
 export const FIGHT_CHANCE = 0.12;
 export const FIGHT_ANGRY_FACTOR = 4;
 export const FIGHT_TICKS = 16;
@@ -463,6 +554,8 @@ export const PUNCH_LIFT = 0.3;
 /** The player's punch: its reach (m), the cosine of its half-arc about his facing, the seconds between punches, the seconds from the press to the blow, and the speed (m/s) it gives the body it lands on. */
 export const PLAYER_PUNCH_REACH = 1.4;
 export const PLAYER_PUNCH_ARC = 0.5;
+/** Whoever stands this far (m) or less over or under his own feet can be punched: a stoop's or a van's step apart, not a storey. */
+export const PLAYER_PUNCH_UP = 1.2;
 export const PLAYER_PUNCH_COOLDOWN = 0.6;
 export const PLAYER_PUNCH_LAND = 0.18;
 export const PLAYER_PUNCH_SPEED = 3;
@@ -475,7 +568,7 @@ export const JAYWALK_CUSTODY_TICKS = TICKS_PER_GAME_HOUR;
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance
- * `NEURO_REACT_FLOOR` + (1 - `NEURO_REACT_FLOOR`) x their neuroticism (a hidden 0..1, `civilian-temperament.ts`), times the hazard's attention: a crash draws `ATTENTION_CRASH`, a person down `ATTENTION_DOWNED` (more eyes). Of those
+ * `NEURO_REACT_FLOOR` + (1 - `NEURO_REACT_FLOOR`) x their neuroticism (a trait, `civilian-traits.ts`), times the hazard's attention: a crash draws `ATTENTION_CRASH`, a person down `ATTENTION_DOWNED` (more eyes). Of those
  * at a door who do, the chance to go in is `NEURO_INDOORS_FLOOR` + `NEURO_INDOORS_SLOPE` x neuroticism; the rest look on for the hazard's game minutes (a crash, a person down till the ambulance has gone) times
  * `NEURO_LOOK_ON_FLOOR` + neuroticism: jumpy people stay rattled longer. A walker flinches and steps back `RECOIL_STEP_METRES` (the calmest `RECOIL_CALM_SHARE` of it).
  */
@@ -504,11 +597,11 @@ export const EVADE_LEAST_HOLD_SECONDS = 1;
 export const LEG_BEND_STRIDE = 6;
 /**
  * Crossing a road at a signal: a walker waits at the kerb for the walk (the cars of the street they cross red, and still red when they are over), up to `MAX_WAITS` times in a leg, and the leg takes that much longer. Some do not: a
- * walker goes against the light with the chance `CROSS_DART_BASE` + `CROSS_DART_JUMPY` x their neuroticism, drawn once for each crossing.
+ * walker goes against the light with the chance `CROSS_DART_MOST` x the fourth power of their recklessness (the mean of their thrill and their want of discipline), drawn once for each crossing: one crossing in
+ * eight in all, next to none of the careful's, most of the reckless'.
  */
 export const MAX_WAITS = 3;
-export const CROSS_DART_BASE = 0.05;
-export const CROSS_DART_JUMPY = 0.25;
+export const CROSS_DART_MOST = 1.5;
 /**
  * Each person who reacts to one hazard starts a moment after it, on a step of their own (the steps are `ALARM_DELAY_STEPS_PER_SECOND` a second, so no two start on one frame at the draw's 64 Hz): from
  * `ALARM_DELAY_MIN_SECONDS` for the jumpiest to `ALARM_DELAY_MAX_SECONDS` for the calmest, `ALARM_DELAY_JITTER_SHARE` of the span a seeded draw.

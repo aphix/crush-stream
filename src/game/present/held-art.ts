@@ -1,0 +1,229 @@
+import * as THREE from "three";
+import { MAT } from "../kernel/material-ids.ts";
+import { tagMaterial } from "../vehicle/material-class.ts";
+import { PREFAB } from "../world/constants.ts";
+import { HELD, HELD_COUNT } from "../world/openworld/held-items.ts";
+import { STREET_KIT } from "../world/street-kit.ts";
+import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
+import { streetKitPieces } from "./prefabs-street.ts";
+import { gunModel } from "./weapon-models.ts";
+
+const ROUND = 12;
+/** A 12 oz takeaway cup (m): its height, its radius at the rim and at the foot; the card sleeve's height round its middle and how far it stands off; the lid's thickness and how far it stands out. */
+const CUP = { height: 0.11, rim: 0.042, foot: 0.03, sleeve: 0.045, sleeveProud: 0.0015, lid: 0.012, lidProud: 0.002 } as const;
+const PAPER = 0xf2efe6;
+const CARD = 0x9a6b3f;
+const LID = 0x1c1a18;
+const ALUMINIUM = 0xc4c8cc;
+const SODA_RED = 0xb3202a;
+const GLASS_GREEN = 0x1f4a2c;
+const LABEL = 0xe6dcc0;
+const CAP = 0xc9a23a;
+const BEER = 0xc9862a;
+const FOAM = 0xf4ecd8;
+const RIM = 0xdfe8ea;
+const BOX_PRINT = 0xc23a2e;
+/** A light case, so a phone in a hand is seen from a passing car. */
+const PHONE_BODY = 0xdfe3e8;
+const PHONE_SCREEN = 0x223a55;
+const LIT_SCREEN = 0xd6e6ff;
+const SHAFT = 0xb98a4e;
+const BRISTLES = 0xc7a548;
+const BAG = 0x15161a;
+
+function cup(): Piece[] {
+  const radiusAt = (up: number): number => CUP.foot + (CUP.rim - CUP.foot) * (up / CUP.height + 0.5);
+  const top = CUP.height / 2;
+  const half = CUP.sleeve / 2;
+  return [
+    [cyl(CUP.rim, CUP.foot, -top, top, ROUND), PAPER, MAT.CARDBOARD],
+    [cyl(radiusAt(half) + CUP.sleeveProud, radiusAt(-half) + CUP.sleeveProud, -half, half, ROUND), CARD, MAT.CARDBOARD],
+    [cyl(CUP.rim + CUP.lidProud, CUP.rim + CUP.lidProud, top, top + CUP.lid, ROUND), LID, MAT.PLASTIC],
+  ];
+}
+
+/** A 330 ml can. */
+function can(): Piece[] {
+  return [
+    [cyl(0.033, 0.033, -0.05, 0.05, ROUND), SODA_RED, MAT.ENGINE_ALUMINIUM],
+    [cyl(0.0332, 0.0332, -0.012, 0.012, ROUND), PAPER, MAT.ENGINE_ALUMINIUM],
+    [cyl(0.027, 0.033, 0.05, 0.058, ROUND), ALUMINIUM, MAT.ENGINE_ALUMINIUM],
+    [cyl(0.033, 0.026, -0.058, -0.05, ROUND), ALUMINIUM, MAT.ENGINE_ALUMINIUM],
+  ];
+}
+
+/** A beer bottle, held round its label. */
+function bottle(): Piece[] {
+  return [
+    [cyl(0.03, 0.03, -0.065, 0.065, ROUND), GLASS_GREEN, MAT.GLASS],
+    [cyl(0.0305, 0.0305, -0.035, 0.035, ROUND), LABEL, MAT.CARDBOARD],
+    [cyl(0.014, 0.03, 0.065, 0.1, ROUND), GLASS_GREEN, MAT.GLASS],
+    [cyl(0.013, 0.014, 0.1, 0.155, ROUND), GLASS_GREEN, MAT.GLASS],
+    [cyl(0.0145, 0.0145, 0.152, 0.163, ROUND), CAP, MAT.BRASS_PLATE],
+  ];
+}
+
+/** A pint: the glass shows as a clear foot and rim round the beer. */
+function glass(): Piece[] {
+  return [
+    [cyl(0.032, 0.03, -0.07, -0.06, ROUND), RIM, MAT.GLASS],
+    [cyl(0.04, 0.032, -0.06, 0.05, ROUND), BEER, MAT.GLASS],
+    [cyl(0.0415, 0.04, 0.05, 0.066, ROUND), FOAM, MAT.GENERIC],
+    [cyl(0.0425, 0.042, 0.066, 0.076, ROUND, true), RIM, MAT.GLASS],
+  ];
+}
+
+/** A card tub of noodles: narrower at its foot, a printed band round it, its lid on. */
+function takeaway(): Piece[] {
+  return [
+    [cyl(0.049, 0.039, -0.05, 0.045, ROUND), PAPER, MAT.CARDBOARD],
+    [cyl(0.0462, 0.0432, -0.016, 0.012, ROUND), BOX_PRINT, MAT.CARDBOARD],
+    [cyl(0.051, 0.051, 0.045, 0.053, ROUND), PAPER, MAT.CARDBOARD],
+  ];
+}
+
+/** Its back to the palm, its screen away from it; a fifth larger than a real one, for the same reason. */
+function phone(screen: number): Piece[] {
+  return [
+    [box(0.086, 0.18, 0.01, 0, 0, 0), PHONE_BODY, MAT.PLASTIC],
+    [box(0.076, 0.164, 0.001, 0, 0, 0.0055), screen, MAT.CABIN_SCREEN],
+  ];
+}
+
+/** Held two thirds up its shaft. */
+function broom(): Piece[] {
+  return [
+    [cyl(0.0165, 0.0165, -0.85, 0.5, 8), SHAFT, MAT.TOOL_WOOD],
+    [box(0.34, 0.035, 0.055, 0, -0.865, 0), SHAFT, MAT.TOOL_WOOD],
+    [box(0.33, 0.1, 0.05, 0, -0.93, 0), BRISTLES, MAT.TOOL_PLASTIC],
+  ];
+}
+
+/** A tied rubbish bag, held by the loop of its ties: a bar through the fist, and what comes down from it on each side of the hand. */
+function litterBag(): Piece[] {
+  const sack = new THREE.IcosahedronGeometry(1, 1).scale(0.17, 0.21, 0.17).translate(0, -0.33, 0);
+  return [
+    [sack, BAG, MAT.PLASTIC],
+    [cyl(0.02, 0.07, -0.17, -0.1, 8), BAG, MAT.PLASTIC],
+    [cyl(0.0165, 0.0165, -0.075, 0.075, 8).rotateX(Math.PI / 2), BAG, MAT.PLASTIC],
+    [box(0.02, 0.13, 0.008, 0, -0.05, 0.075), BAG, MAT.PLASTIC],
+    [box(0.02, 0.13, 0.008, 0, -0.05, -0.075), BAG, MAT.PLASTIC],
+    [box(0.02, 0.012, 0.158, 0, -0.11, 0), BAG, MAT.PLASTIC],
+  ];
+}
+
+/** A street kit piece about its middle, as two hands have it. */
+const kit = (id: "litterBin" | "newsBox"): THREE.BufferGeometry => painted(streetKitPieces(PREFAB[id])).translate(0, -STREET_KIT[id][1] / 2, 0);
+
+/** Each thing's shape, its origin where the hand has it (`HeldItem.grip`) and its own up along +y; a weapon's in the frame `gunModel` says. */
+const SHAPES = new Map<number, () => THREE.BufferGeometry>([
+  [HELD.pistol, () => gunModel("pistol").geometry],
+  [HELD.shotgun, () => gunModel("shotgun").geometry],
+  [HELD.rifle, () => gunModel("rifle").geometry],
+  [HELD.hook, () => gunModel("hook").geometry],
+  [HELD.cup, () => painted(cup())],
+  [HELD.can, () => painted(can())],
+  [HELD.bottle, () => painted(bottle())],
+  [HELD.glass, () => painted(glass())],
+  [HELD.takeaway, () => painted(takeaway())],
+  [HELD.phone, () => painted(phone(PHONE_SCREEN))],
+  [HELD.screen, () => painted(phone(LIT_SCREEN))],
+  [HELD.broom, () => painted(broom())],
+  [HELD.litterBag, () => painted(litterBag())],
+  [HELD.litterBin, () => kit("litterBin")],
+  [HELD.newsBox, () => kit("newsBox")],
+]);
+
+const made = new Map<number, THREE.BufferGeometry>();
+
+/** The shape of thing `id` (`HELD`), in a hand or lying about: made on first use and shared by all who draw it. */
+export function heldGeometry(id: number): THREE.BufferGeometry {
+  let geometry = made.get(id);
+  if (geometry === undefined) {
+    const shape = SHAPES.get(id);
+    if (shape === undefined) throw new Error(`thing ${id} has no shape`);
+    geometry = shape();
+    geometry.computeBoundingBox();
+    made.set(id, geometry);
+  }
+  return geometry;
+}
+
+/** What every held thing is drawn in: a colour and a material class per vertex. */
+function heldMaterial(): THREE.MeshStandardMaterial {
+  return tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 }), MAT.GENERIC);
+}
+
+/** Things of one kind drawn at once. shortcut: the ones past it are not drawn, raise it when a crowd holds more of one kind in view. */
+const MOST_OF_A_KIND = 96;
+
+/** No ray meets a held thing: the hook's sight line, a shot and a look pass it. */
+const passed = (): void => {};
+
+/** Everything small that hands hold and that lies where they let go of it, but for the guns (`HandGuns`): one instanced mesh a shape, filled anew each frame (`begin`, `add`, `end`), so one that nobody holds costs no draw. */
+export class HeldArt {
+  readonly group = new THREE.Group();
+  private readonly meshes: (THREE.InstancedMesh | null)[] = Array.from({ length: HELD_COUNT }, () => null);
+  private readonly counts = new Uint16Array(HELD_COUNT);
+  private readonly material = heldMaterial();
+  /** A lit screen is as bright at night as by day. */
+  private readonly lit = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+
+  constructor() {
+    // The first one is made now, so the scene's warm-up compiles their one program before somebody holds anything.
+    this.make(HELD.cup);
+    this.make(HELD.screen);
+  }
+
+  begin(): void {
+    this.counts.fill(0);
+  }
+
+  /** One more thing `id`, standing as `matrix` says. */
+  add(id: number, matrix: THREE.Matrix4): void {
+    const at = this.counts[id]!;
+    if (at === MOST_OF_A_KIND) return;
+    (this.meshes[id] ?? this.make(id)).setMatrixAt(at, matrix);
+    this.counts[id] = at + 1;
+  }
+
+  end(): void {
+    for (let id = 0; id < HELD_COUNT; id++) {
+      const mesh = this.meshes[id]!;
+      if (mesh === null) continue;
+      mesh.count = this.counts[id]!;
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** How many things `id` the frame drew. */
+  drawn(id: number): number {
+    return this.counts[id]!;
+  }
+
+  /** Where the `at`th thing `id` of the frame was drawn, into `out`. */
+  matrixOf(id: number, at: number, out: THREE.Matrix4): THREE.Matrix4 {
+    this.meshes[id]!.getMatrixAt(at, out);
+    return out;
+  }
+
+  private make(id: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(heldGeometry(id), id === HELD.screen ? this.lit : this.material, MOST_OF_A_KIND);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.raycast = passed;
+    this.meshes[id] = mesh;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    for (const mesh of this.meshes) mesh?.dispose();
+    this.material.dispose();
+    this.lit.dispose();
+  }
+}

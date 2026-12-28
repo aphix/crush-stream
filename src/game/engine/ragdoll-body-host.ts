@@ -39,9 +39,10 @@ export class RagdollBodyHost {
     this.ragdolls().stopWalker(slot);
   }
 
-  torso(slot: number, out: { x: number; z: number }): boolean {
+  torso(slot: number, out: { x: number; y: number; z: number }): boolean {
     if (!this.ragdolls().torso(slot, _at, null)) return false;
     out.x = _at.x;
+    out.y = _at.y;
     out.z = _at.z;
     return true;
   }
@@ -67,12 +68,12 @@ export class RagdollBodyHost {
   }
 
   standing(slot: number): boolean {
-    return this.ragdolls().walkers[slot]!.state === "stand";
+    return this.ragdolls().walkers[slot]!.up;
   }
 
   steady(slot: number): boolean {
     const walker = this.ragdolls().walkers[slot]!;
-    return walker.state === "stand" && walker.strength >= 1;
+    return walker.up && walker.strength >= 1;
   }
 
   roped(slot: number): boolean {
@@ -103,7 +104,7 @@ export class RagdollBodyHost {
     if (!ragdolls.dollMotion(slot, out)) return false;
     const walker = ragdolls.walkers[slot]!;
     out.heading = walker.active ? walker.facing : 0;
-    out.posture = walker.active && walker.state === "stand" ? BODY_POSTURE.stand : walker.active && walker.state === "getUp" ? BODY_POSTURE.getUp : BODY_POSTURE.down;
+    out.posture = walker.active && walker.up ? BODY_POSTURE.stand : walker.active && walker.state === "getUp" ? BODY_POSTURE.getUp : BODY_POSTURE.down;
     return true;
   }
 
@@ -119,8 +120,12 @@ export class RagdollBodyHost {
     this.ragdolls().pickMesh.veil(slot, veiled);
   }
 
-  holdCup(slot: number, grip: number): void {
-    this.ragdolls().walkers[slot]?.holdCup(grip);
+  hold(slot: number, id: number, use: number): void {
+    this.ragdolls().walkers[slot]?.holds(id, use);
+  }
+
+  leap(slot: number, to: BodyMotion, word: number): void {
+    this.ragdolls().walkers[slot]?.mirrors(to, word);
   }
 
   groundAt(x: number, z: number): number {

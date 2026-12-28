@@ -446,6 +446,11 @@ export abstract class RaceField {
     return this.obstacles;
   }
 
+  /** Survival's hunters on the loaded course for the open world's police: `units` cars after `racers` hunted, in a list of their own. Null on a course with no survival anchors. */
+  courseHunters(racers: number, units: number): HunterBrain | null {
+    return this.track?.survival ? new HunterBrain(this.track, this.colliders, racers, racers, units, this.seed, this.knocked) : null;
+  }
+
   /** The loaded course's solids for the spectator cams' sight lines (built once per course); null off a race. */
   courseSight(): Sight | null {
     if (!this.track) return null;
@@ -763,14 +768,14 @@ export abstract class RaceField {
     this.propsSerial++;
   }
 
-  /** The player's punch from (x, z) along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
-  punchProp(x: number, z: number, dirX: number, dirZ: number): void {
+  /** The player's punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest standing knockable prop in reach and arc is knocked off its spot as a car's hit marks it, and flung along the blow. */
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void {
     let best = -1;
     let bestGap = Infinity;
     for (let k = 0; k < this.colliders.length; k++) {
       const c = this.colliders[k]!;
       if (c.body !== "knock" || this.knocked[c.index] === 1) continue;
-      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z);
+      const gap = punchGap(x, z, dirX, dirZ, c.x, c.z, c.base - feet);
       if (gap < 0 || gap >= bestGap) continue;
       bestGap = gap;
       best = c.index;

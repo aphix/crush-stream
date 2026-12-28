@@ -271,6 +271,9 @@ export class HunterBrain extends CopBrain {
     }
   }
 
+  /** The most units that may hunt at once whatever the schedule wants (`copsWanted`): the open world's police have only so many cars. Survival leaves it open. */
+  most = Infinity;
+
   /** Cops hunting now. */
   get hunting(): number {
     let n = 0;
@@ -569,7 +572,7 @@ export class HunterBrain extends CopBrain {
     this.mean = aggression(time);
     this.pickSeekers(time);
     this.openFormation(time);
-    if (!this.go || humans === 0 || time < this.nextDrop || hunting >= copsWanted(time, this.formation.length, humans, this.count)) return;
+    if (!this.go || humans === 0 || time < this.nextDrop || hunting >= Math.min(this.most, copsWanted(time, this.formation.length, humans, this.count))) return;
     const u = this.vacant();
     const tg = this.dropTarget(cars);
     if (u < 0 || !this.dropSpot(tg, cars, world, this.owed > 0 && !this.state.includes(AMBUSHING))) return;

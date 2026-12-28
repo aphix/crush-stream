@@ -1,16 +1,29 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { NodeMaterial, type WebGPURenderer } from "three/webgpu";
+import { SIGN } from "../ai/civilians/feed-shown.ts";
+import { raiseSign } from "../ai/civilians/feed-signs.ts";
+import { createCityState } from "../ai/civilians/society.ts";
 import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
+import { HELD } from "../world/openworld/held-items.ts";
+import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
 import { FacadeBays } from "./facade-bays.ts";
 import { buildingPieces } from "./facade-mesh.ts";
 import { FACADE_LAYERS, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
+import { FeedSignArt, GLOW_DAY, GLOW_NIGHT } from "./feed-signs/feed-sign-art.ts";
+import { HeldArt } from "./held-art.ts";
+import { LeashArt } from "./leash-art.ts";
+import { LifeArt } from "./life-art.ts";
+import { LitterArt } from "./litter-art.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { painted } from "./prefab-pieces.ts";
+import { ROOF_WORKS_REACH, RoofWorks } from "./roof-works.ts";
+import { ServiceShells } from "./service-shells.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
 import { buildShader, interstage, litScene, shaderRenderer, upscalerRenderer, vertexAttributes, type BuiltShader } from "./wgsl-build.test-util.ts";
 
@@ -40,7 +53,7 @@ function passOf(makeRenderer: () => WebGPURenderer): Pass {
 }
 
 /** `mesh` built as the WebGPU path builds it. */
-function builtIn({ renderer, scene }: Pass, mesh: THREE.InstancedMesh): BuiltShader {
+function builtIn({ renderer, scene }: Pass, mesh: THREE.Mesh): BuiltShader {
   const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
   must(node instanceof NodeMaterial, "a node material");
   return buildShader(renderer, mesh, node, scene);
@@ -65,6 +78,46 @@ function buildingOf(style: FacadeStyle): THREE.InstancedMesh {
   return mesh;
 }
 
+const meshesOf = (group: THREE.Group): THREE.Mesh[] => {
+  const found: THREE.Mesh[] = [];
+  group.traverse((child) => {
+    if (child instanceof THREE.Mesh) found.push(child);
+  });
+  return found;
+};
+
+/** Signs on the walls of a city whose first home has a banner out, seen from its street. */
+function signsUp(): FeedSignArt {
+  const map = buildOpenWorldMap(layOutLots());
+  const home = map.places.findIndex((place) => place.kind === PLACE_KIND.home && place.doorNode >= 0);
+  const state = createCityState(3, map, 60);
+  const art = new FeedSignArt(map.places, []);
+  raiseSign(state, home, SIGN.welcomeBanner, 10);
+  art.update(state, 11, map.places[home]!.x, map.places[home]!.z);
+  return art;
+}
+
+/** What people hold, lead, push, drop and are buried under, the roofs' furniture and the service cars' bodies, by name. */
+function cityThings(): Record<string, readonly THREE.Mesh[]> {
+  const map = buildOpenWorldMap(layOutLots());
+  const state = createCityState(3, map, 60);
+  // One grave, its funeral long past: a stone, its mound and its plate.
+  state.graveCount = 1;
+  const [held, life, shells] = [new HeldArt(), new LifeArt(4, map.places), new ServiceShells()];
+  held.begin();
+  held.add(HELD.litterBag, new THREE.Matrix4());
+  held.end();
+  life["graves"]!.update(state, 1e6);
+  return {
+    "what hands hold": meshesOf(held.group),
+    leashes: [new LeashArt(1).mesh],
+    "prams and graves": meshesOf(life.group),
+    litter: [new LitterArt(state.litter, () => false).mesh],
+    "roof furniture": [new RoofWorks(map, ROOF_WORKS_REACH.desktop).mesh],
+    "service cars' bodies": shells["shells"],
+  };
+}
+
 describe("given the open world's buildings and the rowhome kit built as node materials", () => {
   for (const [pass, makeRenderer] of PASSES) {
     it(`when every facade style is built for ${pass}, then it passes at most 16 interstage locations, takes at most 16 in the fragment stage and reads at most 16 vertex attributes`, () => {
@@ -81,6 +134,23 @@ describe("given the open world's buildings and the rowhome kit built as node mat
       for (const mesh of meshes) expectWithinLimits(builtIn(built, mesh), mesh.name);
     });
   }
+
+  for (const [pass, makeRenderer] of PASSES) {
+    it(`when what people hold, lead, drop and are buried under, the roofs' furniture, the service cars and the signs are built for ${pass}, then each keeps to 16 interstage locations a stage and 16 vertex attributes`, () => {
+      const built = passOf(makeRenderer);
+      const things = Object.entries({ ...cityThings(), signs: [signsUp().mesh] });
+      for (const [what, meshes] of things) {
+        expect(meshes.length, `${what}: meshes`).toBeGreaterThan(0);
+        for (const mesh of meshes) expectWithinLimits(builtIn(built, mesh), what);
+      }
+    });
+  }
+
+  it("when the signs are built, then their map is read at the packed stream's place on the atlas, and they glow in their own colour, more by night", () => {
+    const { vertex, fragment } = builtIn(passOf(() => shaderRenderer(element())), signsUp().mesh);
+    expect(vertex, "the map's place comes with the vertex").toMatch(/@location\( ?\d+ ?\) uv : /);
+    expect(fragment, "the glow, day to night").toMatch(new RegExp(`mix\\( ${GLOW_DAY}, ${GLOW_NIGHT}, `));
+  });
 
   it("when a front-sided building is built, then its fragment stage reads no front-facing input: a face seen from behind is never drawn", () => {
     const style = styles[0]!;

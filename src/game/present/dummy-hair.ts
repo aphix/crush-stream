@@ -1,6 +1,7 @@
 import { fitted, type Take } from "./dummy-garments.ts";
 import { DOME } from "./dummy-loft.ts";
-import { RIM_AT, type Head } from "./dummy-head.ts";
+import { restFits } from "./dummy-fit.ts";
+import { measureHead, RIM_AT, type Head } from "./dummy-head.ts";
 import { BARE, BUILD, CAPPED, HEAD, ROLE, smooth, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 
 /** The people's hair, lofted on each build's head: the body's own section at each height, then the style's volume off it. */
@@ -59,6 +60,48 @@ const AXIS = [0, 0] as const;
 /** The share of the head's height over the chin above which the scalp is painted hair, `away` rad from straight ahead: under the men's hair's edge, so no paint shows below it. */
 export function scalpHairline(away: number): number {
   return along(SHORT_HAIR.hairline, away) + PAINT_RISE;
+}
+
+/** Her lofted hair comes out of her skin this share of her head's height over the line its opening is drawn on; the painted hair's edge lies on that line, so the loft's own, a step a ring, lies on hair of its colour. */
+const HER_PAINT_UNDER = 0.03;
+
+/** The men's painted hairline by direction, as `HairStyle.hairline`: at theirs in front, `PAINT_RISE` under where the loft comes out, and a little under it at the temple, over the edge where the scalp's own hair colour ends. */
+const PAINTED_HAIRLINE: Round = [0.82, 0.765, 0.545, 0.64, 0.42, 0.3];
+
+const glsl = (value: number): string => value.toFixed(4);
+const asPrinted = (value: number): number => Number(glsl(value));
+
+/** The painted hair's edges, as the GLSL below prints them and the node graph (`dummy-paint-nodes.ts`) reads them: his hairline by direction between the knots, hers over her face and down its sides (m). */
+export function hairEdges() {
+  const [his, hers] = [measureHead(restFits().man), measureHead(restFits().woman)];
+  const tall = hers.top - hers.chin;
+  return {
+    his: { chin: asPrinted(his.chin), tall: asPrinted(his.top - his.chin), knots: KNOTS.map(asPrinted), line: PAINTED_HAIRLINE.map(asPrinted) },
+    hers: { line: asPrinted(hers.chin + (HER_HAIRLINE - HER_PAINT_UNDER) * tall), drop: asPrinted(FRINGE_DROP * tall), fringe: FRINGE_X.map(asPrinted), half: asPrinted(FACE_HALF - OPEN_SOFT / 4) },
+  };
+}
+
+/** GLSL: how far (m) a head's rest point is into the men's painted hair, under 0 on bare skin; `ragged` (m) moves the edge. */
+export function hisHairEdgeGlsl(): string {
+  const { chin, tall, knots, line } = hairEdges().his;
+  const steps = knots.slice(1).map((to, k) => `line = mix(line, ${glsl(line[k + 1]!)}, smoothstep(${glsl(knots[k]!)}, ${glsl(to)}, away));`);
+  return `
+float hisHairEdge(vec3 p, float ragged) {
+  float away = atan(abs(p.x), p.z);
+  float line = ${glsl(line[0]!)};
+  ${steps.join("\n  ")}
+  return p.y + ragged - ${glsl(chin)} - line * ${glsl(tall)};
+}`;
+}
+
+/** GLSL: the same for her, whose long hair opens round her face. */
+export function herHairEdgeGlsl(): string {
+  const { line, drop, fringe, half } = hairEdges().hers;
+  return `
+float herHairEdge(vec3 p, float ragged) {
+  float line = ${glsl(line)} - ${glsl(drop)} * (1.0 - smoothstep(${glsl(fringe[1]!)}, ${glsl(fringe[0]!)}, p.x));
+  return p.z < 0.0 ? 1.0 : max(p.y + ragged - line, abs(p.x) + 0.3 * ragged - ${glsl(half)});
+}`;
 }
 
 /** Side `k` of `sides`' angle round the axis (from +x toward +z, the loft's). */

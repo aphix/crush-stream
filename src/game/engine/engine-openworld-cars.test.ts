@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpenness } from "../ai/civilians/civilian-car-door.ts";
-import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { emptyPoses } from "../present/civilian-art.test-util.ts";
 import { OpenWorldCarDoors } from "./engine-openworld-cars.ts";
@@ -11,13 +11,14 @@ const HOUSEMATE = 4;
 const RESIDENTS = 6;
 const CLOCK_WIDE_OPEN = 1.5;
 
-type Call = { resident: number; radians: number };
+/** `far`: the door across from the driver's. */
+type Call = { resident: number; radians: number; far: boolean };
 
 /** A traffic that has a car for `DRIVER` only, and writes every door it is told to set. */
 function traffic(calls: Call[]) {
   return {
-    setCarDoor(resident: number, radians: number): boolean {
-      calls.push({ resident, radians });
+    setCarDoor(resident: number, radians: number, far = false): boolean {
+      calls.push({ resident, radians, far });
       return resident === DRIVER;
     },
   };
@@ -26,7 +27,10 @@ function traffic(calls: Call[]) {
 /** Residents who each drive the car of their own number, but `HOUSEMATE`, who rides in `DRIVER`'s. */
 function brain() {
   const ints = new Int32Array(RESIDENTS * RESIDENT_INT_STRIDE).fill(NO_PLACE);
-  for (let resident = 0; resident < RESIDENTS; resident++) ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] = resident;
+  for (let resident = 0; resident < RESIDENTS; resident++) {
+    ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] = resident;
+    ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] = 0;
+  }
   ints[HOUSEMATE * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] = DRIVER;
   return { ints };
 }
@@ -63,6 +67,22 @@ describe("given a driver whose car stands in a space", () => {
     expect(calls[0]!.radians, "open").toBeGreaterThan(0);
     doors.step(poses);
     expect(calls, "the owner's own step does not shut the door the housemate holds open").toHaveLength(1);
+  });
+
+  // mutation: sed -i 's/ + (usesFarDoor(this.state, resident) ? 1 : 0)\]/]/' src/game/engine/engine-openworld-cars.ts
+  it("when the driver and the one who sits beside her get in at once, then each opens the door on her own side of the car", () => {
+    const calls: Call[] = [];
+    const rows = brain();
+    rows.ints[HOUSEMATE * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] = FLAG.seatAcross;
+    const doors = new OpenWorldCarDoors(RESIDENTS, rows, () => traffic(calls));
+    const poses = emptyPoses(RESIDENTS);
+    for (const resident of [DRIVER, HOUSEMATE]) {
+      poses.activity[resident] = ACTIVITY.carIn;
+      poses.activityClock[resident] = CLOCK_WIDE_OPEN;
+    }
+    doors.step(poses);
+    expect(calls.map(({ resident }) => resident === DRIVER), "both of the driver's car").toEqual([true, true]);
+    expect(calls.map(({ far }) => far), "the far door: his, hers").toEqual([false, true]);
   });
 
   it("when she is not drawn or her activity is no car clip, or there is no traffic (a client), then no door is set", () => {

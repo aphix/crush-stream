@@ -6,9 +6,9 @@ import { must } from "../kernel/must.test-util.ts";
 
 describe("given the driven car's key line", () => {
   const testCases = [
-    { it: "when a keyboard drives a car that may boost, then Shift boost is in the line", pad: false, boostable: true, expectedKeys: "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · drag look · V view · ` look back · R recover · Esc watch" },
+    { it: "when a keyboard drives a car that may boost, then Shift boost is in the line", pad: false, boostable: true, expectedKeys: "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · drag look · V view · C look back · R recover · Esc watch" },
     { it: "when a controller drives a car that may boost, then A boost is in the line", pad: true, boostable: true, expectedKeys: "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · right stick look · LB/RB car · D-pad ↓ recover · Back watch" },
-    { it: "when a keyboard drives the Long jump's car, then the line has no boost and nothing else changes", pad: false, boostable: false, expectedKeys: "W gas · S brake, then reverse · A/D steer · Space handbrake · drag look · V view · ` look back · R recover · Esc watch" },
+    { it: "when a keyboard drives the Long jump's car, then the line has no boost and nothing else changes", pad: false, boostable: false, expectedKeys: "W gas · S brake, then reverse · A/D steer · Space handbrake · drag look · V view · C look back · R recover · Esc watch" },
     { it: "when a controller drives the Long jump's car, then the line has no boost and nothing else changes", pad: true, boostable: false, expectedKeys: "RT gas · LT brake, then reverse · left stick steer · X handbrake · B view · R3 look back · right stick look · LB/RB car · D-pad ↓ recover · Back watch" },
   ] as const;
   for (const testCase of testCases) {
@@ -20,10 +20,10 @@ describe("given the driven car's key line", () => {
 
 describe("given the walker's key line", () => {
   const testCases = [
-    { it: "when a keyboard walks him with nothing to say, then the keys that drive the car walk, run and look, Space walks slowly, V is the camera and Enter gets in", pad: null, prompt: null, expectedKeys: "W/A/S/D walk · Shift run · Space walk slowly · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
-    { it: "when an Xbox controller walks him with nothing to say, then the stick walks, A or RT runs, its click walks slowly, View is the camera and Y gets in", pad: "xbox", prompt: null, expectedKeys: "left stick walk · A or RT run · left stick click walk slowly · right stick look · View camera · Y get in at your car's driver door" },
-    { it: "when a PlayStation controller walks him, then the line names its own buttons", pad: "playstation", prompt: null, expectedKeys: "left stick walk · Cross or R2 run · left stick click walk slowly · right stick look · Create camera · Triangle get in at your car's driver door" },
-    { it: "when he stands at a driver door, then the prompt leads the line", pad: null, prompt: "Enter or Y: get in", expectedKeys: "Enter or Y: get in · W/A/S/D walk · Shift run · Space walk slowly · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
+    { it: "when a keyboard walks him with nothing to say, then the keys that drive the car walk, run and look, Space jumps, V is the camera and Enter gets in", pad: null, prompt: null, expectedKeys: "W/A/S/D walk · Shift run · Space jump, vault, climb · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
+    { it: "when an Xbox controller walks him with nothing to say, then the stick walks, A or RT runs, RB jumps, its click walks slowly, View is the camera and Y gets in", pad: "xbox", prompt: null, expectedKeys: "left stick walk · A or RT run · RB jump, vault, climb · left stick click walk slowly · right stick look · View camera · Y get in at your car's driver door" },
+    { it: "when a PlayStation controller walks him, then the line names its own buttons", pad: "playstation", prompt: null, expectedKeys: "left stick walk · Cross or R2 run · R1 jump, vault, climb · left stick click walk slowly · right stick look · Create camera · Triangle get in at your car's driver door" },
+    { it: "when he stands at a driver door, then the prompt leads the line", pad: null, prompt: "Enter or Y: get in", expectedKeys: "Enter or Y: get in · W/A/S/D walk · Shift run · Space jump, vault, climb · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
   ] as const;
   for (const testCase of testCases) {
     it(testCase.it, () => {
@@ -40,10 +40,20 @@ describe("given the walker's key line", () => {
     expect(footKeys(null, null, { slot: 4 }, 2)).toContain("▸0 Hook 2/6");
   });
 
-  it("when he walks on a pad in a race, then B (Circle) is the camera, because View pauses the race", () => {
-    expect(footKeys("xbox", null, null, 0, true)).toContain("B camera");
-    expect(footKeys("playstation", null, null, 0, true)).toContain("Circle camera");
-    expect(footKeys("xbox", null)).toContain("View camera");
+  it("when he holds a cup, then the line says what fire, aim and let go do with it, and no weapon is marked", () => {
+    const cup = { name: "Cup", use: "Sip" };
+    const keyboard = footKeys(null, null, { slot: 0 }, 0, cup);
+    for (const text of ["left click sip", "right button aim a throw", "G set down the cup"]) expect(keyboard, text).toContain(text);
+    expect(keyboard, "a weapon marked").not.toContain("▸");
+    const pad = footKeys("xbox", null, { slot: 0 }, 0, cup);
+    for (const text of ["RT sip", "LT aim a throw", "B set down the cup"]) expect(pad, text).toContain(text);
+    expect(footKeys("xbox", null, { slot: 0 }), "B with nothing in hand").toContain("B let go");
+  });
+
+  it("when he walks on a pad, then View (Create) is the camera and B (Circle) is not", () => {
+    expect(footKeys("xbox", null, { slot: 0 })).toContain("View camera");
+    expect(footKeys("playstation", null)).toContain("Create camera");
+    expect(footKeys("xbox", null, { slot: 0 })).not.toContain("B camera");
   });
 
   it("when he is armed on a keyboard, then the line names the scroll, the Tab wheel, F to get in, aim and fire", () => {
@@ -51,9 +61,10 @@ describe("given the walker's key line", () => {
     for (const text of ["scroll or hold Tab weapons", "right button aim", "left click fire", "F get in at your car's driver door"]) expect(line, text).toContain(text);
   });
 
-  it("when he is on foot in the open world, then the line names the interact control: E on a keyboard, D-pad right on a pad", () => {
+  it("when he is on foot in the open world, then the line names the interact control: E on a keyboard, X (Square) on a pad", () => {
     expect(footKeys(null, null, { slot: 0 }), "keyboard").toContain("E interact");
-    expect(footKeys("xbox", null, { slot: 0 }), "pad").toContain("D-pad → interact");
+    expect(footKeys("xbox", null, { slot: 0 }), "pad").toContain("X interact");
+    expect(footKeys("playstation", null, { slot: 0 }), "a PlayStation pad").toContain("Square interact");
     expect(footKeys(null, null), "in any other scene").not.toContain("interact");
   });
 
@@ -65,10 +76,10 @@ describe("given the walker's key line", () => {
     expect(footKeys("xbox", null), "pad, in any other scene").not.toContain("back to your car");
   });
 
-  it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and no RB weapon step", () => {
+  it("when he is armed on a pad, then the line names the wheel on LB (L1), aim on LT (L2) and fire on RT (R2), and RB only jumps: it steps no weapon", () => {
     const xbox = footKeys("xbox", null, { slot: 0 });
     expect(xbox).toContain("hold LB weapon wheel · tap LB arm / put away · LT aim · RT fire");
-    expect(xbox).not.toContain("RB");
+    expect(xbox.split(" · ").filter((part) => part.includes("RB")), "what RB does").toEqual(["RB jump, vault, climb"]);
     expect(footKeys("playstation", null, { slot: 0 })).toContain("hold L1 weapon wheel · tap L1 arm / put away · L2 aim · R2 fire");
   });
 });
@@ -85,7 +96,7 @@ describe("given the pad button the drive input binds to Boost", () => {
 describe("given the key line at the wheel", () => {
   it("when he tows by a cable, then it names the reel and the cut of the device in hand before the way out; with none out it does not", () => {
     expect(withWheelExtras("W gas", false, 0, "Enter get out")).toBe("W gas · Enter get out");
-    expect(withWheelExtras("W gas", false, 1, "Enter get out")).toBe("W gas · ] (hold) reel the cable in · Del cut it · Enter get out");
+    expect(withWheelExtras("W gas", false, 1, "Enter get out")).toBe("W gas · Q (hold) reel the cable in · X cut it · Enter get out");
     expect(withWheelExtras("RT gas", true, 2, null)).toBe("RT gas · D-pad → (hold) reel the cable in · D-pad ← cut it");
   });
 });

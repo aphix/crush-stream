@@ -56,6 +56,7 @@ import { KIT_LOOK, KIT_NODE_PATCH } from "./facade-bays.ts";
 import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW } from "./facade-kit-atlas.ts";
+import { provideSignNodes } from "./feed-signs/feed-sign-nodes.ts";
 import { FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
 import { provideInteriorNodes } from "./interiors/interior-nodes.ts";
 import { carryToPrevious } from "./velocity-nodes.ts";
@@ -400,11 +401,12 @@ function kitNodes(node: NodeMaterial, source: THREE.Material): void {
   node.emissiveNode = materialEmissive.mul(ramp.mul(step(fract(kitSeed.mul(KIT_RAMP.hash)), share)).mul(step(NO_SHARE, share)));
 }
 
-/** Gives the facade, kit, scenery asset and interior patches their node graphs; called when the WebGPU path boots. */
+/** Gives the facade, kit, scenery asset, interior and feed sign patches their node graphs; called when the WebGPU path boots. */
 export function provideFacadeNodes(): void {
   FACADE_NODE_PATCH.provide(facadeNodes);
   FACADE_DEPTH_NODE_PATCH.provide(depthNodes);
   KIT_NODE_PATCH.provide(kitNodes);
   provideSceneryAssetNodes();
   provideInteriorNodes();
+  provideSignNodes();
 }

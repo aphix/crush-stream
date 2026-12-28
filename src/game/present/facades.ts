@@ -6,6 +6,7 @@ import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { type BiomeId, PREFAB } from "../world/constants.ts";
 import { DEFAULT_STOREYS, FACADE_ALPHA } from "../world/openworld/interior-kinds.ts";
+import { LIFT_HASH_X, LIFT_HASH_Z, LIFT_PICK_SCALE, LIFT_PICK_SHIFT, ROOF_LIFTS } from "../world/openworld/openworld-roofs.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import layerData from "./facade-layers.json" with { type: "json" };
 import { followRelief, reliefPossible } from "./surface-relief.ts";
@@ -79,22 +80,6 @@ export const ROOF_LAYER = -1;
 
 /** World metres one roof tile spans on a roof slab (`facade-mesh.ts` lays the slab's top in them). */
 export const ROOF_TILE_M = 2.4;
-/** Metres a roof may be raised over the collider's top, picked per building: a taller parapet drawn on the 14 m block, nothing the sim reads. */
-const ROOF_LIFTS = [0, 0, 0.7, 1.4, 2.8];
-/** The per-building hash of `FACADE_LIFT` below, its two weights on the instance's x and z, and the stretch and shift that pick a lift from it. */
-const LIFT_HASH_X = 0.0791;
-const LIFT_HASH_Z = 0.1137;
-const LIFT_PICK_SCALE = 5.7;
-const LIFT_PICK_SHIFT = 0.3;
-
-/** The lift (block metres) `FACADE_LIFT` gives the roof of a building whose instance stands at (x, z), in the shader's 32-bit arithmetic: what stands on a roof stands this much higher. */
-export function roofLiftAt(x: number, z: number): number {
-  const f32 = Math.fround;
-  const hash = f32(f32(f32(x) * f32(LIFT_HASH_X)) + f32(f32(z) * f32(LIFT_HASH_Z)));
-  const building = f32(hash - Math.floor(hash));
-  const pick = f32(f32(building * f32(LIFT_PICK_SCALE)) + f32(LIFT_PICK_SHIFT));
-  return ROOF_LIFTS[Math.floor(f32(f32(pick - Math.floor(pick)) * ROOF_LIFTS.length))]!;
-}
 
 /** The share of a style's windows lit at full night. */
 const LIT_SHARE = 0.6;

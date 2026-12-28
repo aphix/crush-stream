@@ -1,25 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { CASE_KIND, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { CRIME_STREAM, RESIST_CHANCE } from "./crime-constants.ts";
-import { crimeDraw } from "./crime-draw.ts";
-import { bustedResidents, FAR_TICK, harness, runFor, type Harness } from "./crime-fixture.test-util.ts";
+import { bustedResidents, harness, runFor, type Harness } from "./crime-fixture.test-util.ts";
+import { WILL } from "./suspect-will.ts";
 
 const FIRST_FIGHTER = 0;
 const SECOND_FIGHTER = 1;
 
-function keepsAttacking(seed: number, resident: number): boolean {
-  return crimeDraw(seed, CRIME_STREAM.resist, resident, FAR_TICK) < RESIST_CHANCE;
-}
-
-/** The first seed in 1..400 under which the fighters keep attacking as `first` and `second` say. */
-function seedFor(first: boolean, second: boolean): number {
-  for (let seed = 1; seed <= 400; seed++) if (keepsAttacking(seed, FIRST_FIGHTER) === first && keepsAttacking(seed, SECOND_FIGHTER) === second) return seed;
-  throw new Error("no seed in 1..400 draws that way");
-}
-
-/** Two residents brawling at x = 60 with a cop ten metres west of them. */
-function fightRun(seed: number): Harness {
-  const run = harness([50, 0, 0], { seed });
+/** Two residents brawling at x = 60 with a cop ten metres west of them; warned, they do as `first` and `second` say. */
+function fightRun(first: number, second: number): Harness {
+  const run = harness([50, 0, 0]);
+  run.offences.wills[FIRST_FIGHTER] = first;
+  run.offences.wills[SECOND_FIGHTER] = second;
+  // Too weak to put a cop down.
+  run.offences.nerves[SECOND_FIGHTER]!.strength = 0;
   run.offences.x[FIRST_FIGHTER] = 60;
   run.offences.x[SECOND_FIGHTER] = 60;
   run.offences.startFight(FIRST_FIGHTER, SECOND_FIGHTER);
@@ -28,7 +21,7 @@ function fightRun(seed: number): Harness {
 
 describe("a fight brings a cop who ends it", () => {
   it("warns the fighters and arrests only the one who began it when neither keeps attacking", () => {
-    const run = fightRun(seedFor(false, false));
+    const run = fightRun(WILL.givesUp, WILL.givesUp);
     runFor(run, 12);
     expect(bustedResidents(run), "the instigator, the lower resident of a tie").toBe(String(FIRST_FIGHTER));
     expect(run.busts[0]!.seconds, "after the warning and the cuffs").toBeGreaterThan(4);
@@ -38,15 +31,25 @@ describe("a fight brings a cop who ends it", () => {
     expect(run.scene.foot.table.phase[0]).toBe(CASE_PHASE.free);
   });
 
-  it("takes down the fighter who keeps attacking, and arrests both", () => {
-    const run = fightRun(seedFor(false, true));
-    runFor(run, 10);
+  it("takes down the fighter who fights on, after a struggle with the cop, and arrests both", () => {
+    const run = fightRun(WILL.givesUp, WILL.fights);
+    runFor(run, 25);
     expect(bustedResidents(run)).toBe(`${FIRST_FIGHTER},${SECOND_FIGHTER}`);
     const strikes = run.scene.takeStrikes();
     expect(strikes, "one takedown").toHaveLength(1);
-    expect(strikes[0]!.guard, "of the one who kept attacking").toBe(SECOND_FIGHTER);
+    expect(strikes[0]!.guard, "of the one who fought on").toBe(SECOND_FIGHTER);
     expect(strikes[0]!.car, "by a cop, not a car").toBe(-1);
     expect(run.scene.stats.takedowns).toBe(1);
+    expect(run.resisteds.map((word) => word.resident).join(), "the host's word that he fought the cop").toBe(String(SECOND_FIGHTER));
+  });
+
+  // mutation: sed -i 's/if (will === WILL.runs \&\& slot === instigator)/if (will === WILL.runs)/' src/game/ai/openworld-crime/fight-rules.ts
+  it("goes after the one who began it when he runs, and lets the other go though he would have run too", () => {
+    const run = fightRun(WILL.runs, WILL.runs);
+    runFor(run, 5);
+    const { table } = run.scene.foot;
+    expect(table.mode[0], "the one who began it").toBe(SUBJECT_MODE.fleeing);
+    expect(run.rans.map((word) => word.resident).join(), "the host's word of who ran").toBe(String(FIRST_FIGHTER));
   });
 
   it("does not move on a fight until a cop is near, and lets it run to the warning", () => {

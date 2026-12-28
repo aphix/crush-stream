@@ -19,7 +19,7 @@ import { dressOfLook } from "../present/civilian-dress.ts";
 import { STIMULUS, type CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { blankStrike, felled, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
@@ -72,7 +72,7 @@ class Harness {
   now = 100;
   cars: DeformableCar[] = [];
   /** Where the player on foot stands and how fast he moves, null while he is in a car. */
-  footAt: { x: number; z: number; velocityX: number; velocityZ: number } | null = null;
+  footAt: { x: number; y?: number; z: number; velocityX: number; velocityZ: number } | null = null;
   readonly eye = new LookRay();
   readonly thrown: FigureStrike[] = [];
   readonly strikes: { dirX: number; dirZ: number }[] = [];
@@ -221,7 +221,7 @@ describe("given the open world's course up and a map given", () => {
     let frames = 0;
     harness.director["ports"].mindsAuto = () => frames >= 30 && frames < 60;
     const told: boolean[] = [];
-    const frame = vi.spyOn(OpenWorldMinds.prototype, "frame").mockImplementation((_crowd, _gaze, on) => void told.push(on));
+    const frame = vi.spyOn(OpenWorldMinds.prototype, "frame").mockImplementation((_crowd, _gaze, _eye, on) => void told.push(on));
     try {
       for (; frames < 90; frames++) harness.frame();
     } finally {
@@ -322,6 +322,12 @@ function turnedOnHim(harness: Harness): number {
   return (ints[base + RESIDENT_INT.pathCount]! > 0 ? ints[base + RESIDENT_INT.asideTick]! - FIGHT_TICKS : ints[base + RESIDENT_INT.arriveTick]!) / DECISION_HZ;
 }
 
+/** Friends out together walk side by side, and a punch lands on the nearest: whether no one else is drawn within 3 m of `person`. */
+function walksAlone(harness: Harness, person: number): boolean {
+  const { x, z, shown } = harness.crowd().poses;
+  return shown.every((there, other) => other === person || there === 0 || hypot2(x[other]! - x[person]!, z[other]! - z[person]!) > 3);
+}
+
 /** Whether the crowd's log holds a push of `resident` followed by a walker's bearing. */
 function pushedByWalker(log: Float64Array, resident: number): boolean {
   for (let at = 0; at + 2 * EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.push && log[at + 1] === resident && log[at + EVENT_TRIPLE] === EVENT_KIND.walker) return true;
@@ -331,7 +337,7 @@ function pushedByWalker(log: Float64Array, resident: number): boolean {
 /** The player's punch from a metre short of `resident`'s drawn spot, along +x at her. */
 function punchAt(harness: Harness, resident: number): void {
   const poses = harness.crowd().poses;
-  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.z[resident]!, 1, 0);
+  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.feetY[resident]!, poses.z[resident]!, 1, 0);
 }
 
 describe("given the player on foot in the open world", () => {
@@ -345,6 +351,18 @@ describe("given the player on foot in the open world", () => {
     harness.footAt = null;
     harness.frame();
     expect(harness.crowd().walkers.count, "walkers after he is back in a car").toBe(0);
+  });
+
+  // mutation: sed -i 's/ => y > OFF_THE_STREET \&\& !underARoof/ => y > 99 \&\& !underARoof/' src/game/engine/engine-openworld.ts
+  it("when he hangs 8 m up a ladder over the street, then nobody down there has him for a body: no one steps round him, no car stops for him, no swing reaches him", () => {
+    const harness = hostWithMap();
+    harness.frame();
+    harness.footAt = { x: 5, y: 8, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers with him up the ladder").toBe(0);
+    harness.footAt = { x: 5, y: 1, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers once he is down").toBe(1);
   });
 
   it("when the crowd is a client's, then it has him the same way", () => {
@@ -370,8 +388,9 @@ describe("given the player on foot in the open world", () => {
 
   it("when he punches a drawn civilian a metre ahead, then a push is logged and she plays the hit clip; the third punch inside ten seconds knocks her out: hidden, thrown, the log ending with a knock", () => {
     const harness = hostWithMap();
-    const c = shownOnTheHost(harness);
+    const c = shownOnTheHost(harness, (person) => walksAlone(harness, person));
     const crowd = harness.crowd();
+    eyeNear(harness, crowd.poses.x[c]!, crowd.poses.z[c]!, 1);
     punchAt(harness, c);
     harness.frame();
     expect(crowd.poses.activity[c], "her clip").toBe(ACTIVITY.hit);
@@ -393,6 +412,7 @@ describe("given the player on foot in the open world", () => {
     const harness = hostWithMap();
     shownOnTheHost(harness);
     const { resident: c, ray } = clearShot(harness, 30);
+    eyeNear(harness, ray.eyeX, ray.eyeZ, 0);
     const crowd = harness.crowd();
     const poses = crowd.poses;
     expect(placeMet(map, ray, 250, { index: -1, along: 0 }).along, "control: no building in the way (m)").toBeGreaterThan(31);
@@ -703,6 +723,32 @@ describe("given the hook aimed at the drawn people of the open world", () => {
   });
 });
 
+describe("given a 14-year-old suspect the police take down on the host, the eye near her", () => {
+  // mutation: sed -i 's/^    dressOfRow(poses, strike.guard, look);/    dressOfRow(this.scene.copPoses, strike.guard, look);/' src/game/engine/engine-openworld-law.ts
+  it("when the law throws her down, then the ragdoll wears her drawn clothes and marks and is her age, so she lies as tall as she ran", () => {
+    const harness = hostWithMap(null, true);
+    harness.frame();
+    const crowd = harness.crowd();
+    stepUntilShown(crowd, crowd.crowdSeconds);
+    const suspect = shownResident(crowd);
+    const { poses } = crowd;
+    const x = poses.x[suspect]!;
+    const z = poses.z[suspect]!;
+    poses.age[suspect] = 14;
+    eyeNear(harness, x, z, 1);
+    const law = harness.director["law"]!;
+    vi.spyOn(law["scene"], "takeStrikes").mockReturnValueOnce([felled(suspect, x, 0, z, 0, 1, blankStrike())]);
+    law.throwTakedowns();
+    const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfLook(poses.look[suspect]!, drawn);
+    expect(harness.thrown.length, "ragdolls thrown").toBe(1);
+    expect(harness.thrown[0]!.guard, "the one thrown").toBe(suspect);
+    expect(harness.looks[0]!.shirt, "her shirt").toBe(drawn.shirt);
+    expect(harness.looks[0]!.marks, "her build, years and bruises").toBe(poses.marks[suspect]);
+    expect(harness.looks[0]!.age, "her age").toBe(14);
+  });
+});
+
 describe("given a crowd that has been made and the course is then left, or the seed changes", () => {
   it("when the course is left, then the drawing, the wall hook and the crowd's brain are let go, and the link is gone", () => {
     const harness = hostWithMap();
@@ -755,7 +801,10 @@ describe("given a car on the host driving at a civilian, and a building hit", ()
     expect(crowd.poses.shown[resident], "shown").toBe(0);
     const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfLook(crowd.poses.look[resident]!, drawn);
-    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress is the drawn dummy's").toBe(JSON.stringify(drawn));
+    drawn.marks = crowd.poses.marks[resident]!;
+    drawn.age = crowd.poses.age[resident]!;
+    expect(drawn.marks, "control: her build, years or bruises show on her").not.toBe(0);
+    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress, build, marks and age are the drawn dummy's").toBe(JSON.stringify(drawn));
     expect(harness.looks[0]!.woman, "a woman is thrown a woman").toBe(crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.gender] === GENDER.female);
     const log = harness.director.eventLog();
     let knocked = false;
@@ -1172,7 +1221,7 @@ describe("given a client hearing the host's ambulance through its event log", ()
     const world = knocked();
     expect(world.harness.director.ambulanceState(), "state").toBe(0);
     expect(world.harness.director.ambulanceCar(), "car").toBe(-1);
-    expect(Array.from(world.harness.director["medics"]!.poses.shown), "medics drawn").toEqual([0, 0]);
+    expect(Array.from(world.harness.director["medics"]!.poses.shown), "medics drawn").toEqual([0, 0, 0]);
   });
 
   it("when the host's log says its ambulance is on its way, then the client reads that state and car, and the medics are not out yet", () => {
@@ -1190,11 +1239,11 @@ describe("given a client hearing the host's ambulance through its event log", ()
     heardStage(world, CALLED_CAR, AMBULANCE.coming);
     heardStage(world, CALLED_CAR, AMBULANCE.loading);
     const poses = world.harness.director["medics"]!.poses;
-    expect(Array.from(poses.shown), "medics drawn").toEqual([1, 1]);
+    expect(Array.from(poses.shown), "medics drawn").toEqual([1, 1, 0]);
     expect((poses.x[0]! + poses.x[1]!) / 2, "x they kneel round").toBeCloseTo(lay.x, 4);
     expect((poses.z[0]! + poses.z[1]!) / 2, "z they kneel round").toBeCloseTo(lay.z, 4);
     heardStage(world, CALLED_CAR, AMBULANCE.idle);
-    expect(Array.from(poses.shown), "medics drawn after it left").toEqual([0, 0]);
+    expect(Array.from(poses.shown), "medics drawn after it left").toEqual([0, 0, 0]);
     expect(world.harness.director.ambulanceCar(), "car after it left").toBe(-1);
   });
 
@@ -1348,6 +1397,24 @@ describe("given the open world's stage light following the crowd's clock", () =>
     expect(harness.dayHours.length, "the next game minute calls the stage once").toBe(calls + 1);
     expect(modDay(lastMinutes(harness) - landed), "the light moved on by the game minute, from the skipped hour").toBeGreaterThan(0);
     expect(modDay(lastMinutes(harness) - landed), "the light moved on by the game minute, from the skipped hour").toBeLessThanOrEqual(2);
+  });
+
+  it("when a city opens a game day old, then its clock reads its start hour and its people are out and about; in a new one nobody has got anywhere yet", () => {
+    const arrivedAway = (harness: Harness): number => {
+      const { ints } = harness.crowd().state;
+      const tick = tickAt(harness.director.crowdTime());
+      let away = 0;
+      for (let at = 0; at < ints.length; at += RESIDENT_INT_STRIDE) if (ints[at + RESIDENT_INT.species] === SPECIES.person && ints[at + RESIDENT_INT.place] !== ints[at + RESIDENT_INT.home] && ints[at + RESIDENT_INT.arriveTick]! <= tick) away++;
+      return away;
+    };
+    const fresh = hostWithMap();
+    const lived = hostWithMap();
+    lived.director["ports"].livedSeconds = MINUTES_PER_DAY;
+    for (const harness of [fresh, lived]) for (let at = 0; at < 2; at++) harness.frame();
+    expect(lived.director.crowdTime() - fresh.director.crowdTime(), "a game day of crowd seconds on").toBe(MINUTES_PER_DAY);
+    expect(lived.dayHours.at(-1), "the same hour").toBe(fresh.dayHours.at(-1));
+    expect(arrivedAway(fresh), "control: people somewhere other than home in a new city").toBe(0);
+    expect(arrivedAway(lived), "in one a day old").toBeGreaterThan(10);
   });
 
   it("when a skip is asked with no crowd, or before the crowd has stepped, then nothing is skipped; and after the open world is left and entered again, the new crowd's clock and light are its own", () => {
@@ -1532,13 +1599,14 @@ describe("given the open world's scenery share", () => {
   });
 });
 
-describe("given the open world's director, a free person walking, and a car that meets a wall 4 m to her front right", () => {
+describe("given the open world's director, a free person walking near the eye, and a car that meets a wall 4 m to her front right", () => {
   it("when the hooked wall hit comes, then the gaze the crowd's art draws looks at the crash and her head turns toward it", () => {
     const harness = hostWithMap();
     const resident = shownOnTheHost(harness);
     const poses = harness.crowd().poses;
     const gaze = (harness.director["art"] as { gaze?: CrowdGaze | null }).gaze ?? null;
     expect(gaze, "the art draws the director's gaze").not.toBeNull();
+    eyeNear(harness, poses.x[resident]!, poses.z[resident]!, 10);
     const crash = { x: 0, z: 0 };
     // A crash turns a share of heads (by neuroticism): hit again, half a second apart, until hers turns.
     for (let hit = 0; hit < 10 && gaze!.lookKind[resident] !== STIMULUS.crash; hit++) {

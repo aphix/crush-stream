@@ -1,66 +1,46 @@
 import { ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts";
-import { CAR_DOOR, FAR_SEAT } from "../ai/civilians/civilian-car-door.ts";
+import { CAR_DOOR, FAR_BACK_SEAT } from "../ai/civilians/civilian-car-door.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { ARM, armChannel, CHANNEL, LEG, legChannel, MAIN, OTHER } from "./civilian-anim-channels.ts";
+import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
+import { CLIMB } from "./civilian-anim-clips-climb.ts";
+import { DAILY_CLIPS, tableTalk } from "./civilian-anim-clips-daily.ts";
+import { armPart, BLEND, bothArms, breath, type ClipSpec, hold, IN_LAP, later, legPart, loop, only, PLANTED_THROUGHOUT, seated, SEATED_FOOT_Z, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
-/** A key: seconds into the clip (or its period) and the channel's value then; values ease between keys. */
-type Key = readonly [time: number, value: number];
-/** One channel over time. A track with a `period` repeats it (first and last value equal); `aboveSurface` adds the seat or counter height to a hand's `handY`; `ofFloor`: the keys are shares of a car's floor height (`ActivityPose.floor`). */
-export type TrackSpec = { channel: number; keys: readonly Key[]; period?: number; aboveSurface?: true; ofFloor?: true };
-/**
- * A clip blends in over `blendIn` and out over `blendOut` seconds from the walk or stand it runs on, tracks authored for a main
- * side: the side the partner is on (`side: "partner"`), her right (-x) always (`"right"`), else her dominant one. Channels no track names keep the walk.
- */
-type ClipSpec = { blendIn: number; blendOut: number; side?: "partner" | "right"; tracks: readonly TrackSpec[] };
-
-const keys = (...pairs: number[]): Key[] => {
-  const out: Key[] = [];
-  for (let at = 0; at < pairs.length; at += 2) out.push([pairs[at]!, pairs[at + 1]!]);
-  return out;
-};
-const track = (channel: number, ...pairs: number[]): TrackSpec => ({ channel, keys: keys(...pairs) });
-const hold = (channel: number, value: number): TrackSpec => track(channel, 0, value);
-/** `spec` played `seconds` later (sooner when negative: what is over by then is where it left off). */
-const later = (seconds: number, spec: TrackSpec): TrackSpec => ({ ...spec, keys: spec.keys.map(([time, value]): Key => [time + seconds, value]) });
-const loop = (channel: number, period: number, ...pairs: number[]): TrackSpec => ({ channel, period, keys: keys(...pairs) });
-const arm = (group: number, field: keyof typeof ARM): number => armChannel(group, ARM[field]);
-const leg = (group: number, field: keyof typeof LEG): number => legChannel(group, LEG[field]);
-const bothArms = (field: keyof typeof ARM, make: (channel: number) => TrackSpec): TrackSpec[] => [make(arm(MAIN, field)), make(arm(OTHER, field))];
-
-/** A seated civilian's feet (m ahead of the hips, main side then other), her back, and the arms (rad: the guards' seated ones) her hands go to and come from her thighs by (`lap`). */
-const SEATED_FOOT_Z = [0.3, 0.26] as const;
-const SEATED_PITCH = 0.05;
 /** How much of the way her head turns toward a partner while she sits. */
 const SEATED_LOOK = 0.7;
-const LAP_SWING = -0.35;
-const LAP_ELBOW = -0.9;
+const [LAP_SWING, , , LAP_ELBOW] = IN_LAP;
 /** The elbow's bend a walking arm rests at (`walkStance`). */
 const ARM_REST_ELBOW = -0.2;
 
-/** The seated body every sit clip holds: the pelvis on the seat, the feet on the floor, the hands in the lap. */
-const seated = (): TrackSpec[] => [
-  hold(CHANNEL.seat, 1),
-  hold(CHANNEL.plant, 1),
-  hold(leg(MAIN, "footZ"), SEATED_FOOT_Z[0]),
-  hold(leg(OTHER, "footZ"), SEATED_FOOT_Z[1]),
-];
+/** The foot of `group`, `ahead` m ahead of the hips, goes back under the seat onto its toes from `from` to `until` s of every `period`. */
+const tuckedFoot = (group: number, ahead: number, period: number, from: number, until: number): TrackSpec[] => {
+  const steps = [0, 0, from, 0, from + 0.25, 0.035, from + 0.5, 0, until, 0, until + 0.25, 0.035, until + 0.5, 0, period, 0];
+  return [
+    loop(legPart(group, "footZ"), period, 0, ahead, from, ahead, from + 0.5, ahead - 0.2, until, ahead - 0.2, until + 0.5, ahead, period, ahead),
+    loop(legPart(group, "raise"), period, ...steps),
+    loop(legPart(group, "turnedOver"), period, 0, 0, from, 0, from + 0.5, 0.5, until, 0.5, until + 0.5, 0, period, 0),
+  ];
+};
 
-const lapArms = (): TrackSpec[] => [hold(CHANNEL.lap, 1), ...bothArms("swing", (channel) => hold(channel, LAP_SWING)), ...bothArms("elbow", (channel) => hold(channel, LAP_ELBOW))];
+const lapArms = (): TrackSpec[] => [...bothArms("lap", (channel) => hold(channel, 1)), ...bothArms("swing", (channel) => hold(channel, LAP_SWING)), ...bothArms("elbow", (channel) => hold(channel, LAP_ELBOW))];
 
+/** She pays with one hand and takes what she bought with the one that holds things. */
 const BUY: ClipSpec = {
-  blendIn: 0.3,
+  blendIn: BLEND.usual,
   blendOut: 0.35,
+  side: "right",
+  stands: true,
   tracks: [
-    track(arm(MAIN, "hand"), 0, 0, 0.35, 0, 0.85, 1, 1.4, 1, 1.85, 0),
-    hold(arm(MAIN, "handZ"), 0.5),
-    { ...hold(arm(MAIN, "handY"), 0.08), aboveSurface: true },
-    track(arm(OTHER, "hand"), 0, 0, 2.05, 0, 2.5, 1, 2.85, 1, 3.2, 0),
-    hold(arm(OTHER, "handZ"), 0.46),
-    { ...hold(arm(OTHER, "handY"), 0.14), aboveSurface: true },
-    hold(arm(MAIN, "swing"), -0.15),
-    hold(arm(MAIN, "elbow"), -0.5),
-    hold(arm(OTHER, "swing"), -0.1),
-    hold(arm(OTHER, "elbow"), -0.4),
+    track(armPart(MAIN, "hand"), 0, 0, 0.35, 0, 0.85, 1, 1.4, 1, 1.85, 0),
+    hold(armPart(MAIN, "handZ"), 0.5),
+    { ...hold(armPart(MAIN, "handY"), 0.08), aboveSurface: true },
+    track(armPart(OTHER, "hand"), 0, 0, 2.05, 0, 2.5, 1, 2.85, 1, 3.2, 0),
+    hold(armPart(OTHER, "handZ"), 0.46),
+    { ...hold(armPart(OTHER, "handY"), 0.14), aboveSurface: true },
+    hold(armPart(MAIN, "swing"), -0.15),
+    hold(armPart(MAIN, "elbow"), -0.5),
+    hold(armPart(OTHER, "swing"), -0.1),
+    hold(armPart(OTHER, "elbow"), -0.4),
     track(CHANNEL.torsoPitch, 0, 0, 0.5, 0.1, 1, 0.14, 1.6, 0.06, 2.3, 0.12, 2.7, 0.1, 3.2, 0),
     track(CHANNEL.headPitch, 0, 0, 0.5, 0.25, 1.6, 0.1, 2.5, 0.3, 3, 0.12),
   ],
@@ -68,11 +48,12 @@ const BUY: ClipSpec = {
 
 const DOOR: ClipSpec = {
   blendIn: 0.25,
-  blendOut: 0.4,
+  blendOut: BLEND.gentle,
+  stands: true,
   tracks: [
-    track(arm(MAIN, "hand"), 0, 0, 0.3, 0, 0.65, 1, 1.2, 1, 1.55, 0),
-    track(arm(MAIN, "handZ"), 0, 0.5, 0.65, 0.5, 0.9, 0.62),
-    hold(arm(MAIN, "handY"), 1),
+    track(armPart(MAIN, "hand"), 0, 0, 0.3, 0, 0.65, 1, 1.2, 1, 1.55, 0),
+    track(armPart(MAIN, "handZ"), 0, 0.5, 0.65, 0.5, 0.9, 0.62),
+    hold(armPart(MAIN, "handY"), 1),
     track(CHANNEL.torsoPitch, 0, 0, 0.65, 0.08, 0.9, 0.16, 1.3, 0.06, 1.8, 0),
     track(CHANNEL.torsoTwist, 0, 0, 0.9, -0.12, 1.8, 0),
   ],
@@ -84,14 +65,21 @@ const SIT_DOWN: ClipSpec = {
   tracks: [
     track(CHANNEL.seat, 0, 0, 0.2, 0, 1, 1),
     track(CHANNEL.plant, 0, 0, 0.2, 1),
-    track(leg(MAIN, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[0]),
-    track(leg(OTHER, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[1]),
-    track(CHANNEL.torsoPitch, 0, 0, 0.3, 0.06, 0.55, 0.32, 1, SEATED_PITCH),
-    track(CHANNEL.headPitch, 0, 0, 0.55, 0.15, 1, 0),
+    // A step ahead with each foot, and the back bent well forward as the hips go down and back onto the seat: the weight stays over the feet till it is on the seat.
+    ...only("floor", [
+      track(legPart(MAIN, "footZ"), 0, 0, 0.12, 0, 0.42, SEATED_FOOT_Z[0]),
+      track(legPart(MAIN, "raise"), 0, 0, 0.12, 0, 0.27, 0.05, 0.42, 0),
+      track(legPart(OTHER, "footZ"), 0, 0, 0.36, 0, 0.7, SEATED_FOOT_Z[1]),
+      track(legPart(OTHER, "raise"), 0, 0, 0.36, 0, 0.52, 0.05, 0.7, 0),
+    ]),
+    // On a stoop's steps the feet go down to a lower tread only as the hips do: sooner, the leg does not reach it.
+    ...only("steps", [track(legPart(MAIN, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[0]), track(legPart(OTHER, "footZ"), 0, 0, 0.2, 0, 1, SEATED_FOOT_Z[1])]),
+    track(CHANNEL.torsoPitch, 0, 0, 0.25, 0.14, 0.65, 0.58, 0.85, 0.44, 1.1, SEATED_PITCH - 0.03, 1.2, SEATED_PITCH),
+    track(CHANNEL.headPitch, 0, 0, 0.3, 0.25, 0.65, -0.2, 0.9, -0.15, 1.2, 0),
     track(CHANNEL.lookAtPartner, 0, 0, 1, SEATED_LOOK),
-    track(CHANNEL.lap, 0, 0, 0.5, 0, 1, 1),
-    ...bothArms("swing", (channel) => track(channel, 0, 0, 0.5, -0.2, 1, LAP_SWING)),
-    ...bothArms("elbow", (channel) => track(channel, 0, ARM_REST_ELBOW, 1, LAP_ELBOW)),
+    ...bothArms("lap", (channel) => track(channel, 0, 0, 0.4, 0, 0.8, 1)),
+    ...bothArms("swing", (channel) => track(channel, 0, 0, 0.5, -0.45, 1, LAP_SWING)),
+    ...bothArms("elbow", (channel) => track(channel, 0, ARM_REST_ELBOW, 0.5, -0.4, 1, LAP_ELBOW)),
   ],
 };
 
@@ -101,10 +89,16 @@ const SIT: ClipSpec = {
   tracks: [
     ...seated(),
     ...lapArms(),
-    loop(CHANNEL.torsoPitch, 9, 0, SEATED_PITCH, 4, SEATED_PITCH, 5, 0.1, 7, 0.1, 8, SEATED_PITCH, 9, SEATED_PITCH),
+    // She sits back, sits up and leans in by turns, her weight on one side and the other, and tucks a foot under the seat a while.
+    loop(CHANNEL.torsoPitch, 26, 0, SEATED_PITCH, 5, SEATED_PITCH, 6.4, -0.07, 13, -0.07, 14.4, 0.17, 20, 0.17, 21.4, SEATED_PITCH, 26, SEATED_PITCH),
+    loop(CHANNEL.torsoRoll, 26, 0, 0, 5, 0, 6.6, 0.07, 13, 0.07, 14.6, -0.06, 20, -0.06, 21.6, 0, 26, 0),
+    loop(CHANNEL.torsoTwist, 19, 0, 0, 6, 0, 7.5, 0.12, 12, 0.12, 13.5, 0, 19, 0),
+    ...tuckedFoot(OTHER, SEATED_FOOT_Z[1], 31, 8, 21),
+    ...tableTalk(),
     loop(CHANNEL.headYaw, 7, 0, 0, 1.5, 0, 2.2, 0.3, 3.4, 0.3, 4.2, -0.2, 5.4, -0.2, 6.2, 0, 7, 0),
     loop(CHANNEL.headPitch, 5, 0, 0, 2, 0.08, 3, 0.08, 5, 0),
     hold(CHANNEL.lookAtPartner, SEATED_LOOK),
+    ...breath(),
   ],
 };
 
@@ -112,14 +106,20 @@ const STAND_UP: ClipSpec = {
   blendIn: 0,
   blendOut: 0.25,
   tracks: [
-    track(CHANNEL.seat, 0, 1, 0.25, 1, 0.85, 0),
+    track(CHANNEL.seat, 0, 1, 0.28, 1, 0.9, 0),
     hold(CHANNEL.plant, 1),
-    track(leg(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.25, SEATED_FOOT_Z[0], 0.85, 0),
-    track(leg(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.25, SEATED_FOOT_Z[1], 0.85, 0),
-    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.25, 0.2, 0.7, 0.18, 1.1, 0),
-    track(CHANNEL.headPitch, 0, 0, 0.3, 0.1, 0.8, 0),
+    // The feet are drawn in under her one after the other, then the back comes well forward over them as the hips leave the seat: sooner, a stout man's belly meets his knees.
+    ...only("floor", [
+      track(legPart(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.26, 0.13, 0.6, 0.13, 0.98, 0),
+      track(legPart(MAIN, "raise"), 0, 0, 0.13, 0.03, 0.26, 0),
+      track(legPart(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.1, SEATED_FOOT_Z[1], 0.36, 0.13, 0.6, 0.13, 0.98, 0),
+      track(legPart(OTHER, "raise"), 0, 0, 0.1, 0, 0.23, 0.03, 0.36, 0),
+    ]),
+    ...only("steps", [track(legPart(MAIN, "footZ"), 0, SEATED_FOOT_Z[0], 0.28, SEATED_FOOT_Z[0], 0.9, 0), track(legPart(OTHER, "footZ"), 0, SEATED_FOOT_Z[1], 0.28, SEATED_FOOT_Z[1], 0.9, 0)]),
+    track(CHANNEL.torsoPitch, 0, SEATED_PITCH, 0.2, 0.1, 0.5, 0.52, 0.7, 0.4, 1.1, 0),
+    track(CHANNEL.headPitch, 0, 0, 0.34, -0.25, 0.7, -0.12, 1.1, 0),
     track(CHANNEL.lookAtPartner, 0, SEATED_LOOK, 0.4, 0),
-    track(CHANNEL.lap, 0, 1, 0.3, 1, 0.75, 0),
+    ...bothArms("lap", (channel) => track(channel, 0, 1, 0.3, 1, 0.75, 0)),
     // Hands stay in the lap while the hips are low: an arm let hang beside her hangs into the step she rises from.
     ...bothArms("swing", (channel) => track(channel, 0, LAP_SWING, 0.6, LAP_SWING, 0.9, -0.1, 1.1, 0)),
     ...bothArms("elbow", (channel) => track(channel, 0, LAP_ELBOW, 0.6, LAP_ELBOW, 0.9, -0.4, 1.1, ARM_REST_ELBOW)),
@@ -133,19 +133,21 @@ const SIT_STEPS: ClipSpec = {
   blendOut: 0,
   tracks: [
     ...seated(),
-    loop(CHANNEL.lap, 12, 0, 1, 2, 1, 3.5, 0, 10, 0, 11, 1, 12, 1),
+    loop(CHANNEL.torsoRoll, 17, 0, 0, 3, 0, 5, 0.06, 9, 0.06, 11, -0.05, 15, -0.05, 17, 0),
+    ...bothArms("lap", (channel) => loop(channel, 12, 0, 1, 2, 1, 3.5, 0, 10, 0, 11, 1, 12, 1)),
     loop(CHANNEL.torsoPitch, 12, 0, SEATED_PITCH, 2, SEATED_PITCH, 3.5, 0.38, 10, 0.38, 11, SEATED_PITCH, 12, SEATED_PITCH),
     ...bothArms("swing", (channel) => loop(channel, 12, 0, LAP_SWING, 2, LAP_SWING, 3.5, LEANING_ARM_SWING, 10, LEANING_ARM_SWING, 11, LAP_SWING, 12, LAP_SWING)),
     ...bothArms("elbow", (channel) => loop(channel, 12, 0, LAP_ELBOW, 2, LAP_ELBOW, 3.5, LEANING_ARM_ELBOW, 10, LEANING_ARM_ELBOW, 11, LAP_ELBOW, 12, LAP_ELBOW)),
     loop(CHANNEL.headPitch, 12, 0, 0, 3.5, -0.2, 10, -0.2, 11, 0, 12, 0),
     loop(CHANNEL.headYaw, 9, 0, 0, 2, 0, 3, 0.3, 5, 0.3, 6, -0.2, 7.5, -0.2, 8.5, 0, 9, 0),
     hold(CHANNEL.lookAtPartner, SEATED_LOOK),
+    ...breath(),
   ],
 };
 
 const BUMP: ClipSpec = {
   blendIn: 0.06,
-  blendOut: 0.3,
+  blendOut: BLEND.usual,
   side: "partner",
   tracks: [
     track(CHANNEL.torsoPitch, 0, 0, 0.12, -0.18, 0.4, 0.08, 0.7, 0),
@@ -154,15 +156,15 @@ const BUMP: ClipSpec = {
     track(CHANNEL.pelvisSide, 0, 0, 0.12, -0.1, 0.45, -0.04, 0.7, 0),
     track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.06, 0.7, 0),
     track(CHANNEL.headYaw, 0, 0, 0.12, 0.45, 0.45, 0.3, 0.7, 0),
-    track(arm(MAIN, "swing"), 0, 0, 0.12, -1, 0.45, -0.4, 0.7, -0.1),
-    track(arm(MAIN, "out"), 0, 0.05, 0.12, 0.6, 0.45, 0.3, 0.7, 0.05),
-    track(arm(MAIN, "elbow"), 0, ARM_REST_ELBOW, 0.12, -0.5, 0.45, -0.6, 0.7, ARM_REST_ELBOW),
-    track(arm(OTHER, "swing"), 0, 0, 0.12, -0.4, 0.45, -0.2, 0.7, 0),
-    track(arm(OTHER, "out"), 0, 0.05, 0.12, 0.9, 0.45, 0.3, 0.7, 0.05),
-    track(arm(OTHER, "elbow"), 0, ARM_REST_ELBOW, 0.12, -0.3, 0.7, ARM_REST_ELBOW),
-    track(leg(MAIN, "swing"), 0, 0, 0.12, -0.45, 0.4, -0.1, 0.7, 0),
-    track(leg(MAIN, "knee"), 0, 0, 0.12, 0.5, 0.4, 0.1, 0.7, 0),
-    track(leg(OTHER, "swing"), 0, 0, 0.12, 0.3, 0.7, 0),
+    track(armPart(MAIN, "swing"), 0, 0, 0.12, -1, 0.45, -0.4, 0.7, -0.1),
+    track(armPart(MAIN, "out"), 0, 0.05, 0.12, 0.6, 0.45, 0.3, 0.7, 0.05),
+    track(armPart(MAIN, "elbow"), 0, ARM_REST_ELBOW, 0.12, -0.5, 0.45, -0.6, 0.7, ARM_REST_ELBOW),
+    track(armPart(OTHER, "swing"), 0, 0, 0.12, -0.4, 0.45, -0.2, 0.7, 0),
+    track(armPart(OTHER, "out"), 0, 0.05, 0.12, 0.9, 0.45, 0.3, 0.7, 0.05),
+    track(armPart(OTHER, "elbow"), 0, ARM_REST_ELBOW, 0.12, -0.3, 0.7, ARM_REST_ELBOW),
+    track(legPart(MAIN, "swing"), 0, 0, 0.12, -0.45, 0.4, -0.1, 0.7, 0),
+    track(legPart(MAIN, "knee"), 0, 0, 0.12, 0.5, 0.4, 0.1, 0.7, 0),
+    track(legPart(OTHER, "swing"), 0, 0, 0.12, 0.3, 0.7, 0),
   ],
 };
 
@@ -173,21 +175,21 @@ const SWING: ClipSpec = {
   blendOut: 0.2,
   side: "partner",
   tracks: [
-    track(arm(MAIN, "hand"), 0, 0, 0.2, 0, 0.3, 1, 0.42, 1, 0.55, 0),
-    hold(arm(MAIN, "handZ"), 0.95),
-    hold(arm(MAIN, "handY"), 1.47),
-    track(arm(MAIN, "swing"), 0, FIST_GUARD_SWING, 0.18, 0.35, 0.6, FIST_GUARD_SWING),
-    track(arm(MAIN, "elbow"), 0, FIST_GUARD_ELBOW, 0.18, -1.9, 0.6, FIST_GUARD_ELBOW),
-    track(arm(OTHER, "swing"), 0, -1.1, 0.3, -1.2, 0.6, -1.1),
-    hold(arm(OTHER, "elbow"), -2.1),
+    track(armPart(MAIN, "hand"), 0, 0, 0.2, 0, 0.3, 1, 0.42, 1, 0.55, 0),
+    hold(armPart(MAIN, "handZ"), 0.95),
+    hold(armPart(MAIN, "handY"), 1.47),
+    track(armPart(MAIN, "swing"), 0, FIST_GUARD_SWING, 0.18, 0.35, 0.6, FIST_GUARD_SWING),
+    track(armPart(MAIN, "elbow"), 0, FIST_GUARD_ELBOW, 0.18, -1.9, 0.6, FIST_GUARD_ELBOW),
+    track(armPart(OTHER, "swing"), 0, -1.1, 0.3, -1.2, 0.6, -1.1),
+    hold(armPart(OTHER, "elbow"), -2.1),
     track(CHANNEL.torsoTwist, 0, 0, 0.18, 0.5, 0.3, -0.55, 0.6, 0.1),
     track(CHANNEL.pelvisForward, 0, 0, 0.18, -0.04, 0.3, 0.14, 0.6, 0),
     track(CHANNEL.torsoPitch, 0, 0.06, 0.3, 0.16, 0.6, 0.06),
     hold(CHANNEL.headPitch, 0.1),
     track(CHANNEL.plant, 0, 0, 0.1, 1),
     hold(CHANNEL.pelvisDrop, 0.05),
-    hold(leg(MAIN, "footZ"), -0.18),
-    hold(leg(OTHER, "footZ"), 0.22),
+    hold(legPart(MAIN, "footZ"), -0.18),
+    hold(legPart(OTHER, "footZ"), 0.22),
   ],
 };
 
@@ -203,20 +205,14 @@ const BLOCK: ClipSpec = {
     hold(CHANNEL.headPitch, 0.25),
     hold(CHANNEL.pelvisDrop, 0.06),
     hold(CHANNEL.plant, 1),
-    hold(leg(MAIN, "footZ"), -0.16),
-    hold(leg(OTHER, "footZ"), 0.2),
+    hold(legPart(MAIN, "footZ"), -0.16),
+    hold(legPart(OTHER, "footZ"), 0.2),
   ],
 };
 
-/**
- * `plant` so far past 1 (`solveLegs` caps it) that the feet are planted from the first frame of a clip's blend to the last, however little of the clip that frame holds: planted by the blend's own share, the hips sink faster
- * than the legs bend and the shoes go through the floor; let go while the clip still runs, a walker's feet jump to her stride in a frame (`PoseSmoothing` eases only what a change of clip does).
- */
-const PLANTED_THROUGHOUT = 1e9;
-
 const HIT: ClipSpec = {
   blendIn: 0.04,
-  blendOut: 0.4,
+  blendOut: BLEND.gentle,
   side: "partner",
   tracks: [
     track(CHANNEL.headYaw, 0, 0, 0.1, -0.8, 0.45, -0.665, 0.9, 0),
@@ -227,47 +223,17 @@ const HIT: ClipSpec = {
     track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.1, 0.5, -0.015, 0.9, 0),
     track(CHANNEL.pelvisDrop, 0, 0, 0.12, 0.04, 0.5, 0.035, 0.9, 0),
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
-    track(leg(MAIN, "footZ"), 0, 0, 0.12, -0.15, 0.9, 0),
-    track(leg(OTHER, "footZ"), 0, 0, 0.12, 0.12, 0.9, 0),
-    track(arm(MAIN, "hand"), 0, 0, 0.15, 0, 0.4, 1, 0.75, 1, 0.9, 0),
-    hold(arm(MAIN, "handZ"), 0.415),
-    hold(arm(MAIN, "handY"), 1.515),
-    hold(arm(MAIN, "handOut"), 0.095),
-    track(arm(MAIN, "swing"), 0, 0, 0.1, -0.4, 0.35, -1),
-    track(arm(MAIN, "out"), 0, 0.05, 0.1, 0.8, 0.35, 0.2),
-    track(arm(MAIN, "elbow"), 0, ARM_REST_ELBOW, 0.35, -1.2),
-    track(arm(OTHER, "swing"), 0, 0, 0.1, 0.5, 0.5, 0.1, 0.9, 0),
-    track(arm(OTHER, "out"), 0, 0.05, 0.1, 0.9, 0.5, 0.2, 0.9, 0.05),
-  ],
-};
-
-const TALK: ClipSpec = {
-  blendIn: 0.3,
-  blendOut: 0.4,
-  tracks: [
-    loop(arm(MAIN, "elbow"), 3.4, 0, ARM_REST_ELBOW, 0.7, ARM_REST_ELBOW, 1.2, -1.5, 1.6, -1.1, 2, -1.5, 2.5, -1.5, 3, ARM_REST_ELBOW, 3.4, ARM_REST_ELBOW),
-    loop(arm(MAIN, "swing"), 3.4, 0, 0, 0.7, 0, 1.2, -0.75, 1.6, -0.9, 2, -0.75, 2.5, -0.7, 3, 0, 3.4, 0),
-    loop(arm(MAIN, "out"), 3.4, 0, 0.05, 1.2, 0.4, 2, 0.4, 3, 0.05, 3.4, 0.05),
-    loop(arm(OTHER, "elbow"), 4.7, 0, ARM_REST_ELBOW, 1.5, ARM_REST_ELBOW, 2, -1.3, 2.5, -1, 3.1, -1.3, 3.6, ARM_REST_ELBOW, 4.7, ARM_REST_ELBOW),
-    loop(arm(OTHER, "swing"), 4.7, 0, 0, 1.5, 0, 2, -0.6, 2.5, -0.8, 3.1, -0.6, 3.6, 0, 4.7, 0),
-    loop(CHANNEL.headPitch, 2.6, 0, 0, 0.5, 0.12, 1, -0.02, 1.5, 0.1, 2.6, 0),
-    loop(CHANNEL.torsoPitch, 5.1, 0, 0, 2, 0.05, 5.1, 0),
-    hold(CHANNEL.lookAtPartner, 0.9),
-  ],
-};
-
-const IDLE: ClipSpec = {
-  blendIn: 0.3,
-  blendOut: 0.4,
-  tracks: [
-    loop(CHANNEL.pelvisSide, 7.3, 0, 0, 2, 0.02, 3.5, 0.02, 5.3, -0.015, 7.3, 0),
-    loop(CHANNEL.torsoRoll, 7.3, 0, 0, 2, -0.04, 3.5, -0.04, 5.3, 0.03, 7.3, 0),
-    loop(leg(OTHER, "knee"), 7.3, 0, 0, 2, 0.12, 3.5, 0.12, 5.3, 0, 7.3, 0),
-    loop(CHANNEL.headYaw, 8.9, 0, 0, 2, 0, 2.8, 0.5, 4.2, 0.5, 5, -0.35, 6.2, -0.35, 7, 0, 8.9, 0),
-    loop(CHANNEL.headPitch, 6.1, 0, 0, 3, 0.06, 6.1, 0),
-    loop(arm(MAIN, "hand"), 14, 0, 0, 9, 0, 10, 1, 11.5, 1, 12.5, 0, 14, 0),
-    hold(arm(MAIN, "handZ"), 0.1),
-    hold(arm(MAIN, "handY"), 1.66),
+    track(legPart(MAIN, "footZ"), 0, 0, 0.12, -0.15, 0.9, 0),
+    track(legPart(OTHER, "footZ"), 0, 0, 0.12, 0.12, 0.9, 0),
+    track(armPart(MAIN, "hand"), 0, 0, 0.15, 0, 0.4, 1, 0.75, 1, 0.9, 0),
+    hold(armPart(MAIN, "handZ"), 0.415),
+    hold(armPart(MAIN, "handY"), 1.515),
+    hold(armPart(MAIN, "handOut"), 0.095),
+    track(armPart(MAIN, "swing"), 0, 0, 0.1, -0.4, 0.35, -1),
+    track(armPart(MAIN, "out"), 0, 0.05, 0.1, 0.8, 0.35, 0.2),
+    track(armPart(MAIN, "elbow"), 0, ARM_REST_ELBOW, 0.35, -1.2),
+    track(armPart(OTHER, "swing"), 0, 0, 0.1, 0.5, 0.5, 0.1, 0.9, 0),
+    track(armPart(OTHER, "out"), 0, 0.05, 0.1, 0.9, 0.5, 0.2, 0.9, 0.05),
   ],
 };
 
@@ -294,10 +260,10 @@ const cuffedArms = (): TrackSpec[] => [
 
 /** One arm taken behind her back from hanging, starting at `from` s: swung back first so the hand clears the thigh, then turned in and bent. */
 const armCuffedFrom = (group: number, from: number): TrackSpec[] => [
-  track(arm(group, "swing"), 0, 0, from, 0, from + 0.3, CUFFED_SWING),
-  track(arm(group, "out"), 0, ARM_REST_OUT, from, ARM_REST_OUT, from + 0.3, CUFFED_OUT),
-  track(arm(group, "twist"), 0, 0, from + 0.2, 0, from + 0.55, CUFFED_TWIST),
-  track(arm(group, "elbow"), 0, 0, from + 0.2, 0, from + 0.55, CUFFED_ELBOW),
+  track(armPart(group, "swing"), 0, 0, from, 0, from + 0.3, CUFFED_SWING),
+  track(armPart(group, "out"), 0, ARM_REST_OUT, from, ARM_REST_OUT, from + 0.3, CUFFED_OUT),
+  track(armPart(group, "twist"), 0, 0, from + 0.2, 0, from + 0.55, CUFFED_TWIST),
+  track(armPart(group, "elbow"), 0, 0, from + 0.2, 0, from + 0.55, CUFFED_ELBOW),
 ];
 
 const CUFFING: ClipSpec = {
@@ -308,19 +274,34 @@ const CUFFING: ClipSpec = {
 
 const CUFFED: ClipSpec = {
   blendIn: 0,
-  blendOut: 0.3,
+  blendOut: BLEND.usual,
   tracks: [...cuffedArms(), hold(CHANNEL.headPitch, CUFFED_HEAD), loop(CHANNEL.headYaw, 6.4, 0, 0, 2, 0, 2.8, 0.25, 4, 0.25, 4.8, 0, 6.4, 0)],
+};
+
+/** Before a cop: both hands up beside her head, open to him, the head a little down, a look at him. */
+const HANDS_UP: ClipSpec = {
+  blendIn: 0.35,
+  blendOut: BLEND.usual,
+  stands: true,
+  tracks: [
+    ...bothArms("hand", (channel) => hold(channel, 1)),
+    ...bothArms("handOut", (channel) => hold(channel, 0.3)),
+    ...bothArms("handY", (channel) => loop(channel, 3.4, 0, 1.6, 1.7, 1.57, 3.4, 1.6)),
+    ...bothArms("handZ", (channel) => hold(channel, 0.2)),
+    hold(CHANNEL.headPitch, 0.12),
+    ...breath(),
+  ],
 };
 
 /** The cop behind her works the cuffs: both hands on her wrists, his main one turning them. */
 const ARRESTING: ClipSpec = {
   blendIn: 0.25,
-  blendOut: 0.3,
+  blendOut: BLEND.usual,
   tracks: [
     ...bothArms("hand", (channel) => track(channel, 0, 0, 0.1, 0, 0.45, 1)),
     ...bothArms("handZ", (channel) => hold(channel, ARREST.cuffBehind + CUFFED_WRIST.z)),
-    track(arm(MAIN, "handY"), 0, CUFFED_WRIST.y, 0.6, CUFFED_WRIST.y, 0.8, CUFFED_WRIST.y - 0.03, 1, CUFFED_WRIST.y + 0.02, 1.2, CUFFED_WRIST.y),
-    hold(arm(OTHER, "handY"), CUFFED_WRIST.y),
+    track(armPart(MAIN, "handY"), 0, CUFFED_WRIST.y, 0.6, CUFFED_WRIST.y, 0.8, CUFFED_WRIST.y - 0.03, 1, CUFFED_WRIST.y + 0.02, 1.2, CUFFED_WRIST.y),
+    hold(armPart(OTHER, "handY"), CUFFED_WRIST.y),
     track(CHANNEL.torsoPitch, 0, 0, 0.45, 0.15),
     track(CHANNEL.headPitch, 0, 0, 0.45, 0.4),
   ],
@@ -328,13 +309,13 @@ const ARRESTING: ClipSpec = {
 
 /** The cop walks her off: his right hand on the back of her left upper arm, a glance at her now and then. */
 const ESCORTING: ClipSpec = {
-  blendIn: 0.4,
-  blendOut: 0.3,
+  blendIn: BLEND.gentle,
+  blendOut: BLEND.usual,
   side: "right",
   tracks: [
-    hold(arm(MAIN, "hand"), 1),
-    hold(arm(MAIN, "handZ"), ARREST.escortAhead + CUFFED_GRIP.z),
-    hold(arm(MAIN, "handY"), CUFFED_GRIP.y),
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handZ"), ARREST.escortAhead + CUFFED_GRIP.z),
+    hold(armPart(MAIN, "handY"), CUFFED_GRIP.y),
     loop(CHANNEL.headYaw, 5.2, 0, 0.15, 2, 0.15, 2.6, 0.45, 3.6, 0.45, 4.2, 0.15, 5.2, 0.15),
   ],
 };
@@ -342,6 +323,8 @@ const ESCORTING: ClipSpec = {
 /** Seated, she has stepped `SEAT_FORWARD` toward the car and `SEAT_ASIDE` to her left of the door spot, turned `TURN_TO_FRONT` to face the car's nose. */
 const SEAT_FORWARD = CAR_DOOR.outFromSeat;
 const SEAT_ASIDE = DRIVER_SIDE * CAR_DOOR.behindSeat;
+/** Along the car to the far back seat of a patrol car. */
+const BENCH_ASIDE = SEAT_ASIDE - DRIVER_SIDE * FAR_BACK_SEAT.behind;
 const TURN_TO_FRONT = DRIVER_SIDE * (Math.PI / 2);
 /** While the door swings and stands open she keeps to the car's rear of her spot. */
 const BEHIND_DOOR = -DRIVER_SIDE * CAR_DOOR.behindDoor;
@@ -362,16 +345,16 @@ const TO_HANDLE = DRIVER_SIDE * 0.8;
 /** She leans this far (rad) to the outer handle: the hatchback's is the lowest and furthest from her spot. */
 const HANDLE_LEAN = 0.2;
 /** How high a foot is lifted: its keys in shares of the car's cabin floor's height, 1 standing on it. It crosses the sill at 1: on every body the floor, up to 0.36 m out from the seat, is 5 to 10 cm higher than the sill beside it. */
-const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(leg(group, "raise"), ...pairs), ofFloor: true });
+const liftTrack = (group: number, ...pairs: number[]): TrackSpec => ({ ...track(legPart(group, "raise"), ...pairs), ofFloor: true });
 
 /** Onto the seat from her feet by the open door, on `CAR_IN`'s clock: the right foot in over the sill, down, the left foot after it. */
 const stepIn = (): TrackSpec[] => [
   track(CHANNEL.seat, 0, 0, 1.14, 0, 2.05, 1),
   hold(CHANNEL.plant, 1),
-  track(leg(MAIN, "footZ"), 0, 0, 0.85, 0, 1.28, CAR_DOOR.footAhead),
+  track(legPart(MAIN, "footZ"), 0, 0, 0.85, 0, 1.28, CAR_DOOR.footAhead),
   liftTrack(MAIN, 0, 0, 0.83, 0, 1.13, 1),
-  track(leg(OTHER, "footZ"), 0, 0, 1.17, 0, 1.59, 0.67, 1.79, CAR_DOOR.footAhead),
-  track(leg(OTHER, "out"), 0, 0, 1.17, 0, 1.59, 0.1, 1.79, 0),
+  track(legPart(OTHER, "footZ"), 0, 0, 1.17, 0, 1.59, 0.67, 1.79, CAR_DOOR.footAhead),
+  track(legPart(OTHER, "out"), 0, 0, 1.17, 0, 1.59, 0.1, 1.79, 0),
   liftTrack(OTHER, 0, 0, 1.17, 0, 1.44, 1),
 ];
 
@@ -379,11 +362,11 @@ const stepIn = (): TrackSpec[] => [
 const stepOut = (): TrackSpec[] => [
   track(CHANNEL.seat, 0, 1, 0.8, 1, 1.5, 0),
   hold(CHANNEL.plant, 1),
-  track(leg(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.85, CAR_DOOR.footAhead, 1.01, 0.66, 1.38, 0),
-  track(leg(OTHER, "out"), 0, 0, 0.85, 0, 1.01, 0.11, 1.38, 0),
+  track(legPart(OTHER, "footZ"), 0, CAR_DOOR.footAhead, 0.85, CAR_DOOR.footAhead, 1.01, 0.66, 1.38, 0),
+  track(legPart(OTHER, "out"), 0, 0, 0.85, 0, 1.01, 0.11, 1.38, 0),
   liftTrack(OTHER, 0, 1, 1.12, 1, 1.38, 0),
-  track(leg(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.16, CAR_DOOR.footAhead, 1.33, 0.59, 1.75, 0),
-  track(leg(MAIN, "out"), 0, 0, 1.16, 0, 1.33, 0.47, 1.75, 0),
+  track(legPart(MAIN, "footZ"), 0, CAR_DOOR.footAhead, 1.16, CAR_DOOR.footAhead, 1.33, 0.59, 1.75, 0),
+  track(legPart(MAIN, "out"), 0, 0, 1.16, 0, 1.33, 0.47, 1.75, 0),
   liftTrack(MAIN, 0, 1, 1.47, 1, 1.75, 0),
 ];
 
@@ -403,17 +386,17 @@ const CAR_IN: ClipSpec = {
     track(CHANNEL.torsoPitch, 0, 0, 0.25, HANDLE_LEAN, 0.35, HANDLE_LEAN, 0.75, SEATED_PITCH, 1.05, 0.1, 1.4, SEATED_PITCH, 1.95, SEATED_PITCH, 2.35, RECLINED),
     track(CHANNEL.headPitch, 0, 0, 1.01, 0, 1.5, DUCK_HEAD, 2, DUCK_HEAD, 2.35, HEAD_LEVEL),
     // The arm toward the door post goes to her lap before she passes it: hanging, it went 17 cm into the post.
-    track(arm(MAIN, "swing"), 0, 0, 0.65, 0, 1.05, LAP_SWING),
-    track(arm(MAIN, "elbow"), 0, 0, 0.65, 0, 1.05, LAP_ELBOW),
-    track(arm(OTHER, "swing"), 0, 0, 1.06, 0, 1.72, LAP_SWING),
-    track(arm(OTHER, "elbow"), 0, 0, 1.06, 0, 1.72, LAP_ELBOW),
+    track(armPart(MAIN, "swing"), 0, 0, 0.65, 0, 1.05, LAP_SWING),
+    track(armPart(MAIN, "elbow"), 0, 0, 0.65, 0, 1.05, LAP_ELBOW),
+    track(armPart(OTHER, "swing"), 0, 0, 1.06, 0, 1.72, LAP_SWING),
+    track(armPart(OTHER, "elbow"), 0, 0, 1.06, 0, 1.72, LAP_ELBOW),
   ],
 };
 
 /** Out of the car: a hand on the inner handle shoves the door, which swings on open, the left foot out over the sill, up and round and out onto it, the right foot after it, a hand by the door's rear edge shoves it shut. She starts seated and ends standing at the door spot. */
 const CAR_OUT: ClipSpec = {
   blendIn: 0,
-  blendOut: 0.3,
+  blendOut: BLEND.usual,
   side: "right",
   tracks: [
     track(CHANNEL.torsoTwist, 0, DOOR_TWIST, 0.75, DOOR_TWIST, 1.05, 0),
@@ -427,10 +410,10 @@ const CAR_OUT: ClipSpec = {
     track(CHANNEL.torsoPitch, 0, RECLINED, 0.2, RECLINED, 0.8, SEATED_PITCH, 1.7, SEATED_PITCH, 2.4, 0),
     track(CHANNEL.headPitch, 0, HEAD_LEVEL, 0.5, DUCK_HEAD, 1.05, DUCK_HEAD, 1.7, 0),
     // The arm toward the door post stays in her lap till she is past it.
-    track(arm(MAIN, "swing"), 0, LAP_SWING, 1.35, LAP_SWING, 1.7, 0),
-    track(arm(MAIN, "elbow"), 0, LAP_ELBOW, 1.35, LAP_ELBOW, 1.7, 0),
-    track(arm(OTHER, "swing"), 0, LAP_SWING, 0.7, LAP_SWING, 0.9, 0),
-    track(arm(OTHER, "elbow"), 0, LAP_ELBOW, 0.7, LAP_ELBOW, 0.9, 0),
+    track(armPart(MAIN, "swing"), 0, LAP_SWING, 1.35, LAP_SWING, 1.7, 0),
+    track(armPart(MAIN, "elbow"), 0, LAP_ELBOW, 1.35, LAP_ELBOW, 1.7, 0),
+    track(armPart(OTHER, "swing"), 0, LAP_SWING, 0.7, LAP_SWING, 0.9, 0),
+    track(armPart(OTHER, "elbow"), 0, LAP_ELBOW, 0.7, LAP_ELBOW, 0.9, 0),
   ],
 };
 
@@ -439,7 +422,7 @@ const LED_IN_FROM = 0.83;
 const LED_OUT_FROM = 0.15;
 
 /**
- * Led into a patrol car: she comes along it to the door her cop has opened, gets in with no hand on anything and moves over to the far seat, out of his way. Her cuffed hands come round to her lap on the way: behind
+ * Led into a patrol car: she comes along it to the door her cop has opened, gets in with no hand on anything and goes on between the front seats to the far back one, out of his way (the car has one door a side). Her cuffed hands come round to her lap on the way: behind
  * her back they are wider than the door's opening and went 18 to 35 cm past it, through the post.
  */
 const CAR_IN_LED: ClipSpec = {
@@ -448,21 +431,21 @@ const CAR_IN_LED: ClipSpec = {
   side: "right",
   tracks: [
     ...stepIn().map((spec) => later(-LED_IN_FROM, spec)),
-    track(CHANNEL.shiftForward, 0, 0, 0.08, 0, 1.17, SEAT_FORWARD, 1.75, SEAT_FORWARD + FAR_SEAT),
-    track(CHANNEL.shiftSide, 0, BEHIND_DOOR, 0.3, BEHIND_DOOR, 0.86, SEAT_ASIDE),
+    track(CHANNEL.shiftForward, 0, 0, 0.08, 0, 1.17, SEAT_FORWARD, 1.6, SEAT_FORWARD + FAR_BACK_SEAT.across),
+    track(CHANNEL.shiftSide, 0, BEHIND_DOOR, 0.3, BEHIND_DOOR, 0.86, SEAT_ASIDE, 1.27, SEAT_ASIDE, 1.78, BENCH_ASIDE),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.34, ALONG_DOOR, 0.6, ALONG_DOOR, 1.29, TURN_TO_FRONT),
     track(CHANNEL.torsoPitch, 0, 0, 0.22, 0.1, 0.57, SEATED_PITCH, 1.12, SEATED_PITCH, 1.52, RECLINED),
     track(CHANNEL.headPitch, 0, CUFFED_HEAD, 0.18, CUFFED_HEAD, 0.67, DUCK_HEAD, 1.17, DUCK_HEAD, 1.52, HEAD_LEVEL),
     ...bothArms("twist", (channel) => track(channel, 0, CUFFED_TWIST, 0.25, 0)),
     ...bothArms("out", (channel) => track(channel, 0, CUFFED_OUT, 0.25, ARM_REST_OUT)),
-    track(arm(MAIN, "swing"), 0, CUFFED_SWING, 0.25, LAP_SWING),
-    track(arm(MAIN, "elbow"), 0, CUFFED_ELBOW, 0.25, LAP_ELBOW),
-    track(arm(OTHER, "swing"), 0, CUFFED_SWING, 0.25, 0, 0.89, LAP_SWING),
-    track(arm(OTHER, "elbow"), 0, CUFFED_ELBOW, 0.25, 0, 0.89, LAP_ELBOW),
+    track(armPart(MAIN, "swing"), 0, CUFFED_SWING, 0.25, LAP_SWING),
+    track(armPart(MAIN, "elbow"), 0, CUFFED_ELBOW, 0.25, LAP_ELBOW),
+    track(armPart(OTHER, "swing"), 0, CUFFED_SWING, 0.25, 0, 0.89, LAP_SWING),
+    track(armPart(OTHER, "elbow"), 0, CUFFED_ELBOW, 0.25, 0, 0.89, LAP_ELBOW),
   ],
 };
 
-/** Led out of a patrol car: over from the far seat as her cop leaves the near one, and out by the door he left open, on her feet to the car's rear of the door spot at the end, her hands behind her back again. */
+/** Led out of a patrol car: from the far back seat between the front ones as her cop leaves the near one, and out by the door he left open, on her feet to the car's rear of the door spot at the end, her hands behind her back again. */
 const CAR_OUT_LED: ClipSpec = {
   blendIn: 0,
   blendOut: 0,
@@ -470,40 +453,44 @@ const CAR_OUT_LED: ClipSpec = {
   tracks: [
     ...stepOut().map((spec) => later(-LED_OUT_FROM, spec)),
     // All the way across in one go: she reaches the near seat as he is out of the doorway.
-    track(CHANNEL.shiftForward, 0, SEAT_FORWARD + FAR_SEAT, 1.48, 0),
-    track(CHANNEL.shiftSide, 0, SEAT_ASIDE, 0.63, SEAT_ASIDE, 1.32, BEHIND_DOOR),
+    track(CHANNEL.shiftForward, 0, SEAT_FORWARD + FAR_BACK_SEAT.across, 0.2, SEAT_FORWARD + FAR_BACK_SEAT.across, 1.45, 0),
+    track(CHANNEL.shiftSide, 0, BENCH_ASIDE, 0.55, SEAT_ASIDE, 0.63, SEAT_ASIDE, 1.32, BEHIND_DOOR),
     track(CHANNEL.bodyYaw, 0, TURN_TO_FRONT, 0.55, TURN_TO_FRONT, 0.93, ALONG_DOOR, 1.4, ALONG_DOOR, 1.6, 0),
     track(CHANNEL.torsoPitch, 0, RECLINED, 0.6, SEATED_PITCH, 1.3, SEATED_PITCH, 1.6, 0),
     track(CHANNEL.headPitch, 0, HEAD_LEVEL, 0.35, DUCK_HEAD, 0.9, DUCK_HEAD, 1.55, CUFFED_HEAD),
     ...bothArms("twist", (channel) => track(channel, 0, 0, 1.2, 0, 1.6, CUFFED_TWIST)),
     ...bothArms("out", (channel) => track(channel, 0, ARM_REST_OUT, 1.2, ARM_REST_OUT, 1.6, CUFFED_OUT)),
-    track(arm(MAIN, "swing"), 0, LAP_SWING, 1.2, LAP_SWING, 1.6, CUFFED_SWING),
-    track(arm(MAIN, "elbow"), 0, LAP_ELBOW, 1.2, LAP_ELBOW, 1.6, CUFFED_ELBOW),
-    track(arm(OTHER, "swing"), 0, LAP_SWING, 0.55, LAP_SWING, 0.75, 0, 1.2, 0, 1.6, CUFFED_SWING),
-    track(arm(OTHER, "elbow"), 0, LAP_ELBOW, 0.55, LAP_ELBOW, 0.75, 0, 1.2, 0, 1.6, CUFFED_ELBOW),
+    track(armPart(MAIN, "swing"), 0, LAP_SWING, 1.2, LAP_SWING, 1.6, CUFFED_SWING),
+    track(armPart(MAIN, "elbow"), 0, LAP_ELBOW, 1.2, LAP_ELBOW, 1.6, CUFFED_ELBOW),
+    track(armPart(OTHER, "swing"), 0, LAP_SWING, 0.55, LAP_SWING, 0.75, 0, 1.2, 0, 1.6, CUFFED_SWING),
+    track(armPart(OTHER, "elbow"), 0, LAP_ELBOW, 0.55, LAP_ELBOW, 0.75, 0, 1.2, 0, 1.6, CUFFED_ELBOW),
   ],
 };
 
 /** The phone held at her ear: the fingertip beside the temple (m, her frame: out from the middle line, up, ahead), the other hand held across her waist (m). */
-const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
+export const EAR = { out: 0.14, up: 1.62, ahead: 0.02 } as const;
 const WAIST_HAND = { out: -0.05, up: 1, ahead: 0.3 } as const;
 
 /** Standing on the phone: the main hand to her ear, the other arm across her waist, a glance at what she is calling about now and then. */
 const PHONE_CALL: ClipSpec = {
   blendIn: 0.5,
-  blendOut: 0.4,
+  blendOut: BLEND.gentle,
+  side: "held",
+  stands: true,
   tracks: [
-    hold(arm(MAIN, "hand"), 1),
-    hold(arm(MAIN, "handOut"), EAR.out),
-    hold(arm(MAIN, "handY"), EAR.up),
-    hold(arm(MAIN, "handZ"), EAR.ahead),
-    hold(arm(OTHER, "hand"), 1),
-    hold(arm(OTHER, "handOut"), WAIST_HAND.out),
-    hold(arm(OTHER, "handY"), WAIST_HAND.up),
-    hold(arm(OTHER, "handZ"), WAIST_HAND.ahead),
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handOut"), EAR.out),
+    hold(armPart(MAIN, "handY"), EAR.up),
+    hold(armPart(MAIN, "handZ"), EAR.ahead),
+    hold(armPart(OTHER, "hand"), 1),
+    hold(armPart(OTHER, "handOut"), WAIST_HAND.out),
+    hold(armPart(OTHER, "handY"), WAIST_HAND.up),
+    hold(armPart(OTHER, "handZ"), WAIST_HAND.ahead),
     loop(CHANNEL.headPitch, 4.5, 0, 0.05, 2, 0.14, 3.5, 0.05, 4.5, 0.05),
     loop(CHANNEL.headYaw, 6.1, 0, 0, 2, 0.1, 4, -0.1, 6.1, 0),
     hold(CHANNEL.lookAtPartner, 0.6),
+    ...weightShift(13, [0, 0], [2, 0.035], [6, 0.035], [8, -0.035], [11.5, -0.035], [13, 0]),
+    ...breath(),
   ],
 };
 
@@ -518,26 +505,26 @@ const KNEEL_LEAN = 0.27;
 const KNEEL_TIP = -0.08;
 const KNEEL_HAND = { out: 0.12, up: 0.5, ahead: 0.405 } as const;
 const KNEEL: ClipSpec = {
-  blendIn: 0.7,
-  blendOut: 0.7,
+  blendIn: BLEND.settling,
+  blendOut: BLEND.settling,
   side: "partner",
   tracks: [
     hold(CHANNEL.pelvisDrop, KNEEL_DROP),
     hold(CHANNEL.pelvisForward, 0.115),
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
-    hold(leg(MAIN, "footZ"), KNEEL_FEET.near),
-    hold(leg(MAIN, "out"), KNEEL_NEAR_OUT),
-    hold(leg(OTHER, "footZ"), KNEEL_FEET.far),
-    hold(leg(OTHER, "turnedOver"), KNEEL_TURNED_OVER),
+    hold(legPart(MAIN, "footZ"), KNEEL_FEET.near),
+    hold(legPart(MAIN, "out"), KNEEL_NEAR_OUT),
+    hold(legPart(OTHER, "footZ"), KNEEL_FEET.far),
+    hold(legPart(OTHER, "turnedOver"), KNEEL_TURNED_OVER),
     loop(CHANNEL.torsoPitch, 5, 0, KNEEL_LEAN, 2.5, KNEEL_LEAN + 0.055, 5, KNEEL_LEAN),
     hold(CHANNEL.torsoRoll, KNEEL_TIP),
     hold(CHANNEL.headPitch, 0.25),
-    hold(arm(MAIN, "hand"), 1),
-    hold(arm(MAIN, "handOut"), KNEEL_HAND.out),
-    hold(arm(MAIN, "handY"), KNEEL_HAND.up),
-    hold(arm(MAIN, "handZ"), KNEEL_HAND.ahead),
-    hold(arm(OTHER, "swing"), -0.41),
-    hold(arm(OTHER, "elbow"), -0.8),
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handOut"), KNEEL_HAND.out),
+    hold(armPart(MAIN, "handY"), KNEEL_HAND.up),
+    hold(armPart(MAIN, "handZ"), KNEEL_HAND.ahead),
+    hold(armPart(OTHER, "swing"), -0.41),
+    hold(armPart(OTHER, "elbow"), -0.8),
     hold(CHANNEL.lookAtPartner, 1),
   ],
 };
@@ -545,16 +532,16 @@ const KNEEL: ClipSpec = {
 /** A flinch from a danger: a start back and up on her heels with both hands flung up and the head round to it, the arm nearest it highest, then the hands coming down and the body settling while she still looks. */
 const RECOIL: ClipSpec = {
   blendIn: 0.04,
-  blendOut: 0.3,
+  blendOut: BLEND.usual,
   side: "partner",
   tracks: [
     ...bothArms("hand", (channel) => track(channel, 0, 0, 0.12, 1, 0.45, 0.65, 0.7, 0.3, 0.9, 0)),
-    hold(arm(MAIN, "handY"), 1.4),
-    hold(arm(OTHER, "handY"), 1.25),
-    hold(arm(MAIN, "handZ"), 0.3),
-    hold(arm(OTHER, "handZ"), 0.25),
-    hold(arm(MAIN, "handOut"), 0.3),
-    hold(arm(OTHER, "handOut"), 0.28),
+    hold(armPart(MAIN, "handY"), 1.4),
+    hold(armPart(OTHER, "handY"), 1.25),
+    hold(armPart(MAIN, "handZ"), 0.3),
+    hold(armPart(OTHER, "handZ"), 0.25),
+    hold(armPart(MAIN, "handOut"), 0.3),
+    hold(armPart(OTHER, "handOut"), 0.28),
     track(CHANNEL.torsoPitch, 0, 0, 0.12, -0.3, 0.35, -0.14, 0.6, -0.06, 0.9, 0),
     track(CHANNEL.headPitch, 0, 0, 0.12, 0.2, 0.5, 0.1, 0.9, 0),
     track(CHANNEL.pelvisForward, 0, 0, 0.12, -0.1, 0.5, -0.04, 0.9, 0),
@@ -563,8 +550,8 @@ const RECOIL: ClipSpec = {
 };
 
 export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
-  idle: IDLE,
-  talk: TALK,
+  ...DAILY_CLIPS,
+  climb: CLIMB,
   buy: BUY,
   door: DOOR,
   sitDown: SIT_DOWN,
@@ -583,7 +570,9 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   carOut: CAR_OUT,
   phoneCall: PHONE_CALL,
   kneel: KNEEL,
+  feedDog: KNEEL,
   recoil: RECOIL,
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,
+  handsUp: HANDS_UP,
 };

@@ -165,8 +165,8 @@ describe("given each course's drawn race walls and the wall colliders the cars h
 
 describe("given every solid and knock prop kind at scale 1: the colliders the game meets, and the shape drawn for it", () => {
   for (const id of PREFAB_IDS) {
-    // The open world's invisible wall has nothing drawn to hold its colliders to.
-    if (PREFABS[id].body === "none" || id === PREFAB.invisibleWall) continue;
+    // The open world's invisible wall and roof slab draw nothing themselves: the building does (`openworld-ways-up.test.ts` holds the slabs to its roofs).
+    if (PREFABS[id].body === "none" || id === PREFAB.invisibleWall || id === PREFAB.roofSlab) continue;
     const { pieces, inward, outward } = prefabGap(id);
     const tol = KIND_TOL[id] ?? 0;
 

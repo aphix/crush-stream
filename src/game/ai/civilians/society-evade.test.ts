@@ -26,7 +26,7 @@ import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { measurePath, type CityState } from "./civilian-state.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { createCityState } from "./society.ts";
 import { alarmAt } from "./society-alarm.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
@@ -112,7 +112,7 @@ function paceOf(state: CityState, resident: number): number {
 
 /** The walker's run when it clears a road: its pace times a hurry or a run by its neuroticism. */
 function runOf(state: CityState, resident: number): number {
-  return paceOf(state, resident) * (EVADE_PACE_CALM + (EVADE_PACE_JUMPY - EVADE_PACE_CALM) * residentNeuroticism(state, resident));
+  return paceOf(state, resident) * (EVADE_PACE_CALM + (EVADE_PACE_JUMPY - EVADE_PACE_CALM) * traitOf(state, resident, TRAIT.neuroticism));
 }
 
 describe("given a walker who has gone seven tenths of the way over a road crossing when a hazard is seen near it", () => {
@@ -307,7 +307,7 @@ describe("given a walker who has run back, has waited and is running over the sa
 describe("given the jumpiest and the calmest of the city, each on the crossing when the same hazard is seen", () => {
   const state = createCityState(SEED, map, 60);
   const living = Array.from({ length: state.capacity }, (_, resident) => resident).filter((resident) => resident >= state.cast.length && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1);
-  const byNeuroticism = living.slice().sort((first, second) => residentNeuroticism(state, first) - residentNeuroticism(state, second));
+  const byNeuroticism = living.slice().sort((first, second) => traitOf(state, first, TRAIT.neuroticism) - traitOf(state, second, TRAIT.neuroticism));
   const calm = byNeuroticism[0]!;
   const jumpy = byNeuroticism[byNeuroticism.length - 1]!;
 

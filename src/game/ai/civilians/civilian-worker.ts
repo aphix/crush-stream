@@ -1,8 +1,10 @@
+import { takeCity } from "./city-snapshot.ts";
 import { queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { answerBuffers, type FromCivilianWorker, type ToCivilianWorker } from "./civilian-wire.ts";
 import { openWorldSignals } from "./civilian-signals.ts";
+import { buildCityTransit } from "./city-transit.ts";
 import { createCityState } from "./society.ts";
 
 /**
@@ -18,7 +20,9 @@ function post(message: FromCivilianWorker, transfer: ArrayBuffer[] = []): void {
 function hear(message: ToCivilianWorker): void {
   try {
     if (message.kind === "init") {
-      brain.state = createCityState(message.seed, message.map, message.playableResidents, message.signals ? openWorldSignals() : null);
+      brain.state = createCityState(message.seed, message.map, message.playableResidents, message.signals ? openWorldSignals() : null, message.signals ? buildCityTransit(message.map, message.playableResidents) : null);
+      const fault = message.city === null ? null : takeCity(brain.state, message.city);
+      if (typeof fault === "string") throw new Error(`the city the main thread took: ${fault}`);
       return;
     }
     const { state } = brain;

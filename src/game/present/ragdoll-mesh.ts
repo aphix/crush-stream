@@ -1,11 +1,14 @@
 import * as THREE from "three";
-import { JEANS, OUTFIT, type DriverLook } from "./driver-look.ts";
+import { JEANS, OUTFIT, statureOf, type DriverLook } from "./driver-look.ts";
 import { PARTS } from "./ragdoll-body.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
+import { writePerson } from "./dummy-person.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
+import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
+import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
@@ -15,12 +18,15 @@ import { personSprayDepthTexture } from "./spray-depth.ts";
 const MAX_FRAME = 0.05;
 const _o = new THREE.Vector3();
 const _lag = new THREE.Vector3();
-const IDENTITY = new THREE.Matrix4();
+/** Floats a slot's size takes (`DummyMesh.sized`). */
+const SIZED = 4;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 /** The tallest texture every WebGL2 device takes (`MAX_TEXTURE_SIZE`'s guaranteed minimum): a sprayed mesh's atlas stays within it. */
 const MAX_ATLAS_SIDE = 2048;
 /** Floats per vertex in the kinds and bones attributes (`dummySkin`'s vec4s), and in a body shape other than the man's (`position`: 3). */
 const VEC4 = 4;
+/** A thing's axis leans in a hand no farther from the thumb's way than this share of it goes there (60 degrees). */
+const LEAST_TO_THUMB = 0.5;
 
 /** A pick's hit: the slot (-1: none), the world point and its distance along the ray (m). */
 type MeshHit = { slot: number; x: number; y: number; z: number; along: number };
@@ -216,6 +222,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   readonly seatTables: Float32Array;
   private readonly rowBits: Int32Array;
   private readonly seatMade: Uint8Array;
+  /** Per slot, how tall whoever it is dressed as is to a grown-up. */
+  private readonly statures: Float32Array;
+  /** Per slot, how its pose is drawn (`sizeAbout`): times what, then moved by (x, y, z) m. */
+  private readonly sized: Float32Array;
 
   /**
    * `sprayed`: its slots wear sprays (`spray`: the thrown drivers, the garage's); the course's figures wear none and hold no atlas.
@@ -228,6 +238,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rowBits = new Int32Array(this.rows.buffer);
     this.seatTables = new Float32Array(slots * SEAT_TABLE_SIZE);
     this.seatMade = new Uint8Array(slots);
+    this.statures = new Float32Array(slots);
+    this.sized = Float32Array.from({ length: slots * SIZED }, (_, at) => (at % SIZED === 0 ? 1 : 0));
     this.bust = new BustSprings(slots);
     this.dolls = new THREE.DataTexture(this.rows, ROW_TEXELS, slots, THREE.RGBAFormat, THREE.FloatType);
     this.rowRanges = Array.from({ length: slots }, (_, s) => ({ start: s * ROW_TEXELS * 4, count: ROW_TEXELS * 4 }));
@@ -285,7 +297,10 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
 
   /** Slot `s`'s clothes, face and build from `look` (`dressRow`), or (`cop`) a police uniform over the driver's own hair and face. */
   dress(s: number, cop: boolean, look: DriverLook): void {
-    dressRow(this.rows, s * ROW_TEXELS * 4, cop, look);
+    const at = s * ROW_TEXELS * 4;
+    dressRow(this.rows, at, cop, look);
+    writePerson(this.rows, at, look);
+    this.statures[s] = statureOf(look);
     this.seatMade[s] = 0;
     this.settleBust(s);
     this.dolls.needsUpdate = true;
@@ -305,8 +320,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   pose(s: number, k: number, p: THREE.Vector3, q: THREE.Quaternion): void {
     if (((this.shown >> s) & 1) === 0) {
       this.shown |= 1 << s;
-      this.setMatrixAt(s, ((this.veiledSlots >> s) & 1) === 0 ? IDENTITY : HIDDEN);
-      this.instanceMatrix.needsUpdate = true;
+      this.place(s);
     }
     // On every pose: a warm-up's draw seats the drivers into a pool it then empties again (`fillEmpty`), and no slot is new after that.
     this.count = 32 - Math.clz32(this.shown);
@@ -316,11 +330,61 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rows[at] = p.x - _o.x;
     this.rows[at + 1] = p.y - _o.y;
     this.rows[at + 2] = p.z - _o.z;
+    // A hand posed anew is open (`closeHand`).
+    this.rows[at + 3] = 0;
     this.rows[at + 4] = q.x;
     this.rows[at + 5] = q.y;
     this.rows[at + 6] = q.z;
     this.rows[at + 7] = q.w;
     this.dolls.needsUpdate = true;
+  }
+
+  /** Slot `s`'s whole body, as posed, drawn as big as whoever it is dressed as is (`statureOf`) about the world point (x, y, z): its feet, or what it sits or lies on. Once a frame with its pose; a slot nobody sizes is drawn as posed. */
+  sizeAbout(s: number, x: number, y: number, z: number): void {
+    if (!this.isSized(s)) return;
+    const size = this.statures[s]!;
+    const at = s * SIZED;
+    this.sized[at] = size;
+    this.sized[at + 1] = x * (1 - size);
+    this.sized[at + 2] = y * (1 - size);
+    this.sized[at + 3] = z * (1 - size);
+    if (((this.shown >> s) & 1) === 1) this.place(s);
+  }
+
+  /** Whether slot `s` holds somebody who is not as tall as a grown-up, or is still drawn as one who was not. */
+  isSized(s: number): boolean {
+    return this.statures[s] !== 1 || this.sized[s * SIZED] !== 1;
+  }
+
+  /** Slot `s`'s instance matrix: its size and move, or nothing while it is veiled. */
+  private place(s: number): void {
+    if (((this.veiledSlots >> s) & 1) === 1) this.setMatrixAt(s, HIDDEN);
+    else {
+      const matrix = this.instanceMatrix.array;
+      const to = s * 16;
+      const from = s * SIZED;
+      matrix[to] = this.sized[from]!;
+      matrix[to + 5] = this.sized[from]!;
+      matrix[to + 10] = this.sized[from]!;
+      matrix[to + 12] = this.sized[from + 1]!;
+      matrix[to + 13] = this.sized[from + 2]!;
+      matrix[to + 14] = this.sized[from + 3]!;
+    }
+    this.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Point `p` (the mesh's frame) of slot `s`'s pose moved to where it is drawn, by the slot's size. */
+  drawnAt(s: number, p: THREE.Vector3): THREE.Vector3 {
+    const at = s * SIZED;
+    if (this.sized[at] !== 1) p.multiplyScalar(this.sized[at]!).add(_o.fromArray(this.sized, at + 1));
+    return p;
+  }
+
+  /** Point `p` (the mesh's frame) of slot `s` as drawn moved back to where its pose has it: a blow or a cable on the drawn body meets the physical one there. */
+  posedAt(s: number, p: THREE.Vector3): THREE.Vector3 {
+    const at = s * SIZED;
+    if (this.sized[at] !== 1) p.sub(_o.fromArray(this.sized, at + 1)).divideScalar(this.sized[at]!);
+    return p;
   }
 
   /** Slot `s`'s eyes turned in its head by `yaw` (toward its +x) and `pitch` (down) rad: the face print's irises shift by them. Hiding or dressing the slot centres them. */
@@ -336,6 +400,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.shown &= ~(1 << s);
     this.veiledSlots &= ~(1 << s);
     this.count = 32 - Math.clz32(this.shown);
+    this.sized.fill(0, s * SIZED, (s + 1) * SIZED);
+    this.sized[s * SIZED] = 1;
     this.setMatrixAt(s, HIDDEN);
     this.instanceMatrix.needsUpdate = true;
     this.settleBust(s);
@@ -345,15 +411,38 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   veil(s: number, veiled: boolean): void {
     if ((((this.veiledSlots >> s) & 1) === 1) === veiled) return;
     this.veiledSlots ^= 1 << s;
-    if (((this.shown >> s) & 1) === 0) return;
-    this.setMatrixAt(s, veiled ? HIDDEN : IDENTITY);
-    this.instanceMatrix.needsUpdate = true;
+    if (((this.shown >> s) & 1) === 1) this.place(s);
   }
 
   /** Point `rest` of the standing body (m), carried by slot `s`'s part `k` as posed now, in the world, into `out`. */
   partPoint(s: number, k: number, rest: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     const at = (s * ROW_TEXELS + 2 * k) * 4;
-    return out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at)).applyMatrix4(this.matrixWorld);
+    out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at));
+    return this.drawnAt(s, out).applyMatrix4(this.matrixWorld);
+  }
+
+  /** The middle of the holding palm's skin of slot `s` as it stands at rest, into `out`; and how much shorter (m) that arm is than the rig's. */
+  palmRest(s: number, out: THREE.Vector3): void {
+    palmRest(this.flagsOf(s), out);
+  }
+
+  armShort(s: number): number {
+    return armShort(this.flagsOf(s));
+  }
+
+  /** The hand that holds things of slot `s`, as posed now, is closed round thing `id` (`HeldItem.round`), whose axis is the unit `axis` in the world, until it is posed again. */
+  closeHand(s: number, id: number, axis: THREE.Vector3): void {
+    const row = s * ROW_TEXELS;
+    _o.copy(axis).applyQuaternion(_q.fromArray(this.rows, (row + CLOSED_AT + 1) * 4).conjugate());
+    // An axis along the hand's own length or thickness has no lean: the hand closes round one it can close round.
+    const toThumb = Math.max(LEAST_TO_THUMB, Math.abs(_o.z)) * (_o.z < 0 ? -1 : 1);
+    const leanOut = _o.x / toThumb;
+    const leanUp = _o.y / toThumb;
+    // What a hand's breadth sees of a leaning round thing is an oval, this much longer than its radius.
+    this.rows[(row + CLOSED_AT) * 4 + 3] = heldItem(id).round * Math.sqrt(1 + leanOut * leanOut + leanUp * leanUp);
+    this.rows[(row + LEAN_OUT_AT) * 4 + 3] = leanOut;
+    this.rows[(row + LEAN_UP_AT) * 4 + 3] = leanUp;
+    this.dolls.needsUpdate = true;
   }
 
   /** Vertex `i` of slot `s` as posed now (her bust's lag too) into `out`; false when the slot's build does not draw it. */
@@ -368,6 +457,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (!isDrawn(kinds[i * VEC4 + 1]!, flags)) return false;
     const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
     _o.set(shape[i * size]!, shape[i * size + 1]!, shape[i * size + 2]!);
+    const closed = this.rows[(s * ROW_TEXELS + CLOSED_AT) * 4 + 3]!;
+    if (closed > 0 && (bones[i * VEC4 + 2]! < 0.5 ? bones[i * VEC4]! : bones[i * VEC4 + 1]!) === HOLDING) closeHand(_o, flags, closed, this.rows[(s * ROW_TEXELS + LEAN_OUT_AT) * 4 + 3]!, this.rows[(s * ROW_TEXELS + LEAN_UP_AT) * 4 + 3]!);
     _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     return true;
@@ -406,14 +497,21 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return this.rows[(s * ROW_TEXELS + FLAGS_AT) * 4]!;
   }
 
-  /** Whether `ray` (in the mesh's frame) crosses the sphere slot `s`'s posed body lies within. */
+  /** `_local` (the ray in the mesh's frame) as slot `s`'s pose meets it, before its size, in `_own`: a size is the same every way, so the direction stays. */
+  private ownRay(s: number): THREE.Ray {
+    _own.direction.copy(_local.direction);
+    this.posedAt(s, _own.origin.copy(_local.origin));
+    return _own;
+  }
+
+  /** Whether `ray` (the slot's own, `ownRay`) crosses the sphere slot `s`'s posed body lies within. */
   private crosses(s: number, ray: THREE.Ray): boolean {
     const at = s * ROW_TEXELS * 4;
     _reach.center.set(PARTS[0].c[0], PARTS[0].c[1], PARTS[0].c[2]).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at));
     return ray.intersectsSphere(_reach);
   }
 
-  /** Slot `s`'s vertices as posed now into the pick's points, and whether the slot draws each (one it does not keeps the point before it): only the groups `ray` (the mesh's frame) passes within reach of, and the vertices of triangles that span groups. */
+  /** Slot `s`'s vertices as posed now into the pick's points, and whether the slot draws each (one it does not keeps the point before it): only the groups `ray` (the slot's own, `ownRay`) passes within reach of, and the vertices of triangles that span groups. */
   private skinSlot(s: number, ray: THREE.Ray): PickGroups {
     const groups = pickGroupsOf(this.geometry);
     this.reached(s, ray, groups);
@@ -435,7 +533,7 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return groups;
   }
 
-  /** Marks in `groups.hit` the groups of slot `s` whose posed reach `ray` (the mesh's frame) passes within. */
+  /** Marks in `groups.hit` the groups of slot `s` whose posed reach `ray` (the slot's own, `ownRay`) passes within. */
   private reached(s: number, ray: THREE.Ray, groups: PickGroups): void {
     const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
     const lagA = _lag.fromArray(this.rows, lag).length();
@@ -461,15 +559,15 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const index = this.geometry.index!;
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
-      if (((this.shown >> s) & 1) === 0 || !this.crosses(s, _local)) continue;
-      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _local);
+      if (((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
+      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _own);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
         const a = index.getX(t);
         const b = index.getX(t + 1);
         const c = index.getX(t + 2);
-        if ((g >= 0 && hit[g] === 0) || drawn[a] === 0 || _local.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * b), _vc.fromArray(points, 3 * c), cull, _at) === null) continue;
-        const point = _at.clone().applyMatrix4(this.matrixWorld);
+        if ((g >= 0 && hit[g] === 0) || drawn[a] === 0 || _own.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * b), _vc.fromArray(points, 3 * c), cull, _at) === null) continue;
+        const point = this.drawnAt(s, _at.clone()).applyMatrix4(this.matrixWorld);
         const distance = raycaster.ray.origin.distanceTo(point);
         if (distance < raycaster.near || distance > raycaster.far) continue;
         const normal = _vb.clone().sub(_va).cross(_vc.clone().sub(_va)).normalize();
@@ -490,14 +588,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     const index = this.geometry.index!;
     const cull = this.material.side !== THREE.DoubleSide;
     for (let s = 0; s < this.count; s++) {
-      if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, _local)) continue;
-      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _local);
+      if (s === skip || ((this.shown >> s) & 1) === 0 || !this.crosses(s, this.ownRay(s))) continue;
+      const { ofTriangle, hit, points, drawn } = this.skinSlot(s, _own);
       for (let t = 0; t < index.count; t += 3) {
         const g = ofTriangle[t / 3]!;
         if (g >= 0 && hit[g] === 0) continue;
         const a = index.getX(t);
-        if (drawn[a] === 0 || _local.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * index.getX(t + 1)), _vc.fromArray(points, 3 * index.getX(t + 2)), cull, _at) === null) continue;
-        _at.applyMatrix4(this.matrixWorld);
+        if (drawn[a] === 0 || _own.intersectTriangle(_va.fromArray(points, 3 * a), _vb.fromArray(points, 3 * index.getX(t + 1)), _vc.fromArray(points, 3 * index.getX(t + 2)), cull, _at) === null) continue;
+        this.drawnAt(s, _at).applyMatrix4(this.matrixWorld);
         const distance = ray.origin.distanceTo(_at);
         if (distance < near || distance > far || distance >= out.along) continue;
         out.slot = s;
@@ -524,6 +622,7 @@ function sprayAtlas(rgba: Uint8Array, slots: number): THREE.DataTexture {
 
 const _inverse = new THREE.Matrix4();
 const _local = new THREE.Ray();
+const _own = new THREE.Ray();
 const _q = new THREE.Quaternion();
 const _va = new THREE.Vector3();
 const _vb = new THREE.Vector3();

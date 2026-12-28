@@ -2,15 +2,17 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { hypot2 } from "../kernel/physics-core.js";
 import { blankEjection } from "../vehicle/ejection.ts";
-import { idleDrive } from "../vehicle/car-drive.ts";
 import { NO_CAR_PICK, NO_PERSON_PICK } from "../match/look-data.ts";
 import { ownLook } from "../present/driver-look.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
+import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
+import { doorSpot } from "./onfoot-doors.ts";
+import { aboutCar, freshCity } from "./openworld-street.test-util.ts";
+import { CALM, TIMID } from "./openworld-wheel.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
-/** Seconds the traffic needs to stand its first kerb cars (its first passes show every space in reach). */
-const SETTLE_S = 3;
 /** How far a held car may creep (m). */
 const HELD_CREEP_M = 0.5;
 /** A car within this far (m) of a kerb space's middle stands in it. */
@@ -20,6 +22,8 @@ const DRIVE_S = 2;
 const DROVE_OFF_M = 3;
 /** How far (m) behind his own car the traffic's car on a trip stands in the row that holds Enter. */
 const TRIP_CAR_BEHIND_M = 5.5;
+/** A resident's empty car counts as this much (m) farther than one of nobody's. */
+const OWNED_FARTHER_M = 1000;
 
 describe("given the real engine in the open world, its player out of his car with a kerb car near", () => {
   // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
@@ -34,7 +38,9 @@ describe("given the real engine in the open world, its player out of his car wit
     for (let index = 1; index < rig.cars().length; index++) {
       const car = rig.cars()[index]!;
       if (!world().canEnter(index) || !car.group.visible) continue;
-      const gap = hypot2(car.group.position.x - own.group.position.x, car.group.position.z - own.group.position.z);
+      // One of nobody's first: a resident may get into hers and drive off while he walks to it.
+      const hers = world()["traffic"]!.cityOwnerOf(index) >= 0 ? OWNED_FARTHER_M : 0;
+      const gap = hers + hypot2(car.group.position.x - own.group.position.x, car.group.position.z - own.group.position.z);
       if (gap >= bestGap) continue;
       bestGap = gap;
       best = index;
@@ -42,17 +48,21 @@ describe("given the real engine in the open world, its player out of his car wit
     return best;
   }
 
+  /** No bus and no rubbish truck today: one waiting for him in the lane stands between him and the kerb car's door. */
+  function keepServicesIn(): void {
+    const services = world()["traffic"]!.services!;
+    for (const duty of services["duties"]) {
+      if (duty.handle !== null) services["putAway"](duty);
+      duty.downUntil = Infinity;
+    }
+  }
+
   beforeAll(async () => {
     rig = await OnFootRig.boot(LINK);
-    rig.run(SETTLE_S);
   });
   beforeEach(() => {
-    rig.engine.pace.reset();
-    rig.engine["onFoot"].reset();
-    rig.engine["ragdolls"].reset();
-    rig.engine["race"].adoptCar(0);
-    rig.sit(0);
-    rig.run(0.2);
+    freshCity(rig);
+    keepServicesIn();
   });
   afterAll(() => rig.dispose());
 
@@ -79,22 +89,33 @@ describe("given the real engine in the open world, its player out of his car wit
     expect(rig.phase(), "F got him back in").toBe("inCar");
   });
 
-  it("when the car at the door has a driver on a trip of the traffic's, then Enter does nothing: he stays out and is told it is not his", () => {
-    const target = nearestEmptyCar();
-    const traffic = world()["traffic"]!;
-    const from = traffic.nearestSpot(rig.cars()[target]!.group.position.x, rig.cars()[target]!.group.position.z);
-    const held = traffic.spawnDrivenCar(-1, from, traffic.nearestSpot(rig.cars()[0]!.group.position.x + 80, rig.cars()[0]!.group.position.z), { urgent: false })!;
-    held.driver = () => ({ ...idleDrive(), brake: 1 });
-    // The start formation keeps the spaces by the start empty, so the nearest free one is a block away: the car on a trip stands where a walk reaches it, behind his own.
-    const own = rig.cars()[0]!.group.position;
-    rig.place(held.index, own.x - TRIP_CAR_BEHIND_M, own.z);
-    rig.getOut();
-    rig.walkToDoor(rig.cars()[held.index]!);
-    rig.press("Enter");
-    rig.run(1);
-    expect(rig.phase(), "he is still out").toBe("onFoot");
-    expect(rig.engine["seat"].carIndex, "the seat is still on his own car").toBe(0);
-    expect(rig.engine["race"].self, "this browser still drives car 0").toBe(0);
+  it("when the car at the door only passes by and its driver is a timid one, then Enter has that resident out of it, and he is at its wheel", () => {
+    const held = aboutCar(rig, 0);
+    const driver = world().people.occupantAt(held, SEAT_DRIVER);
+    expect(driver, "control: one of the city's drives it").toBeGreaterThanOrEqual(0);
+    world()["traffic"]!.behave(held, MANNER.stands, MINUTE_S);
+    // Calm while the player walks up, or he would lock his door.
+    const nerve = { ...CALM };
+    world().driverNerve = (_car, out) => void Object.assign(out, nerve);
+    try {
+      const own = rig.cars()[0]!.group.position;
+      rig.place(held, own.x - TRIP_CAR_BEHIND_M, own.z);
+      rig.getOut();
+      // At the driver's door itself: a walk ends anywhere within 1.3 m of it, and one who stands nearer the rear door gets in there.
+      const door = doorSpot(rig.cars()[held]!, new THREE.Vector3());
+      rig.standAt(door.x, door.z, 0, door.y);
+      rig.run(0.2);
+      Object.assign(nerve, TIMID);
+      rig.press("Enter");
+      rig.run(1.5);
+      expect(world().city!.state.outOfCars.newest, "who came out of a car").toBe(driver);
+      expect(world().city!.poses.shown[driver], "he stands in the street").toBe(1);
+      expect(rig.phase(), "the player").toBe("inCar");
+      expect(rig.engine["seat"].carIndex, "the seat is on the car he took").toBe(held);
+      expect(rig.engine["race"].self, "this browser drives it").toBe(held);
+    } finally {
+      Reflect.deleteProperty(world(), "driverNerve");
+    }
   });
 
   it("when he has taken a kerb car, then it stays his for a minute (traffic does not put it away or stand it anew) and he drives it off", () => {
@@ -103,9 +124,11 @@ describe("given the real engine in the open world, its player out of his car wit
     rig.walkToDoor(rig.cars()[target]!);
     rig.press("Enter");
     rig.run(1);
+    const place = () => `${rig.phase()}, seat ${rig.engine["desk"].mySeat()} of car ${rig.engine["desk"].myCar()}, drives car ${rig.engine["race"].self}`;
+    expect(place(), "control: he is at its wheel").toBe(`inCar, seat ${SEAT_DRIVER} of car ${target}, drives car ${target}`);
     rig.run(MINUTE_S);
     const car = rig.cars()[target]!;
-    expect(car.group.visible && !car.stored, "still on the street, not put away").toBe(true);
+    expect(car.group.visible && !car.stored, `still on the street, not put away (${place()})`).toBe(true);
     const before = car.group.position.clone();
     rig.hold("KeyW", DRIVE_S);
     expect(hypot2(car.group.position.x - before.x, car.group.position.z - before.z), "he drove it off").toBeGreaterThan(DROVE_OFF_M);
@@ -323,7 +346,7 @@ describe("given the real engine in the open world, its player out of his car wit
     expect(carEmpty(parked), "what a guest is told of the parked one").toBe(true);
   });
 
-  it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody in it exactly while the host says so", () => {
+  it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody at its wheel exactly while the host says so and no player is", () => {
     const parked = nearestEmptyCar();
     const { hearCarEmpty } = rig.engine["net"]["game"];
     const traffic = world()["traffic"];
@@ -334,7 +357,10 @@ describe("given the real engine in the open world, its player out of his car wit
         expect(rig.engine["parkedEmpty"](parked), `the host says ${empty}: drawn empty`).toBe(empty);
       }
       rig.engine["desk"].table.sit(2, parked, 1);
-      expect(rig.engine["parkedEmpty"](parked), "another player sits in it: drawn empty").toBe(false);
+      expect(rig.engine["parkedEmpty"](parked), "another player sits beside its wheel: nobody drawn at it").toBe(true);
+      rig.engine["desk"].table.leave(2);
+      rig.engine["desk"].table.sit(2, parked, 0);
+      expect(rig.engine["parkedEmpty"](parked), "another player at its wheel").toBe(false);
     } finally {
       rig.engine["desk"].table.leave(2);
       hearCarEmpty(parked, false);

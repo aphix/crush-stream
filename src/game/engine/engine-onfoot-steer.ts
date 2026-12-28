@@ -43,6 +43,8 @@ export class OnFootSteer {
   private intentSeeded = false;
   /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
   laden = false;
+  /** A car's door is offered to him (the prompt): sprinting to it he does not go over the car. */
+  atDoor = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
   private turnHeading = 0;
   private turnLeft = 0;
@@ -102,9 +104,14 @@ export class OnFootSteer {
 
   /** Whether the walk controls are pushed, on foot in the open world. */
   wantsToWalk(): boolean {
-    const { keys, pad, touch } = this.host;
-    const intent = readWalkIntent(keys, pad, touch, this.intent, true);
+    const intent = this.pushed();
     return hypot2(intent.forward, intent.strafe) >= WALK_STOP;
+  }
+
+  /** The walk controls as they are pushed: on a ladder ahead is up. */
+  pushed(): WalkIntent {
+    const { keys, pad, touch } = this.host;
+    return readWalkIntent(keys, pad, touch, this.intent, true);
   }
 
   /** The speed (m/s) a push of `reach` (0 to 1) asks for: Boost sprints, the walk control holds a walk, else the push walks from a creep up to a run along the reader's curve. */
@@ -161,5 +168,6 @@ export class OnFootSteer {
     const pace = this.pace(intent, reach);
     walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
     walker.ask();
+    if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);
   }
 }

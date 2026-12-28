@@ -2,19 +2,19 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
-import { layoutBar, layoutCoffee, layoutOffice, layoutRowhome, layoutStore } from "./interior-layouts.ts";
-import { BAY_WIDTH, ceilingOver, FURNISHING, OPENING, PARTITION, SHELL_WALL, SHOPFRONT, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStore } from "./interior-layouts.ts";
+import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
-import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
-/** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open) and its footprint (m). */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides">;
+/** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m) and whether a ladder goes up from its top room. */
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "wayUp">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.storeys}:${place.openSides ?? 0}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.storeys}:${place.openSides ?? 0}${place.wayUp === WAY.hatch ? ":hatch" : ""}`;
 }
 
 /**
@@ -30,6 +30,7 @@ export function planInterior(place: PlanPlace): InteriorPlan {
   draft.roof();
   for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
   LAYOUTS[kind](draft);
+  if (place.wayUp === WAY.hatch) layoutRoofLadder(draft);
   return draft.plan();
 }
 
@@ -104,10 +105,27 @@ export function interiorSolids(place: Place, plan: InteriorPlan = planOf(place))
   return boxes.map((box) => frame.solid(box));
 }
 
-/** Where along its width the `index`th seat of a furnishing sits (m from its middle). */
-function seatOffset(piece: Furnishing, index: number): number {
-  const seats = FURNISHING[piece.kind].seats;
-  return (index - (seats - 1) / 2) * (piece.width / seats);
+/** Where along its width the `index`th of a furnishing's `places` (seats, or sleepers) is (m from its middle). */
+function seatOffset(piece: Furnishing, index: number, places: number = FURNISHING[piece.kind].seats): number {
+  return (index - (places - 1) / 2) * (piece.width / places);
+}
+
+/** Every sleeper's place in a home's beds (`Place.beds`), the ground floor's first; null in a building nobody lives in. */
+function bedRows(plan: InteriorPlan, frame: Frame): Float32Array | null {
+  if (plan.kind !== "rowhome") return null;
+  const rows: number[] = [];
+  for (const piece of plan.furnishings) {
+    const sleepers = SLEEPERS[piece.kind] ?? 0;
+    const alongDeep = piece.facing === TURN.front || piece.facing === TURN.back;
+    for (let index = 0; index < sleepers; index++) {
+      const offset = seatOffset(piece, index, sleepers);
+      const deep = piece.deep + (alongDeep ? 0 : offset);
+      const across = piece.across + (alongDeep ? offset : 0);
+      rows.push(frame.x(deep, across), frame.z(deep, across), frame.yaw(piece.facing), plan.floors[piece.level]! + MATTRESS_TOP, plan.floors[piece.level]!);
+    }
+  }
+  if (rows.length % BED_STRIDE !== 0) throw new Error("a bed's row is short");
+  return Float32Array.from(rows);
 }
 
 /** Plan direction a turn points, as (deep, across). */
@@ -116,7 +134,7 @@ function turnStep(turn: Turn): readonly [number, number] {
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
-type InteriorSpots = { seats: Float32Array; stoopSeats: number; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null };
+type InteriorSpots = { seats: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null };
 
 export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)): InteriorSpots {
   const frame = new Frame(place);
@@ -149,7 +167,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   const standSpots = sides === null ? null : new Float32Array(planStands.length);
   for (let at = 0; standSpots !== null && at < planStands.length; at += 2) standSpots.set([frame.x(planStands[at]!, planStands[at + 1]!), frame.z(planStands[at]!, planStands[at + 1]!)], at);
   const counter = serving === undefined || sides === null ? null : counterSpots(plan, serving, sides, frame);
-  return { seats, stoopSeats, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room) };
+  return { seats, stoopSeats, beds: bedRows(plan, frame), counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */

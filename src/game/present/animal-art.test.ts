@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { AnimalArt } from "./animal-art.ts";
 import { ANIMAL_RIG, ANIMAL_SHAPES, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
@@ -83,7 +84,7 @@ describe("given the open world's cats and dogs on the street", () => {
   it("when a frame is drawn, then each animal is one instance of its species' one draw, standing at its spot facing its way, and the person is none of them", () => {
     const art = new AnimalArt(SPOTS.length);
     frames(art, streetPoses(), 1);
-    expect(art.group.children.length, "a draw per species").toBe(2);
+    expect(art.group.children.filter((mesh) => mesh.visible).length, "a draw per species, and none for leashes with no dog on one").toBe(2);
     for (const [resident, species] of [[CAT, SPECIES.cat], [DOG, SPECIES.dog]] as const) {
       const figures = art.figuresOf(species);
       const spot = SPOTS[resident];
@@ -512,6 +513,79 @@ describe("given a cat and a dog lying at rest that somebody pets", () => {
     expect(art.figuresOf(SPECIES.cat).turns[0], "its head's turn from the hand (rad)").toBeLessThan(-0.5);
     const tail = tailOver(art, poses, SPECIES.cat, Math.round(1 / FRAME_SECONDS));
     expect(tail.most - tail.least, "how far its tail swings (rad)").toBeLessThan(0.02);
+  });
+});
+
+describe("given a dog that stands at a post", () => {
+  /** How high (m) its nose is and how far it has sat down, after two seconds there with its nose down or not. */
+  function after2s(sniffs: number): { nose: number; sit: number } {
+    const art = new AnimalArt(0, 1);
+    const people = createCrowdPoses(0);
+    const dogs = new DogPlacing(1);
+    dogs.poses.shown[0] = 1;
+    dogs.poses.look[0] = lookWord(SPECIES.dog, 0);
+    dogs.sniffs[0] = sniffs;
+    for (let frame = 0; frame < Math.round(2 / FRAME_SECONDS); frame++) {
+      dogs.poses.activityClock[0] = frame * FRAME_SECONDS;
+      art.update(people, 0, 0, IN_SIGHT, FRAME_SECONDS, dogs);
+    }
+    let nose = 0;
+    let count = 0;
+    drawnVertices(art.figuresOf(SPECIES.dog), SPECIES.dog, (part, role, _vertex, point) => {
+      if (part !== PART.head || role !== ROLE.dark) return;
+      nose += point.y;
+      count++;
+    });
+    return { nose: nose / count, sit: poseOf(art, SPECIES.dog).sit };
+  }
+
+  // mutation: sed -i 's/^    TURNS\[2\] = this.noseDown/    TURNS[2] = 0 * this.noseDown/' src/game/present/animal-art.ts
+  it("when it sniffs, then it is on its four feet with its nose a hand lower than it holds it; else it sits", () => {
+    const sniffing = after2s(1);
+    const waiting = after2s(0);
+    expect(sniffing.sit, "how far it sits while it sniffs").toBeLessThan(0.01);
+    expect(waiting.sit, "how far it sits else").toBeGreaterThan(0.95);
+    expect(waiting.nose - sniffing.nose, "how much lower its nose is (m)").toBeGreaterThan(0.1);
+  });
+});
+
+describe("given somebody with a dog on the leash a step ahead of her", () => {
+  /** The cord's middles and its far end as drawn, once the dog has stood or sat for three seconds. */
+  function cordOf(speed: number): { middles: THREE.Vector3[]; end: THREE.Vector3 } {
+    const art = new AnimalArt(0, 1);
+    const people = createCrowdPoses(1);
+    people.shown[0] = 1;
+    people.age[0] = 40;
+    const dogs = new DogPlacing(1);
+    dogs.poses.shown[0] = 1;
+    dogs.poses.look[0] = lookWord(SPECIES.dog, 0);
+    dogs.poses.z[0] = 1.3;
+    dogs.poses.x[0] = 0.3;
+    dogs.poses.speed[0] = speed;
+    dogs.holder[0] = 0;
+    for (let frame = 0; frame < Math.round(3 / FRAME_SECONDS); frame++) art.update(people, 0, 0, IN_SIGHT, FRAME_SECONDS, dogs);
+    const cord = art.group.getObjectByName("openworld-leashes") as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    const middles = Array.from({ length: cord.count }, (_, segment) => {
+      cord.getMatrixAt(segment, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
+    return { middles, end: new THREE.Vector3(0, 0, 0.5).applyMatrix4(matrix) };
+  }
+
+  // mutation: sed -i 's/^const SLACK = 0.02;/const SLACK = 1;/' src/game/present/leash-art.ts
+  it("when it is drawn, then it runs over the dog's back to the top of its neck, and to where the neck is when it sits", () => {
+    const shape = ANIMAL_SHAPES[SPECIES.dog]!;
+    const back = shape.leg + 2 * shape.bodyHalfHeight;
+    const standing = cordOf(1);
+    const overDog = standing.middles.filter((point) => point.z > 1.3 - shape.bodyLength / 2);
+    expect(overDog.length, "segments over the dog").toBeGreaterThan(1);
+    for (const point of overDog) expect(point.y, "over its back (m)").toBeGreaterThan(back);
+    expect(standing.end.z - 1.3, "ends at the neck, ahead of its middle (m)").toBeGreaterThan(0.2);
+    expect(standing.end.y, "on top of it").toBeLessThan(back + 0.05);
+    const neck = new THREE.Vector3();
+    animalPoint(0, back, shape.bodyLength / 2, PART.body, 0, 0, { phase: 0, gait: 0, sit: 1, lie: 0 }, shape, neck);
+    expect(Math.hypot(cordOf(0).end.z - 1.3 - neck.z, cordOf(0).end.y - neck.y), "from a sitting dog's neck (m)").toBeLessThan(0.06);
   });
 });
 

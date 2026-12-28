@@ -28,6 +28,7 @@ import { boostPadButton, gameKey } from "../vehicle/drive-input.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
 import { SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
+import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
 import { PAD_BUTTON, type TouchPad } from "../vehicle/gamepad.ts";
 import { FOOT_RESET_HOLD, ResetHold } from "../hud/reset-hold.ts";
@@ -37,8 +38,6 @@ import { EngineRigs } from "./engine-rigs.ts";
 import { SETTING_KEY } from "./constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
-/** The pad's let-go for the hook's first end (B). */
-const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad bit `readIntent` reads as Boost (0 if none), for a press shorter than a frame that only `pad.pressed` keeps. */
 const BOOST_PAD_BUTTON = boostPadButton();
 const BOOST_PAD_MASK = BOOST_PAD_BUTTON === null ? 0 : 1 << BOOST_PAD_BUTTON;
@@ -127,6 +126,16 @@ export abstract class EngineInput extends EngineRigs {
   toggleTrackDebug(): void {
     this.showTrackDebug = !this.showTrackDebug;
     this.race.setTrackDebug(this.showTrackDebug);
+    this.emitHud();
+  }
+
+  toggleThoughts(): void {
+    this.showThoughts = !this.showThoughts;
+    this.emitHud();
+  }
+
+  toggleSociety(): void {
+    this.showSociety = !this.showSociety;
     this.emitHud();
   }
 
@@ -797,6 +806,12 @@ export abstract class EngineInput extends EngineRigs {
       case "trackDebug":
         if (this.showTrackDebug !== D.showTrackDebug) this.toggleTrackDebug();
         break;
+      case "thoughts":
+        if (this.showThoughts !== D.showThoughts) this.toggleThoughts();
+        break;
+      case "society":
+        if (this.showSociety !== D.showSociety) this.toggleSociety();
+        break;
       default:
         this.setKnob(id, D[id]);
         break;
@@ -968,7 +983,7 @@ export abstract class EngineInput extends EngineRigs {
     } else if (e.code === SEAT_KEYS.stepOut) {
       if (!this.view.leaveFree()) this.seat.esc();
       this.emitHud();
-    } else if (SEAT_KEYS.camera.includes(e.code)) {
+    } else if (e.code === SEAT_KEYS.camera) {
       this.cycleCamera();
     } else if (e.code === SEAT_KEYS.previousCar || e.code === SEAT_KEYS.nextCar) {
       if (!this.cycleAutoSubject(e.code === SEAT_KEYS.nextCar ? 1 : -1)) this.seat.cycle(e.code === SEAT_KEYS.nextCar ? 1 : -1, this.carCount);
@@ -1016,8 +1031,6 @@ export abstract class EngineInput extends EngineRigs {
       this.toggleStats();
     } else if (e.code === "KeyH") {
       this.setNight(!this.stage.night);
-    } else if (e.code === "KeyX") {
-      this.setWet(!this.stage.wet);
     }
   };
 
@@ -1041,7 +1054,7 @@ export abstract class EngineInput extends EngineRigs {
       this.emitHud();
       return true;
     }
-    if (SEAT_KEYS.camera.includes(code)) {
+    if (code === SEAT_KEYS.camera) {
       this.cycleCamera();
       return true;
     }
@@ -1057,9 +1070,10 @@ export abstract class EngineInput extends EngineRigs {
     return !this.race.fullUi;
   }
 
-  /** The tether's cut key, and its let-go key while a first end is held (retract is read held, in `pollInput`): true when `e` was it, kept from the browser. */
+  /** The tether's cut key, its let-go key while a first end is held, and its reel while a cable of his is out (read held, in `pollInput`): true when `e` was it, kept from every other job of that key. */
   private tetherKey(e: KeyboardEvent): boolean {
     if (e.code === TETHER_KEYS.letGo) return this.tether.letGo();
+    if (e.code === TETHER_KEYS.retract) return this.tether.cablesOut() > 0;
     if (e.code !== TETHER_KEYS.cut) return false;
     this.tether.cut();
     e.preventDefault();
@@ -1088,7 +1102,7 @@ export abstract class EngineInput extends EngineRigs {
     const pad = this.pad.poll();
     // A menu or a scene switch ends mouse look cleanly (the pointer comes back).
     if (this.mouseLook.on && (this.race.menuOpen || this.sceneFade.pending !== null || this.sceneId !== this.lookScene)) this.mouseLook.exit();
-    // Held, not toggled: Backquote, R3 or the touch button looks back until released.
+    // Held, not toggled: C, R3 or the touch button looks back until released.
     this.view.rear = !this.race.menuOpen && (this.keys.has(SEAT_KEYS.lookBack) || (pad.held & (1 << PAD_BUTTON.r3)) !== 0);
     this.tether.holdReel(this.keys.has(TETHER_KEYS.retract) || (pad.held & (1 << PAD_BUTTON.right)) !== 0);
     // Polled every frame so button edges stay fresh; a race menu reads the pad itself through the HUD.
@@ -1102,8 +1116,8 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
-    const letsGo = (pad.pressed & LET_GO_BUTTON) !== 0 && this.tether.letGo();
-    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTON : pad.pressed;
+    const letsGo = this.onFoot.lettingGo(pad.pressed) && this.tether.letGo();
+    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
     if (hit === 0) return;
     if (this.onFoot.padPress(hit)) {
       this.emitHud();
@@ -1171,7 +1185,7 @@ export abstract class EngineInput extends EngineRigs {
   }
 
   /**
-   * View (V / T / B, the HUD camera button): the on-foot views while the player is out of his car, the driven car's chase view, or the followed car's spectator cam (the rigs' too: the orbit is
+   * View (V / B, the HUD camera button): the on-foot views while the player is out of his car, the driven car's chase view, or the followed car's spectator cam (the rigs' too: the orbit is
    * their default), the free view last among them. The whole field has no car to cycle round: View flies free from it and back. The
    * garage has one view, its own orbit round what is being painted.
    */

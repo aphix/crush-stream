@@ -1,5 +1,6 @@
 import { flightHead, type Draft } from "./interior-draft.ts";
 import { FURNISHING, OPENING, PARTITION, TURN, type Opening, type Rect, type Stairs } from "./interior-kinds.ts";
+import { LADDER, ROOF_KIT } from "./openworld-roofs.ts";
 
 /*
  * Positions are plan metres: `deep` from the street wall inward, `across` from the centre line. A piece's `facing` is the way its front points; a seat faces that way.
@@ -33,6 +34,9 @@ const KITCHEN_WALL = 9.4;
 const UPPER_FRONT_WALL = 4.7;
 const UPPER_BACK_WALL = 9.6;
 const UPPER_STAIR_FOOT = UPPER_BACK_WALL + PARTITION;
+/** Each upper floor's single beds: the front room's this deep along its left wall, the back room's this far across, between the stair's side wall and the double bed (m). With the two doubles a floor sleeps six, as many as a home takes. */
+const SINGLE_BED_FRONT = 1.45;
+const SINGLE_BED_BACK_ACROSS = -0.75;
 /** A walker coming off the top of a lower flight has this much floor (m) before the back room's wall: a step and a turn. A storey's climb takes a tread more than the ground storey's, so the flights above it are laid back from this head, not from `STAIR_FOOT`. */
 const HEAD_LANDING = 0.55;
 const LOWER_HEAD_ABOVE_GROUND = UPPER_BACK_WALL - PARTITION / 2 - HEAD_LANDING;
@@ -85,9 +89,11 @@ function layoutRowhomeUpper(d: Draft, level: number, left: number, right: number
   d.crossWall(level, UPPER_BACK_WALL, left, right, [doorway(-1.5)]);
   railStairwell(d, level, arrival.flight, arrival.well);
   d.put("bed", level, 2, 1.2, toStreet);
-  d.put("dresser", level, 2.5, left + 0.25, toRight);
+  d.put("singleBed", level, SINGLE_BED_FRONT, left + FURNISHING.singleBed.width / 2, toStreet);
+  d.put("dresser", level, 3.05, left + 0.25, toRight);
   d.lamp(level, 2.4, 0);
   d.put("bed", level, 12.5, 0.9, toStreet);
+  d.put("singleBed", level, 12.5, SINGLE_BED_BACK_ACROSS, toStreet);
   d.put("dresser", level, d.back - FURNISHING.dresser.depth / 2, 1.8, toStreet);
   d.lamp(level, 12, 0);
   if (level === 1) {
@@ -98,6 +104,15 @@ function layoutRowhomeUpper(d: Draft, level: number, left: number, right: number
     d.put("desk", level, 7, right - 0.45, toLeft);
     d.put("deskChair", level, 7, right - 1.25, toRight);
   }
+}
+
+/** The ladder in a rowhome's top room under the roof's hatch, and the dark of the open hatch in the ceiling over it. */
+export function layoutRoofLadder(d: Draft): void {
+  const { x, back, half } = ROOF_KIT.hatch;
+  const top = d.floors.length - 1;
+  const ceiling = d.ceilingOf(top) - d.floors[top]!;
+  d.put("ladder", top, back + half - LADDER.off / 2, -x, toStreet, { height: ceiling });
+  d.put("hatchway", top, back, -x, toStreet, { lift: ceiling - FURNISHING.hatchway.height });
 }
 
 /**
@@ -319,6 +334,34 @@ export function layoutOffice(d: Draft): void {
   layoutFlats(d, stair);
 }
 
+/** The classroom's double desks (m): where the rows start and how far apart, each column's middle, a desk's size, and how far its chairs stand toward the street from it. */
+const SCHOOL_FIRST_ROW = 2.75;
+const SCHOOL_ROW_PITCH = 1.2;
+const SCHOOL_ROWS = 6;
+const SCHOOL_COLUMNS = [-2.6, 0.4, 3.4] as const;
+const SCHOOL_DESK = { width: 1.28, depth: 0.45, height: 0.7 } as const;
+const SCHOOL_CHAIR_OFF = 0.45;
+/** The teacher's desk and the blackboard's wall (m deep). */
+const TEACHER_DESK = 11.2;
+const BLACKBOARD_WALL = 12.6;
+
+/** A classroom facing away from the street, its blackboard on the wall of a cloakroom at the back. */
+export function layoutSchool(d: Draft): void {
+  for (let row = 0; row < SCHOOL_ROWS; row++) {
+    const deep = SCHOOL_FIRST_ROW + row * SCHOOL_ROW_PITCH;
+    for (const across of SCHOOL_COLUMNS) {
+      d.put("table", 0, deep, across, toBack, SCHOOL_DESK);
+      for (const side of [-1, 1]) d.put("chair", 0, deep - SCHOOL_CHAIR_OFF, across + (side * SCHOOL_DESK.width) / 4, toBack);
+    }
+  }
+  const stair = serviceStair(d, -1);
+  d.put("counter", 0, TEACHER_DESK, 0.4, toStreet, { width: 3, height: 0.78, serves: true });
+  d.crossWall(0, BLACKBOARD_WALL, stair.innerEdge, d.half, [doorway(4.4)]);
+  d.put("blackboard", 0, BLACKBOARD_WALL - PARTITION / 2 - FURNISHING.blackboard.depth / 2, 0.4, toStreet, { lift: 0.95 });
+  d.put("backShelf", 0, d.back - FURNISHING.backShelf.depth / 2, 0.5, toStreet, { width: 3 });
+  for (const deep of [3.2, 6.6, 10]) for (const across of SCHOOL_COLUMNS) d.lamp(0, deep, across);
+  layoutFlats(d, stair);
+}
 /** The corner store: checkout by the door, three aisles of gondolas, a wall of shelves, coolers on the back wall and a deli counter. */
 export function layoutStore(d: Draft): void {
   d.put("counter", 0, 2.8, -4.3, toRight, { width: 3.2, depth: 0.6, serves: true });

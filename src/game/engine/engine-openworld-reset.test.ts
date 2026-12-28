@@ -21,9 +21,17 @@ import { bootEngine, nearestRoad, pressKey, runSeconds, stubBrowser } from "./en
 const SEED = 0x993868;
 /** Seconds the traffic runs after a reset before the layout is read again. */
 const AFTER_RESET_S = 3;
+/** Seconds after the clock was set in which residents walk to their cars, wait for who rides along and pull out. */
+const PULL_OUT_S = 10;
+/** Seconds after a reset until cars stand at the kerbs by his start. */
+const CARS_COME_S = 1;
 /** Seconds of history one tab has and another has not. */
 const LONG_HISTORY_S = 30;
 const SKIPPED_TO_HOUR = 15;
+/** Seconds the camera takes to come to a car set down elsewhere and rest behind it. */
+const CAMERA_COMES_S = 0.5;
+/** A car this near (m) to where he set out is one he left behind: from `FAR_FROM_START_M` off it is out of the traffic's keep (`KERB_KEEP`). */
+const LEFT_BEHIND_M = 30;
 
 let engine: CrashEngine;
 /** How many times each car slot was built while the engine booted into the open world. */
@@ -104,7 +112,7 @@ describe("given the open world on a pinned seed that has run for different lengt
     let setOut = 0;
     let fastest = 0;
     try {
-      for (let frame = 0; frame < AFTER_RESET_S * FRAME_HZ; frame++) {
+      for (let frame = 0; frame < PULL_OUT_S * FRAME_HZ; frame++) {
         runSeconds(engine, 1 / FRAME_HZ);
         setOut = Math.max(setOut, traffic.counts().driving);
         for (const [id, car] of engine["live"]().entries()) if (!car.stored && traffic.drivenCarAt(id) === null) fastest = Math.max(fastest, car.velocity.length());
@@ -117,18 +125,29 @@ describe("given the open world on a pinned seed that has run for different lengt
     }
   });
 
-  it("when one machine keeps up and another gives up three quarters of its sim time, then at the same city second the same cars stand in the same places", () => {
-    /** The cars at each whole second of the city's clock up to 6 s, in frames of `frameS` that each run two steps. */
+  it("when he is set down far up the road on a machine that keeps up and on one that gives up three quarters of its sim time, then at the same city second the same cars stand in the same places, those he left put away", () => {
+    const home = engine["race"]["lobbySlot"](0);
+    const two = 2 / QUIET_HZ;
+    /** The cars at each of 6 whole seconds of the city's clock after he was set down and the camera came to him, in frames of `frameS` that each run two steps. */
     const run = (frameS: number): string[] => {
       reset();
+      for (let frame = 0; frame < CARS_COME_S / two; frame++) engine.advance(two, { frameDt: two });
+      standAcross(0, farRoadPoint());
+      for (let frame = 0; frame < CAMERA_COMES_S / two; frame++) engine.advance(two, { frameDt: two });
+      const start = engine["openWorld"].crowdTime();
       const seconds: string[] = [];
       while (seconds.length < 6) {
         engine.advance(frameS, { frameDt: frameS });
-        if (engine["openWorld"].crowdTime() > seconds.length + 1 - 1e-6) seconds.push(layout().join("|"));
+        if (engine["openWorld"].crowdTime() - start > seconds.length + 1 - 1e-6) seconds.push(layout().join("|"));
       }
       return seconds;
     };
-    const two = 2 / QUIET_HZ;
+    /** How many cars of a `layout` stand near where he set out. */
+    const leftBehind = (cars: string): number =>
+      cars.split("|").filter((line) => {
+        const [, , x, z, state] = line.split(" ");
+        return state === "out" && hypot2(Number(x) - home.x, Number(z) - home.z) < LEFT_BEHIND_M;
+      }).length;
     const pace = engine.pace;
     const now = Reflect.get(pace, "now");
     let tick = 0;
@@ -140,7 +159,7 @@ describe("given the open world on a pinned seed that has run for different lengt
       const { lost } = pace;
       const slow = run(4 * two);
       expect(pace.lost - lost, "control: sim seconds the slow machine gave up").toBeGreaterThan(15);
-      expect(fast[5], "control: the traffic changed on the way").not.toBe(fast[2]);
+      expect(leftBehind(fast[0]!), "control: cars standing where he set out").toBeGreaterThan(leftBehind(fast[5]!));
       expect(firstMismatch(slow, fast), "the cars, second by second").toBeUndefined();
     } finally {
       Reflect.set(pace, "now", now);
@@ -181,6 +200,13 @@ const FAR_FROM_START_M = 120;
 const SEARCH_REACH_M = 42;
 /** The sine of the most a car's heading may be off its road's direction (either way along it). */
 const ALONG_MAX = 0.2;
+
+/** Car `slot` stands at rest across the road at `far`. */
+function standAcross(slot: number, far: { x: number; z: number; across: number }): void {
+  const car = engine["live"]()[slot]!;
+  car.spawnFacing(far.x, far.z, far.across, 0);
+  car.group.position.y = activeGround().heightAt(far.x, far.z, 0.5);
+}
 
 /** The road point nearest the player's start among those `atLeast` m or more from it, and the yaw across that road. */
 function farRoadPoint(atLeast = FAR_FROM_START_M): { x: number; z: number; across: number } {
@@ -252,8 +278,7 @@ function wreckedFarAway(slot = 0) {
   const car = engine["live"]()[slot]!;
   car.stored = false;
   car.group.visible = true;
-  car.spawnFacing(far.x, far.z, far.across, 0);
-  car.group.position.y = activeGround().heightAt(far.x, far.z, 0.5);
+  standAcross(slot, far);
   const whole = paneStates(slot);
   car.hitGlass("windshield");
   car.disable();

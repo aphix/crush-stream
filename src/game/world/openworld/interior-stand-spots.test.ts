@@ -54,7 +54,7 @@ describe("given every shop, coffee shop, bar and office of the neighbourhood wit
   const served = map.places.filter((place) => place.counter !== undefined);
 
   it("when its buying lanes, standing spots and clerks' spots are read, then each is a body's half-width clear of every wall and piece of furniture, off every seat, and the lanes and clerks face the counter", () => {
-    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar coffee office store");
+    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar coffee office school store");
     for (const place of served) expect(place.standSpots!.length, `spots of ${place.name}`).toBe(2 * (STAND_COLUMNS + STAND_SPOTS + CLERK_SPOTS));
     expect(served.flatMap(faults)).toEqual([]);
   });
@@ -95,7 +95,8 @@ describe("given the aisle of every shop, coffee shop, bar and office of the neig
   it("when a buying lane and a standing spot or seat 1.7 m or less from it are walked between, then she goes straight across, and nothing stands in the way", () => {
     const found: string[] = [];
     let pairs = 0;
-    for (const place of map.places.filter((entry) => entry.counter !== undefined)) {
+    // Nobody buys at a school's counter, the teacher's desk: a pupil walks from the door to her seat (`roomEnds`), never from a lane.
+    for (const place of map.places.filter((entry) => entry.counter !== undefined && entry.interior !== "school")) {
       const floor = planInterior(place).floors[0]!;
       const solids = interiorSolids(place).filter((solid) => solid.y1 > floor + BODY_LOW && solid.y0 < floor + BODY_HIGH);
       const spots = place.standSpots!;

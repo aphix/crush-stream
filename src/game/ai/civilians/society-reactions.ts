@@ -1,6 +1,7 @@
-import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { drawnAt, setAside } from "./civilian-aside.ts";
+import { bandage, bruise, drunkOf, keepNeeds, noteEvent, noteSleep, settleBody, stressOf, workOutNeeds } from "./civilian-body.ts";
 import { dayOf, tickAt } from "./civilian-clock.ts";
 import {
   ASIDE_SECONDS,
@@ -27,11 +28,11 @@ import {
   JOB_AGE,
   MAX_PATH_NODES,
   NEED,
-  NEED_COUNT,
   NEVER_TICK,
   NO_BEARING,
   NO_PLACE,
   PURPOSE,
+  REPORT_LEAN,
   REPORT_MINUTES,
   REPORT_SHARE,
   RESIDENT_FLOAT,
@@ -47,34 +48,23 @@ import {
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose, placeNow } from "./civilian-leg.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { endFight, sendResidentTo, standOutside, stayOnArrival } from "./civilian-plan.ts";
-import { markDirty, residentName, type CityState } from "./civilian-state.ts";
-import { dropCarLeg } from "./society-cars.ts";
+import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
+import { stayOnArrival } from "./society-hours.ts";
+import { clearCues } from "./society-cues.ts";
+import { bondOf, FRIEND_BOND } from "./society-friends.ts";
+import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { fightEndTick } from "./society-activity.ts";
+import { leaveCar } from "./society-outage.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
-import { evolveNeeds } from "./needs.ts";
-import { ageOf, noteEvent } from "./society-day.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
-}
-
-/** The place with a door nearest to (x, z), or none. */
-export function nearestPlaceTo(state: CityState, x: number, z: number, except: number): number {
-  const { placeX, placeZ, doorNode } = state.index;
-  let best = NO_PLACE;
-  let bestDistance = Infinity;
-  for (let place = 0; place < state.index.placeCount; place++) {
-    if (doorNode[place]! < 0 || place === except) continue;
-    const distance = hypot2(placeX[place]! - x, placeZ[place]! - z);
-    if (distance >= bestDistance) continue;
-    bestDistance = distance;
-    best = place;
-  }
-  return best;
 }
 
 /** Fear of the corners within `FEAR_RADIUS` of (x, z), falling off linearly to the edge. */
@@ -106,15 +96,93 @@ export function fleeHome(state: CityState, resident: number, tick: number): void
   else sendResidentTo(state, resident, tick, home, PURPOSE.flee, stayIn);
 }
 
-/** Everyone standing at a door within `WITNESS_RADIUS` of a crime or fight at `place` sees it: most report it, the rest run home. */
-function witnessAll(state: CityState, place: number, tick: number, partyA: number, partyB: number): void {
+/** How much readier to hit someone drink makes people at its worst. */
+const DRUNK_TEMPER = 2;
+/** Someone whose nerves outweigh their temper by this much runs from a fight; drink over this much makes them forget it. */
+const COWARD_GAP = 0.25;
+const BOLD_DRUNK = 0.3;
+
+/** How ready `resident` is to come to blows at `tick`: about 1 for someone average, 0 for the meekest, several times that for the quarrelsome, the drunk and the stressed. */
+export function temperOf(state: CityState, resident: number, tick: number): number {
+  const aggression = 2 * traitOf(state, resident, TRAIT.aggression);
+  return aggression * aggression * (1 + DRUNK_TEMPER * drunkOf(state, resident, tick)) * (0.6 + stressOf(state, resident, tick));
+}
+
+/** Whether `resident` runs rather than fight. */
+function backsDown(state: CityState, resident: number, tick: number): boolean {
+  return traitOf(state, resident, TRAIT.neuroticism) - traitOf(state, resident, TRAIT.aggression) > COWARD_GAP && drunkOf(state, resident, tick) < BOLD_DRUNK;
+}
+
+/** A bystander this near (m) may step into a fight: farther off it would be over before they got there. */
+const STEP_IN_METRES = 6;
+/** The chance an average bystander joins in, how many times that when a friend or one of the household is in it, and the chance one parts the two. */
+const JOIN_SHARE = 0.08;
+const FRIEND_JOIN_FACTOR = 4;
+const PART_SHARE = 0.25;
+/** The two are parted this long (ticks) after the first blow: they have hit each other once or twice. */
+const PART_AFTER_TICKS = 5;
+/** Whoever parted them talks to them this long (game minutes). */
+const PART_MINUTES = 12;
+
+function isFriendOf(state: CityState, resident: number, other: number): boolean {
+  if (other < 0) return false;
+  return intAt(state, resident, RESIDENT_INT.companion) === other || intAt(state, resident, RESIDENT_INT.partner) === other || intAt(state, resident, RESIDENT_INT.home) === intAt(state, other, RESIDENT_INT.home) || bondOf(state, resident, other) >= FRIEND_BOND;
+}
+
+/** `resident` goes for `against`, who is in a fight with someone else, from the side of the two. */
+function joinFight(state: CityState, resident: number, against: number, anchor: number, tick: number): void {
+  const side = (intAt(state, against, RESIDENT_INT.fightBearing) + WALKER_BEARING_STEPS / 4) & (WALKER_BEARING_STEPS - 1);
+  const yaw = (side / WALKER_BEARING_STEPS) * 2 * Math.PI;
+  const x = intAt(state, against, RESIDENT_INT.fightX) / CENTIMETRES_PER_METRE + detSin(yaw) * 2 * FIGHT_HALF_GAP;
+  const z = intAt(state, against, RESIDENT_INT.fightZ) / CENTIMETRES_PER_METRE + detCos(yaw) * 2 * FIGHT_HALF_GAP;
+  enterFight(state, resident, against, anchor, x, z, tick, (side + WALKER_BEARING_STEPS / 2) & (WALKER_BEARING_STEPS - 1), 0, fightEndTick(state, against) - FIGHT_TICKS - tick);
+  bruise(state, against, fightEndTick(state, against) - FIGHT_TICKS + 1);
+}
+
+/** `resident` steps in between `partyA` and `partyB` (-1: the player, or a car), who stop after a blow or two, and talks to them. */
+function partFight(state: CityState, resident: number, anchor: number, tick: number, partyA: number, partyB: number): void {
+  const seen = drawnAt(state, resident, tick / DECISION_HZ, drawn);
+  const parted = fightEndTick(state, partyA) - FIGHT_TICKS + PART_AFTER_TICKS;
+  state.ints[partyA * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartedTick] = parted;
+  if (partyB >= 0) state.ints[partyB * RESIDENT_INT_STRIDE + RESIDENT_INT.fightPartedTick] = parted;
+  standOutside(state, resident, tick, PURPOSE.partFight, PART_MINUTES * TICKS_PER_GAME_MINUTE, anchor);
+  if (seen) setAside(state, resident, drawn.x, drawn.z, tick);
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = partyA;
+  // Who comes between two fighters catches a blow meant for one of them.
+  bandage(state, resident, tick);
+  noteEvent(state, resident, EVENT_CODE.partedFight, anchor, tick);
+}
+
+/** What `resident`, standing by a fight that begins at `anchor`, does about it by the unit draw `unit`: the hot-headed join in, against a stranger to them; the kind and steady part the two; most (false) neither. */
+function stepIn(state: CityState, resident: number, anchor: number, tick: number, partyA: number, partyB: number, unit: number): boolean {
+  if (!isFighter(state, resident, tick)) return false;
+  const friendA = isFriendOf(state, resident, partyA);
+  const friendB = isFriendOf(state, resident, partyB);
+  if (partyB >= 0 && unit < JOIN_SHARE * temperOf(state, resident, tick) * (friendA !== friendB ? FRIEND_JOIN_FACTOR : 1)) {
+    joinFight(state, resident, friendA && !friendB ? partyB : partyA, anchor, tick);
+    return true;
+  }
+  if (unit < 1 - PART_SHARE * 2 * traitOf(state, resident, TRAIT.generosity) * (1.5 - traitOf(state, resident, TRAIT.neuroticism))) return false;
+  partFight(state, resident, anchor, tick, partyA, partyB);
+  return true;
+}
+
+/** Everyone standing at a door within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
+function witnessAll(state: CityState, place: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
   const { placeX, placeZ } = state.index;
+  let settled = !fight;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === partyA || resident === partyB || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     if (!isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose)) || intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) continue;
     const at = intAt(state, resident, RESIDENT_INT.place);
-    if (hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!) > WITNESS_RADIUS) continue;
-    if (residentDraws(state.seed, resident, STREAM.crime, tick)() < REPORT_SHARE) {
+    const distance = hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!);
+    if (distance > WITNESS_RADIUS) continue;
+    const draw = residentDraws(state.seed, resident, STREAM.crime, tick);
+    if (!settled && distance <= STEP_IN_METRES && stepIn(state, resident, place, tick, partyA, partyB, draw())) {
+      settled = true;
+      continue;
+    }
+    if (draw() < REPORT_SHARE + REPORT_LEAN * (traitOf(state, resident, TRAIT.generosity) - traitOf(state, resident, TRAIT.neuroticism))) {
       standOutside(state, resident, tick, PURPOSE.report, REPORT_MINUTES * TICKS_PER_GAME_MINUTE);
       noteEvent(state, resident, EVENT_CODE.reportedCrime, place, tick);
     } else {
@@ -160,11 +228,12 @@ export function reactToCrime(state: CityState, criminal: number, tick: number): 
   } else if (victim >= 0 && intAt(state, victim, RESIDENT_INT.alive) === 1) {
     if (kind === CRIME_KIND.breakIn) noteEvent(state, victim, EVENT_CODE.carBrokenInto, place, tick);
     else {
+      bruise(state, victim, tick);
       noteEvent(state, victim, EVENT_CODE.wasMugged, place, tick);
       if (isFreePerson(state, victim)) fleeHome(state, victim, tick);
     }
   }
-  witnessAll(state, place, tick, criminal, victim);
+  witnessAll(state, place, tick, criminal, victim, false);
 }
 
 /** Whether a fight has `resident` at `tick`: she is in one, stands where it had her until its time is up, or is just coming away from there. */
@@ -228,11 +297,10 @@ function arriveLater(state: CityState, resident: number, later: number): void {
   ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
 }
 
-/** Holds `resident`'s walk for a fight at (x, z): she comes `back` ticks of it back, fights, and at the end walks on from there. */
-function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number): void {
+/** Holds `resident`'s walk at (x, z) until tick `end` (a fight's, unless told): she comes `back` ticks of it back, and at the end walks on from there. */
+export function holdWalk(state: CityState, resident: number, tick: number, back: number, x: number, z: number, end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
-  const end = tick + FIGHT_BACK_TICKS + FIGHT_TICKS;
   const later = end - (tick - back);
   ints[base + RESIDENT_INT.departTick]! += later;
   arriveLater(state, resident, later);
@@ -240,9 +308,20 @@ function holdWalk(state: CityState, resident: number, tick: number, back: number
   setAside(state, resident, x, z, end);
 }
 
-/** The walk of `resident`, held by a fight until `tick`, goes on: the fight is over, and the lights on her way are asked again. */
+/** `resident`'s walk is held no longer than `tick`, in whose step she walks on. */
+export function letGo(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const early = state.ints[base + RESIDENT_INT.asideTick]! - tick;
+  if (early <= 0 || state.ints[base + RESIDENT_INT.pathCount] === 0) return;
+  state.ints[base + RESIDENT_INT.departTick]! -= early;
+  state.ints[base + RESIDENT_INT.asideTick] = tick;
+  arriveLater(state, resident, -early);
+}
+
+/** The walk of `resident`, held until `tick`, goes on: the fight or whatever held her is over, and the lights on her way are asked again. */
 export function walkOn(state: CityState, resident: number, tick: number): void {
-  endFight(state, resident);
+  finishFight(state, resident, tick);
+  state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.act] = 0;
   arriveLater(state, resident, replanWaits(state, resident, tick));
   markDirty(state, resident);
 }
@@ -287,8 +366,13 @@ function enterFight(state: CityState, resident: number, other: number, anchor: n
     state.ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
     state.ints[base + RESIDENT_INT.wantedUntilTick] = tick + FIGHT_WANTED_TICKS;
   }
-  if (other >= 0) noteEvent(state, resident, EVENT_CODE.fought, residentName(state, other), tick);
-  else noteEvent(state, resident, other === FIGHT_PLAYER ? EVENT_CODE.foughtWalker : EVENT_CODE.foughtStranger, anchor, tick);
+  if (other >= 0) {
+    noteEvent(state, resident, EVENT_CODE.fought, residentName(state, other), tick);
+    return;
+  }
+  // Nobody comes out of a fight with the player or a car unmarked; which of two civilians is hit is `startFight`'s to say.
+  bruise(state, resident, tick + wait + 1);
+  noteEvent(state, resident, other === FIGHT_PLAYER ? EVENT_CODE.foughtWalker : EVENT_CODE.foughtStranger, anchor, tick);
 }
 
 /**
@@ -307,7 +391,7 @@ export function startFight(state: CityState, victim: number, other: number, seco
   // Two civilians square up along the lane she was walking, so a passer goes by beside them, never between.
   const alongX = second >= 0 ? pose.dirX * FIGHT_HALF_GAP : 0;
   const alongZ = second >= 0 ? pose.dirZ * FIGHT_HALF_GAP : 0;
-  const anchor = nearestPlaceTo(state, x, z, NO_PLACE);
+  const anchor = nearestPlaceTo(state.index, x, z, NO_PLACE);
   if (anchor === NO_PLACE) return;
   const secondBack = second >= 0 ? ticksBack(state, second, met, tick) : 0;
   if (second >= 0) {
@@ -320,21 +404,32 @@ export function startFight(state: CityState, victim: number, other: number, seco
   // The lower id starts it and stands behind the spot (`readFight`).
   const side = victim < second ? -1 : 1;
   enterFight(state, victim, bearing !== NO_BEARING && !byCar ? FIGHT_PLAYER : second, anchor, x + side * alongX, z + side * alongZ, tick, second < 0 ? bearing : side < 0 ? lane : back, victimBack, wait);
-  if (second >= 0) enterFight(state, second, victim, anchor, x - side * alongX, z - side * alongZ, tick, side < 0 ? back : lane, secondBack, wait);
+  if (second >= 0) {
+    enterFight(state, second, victim, anchor, x - side * alongX, z - side * alongZ, tick, side < 0 ? back : lane, secondBack, wait);
+    // The one who did not start it is the one who is hit (`readFight`), first in the half second after they square up.
+    bruise(state, Math.max(victim, second), tick + wait + 1);
+  }
   raiseFear(state, x, z, FIGHT_FEAR);
-  witnessAll(state, anchor, tick, victim, second);
+  witnessAll(state, anchor, tick, victim, second, true);
 }
 
-/** A push (by a civilian, a car, or with a `bearing` the human player on foot): the seeded chance that it becomes a fight, small, and several times larger when either civilian is angry. */
+/** A push (by a civilian, a car, or with a `bearing` the human player on foot): the seeded chance that it becomes a fight, small, several times larger when either civilian is angry, and larger the worse the temper of the one pushed; none with someone who runs from fights, who goes home if she stands at a door. */
 export function applyPush(state: CityState, subject: number, seconds: number, tick: number, bearing: number, byCar: boolean): void {
   const victim = subject % state.capacity;
   const other = Math.floor(subject / state.capacity) - 1;
   const angry = isAngry(state, victim, tick) || (other >= 0 && isAngry(state, other, tick));
-  if (residentDraws(state.seed, victim, STREAM.fight, tickAt(seconds))() >= FIGHT_CHANCE * (angry ? FIGHT_ANGRY_FACTOR : 1)) return;
+  if (residentDraws(state.seed, victim, STREAM.fight, tickAt(seconds))() >= FIGHT_CHANCE * (angry ? FIGHT_ANGRY_FACTOR : 1) * temperOf(state, victim, tick)) return;
+  if (other >= 0 && bearing === NO_BEARING && backsDown(state, other, tick)) {
+    if (!isFreePerson(state, other) || !isDwelling(state, other, tick) || !isOutdoorPurpose(intAt(state, other, RESIDENT_INT.legPurpose))) return;
+    const from = intAt(state, other, RESIDENT_INT.place);
+    fleeHome(state, other, tick);
+    noteEvent(state, other, EVENT_CODE.fledDanger, from, tick);
+    return;
+  }
   startFight(state, victim, other, seconds, tick, bearing, byCar);
 }
 
-/** A civilian run down in front of someone standing at a door: the seeded chance that they take on the driver. */
+/** A civilian run down in front of someone standing at a door: the seeded chance that they take on the driver. One who stands there from a fight is no bystander: most likely it was with her. */
 export function applyKnockWitness(state: CityState, knocked: number, seconds: number, tick: number): void {
   if ((intAt(state, knocked, RESIDENT_INT.flags) & FLAG.hurt) === 0) return;
   const spotX = intAt(state, knocked, RESIDENT_INT.knockX) / CENTIMETRES_PER_METRE;
@@ -343,7 +438,8 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   let witness = -1;
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (resident === knocked || !isFreePerson(state, resident) || !isDwelling(state, resident, tick) || !isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) continue;
+    const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
+    if (resident === knocked || purpose === PURPOSE.fight || !isOutdoorPurpose(purpose) || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     const at = intAt(state, resident, RESIDENT_INT.place);
     const distance = hypot2(placeX[at]! - spotX, placeZ[at]! - spotZ);
     if (distance >= nearest) continue;
@@ -351,7 +447,7 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
     witness = resident;
   }
   if (witness < 0) return;
-  const chance = FIGHT_CHANCE * (isAngry(state, witness, tick) ? FIGHT_ANGRY_FACTOR : 1);
+  const chance = FIGHT_CHANCE * (isAngry(state, witness, tick) ? FIGHT_ANGRY_FACTOR : 1) * temperOf(state, witness, tick);
   if (residentDraws(state.seed, witness, STREAM.fight, tickAt(seconds))() < chance) startFight(state, witness, -1, seconds, tick);
 }
 
@@ -362,10 +458,12 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   const struck = tickAt(seconds);
   const held = state.index.placeByName.get(PLACE_NAMES.policeStation) ?? ints[base + RESIDENT_INT.home]!;
   const was = ints[base + RESIDENT_INT.place]!;
-  evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, ints[base + RESIDENT_INT.departTick]!, ints[base + RESIDENT_INT.arriveTick]!, struck, state.index.kindOf[was]!, state.scratchNeeds);
+  settleBody(state, resident, struck);
+  workOutNeeds(state, resident, struck);
   releaseSeat(state, resident);
-  dropCarLeg(state, resident, struck);
+  leaveCar(state, resident, struck);
   endFight(state, resident);
+  clearCues(state, resident);
   ints[base + RESIDENT_INT.fromPlace] = held;
   ints[base + RESIDENT_INT.place] = held;
   ints[base + RESIDENT_INT.departTick] = struck;
@@ -375,7 +473,8 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
   ints[base + RESIDENT_INT.nextDecisionTick] = struck + ticks;
   ints[base + RESIDENT_INT.flags] |= FLAG.custody;
-  for (let need = 0; need < NEED_COUNT; need++) state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = state.scratchNeeds[need]!;
+  keepNeeds(state, resident);
+  noteSleep(state, resident, ageOf(state, resident, dayOf(struck, state.startHour)));
   noteEvent(state, resident, code, was, struck);
 }
 

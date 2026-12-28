@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { TEEN_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   COFFEE_DETOUR_METRES,
@@ -29,10 +30,12 @@ import {
   TIRED_REST_LEVEL,
 } from "./civilian-constants.ts";
 import { moodOf } from "./civilian-mood.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { placeCalls } from "./feed-signs.ts";
+import { SIGN_CALL } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
-import { ageOf } from "./society-day.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -43,6 +46,9 @@ const FROM = { anywhere: 0, home: 1, work: 2 } as const;
 /** How a row picks its place. */
 export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11 } as const;
 
+/** The age (years) a bar serves from. */
+export const DRINKING_AGE = 21;
+
 const moods = (...list: number[]): number => list.reduce((mask, mood) => mask | (1 << mood), 0);
 /** A row that lists no moods takes any but afraid. */
 const ANY_MOOD = 0;
@@ -51,6 +57,7 @@ const ALL_DAY = [0, HOURS_PER_GAME_DAY] as const;
 /**
  * Mood x job x location -> what a resident does where. A row applies when the resident has any of `jobs` (0: any), all `traits` (FLAG bits), a mood in `moods` (none listed: any but afraid), is `from` where it says, in
  * `hours` [from, to) with the `need` at least `needLevel` (-1: no need). Its worth against a need's utility (0..1) is `strength` times the need's level; `target` picks the place, `dwell` is game minutes.
+ * `lean` names a `TRAIT` and how much it tells: the row is worth 1 + lean times as much to those who have most of it, 1 - lean to those who have none (a lean under 0 the other way round).
  */
 export type InteractionRow = {
   name: string;
@@ -65,6 +72,7 @@ export type InteractionRow = {
   strength: number;
   target: number;
   dwell: readonly [number, number];
+  lean?: readonly [trait: number, lean: number];
 };
 
 /** Sitting out on the stoop in the evening, and the hours someone is mugged on theirs: a mugger finds a victim only where one sits, so the muggings run from dusk to the last hour that starts a sit. */
@@ -76,16 +84,16 @@ const LOW_MOODS = moods(MOOD.sad, MOOD.angry, MOOD.annoyed, MOOD.worried, MOOD.r
 export const INTERACTIONS: readonly InteractionRow[] = [
   { name: "coffee on the way to work", purpose: PURPOSE.coffee, jobs: JOB.employed, traits: FLAG.coffeeFan, moods: ANY_MOOD, from: FROM.home, hours: [5, 10], need: -1, needLevel: 0, strength: 0.6, target: TARGET.coffeeOnTheWay, dwell: [15, 30] },
   { name: "morning coffee out of work", purpose: PURPOSE.coffee, jobs: JOB.jobless | JOB.retired, traits: FLAG.coffeeFan, moods: ANY_MOOD, from: FROM.home, hours: [7, 11], need: -1, needLevel: 0, strength: 0.5, target: TARGET.coffee, dwell: [20, 45] },
-  { name: "a drink after work", purpose: PURPOSE.drink, jobs: JOB.employed, traits: FLAG.drinker, moods: ANY_MOOD, from: FROM.work, hours: [17, 3], need: NEED.rest, needLevel: TIRED_REST_LEVEL, strength: 0.8, target: TARGET.bar, dwell: [60, 150] },
-  { name: "a drink to forget", purpose: PURPOSE.drink, jobs: JOB.adult, traits: 0, moods: LOW_MOODS, from: FROM.anywhere, hours: [16, 3], need: -1, needLevel: 0, strength: 0.6, target: TARGET.bar, dwell: [45, 120] },
-  { name: "sitting out on the stoop in the evening", purpose: PURPOSE.stoopSit, jobs: JOB.adult, traits: 0, moods: CALM_MOODS, from: FROM.home, hours: STOOP_EVENING, need: NEED.social, needLevel: 0.25, strength: 0.5, target: TARGET.ownDoor, dwell: [30, 90] },
-  { name: "sitting out on the stoop by day", purpose: PURPOSE.stoopSit, jobs: JOB.retired | JOB.jobless, traits: 0, moods: CALM_MOODS, from: FROM.home, hours: [10, 15], need: NEED.social, needLevel: 0.25, strength: 0.5, target: TARGET.ownDoor, dwell: [30, 90] },
-  { name: "a chat with a neighbour", purpose: PURPOSE.stoopTalk, jobs: JOB.adult, traits: 0, moods: moods(MOOD.happy, MOOD.lonely, MOOD.fine, MOOD.proud), from: FROM.home, hours: [10, 20], need: NEED.social, needLevel: 0.4, strength: 0.45, target: TARGET.neighbour, dwell: [10, 25] },
-  { name: "a row with a neighbour", purpose: PURPOSE.argue, jobs: JOB.adult, traits: 0, moods: moods(MOOD.angry, MOOD.annoyed), from: FROM.home, hours: [8, 22], need: -1, needLevel: 0, strength: 0.9, target: TARGET.neighbour, dwell: [8, 18] },
-  { name: "loitering when broke", purpose: PURPOSE.loiter, jobs: JOB.broke, traits: 0, moods: ANY_MOOD, from: FROM.home, hours: [11, 23], need: -1, needLevel: 0, strength: 0.4, target: TARGET.shopDoor, dwell: [30, 120] },
+  { name: "a drink after work", purpose: PURPOSE.drink, jobs: JOB.employed, traits: FLAG.drinker, moods: ANY_MOOD, from: FROM.work, hours: [17, 3], need: NEED.rest, needLevel: TIRED_REST_LEVEL, strength: 0.8, target: TARGET.bar, dwell: [60, 150], lean: [TRAIT.thrill, 0.5] },
+  { name: "a drink to forget", purpose: PURPOSE.drink, jobs: JOB.adult, traits: 0, moods: LOW_MOODS, from: FROM.anywhere, hours: [16, 3], need: -1, needLevel: 0, strength: 0.6, target: TARGET.bar, dwell: [45, 120], lean: [TRAIT.discipline, -0.8] },
+  { name: "sitting out on the stoop in the evening", purpose: PURPOSE.stoopSit, jobs: JOB.adult, traits: 0, moods: CALM_MOODS, from: FROM.home, hours: STOOP_EVENING, need: NEED.social, needLevel: 0.25, strength: 0.5, target: TARGET.ownDoor, dwell: [30, 90], lean: [TRAIT.sociability, 0.4] },
+  { name: "sitting out on the stoop by day", purpose: PURPOSE.stoopSit, jobs: JOB.retired | JOB.jobless, traits: 0, moods: CALM_MOODS, from: FROM.home, hours: [10, 15], need: NEED.social, needLevel: 0.25, strength: 0.5, target: TARGET.ownDoor, dwell: [30, 90], lean: [TRAIT.sociability, 0.4] },
+  { name: "a chat with a neighbour", purpose: PURPOSE.stoopTalk, jobs: JOB.adult, traits: 0, moods: moods(MOOD.happy, MOOD.lonely, MOOD.fine, MOOD.proud), from: FROM.home, hours: [10, 20], need: NEED.social, needLevel: 0.4, strength: 0.45, target: TARGET.neighbour, dwell: [10, 25], lean: [TRAIT.sociability, 1] },
+  { name: "a row with a neighbour", purpose: PURPOSE.argue, jobs: JOB.adult, traits: 0, moods: moods(MOOD.angry, MOOD.annoyed), from: FROM.home, hours: [8, 22], need: -1, needLevel: 0, strength: 0.9, target: TARGET.neighbour, dwell: [8, 18], lean: [TRAIT.aggression, 1] },
+  { name: "loitering when broke", purpose: PURPOSE.loiter, jobs: JOB.broke, traits: 0, moods: ANY_MOOD, from: FROM.home, hours: [11, 23], need: -1, needLevel: 0, strength: 0.4, target: TARGET.shopDoor, dwell: [30, 120], lean: [TRAIT.discipline, -0.5] },
   { name: "lifting from a shop", purpose: PURPOSE.shoplift, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [10, 19], need: -1, needLevel: 0, strength: 0.9, target: TARGET.shopWithStaff, dwell: [10, 16] },
-  { name: "mugging someone on their stoop", purpose: PURPOSE.mug, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: MUG_HOURS, need: -1, needLevel: 0, strength: 0.9, target: TARGET.stoopSitter, dwell: [10, 16] },
-  { name: "trying the parked cars", purpose: PURPOSE.breakIn, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [22, 5], need: -1, needLevel: 0, strength: 0.9, target: TARGET.parkedCar, dwell: [10, 16] },
+  { name: "mugging someone on their stoop", purpose: PURPOSE.mug, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: MUG_HOURS, need: -1, needLevel: 0, strength: 0.9, target: TARGET.stoopSitter, dwell: [10, 16], lean: [TRAIT.aggression, 0.8] },
+  { name: "trying the parked cars", purpose: PURPOSE.breakIn, jobs: JOB.criminal, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [22, 5], need: -1, needLevel: 0, strength: 0.9, target: TARGET.parkedCar, dwell: [10, 16], lean: [TRAIT.thrill, 0.5] },
   { name: "lying low while wanted", purpose: PURPOSE.flee, jobs: JOB.wanted, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: ALL_DAY, need: -1, needLevel: 0, strength: 1.5, target: TARGET.hideout, dwell: [45, 120] },
 ];
 
@@ -112,7 +120,8 @@ function distanceBetween(state: CityState, from: number, to: number): number {
   return hypot2(placeX[to]! - placeX[from]!, placeZ[to]! - placeZ[from]!);
 }
 
-function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
+/** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
+export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
   return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1;
 }
 
@@ -167,8 +176,13 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-function neighbourDoor(state: CityState, resident: number, current: number, tick: number): number {
-  const neighbour = nearestDweller(state, resident, current, tick, (_, place) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH);
+/** The door of the nearest neighbour at home, no child: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
+  const day = dayOf(tick, state.startHour);
+  const isNear = (other: number, place: number) =>
+    state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH && ageOf(state, other, day) >= TEEN_AGE;
+  const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
+  const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
   return neighbour === -1 ? NO_PLACE : intAt(state, neighbour, RESIDENT_INT.place);
 }
@@ -218,11 +232,11 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.coffee:
       return nearestOpenVenue(state, VENUE.coffee, current, tick, hour);
     case TARGET.bar:
-      return nearestOpenVenue(state, VENUE.bar, current, tick, hour);
+      return ageOf(state, resident, dayOf(tick, state.startHour)) < DRINKING_AGE ? NO_PLACE : nearestOpenVenue(state, VENUE.bar, current, tick, hour);
     case TARGET.ownDoor:
       return intAt(state, resident, RESIDENT_INT.home);
     case TARGET.neighbour:
-      return neighbourDoor(state, resident, current, tick);
+      return neighbourDoor(state, resident, current, tick, row.purpose === PURPOSE.argue ? SIGN_CALL.anger : SIGN_CALL.visit);
     case TARGET.shopDoor: {
       const shop = nearestOpenVenue(state, VENUE.shop, current, tick, hour);
       return shop !== NO_PLACE ? shop : nearestOpenVenue(state, VENUE.supermarket, current, tick, hour);
@@ -246,12 +260,12 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   if (row.moods === ANY_MOOD ? mood === MOOD.afraid : ((row.moods >> mood) & 1) === 0) return false;
   if (!isHourIn(hour, row.hours[0], row.hours[1])) return false;
   if (row.from === FROM.home && current !== intAt(state, resident, RESIDENT_INT.home)) return false;
-  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
+  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || (state.weighing?.dwelt ?? tick - intAt(state, resident, RESIDENT_INT.arriveTick)) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;
 }
 
-/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. */
-export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number): number {
+/** Offers every row that applies to the resident as a candidate against `bestUtility` (the best need's): the winner is written to `state.chosenPlace`, `chosenPurpose`, `chosenRow` and `chosenPartner`; returns the best utility. Needs `scratchNeeds` worked out to `tick`. Named residents keep their own stories. Row `wanted` (-1: none) wins if it can be done at all: `Infinity` is returned. */
+export function considerInteractions(state: CityState, resident: number, current: number, tick: number, hour: number, bestUtility: number, draw: () => number, wanted: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || (flags & (FLAG.cast | FLAG.hurt | FLAG.custody)) !== 0) return bestUtility;
   const jobs = jobsOf(state, resident, dayOf(tick, state.startHour));
@@ -264,11 +278,13 @@ export function considerInteractions(state: CityState, resident: number, current
     if (!applies(state, resident, row, jobs, mood, current, tick, hour)) continue;
     const place = targetPlace(state, resident, row, current, tick, hour, draw);
     if (place === NO_PLACE) continue;
-    const level = row.need === -1 ? 1 : state.scratchNeeds[row.need]!;
+    const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
-    if (utility <= best) continue;
-    best = utility;
+    state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
+    const worth = at === wanted ? Infinity : utility;
+    if (worth <= best) continue;
+    best = worth;
     state.chosenRow = at;
     state.chosenPlace = place;
     state.chosenPurpose = row.purpose;

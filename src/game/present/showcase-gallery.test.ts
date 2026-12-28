@@ -27,6 +27,7 @@ const EXCLUDED: readonly string[] = [
   PREFAB.assetCard, PREFAB.assetStandee, PREFAB.assetCross, PREFAB.assetCrossSolid, PREFAB.assetDecal, PREFAB.assetTile, PREFAB.assetBox, PREFAB.assetBoxSolid,
   // The open world's edge: a wall nothing is drawn for; and the enterable lots' building, drawn as a `building` is.
   PREFAB.invisibleWall,
+  PREFAB.roofSlab,
   PREFAB.buildingShell,
   // The open world's street kit: its own street's furniture (`prefabs-street.ts`), shown by the street rows' sprites in the gallery.
   PREFAB.bench, PREFAB.bikeRack, PREFAB.litterBin, PREFAB.parkingMeter, PREFAB.hydrant, PREFAB.cafeSet, PREFAB.busShelter, PREFAB.busStopSign, PREFAB.newsBox, PREFAB.streetSign,
@@ -104,7 +105,7 @@ describe("given the showcase prop gallery", () => {
 describe("given the showcase's whole set: the gallery, the props the number keys throw and the far block past them", () => {
   it("when the catalog's prefabs are looked for, then every one stands somewhere in the set but the wall nothing is drawn for, so a kind added to the game and not to the showcase fails here", () => {
     const standing = new Set([...SHOWCASE_PROPS, ...showcaseFar().placed].map((p) => p.prefab));
-    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe(PREFAB.invisibleWall);
+    expect(PREFAB_IDS.filter((id) => !standing.has(id)).join(), "catalog prefabs standing nowhere in the showcase").toBe(`${PREFAB.invisibleWall},${PREFAB.roofSlab}`);
   });
 });
 

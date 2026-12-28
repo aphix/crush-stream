@@ -473,14 +473,14 @@ a switch to "high".
 The host runs the reel; clients never record.
 
 1. At "over" the race calls `reelReady`. The engine packs the reel (`packReel`), sends it once on the reliable channel as
-   `MSG.reelPart` frames (`NetPlay.sendReliable`, `reelParts`) and plays the *decoded* bytes itself at
+   `MSG.reelPart` frames (`NetPlay.sendReliable`, `messageParts`) and plays the *decoded* bytes itself at
    `now + RESULTS_DELAY`, the moment the results sheet opens.
 2. The reel message is the type (`MSG.reel`), the seed (u32), the start in host-clock seconds (f64), then every clip deflated
-   (`deflate-raw`). It is cut into frames of 32 KiB (`net/reel-wire.ts`: `MSG.reelPart`, a flags byte `FIRST` / `LAST`, up to
-   `REEL_PART` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
+   (`deflate-raw`). It is cut into frames of 32 KiB (`net/message-parts.ts`: `MSG.reelPart`, a flags byte `FIRST` / `LAST`, up to
+   `PART_BYTES` bytes), so a reel of any size passes the relay's 240 KiB message cap and WebRTC's 256 KiB one: before
    (`NET_VERSION` 5-9) a reel over `REEL_BUDGET` (240 KiB) dropped whole clips (the seed-5 race sent 3 of 5). The reliable
-   channel is ordered, so a client's `ReelParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
-   half-gathered one, and more than 4 MiB, `REEL_WIRE_MAX`, drops it). Measured in two Chromium pages over WebRTC (city, 10
+   channel is ordered, so a client's `MessageParts` gathers a reel from its `FIRST` frame to its `LAST` (a new `FIRST` drops a
+   half-gathered one, and more than 4 MiB, `GATHERED_MOST`, drops it). Measured in two Chromium pages over WebRTC (city, 10
    cars, pedal bytes noise-filled to be incompressible): 280,795 bytes in 9 frames and 385,042 bytes in 12 frames, both with
    every clip on the guest, which played the same shot as the host. `NET_VERSION` is 10.
 3. A client decodes it (`unpackReel`) and plays it at `startAt + offset`, its estimate of the host clock. While the

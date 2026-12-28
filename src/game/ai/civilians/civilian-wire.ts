@@ -9,9 +9,11 @@ import { releaseSeat } from "./society-seats.ts";
  * What the main thread and the brain's Web Worker (`civilian-worker.ts`) say to each other. The main thread posts the map and seed once, then the
  * events of each tick; the worker answers every tick, in order, with the rows that tick changed. Typed arrays travel by transfer both ways.
  */
-export type ToCivilianWorker = { kind: "init"; seed: number; playableResidents: number; map: OpenWorldMap; signals: boolean } | { kind: "plan"; tick: number; events: Float64Array };
+export type ToCivilianWorker =
+  /** `city`: the host's city as he sent it (`takeCity`), for a guest who joined it late; null: a new one. */
+  { kind: "init"; seed: number; playableResidents: number; map: OpenWorldMap; signals: boolean; city: Uint8Array | null } | { kind: "plan"; tick: number; events: Float64Array };
 
-/** What one tick changed: the residents whose rows changed with their integer rows, float rows and the path nodes of those on a leg (in row order), the places whose closing changed as (place, closed until tick) pairs, and the whole fear field when it moved (else empty). */
+/** What one tick changed: the residents whose rows changed with their integer rows, float rows and the path nodes of those on a leg (in row order), the places whose closing changed as (place, closed until tick) pairs, the feed signs changed as (slot, sign, until tick) triples, the whole fear field when it moved (else empty), and how many graves there are with all their rows when one was dug (else empty). */
 export type TickAnswer = {
   tick: number;
   residents: Int32Array;
@@ -19,17 +21,50 @@ export type TickAnswer = {
   floats: Float32Array;
   paths: Uint16Array;
   closures: Int32Array;
+  signs: Int32Array;
   fear: Float32Array;
+  graves: Int32Array;
+  /** The whole litter table (`LitterTable.ints`) when it changed, else empty. */
+  litter: Int32Array;
+  /** The whole dog table (`DogTable.ints`) when it changed, else empty. */
+  dogs: Int32Array;
 };
+
+/** Numbers a changed sign takes in an answer: its slot, the sign, the tick it comes down. */
+const SIGN_FIELDS = 3;
 
 export type FromCivilianWorker = { kind: "answer"; answer: TickAnswer } | { kind: "failed"; message: string };
 
 /** The buffers of an answer, for the transfer list. */
 export function answerBuffers(answer: TickAnswer): ArrayBuffer[] {
-  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.fear.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  return [answer.residents.buffer, answer.ints.buffer, answer.floats.buffer, answer.paths.buffer, answer.closures.buffer, answer.signs.buffer, answer.fear.buffer, answer.litter.buffer, answer.dogs.buffer, answer.graves.buffer].filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
 }
 
-/** Packs what the step changed (the dirty rows, closings, fear) into an answer and clears the change marks. */
+function packSigns(state: CityState): Int32Array {
+  const signs = new Int32Array(state.signChangeCount * SIGN_FIELDS);
+  for (let at = 0; at < state.signChangeCount; at++) {
+    const slot = state.signChanges[at]!;
+    signs[at * SIGN_FIELDS] = slot;
+    signs[at * SIGN_FIELDS + 1] = state.signOf[slot]!;
+    signs[at * SIGN_FIELDS + 2] = state.signUntil[slot]!;
+  }
+  return signs;
+}
+
+/** Clears the marks of what the steps so far have changed. */
+export function forgetChanges(state: CityState): void {
+  for (let at = 0; at < state.dirtyCount; at++) state.dirtyMark[state.dirty[at]!] = 0;
+  for (let at = 0; at < state.signChangeCount; at++) state.signMark[state.signChanges[at]!] = 0;
+  state.dirtyCount = 0;
+  state.signChangeCount = 0;
+  state.closureCount = 0;
+  state.fearDirty = false;
+  state.gravesDirty = false;
+  state.litter.dirty = false;
+  state.dogs.dirty = false;
+}
+
+/** Packs what the step changed (the dirty rows, closings, signs, fear) into an answer and clears the change marks. */
 export function buildAnswer(state: CityState, tick: number): TickAnswer {
   const count = state.dirtyCount;
   let pathNodes = 0;
@@ -41,8 +76,16 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     floats: new Float32Array(count * RESIDENT_FLOAT_STRIDE),
     paths: new Uint16Array(pathNodes),
     closures: state.closureChanges.slice(0, state.closureCount * 2),
+    signs: packSigns(state),
     fear: state.fearDirty ? state.fear.slice() : new Float32Array(0),
+    graves: new Int32Array(state.gravesDirty ? 1 + state.graves.length : 0),
+    litter: state.litter.dirty ? state.litter.ints.slice() : new Int32Array(0),
+    dogs: state.dogs.dirty ? state.dogs.ints.slice() : new Int32Array(0),
   };
+  if (state.gravesDirty) {
+    answer.graves[0] = state.graveCount;
+    answer.graves.set(state.graves, 1);
+  }
   let pathAt = 0;
   for (let at = 0; at < count; at++) {
     const resident = state.dirty[at]!;
@@ -52,11 +95,8 @@ export function buildAnswer(state: CityState, tick: number): TickAnswer {
     const nodes = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.pathCount]!;
     answer.paths.set(state.pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + nodes), pathAt);
     pathAt += nodes;
-    state.dirtyMark[resident] = 0;
   }
-  state.dirtyCount = 0;
-  state.closureCount = 0;
-  state.fearDirty = false;
+  forgetChanges(state);
   return answer;
 }
 
@@ -93,7 +133,21 @@ export function applyAnswer(state: CityState, answer: TickAnswer): void {
     commitResident(state, resident);
   }
   for (let at = 0; at < answer.closures.length; at += 2) state.closedUntilTick[answer.closures[at]!] = answer.closures[at + 1]!;
+  for (let at = 0; at < answer.signs.length; at += SIGN_FIELDS) {
+    state.signOf[answer.signs[at]!] = answer.signs[at + 1]!;
+    state.signUntil[answer.signs[at]!] = answer.signs[at + 2]!;
+    state.signVersion++;
+  }
   if (answer.fear.length > 0) state.fear.set(answer.fear);
+  if (answer.graves.length > 0) {
+    state.graveCount = answer.graves[0]!;
+    for (let at = 0; at < state.graves.length; at++) state.graves[at] = answer.graves[at + 1]!;
+  }
+  if (answer.litter.length > 0) {
+    state.litter.ints.set(answer.litter);
+    state.litter.version++;
+  }
+  if (answer.dogs.length > 0) state.dogs.ints.set(answer.dogs);
   completeEvents(state, answer.tick);
   state.nextTick = answer.tick + 1;
 }

@@ -6,6 +6,9 @@ import type { CaseTable } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
 
+/** A corner this much (m) nearer to the aim than the cop is, is still worth walking to. */
+const CORNER_SLACK = 0.1;
+
 export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7 } as const;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
@@ -98,6 +101,13 @@ export class FootCops {
     this.carHomeX = x;
     this.carHomeZ = z;
     this.assign(CAR_COP, caseIndex);
+  }
+
+  /** The patrol car's cop drove it: it stands at (x, z) now, where he goes back to it. Any other cop's car waits by his beat. */
+  carStandsAt(cop: number, x: number, z: number): void {
+    if (cop !== CAR_COP) return;
+    this.carHomeX = x;
+    this.carHomeZ = z;
   }
 
   /** The cop of case `caseIndex` of `table` nearest (x, z) (the lower number on a tie), its gap left in `nearestGap`; -1 with none on the street. */
@@ -261,13 +271,22 @@ export class FootCops {
     this.recentAt[cop] = (this.recentAt[cop]! + 1) % PATROL_RECENT;
   }
 
+  /** Whether cop `cop`, `gap` m from (aimX, aimZ) and at the end of his way, is as near as the corners bring him: the rest, to somebody who stands in the middle of a crossing, is straight up to her. */
+  private noCornerNearer(cop: number, aimX: number, aimZ: number, gap: number): boolean {
+    const { walkers } = this;
+    if (walkers.hasRoute(cop)) return false;
+    const node = walkers.nearestSeenNode(aimX, aimZ);
+    return hypot2(this.graph.nodeX[node]! - aimX, this.graph.nodeZ[node]! - aimZ) >= gap - CORNER_SLACK;
+  }
+
   /** Along the sidewalks to the aim's nearest node, replanned a few times a second as the aim moves; the last metres straight. */
   private run(cop: number, stepIndex: number, speed: number): void {
     const walkers = this.walkers;
     const aimX = this.aimX[cop]!;
     const aimZ = this.aimZ[cop]!;
     const distance = speed * CRIME_STEP_SECONDS;
-    if (hypot2(walkers.x[cop]! - aimX, walkers.z[cop]! - aimZ) <= this.straightReach[cop]! && walkers.straightClear(walkers.x[cop]!, walkers.z[cop]!, aimX, aimZ)) {
+    const gap = hypot2(walkers.x[cop]! - aimX, walkers.z[cop]! - aimZ);
+    if ((gap <= this.straightReach[cop]! || this.noCornerNearer(cop, aimX, aimZ, gap)) && walkers.straightClear(walkers.x[cop]!, walkers.z[cop]!, aimX, aimZ)) {
       walkers.halt(cop);
       walkers.moveToward(cop, aimX, aimZ, distance, CRIME_STEP_SECONDS);
       return;

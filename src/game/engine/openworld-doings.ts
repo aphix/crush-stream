@@ -1,9 +1,12 @@
 import { hypot2 } from "../kernel/physics-core.js";
-import { BODY_POSTURE, CUP_SLOT, DOING } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING } from "../net/body-codec.ts";
+import { throughUse } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { heldItem, isTasted } from "../world/openworld/held-items.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
-import { CupGrip } from "./cup-grip.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { ActFigure } from "./onfoot-figure.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
@@ -27,33 +30,37 @@ type DoingsWorld = {
   animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean;
   /** The counter of place `place` (x, z, yaw, top), undefined for a place with none. */
   counterAt(place: number): ArrayLike<number> | undefined;
+  /** The ways up onto the roofs (`OpenWorldMap.ways`). */
+  ways(): readonly WayUp[];
   crowdSeconds(): number;
   /** The pool slot of the body that stands for player `car`, -1 for none, and that body's world. */
   slotOf(car: number): number;
-  host: Pick<BodyHost, "torso" | "veil" | "holdCup"> | null;
+  host: Pick<BodyHost, "torso" | "veil" | "leap"> | null;
   /** A hand is on animal `civilian` for `seconds` (0: it lets go) from (x, z), and it likes it or not. */
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
+  /** Player `player` holds out what he has in his hand (`HELD`) to animal `civilian`. */
+  feed(civilian: number, held: number, player: number): void;
 };
 
-const _spot = { x: 0, z: 0 };
+const _spot = { x: 0, y: 0, z: 0 };
 const _animal = { x: 0, z: 0, dog: false };
 
-/** Whether animal `civilian` likes a hand at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three. */
-export function likesHand(dog: boolean, civilian: number, seconds: number): boolean {
-  return dog || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
+/** Whether animal `civilian` likes a hand with `held` in it at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three, and always when there is something to eat. */
+export function likesHand(dog: boolean, civilian: number, seconds: number, held: number): boolean {
+  return dog || heldItem(held).use === "eat" || (civilian + Math.floor(seconds / CAT_MIND_S)) % CAT_REFUSES_EVERY !== 0;
 }
 
-/** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and his hand holds his cup. */
+/** What every other player on foot does, from his record: seated, petting or buying he is drawn as a figure in his body's place, and he sips and bites as his counter says. */
 export class OpenWorldDoings {
   private readonly world: DoingsWorld;
   private readonly figures = Array.from({ length: MAX_CARS }, () => new ActFigure());
-  private readonly cups = Array.from({ length: MAX_CARS }, () => new CupGrip());
-  /** Per player: whether his record was here last frame, the doing and target his figure last began (-1: none since he did nothing), the animal under his hand (-1: none), the pool slot veiled for him (-1: none) and his sips so far. */
+  /** Per player: whether his record was here last frame, the doing and target his figure last began (-1: none since he did nothing), the animal under his hand (-1: none), the pool slot veiled for him (-1: none), his sips so far and the seconds since the last. */
   private readonly seen = new Uint8Array(MAX_CARS);
   private readonly ran = new Int32Array(MAX_CARS).fill(-1);
   private readonly petted = new Int32Array(MAX_CARS).fill(-1);
   private readonly veiled = new Int16Array(MAX_CARS).fill(-1);
   private readonly sips = new Uint8Array(MAX_CARS);
+  private readonly usedFor = new Float32Array(MAX_CARS).fill(Infinity);
   /** The frame's seconds (a double handed across a call is boxed; a field is written in place). */
   private dt = 0;
 
@@ -63,11 +70,15 @@ export class OpenWorldDoings {
 
   /** Whether `doing` at `target` is there to be done from (x, z): what a peer claims is not believed. */
   fits(doing: number, target: number, x: number, z: number): boolean {
-    if (doing === DOING.none) return true;
+    if (doing === DOING.none || doing === DOING.leap) return true;
     if (doing === DOING.pet) return this.world.animalAt(target, _animal) && hypot2(_animal.x - x, _animal.z - z) <= CLAIM_M;
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
       return counter !== undefined && hypot2(counter[0]! - x, counter[1]! - z) <= CLAIM_M;
+    }
+    if (doing === DOING.climb) {
+      const way = this.world.ways()[target];
+      return way !== undefined && hypot2(way.x - x, way.z - z) <= CLAIM_M;
     }
     const seats = this.world.seats();
     const row = target * SEAT.FLOATS;
@@ -87,19 +98,17 @@ export class OpenWorldDoings {
     return false;
   }
 
-  /** Player `car` is on foot in the frame last read. */
-  sees(car: number): boolean {
-    return this.world.players.armsSeen[car] === 1;
-  }
-
-  cupOf(car: number): CupGrip {
-    return this.cups[car]!;
-  }
-
   /** The way player `car` faces as he is drawn (rad). */
   yawOf(car: number): number {
     const figure = this.figures[car]!;
     return figure.active ? figure.pose.yaw : this.world.players.armsPlace[car]!.heading;
+  }
+
+  /** `yawOf` into `out`, for who asks every frame: handed back by a call it is boxed. */
+  facesInto(car: number, out: { yaw: number }): void {
+    const figure = this.figures[car]!;
+    if (figure.active) out.yaw = figure.pose.yaw;
+    else out.yaw = this.world.players.armsPlace[car]!.heading;
   }
 
   /** Once a frame, after the records are read (`readArms`) and before the players' art is posed. */
@@ -112,6 +121,7 @@ export class OpenWorldDoings {
         continue;
       }
       this.hold(car);
+      this.leaps(car);
       this.act(car);
       this.seen[car] = 1;
     }
@@ -121,28 +131,34 @@ export class OpenWorldDoings {
   private forget(car: number): void {
     this.seen[car] = 0;
     this.ran[car] = -1;
-    this.cups[car]!.drop();
+    this.world.players.poses.held[car] = 0;
     this.figures[car]!.end();
     this.world.players.figured[car] = 0;
     this.letGo(car);
     this.unveil(car);
   }
 
-  /** The cup in his hand, and the sips his counter shows. */
+  /** What is in his hand, and how far through the sip or bite his counter last showed. */
   private hold(car: number): void {
-    const { players, host } = this.world;
-    const cup = this.cups[car]!;
+    const { players } = this.world;
+    const { held, use } = players.poses;
+    const id = players.armsWeapon[car]!;
     const shots = players.armsShots[car]!;
-    const holds = players.armsWeapon[car] === CUP_SLOT;
-    if (holds && !cup.held) cup.take();
-    else if (holds && shots !== this.sips[car]) cup.raise();
+    if (id !== held[car]) this.usedFor[car] = Infinity;
+    else if (shots !== this.sips[car]) this.usedFor[car] = 0;
+    else this.usedFor[car] = this.usedFor[car]! + this.dt;
     this.sips[car] = shots;
-    const held = cup.held;
-    if (!holds) cup.drop();
-    if (!held) return;
-    cup.frame(this.dt);
+    held[car] = id;
+    use[car] = isTasted(id) ? throughUse(id, this.usedFor[car]!) : 0;
+  }
+
+  /** His body goes through the leap his record has him in, and comes down when it has him in none. */
+  private leaps(car: number): void {
+    const { players, host } = this.world;
     const slot = this.world.slotOf(car);
-    if (slot >= 0) host?.holdCup(slot, cup.grip());
+    if (slot < 0 || host === null) return;
+    const place = players.armsPlace[car]!;
+    host.leap(slot, place, players.doing[car] === DOING.leap && place.posture === BODY_POSTURE.stand ? players.doingAt[car]! : -1);
   }
 
   /** His figure begins what his record says he does, carries it on, and gets up once the record says another thing. */
@@ -150,7 +166,7 @@ export class OpenWorldDoings {
     const { players } = this.world;
     const place = players.armsPlace[car]!;
     const doing = place.posture === BODY_POSTURE.stand ? players.doing[car]! : DOING.none;
-    const now = doing === DOING.none || doing === DOING.claim ? -1 : doing * TARGETS + players.doingAt[car]!;
+    const now = doing === DOING.none || doing === DOING.claim || doing === DOING.leap ? -1 : doing * TARGETS + players.doingAt[car]!;
     const figure = this.figures[car]!;
     if (now < 0) this.ran[car] = -1;
     if (!figure.active && now >= 0 && now !== this.ran[car]) this.begin(car, doing, players.doingAt[car]!, now);
@@ -161,29 +177,44 @@ export class OpenWorldDoings {
           this.letGo(car);
           figure.leave();
         }
-        this.spotOf(car);
-        figure.homeX = _spot.x;
-        figure.homeZ = _spot.z;
-        figure.dt = this.dt;
-        figure.step();
+        if (figure.phase === "climb") this.hang(car, players.doingAt[car]!);
+        else this.carryOn(car);
       }
     }
-    players.poses.cup[car] = this.cups[car]!.grip();
     players.figured[car] = figure.active ? 1 : 0;
     if (!figure.active) {
       this.letGo(car);
       this.unveil(car);
       return;
     }
-    figure.holdCup(this.cups[car]!);
+    figure.holds(players.armsWeapon[car]!, players.poses.use[car]!);
     players.standIn(car, figure.pose);
     this.veil(car);
+  }
+
+  private carryOn(car: number): void {
+    const figure = this.figures[car]!;
+    this.spotOf(car);
+    figure.homeX = _spot.x;
+    figure.homeZ = _spot.z;
+    figure.dt = this.dt;
+    figure.step();
+  }
+
+  /** On a ladder he is where his record has him: no body of this machine's follows him up it. */
+  private hang(car: number, way: number): void {
+    const place = this.world.players.armsPlace[car]!;
+    this.figures[car]!.hang(this.world.ways()[way]!, place.x, place.y - TORSO_ABOVE_FEET, place.z, place.heading);
   }
 
   private begin(car: number, doing: number, target: number, now: number): void {
     this.ran[car] = now;
     const place = this.world.players.armsPlace[car]!;
     if (!this.fits(doing, target, place.x, place.z)) return;
+    if (doing === DOING.climb) {
+      this.hang(car, target);
+      return;
+    }
     this.spotOf(car);
     const ground = activeGround().heightAt(_spot.x, _spot.z, place.y);
     const figure = this.figures[car]!;
@@ -194,7 +225,9 @@ export class OpenWorldDoings {
     } else if (doing === DOING.pet) {
       figure.kneel(place.heading);
       this.petted[car] = target;
-      this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds()));
+      const held = this.world.players.armsWeapon[car]!;
+      this.world.pet(target, PET_S, _spot.x, _spot.z, likesHand(_animal.dog, target, this.world.crowdSeconds(), held));
+      this.world.feed(target, held, car);
     } else figure.buy(this.world.counterAt(target)![3]!);
   }
 

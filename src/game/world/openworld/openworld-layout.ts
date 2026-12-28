@@ -1,4 +1,5 @@
 import type { PrefabId, SurfaceId } from "../catalog.ts";
+import type { WayUp } from "./openworld-ways-up.ts";
 import type { Place } from "./walk-graph.ts";
 
 /**
@@ -152,6 +153,10 @@ export type Lots = {
   paths: readonly PathPlan[];
   areas: readonly Area[];
   dressing: readonly Dressing[];
+  /** The lanes cut through the blocks, from the alley to the street. */
+  lanes: readonly Rect[];
+  /** The ways up onto the roofs of the buildings inside the walls. */
+  ways: readonly WayUp[];
   backdropStart: number;
 };
 

@@ -5,7 +5,6 @@ import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { StandSpot, standSpotAt } from "../ai/civilians/society-seats.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { CLERK_SPOTS, type OpenWorldMap } from "../world/openworld/walk-graph.ts";
-import { CupGrip } from "./cup-grip.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 
 /** What a counter has for him: a coffee handed to him, a shut shop, or one he takes himself with nobody behind it. */
@@ -19,13 +18,11 @@ const COUNTER_ALONG = 1.2;
 export const SAME_FLOOR = 1.2;
 /** Somebody this near (m) a clerk's spot is serving: the crowd steps people that far apart. */
 const AT_WORK = 0.5;
-/** A cup is this many sips. Tuned by feel. */
-const SIPS = 5;
 
 const _spot = new StandSpot();
 
-/** The cup in his hand, and the coffee counters he can buy it at. A clerk and an opening hour are the city's own: they are read, never written. */
-export class OnFootCoffee extends CupGrip {
+/** The coffee counters he can buy a cup at. A clerk and an opening hour are the city's own: they are read, never written. */
+export class OnFootCoffee {
   /** The counter last found (`look`): its place, what it has for him, who serves (-1: nobody), and the spot he stands at, facing it. */
   shop = -1;
   service: Service = "shut";
@@ -34,24 +31,8 @@ export class OnFootCoffee extends CupGrip {
   z = 0;
   yaw = 0;
   top = 0;
-  private sips = 0;
   private shopsOf: OpenWorldMap | null = null;
   private readonly shops: number[] = [];
-
-  /** A full cup is in his hand. */
-  override take(): void {
-    super.take();
-    this.sips = SIPS;
-  }
-
-  /** He drinks, one sip at a time; false: the cup is empty. */
-  sip(): boolean {
-    if (this.sipping) return true;
-    if (this.sips === 0) return false;
-    this.sips--;
-    this.raise();
-    return true;
-  }
 
   /** The counter in reach of `torso` as he faces `facing`, into the fields: how far (m) he is from its customers' line; Infinity: none. */
   look(people: PeopleHere, torso: THREE.Vector3, facing: number): number {

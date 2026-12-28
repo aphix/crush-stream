@@ -6,6 +6,7 @@ import {
   CircleDashed,
   ClipboardCopy,
   CloudRain,
+  MessageCircle,
   Moon,
   Orbit,
   Repeat,
@@ -13,6 +14,7 @@ import {
   Spline,
   Timer,
   Undo2,
+  Users,
   Vibrate,
   VibrateOff,
   Volume2,
@@ -546,6 +548,18 @@ function DebugSection({ state, engine }: HudProps) {
           <Route />
           Track
         </Toggle>
+        {state.openworld ? (
+          <>
+            <Toggle on={state.showThoughts} changed={isChanged(state, "thoughts")} label="Toggle people's thoughts over their heads, and the whole mind of whoever you aim at or stand beside" onClick={() => engine.current?.toggleThoughts()}>
+              <MessageCircle />
+              Thoughts
+            </Toggle>
+            <Toggle on={state.showSociety} changed={isChanged(state, "society")} label="Toggle the society panel" onClick={() => engine.current?.toggleSociety()}>
+              <Users />
+              Society
+            </Toggle>
+          </>
+        ) : null}
         <Button
           onClick={() => {
             void copyTrace(engine.current).then((ok) => {

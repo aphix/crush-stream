@@ -1,18 +1,42 @@
 import { isDayTick, isHourTick } from "./civilian-clock.ts";
-import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { applyReactionEvents, applySocietyEvents, broadcastStatic, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
+import { runAntic } from "./society-antics.ts";
+import { keepNeighboursUp } from "./society-awake.ts";
+import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
+import { stepDogs } from "./society-dogs.ts";
+import { DUTIES } from "./society-duties.ts";
+import { EVENINGS } from "./society-evenings.ts";
+import { offerSeats, shareTheWay } from "./society-share.ts";
+import { tipBins, handsDue } from "./society-litter.ts";
+import { runBarCue } from "./society-nightlife.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
 
-/** Every walker a fight held until `tick` goes on, and every resident whose dwell ends at or before it decides where to go next. */
+/** What `resident` had in mind for `tick` happens. */
+function runCue(state: CityState, resident: number, tick: number): void {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const cue = state.ints[base + RESIDENT_INT.cue]!;
+  setCue(state, resident, CUE.none, NEVER_TICK);
+  if (cue === CUE.antic) runAntic(state, resident, tick);
+  else runBarCue(state, resident, cue, tick);
+}
+
+/** Every walker a fight or something silly held until `tick` goes on, whoever has something in mind for it does it, and every resident whose dwell ends at or before it decides where to go next. */
 function decideDue(state: CityState, tick: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
-    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.handTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) handsDue(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.cueTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) runCue(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) {
+      decideResident(state, resident, tick, EVENINGS, DUTIES);
+      shareTheWay(state, resident, tick);
+      offerSeats(state, resident, tick);
+    }
   }
 }
 
@@ -27,8 +51,11 @@ function stepTick(state: CityState, tick: number): void {
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
     broadcastStatic(state, tick);
+    keepNeighboursUp(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
+  tipBins(state, tick);
+  stepDogs(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

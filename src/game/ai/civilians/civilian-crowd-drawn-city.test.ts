@@ -9,6 +9,7 @@ import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { DECISION_HZ, LATERAL_MAX, NEED, NEVER_TICK, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { MAX_OFFSET } from "./civilian-crowd-constants.ts";
 import { people } from "./civilian-crowd-contact.test-util.ts";
 import { FRAME_SECONDS, newCrowd } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -29,8 +30,8 @@ function peopled(count: number): CivilianCrowd {
 const SECONDS = 180;
 /** The farthest (m) anyone may be drawn moved in a frame: a push made up at some 10 m/s, twice a run; 2.07 where a walker held at a corner house's stoop was let go. */
 const DRAWN_MOST_M = 0.2;
-/** The farthest (m) the spot of someone on one walk, where cars and shots meet her, may move in a frame: a neighbour's push is up to 0.8; 1.8 at that corner house. */
-const SPOT_MOST_M = 1;
+/** The farthest (m) the spot of someone on one walk, where cars and shots meet her, may move in a frame: from one side of people in her way to the other, and a step (1.25 was measured in other cities of these streets); 1.8 at that corner house. */
+const SPOT_MOST_M = 2 * MAX_OFFSET + 0.1;
 
 describe("given the open world's own streets with 300 people about them", () => {
   // mutation: sed -i '/^        if (Math.abs(toFront) > Math.abs(along)) continue;/d' src/game/world/openworld/openworld-stoops.ts

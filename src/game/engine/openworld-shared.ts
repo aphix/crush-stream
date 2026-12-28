@@ -3,7 +3,7 @@ import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
 import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
-import { addBodyRecord, BODY_FRAME_MAX, BODY_KIND, BODY_FLAG, BODY_POSTURE, copyBodyFrame, makeBodyFrame, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_FRAME_MAX, BODY_KIND, BODY_FLAG, BODY_POSTURE, copyBodyFrame, DOING, doingOf, makeBodyFrame, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
 import { BODIES_SILENT_S } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
@@ -45,7 +45,7 @@ const OTHER_CLASS = 2;
 
 const _target: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-const _torso = { x: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _strike = blankStrike();
 /** The records to place, nearest the eye first, and how far each is. */
@@ -186,7 +186,7 @@ export class OpenWorldShared {
     for (let at = bodies.followedCount() - 1; at >= 0; at--) {
       const person = bodies.followedPerson(at);
       if (((kinds >> kindOf(person, this.capacity)) & 1) === 0 || (frame !== null && this.recordOf[person]! >= 0)) continue;
-      bodies.unfollow(person);
+      bodies.unfollow(person, frame !== null);
       this.floorHeld[person] = 0;
     }
     if (frame === null) this.floorHeld.fill(0);
@@ -233,6 +233,11 @@ export class OpenWorldShared {
       this.drewDummy(person, kind, id, dummy);
       return;
     }
+    if (player && doingOf(frame.activity[at]!) === DOING.climb && _target.posture === BODY_POSTURE.stand) {
+      if (bodies !== null && bodies.has(person)) bodies.releasePerson(person);
+      this.drawFigure(kind, id, person);
+      return;
+    }
     if (bodies !== null && bodies.has(person)) {
       if (away <= KEEP_RADIUS) {
         bodies.aim(person, _target, player ? PLAYER_CLASS : OTHER_CLASS, player ? SPRINT_SPEED : FASTEST);
@@ -242,7 +247,7 @@ export class OpenWorldShared {
       bodies.releasePerson(person);
     } else if (thrown) {
       if (this.throwDummy(kind, id, person, away)) return;
-    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1)) {
+    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET)) {
       if (kind === BODY_KIND.civilian && this.floorHeld[person] === 0) {
         this.world.floors?.holdFloorAt(_target.x, _target.z);
         this.floorHeld[person] = 1;
@@ -278,7 +283,7 @@ export class OpenWorldShared {
 
   /** Rule 4: a thrown record within `KEEP_RADIUS` of the eye and seen: a dummy is thrown lying at `_target` and recorded for her; false when it could not be (too far, unseen, no slot). */
   private throwDummy(kind: number, id: number, person: number, away: number): boolean {
-    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1)) return false;
+    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET)) return false;
     this.world.ports.lookOf(kind, id, _look);
     const strike = stood(-1, kind === BODY_KIND.civilian ? id : -1, _target.x, _target.y - TORSO_ABOVE_FEET, _target.z, detSin(_target.heading), detCos(_target.heading), _strike);
     const slot = this.world.ports.throwFigure(strike, _look, DOWNED_LIFE_SECONDS);

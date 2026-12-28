@@ -1,5 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CrewPose } from "../ai/civilians/city-transit.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
@@ -11,9 +12,9 @@ import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 import { MEDICS_COUNT } from "./people-index.ts";
 
-/** Paramedics who kneel by the one run down while the ambulance loads: one each side of them, this far off (m). */
-export const MEDICS = { count: MEDICS_COUNT, beside: 0.7 } as const;
-/** How far the look search runs for a man's and a woman's scrubs before it gives up (every look word dresses the same way each time). */
+/** Paramedics who kneel by the one run down while the ambulance loads: one each side of them, this far off (m). `collector`: the rubbish truck's man, the last of the `count` figures. */
+export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: MEDICS_COUNT - 1 } as const;
+/** How far the look search runs for an attire on a man or a woman before it gives up (every look word dresses the same way each time). */
 const LOOK_SEARCH = 1 << 14;
 
 type MedicArt = {
@@ -21,13 +22,13 @@ type MedicArt = {
   dispose(): void;
 };
 
-/** The first look word at or after 1 that `dressOfLook` dresses in scrubs, a woman's when `woman`. */
-function scrubsLook(woman: boolean): number {
+/** The first look word at or after 1 that `dressOfLook` dresses in `attire`, a woman's when `woman`. */
+function lookIn(attire: number, woman: boolean): number {
   const scratch: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
   const womanBit = woman ? 1 << LOOK.womanShift : 0;
   for (let hash = 1; hash < LOOK_SEARCH; hash++) {
     const look = (hash | womanBit) >>> 0;
-    if (dressOfLook(look, scratch) === ATTIRE.SCRUBS) return look;
+    if (dressOfLook(look, scratch) === attire) return look;
   }
   return womanBit + 1;
 }
@@ -35,7 +36,7 @@ function scrubsLook(woman: boolean): number {
 /** The medics' poses for a frame: while the ambulance is loading (`AMBULANCE.loading`, the traffic's), both kneel by the spot it was called to, one on each side along x, facing it; otherwise none is drawn. */
 export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulanceState: number, wallDt: number): void {
   const atScene = ambulanceState === AMBULANCE.loading;
-  for (let medic = 0; medic < MEDICS.count; medic++) {
+  for (let medic = 0; medic < MEDICS.collector; medic++) {
     const was = poses.shown[medic] === 1;
     poses.shown[medic] = atScene ? 1 : 0;
     if (!atScene) continue;
@@ -52,7 +53,22 @@ export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulan
   }
 }
 
-/** The ambulance's crew at a scene (host and solo only: the traffic is theirs), drawn by the crowd's art over poses of their own. */
+/** The rubbish truck's man for a frame, where `crew` has him; null: he rides. */
+function placeCollector(poses: CrowdPoses, crew: CrewPose | null): void {
+  const at = MEDICS.collector;
+  poses.shown[at] = crew === null ? 0 : 1;
+  if (crew === null) return;
+  poses.x[at] = crew.x;
+  poses.z[at] = crew.z;
+  poses.yaw[at] = crew.yaw;
+  poses.speed[at] = crew.speed;
+  poses.stride[at] = crew.walked;
+  poses.activity[at] = crew.speed > 0 ? ACTIVITY.none : ACTIVITY.idle;
+  poses.activityLeft[at] = ACTIVITY_OPEN_ENDED;
+  poses.feetY[at] = 0;
+}
+
+/** The ambulance's crew at a scene and the rubbish truck's man at his bins (host and solo only: the traffic is theirs), drawn by the crowd's art over poses of their own. */
 export class OpenWorldMedics {
   readonly poses = createCrowdPoses(MEDICS.count);
   /** Where the ambulance that is out was called to: where the one run down lies (m). */
@@ -63,11 +79,14 @@ export class OpenWorldMedics {
   private readonly taken = new Uint8Array(MEDICS.count);
   /** A guest has the host's medics in a fresh frame of people (`OpenWorldShared.poseRows` writes them): `frame` only draws. */
   heard = false;
+  /** Where the rubbish truck's man is this frame, null while he rides. */
+  crew: CrewPose | null = null;
 
   constructor(art: MedicArt) {
     this.art = art;
-    this.poses.look[0] = scrubsLook(false);
-    this.poses.look[1] = scrubsLook(true);
+    this.poses.look[0] = lookIn(ATTIRE.SCRUBS, false);
+    this.poses.look[1] = lookIn(ATTIRE.SCRUBS, true);
+    this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
   }
 
   /** A call for someone down at (x, z): a client's crew go there when the host's log says an ambulance was `sent` (none is while one is already out). */
@@ -105,8 +124,9 @@ export class OpenWorldMedics {
   frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
     if (!this.heard) {
       placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt);
+      placeCollector(this.poses, this.crew);
       for (let medic = 0; medic < MEDICS.count; medic++) {
-        if (ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
+        if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
         else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
       }
     }

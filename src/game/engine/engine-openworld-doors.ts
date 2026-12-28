@@ -1,11 +1,13 @@
-import { hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { carDoorSpot } from "../ai/civilians/civilian-car-door.ts";
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
-import type { DriverDoors } from "../ai/civilians/crowd-placing.ts";
+import type { Bonnets, DriverDoors } from "../ai/civilians/crowd-placing.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
+import { usesFarDoor } from "../ai/civilians/society-cars.ts";
 import { residentBody, residentCarPose, type ResidentCarPose } from "../ai/openworld-traffic/traffic-look.ts";
 import { CAR_STYLES, type CarStyleId } from "../vehicle/car-variants.ts";
+import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
 import { KERB_CANDIDATES, kerbSpotsNear, spotAt, type ParkingSpots } from "../world/openworld/openworld-parking.ts";
 import type { Place } from "../world/openworld/walk-graph.ts";
@@ -56,6 +58,37 @@ export function clientCarSpot(cars: readonly (HostCar & { style: { id: CarStyleI
   return -1;
 }
 
+/** Somebody up on a car is on the one parked at most this far (m) from where she climbed it. */
+const BONNET_REACH = 7;
+
+/** Where one stands on the bonnet of the car parked nearest a spot (`Bonnets`): the middle of its lid. */
+export function makeBonnets(cars: () => readonly DeformableCar[]): Bonnets {
+  return (x, z, out) => {
+    const all = cars();
+    let nearest: DeformableCar | null = null;
+    let nearestGap = BONNET_REACH;
+    for (let at = 0; at < all.length; at++) {
+      const car = all[at]!;
+      if (car.stored || hypot2(car.velocity.x, car.velocity.z) > PARKED_SPEED) continue;
+      const gap = hypot2(car.group.position.x - x, car.group.position.z - z);
+      if (gap >= nearestGap) continue;
+      nearestGap = gap;
+      nearest = car;
+    }
+    if (nearest === null) return false;
+    const { position, quaternion: turn } = nearest.group;
+    const { hood } = nearest.style;
+    const ahead = (hood.z0 + hood.z1) / 2;
+    const forwardX = 2 * (turn.x * turn.z + turn.w * turn.y);
+    const forwardZ = 1 - 2 * (turn.x * turn.x + turn.y * turn.y);
+    out.x = position.x + forwardX * ahead;
+    out.z = position.z + forwardZ * ahead;
+    out.feetY = position.y + hood.origin[0];
+    out.yaw = detAtan2(forwardX, forwardZ);
+    return true;
+  };
+}
+
 /** Whether `spot` is one of the four spaces nearest `door`. */
 function isDoorSpace(spots: ParkingSpots, door: Pick<Place, "doorX" | "doorZ">, spot: number): boolean {
   const count = kerbSpotsNear(spots, door.doorX, door.doorZ, DOOR_SPACES);
@@ -64,7 +97,7 @@ function isDoorSpace(spots: ParkingSpots, door: Pick<Place, "doorX" | "doorZ">, 
 }
 
 /**
- * Where the driver's door of a resident's car is, for the crowd's people getting in or out (`CAR_DOOR`): the car is its owner's (`carOwner`, who may be a housemate of the one at the door) standing in a space near the kerb of the owner's
+ * Where the door of a resident's car she uses is, the driver's or the one across for a seat on that side, for the crowd's people getting in or out (`CAR_DOOR`): the car is its owner's (`carOwner`, who may be a housemate of the one at the door) standing in a space near the kerb of the owner's
  * `carPlace` before the trip leaves (getting in) or `carTo` once it is parked (getting out). `pose` starts as the brain's own pick of the space (`residentSpotAt`, a pure function); `carThere` may write the space her car stands in
  * instead, but only one of the four spaces by her door (the set a client searches too). No clip is placed where `carThere` says her car does not stand.
  */
@@ -79,7 +112,7 @@ export function makeDriverDoors(places: readonly Pick<Place, "doorX" | "doorZ">[
     if (!residentCarPose(spots, door.doorX, door.doorZ, owner, groundAt, car)) return false;
     if (!carThere(owner, car, door)) return false;
     if (!isDoorSpace(spots, door, spotAt(spots, car.x, car.z, car.yaw))) return false;
-    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle], out);
+    carDoorSpot(car.x, car.z, car.yaw, car.groundY, CAR_STYLES[car.bodyStyle], out, usesFarDoor(state, resident));
     out.feetY = groundAt(out.x, out.z);
     return true;
   };

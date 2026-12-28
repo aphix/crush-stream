@@ -53,6 +53,9 @@ Each a lane of its own:
   A drop of the link that long is what it takes. The cure would be a digest of the city sent now and then, and the rows that differ.
 - **Who is late for work** (measured 2026-12-27, 150 people, 32 game days, nobody disturbed): of 88 shifts a day 21 begin over 15 game minutes late (72 on average) and to 19 nobody goes. A neighbour held by a talk (`pullOut`) is
   2 of them in all 32 days (16 and 62 minutes), so that hold was left as it is; what holds the others was not looked at.
+- **Residents and police do not vault** (2026-12-27; Mike's wish, put off). Their way is the walk graph, which crosses no railing, and a near body only follows that way. It takes three things:
+  an edge kind "over a railing" in the graph, for the young and fit who flee or chase, priced so a short way round still wins; a clip of the vault for figures drawn far off;
+  and `walker.sprints(false)` for a near body on such an edge, which is all its walker needs (`LeapPlan.planSprint` does the rest).
 - **Not looked at:** Needle's worker path in a production build, never run in a browser.
 
 For the owner (decisions, not defects): a passenger is not thrown in a crash and takes the wheel only by his throttle; lit room

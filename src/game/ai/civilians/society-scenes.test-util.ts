@@ -1,4 +1,5 @@
 import { ACTIVITY } from "./civilian-activity.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, FLAG, FRIDAY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT } from "./civilian-constants.ts";
@@ -12,8 +13,8 @@ import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, intAt, needsWith, placeI
 
 export const societyMap = buildSocietyMap();
 const SEED = 5;
-/** Scenes run on the first day from this one that is not a Friday (Friday evening has the rooftop party). */
-const FIRST_DAY = 2;
+/** Scenes run on the first day from this one that is not a Friday (Friday evening has the rooftop party): a day on which nobody staged stays away from work (`staysAway`; the day before this one the scene's resident does). */
+const FIRST_DAY = 3;
 /** A shift that starts late, so a resident at home by day has no work on their mind. */
 const EVENING_SHIFT = 18;
 const OLD_AGE = 70;
@@ -21,9 +22,19 @@ const OLD_AGE = 70;
 const HOME_B2 = placeIn(societyMap, "Rowhome B2-1");
 const HOME_A1 = placeIn(societyMap, "Rowhome A1-1");
 const HOME_A1_NEXT = placeIn(societyMap, "Rowhome A1-2");
+const HOME_BY_THE_BAR = homeNearest(placeIn(societyMap, PLACE_NAMES.bar));
 const MINI_MART = placeIn(societyMap, "Mifflin Mini Mart");
 const PIZZA_PLACE = placeIn(societyMap, PIZZA);
 const BODEGA = placeIn(societyMap, PLACE_NAMES.bodega);
+
+/** The home of the map whose door is nearest that of `place`. */
+function homeNearest(place: number): number {
+  const { places } = societyMap;
+  const door = places[place]!;
+  const gap = (home: number): number => hypot2(places[home]!.doorX - door.doorX, places[home]!.doorZ - door.doorZ);
+  const homes = places.flatMap((entry, at) => (entry.kind === PLACE_KIND.home ? [at] : []));
+  return homes.reduce((nearest, home) => (gap(home) < gap(nearest) ? home : nearest));
+}
 
 /** The people a scene is staged with, in a city nobody has stepped: the resident it is about, a neighbour and a victim (generated residents, whose rows the scene writes). */
 export type Cast = { state: CityState; tick: number; resident: number; neighbour: number; victim: number };
@@ -110,7 +121,8 @@ export const SCENES: Readonly<Record<string, Scene>> = {
   },
   "a drink to forget": {
     hour: 19,
-    stage: (cast) => stageResident(cast.state, cast.resident, { place: HOME_B2, tick: cast.tick, moodEvent: EVENT_CODE.fired }),
+    // Nobody sets out in the evening for a bar they could not be back from by two at night: from the other homes of this map the walk alone takes too long.
+    stage: (cast) => stageResident(cast.state, cast.resident, { place: HOME_BY_THE_BAR, tick: cast.tick, moodEvent: EVENT_CODE.fired }),
     purpose: PURPOSE.drink,
     place: PLACE_NAMES.bar,
     activity: ACTIVITY.buy,

@@ -8,6 +8,7 @@ import { GaragePanel } from "@/components/garage-panel";
 import { HudSections } from "@/components/hud-sections";
 import { HomeSheet } from "@/components/home-sheet";
 import { LookPanel } from "@/components/look-panel";
+import { HeadThoughts, MindPanel, SocietyPanel } from "@/components/mind-panel";
 import { RaceOverlay, RaceStandings, RaceViewToggle, SpectateBar } from "@/components/race-hud";
 import { BenchEntry } from "@/components/bench-controls";
 import { OnlineEntry } from "@/components/online-entry";
@@ -37,7 +38,7 @@ import { watchCalm, type CalmWatch } from "@/game/hud/hud-collapse";
 import { resetGlow, resetInput, type ResetInput } from "@/game/hud/reset-prompt";
 import { netDeepLink } from "@/game/hud/share-url";
 import { KPH_PER_MS } from "@/game/kernel/constants";
-import { PAD_BUTTON } from "@/game/vehicle/gamepad";
+import { PAD_BUTTON, padButtonName } from "@/game/vehicle/gamepad";
 import type { CrashHudState, HudStore } from "@/game/hud/hud-store";
 import { formatSpeed } from "@/game/hud/speed-units";
 import type { RaceCommand } from "@/game/match/types";
@@ -112,13 +113,14 @@ const CAMERA_KEYS: [string, string][] = [
   ["Click · Q / E", "Follow a car"],
   ["W A S D", "Take the wheel"],
   ["Esc", "Step back out"],
-  ["` (hold)", "Look back"],
+  ["C (hold)", "Look back"],
   ["Drag · scroll", "Orbit camera"],
   [";", "Mouse look (Esc ends it)"],
-  ["V", "Camera view (also C, T): chase, far, hood / trackside, wheel, orbit, auto, free fly"],
+  ["V", "Camera view: chase, far, hood / trackside, wheel, orbit, auto, free fly"],
   ["Free fly · V", "Detached camera: W A S D · Space or PgUp up · Ctrl or PgDn down · Shift fast · wheel speed · drag look · V or Esc back"],
   ["Open world · Num + / Num −", "Skip the light to the next or the previous game hour, at once (this machine's light only: the crowd keeps its own hour)"],
-  ["Open world · on foot", "F or Y get in / out · Space or left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or D-pad → interact · V or Back view"],
+  ["Open world · on foot", "F or Y get in / out · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: use, sit, talk · G or B let go, set down, put away · V or Back view"],
+  ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
   ["Open world · Auto camera · Q / E", "Previous or next person, foot cop or driver; drag or mouse look turns the view round them; Auto cuts on again 30 s after the last pick or turn"],
   ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tyre stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
@@ -126,11 +128,11 @@ const CAMERA_KEYS: [string, string][] = [
 function seatHint(state: CrashHudState): { title: string; keys: string } {
   // A pad that is not the standard mapping reads only its sticks: its buttons have no hints, the keyboard's do.
   const buttons = state.pad !== null && state.padMapped;
-  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.race !== null) };
+  if (state.foot?.out) return { title: "On foot", keys: footKeys(buttons ? (state.padFamily ?? "generic") : null, state.foot.prompt, state.foot.arms, state.tether?.count ?? 0, state.foot.thing) };
   if (state.race && state.seat === "drive") {
     const keys = buttons
       ? "RT gas · LT brake, then reverse · left stick steer · X handbrake · A boost · B view · R3 look back · D-pad ↓ respawn · hold D-pad ↓ back on the road, damage kept · Start pause"
-      : "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · V view · ` look back · R respawn · hold R back on the road, damage kept · Esc pause";
+      : "W gas · S brake, then reverse · A/D steer · Space handbrake · Shift boost · V view · C look back · R respawn · hold R back on the road, damage kept · Esc pause";
     return { title: `Racing · ${CAM_LABEL[state.cam ?? state.view]}`, keys: withWheelExtras(keys, buttons, state.tether?.count ?? 0, state.foot?.prompt ?? null) };
   }
   if (state.seat === "drive") {
@@ -143,7 +145,7 @@ function seatHint(state: CrashHudState): { title: string; keys: string } {
       title: state.cam ? `Watching · ${CAM_LABEL[state.cam]}` : "Watching",
       keys: buttons
         ? "RT, LT or left stick to drive · LB/RB switch car · B camera · right stick look · R3 look back · Back exit"
-        : "W/A/S/D to drive · Q/E switch car · V camera · drag look · ` look back · Esc back",
+        : "W/A/S/D to drive · Q/E switch car · V camera · drag look · C look back · Esc back",
     };
   }
   return { title: "Whole field", keys: "LB/RB to pick a car" };
@@ -170,11 +172,15 @@ export function Hud({ store, engine, onlineShown }: Omit<HudProps, "state"> & { 
   // Solo view: one clip alone, full screen; the HUD is nothing but its exit.
   if (state.race?.solo != null) return <SoloExit title={state.race.solo} shown={state.race.shown} onCommand={raceCommand} />;
   const shell: HudShell = { hud: { state, engine, onlineShown }, reset, raceCommand, tapReset, focus };
+  const pad = state.pad !== null && state.padMapped;
+  const nameOf = (button: number) => padButtonName(state.padFamily ?? "generic", button);
+  const [interact, letGo, door, gas] = touch ? [null, null, null, null] : pad ? [nameOf(PAD_BUTTON.west), nameOf(PAD_BUTTON.east), nameOf(PAD_BUTTON.north), nameOf(PAD_BUTTON.rt)] : ["E", "G", "F", "W"];
   return (
     <>
-      <Crosshair arms={state.foot?.arms ?? null} mouseLook={state.mouseLook} />
+      <HeadThoughts heads={state.heads} engine={engine} />
+      <Crosshair arms={state.foot?.arms ?? null} throwing={state.foot?.thing?.aiming === true} mouseLook={state.mouseLook} />
       <WeaponWheel wheel={state.foot?.wheel ?? null} />
-      <FootPrompt foot={state.foot} button={touch ? null : state.pad !== null && state.padMapped ? "D-pad →" : "E"} pad={state.pad !== null && state.padMapped} />
+      <FootPrompt foot={state.foot} button={interact} letGo={letGo} door={door} gas={gas} />
       {touch ? <PhoneHud {...shell} /> : <DesktopHud {...shell} />}
     </>
   );
@@ -206,7 +212,8 @@ function ScenePanels({ state, engine, touch }: HudProps & { touch: boolean }) {
       {state.lab ? <LabPanel lab={state.lab} engine={engine} /> : null}
       {state.garage ? <GaragePanel garage={state.garage} playerCar={state.playerCar} engine={engine} /> : null}
       {state.derby && state.derbyBoard.length > 0 ? <DerbyBoard board={state.derbyBoard} engine={engine} /> : null}
-      <LookPanel lookAt={state.lookAt} />
+      {state.mind ? <MindPanel mind={state.mind} /> : <LookPanel lookAt={state.lookAt} />}
+      {state.society ? <SocietyPanel society={state.society} /> : null}
     </>
   );
 }

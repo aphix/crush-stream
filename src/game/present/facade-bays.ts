@@ -1,18 +1,17 @@
 import * as THREE from "three";
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { PREFABS } from "../world/catalog.ts";
-import { PREFAB } from "../world/constants.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS } from "../world/openworld/interior-kinds.ts";
 import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { drawnHalf, HOME_HEIGHT, type Frontage } from "../world/openworld/openworld-facade-solids.ts";
 import { BRICK_STYLE } from "../world/openworld/openworld-programme.ts";
+import { hasCondenser, hasDeck, roofTopAt } from "../world/openworld/openworld-roofs.ts";
 import { buildAirconGeometry, buildBayGeometry, buildCondenserGeometry, buildCorniceGeometry, buildDeckGeometry, buildFanlightGeometry, buildRailingGeometry, buildRoofGeometry, buildShutterGeometry, buildStoopGeometry, buildSurroundGeometry, buildWindowBoxGeometry, TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { airconWindowsOf, shuttersOf, visibleWindowsOf } from "./facade-fittings.ts";
 import { windowBoxPlacements, type SillWindow } from "./facade-window-boxes.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW, makeKitTextures, type KitTextures } from "./facade-kit-atlas.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
-import { FACADE_CUT_GLSL, FACADE_GLOW, FACADE_OPEN_AT, FACADE_OPEN_UNIFORM, facadeOpenLoop, roofLiftAt } from "./facades.ts";
+import { FACADE_CUT_GLSL, FACADE_GLOW, FACADE_OPEN_AT, FACADE_OPEN_UNIFORM, facadeOpenLoop } from "./facades.ts";
 
 /**
  * The rowhomes' projecting bay stacks, stoops, iron railings, roofline cornices and what stands on their roofs (chimneys and hatches, on some a condenser or a deck): one instanced mesh per kind across
@@ -126,12 +125,8 @@ type Placement = { across: number; up: number; width: number; height: number; de
 /** One instanced mesh of the kit: its geometry and material, the placements each house gives it (none: the house has none) and its per-instance colour (none: the mesh has no colours). */
 type KitKind = { name: string; geometry: THREE.BufferGeometry; material: THREE.Material; placements: (frontage: Frontage) => readonly Placement[]; colourOf: ((frontage: Frontage) => number) | null };
 
-/** The share (of 100) of houses with a condenser on the roof, with a roof deck and with an air-conditioning unit, each from its own bits of the house's variant. */
-const CONDENSER_SHARE = 45;
-const DECK_SHARE = 20;
+/** The share (of 100) of houses with an air-conditioning unit, from its own bits of the house's variant. */
 const AIRCON_SHARE = 40;
-const CONDENSER_BITS = 8;
-const DECK_BITS = 16;
 const AIRCON_BITS = 12;
 /** The share (of 100) of houses with window boxes, and the bits of the variant that choose it and which storey they stand on (the first or second above the ground storey). */
 const WINDOW_BOX_SHARE = 25;
@@ -155,11 +150,10 @@ const IN_PLACE: Placement = { across: 0, up: 0, width: 1, height: 1, depth: 1 };
 /** How high (m) a house stands: its roofline, the height of its storeys. */
 const homeHeightOf = (frontage: Frontage): number => buildingHeight(frontage.storeys, false);
 
-/** How high (m) a house's roof stands: the 14 m block's top and the per-building parapet lift the facade shader gives it, at the house's height. */
-function roofTopOf(frontage: Frontage): number {
+/** How high (m) a house's roof stands. */
+export function roofTopOf(frontage: Frontage): number {
   const face = drawnHalf(frontage.depth);
-  const block = PREFABS[PREFAB.building].size[1];
-  return ((block + roofLiftAt(frontage.x - detCos(frontage.yaw) * face, frontage.z + detSin(frontage.yaw) * face)) * homeHeightOf(frontage)) / block;
+  return roofTopAt(frontage.x - detCos(frontage.yaw) * face, frontage.z + detSin(frontage.yaw) * face, homeHeightOf(frontage));
 }
 
 /** The share of houses (out of `PERCENT`) a house is among, by the `bits` of its variant. */
@@ -206,8 +200,8 @@ function kitKinds(textures: { kit: THREE.Material; rail: THREE.Material }): read
     { name: "fanlight", geometry: buildFanlightGeometry(), material: textures.kit, placements: (frontage) => (ARCHED_DOOR_STYLES.includes(frontage.style) ? [IN_PLACE] : []), colourOf: () => WHITE },
     { name: "cornice", geometry: buildCorniceGeometry(), material: textures.kit, placements: (frontage) => [{ ...IN_PLACE, up: homeHeightOf(frontage) - HOME_HEIGHT }], colourOf: (frontage) => accentOf(frontage).cornice },
     { name: "roof", geometry: buildRoofGeometry(), material: textures.kit, placements: onRoof, colourOf: () => WHITE },
-    { name: "condenser", geometry: buildCondenserGeometry(), material: textures.kit, placements: (frontage) => (inShare(frontage, CONDENSER_BITS, CONDENSER_SHARE) ? onRoof(frontage) : []), colourOf: () => WHITE },
-    { name: "deck", geometry: buildDeckGeometry(), material: textures.kit, placements: (frontage) => (inShare(frontage, DECK_BITS, DECK_SHARE) ? onRoof(frontage) : []), colourOf: () => WHITE },
+    { name: "condenser", geometry: buildCondenserGeometry(), material: textures.kit, placements: (frontage) => (hasCondenser(frontage) ? onRoof(frontage) : []), colourOf: () => WHITE },
+    { name: "deck", geometry: buildDeckGeometry(), material: textures.kit, placements: (frontage) => (hasDeck(frontage) ? onRoof(frontage) : []), colourOf: () => WHITE },
     {
       name: "shutter",
       geometry: buildShutterGeometry(),

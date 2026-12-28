@@ -1,4 +1,7 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { ALONE_AGE } from "./civilian-ages.ts";
+import { dayOf } from "./civilian-clock.ts";
 import {
   ALARM_DELAY_JITTER_SHARE,
   ALARM_DELAY_MAX_SECONDS,
@@ -16,6 +19,7 @@ import {
   NEURO_INDOORS_SLOPE,
   NEURO_LOOK_ON_FLOOR,
   NEURO_REACT_FLOOR,
+  NO_INDEX,
   NO_PLACE,
   PURPOSE,
   RESIDENT_INT,
@@ -23,13 +27,18 @@ import {
   STREAM,
   TICKS_PER_GAME_MINUTE,
 } from "./civilian-constants.ts";
+import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
-import { EVENT_CODE } from "./civilian-names.ts";
+import { EVENT_CODE, EVENT_STRESS } from "./civilian-names.ts";
 import { standOutside } from "./civilian-plan.ts";
-import { isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
-import { residentNeuroticism } from "./civilian-temperament.ts";
-import { fleeHome, isDwelling, isFreePerson, isInFight, nearestPlaceTo, walkFromHere } from "./society-reactions.ts";
+import { ageOf, isOffStreet, logHistory, markDirty, residentName, setVisitMood, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
+import { addStress } from "./civilian-body.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
+import { isCrossingBetween } from "./society-crossing.ts";
+import { CUE, startAct } from "./society-cues.ts";
+import { fleeHome, holdWalk, isDwelling, isFreePerson, isInFight, walkFromHere } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a resident can see a hazard from: nowhere (indoors, hurt, held, a named resident, in a car), the street they are walking (their spot is in `state.pose`), or the door they stand out at. */
@@ -53,6 +62,7 @@ function seeingFrom(state: CityState, resident: number, tick: number): number {
 function noteSight(state: CityState, resident: number, code: number, subject: number, tick: number): void {
   logHistory(state, resident, code, subject, tick);
   setVisitMood(state, resident, code, tick);
+  addStress(state, resident, EVENT_STRESS[code]!, tick);
   markDirty(state, resident);
 }
 
@@ -79,13 +89,13 @@ function takeFreeStep(state: CityState, step: number): number {
  * longer); a walker walks on. Each who reacts has a step of their own to start on.
  */
 export function alarmAt(state: CityState, x: number, z: number, tick: number, victim: number, lookOnMinutes: number, attention: number): void {
-  const near = nearestPlaceTo(state, x, z, NO_PLACE);
+  const near = nearestPlaceTo(state.index, x, z, NO_PLACE);
   state.alarmSlots.fill(0);
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === victim) continue;
     const sees = seeingFrom(state, resident, tick);
     if (sees === SEES.nothing || hypot2(state.pose.x - x, state.pose.z - z) > ALARM_SIGHT) continue;
-    const neuroticism = residentNeuroticism(state, resident);
+    const neuroticism = traitOf(state, resident, TRAIT.neuroticism);
     const draw = residentDraws(state.seed, resident, STREAM.alarm, tick);
     if (draw() >= (NEURO_REACT_FLOOR + (1 - NEURO_REACT_FLOOR) * neuroticism) * attention) continue;
     // Clearing a road from an earlier hazard, they are metres off their schedule, and this one in its place would set them back on it until they notice it.
@@ -110,9 +120,32 @@ export function alarmAtKnock(state: CityState, victim: number, tick: number): vo
   alarmAt(state, state.ints[base + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE, state.ints[base + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE, tick, victim, LOOK_ON_DOWNED_MINUTES, ATTENTION_DOWNED);
 }
 
+/** Whether `resident`, who walks where `state.pose` has her, can stop there and phone: grown, on the pavement, on no way that a car or the bus is timed by, nobody by the hand, and nothing else holding her. */
+function canStopToPhone(state: CityState, resident: number, tick: number): boolean {
+  const { ints, pose } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  if (pose.evading || pose.waiting || pose.speed <= 0 || isCrossingBetween(state, pose.from, pose.to)) return false;
+  if (ints[base + RESIDENT_INT.act] !== ACTIVITY.none || ints[base + RESIDENT_INT.driveFirst] !== NO_INDEX || ints[base + RESIDENT_INT.asideTick]! > tick) return false;
+  return ints[base + RESIDENT_INT.charge] === NO_PLACE && ints[base + RESIDENT_INT.guardian] === NO_PLACE && ageOf(state, resident, dayOf(tick, state.startHour)) >= ALONE_AGE;
+}
+
+/** `resident`, who walks where `state.pose` has her, stops there for the call, facing (x, z), and walks on when it is over. */
+function phoneOnTheWay(state: CityState, resident: number, tick: number, x: number, z: number): void {
+  const { ints, pose } = state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const until = tick + CALL_MINUTES * TICKS_PER_GAME_MINUTE;
+  const turn = detAtan2(x - pose.x, z - pose.z) / (2 * Math.PI);
+  ints[base + RESIDENT_INT.actX] = Math.round(pose.x * CENTIMETRES_PER_METRE);
+  ints[base + RESIDENT_INT.actZ] = Math.round(pose.z * CENTIMETRES_PER_METRE);
+  ints[base + RESIDENT_INT.actBearing] = Math.round((turn < 0 ? turn + 1 : turn) * WALKER_BEARING_STEPS) % WALKER_BEARING_STEPS;
+  ints[base + RESIDENT_INT.cue] = CUE.none;
+  holdWalk(state, resident, tick, 0, pose.x, pose.z, until);
+  startAct(state, resident, ACTIVITY.phoneCall, tick, until);
+}
+
 /**
- * Who would phone for an ambulance for `victim`, who is down where they were run down, at `tick`: the nearest free person standing out at a door within sight (not the one down), or -1 when there is none or the victim
- * is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned, and passes over (`asHost`) whoever a knock or an arrest took off the street that the rows do not know of yet; the brain may not,
+ * Who would phone for an ambulance for `victim`, who is down where they were run down, at `tick`: the nearest free person within sight (not the one down) who stands out at a door or walks by (`canStopToPhone`), the generous stepping up from farther off
+ * than the selfish, or -1 when there is none or the victim is not down. The host asks it before it sends an ambulance, so none comes unless someone phoned, and passes over (`asHost`) whoever a knock or an arrest took off the street that the rows do not know of yet; the brain may not,
  * since the machines hear of those at different ticks.
  */
 export function ambulanceCaller(state: CityState, victim: number, tick: number, asHost = false): number {
@@ -121,18 +154,22 @@ export function ambulanceCaller(state: CityState, victim: number, tick: number, 
   const x = state.ints[victimBase + RESIDENT_INT.knockX]! / CENTIMETRES_PER_METRE;
   const z = state.ints[victimBase + RESIDENT_INT.knockZ]! / CENTIMETRES_PER_METRE;
   let caller = -1;
-  let nearest = ALARM_SIGHT;
+  let nearest = Infinity;
   for (let resident = 0; resident < state.capacity; resident++) {
-    if (resident === victim || seeingFrom(state, resident, tick) !== SEES.standing || (asHost && isOffStreet(state, resident, tick))) continue;
+    if (resident === victim || (asHost && isOffStreet(state, resident, tick))) continue;
+    const sees = seeingFrom(state, resident, tick);
+    if (sees === SEES.nothing || (sees === SEES.walking && !canStopToPhone(state, resident, tick))) continue;
     const distance = hypot2(state.pose.x - x, state.pose.z - z);
-    if (distance >= nearest) continue;
-    nearest = distance;
+    if (distance >= ALARM_SIGHT) continue;
+    const reluctance = distance / (0.5 + traitOf(state, resident, TRAIT.generosity));
+    if (reluctance >= nearest) continue;
+    nearest = reluctance;
     caller = resident;
   }
   return caller;
 }
 
-/** The call for an ambulance for `victim`, who is down where they were run down: the nearest person out at a door within sight (not them) is the one who phones. */
+/** The call for an ambulance for `victim`, who is down where they were run down: the nearest person out within sight (not them) is the one who phones, at her door or where she walks. */
 export function callAmbulanceFor(state: CityState, victim: number, tick: number): void {
   const caller = ambulanceCaller(state, victim, tick);
   if (caller === -1) return;
@@ -144,6 +181,7 @@ export function callAmbulanceFor(state: CityState, victim: number, tick: number)
   state.ints[base + RESIDENT_INT.alarmX] = Math.round(x * CENTIMETRES_PER_METRE);
   state.ints[base + RESIDENT_INT.alarmZ] = Math.round(z * CENTIMETRES_PER_METRE);
   state.ints[base + RESIDENT_INT.alarmVictim] = victim;
-  standOutside(state, caller, tick, PURPOSE.callAmbulance, CALL_MINUTES * TICKS_PER_GAME_MINUTE);
+  if (seeingFrom(state, caller, tick) === SEES.walking) phoneOnTheWay(state, caller, tick, x, z);
+  else standOutside(state, caller, tick, PURPOSE.callAmbulance, CALL_MINUTES * TICKS_PER_GAME_MINUTE);
   noteSight(state, caller, EVENT_CODE.calledAmbulance, residentName(state, victim), tick);
 }

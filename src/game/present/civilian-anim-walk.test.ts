@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
 import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import { neuroticismOf } from "../ai/civilians/civilian-temperament.ts";
+import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { DOOR, type Frontage, stoopStepRange } from "../world/openworld/openworld-facade-solids.ts";
@@ -171,8 +171,9 @@ describe("given people whose look words give them a pace and an amplitude of the
 
 describe("given a flinch from a crash by the calmest and the jumpiest of 256 people", () => {
   const LOOKS = Array.from({ length: 256 }, (_, person) => Math.imul(person + 1, 0x9e3779b1) >>> 0);
-  const CALM = LOOKS.reduce((best, look) => (neuroticismOf(look) < neuroticismOf(best) ? look : best));
-  const JUMPY = LOOKS.reduce((best, look) => (neuroticismOf(look) > neuroticismOf(best) ? look : best));
+  const nervesOf = (look: number): number => traitOfLook(look, TRAIT.neuroticism);
+  const CALM = LOOKS.reduce((best, look) => (nervesOf(look) < nervesOf(best) ? look : best));
+  const JUMPY = LOOKS.reduce((best, look) => (nervesOf(look) > nervesOf(best) ? look : best));
   const DANGER = { hasPartner: true, bearing: 0.6 } as const;
   const CLOCKS = Array.from({ length: 91 }, (_, step) => step * 0.01);
 
@@ -182,7 +183,7 @@ describe("given a flinch from a crash by the calmest and the jumpiest of 256 peo
   const peakClock = (look: number): number => CLOCKS.reduce((best, clock) => (lean(look, clock) > lean(look, best) ? clock : best));
 
   it("when they flinch, then the jumpy one leans back further and sooner than the calm one", () => {
-    expect(neuroticismOf(JUMPY) - neuroticismOf(CALM), "the people differ").toBeGreaterThan(0.5);
+    expect(nervesOf(JUMPY) - nervesOf(CALM), "the people differ").toBeGreaterThan(0.5);
     expect(lean(JUMPY, peakClock(JUMPY)), "further").toBeGreaterThan(lean(CALM, peakClock(CALM)) * 1.4);
     expect(peakClock(JUMPY), "sooner").toBeLessThan(peakClock(CALM));
   });
@@ -389,6 +390,9 @@ describe("given somebody who faces north and whose spot goes straight south at a
   const PACE = 1.2;
   const SETTLED = 60;
 
+  /** His ankle is this near (m) under him while only the planted foot's is the lower: further out, a planted foot up on its toes has its ankle over the one swinging past. */
+  const UNDER_HIM = 0.06;
+
   /** Metres his standing foot slides over the ground a metre he goes, north (`way` 1) or south (-1), read while it is under him. */
   function slideOf(way: number): number {
     const walk = (frame: number, pose: ActivityPose): void => {
@@ -402,7 +406,7 @@ describe("given somebody who faces north and whose spot goes straight south at a
       const feet = [ankle(body, MINUS_X), ankle(body, PLUS_X)];
       // In the middle of its stance a foot is under him; the two change over at the ends of it.
       const standing = feet[0]!.y < feet[1]!.y ? 0 : 1;
-      if (frame > SETTLED && last !== null && Math.abs(feet[standing]!.z - pose.z) < 0.12) {
+      if (frame > SETTLED && last !== null && Math.abs(feet[standing]!.z - pose.z) < UNDER_HIM) {
         slid += Math.abs(feet[standing]!.z - last.feet[standing]!.z);
         went += Math.abs(pose.z - last.z);
         frames++;
@@ -491,7 +495,7 @@ describe("given the walk at different paces", () => {
     expect(gap(posed({ stride: 1.3, speed: 0.04 }), posed({ stride: 1.3, speed: 0 })).distance, "the most a part moved").toBe(0);
   });
 
-  /** Every centre and rotation, each times its place in the list, summed in order: it changes with any bit of any one. Taken from the walk before the gait was scaled by pace, re-pinned when the hips' drop went from 0.05 m to 0.03 m, and when the foot's tip with the shin went from half to three tenths (`POSE_FOOT_FOLLOW`). */
+  /** Every centre and rotation, each times its place in the list, summed in order: it changes with any bit of any one. Taken from the walk made from the feet up (`readStep`), which holds a planted foot to the ground where the walk before it let it slide a fifth of the way. */
   const fingerprint = (body: Capture): number => {
     let sum = 0;
     let at = 0;
@@ -503,9 +507,9 @@ describe("given the walk at different paces", () => {
     return sum;
   };
 
-  it("when she goes at exactly a walk's pace, then she is posed bit for bit as the walk was before the pace scaled it", () => {
-    expect(fingerprint(posed({ stride: 1.3, speed: FULL_WALK_SPEED })), "stride 1.3").toBe(778.521045970782);
-    expect(fingerprint(posed({ stride: 2.9, speed: FULL_WALK_SPEED })), "stride 2.9").toBe(798.07492309478);
+  it("when she goes at exactly a walk's pace, then she is posed bit for bit as the walk's own figures have it, with nothing of the run's", () => {
+    expect(fingerprint(posed({ stride: 1.3, speed: FULL_WALK_SPEED })), "stride 1.3").toBe(770.0895270168306);
+    expect(fingerprint(posed({ stride: 2.9, speed: FULL_WALK_SPEED })), "stride 2.9").toBe(791.696025748558);
   });
 });
 
@@ -524,8 +528,11 @@ describe("given a civilian walking on the third tread of a stoop's steps, up its
   };
   const onTread = { x: (STEP_3.near + STEP_3.far) / 2, z: DOOR.across, yaw: QUARTER_TURN, speed: FULL_WALK_SPEED };
 
-  it("when a foot is planted (its leg straight, the walk's mid-stance), then its ankle stands at that tread's height, to the millimetre, and no further ahead", () => {
-    for (const [side, stride] of [[MINUS_X, HALF_TURN], [PLUS_X, 0]] as const) {
+  /** The stride's phase (rad) as the foot on her -x side passes flat under her hip: 0.18 of a stride after it lands, which is a quarter in. The other's is half a stride on. */
+  const FOOT_UNDER_HIP = 0.43 * 2 * Math.PI;
+
+  it("when a foot is planted (the walk's mid-stance), then its ankle stands at that tread's height, to the millimetre, and no further ahead", () => {
+    for (const [side, stride] of [[MINUS_X, FOOT_UNDER_HIP], [PLUS_X, FOOT_UNDER_HIP + HALF_TURN]] as const) {
       const flat = ankle(posed({ ...onTread, stride }), side);
       const planted = ankle(posed({ ...onTread, stride, onSpur: true, stoops }), side);
       const tread = treadAt(flat.x, flat.z);

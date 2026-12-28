@@ -1,9 +1,10 @@
-import { Fragment, useState, type RefObject } from "react";
+import { Fragment, type RefObject } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { STACK_RANGES } from "@/game/scenes/stack-rig";
 import { RangeRow } from "@/components/hud-controls";
 import { Button } from "@/components/ui/button";
 import { useCoarsePointer } from "@/components/use-coarse-pointer";
+import { FOLDED, UNFOLDED_SCROLL, usePanelFold, type PanelFold } from "@/components/use-panel-fold";
 import { useSpeedUnit } from "@/components/use-speed-unit";
 import type { DoorScenario } from "@/game/scenes/door-rig";
 import type { CrashEngine } from "@/game/engine/engine";
@@ -14,22 +15,8 @@ import { formatSpeed } from "@/game/hud/speed-units";
 import { KPH_PER_MS } from "@/game/kernel/constants";
 import { cn } from "@/lib/utils";
 
-/** A scene panel folded to its header row: everything after the first child hides (the `idle:` panels already rely on the header being the first child). */
-const FOLDED = "[&>:not(:first-child)]:hidden";
-/** An unfolded phone panel scrolls inside instead of growing over the road. */
-const UNFOLDED_SCROLL = "pointer-coarse:max-h-[50dvh] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain";
-
-/** A phone panel's open state; null on a fine pointer, where every panel is always open and keeps its desktop header. */
-type PanelFold = { open: boolean; toggle: () => void };
-
-function usePanelFold(startOpen: boolean): PanelFold | null {
-  const touch = useCoarsePointer();
-  const [open, setOpen] = useState(startOpen);
-  return touch ? { open, toggle: () => setOpen(!open) } : null;
-}
-
 /** A phone panel's header: its title and 44 px chevron on one row, the one-line reading (when it has one) under them. */
-function PanelHeader({ title, reading, fold }: { title: string; reading?: string; fold: PanelFold }) {
+export function PanelHeader({ title, reading, fold }: { title: string; reading?: string; fold: PanelFold }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-2">

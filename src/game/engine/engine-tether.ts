@@ -21,7 +21,7 @@ const CHASE_RETICLE_FROM_TOP = 0.38;
 const CHASE_RETICLE_NDC = 1 - 2 * CHASE_RETICLE_FROM_TOP;
 
 /** The dummies' world, as the tether talks to it: its ropes, and which dummies are out. */
-type TetherRopes = Pick<RagdollSystem, "ropeAttach" | "ropeCut" | "ropeReel" | "dollOut" | "ropeReport" | "torso">;
+type TetherRopes = Pick<RagdollSystem, "ropeAttach" | "ropeCut" | "ropeReel" | "ropeDrawnAt" | "dollOut" | "ropeReport" | "torso">;
 
 /** A point or a direction, as an act carries it. */
 type Triple = { x: number; y: number; z: number };
@@ -331,7 +331,7 @@ export class TetherDirector {
   }
 
   /** Cables alive that this machine's player fired. */
-  private cablesOut(): number {
+  cablesOut(): number {
     if (this.host.guest()) return this.host.hostCables();
     const { tethers } = this.host;
     const local = this.host.actor();
@@ -433,8 +433,10 @@ export class TetherDirector {
       } else if (state === ROPE_JOINED) {
         for (let end = 0; end < 2; end++) {
           if (tethers.endCar(slot, end) !== RAPIER) continue;
-          const at = o + ROPE_A + 3 * end;
-          tethers.setPlace(slot, end, report.floats[at]!, report.floats[at + 1]!, report.floats[at + 2]!, report.floats[o + ROPE_LENGTH]!);
+          _point.fromArray(report.floats, o + ROPE_A + 3 * end);
+          const thing = tethers.thing(slot, end);
+          if (thingKind(thing) === THING.doll) ropes.ropeDrawnAt(thingIndex(thing), _point);
+          tethers.setPlace(slot, end, _point.x, _point.y, _point.z, report.floats[o + ROPE_LENGTH]!);
         }
       }
     }
