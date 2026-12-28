@@ -120,6 +120,8 @@ export class OpenWorldLaw {
   /** The crowd second somebody last saw a player play the fool. */
   private fooledAt = -Infinity;
   private shoveSeconds: number;
+  /** The seconds of the shoves the log had as this law was made and its city has not come to yet: a host's, whose room was left while its city was still being caught up with. */
+  private readonly shovesAhead = new Set<number>();
   /** The crowd second of the last overlay: the stride of a drawn cop advances by the time since. */
   private lastOverlay = 0;
 
@@ -127,9 +129,10 @@ export class OpenWorldLaw {
     this.map = map;
     this.crowd = crowd;
     this.ports = ports;
-    // A law made over a city already under way answers no shove its log has: the city may still be on the way to that second.
+    // A law made over a city already under way answers no shove its log has.
+    this.shoveSeconds = crowd.crowdSeconds;
     const log = crowd.eventLog();
-    this.shoveSeconds = log.length === 0 ? crowd.crowdSeconds : Math.max(crowd.crowdSeconds, log[log.length - 1]!);
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) if (log[at] === EVENT_KIND.walker && log[at + 2]! > this.shoveSeconds) this.shovesAhead.add(log[at + 2]!);
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(
@@ -310,7 +313,7 @@ export class OpenWorldLaw {
   private hearShoves(authority: boolean): void {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
-      if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds) continue;
+      if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds || this.shovesAhead.has(log[at + 2]!)) continue;
       this.shoveSeconds = log[at + 2]!;
       if (authority) this.scene.playerShoved(this.shoveSeconds, this.shoverOf(log, at));
     }
