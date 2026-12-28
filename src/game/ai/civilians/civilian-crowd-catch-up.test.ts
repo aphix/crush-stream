@@ -5,7 +5,8 @@ import { EVENT_TRIPLE } from "./civilian-constants.ts";
 import { EVENT_LOG_CAPACITY } from "./civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 
-const SEED = 7;
+/** A city whose log still has room after half a day. */
+const SEED = 1;
 const PEOPLE = 60;
 /** The ticks a guest takes in a frame when he is behind. */
 const A_FRAME = 120;
