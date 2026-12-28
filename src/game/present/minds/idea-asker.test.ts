@@ -117,11 +117,13 @@ describe("given a host's city with the Minds on", () => {
       if (ideas.resident < 0) return;
       shortest = Math.min(shortest, sinceAsked);
       sinceAsked = 0;
+      const about = ideas.resident;
       const { length } = city.lastTools();
       expect(length, "things to choose from").toBeGreaterThanOrEqual(3);
       expect(length, "things to choose from").toBeLessThanOrEqual(6);
       city.answerRanked([0, 1, 1, -1][ideas.asked % 4]!);
       words.add(log.asks[0]!.became);
+      expect(city.minds.ideaNow(about)?.text, "the label over her head").toBe(`Needle's idea (${log.asks[0]!.became}): ${log.asks[0]!.pick}`);
       if (log.asks[0]!.became === "took it") took++;
     });
     expect(ideas.asked, "ideas asked for").toBeGreaterThan(4);

@@ -16,6 +16,8 @@ const RECKON_LIMIT = 300;
 /** Spare time a ride is given on top, for people in the road: a fixed part (s) and a share of the ride. */
 const SLACK_SECONDS = 4;
 const SLACK_SHARE = 0.08;
+/** The truck's fixed part (s): its rounds keep step with the lights, so a stop it reached late behind the queue for a left turn it reached late every day, its man already off a truck that was not there. */
+const TRUCK_SLACK_SECONDS = 16;
 /** The bus stands at least this long (s) at a stop once it is due there. */
 const BUS_DWELL_SECONDS = 8;
 /** Phases of the light cycle tried for the bus's round, to find the one that waits least (s apart). */
@@ -47,8 +49,8 @@ function reckonRide(route: TripRoute, start: number, pull: number): number {
   return RECKON_LIMIT;
 }
 
-/** The round over `spots` begun at crowd second `start` (its due time at the first), standing `dwell(stop)` s at each; `closed`: it ends back at the first. */
-function timeRound(planner: RoutePlanner, spots: readonly number[], start: number, dwell: (stop: number) => number, closed: boolean): ServiceRound {
+/** The round over `spots` begun at crowd second `start` (its due time at the first), standing `dwell(stop)` s at each, each ride given `slack` s on top; `closed`: it ends back at the first. */
+function timeRound(planner: RoutePlanner, spots: readonly number[], start: number, dwell: (stop: number) => number, slack: number, closed: boolean): ServiceRound {
   const route = new TripRoute();
   const due = new Float64Array(spots.length);
   const leaves = new Float64Array(spots.length);
@@ -61,7 +63,7 @@ function timeRound(planner: RoutePlanner, spots: readonly number[], start: numbe
     if (next < 0) break;
     if (!planner.plan(route, spots[stop]!, next)) throw new Error(`openworld: no way for a service between kerb spaces ${spots[stop]} and ${next}`);
     const setsOut = start + clock;
-    clock += Math.ceil(Math.max(...RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, setsOut + waits, pull))) * (1 + SLACK_SHARE) + SLACK_SECONDS);
+    clock += Math.ceil(Math.max(...RECKON_DRIVERS.map(({ waits, pull }) => waits + reckonRide(route, setsOut + waits, pull))) * (1 + SLACK_SHARE) + slack);
   }
   return { spots, due, leaves, seconds: clock };
 }
@@ -72,10 +74,10 @@ export type BusLine = ServiceRound & { readonly phase: number };
 export const busLine = once((): BusLine => {
   const { network, spots, bus } = serviceKerbs();
   const planner = new RoutePlanner(network, spots);
-  let best = timeRound(planner, bus, 0, () => BUS_DWELL_SECONDS, true);
+  let best = timeRound(planner, bus, 0, () => BUS_DWELL_SECONDS, SLACK_SECONDS, true);
   let phase = 0;
   for (let tried = PHASE_STEP; tried < CYCLE_SECONDS; tried += PHASE_STEP) {
-    const round = timeRound(planner, bus, tried, () => BUS_DWELL_SECONDS, true);
+    const round = timeRound(planner, bus, tried, () => BUS_DWELL_SECONDS, SLACK_SECONDS, true);
     if (round.seconds >= best.seconds) continue;
     best = round;
     phase = tried;
@@ -87,5 +89,5 @@ export const busLine = once((): BusLine => {
 /** The truck's round over `spots`, begun on a whole light cycle, with `dwell(stop)` s at each for the bins there. */
 export function truckRound(spots: readonly number[], dwell: (stop: number) => number): ServiceRound {
   const kerbs = serviceKerbs();
-  return timeRound(new RoutePlanner(kerbs.network, kerbs.spots), spots, 0, dwell, false);
+  return timeRound(new RoutePlanner(kerbs.network, kerbs.spots), spots, 0, dwell, TRUCK_SLACK_SECONDS, false);
 }
