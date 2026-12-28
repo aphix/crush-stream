@@ -85,8 +85,8 @@ export type FootHud = {
   thing: { name: string; use: "Sip" | "Eat" | "Throw"; aiming: boolean } | null;
   /** The weapon wheel while it is open: its spokes' names and the one picked. */
   wheel: { pick: number; spokes: readonly string[] } | null;
-  /** What the interact control does now: the word on the touch button, the prompt's words, and whether the pad's button (and the touch one, the same bit) does it now and does not reel a cable; null when nothing is near. */
-  act: { verb: string; text: string; onPad: boolean } | null;
+  /** What the interact control does now: the word on the touch button and the prompt's words; null when nothing is near. */
+  act: { verb: string; text: string } | null;
   /** The get-in control at a car somebody drives: what it does there, the word on the touch button, and how much of the wheel (0 to 1) he has of one who holds on; `seated`: he fights for it from the seat beside, with the throttle. Null anywhere else. */
   door: { text: string; verb: string; grip: number; seated: boolean } | null;
   /** What somebody just said to him, while it shows. */

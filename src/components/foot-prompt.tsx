@@ -7,11 +7,11 @@ const WIDTH = "max-w-md phone-landscape:max-w-80";
 
 /**
  * On foot in the open world: what the get-in control does at a car somebody drives and how a fight for its wheel stands, else what the interact control does now, else how to put down what he holds, and what somebody just said to him.
- * `button`, `letGo`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it); `pad`: they are the pad's.
+ * `button`, `letGo`, `door`, `gas`: the controls' names (null on a touch screen, whose own buttons say it).
  */
-export function FootPrompt({ foot, button, letGo, door, gas, pad }: { foot: FootHud | null; button: string | null; letGo: string | null; door: string | null; gas: string | null; pad: boolean }) {
+export function FootPrompt({ foot, button, letGo, door, gas }: { foot: FootHud | null; button: string | null; letGo: string | null; door: string | null; gas: string | null }) {
   const said = foot?.said ?? null;
-  const act = foot !== null && button !== null && (!pad || foot.act?.onPad === true) ? foot.act : null;
+  const act = foot !== null && button !== null ? foot.act : null;
   const thing = foot?.thing ?? null;
   const atDoor = foot?.door ?? null;
   const [key, text] = atDoor !== null ? [atDoor.seated ? gas : door, atDoor.text] : act !== null ? [button, act.text] : thing !== null && !thing.aiming ? [letGo, `Set down the ${thing.name.toLowerCase()}`] : [null, ""];

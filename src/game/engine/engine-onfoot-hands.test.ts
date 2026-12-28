@@ -205,7 +205,7 @@ describe("given him on foot with something in his hand who lets go of it", () =>
     }
   });
 
-  it("when he presses the pad's B or the touch strip's Let go, then it is set down; with empty hands B is the camera's again", () => {
+  it("when he presses the pad's B or the touch strip's Let go, then it is set down", () => {
     for (const button of [PAD_BUTTON.lt, PAD_BUTTON.east]) {
       withThing(HELD.can);
       const { touch } = rig.engine;

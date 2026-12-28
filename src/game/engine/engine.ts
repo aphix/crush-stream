@@ -524,10 +524,6 @@ export class CrashEngine extends EngineGarage {
       },
       lyingNear: (x, z, feet, out) => this.lyingNear(x, z, feet, out),
       sipped: () => this.openWorld.sipMade(),
-      cableOut: () => {
-        const tether = this.tether.hud();
-        return tether !== null && (tether.count > 0 || tether.pending);
-      },
       changed: () => this.emitHud(),
     });
     this.view.click = () => {

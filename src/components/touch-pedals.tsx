@@ -7,7 +7,7 @@ import { thumbSideClass } from "@/components/thumb-side";
 import { usePadHold } from "@/components/use-pad-hold";
 import type { FootHud } from "@/game/hud/hud-store";
 import { releaseTouchButton, tapOnFoot, type SchemeLayout } from "@/game/hud/touch-scheme";
-import { PAD_BUTTON } from "@/game/vehicle/gamepad";
+import { FOOT_TOUCH, PAD_BUTTON } from "@/game/vehicle/gamepad";
 import { cn } from "@/lib/utils";
 
 /**
@@ -129,13 +129,13 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
     <div className="flex flex-col items-center gap-2">
       {foot.arms !== null ? (
         <div className="relative">
-          <PadButton engine={engine} button={PAD_BUTTON.rt} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
+          <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
             <Target />
           </PadButton>
           {/* Out of the column's flow: it comes and goes, and no other button may move under a thumb. */}
-          {foot.act?.onPad === true ? (
+          {foot.act !== null ? (
             <div className={cn("absolute top-0", mirror ? "left-full ml-2" : "right-full mr-2")}>
-              <PadButton engine={engine} button={PAD_BUTTON.right} name="act" label={foot.act.text} caption={foot.act.verb} showCaption className={className}>
+              <PadButton engine={engine} button={FOOT_TOUCH.act} name="act" label={foot.act.text} caption={foot.act.verb} showCaption className={className}>
                 <Hand />
               </PadButton>
             </div>
@@ -144,12 +144,12 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
       ) : null}
       {foot.arms !== null ? (
         <div className="relative">
-          <PadButton engine={engine} button={PAD_BUTTON.rb} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
+          <PadButton engine={engine} button={FOOT_TOUCH.weapon} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
             <Repeat />
           </PadButton>
           <div className={beside}>
             {thing !== null || (arms !== null && arms.slot > 0) ? (
-              <PadButton engine={engine} button={PAD_BUTTON.lt} name="let-go" label={thing === null ? "Let go (tap)" : `Set down the ${thing.name.toLowerCase()} (tap)`} caption="Let go" showCaption className={className}>
+              <PadButton engine={engine} button={FOOT_TOUCH.letGo} name="let-go" label={thing === null ? "Let go (tap)" : `Set down the ${thing.name.toLowerCase()} (tap)`} caption="Let go" showCaption className={className}>
                 <Undo2 />
               </PadButton>
             ) : null}

@@ -5,7 +5,7 @@ import type { DriverSeat } from "../vehicle/car-drive.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
 import { blankStrike, fell, runsDown } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
-import { PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
+import { FOOT_TOUCH, PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { OnFootFlow, type OnFootRefusal, type OnFootSense, type OnFootStep } from "../present/onfoot-flow.ts";
@@ -78,29 +78,25 @@ interface OnFootHost extends InteractHost {
   hook(): void;
   /** The ragdoll pool as the open world's bodies see it: the host's cable moves his lying walker through it. */
   bodyHost: BodyHost;
-  /** The hook is in hand with a cable out or a first end held: D-pad right reels. */
-  cableOut(): boolean;
 }
 
 /** The control that gets him out and in: F or Enter on the keyboard (F only in the open world; `SEAT_KEYS.onFoot`), Y (Triangle) on the pad. Neither drives, steers or switches a scene. */
 const ON_FOOT_BUTTON = 1 << PAD_BUTTON.north;
 /** Keys the car's seat uses that mean nothing on foot (and would pause, reset or switch cars under his feet). */
-const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar, ...SEAT_KEYS.camera];
-const BACK_BUTTON = 1 << PAD_BUTTON.back;
-/** The pad's View button (Back, Share, Create: GTA's): the on-foot views out of the seat. In a race Back pauses, so there B (Circle) is View. */
+const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar];
+/** The pad's View button (Back, Share, Create: GTA's) is the camera out of the seat, in a race too: there Start pauses. */
 const VIEW_BUTTON = 1 << PAD_BUTTON.back;
-const RACE_VIEW_BUTTON = 1 << PAD_BUTTON.east;
 /** The pad's reset (D-pad down, the touch Respawn): in the open world it puts him back in a fresh car (`resetsToCar`). */
 const RESET_BUTTON = 1 << PAD_BUTTON.down;
-/** The pad's and the touch strip's interact: D-pad right, GTA's own, which reels while a cable is out. */
-const INTERACT_BUTTON = 1 << PAD_BUTTON.right;
-const SWALLOWED_BUTTONS = BACK_BUTTON | RACE_VIEW_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
-/** The touch strip's View and Weapon buttons raise B and RB; no pad is asked for them. */
-const TOUCH_VIEW_BUTTON = RACE_VIEW_BUTTON;
-const TOUCH_WEAPON_BUTTON = 1 << PAD_BUTTON.rb;
-/** Let go is the pad's B while there is an object to let go of (else B is View), and a button of its own on a touch screen, whose View raises B. */
+/** The pad's use, sit, talk: X (Square). */
+const INTERACT_BUTTON = 1 << PAD_BUTTON.west;
+/** The pad's let go: B (Circle). */
 const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
-const TOUCH_LET_GO_BUTTON = 1 << PAD_BUTTON.lt;
+const SWALLOWED_BUTTONS = VIEW_BUTTON | LET_GO_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
+const TOUCH_ACT_BUTTON = 1 << FOOT_TOUCH.act;
+const TOUCH_VIEW_BUTTON = 1 << FOOT_TOUCH.view;
+const TOUCH_WEAPON_BUTTON = 1 << FOOT_TOUCH.weapon;
+const TOUCH_LET_GO_BUTTON = 1 << FOOT_TOUCH.letGo;
 export const LET_GO_BUTTONS = LET_GO_BUTTON | TOUCH_LET_GO_BUTTON;
 
 /** Seconds a refusal stays on the prompt. */
@@ -444,7 +440,7 @@ export class OnFootDirector {
       this.press();
       return true;
     }
-    if (this.flow.active && SEAT_KEYS.camera.includes(e.code)) {
+    if (this.flow.active && e.code === SEAT_KEYS.camera) {
       this.cycleView();
       return true;
     }
@@ -463,15 +459,17 @@ export class OnFootDirector {
   padPress(pressed: number): boolean {
     if (!this.host.available()) return false;
     // The poll has already consumed the touch pad's `tapped`: only a finger still down marks a press as the touch strip's.
-    const touched = this.host.touch.held;
-    if (this.armed() && (pressed & touched & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
+    const byTouch = pressed & this.host.touch.held;
+    const byPad = pressed & ~byTouch;
+    if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
-    const interacts = this.armed() && (pressed & INTERACT_BUTTON) !== 0 && !this.host.cableOut();
+    const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (interacts) this.interact.press();
-    const letsGo = this.armed() && this.lettingGo(pressed) && (this.hands.holdsThing || (pressed & touched & TOUCH_LET_GO_BUTTON) !== 0) && this.hands.letGo();
-    const racing = this.host.racing();
-    if (this.flow.active && !letsGo && ((pressed & (racing ? RACE_VIEW_BUTTON : VIEW_BUTTON)) !== 0 || (!racing && (pressed & touched & TOUCH_VIEW_BUTTON) !== 0))) this.cycleView();
-    const swallowed = (racing ? SWALLOWED_BUTTONS & ~BACK_BUTTON : SWALLOWED_BUTTONS) & (this.resetsToCar ? ~RESET_BUTTON : -1);
+    const letsGo = this.armed() && this.lettingGo(pressed) && this.hands.letGo();
+    if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
+    // The touch strip's Pause in a race raises the pad's View: it still pauses.
+    const pauses = this.host.racing() ? byTouch & VIEW_BUTTON : 0;
+    const swallowed = SWALLOWED_BUTTONS & ~pauses & (this.resetsToCar ? ~RESET_BUTTON : -1);
     return letsGo || interacts || (pressed & ON_FOOT_BUTTON) !== 0 || (this.flow.active && (pressed & swallowed) !== 0);
   }
 
@@ -744,7 +742,7 @@ export class OnFootDirector {
       arms: this.arms.hud(),
       thing: this.armed() ? this.hands.hud(this.arms.aiming) : null,
       wheel: this.arms.wheelHud(),
-      act: this.armed() ? this.interact.act(!this.host.cableOut()) : null,
+      act: this.armed() ? this.interact.act() : null,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
     };

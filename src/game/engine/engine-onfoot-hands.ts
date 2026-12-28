@@ -96,7 +96,7 @@ export class OnFootHands {
   }
 
   /** An object is in his hands, in one or in both. */
-  get holdsThing(): boolean {
+  private get holdsThing(): boolean {
     return this.full || this.load.index >= 0;
   }
 
