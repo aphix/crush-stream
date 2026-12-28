@@ -77,9 +77,10 @@ export function schoolMorningTicks(state: CityState, pupil: number, tick: number
   return left <= SCHOOL_MORNING_TICKS ? left : 0;
 }
 
-/** Whoever fetches a child is at the school this long before she comes out, and goes on after this long if she does not. */
+/** Whoever fetches a child is at the school this long before she comes out; one who has stayed there goes to the door this long before, ahead of its last quarter of an hour, when it lets no guest stay. If the child does not come they go on after this long. */
 const FETCH_LEAD_TICKS = 5 * TICKS_PER_GAME_MINUTE;
-export const FETCH_STAY_TICKS = 2 * FETCH_LEAD_TICKS + DROP_OFF_TICKS;
+const DOOR_WAIT_TICKS = 30 * TICKS_PER_GAME_MINUTE;
+export const FETCH_STAY_TICKS = DOOR_WAIT_TICKS + FETCH_LEAD_TICKS + DROP_OFF_TICKS;
 
 /** The small child at school whom someone of household `home` has yet to be sent for; none when there is none, or somebody is on the way. */
 function childToFetch(state: CityState, home: number, school: number, tick: number): number {
@@ -94,18 +95,19 @@ function childToFetch(state: CityState, home: number, school: number, tick: numb
   return child;
 }
 
-/** The tick `grownUp` has to leave `from` at to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift to go to, or nobody is to be fetched. */
+/** The tick `grownUp` has to leave `from` at (or, there already, go to the door) to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift to go to, or nobody is to be fetched. */
 export function fetchLeaveTick(state: CityState, grownUp: number, from: number, tick: number): number {
   const school = state.venues.byVenue[VENUE.school]![0];
-  if (school === undefined || from === school || from === intAt(state, grownUp, RESIDENT_INT.work)) return NEVER_TICK;
+  if (school === undefined || from === intAt(state, grownUp, RESIDENT_INT.work)) return NEVER_TICK;
   const day = dayOf(tick, state.startHour);
   // Nobody is at school then: the household is not looked through.
   const allOut = schoolStart(state, school, day) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + LEAVING_SPREAD_TICKS;
   if (tick >= allOut || weekdayOf(state, day) > FRIDAY || ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, SCHOOL_RUN_HOURS)) return NEVER_TICK;
   const child = childToFetch(state, intAt(state, grownUp, RESIDENT_INT.home), school, tick);
   if (child === NO_PLACE) return NEVER_TICK;
+  const out = intAt(state, child, RESIDENT_INT.nextDecisionTick);
+  if (from === school) return tick > out ? NEVER_TICK : out - DOOR_WAIT_TICKS;
   const metres = walkMetres(state, from, school);
   const walk = Math.ceil((metres / state.floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) + longestWalkOutTicks(state, grownUp, from);
-  const out = intAt(state, child, RESIDENT_INT.nextDecisionTick);
   return metres < 0 || tick + walk > out ? NEVER_TICK : out - walk - FETCH_LEAD_TICKS;
 }

@@ -162,10 +162,13 @@ function minorDay(state: CityState, child: number, tick: number, current: number
   } else if (!goToSchool(state, child, tick, current)) stayPut(state, child, tick, home, HOME_TICKS, NEED.rest);
 }
 
-/** `grownUp` sets out from where she is to fetch a small child from school, if it is time; the child's own decision as she comes out takes the two of them home (`minorDay`). */
+/** `grownUp` sets out from where she is to fetch a small child from school, or waits at its door if she is there, if it is time; the child's own decision as she comes out takes the two of them home (`minorDay`). */
 function fetchFromSchool(state: CityState, grownUp: number, tick: number, current: number): boolean {
   if (tick < fetchLeaveTick(state, grownUp, current, tick)) return false;
-  return sendResidentTo(state, grownUp, tick, state.venues.byVenue[VENUE.school]![0]!, PURPOSE.schoolRun, FETCH_STAY_TICKS);
+  const school = state.venues.byVenue[VENUE.school]![0]!;
+  if (current !== school) return sendResidentTo(state, grownUp, tick, school, PURPOSE.schoolRun, FETCH_STAY_TICKS);
+  stayPut(state, grownUp, tick, school, FETCH_STAY_TICKS, PURPOSE.schoolRun);
+  return true;
 }
 
 /** School is due for `pupil`, at `current`: she goes and stays until it is out, a small child by the hand of a grown-up who is free at home or of an older pupil of the household, else on her own. False when it is not due. */
