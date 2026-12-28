@@ -27,16 +27,20 @@ function between(value: number, low: number, high: number): number {
 
 /** How a walker holds his limbs through a leap: hands to the top he goes over or up onto, knees up over it, legs down for the ground. */
 export class LeapPose {
-  /** His lean (rad, forward). */
+  /** His lean (rad): forward, and toward his left hand. */
   pitch = 0;
+  roll = 0;
   /** What he is to hold his limbs at (`GAIT` order); `hold` eases the joints' targets to it. */
   private readonly aim = new Float64Array(GAIT.COUNT);
+  /** The lean (rad) toward his left hand the pose he is in asks for. */
+  private aside = 0;
   /** The seconds he has been at it. */
   private clock = 0;
 
-  /** He leaves the ground leaning `pitch`. */
-  begin(pitch: number): void {
+  /** He leaves the ground leaning `pitch` and `roll`. */
+  begin(pitch: number, roll: number): void {
     this.pitch = pitch;
+    this.roll = roll;
     this.clock = 0;
   }
 
@@ -44,8 +48,10 @@ export class LeapPose {
   hold(dt: number, leap: Leap, turn: ArrayLike<number>, o: number, out: Float64Array): boolean {
     this.clock += dt;
     this.aim[GAIT.NECK_TURN] = this.aim[GAIT.ARM_TURN_R] = 0;
+    this.aside = 0;
     const lean = this.shape(leap);
     this.pitch += (lean - this.pitch) * Math.min(1, LEAN_EASE * dt);
+    this.roll += (this.aside - this.roll) * Math.min(1, LEAN_EASE * dt);
     this.aim[GAIT.NECK_NOD] = -0.8 * this.pitch;
     const holds = leap.kind >= LEAP.vault && leap.phase !== "air" && leap.rise > HANDS_FROM && leap.hands !== HANDS.full && this.grip(leap, turn, o);
     for (let i = 0; i < GAIT.COUNT; i++) out[i] = out[i]! + (this.aim[i]! - out[i]!) * Math.min(1, (holds && i >= GAIT.ARM_L && i <= GAIT.ELBOW_R ? GRIP_EASE : POSE_EASE) * dt);
@@ -82,14 +88,17 @@ export class LeapPose {
     aim[GAIT.ELBOW_L] = aim[GAIT.ELBOW_R] = elbow;
   }
 
-  /** Over it: his knees come up as his hips rise past its top, and as he passes its edge his chest comes up and his feet go through between his arms. */
+  /** Over it: his knees come up as his hips rise past its top; over something high he leans on his left hand and swings them by on the other side. */
   private over(leap: Leap): number {
-    const tuck = between(leap.at[1]! - HIPS - leap.top, -0.05, 0.25);
-    const through = between(leap.along - leap.near, -0.1, 0.3);
-    const knee = 1.7 - 0.45 * through;
+    const tuck = between(leap.at[1]! - HIPS - leap.top, -0.15, 0.15);
+    const knee = 1.7 - 0.3 * between(leap.along - leap.near, 0, 0.3);
     this.legs(0.1 - 1.8 * tuck, 0.35 + knee * tuck, 0.1 - 1.75 * tuck, 0.35 + (knee - 0.1) * tuck, -0.3 * tuck);
-    this.arms(0.3, 0.3, 0.45, -0.6);
-    return (leap.rise > HANDS_FROM ? 0.65 : 0.35) * (1 - through) + 0.12 * through;
+    this.arms(0.3, -0.7, 0.6, -0.6);
+    if (leap.rise <= HANDS_FROM) return 0.25;
+    this.aside = 0.75 * tuck;
+    this.aim[GAIT.ROLL_L] = 0.2 * tuck;
+    this.aim[GAIT.ROLL_R] = 0.45 * tuck;
+    return 0.2;
   }
 
   /** Past it: his feet stay up before him until they are over the edge behind him, and go down ahead for the ground. */
@@ -103,9 +112,10 @@ export class LeapPose {
   /** Up onto it: his feet tread the wall as he pulls, then a knee goes up on top. */
   private climbs(leap: Leap): number {
     const hips = leap.at[1]! - HIPS - leap.top;
-    const tuck = between(hips, -0.1, 0.25);
+    const tuck = between(hips, 0, 0.35);
+    const follows = tuck * between(leap.along - leap.near, 0, 0.3);
     const tread = 0.25 * detSin(9 * this.clock) * Math.min(1, Math.max(0, -hips * 4));
-    this.legs(-0.35 - tread - 1.3 * tuck, 0.9 + 2 * tread + 1.1 * tuck, -0.35 + tread - 1.2 * tuck, 0.9 - 2 * tread + 1.1 * tuck, 0.2);
+    this.legs(-0.35 - tread - 1.35 * tuck, 0.9 + 2 * tread + 0.9 * tuck, -0.35 + tread + 0.3 * tuck - 1.5 * follows, 0.9 - 2 * tread + 1.1 * follows, 0.2 - 0.4 * tuck);
     this.arms(-0.5, -0.5, 0.35, -0.6);
     return 0.1 + 0.45 * tuck;
   }
@@ -176,7 +186,7 @@ export class LeapPose {
     const toZ = leap.from[2]! + leap.cos * along - leap.at[2]!;
     if (leap.sin * toX + leap.cos * toZ < -GRIP_BEHIND) return false;
     for (let side = -1; side <= 1; side += 2) {
-      if (side > 0 && leap.hands === HANDS.one) break;
+      if (side > 0 && (leap.kind === LEAP.vault || leap.hands === HANDS.one)) break;
       const dx = toX + leap.cos * GRIP_OUT * side;
       const dz = toZ - leap.sin * GRIP_OUT * side;
       solveArm(

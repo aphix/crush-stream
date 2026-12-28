@@ -36,8 +36,9 @@ const LADEN = 0.6;
 /** In the air he changes his level speed by at most this much (m/s²). */
 const AIR_STEER = 3;
 
-/** His torso's centre passes this far (m) over a top with his knees up. */
+/** His torso's centre passes this far (m) over a top with his knees up, and over one he leans on with a hand, low enough for the arm to reach it. */
 const OVER = 0.8;
+const OVER_ON_HAND = 0.68;
 /** He goes over at least this fast (m/s), and comes up to it this fast (m/s), more by this share of his speed, in no less than this long (s). */
 const VAULT_SPEED = 2.6;
 const VAULT_RISE = 3;
@@ -46,6 +47,8 @@ const RISE_LEAST_S = 0.12;
 /** His torso's centre stays this far (m) off an edge until it is over it, and is past the far one by this much (m) before his legs come down. */
 const OFF_EDGE = 0.28;
 const PAST_EDGE = 0.35;
+/** His legs are clear of a far edge this far (m) past it. */
+const LEGS_PAST = 0.65;
 /** Going over he keeps to his height at this rate (1/s), and gets back to his speed at this one (m/s²). */
 const KEEP_HEIGHT = 8;
 const KEEP_SPEED = 12;
@@ -120,6 +123,7 @@ export class Leap {
   private then: "cross" | "air" | "stand" = "air";
   /** The speed (m/s) he goes over a top at, and whether he has been over it yet. */
   private pace = 0;
+  private over = OVER;
   private wasOver = false;
   private hung = 0;
 
@@ -130,6 +134,11 @@ export class Leap {
   /** The speed (m/s) he goes over the ground. */
   get level(): number {
     return hypot2(this.speed[0]!, this.speed[2]!);
+  }
+
+  /** His hands and knees go round an edge: they are not to catch on it. */
+  get rounds(): boolean {
+    return this.kind >= LEAP.vault && (this.phase !== "air" || this.along - this.far < LEGS_PAST);
   }
 
   /** What a landing at the speed he comes down at leaves of his strength (0 to 1). */
@@ -199,12 +208,12 @@ export class Leap {
     return false;
   }
 
-  /** Whether he gets clear over a top at `top` from `start` to `end` m ahead: up to there from where he is, and across, his knees up. */
-  private wayClear(top: number, start: number, end: number): boolean {
+  /** Whether he gets clear `over` m over a top at `top` from `start` to `end` m ahead: up to there from where he is, and across, his knees up. */
+  private wayClear(top: number, over: number, start: number, end: number): boolean {
     const y = this.from[1]!;
     const x = this.from[0]! + this.sin * start;
     const z = this.from[2]! + this.cos * start;
-    const passing = top + OVER;
+    const passing = top + over;
     if (passing > y && this.reach.sweep(x, y, z, this.yaw, 0.17, 0.3, 0.1, 0, passing - y, 0) < 1) return false;
     return this.reach.sweep(x, passing - 0.02, z, this.yaw, 0.2, 0.55, 0.12, this.sin * (end - start), 0, this.cos * (end - start)) === 1;
   }
@@ -226,16 +235,17 @@ export class Leap {
     if (this.far === 0 || beyond === NO_FLOOR || crest > floor + WAIST) return false;
     if (crest > floor + HANDS_FROM && this.hands === HANDS.full) return false;
     const before = this.near - OFF_EDGE;
-    if (!this.wayClear(crest, Math.min(0, before), this.far + PAST_EDGE)) return false;
+    this.over = crest > floor + HANDS_FROM ? OVER_ON_HAND : OVER;
+    if (!this.wayClear(crest, this.over, Math.min(0, before), this.far + PAST_EDGE)) return false;
     this.kind = LEAP.vault;
     this.top = crest;
     this.rise = crest - floor;
     this.pace = Math.max(speed, VAULT_SPEED);
     const y = this.from[1]!;
-    const time = Math.max(RISE_LEAST_S, (crest + OVER - y) / (VAULT_RISE + VAULT_RISE_SHARE * speed), before / this.pace);
+    const time = Math.max(RISE_LEAST_S, (crest + this.over - y) / (VAULT_RISE + VAULT_RISE_SHARE * speed), before / this.pace);
     const mean = before / time;
     this.knot(0, 0, y, Math.max(0, Math.min(speed, 3 * mean)), 0);
-    this.knot(time, before, Math.max(y, crest + OVER), Math.max(1, Math.min(this.pace, 1.6 * mean)), 0);
+    this.knot(time, before, Math.max(y, crest + this.over), Math.max(1, Math.min(this.pace, 1.6 * mean)), 0);
     this.then = "cross";
     return true;
   }
@@ -258,7 +268,7 @@ export class Leap {
     if (stand === NO_FLOOR) return false;
     const edge = Math.max(stand, this.topAhead(this.near + EDGE_STEP / 2, ask, floor));
     const before = this.near - OFF_EDGE;
-    if (edge > most || !this.wayClear(edge, Math.min(0, before), spot)) return false;
+    if (edge > most || !this.wayClear(edge, OVER, Math.min(0, before), spot)) return false;
     this.kind = LEAP.climb;
     this.top = edge;
     this.rise = edge - floor;
@@ -372,7 +382,7 @@ export class Leap {
     this.wasOver ||= over;
     const pace = this.level + Math.min(this.pace - this.level, KEEP_SPEED * dt);
     speed[0] = this.sin * pace;
-    speed[1] = Math.max(-1, Math.min(VAULT_RISE, KEEP_HEIGHT * (this.top + OVER - at[1]!)));
+    speed[1] = Math.max(-1, Math.min(VAULT_RISE, KEEP_HEIGHT * (this.top + this.over - at[1]!)));
     speed[2] = this.cos * pace;
     this.move(dt);
     const past = this.along - this.near;

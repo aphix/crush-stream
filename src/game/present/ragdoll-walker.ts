@@ -91,6 +91,8 @@ const HOLD_RATE = Math.sqrt(HOLD.stiffness / TOTAL_MASS);
 const HOP_ON = 0.5;
 /** A floor the walk knows and one the dummies' world has are the same within this (m). */
 const SAME_FLOOR = 0.15;
+/** The first of his limbs' parts (`PARTS`): the torso and the head come before. */
+const FIRST_LIMB = 2;
 /** He leaps only with this much of his strength, and feels no blow for this long (s) after he lands: his knees take that up. */
 const LEAP_STRENGTH = 0.5;
 const LANDING_S = 0.15;
@@ -156,6 +158,8 @@ export class Walker {
   private leaping = false;
   /** A hand of his holds on to what he goes over, and the seconds a landing still explains what his body feels. */
   private gripping = false;
+  /** His limbs meet nothing now (`limbsPass`). */
+  private passing = false;
   private landing = 0;
   private readonly ride = new Float64Array(2);
   private readonly feet = new FootLocks();
@@ -255,6 +259,7 @@ export class Walker {
   detach(): void {
     const doll = this.doll;
     if (doll === null) return;
+    this.limbsPass(false);
     doll.bodies[0]!.resetForces(false);
     this.world!.removeRigidBody(this.anchor!);
     this.feet.detach();
@@ -276,6 +281,7 @@ export class Walker {
   drop(cold = false): void {
     if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
+    this.limbsPass(false);
     this.strength = 0;
     this.downFor = 0;
     this.asking = 0;
@@ -310,11 +316,25 @@ export class Walker {
     return heldItem(this.held).hands === 2 ? HANDS.full : HANDS.one;
   }
 
+  /** While `on` his limbs meet nothing, so a hand or a knee going round an edge does not catch on it; his torso and head are as solid as ever. */
+  private limbsPass(on: boolean): void {
+    if (this.passing === on || this.doll === null) return;
+    this.passing = on;
+    const { bodies } = this.doll;
+    const solid = bodies[0]!.collider(0).collisionGroups();
+    const passes = solid & ~0xffff;
+    for (let k = FIRST_LIMB; k < bodies.length; k++) {
+      const limb = bodies[k]!.collider(0);
+      // A blow that felled him has given his limbs their groups already.
+      if (on || limb.collisionGroups() === passes) limb.setCollisionGroups(on ? passes : solid);
+    }
+  }
+
   /** Off the ground: `leap` has him from here. */
   private leaves(): void {
     this.state = "leap";
     this.leaping = this.gripping = false;
-    this.leapPose.begin(this.loco.pitch);
+    this.leapPose.begin(this.loco.pitch, this.loco.roll);
   }
 
   /** What is in his hands this frame (`HELD`), and how far through a use of it he is (`CrowdPoses.use`): his arms hold it. */
@@ -414,6 +434,7 @@ export class Walker {
       this.land(doll);
       return;
     }
+    this.limbsPass(leap.rounds);
     this.gripping = this.leapPose.hold(dt, leap, doll.cur, 3, this.gait.targets);
     this.gait.rates.fill(0);
     if (this.hold !== null) this.heldArm();
@@ -423,11 +444,13 @@ export class Walker {
   /** His feet are on something: he stands or runs on, his knees taking it up, weaker for as hard as it was. */
   private land(doll: Doll): void {
     const { leap, loco } = this;
-    const pitch = this.leapPose.pitch;
+    const { pitch, roll } = this.leapPose;
     const left = leap.left;
+    this.limbsPass(false);
     this.enterStand(doll, loco.yaw);
     loco.speed = leap.level;
     loco.pitch = pitch;
+    loco.roll = roll;
     this.gait.touchDown(-leap.speed[1]!, pitch, loco.speed, leap.lead);
     this.anchorVel.set(leap.speed);
     this.landing = LANDING_S;
@@ -751,7 +774,7 @@ export class Walker {
     } else if (this.state === "stand") {
       leanedQuaternion(this.next, this.loco.yaw + this.gait.twist, this.loco.pitch, this.loco.roll);
     } else if (this.state === "leap") {
-      pitchedQuaternion(this.target, this.loco.yaw, this.leapPose.pitch);
+      leanedQuaternion(this.target, this.loco.yaw, this.leapPose.pitch, this.leapPose.roll);
       nlerp(this.next, this.reference, this.target, Math.min(1, LEAP_TURN * dt));
     } else {
       this.stageValuesNow();
