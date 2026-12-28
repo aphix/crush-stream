@@ -10,7 +10,7 @@ import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
-import { COP_LOOK, COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
+import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
@@ -25,7 +25,7 @@ import { LAYOUT } from "../world/openworld/openworld-constants.ts";
 import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { SURVIVAL } from "../match/survival.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
@@ -227,14 +227,14 @@ export class OpenWorldLaw {
     return this.scene.patrolling;
   }
 
-  /** After the crowd's step (the law advanced and overlaid the crowd's poses inside it, before the cars' hits): throws the fighters it took down, in their own clothes, and the cops run down, in uniform. */
+  /** After the crowd's step (the law advanced and overlaid the crowd's poses inside it, before the cars' hits): throws the fighters it took down and the cops run down, each as drawn. */
   throwTakedowns(): void {
     const strikes = this.scene.takeStrikes();
     const copStrikes = this.scene.takeCopStrikes();
     // A guest with the host's frame throws none: the host's ragdolls come in its records (lists still drained).
     if (this.scene.heardPoses) return;
-    for (let at = 0; at < strikes.length; at++) this.throwDressed(strikes[at]!, this.crowd.poses.look[strikes[at]!.guard]!, personOf(BODY_KIND.civilian, strikes[at]!.guard, this.crowd.poses.count));
-    for (let at = 0; at < copStrikes.length; at++) this.throwDressed(copStrikes[at]!, COP_LOOK, personOf(BODY_KIND.cop, copStrikes[at]!.guard, this.crowd.poses.count));
+    for (let at = 0; at < strikes.length; at++) this.throwDressed(strikes[at]!, BODY_KIND.civilian, this.crowd.poses);
+    for (let at = 0; at < copStrikes.length; at++) this.throwDressed(copStrikes[at]!, BODY_KIND.cop, this.scene.copPoses);
   }
 
   /** Before each crowd step: every foot cop on the street is a body the civilians step round (he gives no way and shoves nobody), where he was drawn last. */
@@ -336,13 +336,13 @@ export class OpenWorldLaw {
     this.scene.hearChaseStep(actor, subject % CHASE_STEP_STRIDE);
   }
 
-  /** A dummy for `strike` dressed from `lookWord`, reported to the engine as person `person`'s (`LawEnginePorts.threw`); its slot, -1 for none. */
-  private throwDressed(strike: FigureStrike, lookWord: number, person: number): number {
+  /** A dummy for `strike` of somebody of `kind`, dressed as her row of `poses` is drawn, reported to the engine as hers (`LawEnginePorts.threw`); its slot, -1 for none. */
+  private throwDressed(strike: FigureStrike, kind: number, poses: CrowdPoses): number {
     if (!this.ports.anyoneNear(strike.x, strike.z)) return -1;
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(lookWord, look);
+    dressOfRow(poses, strike.guard, look);
     const slot = this.ports.throwFigure(strike, look);
-    if (slot >= 0) this.ports.threw(person, slot);
+    if (slot >= 0) this.ports.threw(personOf(kind, strike.guard, this.crowd.poses.count), slot);
     return slot;
   }
 
@@ -352,7 +352,7 @@ export class OpenWorldLaw {
     let slot = -1;
     const strikes = this.scene.takeCopStrikes();
     for (let at = 0; at < strikes.length; at++) {
-      const thrown = this.throwDressed(strikes[at]!, COP_LOOK, personOf(BODY_KIND.cop, strikes[at]!.guard, this.crowd.poses.count));
+      const thrown = this.throwDressed(strikes[at]!, BODY_KIND.cop, this.scene.copPoses);
       if (strikes[at]!.guard === cop) slot = thrown;
     }
     return slot;
