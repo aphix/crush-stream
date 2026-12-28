@@ -1,5 +1,6 @@
 import { MOURNER_SPOTS } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import {
   ALARM_DELAY_STEPS,
@@ -449,6 +450,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   transit: MADE,
 
   nextTick: single((state) => state.nextTick, (state, value) => void (state.nextTick = value), upTo(NEVER_TICK / 2, 1)),
+  weather: single((state) => state.weather, (state, value) => void (state.weather = value), upTo(WEATHER_CHOICES.length - 1)),
   ints: rows,
   floats: table(FLOATS, (state) => state.floats, (at) => FLOAT_RANGES[at % RESIDENT_FLOAT_STRIDE]!),
   pathNodes: paths,

@@ -59,6 +59,8 @@ export class CityState {
   targetPopulation = 0;
   /** The next tick to step: every tick is stepped once, in order. */
   nextTick = 0;
+  /** The weather the host picked, as its place in `WEATHER_CHOICES`; 0: the clock's own. */
+  weather = 0;
   readonly ints: Int32Array;
   readonly floats: Float32Array;
   /** Each resident's leg: node ids, and the metres walked at each from the first. */

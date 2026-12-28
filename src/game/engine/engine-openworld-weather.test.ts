@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ } from "../ai/civilians/civilian-constants.ts";
+import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { CROWD_RESIDENTS, CROWD_SEED, newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
+import { buildFixtureMap } from "../ai/civilians/civilian-graph.test-util.ts";
+import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import type { Weather, WeatherChoice } from "../world/openworld/weather.ts";
+import { OpenWorldWeather } from "./engine-openworld-weather.ts";
+
+const FRAME = 1 / FRAME_HZ;
+const map = buildFixtureMap();
+
+/** One machine's city and weather, and every frame's weather it was told to draw. */
+class Machine {
+  readonly crowd: CivilianCrowd;
+  readonly drawn: (Weather | null)[] = [];
+  readonly weather = new OpenWorldWeather((now) => this.drawn.push(now === null ? null : { ...now }));
+  seconds = 1;
+  private readonly isHost: boolean;
+
+  constructor(isHost: boolean, crowd = newCrowd(map)) {
+    this.isHost = isHost;
+    this.crowd = crowd;
+    this.seconds = Math.max(1, crowd.crowdSeconds);
+  }
+
+  run(seconds: number, picked: WeatherChoice | null): void {
+    for (let frame = 0; frame < Math.round(seconds / FRAME); frame++) {
+      this.seconds += FRAME;
+      this.crowd.step(this.seconds, [], this.isHost);
+      this.weather.frame(this.crowd, picked, FRAME);
+    }
+  }
+}
+
+const LEAD_S = EVENT_LEAD_TICKS / DECISION_HZ;
+
+describe("given a player alone in the open world on a clear first morning", () => {
+  // mutation: sed -i 's/^      this.isMoving = this.left() > 0 || isNew;/      this.isMoving = true;/' src/game/engine/engine-openworld-weather.ts
+  it("when half a game hour passes, then the weather is drawn on the first frame and never again, with no rain, fog or water", () => {
+    const solo = new Machine(true);
+    solo.run(30, "auto");
+    expect(solo.drawn.length, "frames that drew the weather, of 1800").toBe(1);
+    for (const kind of ["rain", "storm", "fog", "cover", "wet"] as const) expect(solo.weather.now[kind], kind).toBe(0);
+  });
+
+  // mutation: sed -i 's/^      if (hasJumped) this.ease(1);/      this.ease(1);/' src/game/engine/engine-openworld-weather.ts
+  it("when he picks a storm, then it comes on over seconds, not in a frame, and is all there within twelve", () => {
+    const solo = new Machine(true);
+    solo.run(2, "auto");
+    solo.run(2 * FRAME, "storm");
+    expect(solo.weather.now.rain, "rain two frames after the pick").toBeGreaterThan(0);
+    expect(solo.weather.now.rain, "rain two frames after the pick").toBeLessThan(0.1);
+    solo.run(12, "storm");
+    expect(solo.weather.now.rain, "rain twelve seconds after").toBe(1);
+    expect(solo.weather.now.storm, "storm twelve seconds after").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    this.draw(null);/    void 0;/' src/game/engine/engine-openworld-weather.ts
+  it("when he leaves the city, then its weather is taken down once", () => {
+    const solo = new Machine(true);
+    solo.run(1, "rain");
+    solo.weather.stop();
+    solo.weather.stop();
+    expect(solo.drawn.filter((now) => now === null).length, "times it was taken down").toBe(1);
+    expect(solo.drawn.at(-1), "the last word").toBe(null);
+  });
+});
+
+describe("given a host who picks a weather and a guest in his room", () => {
+  // mutation: sed -i 's/ crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked));/ return;/' src/game/engine/engine-openworld-weather.ts
+  it("when the host picks fog, then one event goes out for it, and the guest's sky has it once the city's lead is over", () => {
+    const host = new Machine(true);
+    const guest = new Machine(false);
+    host.run(2, "auto");
+    guest.run(2, null);
+    host.run(1, "fog");
+    guest.crowd.hear(host.crowd.eventLog());
+    guest.run(1, null);
+    expect(guest.weather.now.fog, "the guest's fog a second later").toBe(0);
+    host.run(LEAD_S + 12, "fog");
+    guest.run(LEAD_S + 12, null);
+    const log = Array.from(host.crowd.eventLog());
+    expect(log.filter((kind, at) => at % 3 === 0 && kind === EVENT_KIND.weather).length, "weather events in the host's log").toBe(1);
+    expect(guest.weather.now.fog, "the guest's fog").toBe(1);
+    expect(host.weather.now.fog, "the host's fog").toBe(1);
+  });
+
+  // mutation: sed -i '/^  weather: single((state) => state.weather/s/value) => void (state.weather = value)/value) => void value/' src/game/ai/civilians/city-fields.ts
+  it("when another guest joins an hour later, with the host's city as it stands and no older log, then he has the host's weather from his first frame", () => {
+    const host = new Machine(true);
+    host.run(LEAD_S + 2, "storm");
+    const city = host.crowd.packed();
+    const late = new Machine(false, new CivilianCrowd(map, CROWD_SEED, CROWD_RESIDENTS, CivilianRemote.open((err) => { throw err; }), false, city));
+    late.run(2 * FRAME, null);
+    expect(late.weather.roomChoice(late.crowd), "the room's weather").toBe("storm");
+    expect(late.weather.now.rain, "his rain on his first frames").toBe(1);
+  });
+
+  // mutation: sed -i 's/^    const choice = picked ?? this.roomChoice(crowd);/    const choice = picked ?? "auto";/' src/game/engine/engine-openworld-weather.ts
+  it("when the guest takes the room over with a pick of his own, then his is the room's from then on", () => {
+    const host = new Machine(true);
+    host.run(LEAD_S + 2, "storm");
+    const heir = new Machine(true, host.crowd);
+    heir.run(1, null);
+    expect(heir.weather.now.storm, "the old host's storm while he is a guest").toBe(1);
+    heir.run(LEAD_S + 12, "clear");
+    expect(heir.weather.roomChoice(heir.crowd), "the room's weather").toBe("clear");
+    expect(heir.weather.now.storm, "the storm is over").toBe(0);
+  });
+});

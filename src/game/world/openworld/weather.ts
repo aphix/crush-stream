@@ -13,6 +13,7 @@ export function newWeather(): Weather {
   return { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0, wet: 0, cold: 0 };
 }
 
+/** Everything here is in game minutes. */
 const HOUR = 60;
 const DAY = 24 * HOUR;
 /** Each stretch of this many game minutes has one bad spell or none, whole within it. */

@@ -42,6 +42,7 @@ describe("given a share state with every kind of field set", () => {
       smax: 40,
       night: true,
       wet: true,
+      weather: "fog",
       real: 0.8,
       rumble: false,
       fx: "low",
@@ -232,6 +233,23 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
     expect(encodeShare(s)).toBe("bzoom=0");
     expect(decodeShare(`#${encodeShare(s)}`).bzoom).toBe(false);
     expect(decodeShare("bzoom=maybe").bzoom).toBe(true);
+  });
+});
+
+describe("given the Weather setting in a share link", () => {
+  // mutation: sed -i 's/^  weather: pick(WEATHER_CHOICES, D.weather),/  weather: pick(["auto"] as const, "auto"),/' src/game/hud/share-url.ts
+  it("when each weather is picked, then the link names it and reads it back; the city's own is left out, and a weather there is none of reads as the city's own", () => {
+    for (const weather of ["clear", "rain", "storm", "fog"] as const) {
+      expect(encodeShare({ ...DEFAULTS, weather }), `the link for ${weather}`).toBe(`weather=${weather}`);
+      expect(decodeShare(`#weather=${weather}`).weather, `${weather} read back`).toBe(weather);
+    }
+    expect(encodeShare({ ...DEFAULTS, weather: "auto" }), "the city's own").toBe("");
+    expect(decodeShare("weather=locusts").weather, "none such").toBe("auto");
+  });
+
+  // mutation: sed -i 's/room: s.room, tx: s.tx, gpu: s.gpu, ck: s.ck, pk: s.pk }/room: s.room, tx: s.tx, gpu: s.gpu, ck: s.ck, pk: s.pk, weather: s.weather }/' src/game/hud/share-url.ts
+  it("when a guest of a room has the host's weather, then his link does not name it", () => {
+    expect(shareFragment({ ...DEFAULTS, room: "ABCD2345", weather: "storm" }, true)).toBe("room=ABCD2345");
   });
 });
 

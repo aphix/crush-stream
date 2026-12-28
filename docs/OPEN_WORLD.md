@@ -974,6 +974,14 @@ The open world's light follows the crowd's clock: the game hour is the crowd's s
 
 The light's direction is the part a look pays for (the shadow camera's axes, `far`, the dome's sun): it moves only when the shadow tip of a three-storey rowhome would shift by `SUN_HOP_METRES` (`sunNeedsHop`; a low sun needs small steps, a high one none for a long while): about 300 hops a game day, one every couple of game minutes through the morning and afternoon, every minute in the golden hours, none at midday. Its path is the sun's arc (12 degrees at either end, 58.6 at noon) handing over to the moon's elevation as the night comes, in the shadow's length so the tip moves at a steady pace through the hand-over. A hop and a grade step cost under a microsecond of script each; the shadow map is redrawn every frame whether the light moved or not (nothing sets `shadowMap.autoUpdate`), so a hop adds no GPU work.
 
+## The weather
+
+The weather is a function of the city's seed and its clock alone (`weatherAt`, `world/openworld/weather.ts`): rain, storm, fog, cloud cover, wind, the water on the ground and the cold, each a share from 0 to 1 and smooth over game minutes. So everybody in a room, and whoever joins late, has the same with nothing sent, and a moved clock moves it. It is clear about two thirds of the time. A spell lasts one to four game hours; one in ten or so is a thunderstorm; fog comes nearly always in the early morning; before the first noon anybody sees there is not a cloud. The ground is wet through a quarter of a game hour into the rain and dry again after an hour and a quarter. The cold is worked out and carried, and nothing falls or freezes by it yet.
+
+`OpenWorldWeather` (`engine/engine-openworld-weather.ts`) reads it once a game minute, eases what is drawn toward it, and tells the drawing only on frames in which it moved: under a clear sky that is once.
+
+**The Weather setting** (HUD → Playback, in the open world; `weather=` in the link) holds clear, rain, storm or fog over the clock's own. In a room the host's pick is everybody's: it goes out as one event of the crowd's log (`EVENT_KIND.weather`, its subject the pick's place in `WEATHER_CHOICES`), the city keeps it (`CityState.weather`), and a late guest finds it in the city he is sent.
+
 ## Where it lives
 
 | Piece | File |

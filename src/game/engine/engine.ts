@@ -153,6 +153,7 @@ import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
 import { PUDDLES } from "../present/puddles.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
@@ -1189,6 +1190,10 @@ export class CrashEngine extends EngineGarage {
     return this.openWorld.bustOf(this.race.self);
   }
 
+  protected override weatherShown(): WeatherChoice {
+    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
+  }
+
   protected override gameMinuteText(): number | null {
     return this.showOpenWorld ? this.openWorld.gameMinute() : null;
   }
@@ -2081,6 +2086,7 @@ export class CrashEngine extends EngineGarage {
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
+    this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
     this.poseThings(wallDt);

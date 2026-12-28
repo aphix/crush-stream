@@ -144,6 +144,7 @@ export abstract class EngineHud extends EngineWarm {
       candyStrength: this.candyStrength,
       night: this.stage.night,
       wet: this.stage.wet,
+      weather: this.weatherShown(),
       sky: this.stage.skyMode,
       deformMode: this.deformMode,
       phase: this.clock.phase,

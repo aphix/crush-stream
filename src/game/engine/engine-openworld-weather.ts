@@ -1,0 +1,77 @@
+import { EVENT_KIND, MINUTES_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { gameMinuteAt } from "../ai/civilians/civilian-clock.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { newWeather, WEATHER_CHOICES, weatherAt, type Weather, type WeatherChoice } from "../world/openworld/weather.ts";
+
+/** Real seconds a picked weather takes to come on by 63 %; the clock's own is far slower than this. */
+const EASE_S = 1.5;
+/** Nearer than this to where it is going, the drawn weather is there and nothing is drawn anew. */
+const THERE = 1e-3;
+
+/** The weather over the city as this machine draws it: read off the crowd's seed and clock once a game minute, eased between. The host's pick goes to everybody as an event of the crowd's log. */
+export class OpenWorldWeather {
+  readonly now = newWeather();
+  private readonly due = newWeather();
+  private readonly draw: (now: Weather | null) => void;
+  private crowd: CivilianCrowd | null = null;
+  private minute = -1;
+  private choice: WeatherChoice = "auto";
+  private isMoving = false;
+
+  constructor(draw: (now: Weather | null) => void) {
+    this.draw = draw;
+  }
+
+  /** Once a frame. `picked`: this player's own pick, null for a guest, who has the room's. */
+  frame(crowd: CivilianCrowd, picked: WeatherChoice | null, wallDt: number): void {
+    const minute = gameMinuteAt(crowd.crowdSeconds);
+    const choice = picked ?? this.roomChoice(crowd);
+    const isNew = crowd !== this.crowd;
+    if (picked !== null && picked !== (isNew ? this.roomChoice(crowd) : this.choice)) crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked));
+    if (isNew || minute !== this.minute || choice !== this.choice) {
+      const hasJumped = isNew || Math.abs(minute - this.minute) > 1;
+      this.crowd = crowd;
+      this.minute = minute;
+      this.choice = choice;
+      weatherAt(crowd.state.seed, crowd.state.startHour * MINUTES_PER_GAME_HOUR + minute, choice, this.due);
+      this.isMoving = this.left() > 0 || isNew;
+      if (hasJumped) this.ease(1);
+    }
+    if (!this.isMoving) return;
+    this.ease(1 - Math.exp(-wallDt / EASE_S));
+    if (this.left() <= THERE) {
+      Object.assign(this.now, this.due);
+      this.isMoving = false;
+    }
+    this.draw(this.now);
+  }
+
+  /** The city is left: its weather goes with it. */
+  stop(): void {
+    if (this.crowd === null) return;
+    this.crowd = null;
+    this.draw(null);
+  }
+
+  /** What the host picked, as the city has it. */
+  roomChoice(crowd: CivilianCrowd): WeatherChoice {
+    return WEATHER_CHOICES[crowd.state.weather] ?? "auto";
+  }
+
+  /** How far the drawn weather is from where it is going; the wind counts only under clouds, since nothing in a clear city shows it. */
+  private left(): number {
+    const { now, due } = this;
+    return Math.max(Math.abs(due.rain - now.rain), Math.abs(due.storm - now.storm), Math.abs(due.fog - now.fog), Math.abs(due.cover - now.cover), Math.abs(due.wind - now.wind) * due.cover, Math.abs(due.wet - now.wet));
+  }
+
+  private ease(share: number): void {
+    const { now, due } = this;
+    now.rain += (due.rain - now.rain) * share;
+    now.storm += (due.storm - now.storm) * share;
+    now.fog += (due.fog - now.fog) * share;
+    now.cover += (due.cover - now.cover) * share;
+    now.wind += (due.wind - now.wind) * share;
+    now.wet += (due.wet - now.wet) * share;
+    now.cold += (due.cold - now.cold) * share;
+  }
+}
