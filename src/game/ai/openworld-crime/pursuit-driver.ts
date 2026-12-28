@@ -10,7 +10,7 @@ import { Pedals } from "../pedals.ts";
 import { arcSpeed, brakeOver, turnRate, tyreHold } from "../race-ai.ts";
 import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 import type { PatrolCarPorts } from "./patrol-cars.ts";
-import { AVOID_TURN_COST, AVOID_TURNS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, MAX_PATROL_CARS } from "./crime-constants.ts";
+import { AVOID_TURN_COST, AVOID_TURNS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, PATROL_SLOTS } from "./crime-constants.ts";
 
 const PATROL_CLASS = classStats("sedan");
 const GROUND = SURFACES.asphalt;
@@ -56,13 +56,13 @@ export function brakeForPeople(street: Street, self: AiCar, out: DriveInput): vo
   out.brake = 1;
 }
 
-/** The police's open-ground pursuit for one car at a time of `MAX_PATROL_CARS`: pure pursuit (`pursuitSteer`) at where the aim will be, bent round the course's solids when `obstacles` are given, held to the speed its turn allows (`arcSpeed`) and brought to a stop short of the aim on request, with the wedge back-off the police share (`Backoff`). */
+/** The police's open-ground pursuit for one car at a time of `PATROL_SLOTS`: pure pursuit (`pursuitSteer`) at where the aim will be, bent round the course's solids when `obstacles` are given, held to the speed its turn allows (`arcSpeed`) and brought to a stop short of the aim on request, with the wedge back-off the police share (`Backoff`). */
 export class PursuitDriver {
   private readonly obstacles: Obstacles | null;
   private readonly street: Street;
   private readonly pedals = new Pedals();
-  private readonly backoff = new Backoff(MAX_PATROL_CARS);
-  private readonly side = new Int8Array(MAX_PATROL_CARS).fill(1);
+  private readonly backoff = new Backoff(PATROL_SLOTS);
+  private readonly side = new Int8Array(PATROL_SLOTS).fill(1);
 
   constructor(obstacles: Obstacles | null, street: Street) {
     this.obstacles = obstacles;

@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { FRAME_HZ } from "../../kernel/constants.ts";
 import { describe, expect, it } from "vitest";
-import { CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
+import { PATROL_SLOTS, CAR_ARRIVE_DISTANCE, CROWD_ARRIVE_DISTANCE, CAR_AVOID_GAP, CAR_LINGER_SECONDS, CAR_LOST_DISTANCE, CAR_LOST_SECONDS, CAREFUL_PURSUIT_SPEED, CHASE_LEAD_SECONDS, CHASE_RESUME_DISTANCE, CLOSE_PURSUIT_DISTANCE, CRIME_STEP_SECONDS, CRIME_STREAM, HOTHEAD_RUN_SHARE, REDIRECT_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { harness, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import { PatrolCars } from "./patrol-cars.ts";
@@ -276,6 +276,20 @@ describe("the pursuit strip counts what chases the player's car", () => {
     runFor(run, 30);
     expect(run.footBusts, "he was arrested, out of his car").toHaveLength(1);
     expect(run.scene.chaseOf(player, strip), "the chase is over").toBe(false);
+  });
+});
+
+describe("given each of the police cars, the foot cops' own too", () => {
+  // mutation: sed -i 's/new Backoff(PATROL_SLOTS)/new Backoff(MAX_OF_A_CASE)/; s/^const GROUND = /const MAX_OF_A_CASE = 2;\nconst GROUND = /' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when it drives itself, then its wheel and pedals are numbers and it goes ahead: a cop's own car went off to nowhere at all", () => {
+    const driver = new PursuitDriver(null, new FakeStreet());
+    const self = { ...blankAiCar(0), vz: 8 };
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) {
+      const out = idleDrive();
+      driver.drive(slot, self, [self], -1, 10, 80, 0, 0, 0, Infinity, 1 / FRAME_HZ, out);
+      expect(out.steer, `car ${slot}: its wheel, towards the aim`).toBeGreaterThan(0);
+      expect(out.throttle, `car ${slot}: its throttle`).toBeGreaterThan(0);
+    }
   });
 });
 
