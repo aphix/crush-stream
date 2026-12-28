@@ -43,6 +43,7 @@ import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interio
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
@@ -745,6 +746,10 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
   const tick = seconds * DECISION_HZ;
   if ((ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
+  if (isOutOfCar(state, resident, seconds)) {
+    readOutOfCar(state, resident, seconds, out);
+    return;
+  }
   scratch.clock = seconds;
   scratch.tick = tick;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;

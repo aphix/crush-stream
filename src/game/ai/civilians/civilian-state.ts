@@ -28,6 +28,7 @@ import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
+import { OutOfCars } from "./out-of-car.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
@@ -73,6 +74,8 @@ export class CityState {
   /** A civilian run down is off the street from their knock's tick to their return (set at once by the event, never by an answer; cleared when the slot has a new person, on every machine). */
   readonly hiddenFromTick: Int32Array;
   readonly hiddenUntilTick: Int32Array;
+  /** Who has come out of a car and stands beside it: set at once by the event, as the knock hides its civilian. */
+  readonly outOfCars: OutOfCars;
   readonly closedUntilTick: Int32Array;
   /** Who holds each seat (`VenueIndex.seatBase` + seat), -1 for none: derived from the residents' `seat` rows. */
   readonly seatOwner: Int32Array;
@@ -152,6 +155,7 @@ export class CityState {
     this.jumpy = new Float64Array(capacity);
     this.hiddenFromTick = new Int32Array(capacity);
     this.hiddenUntilTick = new Int32Array(capacity);
+    this.outOfCars = new OutOfCars(capacity);
     this.closedUntilTick = new Int32Array(this.index.placeCount);
     this.occupants = new Uint16Array(this.index.placeCount);
     this.headcount = new Uint16Array(this.index.placeCount);

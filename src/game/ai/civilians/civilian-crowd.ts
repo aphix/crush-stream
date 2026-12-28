@@ -28,7 +28,7 @@ import {
   WRECK_LOCKOUT_SECONDS,
   WRECK_SPEED,
 } from "./civilian-crowd-constants.ts";
-import { spotSubject } from "./civilian-events.ts";
+import { outSubject, spotSubject } from "./civilian-events.ts";
 import { heldOf, tastingOf } from "./civilian-held.ts";
 import type { CivilianRemote } from "./civilian-remote.ts";
 import { CrowdSeparation } from "./civilian-separation.ts";
@@ -38,7 +38,7 @@ import { CrimeDesk } from "./society-crime.ts";
 import { CrowdAftermath } from "./crowd-aftermath.ts";
 import { CrowdEventLog, NO_EVENTS } from "./crowd-event-log.ts";
 import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
-import { buildingAt, nearestNode } from "./crowd-places.ts";
+import { buildingAt, nearestNode, nodeToward } from "./crowd-places.ts";
 import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
@@ -207,6 +207,25 @@ export class CivilianCrowd {
     this.log.logHostEvent(kind, what, this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
+    this.log.postBatch();
+  }
+
+  /** `resident` came out of a car at `spot`, `how` (`OUT_HOW`), the car behind her as she looks along `away`: the event, and she is drawn there from this instant. A client's call does nothing. */
+  putOut(resident: number, how: number, spot: { x: number; y: number; z: number }, away: { x: number; z: number }): void {
+    if (!this.authority) return;
+    this.log.logHostEvent(EVENT_KIND.outOfCar, outSubject(resident, how), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(spot.x), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(spot.z), this.seconds);
+    this.log.logHostEvent(EVENT_KIND.outWay, nodeToward(this.map, spot.x, spot.z, away.x, away.z), this.seconds);
+    this.log.postBatch();
+    this.placing.standOut(resident, this.seconds, this.remote.state, this.poses, spot.y, this.activityReader);
+  }
+
+  /** Host: `resident`, just put out of a car (`putOut`), is down there: a knock like a car's, thrown by `strike`; `thrown`: she lies there already and no figure is thrown for her. */
+  fellOut(resident: number, strike: FigureStrike, thrown: boolean): void {
+    if (!this.authority) return;
+    this.knockDown(resident, this.seconds, strike);
+    if (thrown) this.struck.pop();
     this.log.postBatch();
   }
 

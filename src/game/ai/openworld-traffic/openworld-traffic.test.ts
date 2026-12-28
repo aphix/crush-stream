@@ -226,6 +226,21 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(field.colours[car!.index], "the driven car's paint").toBe(residentColour(RESIDENT));
   });
 
+  // mutation: sed -i 's/^    this.leftEmpty\[slot\] = 1;/    this.leftEmpty[slot] = 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when his driver is out of his car on the road, then it stands there empty, in view, for longer than a wreck does, and is no more his once a player takes it", () => {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 4, kerb: 4 }, emptyFeed(8), [homeAt(HOME.x, HOME.z)]);
+    field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 1);
+    const car = traffic.spawnDrivenCar(RESIDENT, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
+    expect(traffic.isEmptyCar(car.index), "control: driven").toBe(false);
+    traffic.abandon(car.index);
+    runSeconds(field, traffic, clock, 2 * TOW_SECONDS);
+    expect([traffic.isEmptyCar(car.index), field.cars[car.index]!.stored, traffic.inputOf(car.index, 1 / 60)], "empty, put away, driven by the traffic").toEqual([true, false, null]);
+    expect(traffic.takeCar(car.index), "whose it was").toBe(RESIDENT);
+  });
+
   // mutation: sed -i '/^    if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;/d' src/game/ai/openworld-traffic/openworld-traffic.ts
   it("when a housemate has got in his standing car, then she is the one at its wheel, it is no empty car, and she drives it on its trip; with nobody in it it is empty", () => {
     const HOUSEMATE = RESIDENT + 1;

@@ -99,6 +99,8 @@ export class MoverFleet {
   private readonly hookedFor: Float64Array;
   /** Per slot, 1 when the car left standing on the hook (`leave`) had nobody in it. */
   private readonly leftEmpty: Uint8Array;
+  /** Per slot, whose car was left in the road by whoever drove it (`abandon`), -1 for any other. */
+  private readonly leftOwner: Int32Array;
   private readonly stillFor: Float64Array;
   private readonly trips: Uint32Array;
   private seconds = 0;
@@ -133,6 +135,7 @@ export class MoverFleet {
     this.wreckedFor = new Float64Array(size);
     this.hookedFor = new Float64Array(size);
     this.leftEmpty = new Uint8Array(size);
+    this.leftOwner = new Int32Array(size).fill(NO_RESIDENT);
     this.stillFor = new Float64Array(size);
     this.trips = new Uint32Array(size);
   }
@@ -379,6 +382,7 @@ export class MoverFleet {
       // One that was nobody's on the hook stands until it is off it and nobody is near to see it go.
       if (this.hookedFor[slot]! > 0 && (ports.roped(id) || !this.unseenAndFar(slot, car))) return;
       this.hookedFor[slot] = 0;
+      this.leftOwner[slot] = NO_RESIDENT;
       ports.putAway(id);
       this.driver.forget(id);
     }
@@ -588,6 +592,23 @@ export class MoverFleet {
   spotOf(id: number): number {
     const slot = id - this.first;
     return slot >= 0 && slot < this.size && this.state[slot] !== MOVER.free ? this.spot[slot]! : -1;
+  }
+
+  /** The resident whose car `id` was left in the road (`abandon`), -1 for any other car. */
+  leftBy(id: number): number {
+    const slot = id - this.first;
+    return slot >= 0 && slot < this.size && this.isLeft(id) ? this.leftOwner[slot]! : NO_RESIDENT;
+  }
+
+  /** Car `id` on a trip has nobody at its wheel any more: the trip is over and it stays where it stops, empty, until a player takes it or nobody sees it go. False for a car that is not on a trip. */
+  abandon(id: number): boolean {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving) return false;
+    const owner = this.resident[slot]!;
+    this.leave(slot);
+    this.leftOwner[slot] = owner;
+    this.leftEmpty[slot] = 1;
+    return true;
   }
 
   /** The engine id of the car standing parked for resident `resident`, -1 when none does. */
