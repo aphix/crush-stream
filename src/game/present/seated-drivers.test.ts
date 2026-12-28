@@ -291,6 +291,37 @@ describe("given the seated drivers' batch and cars the open world says are parke
   });
 });
 
+describe("given a car of the open world's with one of the city's at its wheel, one beside her and one behind", () => {
+  /** Who sits in the only car: residents 70, 71 and 72, the seat behind the driver empty. */
+  const inSeat = [70, 71, -1, 72];
+  const looks = new Map(inSeat.map((resident) => [resident, driverLook(3, resident)]));
+  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)! };
+
+  // mutation: sed -i 's/^    if (city !== null \&\& eye !== null) s = this.passengers(s, cars, city, eye);/    void city;/' src/game/present/seated-drivers.ts
+  test("when the camera is 20 m off, then all three are drawn, each passenger on her own seat; from 50 m the driver alone, and in a wreck whose driver was thrown the two others", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
+    car.spawn(0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    const drivers = new SeatedDrivers(() => false);
+    const from = (metres: number): number => {
+      drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(metres, 1.5, 0));
+      return drivers.mesh.count;
+    };
+    expect(from(20), "figures from 20 m").toBe(3);
+    const toCabin = car.interior.matrixWorld.clone().invert();
+    const chest = (slot: number) => drivers.mesh.partPoint(slot, 0, new THREE.Vector3(...PARTS[0].c), new THREE.Vector3()).applyMatrix4(toCabin);
+    expect(chest(0).x, "the driver's side").toBeGreaterThan(0.2);
+    expect(chest(1).x, "beside her").toBeLessThan(-0.2);
+    expect(Math.abs(chest(1).z - chest(0).z), "in one row").toBeLessThan(0.15);
+    expect(chest(2).x, "behind, on the far side").toBeLessThan(-0.2);
+    expect(chest(0).z - chest(2).z, "the row behind (m)").toBeGreaterThan(0.6);
+    expect(from(50), "figures from 50 m").toBe(1);
+    car.driverOut = "windshield";
+    expect(from(20), "the driver thrown").toBe(2);
+    drivers.dispose();
+  });
+});
+
 describe("given the seated drivers' batch and two cars", () => {
   test("when the first car's driver is thrown, then the other's is drawn alone: the draw holds one figure, none for the empty seat", () => {
     const cars = [0, 5].map((x) => {

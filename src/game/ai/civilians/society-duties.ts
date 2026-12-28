@@ -4,7 +4,7 @@ import { clearAside } from "./civilian-aside.ts";
 import { workOutNeeds } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { CRIME_KIND, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
@@ -12,6 +12,7 @@ import { CHILD_SEAT, cutDwellForDuty, cutDwellForShift, doorTick, leftSpotOf, pl
 import { ageOf, logHistory, markDirty, type CityState } from "./civilian-state.ts";
 import { isAsleep } from "./society-awake.ts";
 import { rideAlong } from "./society-cars.ts";
+import { crimeKindOf } from "./society-crime.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
@@ -34,22 +35,25 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, or she goes alone. */
+/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, she goes alone, she is up to no good, or another small one would stay behind with nobody. */
 function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
-  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || state.venues.venueOf[place] === VENUE.bar || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
+  if (hour < OUTING_FROM_HOUR || hour >= OUTING_TO_HOUR || purpose === PURPOSE.busAway || crimeKindOf(purpose) !== CRIME_KIND.none || state.venues.venueOf[place] === VENUE.bar || isFuneralDay(state, grownUp, tick)) return NO_PLACE;
   if (ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, OUTING_SPARE_HOURS)) return NO_PLACE;
   const home = intAt(state, grownUp, RESIDENT_INT.home);
   let child = NO_PLACE;
+  let smallIn = 0;
   let othersIn = 0;
   for (let other = state.cast.length; other < state.capacity; other++) {
     if (other === grownUp || !isInAt(state, other, home, tick)) continue;
     const age = ageOf(state, other, day);
     if (age >= ADULT_AGE) othersIn++;
-    else if (child === NO_PLACE && age < ALONE_AGE && !isAsleep(state, other, tick)) child = other;
+    if (age >= ALONE_AGE) continue;
+    smallIn++;
+    if (child === NO_PLACE && !isAsleep(state, other, tick)) child = other;
   }
-  if (child === NO_PLACE || schoolLeaveTick(state, child, home, tick) - tick < OUTING_SPARE_HOURS * TICKS_PER_GAME_HOUR) return NO_PLACE;
+  if (child === NO_PLACE || (othersIn === 0 && smallIn > 1) || schoolLeaveTick(state, child, home, tick) - tick < OUTING_SPARE_HOURS * TICKS_PER_GAME_HOUR) return NO_PLACE;
   return othersIn === 0 || residentDraws(state.seed, grownUp, STREAM.outing, intAt(state, grownUp, RESIDENT_INT.decisionCount))() < OUTING_CHANCE ? child : NO_PLACE;
 }
 

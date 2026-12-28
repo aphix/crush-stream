@@ -10,6 +10,7 @@ import { planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks } from "./civilia
 import { markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { cueWayHome } from "./society-antics.ts";
+import { walkMetres } from "./society-cars.ts";
 import { isAngry } from "./society-crime.ts";
 import { CUE, setCue, startAct } from "./society-cues.ts";
 import { befriend } from "./society-day.ts";
@@ -82,7 +83,7 @@ function statusAt(state: CityState, resident: number, lead: number, place: numbe
   return tick < intAt(state, resident, RESIDENT_INT.groupTick) + WAIT_TICKS ? STATUS.coming : STATUS.gone;
 }
 
-function paceOf(state: CityState, resident: number): number {
+export function paceOf(state: CityState, resident: number): number {
   return state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
 }
 
@@ -102,9 +103,9 @@ function gatherPresent(state: CityState, count: number, lead: number, place: num
 
 /**
  * Where `count` people led by `lead` go from `from` at `tick`: a place with room for them that stays open long enough once they are there, the nearest but for a seeded draw. For a `meal` one whose kitchen is open and that has a
- * seat for each; with `children`, no bar from `NO_CHILDREN_HOUR` on. `NO_PLACE`: nowhere.
+ * seat for each; with small children, who walk at `childPace` m/s (0: none), no bar they would reach after `NO_CHILDREN_HOUR`. `NO_PLACE`: nowhere.
  */
-export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number, children = false): number {
+export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number, childPace = 0): number {
   const { placeX, placeZ } = state.index;
   const { seatCount, byVenue } = state.venues;
   const ticks = (meal ? MEAL[0] : ROUND[0]) * TICKS_PER_GAME_MINUTE;
@@ -119,8 +120,8 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
       if (place === from || score <= bestScore || state.closedUntilTick[place]! > tick) continue;
       const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
-      if (children && venue === VENUE.bar && hourOfDay(arrive, state.startHour) >= NO_CHILDREN_HOUR) continue;
       if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
+      if (childPace > 0 && venue === VENUE.bar && hourOfDay(tick + Math.ceil((walkMetres(state, from, place) / childPace) * DECISION_HZ), state.startHour) >= NO_CHILDREN_HOUR) continue;
       best = place;
       bestScore = score;
     }

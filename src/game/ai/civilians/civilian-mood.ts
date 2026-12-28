@@ -105,6 +105,11 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}, feeling ${mood}`;
 }
 
+/** The subject of an `onWhim` line: where she went, and what for. */
+export function whimSubject(state: CityState, place: number, purpose: number): number {
+  return place + state.index.placeCount * purpose;
+}
+
 export function historyText(state: CityState, code: number, subject: number): string {
   const place = () => placeName(state, subject);
   if (code >= VISIT_BASE) return `${PURPOSE_LOG_TEXT[code - VISIT_BASE]!} ${place()}`;
@@ -152,6 +157,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.leftSchool: return "finished school";
     case EVENT_CODE.leftHome: return `moved out of the parents' home to ${place()}`;
     case EVENT_CODE.takenIn: return `was taken in by ${packedNameText(subject)}`;
+    case EVENT_CODE.onWhim: return `on a whim, ${PURPOSE_LOG_TEXT[Math.floor(subject / state.index.placeCount)]!} ${placeName(state, subject % state.index.placeCount)}`;
     case EVENT_CODE.ranFromPolice: return "ran from the police";
     case EVENT_CODE.gotAway: return "got away from the police";
     case EVENT_CODE.foughtPolice: return "fought the police";

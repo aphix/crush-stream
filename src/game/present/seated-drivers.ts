@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_ACTORS } from "../scenes/seat-table.ts";
-import { MAX_SEATS, scootShare, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
+import { MAX_SEATS, scootShare, seatCount, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
 import { BEARING, seatTurn, type SeatTurn } from "../vehicle/seat-body.ts";
 import type { SeatRiders } from "./seat-riders.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -168,10 +168,19 @@ function duck(style: BodyStyle, d: number): { lean: number; down: number } {
   return _duck;
 }
 
-/** Slots the draw holds: every car's driver, and a player more for every seat but one (a player holds one seat). */
-const SLOTS = MAX_CARS + MAX_ACTORS;
+/** The most passengers of the open world's own drawn at once: the nearest cars have a few each. */
+const CITY_PASSENGERS = 24;
+/** Passengers of the open world's own in a car farther from the camera than this (m) are not drawn: a head behind glass is a few pixels there. */
+const PASSENGER_REACH = 40;
+/** Slots the draw holds: every car's driver, a player more for every seat but one (a player holds one seat), and the open world's passengers. */
+const SLOTS = MAX_CARS + MAX_ACTORS + CITY_PASSENGERS;
 /** A rider's slot is keyed from here, above every car index. */
 const RIDER_KEY = MAX_CARS;
+/** A passenger of the open world's own: from here, by her number. */
+const CITY_KEY = RIDER_KEY + MAX_ACTORS;
+
+/** Who of the open world's own sits in seat `seat` of car `car` (-1: nobody), and how she is dressed (`CarPeople`). */
+type CitySeats = { occupantAt(car: number, seat: number): number; lookOf(resident: number): DriverLook };
 const _hip = { x: 0, y: 0, z: 0 };
 const _from = { x: 0, y: 0, z: 0 };
 const _driver = { x: 0, y: 0, z: 0 };
@@ -185,8 +194,8 @@ export class SeatedDrivers {
   readonly mesh = new DummyMesh(SLOTS, false, seatedGeometry());
   /** Slots holding a figure, from 0. */
   private drawn = 0;
-  /** Each slot's key (a car's index for its driver, `RIDER_KEY` + the actor for a player the seat table holds) and how it is dressed. */
-  private readonly keyOf = new Int8Array(SLOTS).fill(-1);
+  /** Each slot's key (a car's index for its driver, `RIDER_KEY` + the actor for a player the seat table holds, `CITY_KEY` + the number of a passenger of the open world's) and how it is dressed. */
+  private readonly keyOf = new Int16Array(SLOTS).fill(-1);
   private readonly dressed: (DriverLook | null)[] = Array.from({ length: SLOTS }, () => null);
   private readonly cops = new Uint8Array(SLOTS);
 
@@ -206,9 +215,9 @@ export class SeatedDrivers {
 
   /**
    * Pose the drivers of `cars` (world matrices current), dressed as `lookOf` has them, and the players `riders` seats at their own seats with their own looks; empty slots, thrown drivers,
-   * cut cars, car `away` (its driver is out walking) and a car `empty` says is parked hide.
+   * cut cars, car `away` (its driver is out walking) and a car `empty` says is parked hide. `city`: the open world's own passengers, near `eye`.
    */
-  sync(cars: readonly DeformableCar[], lookOf: (car: number) => DriverLook, uniform: (car: number, cop: boolean) => boolean, away = -1, empty: ((car: number, body: DeformableCar) => boolean) | null = null, riders: SeatRiders | null = null): void {
+  sync(cars: readonly DeformableCar[], lookOf: (car: number) => DriverLook, uniform: (car: number, cop: boolean) => boolean, away = -1, empty: ((car: number, body: DeformableCar) => boolean) | null = null, riders: SeatRiders | null = null, city: CitySeats | null = null, eye: THREE.Vector3 | null = null): void {
     let s = 0;
     for (let c = 0; c < MAX_CARS; c++) {
       const car = cars[c];
@@ -225,8 +234,27 @@ export class SeatedDrivers {
       this.shift(car, riders.seat[r]!, riders.from[r]!, riders.slid[r]!);
       this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift, riders.car[r]!, riders.seat[r]!);
     }
+    if (city !== null && eye !== null) s = this.passengers(s, cars, city, eye);
     for (let k = s; k < this.drawn; k++) this.mesh.hide(k);
     this.drawn = s;
+  }
+
+  /** The open world's own in every seat but the driver's, in the slots from `slot` on; the first slot after them. */
+  private passengers(slot: number, cars: readonly DeformableCar[], city: CitySeats, eye: THREE.Vector3): number {
+    let s = slot;
+    for (let c = 0; c < MAX_CARS; c++) {
+      const car = cars[c];
+      const front = car?.partSeats[PART_KIND.seatFront];
+      if (!car || !front || car.group.position.distanceToSquared(eye) > PASSENGER_REACH * PASSENGER_REACH || this.cut(car) || !seatedShown(car, front)) continue;
+      const seats = seatCount(car.style);
+      for (let seat = SEAT_DRIVER + 1; seat < seats && s < SLOTS; seat++) {
+        const resident = city.occupantAt(c, seat);
+        if (resident < 0) continue;
+        this.shift(car, seat, -1, 0);
+        this.figure(s++, CITY_KEY + resident, car, false, city.lookOf(resident), _shift, c, seat);
+      }
+    }
+    return s;
   }
 
   /** Into `_shift`: how far (car frame) a figure in `seat` sits from the driver's seat, `slid` s into a slide from seat `from` (-1: none). */
@@ -292,6 +320,8 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.outfit === b.outfit &&
     a.shades === b.shades &&
     a.face === b.face &&
-    a.tie === b.tie
+    a.tie === b.tie &&
+    a.who === b.who &&
+    a.marks === b.marks
   );
 }

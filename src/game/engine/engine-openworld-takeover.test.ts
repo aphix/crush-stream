@@ -52,6 +52,7 @@ function street(nerve: Nerve, car = THEIRS) {
     self: () => ME,
     guest: () => false,
     canTake: () => false,
+    cityMask: () => 0,
     spare: () => -1,
     taken: () => {},
     city: city.wheel,

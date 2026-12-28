@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
+import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import type { Nerve } from "../ai/civilians/driver-nerve.ts";
 import { isFreePerson } from "../ai/civilians/society-reactions.ts";
 import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -31,7 +33,10 @@ beforeAll(async () => {
   rig = await OnFootRig.boot("#scene=openworld&seed=beef");
   rig.run(SETTLE_S);
 });
-beforeEach(() => rig.freshAtWheel());
+beforeEach(() => {
+  Reflect.deleteProperty(world(), "driverNerve");
+  rig.freshAtWheel();
+});
 afterAll(() => rig.dispose());
 
 /** A free grown-up nobody sees: she can be the one at the wheel. */
@@ -49,7 +54,8 @@ function drivenBy(driver: number): { id: number; door: THREE.Vector3 } {
   const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
   const car = rig.cars()[index]!;
   car.spawnFacing(own.position.x + AHEAD_M * ahead.x, own.position.z + AHEAD_M * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
-  world()["feed"]!.aboard!.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  world().people.at = (owner, seat) => (owner === driver && seat === SEAT_DRIVER ? driver : -1);
+  if (driver >= 0) world().people.note(traffic());
   return { id: index, door: doorSpot(car, new THREE.Vector3()) };
 }
 
@@ -163,7 +169,20 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     onDuty.mockRestore();
   });
 
-  // mutation: sed -i 's/^  const resident = named >= 0 || traffic.isOnDuty(carIndex) ? named : standIn(crowd, carIndex);/  const resident = named;/' src/game/engine/engine-openworld-put-out.ts
+  // mutation: sed -i 's/^    const resident = this.people.occupantAt(id, SEAT_DRIVER);/    const resident = this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1;/' src/game/engine/engine-openworld.ts
+  it("when the driver of a car that only passes by is asked for his nerve and his words, then they are those of the resident who drives it", () => {
+    const { id } = drivenBy(-1);
+    world().people.note(traffic());
+    const { state } = crowd();
+    const driver = world().people.occupantAt(id, SEAT_DRIVER);
+    expect(driver, "control: he has a name").toBeGreaterThanOrEqual(0);
+    const nerve: Nerve = { ...CALM };
+    world().driverNerve(id, nerve);
+    expect([nerve.aggression, nerve.neuroticism, nerve.thrill].join()).toBe([TRAIT.aggression, TRAIT.neuroticism, TRAIT.thrill].map((trait) => traitOf(state, driver, trait)).join());
+    expect(world().companyLine(id, false)?.name).toBe(residentFirstName(state, driver));
+  });
+
+  // mutation: in engine-openworld-car-people.ts `note`, `this.drivers[car] = NOBODY;` for `this.pick(car)`
   it("when the driver of a car of nobody's is hauled out, then he is one of the city's grown-ups, who gets up and walks away", () => {
     const { id, door } = drivenBy(-1);
     const driver = world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);

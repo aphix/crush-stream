@@ -55,6 +55,8 @@ type SeatPorts = {
   guest(): boolean;
   /** Car `car` has nobody in it that a player may take (`OpenWorldDirector.canEnter`): host and solo only. */
   canTake(car: number): boolean;
+  /** The seats of car `car` people of the city sit in, bit by bit (`CarPeople.takenMask`). */
+  cityMask(car: number): number;
   /** A car nobody uses for a player on foot at (x, z), none that is `kept`; -1 for none (`OpenWorldDirector.spareCar`): host and solo only. */
   spare(x: number, z: number, kept: (car: number) => boolean): number;
   /** A player took car `car` for good: the traffic never drives it again. */
@@ -101,6 +103,11 @@ export class OpenWorldSeats {
     this.takeovers = new Takeovers({ cars: () => ports.cars(), table: this.table, place: (actor, out) => ports.place(actor, out), now: () => ports.now(), city: ports.city });
   }
 
+  /** The seats of `car` somebody has, bit by bit: a player, or one of the city's people. */
+  private taken(car: number): number {
+    return this.table.takenMask(car) | this.ports.cityMask(car);
+  }
+
   /** Seat of this machine's player (row x 2 + side), -1 when he sits in none. */
   mySeat(): number {
     return this.table.seatOf(this.ports.self());
@@ -122,7 +129,7 @@ export class OpenWorldSeats {
     const seat = this.table.seatOf(actor);
     const beside = frontNeighbour(seat);
     const own = seatDoorSide(seat);
-    const mayCross = beside >= 0 && this.table.holderOf(index, beside) < 0 && !this.ports.city.driven(index);
+    const mayCross = beside >= 0 && (this.taken(index) & (1 << beside)) === 0 && !this.ports.city.driven(index);
     if (wanted === 0) return exitSide(this.ports.cars(), body, this.ports.poles(), own, mayCross);
     return (wanted === own || (wanted === -own && mayCross)) && !doorBlocked(this.ports.cars(), body, this.ports.poles(), wanted) ? wanted : 0;
   }
@@ -164,7 +171,7 @@ export class OpenWorldSeats {
 
   /** The seat one at `torso` takes beside the city's driver of car `car` by the door at x sign `side`: of the row whose door he is at, one nobody holds; -1 for none. */
   private rideSeat(car: number, body: DeformableCar, side: number, torso: THREE.Vector3): number {
-    const taken = this.table.takenMask(car) | this.ports.city.riders(car) | (1 << SEAT_DRIVER);
+    const taken = this.taken(car) | (1 << SEAT_DRIVER);
     return fillSeat(seatRows(body.style), this.nearerRear(body, side, torso) ? taken | FRONT_ROW : taken, side);
   }
 
@@ -174,7 +181,7 @@ export class OpenWorldSeats {
     const body = cars[car];
     if (body === undefined || this.table.carOf(actor) >= 0) return false;
     if (this.ports.city.driven(car)) return true;
-    const taken = this.table.takenMask(car);
+    const taken = this.taken(car);
     if (taken === (1 << seatCount(body.style)) - 1) return false;
     return this.table.driverOf(car) >= 0 || (taken === 0 && (car === actor || car === this.lastDriven[actor] || this.ports.canTake(car)));
   }
@@ -229,7 +236,7 @@ export class OpenWorldSeats {
       if (noticeOf(answer) === SEATS_NOTICE.holdsOn) this.swings.open(actor, car, side, false);
       if (answer !== SEATS_NOTICE.none) return answer;
     } else if (driven && this.takeovers.isLocked(car)) return SEATS_NOTICE.locked;
-    const seat = pulls ? SEAT_DRIVER : driven ? this.rideSeat(car, body, side, _torso) : fillSeat(seatRows(body.style), this.table.takenMask(car), side);
+    const seat = pulls ? SEAT_DRIVER : driven ? this.rideSeat(car, body, side, _torso) : fillSeat(seatRows(body.style), this.taken(car), side);
     if (seat < 0 || !this.table.sit(actor, car, seat)) return SEATS_NOTICE.noCar;
     this.byReset[actor] = 0;
     if (copDriver(body) && this.lastDriven[actor] !== car) this.ports.city.crime(actor, car, seat);
@@ -242,12 +249,14 @@ export class OpenWorldSeats {
   /** Player `actor`, in `car` already, moves over to the best seat free. One of the city's at its wheel gives it to the player beside him, or fights for it. */
   private reseat(actor: number, car: number, body: DeformableCar): number {
     const old = this.table.seatOf(actor);
-    if (old !== SEAT_DRIVER && this.ports.city.driven(car)) {
+    const pulls = old !== SEAT_DRIVER && this.ports.city.driven(car);
+    if (pulls) {
       if (frontNeighbour(old) < 0) return SEATS_NOTICE.noCar;
       const answer = this.takeovers.pull(actor, car);
       if (answer !== SEATS_NOTICE.none) return answer;
     }
-    const taken = this.table.takenMask(car) & ~(1 << old);
+    // Whoever he has just pulled from the wheel is in the city's rows until the next step.
+    const taken = this.taken(car) & ~(1 << old) & ~(pulls ? 1 << SEAT_DRIVER : 0);
     const seat = fillSeat(seatRows(body.style), taken, seatDoorSide(old));
     if (seat !== old) this.table.sit(actor, car, seat);
     if (seat === SEAT_DRIVER) this.drives(actor, car, body);

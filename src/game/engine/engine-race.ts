@@ -16,7 +16,7 @@ import { copyDrive, turnRate } from "../ai/race-ai.ts";
 import { pursuitSteer } from "../ai/cop-brain.ts";
 import { SURFACES } from "../world/catalog.ts";
 import { SURFACE } from "../world/constants.ts";
-import { detAtan2, hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { AI_DIFFICULTIES, COOL_DOWN_THROTTLE } from "../ai/constants.ts";
 import { DRAFT, RaceSession } from "../match/session.ts";
 import { cleanName, courseLaps, MAX_LAPS, RACE_MODES, TIMES_OF_DAY, type Entrant, type RaceCommand, type RacePhase, type RaceSnapshot } from "../match/types.ts";
@@ -30,6 +30,8 @@ import type { GuardSpec } from "../world/track-schema.ts";
 /** Where the cable goes that leads a towed car, and what that car does. */
 const _lead = new THREE.Vector3();
 const _led: DriveInput = { ...COAST };
+/** A led car's wheels steer in full from this speed (m/s) ahead on, `pursuitSteer`'s own floor; under it by its share. */
+const LED_ROLL = 4;
 /** Seconds between traffic-bubble passes. */
 const BUBBLE_EVERY = 0.25;
 /** The most m/s a guest runs a car's distance bar on at: a bit above the fastest car's top speed, so a respawn's jump back or a teleport forward is not read as a speed. */
@@ -614,12 +616,13 @@ export class RaceDirector extends RaceHudLayer {
     else if (this.mayAsk(id)) this.session!.holdReset(id);
   }
 
-  /** What a car led by a cable to `_lead` does: it rolls, and its front wheels turn after the pull, as a towed car's do. */
+  /** What a car led by a cable to `_lead` does: it rolls, and its front wheels turn after the pull, as a towed car's do, only as far as it rolls ahead: `applyDrive` turns a steered car even at rest, and one left standing on the cable would spin on the spot. */
   private follow(car: DeformableCar): DriveInput {
     const dx = _lead.x - car.group.position.x;
     const dz = _lead.z - car.group.position.z;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    _led.steer = pursuitSteer(wrapPi(detAtan2(dx, dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
+    const rolls = Math.max(0, Math.min(1, (car.velocity.x * detSin(car.yaw) + car.velocity.z * detCos(car.yaw)) / LED_ROLL));
+    _led.steer = rolls * pursuitSteer(wrapPi(detAtan2(dx, dz) - car.yaw), hypot2(dx, dz), speed, turnRate(classStats(carClass(car)), speed, SURFACES[SURFACE.asphalt]));
     return _led;
   }
 

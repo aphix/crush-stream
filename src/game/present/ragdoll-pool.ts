@@ -151,6 +151,8 @@ export abstract class RagdollPool {
   lookOf: (car: number) => { person: PersonPick; personSpray: SprayBitmap } | null = () => null;
   /** Each car's driver look as `carDriverLook` last built it, with what it was built from. */
   protected readonly carLooks = new Map<number, { seed: number; person: PersonPick | null; look: DriverLook }>();
+  /** The look of the resident of the open world at the wheel of car `car`, null for a driver who is nobody's; none set outside it. */
+  cityLook: ((car: number) => DriverLook | null) | null = null;
   /** The look of the player who is actor `actor` (this browser's, or a netplay peer's), null for none: how a seated player is dressed (`riderLook`). */
   actorLookOf: (actor: number) => { person: PersonPick; personSpray: SprayBitmap } | null = () => null;
   protected readonly riderLooks = new Map<number, { seed: number; person: PersonPick | null; look: DriverLook }>();
@@ -380,6 +382,8 @@ export abstract class RagdollPool {
 
   /** Car `car`'s driver as he sits in it and is thrown from it: a player's own look when his car is a player's (`ownLook`, the same in every scene and seed), else the seed's drawn one. Kept per car while its seed and pick stand (picks are replaced, never mutated): the seated drivers ask every frame. */
   carDriverLook(car: number): DriverLook {
+    const resident = this.cityLook?.(car) ?? null;
+    if (resident !== null) return resident;
     const person = this.lookOf(car)?.person ?? null;
     const kept = this.carLooks.get(car);
     if (kept && kept.seed === this.lookSeed && kept.person === person) return kept.look;
@@ -423,8 +427,19 @@ export abstract class RagdollPool {
 
   /** Where the driver a crash threw out of car `car` is now (his torso) into `p`; false when none is about. One the car ran down is not taken for him. */
   thrownFrom(car: number, p: THREE.Vector3): boolean {
-    for (let s = 0; s < this.dolls.length; s++) if (this.dolls[s]?.car === car && this.dolls[s]!.braced) return this.torso(s, p, null);
-    return false;
+    const slot = this.thrownSlot(car);
+    return slot >= 0 && this.torso(slot, p, null);
+  }
+
+  /** The slot of the driver a crash threw out of car `car`, who lies there for `life` more seconds (none given: for as long as he would); -1 when none is about. */
+  thrownSlot(car: number, life?: number): number {
+    for (let s = 0; s < this.dolls.length; s++) {
+      const doll = this.dolls[s];
+      if (doll?.car !== car || !doll.braced) continue;
+      if (life !== undefined) doll.life = doll.age + life;
+      return s;
+    }
+    return -1;
   }
 
   /** Slot `s`'s torso centre after the last step into `p`, and its velocity (world) into `v` unless null; false while no dummy is out in it. */

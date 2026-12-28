@@ -3,7 +3,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
-import { buildCityTransit, readTruck, TruckClock } from "../civilians/city-transit.ts";
+import { BETWEEN_ROUNDS_SECONDS, buildCityTransit, readTruck, TruckClock } from "../civilians/city-transit.ts";
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
@@ -125,7 +125,8 @@ describe("given the rubbish truck on a Monday morning", () => {
     const world = new ServiceWorld("desktop");
     const clock = new TruckClock();
     const stood = new Set<string>();
-    world.run(880, () => {
+    // The quarter of an hour before it sets out (a second a minute), and at most a light cycle to its start.
+    world.run(15 + 2 * BETWEEN_ROUNDS_SECONDS + world.transit.rounds[0]!.seconds + world.transit.rounds[2]!.seconds, () => {
       const now = truckRoundNow(world, clock);
       if (now < 0) return;
       const { spots: stops, due, leaves } = world.transit.rounds[now]!;

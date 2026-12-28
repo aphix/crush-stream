@@ -221,6 +221,8 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // NeedleSay
+  idea: { about: "someone will act on an idea at her next decision", remark: null, brain: ["ai/civilians/society-ideas.ts#ideaOf"] },
   // Hands
   outOfCar: { about: "someone was put out of a car, or left it in the road", remark: "someone being pulled out of a car", brain: ["ai/civilians/society-out-of-car.ts#applyOutOfCar", `${ALARM}alarmAt`] },
   outWay: { about: "the walk node someone out of a car makes for", remark: null, brain: SECOND_PARTY },
@@ -320,6 +322,8 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // NeedleSay
+  onWhim: { about: "did something on a whim", mood: M.happy, stress: -0.05 },
   // Hands
   pulledFromCar: { about: "was pulled out of the car in the road", mood: M.angry, stress: 0.35 },
   leftCar: { about: "left the car in the road and ran", mood: M.worried, stress: 0.35 },

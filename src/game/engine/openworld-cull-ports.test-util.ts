@@ -2,6 +2,7 @@ import { CarDetail } from "../present/car-detail.ts";
 import type { OpenWorldCullPorts } from "./engine-openworld-cull.ts";
 import type { OpenWorldPorts } from "./engine-openworld.ts";
 import { TetherSet } from "../contact/tether.ts";
+import { SeatTable } from "../scenes/seat-table.ts";
 
 /** Culling ports with no camera and no solids: every thing is seen, so nothing is ever phased out. */
 export function idleCullPorts(): OpenWorldCullPorts {
@@ -16,6 +17,7 @@ const IDLE_TETHERS = new TetherSet();
  * A harness spreads it and overrides only the ports its rows read; a lane that adds a port adds its default here.
  */
 export function idleOpenWorldPorts(): OpenWorldPorts {
+  const table = new SeatTable();
   return {
     inOpenWorld: () => true,
     isClient: () => false,
@@ -30,6 +32,7 @@ export function idleOpenWorldPorts(): OpenWorldPorts {
     ownActor: () => 0,
     driverOf: () => -1,
     exitSide: (_car, side) => side,
+    seatTable: () => table,
     driverLook: () => ({ woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false }),
     placeCarNear: () => false,
     now: () => 0,

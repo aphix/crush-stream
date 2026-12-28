@@ -98,6 +98,15 @@ export class KerbCars {
     this.vacate(slot);
   }
 
+  /** Every resident's car is put away at once, seen or not, but the hook's and a human's, and the pool shows the kerbs' cars as it does when the city opens (`OpenWorldTraffic.clockJumped`). */
+  clearResidents(): void {
+    for (let slot = 0; slot < this.size; slot++) {
+      const spot = this.spotOfSlot[slot]!;
+      if (spot >= 0 && this.residentOfSlot[slot]! >= 0 && !this.dragged(spot) && !heldByHuman(this.context, this.first + slot)) this.clearSpot(spot);
+    }
+    this.passes = 0;
+  }
+
   /**
    * Stands a kerb car in empty `spot` as resident `resident`'s for a clip that starts now, held `hold` crowd seconds: a pooled car that stands nowhere, one of his body first, else a spare standing one (`farthestSpare`).
    * With a guest in the room only one of his body will do. False when the space is not empty, an eye sees it, or there is no such car.
