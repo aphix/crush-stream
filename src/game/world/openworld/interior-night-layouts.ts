@@ -28,8 +28,8 @@ function wallInEntry(d: Draft, end: number): void {
 }
 
 /** The card room's table, how far a player's chair stands off its two long sides and its ends (m), and the bar at the end away from the door, with the floor before it left free. */
-const CARD_TABLE = { deep: 13.45, across: 2.9, sides: 0.7, ends: 1.25 } as const;
-const CARD_CHAIRS = [-0.65, 0, 0.65] as const;
+const CARD_TABLE = { deep: 13.1, across: 3.1, sides: 0.8, ends: 1.46 } as const;
+const CARD_CHAIRS = [-0.66, 0, 0.66] as const;
 const CARD_BAR = { deep: 13.2, across: -1.6, length: 2.2 } as const;
 const CARD_LIGHT = 0xffd08a;
 

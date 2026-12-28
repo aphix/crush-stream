@@ -53,11 +53,11 @@ const SHELTER_RIGHT = SHELTER_EDGE - STRIP_WALL;
 const FIRST_BED_OFF_BACK = 1.05;
 const BED_PITCH = 2.08;
 const BEDS_A_WALL = 4;
-/** The mess table stands this far (m) off the nave's wall, a chair for every bed along its two sides, and leaves a way past it. */
-const MESS_TABLE = { deep: 3.5, long: 2.6, wide: 0.7, offWall: 0.5 } as const;
-const MESS_CHAIRS = [2.52, 3.17, 3.83, 4.48] as const;
+/** The mess table and its chairs' middles off it (m): those behind it stand against the nave's wall, and the other side is the way past to the beds. The first is far enough from the bench to get in behind the table. */
+const MESS_TABLE = { deep: 3.74, long: 2, wide: 0.7, chairs: 0.7 } as const;
+const MESS_CHAIRS = [3.08, 3.74, 4.4] as const;
 
-/** The shelter beside the nave: a bench by the door, the mess table, the soup past it, and the beds in two rows behind. */
+/** The shelter beside the nave: along its wall a bench by the door, the mess table and the soup, and the beds in two rows behind. */
 export function layoutShelter(d: Draft): void {
   const left = -d.half + LINING;
   const back = d.back - LINING;
@@ -73,11 +73,10 @@ export function layoutShelter(d: Draft): void {
     d.put("singleBed", 0, deep, left + FURNISHING.singleBed.width / 2, toStreet);
     d.put("singleBed", 0, deep, SHELTER_RIGHT - FURNISHING.singleBed.width / 2, toStreet);
   }
-  const table = SHELTER_RIGHT - MESS_TABLE.offWall - MESS_TABLE.wide / 2;
-  const chairOff = MESS_TABLE.wide / 2 + FURNISHING.chair.depth / 2 + 0.02;
+  const table = SHELTER_RIGHT - FURNISHING.chair.depth / 2 - MESS_TABLE.chairs;
   d.put("table", 0, MESS_TABLE.deep, table, toLeft, { width: MESS_TABLE.long, depth: MESS_TABLE.wide });
-  for (const deep of MESS_CHAIRS) for (const side of [-1, 1]) d.put("chair", 0, deep, table + side * chairOff, side === 1 ? toLeft : toRight);
-  d.put("soupTable", 0, 5.4, left + FURNISHING.soupTable.depth / 2, toRight);
+  for (const deep of MESS_CHAIRS) for (const side of [-1, 1]) d.put("chair", 0, deep, table + side * MESS_TABLE.chairs, side === 1 ? toLeft : toRight);
+  d.put("soupTable", 0, 5.45, SHELTER_RIGHT - FURNISHING.soupTable.depth / 2, toLeft);
   d.put("bench", 0, 1.35, SHELTER_RIGHT - FURNISHING.bench.depth / 2, toLeft);
   for (const deep of [2.4, 6.6, 11]) d.lamp(0, deep, (left + SHELTER_RIGHT) / 2);
 }

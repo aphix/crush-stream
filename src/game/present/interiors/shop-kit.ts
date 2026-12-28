@@ -46,10 +46,10 @@ const laundryCart: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth - TRIM, 0.02, piece.width - TRIM, 0, 0.31, 0), CHROME], [part(0.03, 0.03, piece.width - 0.14, 0, 1.76, 0), CHROME], [part(piece.depth - 0.14, 0.26, piece.width - 0.16, 0, 0.34, 0), look.fabric]);
 };
 
-/** The table the card room plays at: green felt in a wooden rim on two feet, hands of cards on it. */
+/** The table the card room plays at: green felt in a wooden rim on two feet between its players' knees, hands of cards on it. */
 const cardTable: Maker = (piece, _look, _kind, out) => {
   out.solid.push([part(piece.depth, TRIM, piece.width, 0, piece.height - TRIM, 0), 0x5a3a26], [part(piece.depth - INSET, PROUD, piece.width - INSET, 0, piece.height, 0), FELT]);
-  for (const side of [-1, 1]) out.solid.push([part(0.5, piece.height - TRIM, INSET, 0, 0, side * piece.width * 0.3), 0x5a3a26]);
+  for (const side of [-1, 1]) out.solid.push([part(0.5, piece.height - TRIM, INSET, 0, 0, side * piece.width * 0.165), 0x5a3a26]);
   for (const [x, z] of [[0.2, 0.1], [0.3, -0.65], [-0.25, 0.6], [-0.1, -0.05], [0.05, 0.8], [-0.28, -0.7]] as const) out.solid.push([part(0.09, 0.006, 0.06, x, piece.height + PROUD, z), WHITE]);
 };
 

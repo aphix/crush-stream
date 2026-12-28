@@ -268,7 +268,7 @@ function walkedFrom(solids: readonly InteriorSolid[], x: number, y: number, z: n
   return reached;
 }
 
-describe("given the player at the street door of every kind of room in the city", () => {
+describe("given the player at the street doors of every kind of room in the city, a shop's own and the one to the flats over it", () => {
   it("when he walks in, then he gets to the spot before every seat he may take, on its own floor, and so away from it again", () => {
     const wrong: string[] = [];
     let reached = 0;
@@ -277,14 +277,20 @@ describe("given the player at the street door of every kind of room in the city"
       // The flat over the parlor has its stair in the street door that is only drawn: nobody walks in.
       const isShutOff = (floor: number): boolean => plan.floors.some((top, level) => Math.abs(top - floor) < 0.1 && level !== plan.street && level !== plan.room && !plan.stairs.some((flight) => flight.level === level - 1));
       const solids = interiorSolids(place);
-      const door = { x: place.doorX - Math.cos(place.yaw) * 0.8, z: place.doorZ + Math.sin(place.yaw) * 0.8 };
-      const floor = Math.max(0, ...solids.filter((solid) => door.x > solid.x0 && door.x < solid.x1 && door.z > solid.z0 && door.z < solid.z1 && solid.y1 < 1).map((solid) => solid.y1));
-      const ways = walkedFrom(solids, door.x, floor, door.z, 17);
+      const index = map.places.indexOf(place);
+      const flat = map.places.find((other) => other.host === index && other.interior === undefined);
+      const walks = [place, ...(flat === undefined ? [] : [flat])].map(({ doorX, doorZ }) => {
+        const door = { x: doorX - Math.cos(place.yaw) * 0.8, z: doorZ + Math.sin(place.yaw) * 0.8 };
+        const floor = Math.max(0, ...solids.filter((solid) => door.x > solid.x0 && door.x < solid.x1 && door.z > solid.z0 && door.z < solid.z1 && solid.y1 < 1).map((solid) => solid.y1));
+        return { door, ways: walkedFrom(solids, door.x, floor, door.z, 17) };
+      });
       const { sits } = interiorSpots(place);
       for (let at = 0; at < sits.length; at += SEAT.FLOATS) {
-        const column = Math.round((sits[at + SEAT.walkX]! - door.x) / GRID);
-        const row = Math.round((sits[at + SEAT.walkZ]! - door.z) / GRID);
-        const isThere = [-1, 0, 1].some((across) => [-1, 0, 1].some((along) => ways.get(`${column + across} ${row + along}`)?.some((y) => Math.abs(y - sits[at + SEAT.floor]!) < 0.1)));
+        const isThere = walks.some(({ door, ways }) => {
+          const column = Math.round((sits[at + SEAT.walkX]! - door.x) / GRID);
+          const row = Math.round((sits[at + SEAT.walkZ]! - door.z) / GRID);
+          return [-1, 0, 1].some((across) => [-1, 0, 1].some((along) => ways.get(`${column + across} ${row + along}`)?.some((y) => Math.abs(y - sits[at + SEAT.floor]!) < 0.1)));
+        });
         if (isThere) reached++;
         else if (isShutOff(sits[at + SEAT.floor]!)) shutOff++;
         else wrong.push(`${place.name} (${place.interior}) seat top ${sits[at + SEAT.top]!.toFixed(2)} at ${sits[at + SEAT.walkX]!.toFixed(1)}, ${sits[at + SEAT.walkZ]!.toFixed(1)}`);
