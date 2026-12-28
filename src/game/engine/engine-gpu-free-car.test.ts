@@ -45,7 +45,11 @@ function heldEngine(): HeldEngine {
   };
   return {
     seen,
-    boot: () => new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} }),
+    boot: () => {
+      const frame = new GpuFrame(() => pipeline);
+      // Left, it compiles nothing more, as the real one (`openWebGpu`'s dispose).
+      return new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame, mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: () => frame.end() });
+    },
     begun: () => once(gate, "begun"),
     hold: () => void (holding = true),
     release: () => {

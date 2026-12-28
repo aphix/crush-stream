@@ -24,6 +24,8 @@ async function bootLinking(): Promise<CrashEngine> {
   const compileAsync = async (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null): Promise<THREE.Object3D> => (compile(scene, camera, target), scene);
   Object.assign(engine["renderer"], { render: drawn, compileAsync });
   await engine.ready;
+  // The dummies' world loads beside the boot and warms its purses when it is in, whenever that is: not the podium's.
+  await engine["ragdolls"].preload();
   engine.fadeScenes = false;
   let tick = 0;
   Object.assign(engine.pace, { now: () => (tick += 0.001) });
