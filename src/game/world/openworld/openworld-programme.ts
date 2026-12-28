@@ -52,11 +52,12 @@ export type Face = "north" | "south";
 type Hours = readonly [from: number, to: number];
 
 /** A venue over `lots` lots of one face: one building, one place; `interior` names the interior it is built with, none for an exterior-only shop. */
-export type Venue = { name: string; style: string; kind: PlaceKind; sector: string; lots: number; shopGround: boolean; storeys: number; hours?: Hours; interior?: InteriorKind };
+export type Venue = { name: string; style: string; kind: PlaceKind; sector: string; lots: number; shopGround: boolean; storeys: number; hours?: Hours; interior?: InteriorKind; /** Stands `storeys` storeys tall whatever the lots it spans would: every floor over it is somebody's already. */ ownHeight?: true };
 
 /** Facade styles the venues share. */
 const CORNER_STORE = "cornerstore";
 const SHOPS = "shops";
+const STOREFRONT = "storefront";
 
 const SHOP = { shopGround: true, lots: 2, storeys: 3 } as const;
 const NARROW_SHOP = { shopGround: true, lots: 1, storeys: 3 } as const;
@@ -66,10 +67,11 @@ const BODEGA: Venue = { ...SHOP, name: PLACE_NAMES.bodega, style: CORNER_STORE, 
 const MARTINEZ: Venue = { ...SHOP, name: "Martinez Grocery & Deli", style: CORNER_STORE, kind: PLACE_KIND.shop, sector: SECTOR.retail, hours: [6, 23], interior: "store" };
 const RUIZ: Venue = { ...SHOP, name: "Ruiz Mini Market", style: CORNER_STORE, kind: PLACE_KIND.shop, sector: SECTOR.retail, hours: [7, 22], interior: "store" };
 const SUPERMARKET: Venue = { name: "Moore Fresh Market", style: "supermarket", kind: PLACE_KIND.shop, sector: SECTOR.grocery, lots: 4, shopGround: true, storeys: 2, hours: [7, 22] };
-const LAUNDROMAT: Venue = { ...SHOP, name: "Spin Cycle Laundry", style: SHOPS, kind: PLACE_KIND.shop, sector: SECTOR.services, hours: [7, 21] };
-const BARBER: Venue = { ...SHOP, name: "Cut Above Barbers", style: SHOPS, kind: PLACE_KIND.work, sector: SECTOR.services, hours: [9, 18] };
-const PIZZA: Venue = { ...SHOP, name: "Slice Brothers Pizza", style: SHOPS, kind: PLACE_KIND.food, sector: SECTOR.food, hours: [11, 2] };
-const GARAGE: Venue = { ...SHOP, name: PLACE_NAMES.garage, style: "warehouse", kind: PLACE_KIND.work, sector: SECTOR.auto, hours: [7, 17] };
+const LAUNDROMAT: Venue = { ...SHOP, name: "Spin Cycle Laundry", style: STOREFRONT, kind: PLACE_KIND.shop, sector: SECTOR.services, hours: [7, 21], interior: "laundry", ownHeight: true };
+// A shop, not a workplace: people on their errands come in for a cut.
+const BARBER: Venue = { ...SHOP, name: "Cut Above Barbers", style: STOREFRONT, kind: PLACE_KIND.shop, sector: SECTOR.services, hours: [9, 18], interior: "barber", ownHeight: true };
+const PIZZA: Venue = { ...SHOP, name: "Slice Brothers Pizza", style: STOREFRONT, kind: PLACE_KIND.food, sector: SECTOR.food, hours: [11, 2], interior: "pizza", ownHeight: true };
+const GARAGE: Venue = { ...SHOP, name: PLACE_NAMES.garage, style: "garage", kind: PLACE_KIND.work, sector: SECTOR.auto, hours: [7, 17], interior: "garage", ownHeight: true };
 // Both open for lunch: they are restaurants till the evening (`VENUES.bar`'s meals).
 const BAR: Venue = { ...SHOP, name: PLACE_NAMES.bar, style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };
 const TAP_ROOM: Venue = { ...SHOP, name: "Kelly's Tap Room", style: "bar", kind: PLACE_KIND.hangout, sector: SECTOR.nightlife, hours: [11, 2], interior: "bar" };

@@ -1,6 +1,6 @@
 import { ROOFLINE } from "../constants.ts";
 import table from "./facade-windows.json" with { type: "json" };
-import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, ceilingOver, DEFAULT_STOREYS, DOOR_SURROUND, levelsOf, SHOPFRONT, storeyLines } from "./interior-kinds.ts";
+import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, ceilingOver, DEFAULT_STOREYS, DOOR_SURROUND, levelsOf, storeyLines, streetDoorways } from "./interior-kinds.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { BAY, bayStackOf, drawnHalf } from "./openworld-facade-solids.ts";
 import type { InteriorKind, Place } from "./walk-graph.ts";
@@ -28,9 +28,9 @@ type FacadeFace = (typeof FACADE_FACE)[keyof typeof FACADE_FACE];
 export const OPEN_SIDE = { plusAcross: 1, minusAcross: 2 } as const;
 
 type OpenStyle = keyof typeof table;
-const STYLE_INTERIOR = { rowbrick: "rowhome", rowpainted: "rowhome", coffee: "coffee", bar: "bar", office: "office", cornerstore: "store" } as const satisfies Record<OpenStyle, InteriorKind>;
+const STYLE_INTERIOR = { rowbrick: "rowhome", rowpainted: "rowhome", coffee: "coffee", bar: "bar", office: "office", cornerstore: "store", storefront: "laundry", garage: "garage" } as const satisfies Record<OpenStyle, InteriorKind>;
 /** Lots each open style's building spans: what its side faces' bays are counted against. */
-const STYLE_LOTS = { rowbrick: 1, rowpainted: 1, coffee: 1, bar: 2, office: 2, cornerstore: 2 } as const satisfies Record<OpenStyle, number>;
+const STYLE_LOTS = { rowbrick: 1, rowpainted: 1, coffee: 1, bar: 2, office: 2, cornerstore: 2, storefront: 2, garage: 2 } as const satisfies Record<OpenStyle, number>;
 
 export const isOpenStyle = (style: string): style is OpenStyle => Object.hasOwn(table, style);
 
@@ -124,12 +124,7 @@ function facadeWindows(place: WindowedPlace): FacadeWindow[] {
 function doorwaysOf(kind: InteriorKind, width: number, face: FacadeFace, floorY: number): { centre: number; half: number; head: number }[] {
   if (face === FACADE_FACE.back) return kind === "rowhome" ? [{ centre: BACK_DOOR.centre, half: BACK_DOOR.width / 2, head: floorY + BACK_DOOR.top }] : [];
   if (face !== FACADE_FACE.street) return [];
-  const bays = Math.round(width / BAY_WIDTH);
-  const out: { centre: number; half: number; head: number }[] = [];
-  for (let bay = 0; bay < bays; bay++) {
-    for (const opening of SHOPFRONT[kind]) out.push({ centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH, half: opening.width / 2, head: floorY + opening.top });
-  }
-  return out;
+  return streetDoorways(kind, width).map((opening) => ({ centre: opening.centre, half: opening.width / 2, head: floorY + opening.top }));
 }
 
 /** A window a room looks out of: the facade's, on the interior's floor `level`. */

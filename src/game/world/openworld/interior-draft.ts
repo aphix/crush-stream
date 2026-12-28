@@ -1,10 +1,10 @@
 import {
   BACK_DOOR,
-  BAY_WIDTH,
   bayFloorsOf,
   ceilingOver,
   OPENING,
   type Alcove,
+  CLERK_REACH,
   FURNISHING,
   HEADROOM,
   levelsOf,
@@ -12,11 +12,11 @@ import {
   PARTITION,
   PARTY_WALL,
   SHELL_WALL,
-  SHOPFRONT,
   SIDE_DOORWAY,
   sideDoorAcross,
   SIDE_STRIP,
   SLAB_THICK,
+  streetDoorways,
   STRIP_HOST_WALL,
   STREET_SKIN,
   TREAD_RUN,
@@ -174,9 +174,9 @@ export class Draft {
     this.walls.push({ level, axis: "deep", fixed: across, from, to, thick, openings, shell });
   }
 
-  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt" | "tint">> = {}): void {
+  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt" | "clerkReach" | "tint">> = {}): void {
     const spec = FURNISHING[kind];
-    this.furnishings.push({ kind, level, deep, across, facing, width: spec.width, depth: spec.depth, height: spec.height, lift: 0, serves: false, serveAt: 0, tint: 0, ...over });
+    this.furnishings.push({ kind, level, deep, across, facing, width: spec.width, depth: spec.depth, height: spec.height, lift: 0, serves: false, serveAt: 0, clerkReach: CLERK_REACH, tint: 0, ...over });
   }
 
   /** A pendant lamp hanging from the ceiling of `level`. */
@@ -243,8 +243,7 @@ export class Draft {
   /** The envelope of `level`: the street wall (its doorways on the ground floor, its windows and the bay's mouth), the party walls (with windows where a side is open) and the back wall; the ground floor's are the far view's shell. */
   envelope(level: number): void {
     const ground = level === 0;
-    const bays = Math.round(this.width / BAY_WIDTH);
-    const doors = ground ? Array.from({ length: bays }, (_, bay) => SHOPFRONT[this.kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat() : [];
+    const doors = ground ? streetDoorways(this.kind, this.width) : [];
     if (ground && this.sideDoor) doors.push({ ...SIDE_DOORWAY, centre: sideDoorAcross(this.width) });
     const streetAt = STREET_SKIN + SHELL_WALL / 2;
     const backAt = this.depth - STREET_SKIN - SHELL_WALL / 2;

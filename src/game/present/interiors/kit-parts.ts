@@ -1,0 +1,28 @@
+import type * as THREE from "three";
+import type { Furnishing, ROOM_LOOK } from "../../world/openworld/interior-kinds.ts";
+import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
+import { cyl, type Piece } from "../prefab-pieces.ts";
+import { brick } from "./interior-brick.ts";
+
+/** What a furnishing draws: lit and unlit pieces, in its own frame (its front along +x, its width along z, its base at y = 0, its middle at the origin). */
+export type Parts = { solid: Piece[]; glow: Piece[] };
+
+export type Look = (typeof ROOM_LOOK)[InteriorKind];
+
+export type Maker = (piece: Furnishing, look: Look, kind: InteriorKind, out: Parts) => void;
+
+export const BLACK = 0x1b1d22;
+export const WHITE = 0xe8ebee;
+export const STEEL = 0x8a9298;
+export const GLASS = 0x7fb4c9;
+/** A board or plate's thickness and the margin it keeps from an edge, and a larger inset (m). */
+export const TRIM = 0.05;
+export const INSET = 0.1;
+
+/** A box of size (sx, sy, sz) centred at (x, z) with its base at `y0`. */
+export const part = (sx: number, sy: number, sz: number, x: number, y0: number, z: number): THREE.BufferGeometry => brick(sx, sy, sz, x, y0 + sy / 2, z);
+
+/** A vertical cylinder at (x, z) from `y0` to `y1`. */
+export function post(radiusTop: number, radiusBottom: number, y0: number, y1: number, x = 0, z = 0): THREE.BufferGeometry {
+  return cyl(radiusTop, radiusBottom, y0, y1, 10).translate(x, 0, z);
+}

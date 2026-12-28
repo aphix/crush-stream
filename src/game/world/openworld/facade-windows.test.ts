@@ -20,8 +20,8 @@ const furnished = lots.places.filter((place) => place.interior !== undefined && 
 const NOMINAL_STOREY = 3;
 /** How far (m) an opening's edge may stand from its facade window's. */
 const TOLERANCE = 0.03;
-/** The lowest a window's sill may stand over its storey's floor (m): knee height for a room's, none for an office's curtain wall. */
-const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0 };
+/** The lowest a window's sill may stand over its storey's floor (m): knee height for a room's, lower for the tall sashes over a drawn storefront, none for an office's curtain wall. */
+const MIN_SILL: Record<InteriorKind, number> = { rowhome: 0.5, coffee: 0.5, bar: 0.5, office: 0, store: 0.5, school: 0, station: 0, laundry: 0.3, barber: 0.3, pizza: 0.3, garage: 0.5 };
 const FACES = [FACADE_FACE.plusAcross, FACADE_FACE.street, FACADE_FACE.minusAcross, FACADE_FACE.back] as const;
 
 /** The wall of `plan` on `face` at `level`: the street and back walls run across, the two party walls along the depth. */
@@ -148,7 +148,7 @@ describe("given the places at the ends of a block's faces", () => {
 });
 
 describe("given the window table's bands and the drawn building", () => {
-  const styles = ["rowbrick", "rowpainted", "coffee", "bar", "office", "cornerstore"] as const;
+  const styles = ["rowbrick", "rowpainted", "coffee", "bar", "office", "cornerstore", "storefront", "garage"] as const;
   const BLOCK_HEIGHT = PREFABS[PREFAB.building].size[1];
 
   /** The y ranges (block metres) a face of the drawn building is cut into above the ground. */
@@ -184,7 +184,7 @@ describe("given the window table's bands and the drawn building", () => {
 
   it("when a street face is read at every storey count in the building's own metres, then its ground band is the ground storey, its storeys are about three metres each and its cornice is the cornice's depth", () => {
     for (const style of styles) {
-      const shop = style === "coffee" || style === "bar" || style === "office" || style === "cornerstore";
+      const shop = style !== "rowbrick" && style !== "rowpainted";
       for (const storeys of [MIN_STOREYS, DEFAULT_STOREYS, MAX_STOREYS]) {
         const toMetres = buildingHeight(storeys, shop) / BLOCK_HEIGHT;
         const [ground, floors, cornice] = faceBands(style, FACADE_FACE.street, storeys).bands;

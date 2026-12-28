@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
-import { BAY_WIDTH, ceilingOver, FURNISHING, HEADROOM, MAX_RISER, MAX_STOREYS, MIN_STOREYS, PARTITION, ROWHOME_FLOOR_Y, SHOPFRONT, type Box, type InteriorPlan } from "./interior-kinds.ts";
+import { ceilingOver, FURNISHING, HEADROOM, MAX_RISER, MAX_STOREYS, MIN_STOREYS, PARTITION, ROWHOME_FLOOR_Y, SHOPFRONT, streetDoorways, type Box, type InteriorPlan } from "./interior-kinds.ts";
 import { DOOR_FACE, interiorDoor, interiorDoors, interiorSolids, interiorSpots, planInterior } from "./interior-plan.ts";
 import { drawnHalf, STOOP } from "./openworld-facade-solids.ts";
 import { layOutLots } from "./openworld-lots.ts";
@@ -10,7 +10,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 const lots = layOutLots();
 const furnished = lots.places.filter((place) => place.interior !== undefined);
 const firstOf = (kind: InteriorKind): Place => furnished.find((place) => place.interior === kind)!;
-const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school", "station"];
+const KINDS: readonly InteriorKind[] = ["rowhome", "coffee", "bar", "office", "store", "school", "station", "laundry", "barber", "pizza", "garage"];
 
 const STOREY_COUNTS = Array.from({ length: MAX_STOREYS - MIN_STOREYS + 1 }, (_, at) => MIN_STOREYS + at);
 
@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0 };
 const SOFA_SEATS = 2;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
 
@@ -94,10 +94,9 @@ describe("given every place's doors", () => {
     const wrong: string[] = [];
     for (const place of furnished) {
       const doors = interiorDoors(place);
-      const bays = Math.round(place.width / BAY_WIDTH);
       const street = doors.filter((door) => door.face === DOOR_FACE.street);
       const back = doors.filter((door) => door.face === DOOR_FACE.back);
-      if (street.length !== bays * SHOPFRONT[place.interior!].length) wrong.push(`${place.name}: ${street.length} street doors`);
+      if (street.length !== streetDoorways(place.interior!, place.width).length) wrong.push(`${place.name}: ${street.length} street doors`);
       if (back.length !== (place.backDoor === true ? 1 : 0)) wrong.push(`${place.name}: ${back.length} back doors`);
       const outX = detCos(place.yaw);
       const outZ = -detSin(place.yaw);
@@ -311,6 +310,33 @@ describe("given any interior's furniture and walls at any storey count", () => {
         expect(hole.length, `${label} slab pieces over the flight from level ${flight.level}`).toBeGreaterThan(1);
       }
       expect(stray.slice(0, 3).join("; "), `${label} furniture at a flight's head`).toBe("");
+    }
+  });
+});
+
+describe("given the laundry, the barber's, the pizza place and the garage", () => {
+  /** The farthest a sitter's place is from where she can walk to: the wall seat of a booth, slid into along its bench. */
+  const SEAT_REACH = 1.6;
+  /** Of a lone sitter on a chair: a step. */
+  const CHAIR_REACH = 1;
+
+  // mutation: sed -i 's/^const BOOTH_ACROSS = 4.5;/const BOOTH_ACROSS = 3.2;/' src/game/world/openworld/interior-shop-layouts.ts
+  it("when the way from the door is read, then it leads within reach of every seat of the shop floor, to both sides of the counter, and leaves standing room for a dozen", () => {
+    for (const kind of ["laundry", "barber", "pizza", "garage"] as const) {
+      const place = firstOf(kind);
+      const aisle = place.aisle!;
+      const toAisle = (x: number, z: number): number => {
+        let nearest = Infinity;
+        for (let node = 0; node < aisle.length; node += AISLE_STRIDE) nearest = Math.min(nearest, hypot2(aisle[node]! - x, aisle[node + 1]! - z));
+        return nearest;
+      };
+      const seats = place.seats!;
+      for (let seat = 0; seat < seats.length; seat += SEAT_STRIDE) {
+        if (seats[seat + 3]! > place.counter![3]!) continue;
+        expect(toAisle(seats[seat]!, seats[seat + 1]!), `${kind} seat ${seat / SEAT_STRIDE}`).toBeLessThanOrEqual(kind === "pizza" ? SEAT_REACH : CHAIR_REACH);
+      }
+      for (let side = 0; side < 2; side++) expect(toAisle(place.counter![side * COUNTER_STRIDE]!, place.counter![side * COUNTER_STRIDE + 1]!), `${kind} counter side ${side}`).toBeLessThan(0.5);
+      expect(place.standRoom!.length, `${kind} standing room`).toBeGreaterThanOrEqual(12);
     }
   });
 });

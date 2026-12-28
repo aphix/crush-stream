@@ -12,7 +12,7 @@ const { front: toStreet, right: toRight, back: toBack, left: toLeft } = TURN;
 const DINING_TABLE_LENGTH = 1.6;
 
 /** An interior doorway: 2.1 m high, `width` wide. */
-const doorway = (centre: number, width = 0.9): Opening => ({ centre, width, sill: 0, top: 2.1, kind: OPENING.door });
+export const doorway = (centre: number, width = 0.9): Opening => ({ centre, width, sill: 0, top: 2.1, kind: OPENING.door });
 
 /** The parlour's seating group stands this far in (m), off the hall and the bay's alcove, and its plant stands this much further. */
 const PARLOUR_SEATING = 2.8;
@@ -153,13 +153,13 @@ const FLAT_BED = 11.4;
 const FLAT_DRESSER_OFF_RIGHT = 0.9;
 
 /** The service stair's strip along a side wall of the shop, behind its partition: which side (-1 left, 1 right), its door near the foot at the back wall, and the room it leaves. */
-type ServiceStair = { flight: Stairs; well: Rect; side: -1 | 1; innerEdge: number };
+export type ServiceStair = { flight: Stairs; well: Rect; side: -1 | 1; innerEdge: number };
 
 /**
  * The flats' service stair, along the `side` wall from the back wall toward the street, walled in with a doorway near its foot and closed across its head; `innerEdge` is the across of the strip's
  * room-side face, which the shop's own fixtures keep clear of.
  */
-function serviceStair(d: Draft, side: -1 | 1): ServiceStair {
+export function serviceStair(d: Draft, side: -1 | 1): ServiceStair {
   const wall = side * d.half;
   const flight = d.stairsUp(0, d.back, wall - side * LANE_CENTRE, -1);
   const well = d.stairwell(flight);
@@ -195,7 +195,7 @@ function layoutFlat(d: Draft, level: number, arrival: { flight: Stairs; well: Re
  * The flats over a shop, one on every floor above its own: each floor's slab (holed for the flight that reaches it), its rooms, and the flights between flats, alternating the right wall (up from
  * an odd floor) and the left (up from an even one), so no flight stands over a hole.
  */
-function layoutFlats(d: Draft, stair: ServiceStair): void {
+export function layoutFlats(d: Draft, stair: ServiceStair): void {
   d.floor(1, [stair.well]);
   const arrivals: { flight: Stairs; well: Rect }[] = [{ flight: stair.flight, well: stair.well }];
   for (let level = 1; level + 1 < d.floors.length; level++) {

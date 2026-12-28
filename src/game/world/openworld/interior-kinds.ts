@@ -101,6 +101,25 @@ export const FURNISHING = {
   neonName: { ...DRESSING, ...size(3, 0.06, 0.6) },
   neonTube: { ...DRESSING, ...size(5.8, 0.03, 0.04) },
   spotlight: { ...LIGHT, ...size(0.22, 0.22, 0.3) },
+  washer: { ...BARE, ...size(0.68, 0.75, 1.05) },
+  dryer: { ...BARE, ...size(0.76, 0.8, 1.95) },
+  laundryCart: { ...BARE, ...size(0.8, 0.5, 0.85) },
+  cardTable: { ...BARE, ...size(2.2, 2.2, 0.75) },
+  barberStation: { ...BARE, ...size(4.4, 0.4, 1.05) },
+  barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52 },
+  barberPole: { ...BARE, ...size(0.3, 0.3, 1.7) },
+  washChair: { ...BARE, ...size(0.7, 1.3, 1) },
+  pizzaOven: { ...BARE, ...size(2.2, 1.7, 2.3) },
+  pizzaCase: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(1.6, 0.5, 0.4) },
+  prepTable: { ...BARE, ...size(2, 0.75, 0.9) },
+  menuBoard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3, 0.06, 0.8) },
+  liftPost: { ...BARE, ...size(0.4, 0.35, 3.3) },
+  liftedCar: { ...BARE, ...size(1.8, 4.3, 1.5) },
+  parkedCar: { ...BARE, ...size(1.8, 4.3, 1.45) },
+  toolChest: { ...BARE, ...size(1.1, 0.5, 1.25) },
+  tireRack: { ...BARE, ...size(2.2, 0.65, 2.2) },
+  pegboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3, 0.06, 1.1) },
+  oilDrum: { ...BARE, ...size(0.6, 0.6, 0.9) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
 
@@ -123,9 +142,14 @@ export type Furnishing = {
   /** The one counter customers buy at: its stand points are published on the place, `serveAt` m along its width from its middle. */
   serves: boolean;
   serveAt: number;
+  /** How far (m) behind the counter's back its staff stand: more than an arm's length where what they work on, a barber's chairs, is between. */
+  clerkReach: number;
   /** The colour (sRGB) of its light, in place of the room's; 0: the room's. */
   tint: number;
 };
+
+/** Where the staff stand behind a counter as a rule (m). */
+export const CLERK_REACH = 0.5;
 
 /** A straight flight: `steps` treads of `rise` and `run` from its foot `deep0` on the floor of `level`, climbing toward the back (`dir` 1) or toward the street (-1). */
 export type Stairs = { level: number; deep0: number; across: number; width: number; steps: number; rise: number; run: number; dir: 1 | -1 };
@@ -284,11 +308,21 @@ export const SHOPFRONT = {
   store: [doorway(0.9, 0.9, 2.1)],
   school: [doorway(0, 1.5, 2.4)],
   station: [doorway(0, 1.5, 2.4)],
+  laundry: [doorway(0.55, 1, 2.2)],
+  barber: [doorway(0.55, 1, 2.2)],
+  pizza: [doorway(0.55, 1, 2.2)],
+  garage: [doorway(0.55, 1, 2.2)],
   club: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
 /** Where across a front `width` m wide a side door's middle is (m). */
 export const sideDoorAcross = (width: number): number => ((Math.round(width / BAY_WIDTH) - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
+
+/** Every street doorway of a front `width` m wide, `centre` across from the building's middle. */
+export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
+  const bays = Math.max(1, Math.round(width / BAY_WIDTH));
+  return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat();
+}
 
 /** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */
 export const BACK_DOOR = doorway(0, 1, 2.1);
@@ -311,4 +345,8 @@ export const ROOM_LOOK = {
   school: { floor: 0xa88f63, wall: 0xf0e6c4, ceiling: 0xf6f3e8, trim: 0x7fa39a, wood: 0x9c7443, accent: 0xd98b2b, fabric: 0x3f7f8f },
   station: { floor: 0x7c8480, wall: 0xd6dcd2, ceiling: 0xeef1ee, trim: 0x55636e, wood: 0x6f5a43, accent: 0x26466b, fabric: 0x4a5561 },
   club: { floor: 0x2b2a31, wall: 0x33303c, ceiling: 0x1a191f, trim: 0x201e27, wood: 0x2c2230, accent: 0x6a2f78, fabric: 0x7b1f3f },
+  laundry: { floor: 0xcfd6d4, wall: 0xe4efec, ceiling: 0xf4f7f6, trim: 0xf6f8f7, wood: 0xb9c2c4, accent: 0x1f8a8c, fabric: 0xe08a3c },
+  barber: { floor: 0xd8d2c6, wall: 0xe9e2d3, ceiling: 0xf3efe6, trim: 0x2c2a2b, wood: 0x5b3523, accent: 0x8e2430, fabric: 0x7b1f2a },
+  pizza: { floor: 0xd9c9ae, wall: 0xf2e6cd, ceiling: 0xf5efe2, trim: 0xf1ead9, wood: 0x6d4326, accent: 0xb3261e, fabric: 0xa8231c },
+  garage: { floor: 0x8b8d8c, wall: 0xc9cbc6, ceiling: 0x9da19f, trim: 0x3c4348, wood: 0x77604a, accent: 0x1f4f8f, fabric: 0x2c3238 },
 } as const satisfies Record<InteriorKind, Record<string, number>>;
