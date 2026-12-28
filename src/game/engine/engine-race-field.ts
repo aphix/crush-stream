@@ -749,6 +749,11 @@ export abstract class RaceField {
     }
   }
 
+  /** Solid prop `index` stands on its spot, or is not there (yet): then no car meets it. */
+  propStands(index: number, stands: boolean): void {
+    for (let k = 0; k < this.colliders.length; k++) if (this.colliders[k]!.index === index) this.solids.standPrism(this.walls.length + k, stands);
+  }
+
   /** Whether car contact has knocked placed prop `i` off its spot. */
   propKnocked(i: number): boolean {
     return this.knocked[i] === 1;

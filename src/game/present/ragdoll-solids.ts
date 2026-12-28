@@ -11,13 +11,14 @@ import { levelAt, sampleStep, sections, surfY, wallColliders } from "../world/tr
 import { pillarPieces } from "./track-structures.ts";
 import { flightsOf, isFlight, type Flight } from "../world/stairs.ts";
 import { cellarLids } from "../world/cellars.ts";
+import { isHeadstone } from "../world/openworld/graveyard.ts";
 import { FIXED_GROUPS } from "./ragdoll-config.ts";
 import type { FloorBox } from "./walker-floor.ts";
 
 /**
  * A fixed solid of a course that a thrown dummy hits (the cosmetic Rapier world's static colliders). `x`, `z`, `r`: its
  * centre and bounding radius in plan (which tiles of ground it touches); `make`: its collider. Built once per course and shared by every throw. `post`: the placement of the post it is a piece of,
- * which is gone once that post is broken. `floor`: a bridge deck, gripped as the ground is.
+ * which is gone once that post is broken, or of the headstone it is, which stands from its funeral on. `floor`: a bridge deck, gripped as the ground is.
  */
 export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null; post?: number; floor?: true };
 
@@ -245,6 +246,7 @@ export function courseSolids(track: Track, placed: readonly Placed[]): Solid[] {
     const block = out[walls.length + i]!;
     out[walls.length + i] = { x: block.x, z: block.z, r: block.r, make: () => null };
   }
+  for (let i = 0; i < solid.length; i++) if (isHeadstone(placed[solid[i]!.index]!)) out[walls.length + i]!.post = solid[i]!.index;
   for (const flight of flightsOf(props, placed)) treadSolids(flight, out);
   _q.identity();
   for (const cellar of track.json.environment.cellars) {

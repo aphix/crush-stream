@@ -293,6 +293,7 @@ export abstract class RagdollPool {
     const { course } = this;
     if (course?.track) this.remote?.setCourse(course.track.json, course.arm);
     if (this.boxList.length > 0) this.remote?.setBoxes(packBoxes(this.boxList));
+    for (const index of this.tiles.absent) this.remote?.standProp(index, false);
     const R = await loadRapier();
     if (this.disposed) return;
     this.R = R;
@@ -687,6 +688,12 @@ export abstract class RagdollPool {
     if (c === null || c.track === null || this.solids !== null) return;
     this.solids = courseSolids(c.track, c.placed);
     this.tiles.lay(c.ground, this.solids);
+  }
+
+  /** Solid prop `index` of the course, a headstone's, stands on its spot, or is not there (yet). */
+  standProp(index: number, stands: boolean): void {
+    this.tiles.standProp(index, stands);
+    this.remote?.standProp(index, stands);
   }
 
   /** Post `index` is broken: its colliders go from the world, and what leant on them is woken. */

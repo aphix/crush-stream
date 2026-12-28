@@ -309,7 +309,8 @@ function solidContact(car: DeformableCar, i: number, s: Surface, k: number, knoc
   const role = P[o + PR_WALL];
   const id = P[o + PR_ID]!;
   // A rig's box (the slab, a press plate) meets a car through its own response; a sloped top (a ramp) through its body points (`sideContact`).
-  if (role === RIG || (role === KNOCK && knocked[id] === 1) || _span.low >= P[o + PR_TOP]! || _span.high <= P[o + PR_BASE]! || sloped(s, k)) return;
+  // A prop with no mass in the knocked one's role is not there (`Surface.standPrism`).
+  if (role === RIG || (role === KNOCK && (knocked[id] === 1 || P[o + PR_MASS] === 0)) || _span.low >= P[o + PR_TOP]! || _span.high <= P[o + PR_BASE]! || sloped(s, k)) return;
   const v = car.velocity;
   const pos = car.group.position;
   _foot[FOOT_X] = pos.x + car.rightFlat.x * _span.cx + car.fwdFlat.x * _span.cz;

@@ -81,6 +81,7 @@ import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
 import { type Bodies, type Holder, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
+import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
@@ -289,6 +290,8 @@ export type OpenWorldPorts = {
   makeAnimals?(residents: number, dogs: number): AnimalDrawing;
   /** The prams and the graveyard's stones (`LifeArt`); a host without them draws none. */
   makeLife?(capacity: number, places: readonly Place[]): LifeDrawing;
+  /** The graveyard's stone `grave` is solid from now on, or is not there (yet); absent: a harness without a course. */
+  headstone?(grave: number, stands: boolean): void;
   /** The Track debug button is on: every place's name is printed on its building. */
   signsOn(): boolean;
   /** The signage of `places`, in the scene. */
@@ -368,6 +371,7 @@ export class OpenWorldDirector {
   private art: CrowdArt | null = null;
   private animals: AnimalDrawing | null = null;
   private life: LifeDrawing | null = null;
+  private headstones: HeadstoneSolids | null = null;
   private signs: PlaceSigns | null = null;
   private feedSigns: FeedSigns | null = null;
   private facades: FacadeArt | null = null;
@@ -1129,6 +1133,7 @@ export class OpenWorldDirector {
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.headstones?.update(crowd.state, tickAt(crowd.crowdSeconds));
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
     this.serviceCars.hear(crowd.eventLog());
@@ -1218,6 +1223,7 @@ export class OpenWorldDirector {
     this.ownPet = -1;
     this.animals = null;
     this.life = null;
+    this.headstones = null;
     this.law = null;
     this.medics = null;
     this.openers.others = [];
@@ -1896,6 +1902,7 @@ export class OpenWorldDirector {
     this.art = this.ports.makeArt(this.crowd.poses.count);
     this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
+    this.headstones = new HeadstoneSolids((grave, stands) => this.ports.headstone?.(grave, stands));
     this.punches = new Uint8Array(this.crowd.poses.count);
     this.punchedAt = new Float64Array(this.crowd.poses.count).fill(-Infinity);
     this.walkerBlows = 0;

@@ -152,10 +152,10 @@ export const SIDE_PLACES: readonly SidePlace[] = [
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;
 
-/** A home or trade inside another place's building; `door` is how far (m) its street door stands in from one end of the front, under 0 from the other. One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`). */
+/** A home or trade inside another place's building; `door` is how far (m) in from one end of the front its street door is wanted, under 0 from the other: it takes the solid wall nearest there (`streetDoorOf`). One with an `interior` has a room of its own there, behind the building's side door (`SIDE_DOORWAY`), wherever `door` is. */
 export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; door: number; name?: string; hours?: Hours; interior?: InteriorKind };
 
-/** A door of its own stands this far (m) in from the end of the front. */
+/** A door of its own is wanted this far (m) in from the end of the front. */
 const SIDE_DOOR = 0.75;
 const flatsOver = (building: string, levels: readonly number[], door = SIDE_DOOR): Unit[] => levels.map((level) => ({ in: building, kind: PLACE_KIND.home, sector: SECTOR.residential, level, door }));
 

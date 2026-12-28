@@ -318,7 +318,7 @@ export const SHOPFRONT = {
 /** Where across a front `width` m wide a side door's middle is (m). */
 export const sideDoorAcross = (width: number): number => ((Math.round(width / BAY_WIDTH) - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
 
-/** Every street doorway of a front `width` m wide, `centre` across from the building's middle. */
+/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle. */
 export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
   const bays = Math.max(1, Math.round(width / BAY_WIDTH));
   return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat();

@@ -51,6 +51,7 @@ import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
 import { type Bodies, forearmOf, type Holder, palmOf, poseHeld } from "../present/hand-grips.ts";
 import { HeldArt } from "../present/held-art.ts";
+import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import type { HeldPose } from "../present/ragdoll-props.ts";
 import { ShotFx } from "../present/shot-fx.ts";
@@ -939,6 +940,12 @@ export class CrashEngine extends EngineGarage {
         this.scene.add(life.group);
         this.queueWarm();
         return life;
+      },
+      headstone: (grave, stands) => {
+        const index = this.race.props.findIndex(({ style }) => style === headstoneStyle(grave));
+        if (index < 0) return;
+        this.race.propStands(index, stands);
+        this.ragdolls.standProp(index, stands);
       },
       signsOn: () => this.showTrackDebug,
       makeSigns: (places) => {
