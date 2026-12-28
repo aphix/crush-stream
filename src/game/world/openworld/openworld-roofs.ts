@@ -88,10 +88,13 @@ export const ROOF_KIT = {
   hatch: { x: -0.6, back: 5.5, half: 0.45, curb: 0.35, lidOver: 0.05, lid: 0.05 },
   condenser: { x: 1, back: 11.5, halfWidth: 0.65, halfDepth: 0.5, height: 1 },
   deck: { halfWidth: 1.6, front: 2.5, back: 5.5, platform: 0.3, rail: 1, bar: 0.05 },
+  /** Two folding chairs side by side that look over the street, on the roof of a house with its hatch open, and the spot at the parapet beside them. */
+  chairs: { x: [-0.35, 0.45], back: 1.9, half: 0.25, seat: 0.45, top: 0.9 },
+  lookout: { x: 1.7, back: 0.75 },
 } as const;
 
 /** A ladder (m): its rungs' pitch, its width, how far its rungs stand off the wall, how far its rails go on over the roof, and how far off the wall the climber's middle is. */
-export const LADDER = { rung: 0.3, width: 0.45, off: 0.18, over: 1.05, climber: 0.52 } as const;
+export const LADDER = { rung: 0.3, width: 0.45, off: 0.18, over: 1.35, climber: 0.52 } as const;
 
 /** The share (of 100) of houses with a condenser on the roof and with a roof deck, each from its own bits of the house's variant. */
 const CONDENSER_SHARE = 45;
@@ -122,6 +125,7 @@ export function roofBoxesOf(roof: Roof, ladderAcross: number | null, frontage: F
   const { chimney, hatch, condenser, deck } = ROOF_KIT;
   stand(roof.halfWidth, chimney.back, chimney.halfWidth, chimney.halfDepth, 0, chimney.height + chimney.cap);
   stand(hatch.x, hatch.back, hatch.half, hatch.half, 0, hatch.curb + hatch.lid);
+  if (frontage.hatchOpen === true) for (const x of ROOF_KIT.chairs.x) stand(x, ROOF_KIT.chairs.back, ROOF_KIT.chairs.half, ROOF_KIT.chairs.half, 0, ROOF_KIT.chairs.seat);
   if (hasCondenser(frontage)) stand(condenser.x, condenser.back, condenser.halfWidth, condenser.halfDepth, 0, condenser.height);
   if (!hasDeck(frontage)) return boxes;
   const middle = (deck.front + deck.back) / 2;

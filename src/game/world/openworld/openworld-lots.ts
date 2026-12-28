@@ -31,8 +31,9 @@ import {
 } from "./openworld-programme.ts";
 import { homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
-import { waysUp } from "./openworld-ways-up.ts";
-import { PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
+import { ROOF_KIT, roofsOf } from "./openworld-roofs.ts";
+import { roofSpotsOf, waysUp } from "./openworld-ways-up.ts";
+import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
 
 /** A dumpster stands this far (m) in from the alley's south edge, at these shares of its length. */
 const DUMPSTER_BACK = 0.7;
@@ -336,6 +337,16 @@ export function layOutLots(): Lots {
   for (const plan of plans.backdrop) layBackdrop(layout, plan, geometry);
   const { plans: _plans, ...laid } = layout;
   const ways = waysUp({ ...laid, backdropStart });
-  for (const way of ways) laid.places[way.place]!.wayUp = way.kind;
+  const roofs = roofsOf(laid);
+  for (const way of ways) {
+    const place = laid.places[way.place]!;
+    place.wayUp = way.kind;
+    if (way.kind !== WAY.hatch) continue;
+    const spots = roofSpotsOf(roofs[way.roof]!);
+    // A place on the roof (the coop, the deck) has its spots, whoever comes sits in its chairs; the house below it has none.
+    const above = laid.places.find((other) => other.onRowhomeRoof === true && other.x === place.x && other.z === place.z);
+    (above ?? place).roofSpots = spots;
+    if (above !== undefined) above.seats = Float32Array.from(ROOF_KIT.chairs.x.flatMap((_, chair) => [...spots.subarray(chair * ROOF_SPOT_STRIDE, chair * ROOF_SPOT_STRIDE + SEAT_STRIDE)]));
+  }
   return { geometry, blocks: plans.playable, backdropStart, ways, ...laid };
 }

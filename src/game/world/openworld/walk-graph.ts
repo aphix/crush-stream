@@ -44,6 +44,8 @@ export type WayKind = (typeof WAY)[keyof typeof WAY];
 export const SEAT_STRIDE = 4;
 /** Floats per sleeper's place in `Place.beds`: x, z (world m, the middle of where the sleeper lies), yaw (from the pillow to the foot), the mattress's top and the floor under the bed (world y). */
 export const BED_STRIDE = 5;
+/** Floats per spot in `Place.roofSpots`: x, z, yaw (as a seat's), the seat's top (0: she stands) and the roof (world y). */
+export const ROOF_SPOT_STRIDE = 5;
 /** Floats per spot in `Place.counter`: x, z, yaw (as a seat's), counter-top height (world y). */
 export const COUNTER_STRIDE = 4;
 /** Floats per node in `Place.aisle`: x, z (world m), the index of the node it is reached from (-1 for the first), and the heading from it to that node (a walking civilian's yaw; 0 for the first). */
@@ -93,6 +95,8 @@ export type Place = {
   standRoom?: Uint16Array;
   /** Its building's sides with no building against them (`OPEN_SIDE` bits), whose facade shows windows a room behind must look out of. Absent: none. */
   openSides?: number;
+  /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
+  roofSpots?: Float32Array;
   /** How its roof is reached (`WAY`). Absent: it is not. */
   wayUp?: WayKind;
   /** Game hours the place is open, [from, to); `to` below `from` wraps past midnight. Absent: always open. */
@@ -129,6 +133,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     standSpots: place.standSpots,
     openSides: place.openSides,
     wayUp: place.wayUp,
+    roofSpots: place.roofSpots,
     hours: place.hours,
   };
 }

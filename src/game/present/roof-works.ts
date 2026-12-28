@@ -17,6 +17,7 @@ const BRICK = 0x8a5545;
 const COPING = 0xb9b2a4;
 const LID = 0x6a6d72;
 const DARK = 0x08080a;
+const CANVAS = 0x3f6f7a;
 /** Sections (m): a ladder's rails and rungs, a landing's brackets, the parapet's coping and how far it hangs over, the open lid and the frame of its shaft. */
 const RAIL = 0.045;
 const RUNG = 0.03;
@@ -25,6 +26,7 @@ const COPING_HEIGHT = 0.07;
 const COPING_OVER = 0.03;
 const LID_THICK = 0.06;
 const FRAME = 0.07;
+const CHAIR_BAR = 0.03;
 
 type Piece = RoofBox & { colour: number };
 
@@ -60,16 +62,19 @@ function landingPieces(out: Piece[], way: WayUp, y: number): void {
   }
 }
 
+/** A box on a roof: from its middle toward the street, across it, and up from it. */
+function roofBox(out: Piece[], roof: Roof, colour: number, out0: number, out1: number, across0: number, across1: number, y0: number, y1: number): void {
+  const a = roofPoint(roof, out0, across0);
+  const b = roofPoint(roof, out1, across1);
+  out.push({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z), y0: roof.top + y0, y1: roof.top + y1, colour });
+}
+
 /** The open hatch: a frame round the dark shaft over the shut lid the kit draws, and the lid swung up on its far side. */
 function hatchPieces(out: Piece[], roof: Roof): void {
   const { x, back, half, curb, lid, lidOver } = ROOF_KIT.hatch;
   const face = drawnHalf(2 * roof.halfDepth);
   const reach = half + lidOver + 0.01;
-  const box = (colour: number, across0: number, across1: number, back0: number, back1: number, y0: number, y1: number): void => {
-    const a = roofPoint(roof, face - back0, -x + across0);
-    const b = roofPoint(roof, face - back1, -x + across1);
-    out.push({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z), y0: roof.top + y0, y1: roof.top + y1, colour });
-  };
+  const box = (colour: number, across0: number, across1: number, back0: number, back1: number, y0: number, y1: number): void => roofBox(out, roof, colour, face - back0, face - back1, across0 - x, across1 - x, y0, y1);
   const top = curb + lid;
   box(DARK, -reach, reach, back - reach, back + reach, curb - 0.01, top + 0.005);
   for (const side of [-1, 1]) {
@@ -82,9 +87,22 @@ function hatchPieces(out: Piece[], roof: Roof): void {
 function parapetPieces(out: Piece[], roof: Roof, way: WayUp | undefined): void {
   for (const piece of parapetsOf(roof, ladderAcross(way, roof))) {
     for (const [over, y0, y1, colour] of [[0, 0, PARAPET.height - COPING_HEIGHT, BRICK], [COPING_OVER, PARAPET.height - COPING_HEIGHT, PARAPET.height, COPING]] as const) {
-      const a = roofPoint(roof, piece.out0 - over, piece.across0);
-      const b = roofPoint(roof, piece.out1 + over, piece.across1);
-      out.push({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z), y0: roof.top + y0, y1: roof.top + y1, colour });
+      roofBox(out, roof, colour, piece.out0 - over, piece.out1 + over, piece.across0, piece.across1, y0, y1);
+    }
+  }
+}
+
+/** Two folding chairs behind the front parapet, facing the street. */
+function chairPieces(out: Piece[], roof: Roof): void {
+  const { x, back, half, seat, top } = ROOF_KIT.chairs;
+  const face = drawnHalf(2 * roof.halfDepth);
+  for (const middle of x) {
+    const box = (colour: number, across0: number, across1: number, back0: number, back1: number, y0: number, y1: number): void => roofBox(out, roof, colour, face - back - back0, face - back - back1, across0 - middle, across1 - middle, y0, y1);
+    box(CANVAS, -half, half, -half, half, seat - CHAIR_BAR, seat);
+    box(CANVAS, -half, half, half - CHAIR_BAR, half, seat + 0.12, top);
+    for (const side of [-half, half - CHAIR_BAR]) {
+      box(LID, side, side + CHAIR_BAR, -half, -half + CHAIR_BAR, 0, seat);
+      box(LID, side, side + CHAIR_BAR, half - CHAIR_BAR, half, 0, top);
     }
   }
 }
@@ -95,6 +113,7 @@ function piecesOf({ roof }: RoofSolids, way: WayUp | undefined): Piece[] {
   if (way === undefined) return out;
   if (way.foot > 0) {
     hatchPieces(out, roof);
+    chairPieces(out, roof);
     ladderPieces(out, way, way.top - 0.1);
     return out;
   }

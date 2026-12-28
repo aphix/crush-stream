@@ -172,6 +172,8 @@ export const ACTIVITIES = {
   howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${ACTS}readStreetAct`] },
   hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${ACTS}readStreetAct`] },
   wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  // Rooftops
+  climb: { about: "going up or down a ladder", words: "climbing a ladder", clip: 0, launch: ["engine/onfoot-figure.ts#hang"] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

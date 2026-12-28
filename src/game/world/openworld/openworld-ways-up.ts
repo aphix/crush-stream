@@ -1,3 +1,4 @@
+import { detAtan2 } from "../../kernel/physics-core.js";
 import { mulberry32 } from "../placements.ts";
 import { FACADE_FACE, OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, levelsOf } from "./interior-kinds.ts";
@@ -5,7 +6,7 @@ import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-soli
 import type { Lots, Rect } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
-import { SECTOR, WAY, type Place, type WayKind } from "./walk-graph.ts";
+import { SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
 
 /** A fire escape's landing (m): its run along the wall from the ladder's middle, how far out it reaches, its floor's and bars' thickness and its rail's height. */
 export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, bar: 0.05 } as const;
@@ -13,9 +14,12 @@ export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, 
 const OFF_ROOF = 0.75;
 const OFF_HATCH = 1.35;
 const OFF_LANDING = { along: 0.85, out: 0.5 } as const;
+/** Under a hatch his head (this far (m) over his feet) is at the ceiling when he goes into the dark, and he comes out of it with his feet this far (m) under the roof. */
+const HEAD_OVER_FEET = 1.75;
+const OUT_OF_HATCH = 1.25;
 
-/** One way up. `out` points from the wall (a hatch's: from the ladder's plane) to the climber, `side` along the wall to the landings; `foot`, `landings` and `top` are heights (m), `topX`, `topZ` where he stands off its top. */
-export type WayUp = { kind: WayKind; roof: number; place: number; x: number; z: number; outX: number; outZ: number; sideX: number; sideZ: number; foot: number; top: number; landings: readonly number[]; topX: number; topZ: number };
+/** One way up. `out` points from the wall (a hatch's: from the ladder's plane) to the climber, `side` along the wall to the landings; `foot`, `landings` and `top` are heights (m), `topX`, `topZ` where he stands off its top. `skip`: a hatch's climber goes from the one height to the other with nothing between, the dark under the roof. */
+export type WayUp = { kind: WayKind; roof: number; place: number; x: number; z: number; outX: number; outZ: number; sideX: number; sideZ: number; foot: number; top: number; landings: readonly number[]; topX: number; topZ: number; skip?: { from: number; to: number } };
 
 const WAYS_SEED = 0x1adde6;
 /** The share of houses with a way up, of the buildings on a lane with one on that wall, and of the shops with one. */
@@ -63,12 +67,12 @@ function outside(owner: Owner, kind: WayKind, landings: readonly number[], at: D
 }
 
 /** The ladder in a rowhome's top room up through its roof hatch, against the hatch's back edge. */
-function hatchWay({ roof, at, place }: Owner, floor: number): WayUp {
+function hatchWay({ roof, at, place }: Owner, floor: number, ceiling: number): WayUp {
   const { x, back, half } = ROOF_KIT.hatch;
   const plane = drawnHalf(2 * roof.halfDepth) - back - half + LADDER.off / 2;
   const foot = roofPoint(roof, plane, -x);
   const off = roofPoint(roof, plane - OFF_HATCH + LADDER.climber, -x);
-  return { kind: WAY.hatch, roof: at, place, x: foot.x, z: foot.z, outX: roof.cos, outZ: -roof.sin, sideX: roof.sin, sideZ: roof.cos, foot: floor, top: roof.top, landings: [], topX: off.x, topZ: off.z };
+  return { kind: WAY.hatch, roof: at, place, x: foot.x, z: foot.z, outX: roof.cos, outZ: -roof.sin, sideX: roof.sin, sideZ: roof.cos, foot: floor, top: roof.top, landings: [], topX: off.x, topZ: off.z, skip: { from: ceiling - HEAD_OVER_FEET, to: roof.top - OUT_OF_HATCH } };
 }
 
 /** The way up `owner`'s building is given by `seed`, or null: at most one, about one building in four over the city. */
@@ -77,9 +81,9 @@ function wayOf(lots: Pick<Lots, "buildings" | "lanes">, owner: Owner, place: Pla
   const { height } = lots.buildings[at]!;
   const house = place.interior === "rowhome";
   const shopGround = Math.abs(height - buildingHeight(place.storeys, true)) < Math.abs(height - buildingHeight(place.storeys, false));
-  const { floors } = levelsOf(shopGround ? "store" : "rowhome", place.storeys);
+  const { floors, topCeiling } = levelsOf(shopGround ? "store" : "rowhome", place.storeys);
   const topFloor = floors[floors.length - 1]!;
-  if (always) return hatchWay(owner, topFloor);
+  if (always) return hatchWay(owner, topFloor, topCeiling);
   const random = mulberry32(seedAt(seed, place.x, place.z));
   const chosen = random();
   const pick = random();
@@ -89,7 +93,7 @@ function wayOf(lots: Pick<Lots, "buildings" | "lanes">, owner: Owner, place: Pla
   const halfDepth = drawnHalf(2 * roof.halfDepth);
   const halfWidth = drawnHalf(2 * roof.halfWidth);
   if (lane !== 0) return outside(owner, pick < ESCAPE_ELSEWHERE ? WAY.escape : WAY.ladder, landings, [halfDepth - LANE_DEEP, lane * halfWidth], [0, lane], [1, 0]);
-  if (house && pick < HATCH_OF_HOUSES) return hatchWay(owner, topFloor);
+  if (house && pick < HATCH_OF_HOUSES) return hatchWay(owner, topFloor, topCeiling);
   // A rear ell takes one side of the back wall (it is laid right after its house): the way up takes the other.
   const ell = lots.buildings[at + 1];
   const ellSide = ell?.annex === true ? Math.sign((ell.x - roof.x) * roof.sin + (ell.z - roof.z) * roof.cos) : 0;
@@ -104,16 +108,30 @@ export function waysUp(lots: Pick<Lots, "buildings" | "places" | "backdropStart"
   const roofAt = new Map(lots.buildings.map((building, index) => [`${building.x},${building.z}`, index]));
   const visited = new Set(lots.places.filter((place) => place.onRowhomeRoof === true).map((place) => `${place.x},${place.z}`));
   const ways: WayUp[] = [];
+  const asked = new Set<number>();
   for (let index = 0; index < lots.backdropStart; index++) {
     const place = lots.places[index]!;
     const key = `${place.x},${place.z}`;
     const at = roofAt.get(key);
-    if (at === undefined || place.storeys === 0 || place.sector === SECTOR.worship) continue;
+    // The first place of a building speaks for it: a flat over a shop stands where the shop does.
+    if (at === undefined || place.storeys === 0 || place.sector === SECTOR.worship || asked.has(at)) continue;
+    asked.add(at);
     const always = place.interior === "rowhome" && (visited.has(key) || place.name === PLACE_NAMES.deeHome);
     const way = wayOf(lots, { roof: roofs[at]!, at, place: index }, place, always, seed);
     if (way !== null) ways.push(way);
   }
   return ways;
+}
+
+/** The chairs and the lookout on a roof with an open hatch, as `Place.roofSpots`: everybody faces the street. */
+export function roofSpotsOf(roof: Roof): Float32Array {
+  const face = drawnHalf(2 * roof.halfDepth);
+  const { chairs, lookout } = ROOF_KIT;
+  const spots = [...chairs.x.map((x) => ({ x, back: chairs.back, seat: roof.top + chairs.seat })), { ...lookout, seat: 0 }];
+  return Float32Array.from(spots.flatMap(({ x, back, seat }) => {
+    const at = roofPoint(roof, face - back, -x);
+    return [at.x, at.z, detAtan2(roof.cos, -roof.sin), seat, roof.top];
+  }));
 }
 
 /** Which face of its building (`FACADE_FACE`) an outside way hangs on. */
@@ -130,6 +148,33 @@ export function wayPoint(way: Pick<WayUp, "x" | "z" | "outX" | "outZ" | "sideX" 
 
 /** A height (m) one of the ladder's rungs is at, the others `LADDER.rung` apart: a wall's ladder has one level with the roof, the one in a top room is laid from its floor. */
 export const rungBaseOf = (way: Pick<WayUp, "kind" | "foot" | "top">): number => (way.kind === WAY.hatch ? way.foot : way.top);
+
+/** How near (m) the climber's line a body with its feet on the rungs is. */
+const ON_LINE = 0.12;
+
+/** Whether somebody with his feet at (x, feet, z) hangs on the ladder, and does not step onto it or off it. */
+export function onLadder(way: WayUp, x: number, feet: number, z: number): boolean {
+  const out = (x - way.x) * way.outX + (z - way.z) * way.outZ - LADDER.climber;
+  const along = (x - way.x) * way.sideX + (z - way.z) * way.sideZ;
+  return Math.abs(out) < ON_LINE && Math.abs(along) < ON_LINE && feet > way.foot + 0.02 && feet < way.top;
+}
+
+/** Where somebody on the roofs near (x, z) comes down to the street, into `out`: the foot of the nearest ladder, or the front door of the house whose hatch is nearer. False with no way up in the city. */
+export function wayDown({ ways, places }: Pick<OpenWorldMap, "ways" | "places">, x: number, z: number, out: { x: number; z: number }): boolean {
+  let nearest: WayUp | null = null;
+  let best = Infinity;
+  for (const way of ways ?? []) {
+    const gap = (way.x - x) * (way.x - x) + (way.z - z) * (way.z - z);
+    if (gap >= best) continue;
+    best = gap;
+    nearest = way;
+  }
+  if (nearest === null) return false;
+  const door = places[nearest.place]!;
+  out.x = nearest.kind === WAY.hatch ? door.doorX : nearest.x + nearest.outX * LADDER.climber;
+  out.z = nearest.kind === WAY.hatch ? door.doorZ : nearest.z + nearest.outZ * LADDER.climber;
+  return true;
+}
 
 /** Where he stands off the ladder at a landing. */
 export const landingSpot = (way: WayUp): { x: number; z: number } => wayPoint(way, OFF_LANDING.along, OFF_LANDING.out);

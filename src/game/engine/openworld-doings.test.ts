@@ -31,6 +31,7 @@ function watched() {
   const body = { slot: -1 };
   const doings = new OpenWorldDoings({
     players,
+    ways: () => [],
     seats: () => SEATS,
     animalAt: (civilian, out) => {
       Object.assign(out, { x: 0, z: 1.2, dog: true });

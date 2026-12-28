@@ -20,7 +20,7 @@ import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
-import { onARoof } from "../world/openworld/openworld-ways-up.ts";
+import { onARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
@@ -189,6 +189,8 @@ type TrafficHostPorts = TrafficPorts & {
   setFreeDrivers(drivers: FreeDrivers | null): void;
   makeLights(): LightsArt;
 };
+
+const NO_WAYS: readonly WayUp[] = [];
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
 type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
@@ -620,6 +622,11 @@ export class OpenWorldDirector {
   /** What the other players on foot do; null where there is no crowd. */
   get playerDoings(): OpenWorldDoings | null {
     return this.doings;
+  }
+
+  /** The ways up onto the roofs (`OpenWorldMap.ways`), none with no city. */
+  get ways(): readonly WayUp[] {
+    return this.map?.ways ?? NO_WAYS;
   }
 
   /** Whether another player has street seat `seat`, or is on his way to it. */
@@ -1573,6 +1580,7 @@ export class OpenWorldDirector {
       seats: () => this.ports.seats(),
       animalAt: (civilian, out) => this.animalAt(civilian, out),
       counterAt: (place) => map.places[place]?.counter,
+      ways: () => this.ways,
       crowdSeconds: () => crowd.crowdSeconds,
       slotOf: (car) => this.playerSlot(car),
       host: this.ports.bodies ?? null,

@@ -4,7 +4,9 @@ import { throughUse } from "../present/hand-grips.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { isTasted } from "../world/openworld/held-items.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { ActFigure } from "./onfoot-figure.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
@@ -28,6 +30,8 @@ type DoingsWorld = {
   animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean;
   /** The counter of place `place` (x, z, yaw, top), undefined for a place with none. */
   counterAt(place: number): ArrayLike<number> | undefined;
+  /** The ways up onto the roofs (`OpenWorldMap.ways`). */
+  ways(): readonly WayUp[];
   crowdSeconds(): number;
   /** The pool slot of the body that stands for player `car`, -1 for none, and that body's world. */
   slotOf(car: number): number;
@@ -69,6 +73,10 @@ export class OpenWorldDoings {
     if (doing === DOING.buy) {
       const counter = this.world.counterAt(target);
       return counter !== undefined && hypot2(counter[0]! - x, counter[1]! - z) <= CLAIM_M;
+    }
+    if (doing === DOING.climb) {
+      const way = this.world.ways()[target];
+      return way !== undefined && hypot2(way.x - x, way.z - z) <= CLAIM_M;
     }
     const seats = this.world.seats();
     const row = target * SEAT.FLOATS;
@@ -157,11 +165,8 @@ export class OpenWorldDoings {
           this.letGo(car);
           figure.leave();
         }
-        this.spotOf(car);
-        figure.homeX = _spot.x;
-        figure.homeZ = _spot.z;
-        figure.dt = this.dt;
-        figure.step();
+        if (figure.phase === "climb") this.hang(car, players.doingAt[car]!);
+        else this.carryOn(car);
       }
     }
     players.figured[car] = figure.active ? 1 : 0;
@@ -175,10 +180,29 @@ export class OpenWorldDoings {
     this.veil(car);
   }
 
+  private carryOn(car: number): void {
+    const figure = this.figures[car]!;
+    this.spotOf(car);
+    figure.homeX = _spot.x;
+    figure.homeZ = _spot.z;
+    figure.dt = this.dt;
+    figure.step();
+  }
+
+  /** On a ladder he is where his record has him: no body of this machine's follows him up it. */
+  private hang(car: number, way: number): void {
+    const place = this.world.players.armsPlace[car]!;
+    this.figures[car]!.hang(this.world.ways()[way]!, place.x, place.y - TORSO_ABOVE_FEET, place.z, place.heading);
+  }
+
   private begin(car: number, doing: number, target: number, now: number): void {
     this.ran[car] = now;
     const place = this.world.players.armsPlace[car]!;
     if (!this.fits(doing, target, place.x, place.z)) return;
+    if (doing === DOING.climb) {
+      this.hang(car, target);
+      return;
+    }
     this.spotOf(car);
     const ground = activeGround().heightAt(_spot.x, _spot.z, place.y);
     const figure = this.figures[car]!;

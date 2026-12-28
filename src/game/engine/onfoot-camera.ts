@@ -249,6 +249,12 @@ export class OnFootCamera {
     this.zoomKept = view.orbitRadius;
   }
 
+  /** He is somewhere else from one frame to the next: the view goes with him, with no flight between. */
+  cutTo(torso: THREE.Vector3): void {
+    this.follow.seed(torso.x, torso.y, torso.z);
+    this.walkerView.reset();
+  }
+
   /** The trip's camera is over: the car's zoom and pitch range, its orbit and its near plane back as they were, his head drawn again. */
   end(): void {
     if (!this.framed) return;
