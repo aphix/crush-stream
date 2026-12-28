@@ -21,8 +21,8 @@ const LEGS_M = 0.36;
 const AHEAD_S = { middle: 0.7, swing: 0.8 } as const;
 const ASIDE_M = { middle: 0.42, swing: 0.28 } as const;
 const BEHIND_S = 1.1;
-/** It runs on or lags, and pulls to a side, once in about 17 and 11 s (rad/s), no two dogs together (rad). Tuned by feel. */
-const ROAMS = { ahead: 0.37, aside: 0.57, apart: 2.4 } as const;
+/** It runs on or lags, and pulls to a side, once in about 17 and 11 s (turns a second), no two dogs together (turns). Tuned by feel. */
+const ROAMS = { ahead: 0.0589, aside: 0.0907, apart: 0.382 } as const;
 /** It keeps its middle this far (m) from the middle of a post or a tree, and of somebody who comes by, from this far (m) before it on. */
 const POST_CLEAR = 0.4;
 const PERSON_CLEAR = 0.55;
@@ -77,9 +77,8 @@ const faceZ = new Float32Array(1);
 /** The way (x, z) the dog in hand turns to: in slots, as what is worked out and handed to a call that is not inlined is boxed. */
 const way = new Float64Array(2);
 const trig = new Float64Array(2);
-/** How far ahead (s) and to the right (m) of its person the dog in hand would be, and the swing of either being worked out. */
+/** How far ahead (s) and to the right (m) of its person the dog in hand would be. */
 const lane = new Float64Array(2);
-const wave = new Float64Array(2);
 
 /** The dogs of the table as they are drawn: what each is after is read from the rows and the crowd's clock, the same on every machine, and it runs there from where it was last drawn. */
 export class DogPlacing {
@@ -214,14 +213,16 @@ export class DogPlacing {
     }
   }
 
-  /** Into `lane`: where dog `dog` would be by its person now, by two slow swings of its own, cubed: mostly near the middle, now and then far out. */
+  /** Into `lane`: where dog `dog` would be by its person now, by two slow swings of its own, cubed: mostly near the middle, now and then far out. Parabolas, not sines: a sine of a large angle boxes a number a call. */
   private roam(dog: number): void {
-    wave[0] = ROAMS.ahead * this.seconds + ROAMS.apart * dog;
-    sinCosAt(wave, 0);
-    lane[0] = AHEAD_S.middle + AHEAD_S.swing * wave[0]! * wave[0]! * wave[0]!;
-    wave[0] = ROAMS.aside * this.seconds + ROAMS.apart * dog;
-    sinCosAt(wave, 0);
-    lane[1] = ASIDE_M.middle + ASIDE_M.swing * wave[0]! * wave[0]! * wave[0]!;
+    const aheadTurns = ROAMS.ahead * this.seconds + ROAMS.apart * dog;
+    const ahead = 2 * (aheadTurns - Math.floor(aheadTurns + 0.5));
+    const ran = 4 * ahead * (1 - Math.abs(ahead));
+    lane[0] = AHEAD_S.middle + AHEAD_S.swing * ran * ran * ran;
+    const asideTurns = ROAMS.aside * this.seconds + ROAMS.apart * dog;
+    const aside = 2 * (asideTurns - Math.floor(asideTurns + 0.5));
+    const pulled = 4 * aside * (1 - Math.abs(aside));
+    lane[1] = ASIDE_M.middle + ASIDE_M.swing * pulled * pulled * pulled;
   }
 
   /** A post or somebody at (x, z), `clear` m round, on that side of its person's way (`pose`): the dog passes between the two, so that the leash does not catch. */
