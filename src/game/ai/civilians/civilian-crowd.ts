@@ -3,6 +3,7 @@ import { blankStrike, CAR_REACH_SQUARED, felled, FLYING_NOTES, flyingNear, noteF
 import { LOOSE_BODIES } from "../../vehicle/part-state.ts";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { packCity } from "./city-snapshot.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
@@ -103,8 +104,9 @@ export class CivilianCrowd {
   /** The flying bodies of the car `findHits` is at. */
   private readonly flying = new Float64Array(FLYING_NOTES);
 
-  constructor(map: OpenWorldMap, seed: number, playableResidents: number, remote: CivilianRemote, signals = false) {
-    remote.init(seed, map, playableResidents, signals);
+  /** `city`: the host's as he packed it (`packed`), for a guest who joined it late: this crowd goes on from there. Without one, or with one that is no good, it begins at the city's first tick. */
+  constructor(map: OpenWorldMap, seed: number, playableResidents: number, remote: CivilianRemote, signals = false, city: Uint8Array | null = null) {
+    const log = remote.init(seed, map, playableResidents, signals, city);
     this.remote = remote;
     this.map = map;
     const { capacity } = remote.state;
@@ -124,6 +126,16 @@ export class CivilianCrowd {
     this.knockoutAt = new Uint8Array(capacity);
     this.blowsLanded = new Float64Array(capacity).fill(-Infinity);
     this.wreckedAt = new Float64Array(map.places.length).fill(-Infinity);
+    if (log === null) return;
+    this.log.adopt(log);
+    this.started = true;
+    this.advancedThrough = remote.state.nextTick - 1;
+    this.seconds = this.advancedThrough / DECISION_HZ;
+  }
+
+  /** The city as it stands, for who joins now: its rows and tables after the last tick taken, the events told and not yet come true, and the log they are in. Null before the first step. */
+  packed(): Uint8Array<ArrayBuffer> | null {
+    return this.started ? packCity(this.state, this.log.view()) : null;
   }
 
   get state(): CityState {

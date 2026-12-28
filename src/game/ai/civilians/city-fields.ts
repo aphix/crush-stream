@@ -187,7 +187,7 @@ const FLOAT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_FLOAT, Range>> = {
   sleepLoss: SHARE,
 };
 
-/** A row's ranges by column number; `wide`: the columns that are the first of several alike. */
+/** A row's ranges by column number; a column nobody uses holds 0. */
 function rangesOf(stride: number, columns: Readonly<Record<string, number>>, ranges: Readonly<Record<string, Range>>): Range[] {
   const row = new Array<Range>(stride).fill(upTo(0));
   for (const [name, column] of Object.entries(columns)) row[column] = ranges[name]!;
@@ -204,7 +204,7 @@ for (let line = 0; line < LOG_LINES; line++) {
 const FLOAT_RANGES = rangesOf(RESIDENT_FLOAT_STRIDE, RESIDENT_FLOAT, FLOAT_COLUMNS);
 FLOAT_RANGES.fill(SHARE, RESIDENT_FLOAT.needs, RESIDENT_FLOAT.rates + NEED_COUNT);
 
-const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: TICK, home: DOOR_OR_NONE };
+const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: EITHER_WAY, home: DOOR_OR_NONE };
 const GRAVE_RANGES = rangesOf(GRAVE_FIELDS, GRAVE_FIELD, GRAVE_COLUMNS);
 const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(HIGHEST(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
 const PIECE_RANGES = rangesOf(PIECE_INTS, PIECE, PIECE_COLUMNS);
@@ -263,9 +263,11 @@ const pathCountOf = (rows: Numbers, resident: number): number => rows[resident *
 /** The seats and standing spots of `place` together. */
 const spotsOf = ({ venues }: CityState, place: number): number => venues.seatCount[place]! + venues.standCount[place]! + venues.clerkCount[place]!;
 
-/** What a resident's row says that no range can judge: her spots are ones of the rooms she names, held by nobody else (`held`), and what she does on her walk lies on it. */
+/** What a resident's row says that no range can judge: her seat is one of the place she is at and nobody else's (`held`), her bed one of her home's. Where she left and what she drove say nothing of a room or a path she is no longer on: someone run down keeps the numbers of the one before. */
 function rowFault(state: CityState, rows: Numbers, resident: number, held: Set<number>): string | null {
   const at = (field: number): number => rows[resident * RESIDENT_INT_STRIDE + field]!;
+  // A row nobody lives in (or has yet) names a spot only by chance.
+  if (at(RESIDENT_INT.alive) === 0) return null;
   const place = at(RESIDENT_INT.place);
   const seat = at(RESIDENT_INT.seat);
   if (seat !== NO_SEAT) {
@@ -273,11 +275,8 @@ function rowFault(state: CityState, rows: Numbers, resident: number, held: Set<n
     if (seat >= spotsOf(state, place) || held.has(slot)) return `resident ${resident} holds spot ${seat} of place ${place}`;
     held.add(slot);
   }
-  if (at(RESIDENT_INT.leftSpot) >= spotsOf(state, at(RESIDENT_INT.fromPlace))) return `resident ${resident} left spot ${at(RESIDENT_INT.leftSpot)} of place ${at(RESIDENT_INT.fromPlace)}`;
   const beds = (state.map.places[at(RESIDENT_INT.home)]!.beds?.length ?? 0) / BED_STRIDE;
-  if (at(RESIDENT_INT.bed) >= beds) return `resident ${resident} sleeps in bed ${at(RESIDENT_INT.bed)} of ${beds}`;
-  if (at(RESIDENT_INT.driveLeaveTick) !== NEVER_TICK && at(RESIDENT_INT.driveLast) >= at(RESIDENT_INT.pathCount)) return `resident ${resident} drives off her path`;
-  return null;
+  return at(RESIDENT_INT.bed) >= beds ? `resident ${resident} sleeps in bed ${at(RESIDENT_INT.bed)} of ${beds}` : null;
 }
 
 const rowTable = table(INTS, (state) => state.ints, (at) => INT_RANGES[at % RESIDENT_INT_STRIDE]!);

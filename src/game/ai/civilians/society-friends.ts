@@ -5,7 +5,7 @@ import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 
 /** A friend's slot holds who it is times this, plus how much she likes them. */
-const BOND_STEP = 128;
+export const BOND_STEP = 128;
 const BOND_MOST = 100;
 /** How many people someone keeps up with; a new one takes the place of whoever she likes least. */
 export const FRIEND_SLOTS = 4;

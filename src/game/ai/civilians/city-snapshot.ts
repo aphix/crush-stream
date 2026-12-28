@@ -79,7 +79,7 @@ function settleCity(state: CityState): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     const seat = ints[base + RESIDENT_INT.seat]!;
-    if (seat !== NO_SEAT) state.seatOwner[state.venues.seatBase[ints[base + RESIDENT_INT.place]!]! + seat] = resident;
+    if (seat !== NO_SEAT && ints[base + RESIDENT_INT.alive] === 1) state.seatOwner[state.venues.seatBase[ints[base + RESIDENT_INT.place]!]! + seat] = resident;
     commitResident(state, resident);
     measurePath(state, resident);
   }
@@ -96,13 +96,11 @@ export function takeCity(state: CityState, bytes: Uint8Array): Float64Array | st
   // A copy that begins at 0: a view of numbers has to lie on a multiple of their size.
   const parts = partsOf(state, bytes.slice().buffer);
   if (typeof parts === "string") return parts;
-  const heardRows = parts[ROWS]!;
   for (const [part, { name, field }] of PARTS.entries()) {
-    // The rows first, whatever their place in the table: the rest is judged by them.
-    const fault = CITY_FIELDS.ints === field ? null : heardRows.length === state.ints.length ? field.fault(state, parts[part]!, heardRows) : "rows of another length";
+    const fault = field.fault(state, parts[part]!, parts[ROWS]!);
     if (fault !== null) return `${name}: ${fault}`;
   }
-  const fault = PARTS[ROWS]!.field.fault(state, heardRows, heardRows) ?? logFault(parts.at(-1)!);
+  const fault = logFault(parts.at(-1)!);
   if (fault !== null) return fault;
   for (const [part, { field }] of PARTS.entries()) field.take(state, parts[part]!);
   settleCity(state);
