@@ -41,6 +41,9 @@ export class TripRoute {
   /** Per signal: the lane the car drives into past it. */
   readonly nextLane = new Int16Array(ROUTE_SIGNALS);
   signalCount = 0;
+  /** The point its swing into the space begins at, and whether that swings wide of a car right behind the space. */
+  pullIn = 0;
+  isWide = false;
 
   get length(): number {
     return this.count === 0 ? 0 : this.arc[this.count - 1]!;
@@ -174,7 +177,7 @@ export class RoutePlanner {
     } else if (!this.search(start, goal)) return false;
     this.emitPullOut(fromSpot);
     for (let index = 0; index < this.chainCount - 1; index++) this.emitLaneEnd(index);
-    this.emitPullIn(toSpot);
+    this.emitPullIn(toSpot, this.swingsWide(toSpot));
     return route.count < ROUTE_POINTS;
   }
 
@@ -218,14 +221,14 @@ export class RoutePlanner {
     } else if (!this.search(start, goal)) return false;
     if (turnsOff) {
       this.chain.copyWithin(0, 1, this.chainCount--);
-      this.push(x, z, LEFT_TURN_SPEED);
+      this.addPoint(x, z, LEFT_TURN_SPEED);
       this.pushOnLane(Math.floor(this.chain[0]! / HEADING_COUNT), this.chain[0]! % HEADING_COUNT, network.boxHalf + TURN_OFF_LEAD, network.laneOffset, LEFT_TURN_SPEED);
     } else {
-      this.push(x, z, CRUISE_SPEED);
+      this.addPoint(x, z, CRUISE_SPEED);
       this.pushOnLane(Math.floor(start / HEADING_COUNT), heading, rejoin, network.laneOffset, CRUISE_SPEED);
     }
     for (let index = 0; index < this.chainCount - 1; index++) this.emitLaneEnd(index);
-    this.emitPullIn(toSpot);
+    this.emitPullIn(toSpot, this.swingsWide(toSpot));
     return route.count < ROUTE_POINTS;
   }
 
@@ -286,7 +289,7 @@ export class RoutePlanner {
     return true;
   }
 
-  private push(x: number, z: number, cap: number): void {
+  private addPoint(x: number, z: number, cap: number): void {
     const route = this.route;
     const last = route.count - 1;
     if (last >= 0 && hypot2(x - route.x[last]!, z - route.z[last]!) < SAME_POINT) {
@@ -311,7 +314,7 @@ export class RoutePlanner {
   }
 
   private pushOnLane(junction: number, heading: number, along: number, lateral: number, cap: number): void {
-    this.push(this.laneX(junction, heading, along, lateral), this.laneZ(junction, heading, along, lateral), cap);
+    this.addPoint(this.laneX(junction, heading, along, lateral), this.laneZ(junction, heading, along, lateral), cap);
   }
 
   private emitPullOut(spot: number): void {
@@ -346,7 +349,7 @@ export class RoutePlanner {
     const toX = this.laneX(junction, nextHeading, network.boxHalf, offset);
     const toZ = this.laneZ(junction, nextHeading, network.boxHalf, offset);
     if (turn === TURN.straight) {
-      this.push(toX, toZ, cap);
+      this.addPoint(toX, toZ, cap);
       return;
     }
     // The incoming and outgoing lane lines cross at the curve's control point; the incoming line meets the outgoing one `offset` ahead or behind the junction's centre.
@@ -358,7 +361,7 @@ export class RoutePlanner {
     for (let step = 1; step <= TURN_STEPS; step++) {
       const share = step / TURN_STEPS;
       const keep = 1 - share;
-      this.push(keep * keep * fromX + 2 * keep * share * controlX + share * share * toX, keep * keep * fromZ + 2 * keep * share * controlZ + share * share * toZ, cap);
+      this.addPoint(keep * keep * fromX + 2 * keep * share * controlX + share * share * toX, keep * keep * fromZ + 2 * keep * share * controlZ + share * share * toZ, cap);
     }
   }
 
@@ -368,15 +371,30 @@ export class RoutePlanner {
     return kerb !== null && spot > spots.laneStart[laneOfSpot(spots, spot)]! && (kerb.taken[spot - 1] === 1 || kerb.standing[spot - 1] !== STANDING.none);
   }
 
+  /** Whether a car swings into `spot` wide of the space behind it. A car that stands for good there is there only while a player is near: it counts though it is not there yet. */
+  private swingsWide(spot: number): boolean {
+    const { spots } = this;
+    return this.isTight(spot) || (spot > spots.laneStart[laneOfSpot(spots, spot)]! && spots.stays[spot - 1] === 1);
+  }
+
+  /** Lays the end of `route`, into `spot`, afresh if somebody has come to the space behind that one, or gone from it, since it was laid. `carBehind`: a car stands there that is in nobody's books (a player's, a wreck). */
+  layPullIn(route: TripRoute, spot: number, carBehind: boolean): void {
+    const isWide = carBehind || this.swingsWide(spot);
+    if (isWide === route.isWide) return;
+    this.route = route;
+    route.count = route.pullIn;
+    this.emitPullIn(spot, isWide);
+  }
+
   /**
    * The last lane runs to where the swing into the space begins, then swings into it and ends on its middle: along the kerb a step before that, it straightens out over the last one. Into a tight space
-   * it swings a step less far instead, and stands slantwise: straight in, it would drive through the corner of the car behind.
+   * (`isWide`) it swings a step less far instead, and stands slantwise: straight in, it would drive through the corner of the car behind.
    */
-  private emitPullIn(spot: number): void {
-    const { network, spots } = this;
-    // A car that stands for good in the space behind is there only while a player is near: it counts though it is not there yet.
-    const isStayBehind = spot > spots.laneStart[laneOfSpot(spots, spot)]! && spots.stays[spot - 1] === 1;
-    const swingSteps = isStayBehind || this.isTight(spot) ? SWING_STEPS + 1 : SWING_STEPS - 1;
+  private emitPullIn(spot: number, isWide: boolean): void {
+    const { network, route, spots } = this;
+    route.pullIn = route.count;
+    route.isWide = isWide;
+    const swingSteps = isWide ? SWING_STEPS + 1 : SWING_STEPS - 1;
     const junction = spots.junction[spot]!;
     const heading = spots.heading[spot]!;
     const swingStart = spots.along[spot]! - PARK_SWING;
