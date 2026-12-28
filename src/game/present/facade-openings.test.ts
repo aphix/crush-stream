@@ -19,6 +19,8 @@ const OPEN_STYLES: Record<string, { kind: InteriorKind; floorY: number; ground: 
   bar: { kind: "bar", floorY: SHOP_FLOOR_Y, ground: 4 },
   office: { kind: "office", floorY: SHOP_FLOOR_Y, ground: 4 },
   cornerstore: { kind: "store", floorY: SHOP_FLOOR_Y, ground: 4 },
+  storefront: { kind: "laundry", floorY: SHOP_FLOOR_Y, ground: 4 },
+  garage: { kind: "garage", floorY: SHOP_FLOOR_Y, ground: 4 },
 };
 const LAYER_TEXELS = 256;
 /** What the shader takes a texel's alpha to be: a doorway under the first, a window under the second, else wall (halfway between the classes the packer writes). */

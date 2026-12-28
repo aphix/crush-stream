@@ -143,7 +143,7 @@ describe("given the spine's rows, the purpose and venue rules the society applie
     const venues = codes.slice(0, 16);
     expect(firstMismatch(venues.map((venue) => isSeatedVenue(venue)), venues.map((venue) => venue === V.coffee || venue === V.bar || venue === V.diner || venue === LIFE_VENUE.school)), "seated venues").toBeUndefined();
     expect(firstMismatch(venues.map((venue) => isCounterVenue(venue)), venues.map((venue) => [V.coffee, V.bar, V.diner, V.shop, V.supermarket].includes(venue))), "counter venues").toBeUndefined();
-    expect(firstMismatch(Object.values(VENUES).map((row) => (row.hours === null ? "always" : row.hours.join("-"))), [...OLD_DEFAULT_HOURS, [9, 15], null, ...TENANT_HOURS].map((hours) => (hours === null ? "always" : hours.join("-")))), "default hours by venue").toBeUndefined();
+    expect(firstMismatch(Object.values(VENUES).map((row) => (row.hours === null ? "always" : row.hours.join("-"))), [...OLD_DEFAULT_HOURS, [9, 15], null, ...TENANT_HOURS, [7, 21], [9, 18]].map((hours) => (hours === null ? "always" : hours.join("-")))), "default hours by venue").toBeUndefined();
   });
 });
 

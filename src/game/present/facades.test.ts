@@ -718,7 +718,7 @@ describe("given the open world's facade styles at night", () => {
 
   it("when a business's facade is compiled, then its ground band's shop glass lights every pane and brighter, and a rowhome's windows keep their share", () => {
     const made = makeFacadeMaterials();
-    const businesses: FacadeStyle[] = ["bar", "cornerstore", "coffee", "office", "shops", "supermarket"];
+    const businesses: FacadeStyle[] = ["bar", "cornerstore", "coffee", "office", "shops", "supermarket", "storefront", "garage"];
     for (const style of businesses) {
       const fragment = compileFacade(made[style]).fragmentShader;
       expect(fragment, `${style}: every pane of the ground band`).toContain(", 1.0, facadeShop)");

@@ -2,13 +2,14 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
+import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
-import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
 type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp">;
@@ -38,8 +39,6 @@ export function planInterior(place: PlanPlace): InteriorPlan {
 /** A solid in world metres: its plan rectangle's bounds and its heights. */
 export type InteriorSolid = { x0: number; z0: number; x1: number; z1: number; y0: number; y1: number };
 
-/** Where the clerk stands behind the counter (m). */
-const CLERK_REACH = 0.5;
 const HALF_TURN = Math.PI / 2;
 const QUARTER_COS = [1, 0, -1, 0] as const;
 const QUARTER_SIN = [0, 1, 0, -1] as const;
@@ -206,7 +205,7 @@ function counterSides(plan: InteriorPlan, counter: Furnishing): { customer: Coun
     const ends = [1, -1].map((end) => -outAcross * (counter.deep + end * lengthDeep - x) + outDeep * (counter.across + end * lengthAcross - z));
     return { x, z, outX: outDeep, outZ: outAcross, alongMin: Math.min(...ends), alongMax: Math.max(...ends) };
   };
-  return { customer: side(counter.depth / 2 + CUSTOMER_REACH, stepDeep, stepAcross), clerk: side(counter.depth / 2 + CLERK_REACH, -stepDeep, -stepAcross) };
+  return { customer: side(counter.depth / 2 + CUSTOMER_REACH, stepDeep, stepAcross), clerk: side(counter.depth / 2 + counter.clerkReach, -stepDeep, -stepAcross) };
 }
 
 function counterSpots(plan: InteriorPlan, counter: Furnishing, sides: { customer: CounterSide; clerk: CounterSide }, frame: Frame): Float32Array {
@@ -250,12 +249,7 @@ export function interiorDoor(kind: InteriorKind, width: number, depth: number, x
 
 /** Where across the plan the place's own door stands: the doorway with the smallest `across` over every frontage bay. */
 function doorAcrossOf(kind: InteriorKind, width: number): number {
-  const bays = Math.round(width / BAY_WIDTH);
-  let across = Infinity;
-  for (let bay = 0; bay < bays; bay++) {
-    for (const opening of SHOPFRONT[kind]) across = Math.min(across, opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH);
-  }
-  return across;
+  return Math.min(...streetDoorways(kind, width).map((opening) => opening.centre));
 }
 
 /**

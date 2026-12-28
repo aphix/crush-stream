@@ -62,7 +62,7 @@ const LINEN = "#f6f0d6";
 /** By `Place.style` where a facade has a trade of its own, else by `Place.sector`. */
 const SIGN_LOOKS: Readonly<Record<string, SignLook>> = {
   bodega: { fill: NAVY, edge: GOLD, ink: CREAM, descriptor: "GROCERY - DELI", extras: ["COLD BEER", "SODAS", "ICE CREAM"] },
-  laundromat: { fill: TEAL, edge: FROST, ink: WHITE, descriptor: "WASH - DRY - FOLD", extras: ["OPEN DAILY", "COIN OR CARD"] },
+  laundry: { fill: TEAL, edge: FROST, ink: WHITE, descriptor: "WASH - DRY - FOLD", extras: ["OPEN DAILY", "COIN OR CARD"] },
   divebar: { fill: MAROON, edge: COPPER, ink: AMBER, descriptor: "COLD BEER - SHOTS", extras: ["POOL", "OPEN LATE"] },
   food: { fill: BRICK_RED, edge: CREAM, ink: IVORY, descriptor: "HOT - FRESH - FAST", extras: ["SLICES", "WINGS", "SUBS"] },
   services: { fill: FOREST, edge: SAND, ink: LINEN, descriptor: "WALK-INS WELCOME", extras: ["CUTS", "SHAVES"] },
@@ -134,7 +134,7 @@ function nameHash(name: string): number {
 }
 
 function lookOf(place: Place): SignLook {
-  const known = SIGN_LOOKS[place.style] ?? SIGN_LOOKS[place.sector];
+  const known = SIGN_LOOKS[place.style] ?? SIGN_LOOKS[place.interior ?? place.sector] ?? SIGN_LOOKS[place.sector];
   if (known) return known;
   return { fill: FALLBACK_FILLS[nameHash(place.name) % FALLBACK_FILLS.length]!, edge: FALLBACK_EDGE, ink: FALLBACK_INK, descriptor: place.sector.toUpperCase(), extras: [] };
 }

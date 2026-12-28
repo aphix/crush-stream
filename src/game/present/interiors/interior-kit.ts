@@ -1,27 +1,14 @@
-import * as THREE from "three";
 import { FURNISHING, ROOM_LOOK, type Furnishing, type FurnishingKind } from "../../world/openworld/interior-kinds.ts";
 import { CELL_ROW } from "../../world/openworld/openworld-cells.ts";
 import { LADDER } from "../../world/openworld/openworld-roofs.ts";
 import type { InteriorKind } from "../../world/openworld/walk-graph.ts";
-import { cyl, type Piece } from "../prefab-pieces.ts";
-import { brick } from "./interior-brick.ts";
+import { BLACK, GLASS, INSET, part, post, STEEL, TRIM, WHITE, type Look, type Maker, type Parts } from "./kit-parts.ts";
+import { SHOP_MAKERS } from "./shop-kit.ts";
 
-/** What a furnishing draws: lit and unlit pieces, in its own frame (its front along +x, its width along z, its base at y = 0, its middle at the origin). */
-type Parts = { solid: Piece[]; glow: Piece[] };
-
-type Look = (typeof ROOM_LOOK)[InteriorKind];
-
-const BLACK = 0x1b1d22;
-const WHITE = 0xe8ebee;
-const STEEL = 0x8a9298;
-const GLASS = 0x7fb4c9;
 const FOLIAGE = 0x2f6b3a;
 const SLATE = 0x24382f;
 const SCREEN_LIGHT = 0x9fd0ff;
 const LAMP_LIGHT = 0xffe0a3;
-/** A board or plate's thickness and the margin it keeps from an edge, and a larger inset (m). */
-const TRIM = 0.05;
-const INSET = 0.1;
 /** The depth of a pool table's apron and how far a leg stands below it, a gondola upright's share of its depth, and a panel's setback from a cabinet's top (m). */
 const APRON = 0.3;
 const UPRIGHT_SHARE = 0.4;
@@ -30,16 +17,6 @@ const PANEL_SETBACK = 0.2;
 const PRODUCTS = [0x2f6b3a, 0xc0392b, 0xe0c040, 0x2b5ea8, 0xd98a2b] as const;
 /** A gondola's product bands stop this far (m) short of both ends of their upright: end faces flush with it fight for the depth buffer. */
 const BAND_END_CLEAR = 0.005;
-
-/** A box of size (sx, sy, sz) centred at (x, z) with its base at `y0`. */
-const part = (sx: number, sy: number, sz: number, x: number, y0: number, z: number): THREE.BufferGeometry => brick(sx, sy, sz, x, y0 + sy / 2, z);
-
-/** A vertical cylinder at (x, z) from `y0` to `y1`. */
-function post(radiusTop: number, radiusBottom: number, y0: number, y1: number, x = 0, z = 0): THREE.BufferGeometry {
-  return cyl(radiusTop, radiusBottom, y0, y1, 10).translate(x, 0, z);
-}
-
-type Maker = (piece: Furnishing, look: Look, kind: InteriorKind, out: Parts) => void;
 
 const counter: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, piece.height - TRIM, piece.width, 0, 0, 0), look.wood], [part(piece.depth + TRIM, 0.05, piece.width + TRIM, 0.03, piece.height - TRIM, 0), look.accent]);
@@ -248,6 +225,7 @@ const MAKERS: Record<FurnishingKind, Maker> = {
   lamp,
   screen,
   blackboard,
+  ...SHOP_MAKERS,
 };
 
 /** One furnishing's pieces in its own frame. */

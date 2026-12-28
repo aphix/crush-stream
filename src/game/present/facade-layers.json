@@ -283,5 +283,33 @@
       0.066,
       0.059
     ]
+  },
+  "storefront": {
+    "bays": 2,
+    "layers": 3,
+    "metres": {
+      "cornice": 1.12,
+      "floor": 3.96,
+      "ground": 4.96
+    },
+    "plain": [
+      0.52,
+      0.152
+    ],
+    "open": true
+  },
+  "garage": {
+    "bays": 2,
+    "layers": 3,
+    "metres": {
+      "cornice": 1.12,
+      "floor": 3.96,
+      "ground": 4.96
+    },
+    "plain": [
+      0.91,
+      0.949
+    ],
+    "open": true
   }
 }

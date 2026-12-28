@@ -92,6 +92,19 @@ describe("given the programme's businesses on the map", () => {
     expect(supermarkets[0]!.interior, "the supermarket's interior").toBeUndefined();
   });
 
+  /** The buildings of the programme one cannot walk into, and why. */
+  const CLOSED: Record<string, string> = {
+    "St. Brendan's Church": "no business: a church, its front blind stone",
+    "Moore Fresh Market": "its room is still to be built",
+  };
+
+  // mutation: sed -i 's/, interior: "laundry", ownHeight: true };/ };/' src/game/world/openworld/openworld-programme.ts
+  it("when each building that is nobody's home is read, then one can walk into it and is served at its counter, but for the named ones", () => {
+    const closed = businesses.filter((place) => place.host === undefined && place.interior === undefined).map((place) => place.name);
+    expect(closed.sort().join("; ")).toBe(Object.keys(CLOSED).sort().join("; "));
+    for (const place of businesses.filter((candidate) => candidate.interior !== undefined)) expect(place.counter, `${place.name}: its counter`).toBeDefined();
+  });
+
   it("when each corner store is placed on its block, then it touches the block's west or east end", () => {
     const reach = lots.geometry.blockLength / 2;
     for (const store of withInterior("store")) {
@@ -112,7 +125,7 @@ describe("given the programme's businesses on the map", () => {
         styleOf.set(place.interior, (styleOf.get(place.interior) ?? new Set()).add(place.style));
       }
     }
-    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"], school: ["office"] });
+    expect(Object.fromEntries([...styleOf].map(([interior, styles]) => [interior, [...styles]])), "style by kind of interior").toEqual({ bar: ["bar"], coffee: ["coffee"], office: ["office"], store: ["cornerstore"], school: ["office"], laundry: ["storefront"], barber: ["storefront"], pizza: ["storefront"], garage: ["garage"] });
   });
 
   it("when the homes inside the walls are read, then each is a one-lot building of its own with a rowhome interior and two stoop seats leading its seats, however many storeys it has", () => {
