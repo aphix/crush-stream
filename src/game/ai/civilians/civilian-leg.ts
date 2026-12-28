@@ -143,6 +143,12 @@ function evadeAlarm(state: CityState, resident: number, out: LegPose): void {
  * A fight holds the leg until `asideTick`: she goes back along it to where they met, then stands beside it (`asideX`, `asideZ`); from then on she walks it, coming back onto it over `ASIDE_SECONDS`.
  */
 export function legPose(state: CityState, resident: number, seconds: number, out: LegPose): boolean {
+  out.clock = seconds;
+  return legPoseAtClock(state, resident, out);
+}
+
+/** `legPose` at the crowd second in `out.clock`: for who works the time out first, which handed to a call that is not inlined is boxed. */
+export function legPoseAtClock(state: CityState, resident: number, out: LegPose): boolean {
   const { ints, floats, pathNodes, pathDistance } = state;
   const { nodeX, nodeZ } = state.map.graph;
   const intBase = resident * RESIDENT_INT_STRIDE;
@@ -150,9 +156,9 @@ export function legPose(state: CityState, resident: number, seconds: number, out
   if (count === 0) return false;
   const fought = ints[intBase + RESIDENT_INT.asideTick] !== 0;
   // Through the slot for everyone: handed over, or put back for a fighter alone, the second is boxed.
-  FOUGHT[0] = seconds;
+  FOUGHT[0] = out.clock;
   if (fought) foughtWalk(state, resident);
-  seconds = FOUGHT[0]!;
+  const seconds = FOUGHT[0]!;
   const departSeconds = ints[intBase + RESIDENT_INT.departTick]! / DECISION_HZ;
   if (seconds < departSeconds || seconds >= ints[intBase + RESIDENT_INT.arriveTick]! / DECISION_HZ) return false;
   const first = resident * MAX_PATH_NODES;

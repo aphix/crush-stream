@@ -18,15 +18,20 @@ const SCRAMBLE_SECOND = 0xc2b2ae35;
 /** Three draws of this many bits are averaged: one draw makes the ends as common as the middle. */
 const DRAW_BITS = 10;
 const DRAW_MASK = (1 << DRAW_BITS) - 1;
-const DRAWS_MOST = 3 * DRAW_MASK;
+export const DRAWS_MOST = 3 * DRAW_MASK;
 
 /** Trait `trait` (or `FRAME`) of the person with look word `look`: from the word alone, which the brain and the drawing both have. */
 export function traitOfLook(look: number, trait: number): number {
+  return traitDraws(look, trait) / DRAWS_MOST;
+}
+
+/** `traitOfLook` in whole draws, 0 to `DRAWS_MOST`: for who asks every frame, since a fraction returned from a call that is not inlined is boxed. */
+export function traitDraws(look: number, trait: number): number {
   let hash = (look & LOOK.hashMask) ^ Math.imul(trait + 1, TRAIT_SALT);
   hash = Math.imul(hash ^ (hash >>> 16), SCRAMBLE_FIRST);
   hash = Math.imul(hash ^ (hash >>> 13), SCRAMBLE_SECOND);
   hash ^= hash >>> 16;
-  return ((hash & DRAW_MASK) + ((hash >>> DRAW_BITS) & DRAW_MASK) + ((hash >>> (2 * DRAW_BITS)) & DRAW_MASK)) / DRAWS_MOST;
+  return (hash & DRAW_MASK) + ((hash >>> DRAW_BITS) & DRAW_MASK) + ((hash >>> (2 * DRAW_BITS)) & DRAW_MASK);
 }
 
 export function traitOf(state: CityState, resident: number, trait: number): number {

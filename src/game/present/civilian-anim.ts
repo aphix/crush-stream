@@ -268,15 +268,15 @@ function mirrorIndexOf(pose: ActivityPose, side: number): number {
 /** Getting into or out of a car: its roof and door post leave everyone the same way, and its door swings on the clip's own clock, so she has no amplitude, no pace and no gaze of her own. */
 export const isAtCarDoor = (activity: number): boolean => activity === ACTIVITY.carIn || activity === ACTIVITY.carOut || activity === ACTIVITY.carInLed || activity === ACTIVITY.carOutLed;
 
-/** Of the figure `poseActivity` has just posed as `pose`: where its clip has carried it from its place, and how far onto a seat it is (0 to 1), into `out`. */
-export function readCarried(pose: ActivityPose, out: { x: number; z: number; seated: number }): void {
+/** Of the figure `poseActivity` has just posed as `pose`: where its clip has carried it from its place (x, z), and how far onto a seat it is (0 to 1), into `out`. */
+export function readCarried(pose: ActivityPose, out: Float64Array): void {
   const side = channels[CHANNEL.shiftSide]!;
   const forward = channels[CHANNEL.shiftForward]!;
   const sin = Math.sin(pose.yaw);
   const cos = Math.cos(pose.yaw);
-  out.x = pose.x + side * cos + forward * sin;
-  out.z = pose.z - side * sin + forward * cos;
-  out.seated = channels[CHANNEL.seat]!;
+  out[0] = pose.x + side * cos + forward * sin;
+  out[1] = pose.z - side * sin + forward * cos;
+  out[2] = channels[CHANNEL.seat]!;
 }
 
 /** `scratch` holds the pace and the amplitude her look word gives her for activity `code`: the flinch by how jumpy she is. */
