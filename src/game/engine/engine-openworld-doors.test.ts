@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
-import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { EVERYDAY_BODIES } from "../ai/openworld-traffic/traffic-constants.ts";
 import { carPoseAtSpot, residentBody, residentCarPose, type ResidentCarPose } from "../ai/openworld-traffic/traffic-look.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
@@ -38,6 +38,7 @@ function brain() {
     ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] = resident;
     ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carPlace] = 0;
     ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carTo] = 1;
+    ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] = 0;
   }
   ints[HOUSEMATE * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] = OWNER;
   return { ints };
@@ -74,6 +75,21 @@ describe("given residents with cars parked at two doors' kerbs", () => {
         expect(car.bodyStyle, "the car's body is the owner's").toBe(residentBody(owner));
       }
     }
+  });
+
+  // mutation: sed -i 's/ out, usesFarDoor(state, resident));/ out, false);/' src/game/engine/engine-openworld-doors.ts
+  it("when a rider gets in, then she stands at the door on her seat's side: the driver's for the seat behind him, the one across for the two others", () => {
+    const riders = brain();
+    const at = makeDriverDoors(PLACES, riders, spots, groundAt, () => true);
+    const sides = [0, FLAG.seatAcross, FLAG.seatBehind, FLAG.seatAcross | FLAG.seatBehind].map((seat) => {
+      riders.ints[HOUSEMATE * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] = seat;
+      const door = blankDoor();
+      const car = blankCar();
+      expect(at(HOUSEMATE, ACTIVITY.carIn, door), "she has a door").toBe(true);
+      residentCarPose(spots, FIRST_DOOR.doorX, FIRST_DOOR.doorZ, OWNER, groundAt, car);
+      return Math.sign((door.x - car.x) * detCos(car.yaw) - (door.z - car.z) * detSin(car.yaw));
+    });
+    expect(sides, "x signs of the driver's seat, the one beside, the two behind").toEqual([DRIVER_SIDE, -DRIVER_SIDE, DRIVER_SIDE, -DRIVER_SIDE]);
   });
 
   it("when she gets in, then it is the car at the kerb it stood at before its trip; when she gets out, then the car at the kerb of the trip's end", () => {

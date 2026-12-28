@@ -10,7 +10,7 @@ import { Pedals } from "../pedals.ts";
 import { arcSpeed, brakeOver, turnRate } from "../race-ai.ts";
 import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 import type { PatrolCarPorts } from "./patrol-cars.ts";
-import { AVOID_TURN_COST, AVOID_TURNS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, PATROL_SLOTS } from "./crime-constants.ts";
+import { AVOID_TURN_COST, AVOID_TURNS, BRAKE_SECONDS, CAR_AVOID_DECEL, CAR_AVOID_GAP, CAR_AVOID_LOOK, CAR_AVOID_SWATH, CAR_LEAD_SECONDS, CAR_STOP_DECEL, HOLD_BRAKE_SPEED, PATROL_SLOTS } from "./crime-constants.ts";
 
 const PATROL_CLASS = classStats("sedan");
 const GROUND = SURFACES.asphalt;
@@ -25,8 +25,6 @@ const REACH_MIN = 8;
 const REACH_MAX = 24;
 /** A car slowed for a solid on its line still rolls this fast (m/s), so it can steer round it; a touch at a walking pace throws nobody. Tuned by feel. */
 const SOLID_CREEP = 3;
-/** He sees people this long (s) before he has to brake for them: the pedal's ramp and the car's own pace meanwhile. */
-const BRAKE_SECONDS = 0.6;
 /** A car this slow (m/s) that wants to stand still is held on the brake. */
 const STANDING_SPEED = 1;
 /** Besides straight ahead, people are looked for along the bend a turning car is in, this long (s) on, in so many steps: with one step there was a blind wedge between it and the nose. */

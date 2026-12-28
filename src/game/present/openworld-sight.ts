@@ -61,10 +61,14 @@ class SightProbe {
   halfDepth = 0;
   halfWidth = 0;
   top = 0;
+  /** `playerInside` counts nobody higher (m) than this: whoever is on the building's roof is not in it. */
+  under = Infinity;
+  /** How high (m) `seenAtProbe`'s body stands: on a roof she is seen over what hides the street. Whoever sets it puts it back to 0. */
+  feet = 0;
 }
 
 /** Where a player is: a `DeformableCar` is one, and so is the walker's torso. */
-export type SightPlayer = { readonly group: { readonly position: { readonly x: number; readonly z: number } } };
+export type SightPlayer = { readonly group: { readonly position: { readonly x: number; readonly y?: number; readonly z: number } } };
 
 /**
  * What the local eyes can see of the open world, for everything that draws or streams: in some eye's frustum and not behind a building.
@@ -116,6 +120,7 @@ export class SightField {
 
   private playerCount = 0;
   private readonly playerX = new Float64Array(MAX_PLAYERS);
+  private readonly playerY = new Float64Array(MAX_PLAYERS);
   private readonly playerZ = new Float64Array(MAX_PLAYERS);
 
   /** The clock (s): the caller sets it before `update`, since a number passed to a call that is not inlined is boxed. */
@@ -201,23 +206,27 @@ export class SightField {
     for (let player = 0; player < this.playerCount; player++) {
       const position = players[player]!.group.position;
       this.playerX[player] = position.x;
+      this.playerY[player] = position.y ?? 0;
       this.playerZ[player] = position.z;
     }
   }
 
-  /** Whether any eye sees a thing of `radius` m at (x, z): in its frustum and with some line across it clear of the buildings. No eyes read yet, or `enabled` off: everything is seen. */
-  seen(x: number, z: number, radius: number): boolean {
+  /** Whether any eye sees a thing of `radius` m at (x, z), `feet` m up: in its frustum and with some line across it clear of the buildings. No eyes read yet, or `enabled` off: everything is seen. */
+  seen(x: number, z: number, radius: number, feet = 0): boolean {
     const probe = this.probe;
     probe.x = x;
     probe.z = z;
     probe.radius = radius;
-    return this.seenAtProbe();
+    probe.feet = feet;
+    const seen = this.seenAtProbe();
+    probe.feet = 0;
+    return seen;
   }
 
   /** `seen` of the probe's `x`, `z` and `radius`: nothing is passed, so nothing is boxed. */
   seenAtProbe(): boolean {
     if (!this.enabled || this.eyeCount === 0) return true;
-    this.askAbout(this.probe.x, this.probe.z, this.probe.radius, THING_TOP_M);
+    this.askAbout(this.probe.x, this.probe.z, this.probe.radius, this.probe.feet + THING_TOP_M);
     return this.someEyeSees();
   }
 
@@ -287,6 +296,7 @@ export class SightField {
     for (let player = 0; player < this.playerCount; player++) {
       const fromX = this.playerX[player]! - probe.x;
       const fromZ = this.playerZ[player]! - probe.z;
+      if (this.playerY[player]! > probe.under) continue;
       if (Math.abs(fromX * cos - fromZ * sin) < probe.halfDepth && Math.abs(fromX * sin + fromZ * cos) < probe.halfWidth) return true;
     }
     return false;

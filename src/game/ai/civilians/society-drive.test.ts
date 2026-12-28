@@ -241,7 +241,7 @@ describe("given three of a household, one with a car", () => {
     };
     const leave = intAt(state, driver, RESIDENT_INT.driveLeaveTick);
     const park = intAt(state, driver, RESIDENT_INT.driveParkTick);
-    expect([wheelAt(leave - 1), wheelAt(leave), wheelAt(park - 1), wheelAt(park)], "at the wheel before it leaves, as it leaves, before it is parked, once it is").toEqual([-1, driver, driver, -1]);
+    expect([wheelAt(leave - 1), wheelAt(leave), wheelAt(park - 1), wheelAt(park)].join(), "at the wheel before it leaves, as it leaves, before it is parked, once it is").toBe([-1, driver, driver, -1].join());
   });
 });
 

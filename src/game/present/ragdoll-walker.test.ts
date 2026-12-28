@@ -276,6 +276,40 @@ describe("given a walker standing on a floor 4 m up", () => {
   });
 });
 
+describe("given a walker on a ladder that goes up through a closed roof 3 m up", () => {
+  const ROOF = { x0: -3, x1: 3, z0: -3, z1: 3, y0: 2.5, y1: 3 };
+  const CLIMBS = 1.3;
+  /** He is hung a little higher every frame until his feet are level with the roof, then steps off; how far (m) his torso was from where he was hung, at most. */
+  function climbThrough(): number {
+    system.setFixedBoxes([ROOF]);
+    frames(system, SETTLE_SECONDS);
+    let height = readTorso(system).y;
+    let most = 0;
+    frames(system, ROOF.y1 / CLIMBS, () => {
+      most = Math.max(most, Math.abs(readTorso(system).y - height));
+      height += CLIMBS * FRAME;
+      system.walker.hang(0, height, 0, 0);
+    });
+    system.walker.stepOff();
+    return most;
+  }
+
+  // mutation: sed -i 's/^      this.touch(doll, 0);/      void 0;/' src/game/present/ragdoll-walker.ts
+  it("when he climbs up through it, then the roof does not hold his body back: it is where he climbs all the way, for the camera and the other players follow it", () => {
+    expect(climbThrough()).toBeLessThan(0.05);
+  });
+
+  // mutation: sed -i 's/^    if (this.state === "climb") this.touch(this.doll!, this.touches);/    void 0;/' src/game/present/ragdoll-walker.ts
+  it("when he has stepped off onto it and goes limp there, then he lies on it: his body is solid again", () => {
+    climbThrough();
+    frames(system, 0.5);
+    expect(system.walker.state, "on his feet up there").toBe("stand");
+    system.walker.drop();
+    frames(system, 1.5);
+    expect(readTorso(system).y, "his torso's height, lying (m)").toBeGreaterThan(ROOF.y1);
+  });
+});
+
 describe("given a walker standing on open ground, a part of him being carried out of something", () => {
   it("when the carry runs through a 0.05 s frame and then turns back in quarter frames, then it keeps its way and moves him no more than a walk's step a frame", () => {
     const walker = system.walker;

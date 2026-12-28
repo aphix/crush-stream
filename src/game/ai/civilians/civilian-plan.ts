@@ -68,7 +68,7 @@ import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awa
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
 import { dwellTicksOf, needWeight } from "./needs.ts";
-import { BENCH_SEATS, boardTicks, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
+import { BENCH_SEATS, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
@@ -79,11 +79,11 @@ import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { placeNow } from "./civilian-leg.ts";
+import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
+import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -91,33 +91,6 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
   return state.closedUntilTick[place]! <= tick;
-}
-
-/** Whether `place` is within its opening hours at `tick`: the reading its sign shows (`fillClosedPlaces`). */
-function withinHours(state: CityState, place: number, tick: number): boolean {
-  return state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hourOfDay(tick, state.startHour)]! >= 1;
-}
-
-/** Customers leave a place over its last this many ticks open, each by her number, so they do not all come out of its door at once. */
-const CLOSING_STAGGER_TICKS = 30;
-
-/** Ticks from `tick` until `place` is outside its hours, at most `limit`: how long customer `resident` may stay in it (she leaves a little early, by her number). 0: it is shut now. */
-function ticksOpen(state: CityState, place: number, resident: number, tick: number, limit: number): number {
-  let at = tick;
-  while (at - tick < limit) {
-    if (!withinHours(state, place, at)) return at === tick ? 0 : Math.max(1, at - tick - (resident % CLOSING_STAGGER_TICKS));
-    at += TICKS_PER_GAME_HOUR - ((at + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR);
-  }
-  return limit;
-}
-
-/**
- * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
- * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
- */
-export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
-  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, arrive, ticks) : ticks;
-  return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -308,6 +281,10 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  if (state.map.places[place]!.onRowhomeRoof === true) {
+    claimSeat(state, resident, place, false);
+    return;
+  }
   if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
   if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
   // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.

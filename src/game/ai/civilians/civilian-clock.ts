@@ -31,6 +31,11 @@ export function gameHourAtMinute(minute: number, startHour: number): number {
   return (((startHour + minute / MINUTES_PER_GAME_HOUR) % HOURS_PER_GAME_DAY) + HOURS_PER_GAME_DAY) % HOURS_PER_GAME_DAY;
 }
 
+/** How many ticks of the game hour it is are over. */
+export function ticksIntoHour(tick: number, startHour: number): number {
+  return gameTickOf(tick, startHour) % TICKS_PER_GAME_HOUR;
+}
+
 export function hourOfDay(tick: number, startHour: number): number {
   return Math.floor(gameTickOf(tick, startHour) / TICKS_PER_GAME_HOUR) % HOURS_PER_GAME_DAY;
 }

@@ -2,6 +2,7 @@ import { ARREST, type ActivityName } from "../ai/civilians/civilian-activity.ts"
 import { CAR_DOOR, FAR_BACK_SEAT } from "../ai/civilians/civilian-car-door.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
+import { CLIMB } from "./civilian-anim-clips-climb.ts";
 import { DAILY_CLIPS, tableTalk } from "./civilian-anim-clips-daily.ts";
 import { armPart, BLEND, bothArms, breath, type ClipSpec, hold, IN_LAP, later, legPart, loop, only, PLANTED_THROUGHOUT, seated, SEATED_FOOT_Z, SEATED_PITCH, track, type TrackSpec, weightShift } from "./civilian-anim-tracks.ts";
 
@@ -550,6 +551,7 @@ const RECOIL: ClipSpec = {
 
 export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   ...DAILY_CLIPS,
+  climb: CLIMB,
   buy: BUY,
   door: DOOR,
   sitDown: SIT_DOWN,

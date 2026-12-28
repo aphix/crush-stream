@@ -145,6 +145,21 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     expect(knocksOf(driver), "knocks").toBe(0);
   });
 
+  // mutation: sed -i 's/ || !isOutOfCar(crowd.state, resident, this.crowdTime()) || / || /' src/game/engine/engine-openworld.ts
+  it("when she is sent after the player who hauled her out, then she goes; somebody who came out of no car does not", () => {
+    const driver = somebody();
+    const { id } = drivenBy(driver);
+    world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);
+    rig.run(1);
+    const { x, z, shown } = crowd().poses;
+    const other = shown.findIndex((drawn, who) => drawn === 1 && who !== driver);
+    expect(other, "control: somebody else is about").toBeGreaterThanOrEqual(0);
+    const goes = vi.spyOn(crowd(), "goFor").mockReturnValue(undefined);
+    for (const who of [driver, other]) world().goFor(who, x[who]!, z[who]!, 1);
+    expect(goes.mock.calls.map(([who]) => who).join(), "who goes for him").toBe(String(driver));
+    goes.mockRestore();
+  });
+
   // mutation: sed -i 's/^  if (how === OUT_HOW.fell) crowd.fellOut(resident, strike, thrownAlready);/  if (how === OUT_HOW.fell) void strike;/' src/game/engine/engine-openworld-put-out.ts
   it("when he falls out limp, then he lies by the door, run down as anyone is, and is drawn on his feet no more", () => {
     const driver = somebody();
