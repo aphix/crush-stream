@@ -82,7 +82,9 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     for (const seconds of [4.5, 5.5]) {
       const at = trip.tick / DECISION_HZ + seconds;
       const [here, there] = [readAt(trip.state, trip.driver, at), readAt(late.state, late.driver, at)];
-      expect([there.x, there.z, there.code], `${seconds} s after`).toEqual([here.x, here.z, here.code]);
+      expect(there.x, `${seconds} s after: x`).toBe(here.x);
+      expect(there.z, `${seconds} s after: z`).toBe(here.z);
+      expect(there.code, `${seconds} s after: what she does`).toBe(here.code);
     }
   });
 });

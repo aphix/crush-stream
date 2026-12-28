@@ -157,5 +157,6 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   race: act("talk"),
   school: act("sit"),
   schoolRun: act("leadChild"),
+  lift: act("idle"),
   funeral: act("mourn"),
 };

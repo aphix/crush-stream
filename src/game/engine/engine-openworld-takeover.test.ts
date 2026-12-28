@@ -2,8 +2,6 @@ import * as THREE from "three";
 import { afterEach, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import type { Nerve } from "../ai/civilians/driver-nerve.ts";
-import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
-import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { gripTold, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { DeformableCar } from "../vehicle/car.ts";
@@ -26,7 +24,6 @@ const CRUISER = 3;
 const SPACING_M = 14;
 const FRAME_S = 1 / FRAME_HZ;
 const PRESS_EVERY_S = 0.2;
-const FRONT_PASSENGER = 1;
 
 afterEach(() => setGround(null));
 
@@ -85,7 +82,8 @@ function street(nerve: Nerve, car = THEIRS) {
     }
     return answer;
   };
-  const sits = (actor: number): number[] => [seats.table.carOf(actor), seats.table.seatOf(actor)];
+  /** Where player `actor` sits, in words. */
+  const sits = (actor: number): string => (seats.table.carOf(actor) < 0 ? "nowhere" : `car ${seats.table.carOf(actor)} seat ${seats.table.seatOf(actor)}`);
   return { cars, places, city, state, seats, run, stand, press, sits };
 }
 
@@ -95,8 +93,8 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     const s = street(TIMID);
     s.stand(ME, THEIRS, DRIVER_SIDE);
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
-    expect(s.city.outs).toEqual([{ car: THEIRS, seat: SEAT_DRIVER, how: OUT_HOW.fled }]);
-    expect(s.sits(ME)).toEqual([THEIRS, SEAT_DRIVER]);
+    expect(s.city.outs.join("; ")).toBe("car 2 seat 0 fled");
+    expect(s.sits(ME)).toBe("car 2 seat 0");
   });
 
   // mutation: sed -i 's/^    if (givesUp(_nerve, this.ports.city.threat(actor))) return/    if (true) return/' src/game/engine/engine-openworld-takeover.ts
@@ -105,14 +103,14 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     s.stand(ME, THEIRS, DRIVER_SIDE);
     const first = s.seats.getIn(ME, THEIRS);
     expect(noticeOf(first), "a fight").toBe(SEATS_NOTICE.holdsOn);
-    expect(s.city.manners.at(-1), "the driver's foot").toEqual({ car: THEIRS, manner: MANNER.stands });
+    expect(s.city.manners.at(-1), "the driver's foot").toBe("car 2 stands");
     s.run(PRESS_EVERY_S);
     expect(gripTold(s.seats.getIn(ME, THEIRS)), "more of the wheel").toBeGreaterThan(gripTold(first));
-    expect(s.sits(ME), "not in it yet").toEqual([-1, -1]);
+    expect(s.sits(ME), "not in it yet").toBe("nowhere");
     s.run(PRESS_EVERY_S);
     expect(s.press(ME, THEIRS, 8), "won").toBe(SEATS_NOTICE.none);
-    expect(s.city.outs).toEqual([{ car: THEIRS, seat: SEAT_DRIVER, how: OUT_HOW.pulled }]);
-    expect(s.sits(ME)).toEqual([THEIRS, SEAT_DRIVER]);
+    expect(s.city.outs.join("; ")).toBe("car 2 seat 0 pulled");
+    expect(s.sits(ME)).toBe("car 2 seat 0");
   });
 
   // mutation: sed -i 's/^    if (far > 0) this.ports.city.shove/    if (far > 9e9) this.ports.city.shove/' src/game/engine/engine-openworld-takeover.ts
@@ -122,10 +120,10 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     s.seats.getIn(ME, THEIRS);
     s.run(3);
     expect(s.seats.grip(), "nothing left of the wheel").toBe(0);
-    expect(s.city.shoved).toEqual([ME]);
-    expect(s.city.manners.at(-1)).toEqual({ car: THEIRS, manner: MANNER.bolts });
+    expect(s.city.shoved.join(), "who was shoved").toBe("0");
+    expect(s.city.manners.at(-1)).toBe("car 2 bolts");
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.locked);
-    expect(s.city.outs, "nobody came out").toEqual([]);
+    expect(s.city.outs.length, "who came out").toBe(0);
   });
 
   // mutation: sed -i 's/fearOf(nerve) + (threat ? THREAT : 0) > GIVES_UP/fearOf(nerve) > GIVES_UP/' src/game/ai/civilians/driver-nerve.ts
@@ -134,7 +132,7 @@ describe("given somebody at the wheel of a standing car, and a player at his doo
     s.city.threats.add(ME);
     s.stand(ME, THEIRS, DRIVER_SIDE);
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
-    expect(s.city.outs[0]!.how).toBe(OUT_HOW.fled);
+    expect(s.city.outs[0]).toBe("car 2 seat 0 fled");
   });
 
   // mutation: sed -i 's/(driven ? DRIVEN_MAX_SPEED : ENTER_MAX_SPEED)/ENTER_MAX_SPEED/' src/game/engine/engine-openworld-seats.ts
@@ -152,11 +150,11 @@ describe("given a driver who has been hauled out", () => {
     const s = street(ANGRY);
     s.stand(ME, THEIRS, DRIVER_SIDE);
     s.press(ME, THEIRS, 30, 0.1);
-    expect(s.city.outs[0]!.how, "control: hauled out").toBe(OUT_HOW.pulled);
-    expect(s.city.crimes, "nobody has called yet").toEqual([]);
+    expect(s.city.outs[0], "control: hauled out").toBe("car 2 seat 0 pulled");
+    expect(s.city.crimes.length, "calls so far").toBe(0);
     s.run(12);
-    expect(s.city.wentFor).toEqual([THEIRS + 100]);
-    expect(s.city.crimes).toEqual([{ actor: ME, car: THEIRS }]);
+    expect(s.city.wentFor.join(), "who went for him").toBe("102");
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 2");
   });
 
   // mutation: sed -i 's/city.copSees(at.x, at.z) ? now : //' src/game/engine/engine-openworld-takeover.ts
@@ -166,7 +164,7 @@ describe("given a driver who has been hauled out", () => {
     s.stand(ME, THEIRS, DRIVER_SIDE);
     s.seats.getIn(ME, THEIRS);
     s.run(0.1);
-    expect(s.city.crimes).toEqual([{ actor: ME, car: THEIRS }]);
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 2");
   });
 });
 
@@ -176,9 +174,9 @@ describe("given a player at another door of a car somebody drives", () => {
     const s = street(CALM);
     s.stand(ME, THEIRS, -DRIVER_SIDE);
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
-    expect(s.sits(ME)).toEqual([THEIRS, FRONT_PASSENGER]);
+    expect(s.sits(ME)).toBe("car 2 seat 1");
     s.run(20);
-    expect([s.city.outs, s.city.manners], "nobody out, nobody told to stop").toEqual([[], []]);
+    expect(s.city.outs.length + s.city.manners.length, "nobody out, nobody told to stop").toBe(0);
     expect(s.seats.isRidden(THEIRS), "the traffic drives it on").toBe(true);
   });
 
@@ -188,11 +186,11 @@ describe("given a player at another door of a car somebody drives", () => {
     s.stand(ME, THEIRS, -DRIVER_SIDE);
     s.seats.getIn(ME, THEIRS);
     s.run(3);
-    expect(s.city.outs).toEqual([{ car: THEIRS, seat: SEAT_DRIVER, how: OUT_HOW.fled }]);
+    expect(s.city.outs.join("; ")).toBe("car 2 seat 0 fled");
     s.places.delete(ME);
     s.state.gas = 1;
     s.run(0.1);
-    expect(s.sits(ME)).toEqual([THEIRS, SEAT_DRIVER]);
+    expect(s.sits(ME)).toBe("car 2 seat 0");
   });
 
   // mutation: sed -i 's/^    if (company === COMPANY.sendsOut) this.sendsOut(car);/    if (company === 9) this.sendsOut(car);/' src/game/engine/engine-openworld-takeover.ts
@@ -200,12 +198,12 @@ describe("given a player at another door of a car somebody drives", () => {
     const s = street(ANGRY);
     s.stand(ME, THEIRS, -DRIVER_SIDE);
     s.seats.getIn(ME, THEIRS);
-    expect(s.city.manners.at(-1)).toEqual({ car: THEIRS, manner: MANNER.stands });
+    expect(s.city.manners.at(-1)).toBe("car 2 stands");
     s.places.delete(ME);
     expect(s.seats.getOut(ME), "out by his own door").toBe(SEATS_NOTICE.none);
     s.run(0.1);
-    expect(s.city.manners.at(-1)).toEqual({ car: THEIRS, manner: MANNER.usual });
-    expect(s.city.outs).toEqual([]);
+    expect(s.city.manners.at(-1)).toBe("car 2 usual");
+    expect(s.city.outs.length, "who came out").toBe(0);
   });
 
   // mutation: sed -i 's/^    if (this.ports.city.driven(car) ? !pressed : now/    if (now/' src/game/engine/engine-openworld-seats.ts
@@ -221,9 +219,9 @@ describe("given a player at another door of a car somebody drives", () => {
       s.state.gas = 0;
       s.run(0.1);
     }
-    expect(s.city.manners[0], "two at one wheel").toEqual({ car: THEIRS, manner: MANNER.fought });
+    expect(s.city.manners[0], "two at one wheel").toBe("car 2 fought");
     expect(grabs, "presses").toBeLessThan(12);
-    expect(s.city.outs).toEqual([{ car: THEIRS, seat: SEAT_DRIVER, how: OUT_HOW.pulled }]);
+    expect(s.city.outs.join("; ")).toBe("car 2 seat 0 pulled");
   });
 
   // mutation: sed -i 's/^      this.takeovers.letOut(index);/      void index;/' src/game/engine/engine-openworld-seats.ts
@@ -234,7 +232,7 @@ describe("given a player at another door of a car somebody drives", () => {
     s.places.delete(ME);
     s.cars[THEIRS]!.velocity.set(0, 0, 9);
     expect(s.seats.getOut(ME)).toBe(SEATS_NOTICE.stopping);
-    expect(s.city.manners.at(-1)).toEqual({ car: THEIRS, manner: MANNER.stands });
+    expect(s.city.manners.at(-1)).toBe("car 2 stands");
     s.cars[THEIRS]!.velocity.set(0, 0, 0);
     expect(s.seats.getOut(ME)).toBe(SEATS_NOTICE.none);
   });
@@ -267,8 +265,8 @@ describe("given a driver who sees somebody make for his door", () => {
 
   // mutation: sed -i 's/^      if (wary === WARY.leaves) this.driveOff(car);/      if (wary === WARY.leaves) continue;/' src/game/engine/engine-openworld-takeover.ts
   it("when he is a daring one, then he is off, whatever the light says; a calm one stays as he is", () => {
-    expect(comesUp(DARING).city.manners).toEqual([{ car: THEIRS, manner: MANNER.bolts }]);
-    expect(comesUp(CALM).city.manners).toEqual([]);
+    expect(comesUp(DARING).city.manners.join("; ")).toBe("car 2 bolts");
+    expect(comesUp(CALM).city.manners.length, "told anything").toBe(0);
   });
 });
 
@@ -278,7 +276,7 @@ describe("given a cruiser with a cop at its wheel", () => {
     const s = street(CALM, CRUISER);
     s.stand(ME, CRUISER, -DRIVER_SIDE);
     expect(s.seats.getIn(ME, CRUISER)).toBe(SEATS_NOTICE.none);
-    expect(s.city.crimes).toEqual([{ actor: ME, car: CRUISER }]);
+    expect(s.city.crimes.join("; ")).toBe("player 0 car 3");
   });
 });
 
@@ -291,9 +289,9 @@ describe("given two players at one car somebody drives", () => {
     s.seats.getIn(GUEST, THEIRS);
     expect(s.seats.grip(), "the host's own hold").toBe(0);
     expect(s.press(GUEST, THEIRS, 12)).toBe(SEATS_NOTICE.none);
-    expect(s.sits(GUEST)).toEqual([THEIRS, SEAT_DRIVER]);
+    expect(s.sits(GUEST)).toBe("car 2 seat 0");
     expect(s.seats.getIn(ME, THEIRS)).toBe(SEATS_NOTICE.none);
-    expect(s.sits(ME)).toEqual([THEIRS, FRONT_PASSENGER]);
+    expect(s.sits(ME)).toBe("car 2 seat 1");
     expect(s.seats.isRidden(THEIRS), "a player drives it").toBe(false);
   });
 });
@@ -308,7 +306,8 @@ describe("given a player on foot by the city's cars", () => {
       const { x, y, z } = s.places.get(ME)!;
       return s.seats.pick(new THREE.Vector3(x, y, z), pick) ? pick.entry : -1;
     };
-    expect([at(DRIVER_SIDE), at(-DRIVER_SIDE)]).toEqual([ENTRY.pull, ENTRY.ride]);
+    expect(at(DRIVER_SIDE), "at the driver's door").toBe(ENTRY.pull);
+    expect(at(-DRIVER_SIDE), "at the other one").toBe(ENTRY.ride);
     s.cars[THEIRS]!.velocity.set(0, 0, 6);
     expect(at(DRIVER_SIDE), "traffic going by").toBe(-1);
   });

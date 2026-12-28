@@ -108,15 +108,17 @@ export const PURPOSES = {
   // CityServices
   sweep: { about: "sweeps the streets, a job", label: "sweeping the street", log: "swept the street to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#sweepOn"] },
   // NightLife
-  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
-  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
-  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
-  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}breakUp`] },
+  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
+  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
+  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
+  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}breakUp`] },
   race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}callItANight`] },
   // LifeCycle
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
-  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
+  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
   funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
+  // Riders
+  lift: { about: "gives friends a lift home", label: "a lift home for friends", log: "gave a friend a lift to", mood: M.happy, outdoor: true, drive: true, crime: C.none, launch: ["ai/civilians/society-lifts.ts#driveOn"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -219,6 +221,8 @@ export const EVENT_KINDS = {
   // Hands
   outOfCar: { about: "someone was put out of a car, or left it in the road", remark: "someone being pulled out of a car", brain: ["ai/civilians/society-out-of-car.ts#applyOutOfCar", `${ALARM}alarmAt`] },
   outWay: { about: "the walk node someone out of a car makes for", remark: null, brain: SECOND_PARTY },
+  // PeopleMotion
+  shotInCar: { about: "how somebody in a car who was shot at is: well, ducked, fleeing or slumped", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

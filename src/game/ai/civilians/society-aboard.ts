@@ -1,15 +1,16 @@
-import { MAX_SEATS, SEAT_DRIVER } from "../../vehicle/car-seats.ts";
+import { MAX_SEATS } from "../../vehicle/car-seats.ts";
 import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
+import { carSeatOf, getOutTick, satTick } from "./society-cars.ts";
 
 const NOBODY = -1;
 
-/** Whether `resident` sits in a resident's car at `tick`: from the tick it leaves with her to the tick it is parked. */
+/** Whether `resident` sits in a resident's car at `tick`: from when she has got in to when she starts getting out. */
 function isAboard(state: CityState, resident: number, tick: number): boolean {
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.carOwner] === NO_PLACE || ints[base + RESIDENT_INT.alive] === 0) return false;
-  return tick >= ints[base + RESIDENT_INT.driveLeaveTick]! && tick < ints[base + RESIDENT_INT.driveParkTick]! && !isOffStreet(state, resident, tick) && tick >= state.outOfCars.untilTick[resident]!;
+  return tick >= satTick(state, resident) && tick < getOutTick(state, resident) && !isOffStreet(state, resident, tick) && tick >= state.outOfCars.untilTick[resident]!;
 }
 
 /** Who sits in which seat of whose car, read from the rows: the same on every machine, whether the car itself is there to be seen or not. */
@@ -28,7 +29,7 @@ export class CarsAboard {
     const { state, inSeat } = this;
     inSeat.fill(NOBODY);
     for (let resident = 0; resident < state.capacity; resident++) {
-      if (isAboard(state, resident, tick)) inSeat[state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner]! * MAX_SEATS + SEAT_DRIVER] = resident;
+      if (isAboard(state, resident, tick)) inSeat[state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner]! * MAX_SEATS + carSeatOf(state, resident)] = resident;
     }
   }
 

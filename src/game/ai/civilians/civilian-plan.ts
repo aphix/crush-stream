@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { PLACE_KIND, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
@@ -66,7 +67,7 @@ import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awa
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
 import { dwellTicksOf, needWeight } from "./needs.ts";
-import { carStandsAt, chooseCar, clearDriveLeg, planCarPath, reserveCar, walkMetres } from "./society-cars.ts";
+import { BENCH_SEATS, boardTicks, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
@@ -175,12 +176,10 @@ function arrivalAtWork(state: CityState, resident: number, from: number, tick: n
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   // The way `planLeg` will find (0 where there is none: it plans no leg either). A multiple of the straight line took a commute along one street for too long, and they stood at a shut door.
   const metres = Math.max(0, walkMetres(state, from, work, state.fear, isNight(hourOfDay(tick, state.startHour)) ? NIGHT_FEAR_WEIGHT : 1));
-  const owner = chooseCar(state, resident, from, NEED.work, metres, tick);
-  if (owner === NO_PLACE) return tick + ticksOf(metres / pace);
-  // The drive goes round no feared corner, this does: with up to eight wrecks about, still nobody was at the door too early for it.
-  const toCar = distanceBetween(state, from, carStandsAt(state, owner, tick));
-  return tick + ticksOf(toCar / pace + metres / DRIVE_SPEED) + CAR_IN_TICKS + PARK_TICKS + CAR_OUT_TICKS;
+  const owner = chooseCar(state, resident, from, work, NEED.work, metres, tick);
+  return tick + (owner === NO_PLACE ? ticksOf(metres / pace) : driveTicks(state, from, owner, metres, pace, tick));
 }
+
 
 /** Whether `resident` may set out from `from` for their work at `tick`: a job they are not laid off from, its place not wrecked, and a shift's least time left on arrival. */
 function canStartShift(state: CityState, resident: number, from: number, tick: number): boolean {
@@ -423,37 +422,55 @@ function ticksOf(seconds: number): number {
   return Math.ceil(seconds * DECISION_HZ);
 }
 
-/** Where a trip by car puts the ticks: the driver walks to the car at their own pace, gets in (a clip), drives and parks, gets out (a clip), then walks in; the leg's ticks and the car's are written here. Returns the leg's length in ticks. */
+/** Where a trip by car puts the ticks: the driver walks to the car at the leg's pace, gets in (a clip, or two in turn), drives and parks, gets out as they got in, then walks in; the leg's ticks and the car's are written here. Returns the leg's length in ticks. */
 function timeCarLeg(state: CityState, resident: number, tick: number, owner: number, stand: number, destination: number, metres: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const first = resident * MAX_PATH_NODES;
-  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
+  const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.speed]!;
   const toCar = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveFirst]!]!;
   const toKerb = state.pathDistance[first + state.ints[base + RESIDENT_INT.driveLast]!]!;
-  const leaveTick = tick + ticksOf(toCar / pace) + CAR_IN_TICKS;
+  const leaveTick = tick + ticksOf(toCar / pace) + boardTicks(state, resident, CAR_IN_TICKS);
   const parkTick = leaveTick + ticksOf((toKerb - toCar) / DRIVE_SPEED) + PARK_TICKS;
   reserveCar(state, resident, owner, stand, destination, leaveTick, parkTick);
-  return Math.max(1, parkTick + CAR_OUT_TICKS + ticksOf((metres - toKerb) / pace) - tick);
+  return Math.max(1, parkTick + boardTicks(state, resident, CAR_OUT_TICKS) + ticksOf((metres - toKerb) / pace) - tick);
 }
 
-/** People who walk together: the tick they are all at the door, the pace (m/s) they keep, and whose waits at the lights they take (-1: her own). */
-export type Company = { start: number; pace: number; lead: number; from?: number };
+/** The rear seat across from the driver's side: a child gets in there by the kerb, and nobody waits for her at a door. */
+export const CHILD_SEAT = 3;
 
-const handInHand: Company = { start: 0, pace: 0, lead: -1 };
+/**
+ * People who go together: the tick they are all at the door, the pace (m/s) they keep, and whose way and waits at the lights they take (-1: her own). Whoever leads takes the car of `owner` (-1: with a `child` along the one that
+ * suits, if any; else on foot), in which two `turns` at a door; whoever goes with a leader who drives has seat `seat` in it. `from`: the walk node she sets out from, when it is no door.
+ */
+export type Company = { start: number; pace: number; lead: number; owner: number; seat: number; turns: boolean; child: boolean; from?: number };
+
+/** Company on foot. */
+export const onFoot = (): Company => ({ start: 0, pace: 0, lead: -1, owner: NO_PLACE, seat: 0, turns: false, child: false });
+
+const handInHand: Company = { ...onFoot(), seat: CHILD_SEAT, child: true };
 
 /** `resident` with the small `child` she takes along from `tick` on (`Duties.bringAlong`, once her leg is planned): no faster than the child. Null for `NO_PLACE`, nobody. */
 export function withChild(state: CityState, resident: number, child: number, tick: number): Company | null {
   if (child === NO_PLACE) return null;
+  handInHand.turns = false;
+  handInHand.child = true;
   handInHand.start = Math.max(doorTick(state, resident, tick), doorTick(state, child, tick));
   handInHand.pace = paceWith(state, child, tick, state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!);
   return handInHand;
+}
+
+/** The owner of the car `resident` takes from `current` to `destination`, `metres` away: with company the one they agreed on, or one with a bench for a child; none, she walks. */
+function carFor(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, company: Company | null): number {
+  if (company !== null && (company.owner !== NO_PLACE || !company.child)) return company.owner;
+  // Whoever fetches a child from school has her along on the way back.
+  return chooseCar(state, resident, current, destination, purpose, metres, tick, company === null && purpose !== PURPOSE.schoolRun ? 1 : BENCH_SEATS);
 }
 
 /**
  * Plans the walk from where resident `resident` dwells to `destination` and a stay there, by car when one of the household's is free and within a short walk and the trip is long (`chooseCar`): the walk to the car,
  * the drive, the walk in, all one leg of the path. False (nothing written) when no walk of the allowed length exists. The needs it keeps are `state.scratchNeeds`.
  * A `customer`'s stay ends when the place shuts; one who reaches it shut finds the door closed: no seat, no dwell, she decides again there.
- * With `company` she sets off when they all do, at their pace, and waits at the lights where whoever leads does.
+ * With `company` she sets off when they all do, at their pace, and waits at the lights where whoever leads does, or rides in her car.
  */
 export function planLeg(state: CityState, resident: number, tick: number, destination: number, purpose: number, dwellTicks: number, customer = false, company: Company | null = null): boolean {
   const base = resident * RESIDENT_INT_STRIDE;
@@ -461,9 +478,10 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const current = placeNow(state, resident, tick);
   const hour = hourOfDay(tick, state.startHour);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
-  // From a node of the street (`Company.from`) she is in no room to walk out of.
+  // Whoever rides in the leader's car goes her way: nothing to look up. From a node of the street (`Company.from`) she is in no room to walk out of.
+  const rides = company !== null && company.lead >= 0 && intAt(state, company.lead, RESIDENT_INT.carOwner) !== NO_PLACE;
   const street = company?.from;
-  const count = state.finder.find(street ?? state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
+  const count = rides ? 1 : state.finder.find(street ?? state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
   if (count === 0) return false;
   const fromFight = leavesFight(state, resident, tick);
   // Still walking out of a room (a reaction re-plans her): that walk goes on to the door, and the new leg sets off from it.
@@ -473,19 +491,21 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   state.ints[base + RESIDENT_INT.pathCount] = count;
   let metres = measurePath(state, resident);
   clearDriveLeg(state, resident);
-  const owner = company === null ? chooseCar(state, resident, current, purpose, metres, tick) : NO_PLACE;
+  const owner = rides ? NO_PLACE : carFor(state, resident, current, destination, purpose, metres, tick, company);
   const stand = owner === NO_PLACE ? NO_PLACE : carStandsAt(state, owner, tick);
   const byCar = owner !== NO_PLACE && planCarPath(state, resident, current, stand, destination, fearWeight);
   if (byCar) metres = measurePath(state, resident);
+  if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
+  if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
   state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * (purpose === PURPOSE.flee || purpose === PURPOSE.race ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : 1);
   clearWaits(state, resident);
-  // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together walk.
+  // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together do not take it.
   const ready = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);
   const byBus = company === null && !byCar && planBus(state, resident, ready, ready === tick, current, destination, purpose, metres, fearWeight);
-  const start = byBus ? busTrip.start : company === null ? ready : Math.max(ready, company.start);
-  const waits = byCar || byBus ? 0 : company !== null && company.lead >= 0 ? takeWaits(state, resident, company.lead) : planWaits(state, resident, start);
-  const legTicks = byBus ? busTrip.ticks : byCar ? timeCarLeg(state, resident, start, owner, stand, destination, metres) : Math.max(1, ticksOf(metres / state.floats[floatBase + RESIDENT_FLOAT.speed]!)) + waits;
+  const start = byBus ? busTrip.start : rides ? carRide.start : company === null ? ready : Math.max(ready, company.start);
+  const waits = byCar || byBus || rides ? 0 : company !== null && company.lead >= 0 ? takeWaits(state, resident, company.lead) : planWaits(state, resident, start);
+  const legTicks = byBus ? busTrip.ticks : rides ? carRide.ticks : byCar ? timeCarLeg(state, resident, start, owner, stand, destination, metres) : Math.max(1, ticksOf(metres / state.floats[floatBase + RESIDENT_FLOAT.speed]!)) + waits;
   const arrive = start + legTicks;
   const stay = stayOnArrival(state, resident, destination, arrive, Math.max(1, dwellTicks), customer);
   // A leg from a door she found shut (a stay of 0) or stood outside at is not drawn coming out of it.

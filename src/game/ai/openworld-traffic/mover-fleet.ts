@@ -9,6 +9,7 @@ import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-cla
 import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
+import { ShotWheels, WHEEL } from "./shot-wheel.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { residentBody, residentColour } from "./traffic-look.ts";
 import { heldByHuman, spotBlocked, spotUnseen, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
@@ -98,6 +99,8 @@ export class MoverFleet {
   /** The engine id of the patrol car chasing a slot's car (-1: none), and whether the car has noticed it and runs. */
   private readonly chaser: Int16Array;
   private readonly fleeing: Uint8Array;
+  /** Who has the wheel of a slot's car once its driver has been shot at. */
+  private readonly wheels: ShotWheels;
   /** The paint a slot's car stands in (sRGB, `NO_COLOUR`: its own): a resident's car wears his. */
   private readonly colour: Int32Array;
   private readonly wreckedFor: Float64Array;
@@ -140,6 +143,7 @@ export class MoverFleet {
     this.waitsFrom = new Float64Array(size);
     this.chaser = new Int16Array(size).fill(-1);
     this.fleeing = new Uint8Array(size);
+    this.wheels = new ShotWheels(size);
     this.colour = new Int32Array(size).fill(NO_COLOUR);
     this.wreckedFor = new Float64Array(size);
     this.hookedFor = new Float64Array(size);
@@ -193,15 +197,19 @@ export class MoverFleet {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || heldByHuman(this.context, id)) return null;
     const manner = this.seconds < this.mannerUntil[slot]! ? this.manner[slot]! : MANNER.usual;
-    if (manner === MANNER.stands) return FOOT_DOWN;
+    // One shot at the wheel has no foot to put down.
+    if (manner === MANNER.stands && !this.wheels.isAdrift(slot)) return FOOT_DOWN;
     const snaps = this.context.snaps;
     const handle = this.handles[slot]!;
+    const scared = this.wheels.mode[slot] === WHEEL.flee;
     if (this.leaves[slot]! >= 0) {
-      if (!handle.onCall && !this.wayClear(slot)) return null;
+      if (this.wheels.holds(slot) || (!handle.onCall && !scared && !this.wayClear(slot))) return null;
       this.quitSpace(slot);
     }
-    if (handle.driver !== null) return handle.driver(snaps[id]!, snaps, dt);
-    const input = this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null);
+    if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
+    const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
+    const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
+    if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
     if (manner === MANNER.fought) {
       input.steer = Math.max(-1, Math.min(1, input.steer + FOUGHT_STEER * detSin(FOUGHT_RATE * this.seconds)));
       input.throttle *= FOUGHT_GAS;
@@ -215,6 +223,16 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size) return;
     this.manner[slot] = manner;
     this.mannerUntil[slot] = this.seconds + seconds;
+  }
+
+  /** Has car `id` driven as `wheel` (`WHEEL`) says after a shot from (x, z), until it is told otherwise; false when it is not on a trip. */
+  takeWheel(id: number, wheel: number, x: number, z: number): boolean {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving) return false;
+    const was = this.wheels.mode[slot];
+    this.wheels.take(slot, wheel, x, z, this.seconds);
+    if (wheel === WHEEL.flee && was !== wheel) this.planRun(slot, this.context.snaps[id]!, this.wheels.from[slot]!);
+    return true;
   }
 
   /**
@@ -397,6 +415,12 @@ export class MoverFleet {
       }
       if (state === MOVER.parked) return;
     } else if (state !== MOVER.free && this.hookedFor[slot]! > 0 && this.leftAstray(slot, car)) return;
+    // Somebody lies hurt in it, or keeps his head down: it stands where it came to rest, for him to be got out of it.
+    if (state === MOVER.driving && this.wheels.holds(slot)) {
+      this.wreckedFor[slot] = 0;
+      this.stillFor[slot] = 0;
+      return;
+    }
     if (state === MOVER.free) this.fill(slot, car, id);
     else if (state === MOVER.parked) this.tendParked(slot, car, passDt);
     else this.tendDriving(slot, car, passDt);
@@ -501,7 +525,9 @@ export class MoverFleet {
       return;
     }
     // A car that stands at a light cannot be passed into a turn: one about to turn there goes straight on round it, and on to where it was going.
-    if (this.chaser[slot]! >= 0) this.tendChased(slot);
+    if (this.wheels.mode[slot] === WHEEL.flee) {
+      if (this.driver.remaining(id, this.routes[slot]!) < FLEE_REPLAN_METRES) this.planRun(slot, this.context.snaps[id]!, this.wheels.from[slot]!);
+    } else if (this.chaser[slot]! >= 0) this.tendChased(slot);
     else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     if (this.seconds > this.dueAt[slot]! && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
@@ -520,6 +546,7 @@ export class MoverFleet {
   /** The car has come to its space: parked, held by whose it is, and a resident's car is his for his next drive. */
   private park(slot: number): void {
     this.state[slot] = MOVER.parked;
+    this.wheels.reset(slot);
     this.dueAt[slot] = Infinity;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
@@ -669,6 +696,7 @@ export class MoverFleet {
   /** Lets go of the space a slot holds (parked in it, waiting to leave it, or on the way to it) and of what the slot's owner had. */
   private release(slot: number): void {
     this.quitSpace(slot);
+    this.wheels.reset(slot);
     const { taken, standing, residentSpot } = this.context;
     const spot = this.spot[slot]!;
     if (spot >= 0) {

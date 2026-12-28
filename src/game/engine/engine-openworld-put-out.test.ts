@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
@@ -151,13 +151,26 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     expect(world().canEnter(id), "free to take").toBe(true);
   });
 
-  it("when a driver who is none of the city's is hauled out, then a figure of him is thrown and the car is nobody's; an empty car gives nobody", () => {
+  it("when a driver on duty, who is none of the city's rows, is hauled out, then a figure of him is thrown and the car is nobody's; an empty car gives nobody", () => {
     const { id } = drivenBy(-1);
+    const onDuty = vi.spyOn(traffic(), "isOnDuty").mockReturnValue(true);
     const before = figures();
     expect(world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled)).toBe(-1);
     expect(figures(), "figures").toBe(before + 1);
     expect(world().canEnter(id), "free to take").toBe(true);
     expect(world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled)).toBe(-1);
     expect(figures(), "no second one").toBe(before + 1);
+    onDuty.mockRestore();
+  });
+
+  // mutation: sed -i 's/^  const resident = named >= 0 || traffic.isOnDuty(carIndex) ? named : standIn(crowd, carIndex);/  const resident = named;/' src/game/engine/engine-openworld-put-out.ts
+  it("when the driver of a car of nobody's is hauled out, then he is one of the city's grown-ups, who gets up and walks away", () => {
+    const { id, door } = drivenBy(-1);
+    const driver = world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);
+    expect(driver, "a resident").toBeGreaterThanOrEqual(0);
+    expect(ageOf(crowd().state, driver, 0), "his age").toBeGreaterThanOrEqual(GROWN_UP);
+    expect(fromDoor(door, driver), "from the door (m)").toBeLessThan(0.1);
+    rig.run(9);
+    expect(fromDoor(door, driver), "gone from the door (m)").toBeGreaterThan(2.5);
   });
 });

@@ -1,16 +1,16 @@
 import { noteEvent } from "./civilian-body.ts";
 import { FLAG, FLEE_INSIDE_MINUTES, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, NEED, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { type Company, endFight, planLeg, stayPut } from "./civilian-plan.ts";
+import { type Company, endFight, onFoot, planLeg, stayPut } from "./civilian-plan.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import type { CityState } from "./civilian-state.ts";
 import { OUT_HOW } from "./out-of-car.ts";
-import { dropCarLeg } from "./society-cars.ts";
+import { leaveCar } from "./society-outage.ts";
 
 /** One whose nerves are over this runs home from it; a calmer one walks on to where she was driving. */
 const SHAKEN = 0.5;
 
-const fromTheCar: Company = { start: 0, pace: 0, lead: -1, from: 0 };
+const fromTheCar: Company = { ...onFoot(), from: 0 };
 
 /** `resident` came out of the car she sat in (`EVENT_KIND.outOfCar`): the drive is over for her, and from the walk node she has got to she goes on, on foot: home at a run, or to where she was going. */
 export function applyOutOfCar(state: CityState, resident: number, tick: number): void {
@@ -19,7 +19,7 @@ export function applyOutOfCar(state: CityState, resident: number, tick: number):
   const how = state.outOfCars.how[resident]!;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return;
   endFight(state, resident);
-  dropCarLeg(state, resident, tick);
+  leaveCar(state, resident, tick);
   // One who fell out is run down as anyone (`knockResident`): that event is the next.
   if (how === OUT_HOW.fell) return;
   const bound = ints[base + RESIDENT_INT.place]!;

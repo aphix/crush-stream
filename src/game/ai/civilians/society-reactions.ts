@@ -56,7 +56,7 @@ import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { fightEndTick } from "./society-activity.ts";
-import { dropCarLeg } from "./society-cars.ts";
+import { leaveCar } from "./society-outage.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -460,7 +460,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   settleBody(state, resident, struck);
   workOutNeeds(state, resident, struck);
   releaseSeat(state, resident);
-  dropCarLeg(state, resident, struck);
+  leaveCar(state, resident, struck);
   endFight(state, resident);
   clearCues(state, resident);
   ints[base + RESIDENT_INT.fromPlace] = held;

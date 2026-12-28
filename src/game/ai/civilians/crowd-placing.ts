@@ -1,3 +1,4 @@
+import { usesFarDoor } from "./society-cars.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, isSittingOrRising } from "./civilian-activity.ts";
 import { OLDEST_DRAWN, STATURE_OF_AGE } from "./civilian-ages.ts";
@@ -93,6 +94,7 @@ export class CrowdPlacing {
         feetY[resident] = door.feetY;
         surfaceY[resident] = door.surfaceY;
         poses.floorY[resident] = door.floorY;
+        poses.farDoor[resident] = usesFarDoor(state, resident) ? 1 : 0;
       } else if (reading.placed) {
         brainX[resident] = reading.x;
         brainZ[resident] = reading.z;

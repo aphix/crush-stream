@@ -159,9 +159,11 @@ describe("given a room of the open world, and a car one of the city's drives", (
     r.city.drivers.set(PARKED, CALM);
     asksAtDoor(r, 1, DRIVER_SIDE);
     r.step(90);
-    expect([r.tables[0]!.carOf(1), r.tables[0]!.takenMask(PARKED)], "his car, the car's seats players hold").toEqual([-1, 0]);
+    expect(r.tables[0]!.carOf(1), "his car").toBe(-1);
+    expect(r.tables[0]!.takenMask(PARKED), "the car's seats players hold").toBe(0);
     expect(agree(r), "the guests' copies").toBe(true);
-    expect([r.city.outs.length, r.city.shoved], "who came out, who was shoved").toEqual([0, [1]]);
+    expect(r.city.outs.length, "who came out").toBe(0);
+    expect(r.city.shoved.join(), "who was shoved").toBe("1");
     pressesAgain(r);
     expect(r.answers[0]!.at(-1)!.notice).toBe(SEATS_NOTICE.locked);
   });

@@ -29,14 +29,16 @@ export function hasTimeBeforeShift(state: CityState, person: number, tick: numbe
 }
 
 /** The grown-up who can bring small `child` somewhere from their home now, with `hours` to spare before a shift: the parent if free, else the first of the household who is; none when nobody is. */
-export function minderAtHome(state: CityState, child: number, tick: number, hours: number): number {
+export function minderAtHome(state: CityState, child: number, tick: number, hours: number, suits: (minder: number) => boolean = () => true): number {
   const home = intAt(state, child, RESIDENT_INT.home);
   const day = dayOf(tick, state.startHour);
   let first = NO_PLACE;
   for (let other = state.cast.length; other < state.capacity; other++) {
     if (!isInAt(state, other, home, tick) || ageOf(state, other, day) < ADULT_AGE || !hasTimeBeforeShift(state, other, tick, hours) || isFuneralDay(state, other, tick)) continue;
-    if (other === intAt(state, child, RESIDENT_INT.parent)) return other;
-    if (first === NO_PLACE) first = other;
+    const parent = other === intAt(state, child, RESIDENT_INT.parent);
+    if ((!parent && first !== NO_PLACE) || !suits(other)) continue;
+    if (parent) return other;
+    first = other;
   }
   return first;
 }

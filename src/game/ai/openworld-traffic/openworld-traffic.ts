@@ -247,11 +247,11 @@ export class OpenWorldTraffic {
     return true;
   }
 
-  /** Opens the driver's door of resident `resident`'s parked car `radians` (0 shuts and latches it); false when no car of his stands in view of the pool. */
-  setCarDoor(resident: number, radians: number): boolean {
+  /** Opens the driver's door of resident `resident`'s parked car, or the `far` one across from it, `radians` (0 shuts and latches it); false when no car of his stands in view of the pool. */
+  setCarDoor(resident: number, radians: number, far = false): boolean {
     const id = this.carIdOf(resident);
     if (id < 0) return false;
-    this.context.ports.openDoor(id, radians);
+    this.context.ports.openDoor(id, radians, far);
     return true;
   }
 
@@ -426,6 +426,23 @@ export class OpenWorldTraffic {
 
   inputOf(id: number, dt: number): DriveInput | null {
     return this.movers.inputOf(id, dt);
+  }
+
+  /** Has car `id` driven as `wheel` (`WHEEL`) says after a shot from (x, z); false when it is on no trip. */
+  takeWheel(id: number, wheel: number, x: number, z: number): boolean {
+    return this.movers.takeWheel(id, wheel, x, z);
+  }
+
+  /** Whether car `id` is out on duty: a cruiser, an ambulance, the bus or the rubbish truck. */
+  isOnDuty(id: number): boolean {
+    return id >= this.serviceFrom && id < this.patrolEnd;
+  }
+
+  /** Whether one of the city's own, and no player, is in `seat` of car `id`: at the wheel of any car that is not empty, or a resident in another seat. */
+  isAboard(id: number, seat: number): boolean {
+    const car = this.context.ports.cars()[id];
+    if (car === undefined || car.stored || heldByHuman(this.context, id)) return false;
+    return seat === SEAT_DRIVER ? !this.isEmptyCar(id) : this.occupantAt(id, seat) >= 0;
   }
 
   owns(id: number): boolean {

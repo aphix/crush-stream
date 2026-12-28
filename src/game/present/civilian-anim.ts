@@ -58,6 +58,8 @@ export type ActivityPose = {
   /** What is in the +x hand (`HELD`), which keeps a clip's main limbs on the other side, and how far through a use of it she is: 0 to 1 through a sip or a bite, 1 to 2 through a throw. */
   held: number;
   use: number;
+  /** She gets into or out of a car by the door across from the driver's: its clips are mirrored. */
+  farDoor: boolean;
 };
 
 const ACTIVITY_NAMES = Object.keys(ACTIVITY) as ActivityName[];
@@ -256,6 +258,7 @@ function fillBase(pose: ActivityPose, sink: PoseSink, slot: number): void {
 
 /** Which of the two mirrorings (0: main limbs on -x, 1: on +x) a clip runs in: her right for a right-sided clip, clear of what she holds or moving it, toward a partner it reacts to, else her handedness. */
 function mirrorIndexOf(pose: ActivityPose, side: number): number {
+  if (pose.farDoor && isAtCarDoor(pose.activity)) return MAIN_ON_PLUS_X;
   if (side === CLIP_SIDE.left || (pose.held !== HELD.none && side === CLIP_SIDE.held)) return MAIN_ON_PLUS_X;
   if (side === CLIP_SIDE.right || pose.held !== HELD.none) return MAIN_ON_MINUS_X;
   if (side === CLIP_SIDE.partner && pose.hasPartner && Math.abs(pose.bearing) > BEARING_DEAD_ZONE) return pose.bearing > 0 ? 1 : 0;
@@ -639,9 +642,10 @@ const FRONT_ARM = 1 - REAR_ARM;
 
 /**
  * Arm `side`'s hand to `point` of the shut `door`, carried round that door's hinge by its swing (`REACH_OPENNESS`), `REACH_WEIGHT` of the way:
- * the point in her own frame, through where she has stepped (`shift*`) and turned (`bodyYaw`).
+ * the point in her own frame, through where she has stepped (`shift*`) and turned (`bodyYaw`). At the door across, all of it mirrored: the other arm, and `along` to her other side.
  */
-function reachForDoorPoint(side: number, door: HeldDoor, point: DoorPoint): void {
+function reachForDoorPoint(near: number, door: HeldDoor, point: DoorPoint, far: boolean): void {
+  const side = far ? 1 - near : near;
   const swing = scratch[REACH_OPENNESS]! * CAR_DOOR.openRad;
   const cosine = Math.cos(swing);
   const sine = Math.sin(swing);
@@ -649,7 +653,7 @@ function reachForDoorPoint(side: number, door: HeldDoor, point: DoorPoint): void
   const fromHingeAlong = point.along - door.hinge.along;
   const swungAcross = door.hinge.across + fromHingeAcross * cosine - fromHingeAlong * sine;
   const swungAlong = door.hinge.along + fromHingeAlong * cosine + fromHingeAcross * sine;
-  const toLeft = DRIVER_SIDE * (swungAlong + CAR_DOOR.behindSeat) - channels[CHANNEL.shiftSide]!;
+  const toLeft = (far ? -DRIVER_SIDE : DRIVER_SIDE) * (swungAlong + CAR_DOOR.behindSeat) - channels[CHANNEL.shiftSide]!;
   const toCar = CAR_DOOR.outFromSeat - swungAcross - channels[CHANNEL.shiftForward]!;
   const turned = channels[CHANNEL.bodyYaw]!;
   const arm = armChannel(side, 0);
@@ -670,15 +674,15 @@ function reachForDoor(pose: ActivityPose): void {
   for (let at = 1; at < HELD_DOORS.length; at++) if (Math.abs(HELD_DOORS[at]!.seatTop - pose.surface) < Math.abs(door.seatTop - pose.surface)) door = HELD_DOORS[at]!;
   if (outsideHandle > NEGLIGIBLE_WEIGHT) {
     scratch[REACH_WEIGHT] = outsideHandle;
-    reachForDoorPoint(REAR_ARM, door, door.outsideHandle);
+    reachForDoorPoint(REAR_ARM, door, door.outsideHandle, pose.farDoor);
   }
   if (insideHandle > NEGLIGIBLE_WEIGHT) {
     scratch[REACH_WEIGHT] = insideHandle;
-    reachForDoorPoint(FRONT_ARM, door, door.insideHandle);
+    reachForDoorPoint(FRONT_ARM, door, door.insideHandle, pose.farDoor);
   }
   if (outsidePanel > NEGLIGIBLE_WEIGHT) {
     scratch[REACH_WEIGHT] = outsidePanel;
-    reachForDoorPoint(FRONT_ARM, door, door.outsidePanel);
+    reachForDoorPoint(FRONT_ARM, door, door.outsidePanel, pose.farDoor);
   }
 }
 

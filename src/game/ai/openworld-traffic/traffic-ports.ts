@@ -35,8 +35,8 @@ export type TrafficPorts = {
   place(id: number, x: number, z: number, yaw: number, colour: number | null): void;
   /** Car `id`'s light bar flashes (a car with none ignores it). */
   sirens(id: number, on: boolean): void;
-  /** Car `id`'s driver's door stands open `radians` (0: shut and latched). */
-  openDoor(id: number, radians: number): void;
+  /** Car `id`'s driver's door, or the `far` one across from it, stands open `radians` (0: shut and latched). */
+  openDoor(id: number, radians: number, far?: boolean): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
   /** Puts car `id` away: hidden, still, and not simulated. */

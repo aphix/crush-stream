@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
+import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
+import { placeNow } from "../ai/civilians/civilian-leg.ts";
+import { ageOf, isOffStreet } from "../ai/civilians/civilian-state.ts";
+import { isAsleep } from "../ai/civilians/society-awake.ts";
+import { isFreePerson } from "../ai/civilians/society-reactions.ts";
+import { hash01 } from "../kernel/scalar.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
@@ -29,6 +36,8 @@ type OutWorld = {
 };
 
 const NOBODY = -1;
+/** The age (years) from which somebody can have been driving. */
+const GROWN_UP = 18;
 /** Somebody hauled out lands with this share of what a punch that fells gives; one who falls out limp has less. */
 const HAULED_SHARE = 0.45;
 const LIMP_SHARE = 0.2;
@@ -56,11 +65,26 @@ function leaveWheel(world: OutWorld, carIndex: number, side: number): void {
   if (car.driverOut === null && car.velocity.length() > ROLLS_SPEED) car.driverOut = side === DRIVER_SIDE ? "doorL" : "doorR";
 }
 
+/** Somebody to have been at the wheel of car `carIndex`, whose driver the city's rows do not name: a grown-up at home and awake whom nobody sees, -1 for none. The search starts elsewhere for each car and each minute, so it is not always the same one. */
+function standIn(crowd: CivilianCrowd, carIndex: number): number {
+  const { state, poses } = crowd;
+  const tick = tickAt(crowd.crowdSeconds);
+  const day = dayOf(tick, state.startHour);
+  const from = Math.floor(hash01(carIndex, Math.floor(crowd.crowdSeconds / 60)) * state.capacity);
+  for (let step = 0; step < state.capacity; step++) {
+    const resident = (from + step) % state.capacity;
+    if (poses.shown[resident] === 1 || !isFreePerson(state, resident) || ageOf(state, resident, day) < GROWN_UP) continue;
+    if (placeNow(state, resident, tick) === state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] && !isOffStreet(state, resident, tick) && !isAsleep(state, resident, tick)) return resident;
+  }
+  return NOBODY;
+}
+
 /** `OpenWorldDirector.putOut` for a car nobody of the players drives. */
 export function putOut(world: OutWorld, carIndex: number, seat: number, how: number, at: { x: number; z: number } | null): number {
   const { crowd, traffic, car } = world;
-  const resident = traffic.occupantAt(carIndex, seat);
-  if (resident < 0 && (seat !== SEAT_DRIVER || traffic.isEmptyCar(carIndex))) return NOBODY;
+  const named = traffic.occupantAt(carIndex, seat);
+  if (named < 0 && (seat !== SEAT_DRIVER || traffic.isEmptyCar(carIndex))) return NOBODY;
+  const resident = named >= 0 || traffic.isOnDuty(carIndex) ? named : standIn(crowd, carIndex);
   const thrownAlready = seat === SEAT_DRIVER && car.driverOut !== null;
   const own = seatDoorSide(seat);
   const room = world.exitSide(carIndex, own, frontNeighbour(seat) >= 0);

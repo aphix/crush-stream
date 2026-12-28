@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { FRAME_HZ } from "../../kernel/constants.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { must } from "../../kernel/must.test-util.ts";
 import { wrapPi } from "../../kernel/scalar.ts";
@@ -237,7 +238,7 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(traffic.isEmptyCar(car.index), "control: driven").toBe(false);
     traffic.abandon(car.index);
     runSeconds(field, traffic, clock, 2 * TOW_SECONDS);
-    expect([traffic.isEmptyCar(car.index), field.cars[car.index]!.stored, traffic.inputOf(car.index, 1 / 60)], "empty, put away, driven by the traffic").toEqual([true, false, null]);
+    expect([traffic.isEmptyCar(car.index), field.cars[car.index]!.stored, traffic.inputOf(car.index, 1 / FRAME_HZ)], "empty, put away, driven by the traffic").toEqual([true, false, null]);
     expect(traffic.takeCar(car.index), "whose it was").toBe(RESIDENT);
   });
 
