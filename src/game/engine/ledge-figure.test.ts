@@ -77,7 +77,8 @@ describe("given another player's figure of a man who runs off a roof", () => {
     const seen = await followed(1.2, 0.8, 5);
     expect(seen.hung, "it hangs").toBe(true);
     expect(seen.furthest, "the farthest it is from where he was (m)").toBeLessThan(0.45);
-    expect([seen.state, seen.loose, seen.restood]).toEqual(["stand", NaN, 0]);
+    expect(seen.loose, "it goes loose").toBeNaN();
+    expect([seen.state, seen.restood]).toEqual(["stand", 0]);
     expect(seen.level, "what it stands on (m)").toBeCloseTo(ROOF + 0.8, 2);
   });
 

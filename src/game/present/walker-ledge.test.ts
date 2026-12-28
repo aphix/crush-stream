@@ -252,7 +252,8 @@ describe("given a man who leaves a roof with nothing before him", () => {
   it("when the ground is 2.5 m down, then he lands on his feet, staggers and stands", async () => {
     for (const jumps of [false, true]) {
       const went = leaves(await roofed(2.5), { speed: RUN_SPEED, jumps });
-      expect([went.state, went.loose], jumps ? "by a jump" : "run off").toEqual(["stand", NaN]);
+      expect(went.loose, jumps ? "by a jump" : "run off").toBeNaN();
+      expect(went.state, jumps ? "by a jump" : "run off").toBe("stand");
     }
   });
 
@@ -282,7 +283,8 @@ describe("given a man who leaves a roof with nothing before him", () => {
   // mutation: sed -i 's/ || (down > LOOSE_FROM \&\& this.fallsFree(LOOSE_AT - down))/ || down > LOOSE_FROM/' src/game/present/walker-leap.ts
   it("when another roof lies 2.4 m down on his way, then he is not loose before it, and lands on it on his feet", async () => {
     const went = leaves(await roofs(1, -2.4), { speed: RUN_SPEED });
-    expect([went.state, went.loose]).toEqual(["stand", NaN]);
+    expect(went.loose).toBeNaN();
+    expect(went.state).toBe("stand");
     expect(went.level).toBeCloseTo(ROOF - 2.4, 2);
   });
 });

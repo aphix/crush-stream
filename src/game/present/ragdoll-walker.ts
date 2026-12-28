@@ -1,6 +1,6 @@
 import type { ImpulseJoint, Ray, RigidBody, World } from "@dimforge/rapier3d-simd";
 import type { Rapier } from "../kernel/rapier.ts";
-import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
@@ -127,6 +127,95 @@ const GIMBAL_AXIS = { x: 0, y: 0, z: 1 };
 /** No axis of the gimbal is locked: only its motors act on the torso. */
 const NO_LOCKED_AXES: number = 0;
 
+/** What stands between these heights (m) over his feet he neither steps on nor meets with his chest; what is as high as his chest too, up to the last, stops him by itself. */
+const LOW_FROM = 0.49;
+const LOW_TO = 1.15;
+const CHEST_TO = 1.3;
+/** He looks this far (m) ahead for it, half his breadth (m) to either side, and again this far (m) before the end of what he saw, a sprint's room to slow. */
+const LOOK = 1.5;
+const ROOM_TO_SLOW = 0.8;
+const HALF_BREADTH = 0.15;
+/** He looks again too once he has turned by this much (rad), stands this much (m) higher or lower, or has been before a face for this long (s): it may have driven off. */
+const TURNED = 0.1;
+const STEPPED = 0.1;
+const AGAIN = 0.5;
+/** A face is read at his middle and shoulders this thinly (half, m), up to this far (m) beyond where he meets it, and as no nearer to his own way than this (cosine off square to it). */
+const SLIT = 0.02;
+const FALLS_AWAY = 0.6;
+const SQUARE_LEAST = 0.25;
+/** His torso's middle stays this far (m) off it, and he comes to it at no more than this much (m/s) per m left. */
+const OFF = 0.2;
+const SLOWS = 12;
+
+/** Keeps a walker's chest off what is too high to step on and too low to stop it (a headstone, a railing): he stops a hand before its face, or goes along it. */
+class LowSolids {
+  /** Where he last looked from (m), which way (rad), how long ago (s), and how far (m) he may go from there before he looks again. */
+  private x = 0;
+  private z = 0;
+  private level = 0;
+  private yaw = 0;
+  private age = 0;
+  private holds = 0;
+  /** How far (m) he could go on from there. */
+  private free = 0;
+  /** A face is before him: how much of his way goes along it and how much at it, and the way (x, z) out from it. */
+  private met = false;
+  private along = 0;
+  private at = 1;
+  private outX = 0;
+  private outZ = 0;
+
+  /** One frame of `dt` s of a man whose root is at (x, z), his feet on `level`, going as `loco` has it and wanting `asked` m/s: he is slowed before a face, and what takes him out from it again goes into `out` (x, z m). */
+  step(dt: number, reach: Reach, x: number, z: number, level: number, loco: Locomotion, asked: number, out: Float64Array): void {
+    out[0] = out[1] = 0;
+    if (loco.speed === 0) return;
+    this.age += dt;
+    const stale = hypot2(x - this.x, z - this.z) >= this.holds || Math.abs(level - this.level) > STEPPED || (this.met && this.age > AGAIN);
+    if (stale || Math.abs(wrapAngle(loco.yaw - this.yaw)) > TURNED) this.look(reach, x, z, loco.yaw, level);
+    if (!this.met) return;
+    const free = this.free + ((x - this.x) * this.outX + (z - this.z) * this.outZ) / this.at;
+    const goes = loco.speed * dt;
+    const most = Math.max(asked * this.along, SLOWS * free);
+    if (loco.speed > most) {
+      loco.speed = most;
+      loco.accel = Math.min(loco.accel, 0);
+    }
+    if (free >= 0) return;
+    // No faster than he walks: what comes at him moves him by its own touch.
+    const back = Math.min(goes, -free * this.at);
+    out[0] = this.outX * back;
+    out[1] = this.outZ * back;
+  }
+
+  private look(reach: Reach, x: number, z: number, yaw: number, level: number): void {
+    this.x = x;
+    this.z = z;
+    this.level = level;
+    this.yaw = yaw;
+    this.age = 0;
+    this.holds = LOOK - ROOM_TO_SLOW;
+    this.met = false;
+    const gap = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, HALF_BREADTH, LOOK);
+    if (gap >= LOOK) return;
+    // A step before it takes him up: a stair, a slope.
+    if (reach.top(x + detSin(yaw) * (gap - SLIT), z + detCos(yaw) * (gap - SLIT), level + LOW_FROM, level + STEPPED) !== NO_FLOOR) return;
+    if (reach.ahead(x, z, yaw, level + LOW_TO, level + CHEST_TO, HALF_BREADTH, gap + OFF) < gap + OFF) return;
+    const beside = gap + FALLS_AWAY;
+    const middle = reach.ahead(x, z, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    // Only a shoulder brushes it: that turns him aside by itself.
+    if (middle >= beside) return;
+    const one = reach.ahead(x + detCos(yaw) * HALF_BREADTH, z - detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    const other = reach.ahead(x - detCos(yaw) * HALF_BREADTH, z + detSin(yaw) * HALF_BREADTH, yaw, level + LOW_FROM, level + LOW_TO, SLIT, beside);
+    const turn = detAtan2((one < beside ? one : middle) - (other < beside ? other : middle), one < beside && other < beside ? 2 * HALF_BREADTH : HALF_BREADTH);
+    this.met = true;
+    this.along = Math.abs(detSin(turn));
+    this.at = Math.max(SQUARE_LEAST, detCos(turn));
+    this.outX = -detSin(yaw - turn);
+    this.outZ = -detCos(yaw - turn);
+    this.free = middle - OFF / this.at;
+  }
+}
+
 export class Walker {
   /** Where he is asked to face (rad about the vertical, 0 along +z) and how fast to go (m/s): the engine sets them each frame. */
   heading = 0;
@@ -161,6 +250,9 @@ export class Walker {
   readonly floor = new WalkFloor();
   /** What stands round him, for what he can leap, get up on or stand on. */
   readonly reach = new Reach();
+  /** What is too low to stop his chest stops him by this, which moves his root out from it (x, z m). */
+  private readonly low = new LowSolids();
+  private readonly off = new Float64Array(2);
   /** What he does off the ground, and how he holds himself there. */
   readonly leap = new Leap(this.reach);
   private readonly leapPose = new LeapPose();
@@ -773,6 +865,9 @@ export class Walker {
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.staysIn(dt);
+    this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);
+    this.gait.pathX += this.off[0]!;
+    this.gait.pathZ += this.off[1]!;
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
