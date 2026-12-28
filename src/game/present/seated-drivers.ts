@@ -130,9 +130,14 @@ function seatedPose(style: BodyStyle, seatIndex: number = SEAT_DRIVER, bearing: 
 /** How somebody shot at in a car holds himself: `bearingOf` (`BEARING`) and how far he is into it (0 to 1). */
 type SeatBearings = { bearingOf(car: number, seat: number): number; shareOf(car: number, seat: number): number };
 
-/** Whether `car`'s driver is in and drawn: not thrown, his seat on the car and on the camera (`CarDetail` cuts it with the cabin). */
+/** Whether `car`'s driver is in and drawn: not thrown, and his cabin is. */
 function seatedShown(car: DeformableCar, seat: THREE.Object3D): boolean {
-  if (car.driverOut !== null || !seat.layers.isEnabled(0)) return false;
+  return car.driverOut === null && cabinShown(car, seat);
+}
+
+/** Whether `car`'s front `seat` is on the car and on the camera (`CarDetail` cuts it with the cabin). */
+function cabinShown(car: DeformableCar, seat: THREE.Object3D): boolean {
+  if (!seat.layers.isEnabled(0)) return false;
   for (let o: THREE.Object3D | null = seat; o; o = o.parent) {
     if (!o.visible) return false;
     if (o === car.group) return true;
@@ -229,7 +234,7 @@ export class SeatedDrivers {
     for (let r = 0; riders !== null && r < riders.count && s < SLOTS; r++) {
       const car = cars[riders.car[r]!];
       const seat = car?.partSeats[PART_KIND.seatFront];
-      if (!car || !seat || this.cut(car) || !seatedShown(car, seat)) continue;
+      if (!car || !seat || this.cut(car) || !(riders.seat[r] === SEAT_DRIVER ? seatedShown(car, seat) : cabinShown(car, seat))) continue;
       const actor = riders.actor[r]!;
       this.shift(car, riders.seat[r]!, riders.from[r]!, riders.slid[r]!);
       this.figure(s++, RIDER_KEY + actor, car, false, riders.lookOf(actor), _shift, riders.car[r]!, riders.seat[r]!);
@@ -245,7 +250,7 @@ export class SeatedDrivers {
     for (let c = 0; c < MAX_CARS; c++) {
       const car = cars[c];
       const front = car?.partSeats[PART_KIND.seatFront];
-      if (!car || !front || car.group.position.distanceToSquared(eye) > PASSENGER_REACH * PASSENGER_REACH || this.cut(car) || !seatedShown(car, front)) continue;
+      if (!car || !front || car.group.position.distanceToSquared(eye) > PASSENGER_REACH * PASSENGER_REACH || this.cut(car) || !cabinShown(car, front)) continue;
       const seats = seatCount(car.style);
       for (let seat = SEAT_DRIVER + 1; seat < seats && s < SLOTS; seat++) {
         const resident = city.occupantAt(c, seat);

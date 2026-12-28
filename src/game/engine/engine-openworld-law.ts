@@ -127,8 +127,9 @@ export class OpenWorldLaw {
     this.map = map;
     this.crowd = crowd;
     this.ports = ports;
-    // A law made over a city already under way answers no shove from before it.
-    this.shoveSeconds = crowd.crowdSeconds;
+    // A law made over a city already under way answers no shove its log has: the city may still be on the way to that second.
+    const log = crowd.eventLog();
+    this.shoveSeconds = log.length === 0 ? crowd.crowdSeconds : Math.max(crowd.crowdSeconds, log[log.length - 1]!);
     const traffic = ports.traffic();
     this.rides = traffic === null ? new ArrestRides(() => ports.cars()) : null;
     this.scene = new CrimeScene(

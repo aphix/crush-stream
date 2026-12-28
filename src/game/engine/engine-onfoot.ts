@@ -282,10 +282,11 @@ export class OnFootDirector {
 
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
-    if (!this.flow.active && !this.outOfTheCar()) return;
+    const wasOnFoot = this.flow.active;
+    if (!wasOnFoot && !this.outOfTheCar()) return;
     if (this.hands.full) this.hands.drop();
-    // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
-    if (!this.ride.waiting) this.giveUpSeat();
+    // A guest still waiting for a seat gives it up once the host's answer is in (`settle`); one pulled out of his car once he stands on the street (`lead`).
+    if (wasOnFoot && !this.ride.waiting) this.giveUpSeat();
     this.flow.arrest();
     this.ride.gotOut();
     this.refusal = null;

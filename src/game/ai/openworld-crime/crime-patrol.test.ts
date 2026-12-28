@@ -339,7 +339,7 @@ describe("given a foot cop's own car that the pack took along and that stands wh
     const own = street.sirens.length - 1;
     patrol.setHunted(slot, left);
     run(1);
-    expect(patrol.stepOut(left, 0, time), "control: he gets out").toBeGreaterThanOrEqual(0);
+    expect(patrol.stepOut(left, 0, time), "control: he gets out").toBe(true);
     expect([slot, street.sirens[own]].join(), "control: the cops' first own car, its siren on").toBe([MAX_PATROL_CARS, true].join());
     patrol.finishCase(0, time);
     run(5 * CAR_LINGER_SECONDS);

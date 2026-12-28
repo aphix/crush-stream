@@ -171,7 +171,7 @@ export function keepDogWalk(state: CityState, resident: number, tick: number, cu
   if (dogOutWith(state, resident) >= 0) return sendResidentTo(state, resident, tick, home, PURPOSE.walkDog, HOME_TICKS);
   if (!isDogWaiting(state, home, tick) || !isFreeForDog(state, resident, tick) || shiftIsDue(state, resident, current, tick)) return false;
   const walk = walkTicks(state, resident, current, home, tick);
-  const isWorthIt = walk >= 0 && tick + walk + CORNER_ROUND_TICKS + TO_SPARE_TICKS <= dueTick(state, resident, home, tick + walk);
+  const isWorthIt = walk >= 0 && tick + walk + CORNER_ROUND_TICKS + TO_SPARE_TICKS <= dueTick(state, resident, home, tick + walk, tick);
   return isWorthIt && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
 }
 
@@ -186,6 +186,8 @@ const round = { place: NO_PLACE, linger: 0, mess: 0 };
 /** Into `round`: where `resident` goes with dog `dog` at `tick`, a round by the draw, or, short of time, round the corner. False when not even that fits before what waits for her. */
 function planRound(state: CityState, dog: number, resident: number, tick: number): boolean {
   const home = intAt(state, resident, RESIDENT_INT.home);
+  // One who should be on her way to work, or is late for it already.
+  if (shiftIsDue(state, resident, home, tick)) return false;
   const due = dueTick(state, resident, home, tick);
   const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
   const cats = draw() < TO_THE_CAT ? placeOfCat(state, home) : NO_PLACE;
