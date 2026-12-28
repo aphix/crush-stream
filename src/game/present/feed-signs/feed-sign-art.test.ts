@@ -54,7 +54,8 @@ describe("given a city whose first home puts a banner out", () => {
     const { x, z } = map.places[home]!;
     art.update(state, 10, x, z);
     const standing = art.count;
-    expect(standing, "the mast and the coop stand for good").toBe(2);
+    // The mast, the coop, a street door for each of the 13 buildings with flats, the studio's door and window, the shelter's door and board, and by day the bare doors of the club, the card room and the red lamp.
+    expect(standing, "what stands for good").toBe(2 + 13 + 2 + 2 + 3);
     const before = art.mesh.geometry.drawRange.count;
     raiseSign(state, home, SIGN.welcomeBanner, 10);
     art.update(state, 11, x, z);

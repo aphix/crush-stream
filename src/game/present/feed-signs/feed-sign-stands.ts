@@ -2,7 +2,8 @@ import type { SIGN_SPOTS } from "../../ai/civilians/resident-spine.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { PREFABS } from "../../world/catalog.ts";
-import type { Place } from "../../world/openworld/walk-graph.ts";
+import { levelsOf } from "../../world/openworld/interior-kinds.ts";
+import type { InteriorKind, Place } from "../../world/openworld/walk-graph.ts";
 import type { Placed } from "../../world/placements.ts";
 import { roofTopOf } from "../facade-bays.ts";
 import type { Vec } from "./feed-sign-pieces.ts";
@@ -52,6 +53,12 @@ function shopSpots(door: number): Spots {
   };
 }
 
+/** A window's middle is this high (m) over its floor. */
+const WINDOW_MIDDLE = 1.4;
+
+/** How high the middle of the windows on floor `level` is in a building of `storeys` storeys. */
+const windowHeight = (kind: InteriorKind, storeys: number, level: number): number => levelsOf(kind, storeys).floors[level]! + WINDOW_MIDDLE;
+
 function kerbSpot(stand: SignStand, props: readonly Placed[]): Vec {
   const cos = detCos(stand.yaw);
   const sin = detSin(stand.yaw);
@@ -82,7 +89,7 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     const [house] = homeFrontages([place]);
     if (house !== undefined) {
       const roof = roofTopOf(house);
-      const stand: SignStand = { x: house.x, z: house.z, yaw, bare, spots: { ...HOME_SPOTS, roof: [0, roof, 0], roofLamp: [0, roof, 0], roofEdge: [0, roof, 0.06] } };
+      const stand: SignStand = { x: house.x, z: house.z, yaw, bare, spots: { ...HOME_SPOTS, upper: [0.9, windowHeight("rowhome", place.storeys, 1), 0.86], roof: [0, roof, 0], roofLamp: [0, roof, 0], roofEdge: [0, roof, 0.06] } };
       stand.spots = { ...stand.spots, kerb: kerbSpot(stand, props) };
       houses.set(`${place.x},${place.z}`, stand);
       return stand;
@@ -91,6 +98,7 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     const door = -((place.doorX - place.x) * detSin(place.yaw) + (place.doorZ - place.z) * detCos(place.yaw));
     const stand: SignStand = { x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw, bare, spots: shopSpots(door) };
     stand.spots = { ...stand.spots, kerb: kerbSpot(stand, props) };
+    if (place.host !== undefined && place.level! >= 0) stand.spots.upper = [0, windowHeight("store", places[place.host]!.storeys, place.level!), 0.1];
     return stand;
   });
   return made.map((stand, index) => (places[index]!.onRowhomeRoof === true ? (houses.get(`${places[index]!.x},${places[index]!.z}`) ?? null) : stand));

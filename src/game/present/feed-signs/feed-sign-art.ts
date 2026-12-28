@@ -25,10 +25,15 @@ const START_CORNERS = 32768;
 /** A sign the size of a hand's breadth to a chair is drawn within the first distance of the eye, one that hangs on or over a house within the second (m). */
 const NEAR_RANGE = 70;
 const FAR_RANGE = 220;
-const FAR_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_SPOT.roofEdge, SIGN_SPOT.wall, SIGN_SPOT.line];
+const FAR_SPOTS: readonly number[] = [SIGN_SPOT.roof, SIGN_SPOT.roofLamp, SIGN_SPOT.roofEdge, SIGN_SPOT.wall, SIGN_SPOT.line, SIGN_SPOT.upper];
 /** A party's music is down to half its loudness this far off (m), and past the second distance it is not heard. */
 const MUSIC_HALF = 8;
 const MUSIC_END = 60;
+/** How loud what plays under a sign is: a club's comes up through the floor of its cellar. */
+const MUSIC_OF: Readonly<Record<number, number | undefined>> = { [SIGN.party]: 1, [SIGN.deckLights]: 1, [SIGN.clubSign]: 0.55 };
+/** The least a screen's light falls to, and the step (of 1) it moves by each tick, which never settles into a beat. */
+const FLICKER_LEAST = 0.35;
+const FLICKER_STEP = 0.618;
 /** The eye moves this far (m) before the distances are read again. */
 const RANGE_STEP = 5;
 /** How bright a glowing piece shines by day and at full night. */
@@ -38,18 +43,19 @@ const GLOW_NIGHT = 2.4;
 const CUT = 0.5;
 /** The mesh's name and its programs' key. */
 const NAME = "feed-signs";
-/** The packed mesh's fourth stream carries the atlas uv and the glow (`shapeOf`). */
+/** The packed mesh's fourth stream carries the atlas uv, the glow and whether it flickers (`shapeOf`). */
 const STREAM = "attribute vec4 light;";
 const UV_FROM_STREAM = "#ifdef USE_MAP\nvMapUv = light.xy;\n#endif";
 
-function signMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+function signMaterial(map: THREE.Texture, flicker: { value: number }): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: CUT, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeGlow = FACADE_GLOW;
+    shader.uniforms.signFlicker = flicker;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${STREAM}\nvarying float vSignGlow;`)
+      .replace("#include <common>", `#include <common>\n${STREAM}\nuniform float signFlicker;\nvarying float vSignGlow;`)
       .replace("#include <uv_vertex>", UV_FROM_STREAM)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSignGlow = light.z;");
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSignGlow = light.z * mix(1.0, signFlicker, light.w);");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform float facadeGlow;\nvarying float vSignGlow;")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vSignGlow * mix(${GLOW_DAY.toFixed(1)}, ${GLOW_NIGHT.toFixed(1)}, facadeGlow);`);
@@ -88,7 +94,8 @@ export class FeedSignArt {
   private readonly signs: PackedMesh;
   private readonly stands: (SignStand | null)[];
   private readonly texture = atlasTexture();
-  private readonly material = signMaterial(this.texture);
+  private readonly flicker = { value: 1 };
+  private readonly material = signMaterial(this.texture, this.flicker);
   private readonly depth = signDepth(this.texture);
   /** By sign code (`none` left out: one less). */
   private readonly shapes: readonly SignShape[] = SIGN_IDS.map(buildSignShape);
@@ -107,7 +114,7 @@ export class FeedSignArt {
   private eyeZ = Infinity;
   /** Signs up now, near or far. */
   count = 0;
-  /** How near the eye is to a party's music (0-1). */
+  /** How loud a party's or the club's music is at the eye (0-1). */
   music = 0;
 
   constructor(places: readonly Place[], props: readonly Placed[]) {
@@ -129,6 +136,7 @@ export class FeedSignArt {
   /** Once a frame: the signs up at crowd tick `tick` round the eye. */
   update(state: CityState, tick: number, eyeX: number, eyeZ: number): void {
     const hour = hourOfDay(tick, state.startHour);
+    this.flicker.value = FLICKER_LEAST + (1 - FLICKER_LEAST) * ((tick * FLICKER_STEP) % 1);
     const changed = state !== this.state || state.signVersion !== this.version || hour !== this.hour || tick >= this.nextEnd;
     if (changed) this.read(state, tick, hour);
     if (!changed && hypot2(eyeX - this.eyeX, eyeZ - this.eyeZ) < RANGE_STEP) return;
@@ -144,7 +152,8 @@ export class FeedSignArt {
       const isNear = away < (FAR_SPOTS.includes(slot % SIGN_SPOT_COUNT) ? FAR_RANGE : NEAR_RANGE);
       if (!isNear) this.take(slot);
       else if (this.packed[slot] === NO_SLOT) this.put(slot, stand);
-      if (away < MUSIC_END && (sign === SIGN.party || sign === SIGN.deckLights)) this.music = Math.max(this.music, 1 / (1 + (away / MUSIC_HALF) ** 2));
+      const loud = MUSIC_OF[sign];
+      if (away < MUSIC_END && loud !== undefined) this.music = Math.max(this.music, loud / (1 + (away / MUSIC_HALF) ** 2));
     }
   }
 

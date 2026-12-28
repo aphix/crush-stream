@@ -37,6 +37,9 @@ const PRINTS = {
   crosswalk: { lines: ["USE THE", "CROSSWALK"], paper: POLICE_YELLOW, ink: POLICE_BLUE },
   free: { lines: ["FREE"], paper: "#b98a5a", ink: INK },
   keepOut: { lines: ["KEEP CLEAR"], paper: "#f4f1ea", ink: "#c2321f" },
+  club: { lines: ["THE PIT"], paper: "#14081c", ink: "#ff5ad2" },
+  shelter: { lines: ["SHELTER", "A BED", "AND SOUP"], paper: "#2f4d63", ink: "#f4efe0" },
+  openStudio: { lines: ["OPEN", "STUDIO", "TONIGHT"], paper: "#26323a", ink: "#ffd76a" },
 } as const satisfies Readonly<Record<string, Print>>;
 
 /** The cells drawn by hand rather than lettered; a poster stands upright in the left of its cell. */

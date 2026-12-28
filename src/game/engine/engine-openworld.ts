@@ -1399,7 +1399,7 @@ export class OpenWorldDirector {
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 
-  /** How near a party's music is (0-1), for the background sound. */
+  /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
     return this.feedSigns?.music ?? 0;
   }

@@ -4,8 +4,8 @@ import type { Piece } from "../prefab-pieces.ts";
 import { signCellRect, type SignCell } from "./feed-sign-atlas.ts";
 
 export type Vec = readonly [number, number, number];
-/** A coloured piece of a sign: its geometry with atlas uvs, its sRGB colour and how much of it glows (0-1). */
-export type SignPiece = { geometry: THREE.BufferGeometry; colour: number; glow: number };
+/** A coloured piece of a sign: its geometry with atlas uvs, its sRGB colour and how much of it glows (0-1), unsteadily when it is a screen's light. */
+export type SignPiece = { geometry: THREE.BufferGeometry; colour: number; glow: number; flickers?: boolean };
 
 export const NO_TURN: Vec = [0, 0, 0];
 const UP = new THREE.Vector3(0, 1, 0);
@@ -55,14 +55,14 @@ export function patch(outline: readonly (readonly [number, number])[], at: Vec, 
   return piece(new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)))), colour, at, turn);
 }
 
-/** A sign as a `PackedMesh` takes it: its pieces, and for each of their corners, in that mesh's fourth stream (`light`), the atlas u and v and the glow. */
+/** A sign as a `PackedMesh` takes it: its pieces, and for each of their corners, in that mesh's fourth stream (`light`), the atlas u and v, the glow and whether it flickers. */
 export type SignShape = { readonly corners: number; readonly pieces: readonly Piece[]; readonly light: Float32Array };
 
 export function shapeOf(pieces: readonly SignPiece[]): SignShape {
   const corners = pieces.reduce((sum, { geometry }) => sum + cornersOf(geometry), 0);
   const light = new Float32Array(corners * LIGHT_FLOATS);
   let at = 0;
-  for (const { geometry, glow } of pieces) {
+  for (const { geometry, glow, flickers } of pieces) {
     const uv = geometry.getAttribute("uv");
     const count = cornersOf(geometry);
     for (let corner = 0; corner < count; corner++, at += LIGHT_FLOATS) {
@@ -70,6 +70,7 @@ export function shapeOf(pieces: readonly SignPiece[]): SignShape {
       light[at] = uv.getX(vertex);
       light[at + 1] = uv.getY(vertex);
       light[at + 2] = glow;
+      light[at + 3] = flickers === true ? 1 : 0;
     }
   }
   return { corners, pieces: pieces.map(({ geometry, colour }): Piece => [geometry, colour]), light };
