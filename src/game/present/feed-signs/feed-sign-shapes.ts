@@ -131,11 +131,14 @@ function mast(): SignPiece[] {
   ];
 }
 
+/** How far (m) the coop's middle is from the roof's, on the side the chairs are not (`ROOF_KIT.chairs`). */
+const COOP_X = 1.4;
+
 function coop(): SignPiece[] {
   const floor = 0.9;
   const board = 0.08;
   const back = -1.6;
-  return [
+  const pieces = [
     box([2.4, 0.08, 1.3], [0, floor, back], DARK_WOOD),
     ...[-1.1, 1.1].flatMap((x) => [-0.55, 0.55].map((z) => box([0.1, floor, 0.1], [x, floor / 2, back + z], DARK_WOOD))),
     box([2.3, 1.1, 0.06], [0, floor + 0.59, back - 0.55], 0x7da08a),
@@ -150,6 +153,8 @@ function coop(): SignPiece[] {
     ...pigeon([0.1, floor + board, back + 0.8], -0.9, 0xd8d5cf),
     ...pigeon([0.7, floor + 1.55, back], 0.8, 0x777f8a),
   ];
+  for (const { geometry } of pieces) geometry.translate(COOP_X, 0, 0);
+  return pieces;
 }
 
 const BULBS = [0xff5a4a, 0xffc53d, 0x5fd16a, 0x4aa8ff, 0xff72c8] as const;
@@ -164,7 +169,7 @@ function bulbLine(half: number, sag: number, bulbs: number, at: Vec): SignPiece[
 function deckLights(): SignPiece[] {
   const [front, back] = [-0.9, -5.4];
   const poles = [-2.1, 2.1].flatMap((x) => [...[front, back].map((z) => rod([x, 0, z], [x, 2.7, z], 0.03, BLACK)), rod([x, 2.66, front], [x, 2.66, back], 0.008, BLACK, 3)]);
-  return [...poles, ...bulbLine(2.1, 0.35, 11, [0, 2.65, front]), ...bulbLine(2.1, 0.45, 9, [0, 2.65, -3.1]), ...bulbLine(2.1, 0.35, 9, [0, 2.65, back]), box([0.5, 1, 0.4], [-1.6, 0.5, -1.2], BLACK, [0, 0.3, 0]), tube(0.17, 0.17, 0.03, [-1.53, 0.65, -0.99], 0x55555c, 10, [Math.PI / 2, 0, -0.3])];
+  return [...poles, ...bulbLine(2.1, 0.35, 11, [0, 2.65, front]), ...bulbLine(2.1, 0.45, 9, [0, 2.65, -3.1]), ...bulbLine(2.1, 0.35, 9, [0, 2.65, back]), box([0.5, 1, 0.4], [1.6, 0.5, -1.2], BLACK, [0, -0.3, 0]), tube(0.17, 0.17, 0.03, [1.53, 0.65, -0.99], 0x55555c, 10, [Math.PI / 2, 0, 0.3])];
 }
 
 function laundry(): SignPiece[] {

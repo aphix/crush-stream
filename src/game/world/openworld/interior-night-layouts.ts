@@ -39,8 +39,9 @@ const CLUB_BAR = { deep: 6, across: -3.75, length: 6, serveAt: -2.2 } as const;
 const CLUB_STOOLS = [5.2, 6.05, 6.9, 7.75, 8.6] as const;
 const CLUB_BOOTHS = [8.95, 10.95] as const;
 const CLUB_BOOTH_ACROSS = 4.5;
-/** A booth's benches stand this far either side of its table, which is as deep (m). */
+/** A booth's benches stand this far either side of its table, and the table is this deep (m). */
 const CLUB_BENCH_OFF = 0.7;
+const CLUB_TABLE_DEEP = 0.5;
 /** The middle of the dance floor, the decks and the name over them (m across). */
 const CLUB_MIDDLE = 0.3;
 /** The speakers stand this far either side of the decks (m): the DJ walks in between. */
@@ -150,7 +151,7 @@ export function layoutParlor(d: Draft): void {
   d.put("reception", 1, PARLOR_DESK.deep, PARLOR_DESK.across, toRight);
   d.put("counter", 1, PARLOR_BAR.deep, PARLOR_BAR.across, toRight, { width: PARLOR_BAR.length, serves: true, serveAt: PARLOR_BAR.serveAt });
   d.put("backShelf", 1, PARLOR_BAR.deep + 0.3, -d.half + PARLOR_WALLS + PARLOR_WALL + FURNISHING.backShelf.depth / 2, toRight, { width: 2.45 });
-  for (const deep of [8.7, 9.5]) d.put("stool", 1, deep, PARLOR_BAR.across + 0.75, toLeft);
+  for (const deep of [8.7, 9.5]) d.put("stool", 1, deep, PARLOR_BAR.across + 0.93, toLeft);
   layoutCorridor(d);
   d.put("lamp", 0, LANDING, flight.across, toStreet, { lift: 2.9, tint: SHADE_LIGHT });
   for (const [deep, across] of [[8.2, -0.6], [8.6, 4.3]] as const) d.lamp(1, deep, across);
@@ -164,14 +165,14 @@ export function layoutClub(d: Draft): void {
   for (const deep of [4.6, 7.4]) d.put("backShelf", 0, deep, -d.half + FURNISHING.backShelf.depth / 2, toRight, { width: 2.7 });
   d.put("counter", 0, CLUB_BAR.deep, CLUB_BAR.across, toRight, { width: CLUB_BAR.length, serves: true, serveAt: CLUB_BAR.serveAt });
   d.put("neonTube", 0, CLUB_BAR.deep, CLUB_BAR.across + 0.4, toRight, { lift: 0.92, tint: MAGENTA });
-  for (const deep of CLUB_STOOLS) d.put("stool", 0, deep, -2.95, toLeft);
+  for (const deep of CLUB_STOOLS) d.put("stool", 0, deep, -2.82, toLeft);
   d.put("danceFloor", 0, 8.3, CLUB_MIDDLE, toStreet);
   d.put("djBooth", 0, 11.35, CLUB_MIDDLE, toStreet);
   for (const side of [-1, 1]) d.put("speaker", 0, CLUB_BACK - FURNISHING.speaker.depth / 2 - 0.08, CLUB_MIDDLE + side * CLUB_SPEAKER_OFF, toStreet);
   d.put("brickwork", 0, CLUB_BACK - FURNISHING.brickwork.depth / 2, CLUB_MIDDLE, toStreet);
   d.put("neonName", 0, CLUB_BACK - 0.07, CLUB_MIDDLE, toStreet, { lift: 2.52, tint: MAGENTA, label: "THE PIT" });
   for (const deep of CLUB_BOOTHS) {
-    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet, { depth: CLUB_BENCH_OFF });
+    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet, { width: FURNISHING.bench.width, depth: CLUB_TABLE_DEEP });
     d.put("bench", 0, deep - CLUB_BENCH_OFF, CLUB_BOOTH_ACROSS, toBack);
     d.put("bench", 0, deep + CLUB_BENCH_OFF, CLUB_BOOTH_ACROSS, toStreet);
     d.spotlight(0, deep, CLUB_BOOTH_ACROSS, RED);

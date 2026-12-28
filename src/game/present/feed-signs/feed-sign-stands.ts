@@ -2,6 +2,7 @@ import type { SIGN_SPOTS } from "../../ai/civilians/resident-spine.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { PREFABS } from "../../world/catalog.ts";
+import { PREFAB } from "../../world/constants.ts";
 import { FACADE_FACE, facadeWindows } from "../../world/openworld/facade-windows.ts";
 import { levelsOf } from "../../world/openworld/interior-kinds.ts";
 import { hasOwnDoor, STREET_DOOR } from "../../world/openworld/street-doors.ts";
@@ -20,9 +21,32 @@ export type SignStand = { x: number; z: number; yaw: number; bare: boolean; spot
 /** Out from a front to the middle of the kerb's furniture strip, where a sign stands clear of the walkers (m). */
 const KERB_OUT = 3.65;
 /** The places along a front tried for the kerb sign: the one farthest from trees, lamps and hydrants wins. */
-const KERB_TRIES = [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1] as const;
+const KERB_TRIES = [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8] as const;
 /** Props farther than this (m) from a front never touch its kerb. */
 const PROP_REACH = 7;
+/** What somebody sits on in the street: a sign keeps clear of its whole length, and of whoever is on it. */
+const SEATING: Partial<Record<Placed["prefab"], true>> = { [PREFAB.bench]: true, [PREFAB.cafeSet]: true, [PREFAB.busShelter]: true };
+/** The signs of a stop with a shelter stand this far (m) past the shelter's end. */
+const PAST_SHELTER = 1.9;
+
+/** How much room (m) there is at (x, z): to the middle of the nearest of `props`, or to the end of a seat. */
+function roomAt(x: number, z: number, props: readonly Placed[]): number {
+  let room = PROP_REACH;
+  for (const prop of props) {
+    const [deep, , long] = PREFABS[prop.prefab].size;
+    room = Math.min(room, hypot2(prop.x - x, prop.z - z) - (SEATING[prop.prefab] === true ? Math.max(deep, long) / 2 : 0));
+  }
+  return room;
+}
+
+/** Where a lot with no building puts its signs: round its way in, or past the end with more room of a bus shelter that stands there. */
+function bareSpot(place: Place, props: readonly Placed[]): { x: number; z: number } {
+  const shelter = props.find((prop) => prop.prefab === PREFAB.busShelter && hypot2(prop.x - place.doorX, prop.z - place.doorZ) < PROP_REACH);
+  if (shelter === undefined) return { x: place.doorX, z: place.doorZ };
+  const off = PREFABS[PREFAB.busShelter].size[2] / 2 + PAST_SHELTER;
+  const [one, other] = [off, -off].map((along) => ({ x: shelter.x + detSin(shelter.yaw) * along, z: shelter.z + detCos(shelter.yaw) * along }));
+  return roomAt(one!.x, one!.z, props) >= roomAt(other!.x, other!.z, props) ? one! : other!;
+}
 
 /** A rowhome's spots; its bay stands left of the door as you look at it. */
 const HOME_SPOTS: Spots = {
@@ -98,8 +122,7 @@ function kerbSpot(stand: SignStand, props: readonly Placed[]): Vec {
   for (const along of KERB_TRIES) {
     const x = stand.x + cos * along + sin * KERB_OUT;
     const z = stand.z - sin * along + cos * KERB_OUT;
-    let gap = PROP_REACH;
-    for (const prop of near) gap = Math.min(gap, hypot2(prop.x - x, prop.z - z));
+    const gap = roomAt(x, z, near);
     if (gap <= bestGap) continue;
     bestGap = gap;
     best = along;
@@ -109,13 +132,13 @@ function kerbSpot(stand: SignStand, props: readonly Placed[]): Vec {
 
 /** The stand of every place with a door on the walk graph (null: none); a kerb sign keeps clear of what stands among `placed`. A place on a rowhome's roof shares the house's. */
 export function signStands(places: readonly Place[], placed: readonly Placed[]): (SignStand | null)[] {
-  const props = placed.filter((prop) => PREFABS[prop.prefab].body !== "none");
+  const props = placed.filter((prop) => PREFABS[prop.prefab].body !== "none" || SEATING[prop.prefab] === true);
   const houses = new Map<string, SignStand>();
   const made = places.map((place): SignStand | null => {
     if (place.doorNode < 0 || place.onRowhomeRoof === true) return null;
     const yaw = place.yaw + Math.PI / 2;
     const bare = place.storeys === 0;
-    if (bare) return { x: place.doorX, z: place.doorZ, yaw, bare, spots: BARE_SPOTS };
+    if (bare) return { ...bareSpot(place, props), yaw, bare, spots: BARE_SPOTS };
     const [house] = homeFrontages([place]);
     if (house !== undefined) {
       const roof = roofTopOf(house);

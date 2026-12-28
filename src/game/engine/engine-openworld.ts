@@ -44,6 +44,8 @@ import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { findWalkerStrike, WalkerStrike } from "../ai/civilians/society-activity.ts";
 import { backFrontages, hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
+import { SEAT } from "../world/openworld/street-seats.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -218,6 +220,9 @@ type TrafficHostPorts = TrafficPorts & {
 };
 
 const NO_WAYS: readonly WayUp[] = [];
+const NO_PLACES: readonly Place[] = [];
+/** Somebody of the city's sits on a seat whose hips are this near (m) hers. */
+const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
@@ -351,7 +356,7 @@ export type OpenWorldPorts = {
   hookHold(actor: number, out: { x: number; y: number; z: number }): boolean;
   /** This machine's own player as a figure drawn in his walker's place, null while the walker is drawn or his own eyes are the camera. */
   ownFigure(): FigurePose | null;
-  /** The street seats' rows (`streetSeats`). */
+  /** The seats' rows (`citySeats`). */
   seats(): Float64Array;
   /** How far along the ray the nearest standing knockable prop nearer than `limit` m is, Infinity for none; nothing is knocked (`RaceField.propMet`). */
   propMet(ray: LookRay, limit: number): number;
@@ -736,9 +741,26 @@ export class OpenWorldDirector {
     return this.map?.ways ?? NO_WAYS;
   }
 
-  /** Whether another player has street seat `seat`, or is on his way to it. */
+  /** The city's places, none with no city. */
+  get places(): readonly Place[] {
+    return this.map?.places ?? NO_PLACES;
+  }
+
+  /** Whether seat `seat` (`citySeats`) is another player's, or he is on his way to it, or somebody of the city's is on it: sitting, asleep or dancing. */
   seatTaken(seat: number): boolean {
-    return this.doings?.takes(seat) === true;
+    if (this.doings?.takes(seat) === true) return true;
+    if (this.crowd === null) return false;
+    const { shown, activity, x, z, surfaceY, count } = this.crowd.poses;
+    const seats = this.ports.seats();
+    const row = seat * SEAT.FLOATS;
+    const hipX = seats[row + SEAT.hipX]!;
+    const hipZ = seats[row + SEAT.hipZ]!;
+    const top = seats[row + SEAT.top]!;
+    for (let civilian = 0; civilian < count; civilian++) {
+      if (shown[civilian] === 0 || activity[civilian] === ACTIVITY.none) continue;
+      if (Math.abs(x[civilian]! - hipX) < SITS_ON && Math.abs(z[civilian]! - hipZ) < SITS_ON && Math.abs(surfaceY[civilian]! - top) < SITS_ON) return true;
+    }
+    return false;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */

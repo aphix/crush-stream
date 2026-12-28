@@ -96,9 +96,9 @@ export const ROOF_KIT = {
   hatch: { x: -0.6, back: 5.5, half: HATCH_HALF, curb: 0.35, lidOver: 0.05, lid: 0.05 },
   condenser: { x: 1, back: 11.5, halfWidth: 0.65, halfDepth: 0.5, height: 1 },
   deck: { halfWidth: 1.6, front: 2.5, back: 5.5, platform: 0.3, rail: 1, bar: IRON_BAR },
-  /** Two folding chairs side by side that look over the street, on the roof of a house with its hatch open, and the spot at the parapet beside them. */
-  chairs: { x: [-0.35, 0.45], back: 1.9, half: 0.25, seat: 0.45, top: CHAIR_BACK_TOP },
-  lookout: { x: 1.7, back: 0.75 },
+  /** Two folding chairs side by side that look over the street, on the roof of a house with its hatch open, and the spot at the parapet beside them. The +x half of the front is free of them: a coop or a mast stands there. */
+  chairs: { x: [-1.7, -0.9], back: 1.9, half: 0.25, seat: 0.45, top: CHAIR_BACK_TOP },
+  lookout: { x: -0.15, back: 0.75 },
 } as const;
 
 /** A ladder's width (m): two hands abreast on a rung. */

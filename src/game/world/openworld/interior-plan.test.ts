@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it, or the four chairs and two desk chairs of a market's staff floor. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 20, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13, parlor: 13, market: 0 };
 const SOFA_SEATS = 2;
 const STAFF_FLOOR_SEATS = 6;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + (kind === "market" ? STAFF_FLOOR_SEATS : SOFA_SEATS) * (storeys - 1));
@@ -321,7 +321,7 @@ describe("given the laundry, the barber's, the pizza place, the garage and the m
   /** Of a lone sitter on a chair: a step. */
   const CHAIR_REACH = 1;
 
-  // mutation: sed -i 's/^const BOOTH_ACROSS = 4.5;/const BOOTH_ACROSS = 3.2;/' src/game/world/openworld/interior-shop-layouts.ts
+  // mutation: sed -i 's/^const BOOTH_ACROSS = 4.45;/const BOOTH_ACROSS = 3.2;/' src/game/world/openworld/interior-shop-layouts.ts
   it("when the way from the door is read, then it leads within reach of every seat of the shop floor, to both sides of the counter, and leaves standing room for a dozen", () => {
     for (const kind of ["laundry", "barber", "pizza", "garage", "market"] as const) {
       const place = firstOf(kind);

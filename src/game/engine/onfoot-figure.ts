@@ -51,6 +51,9 @@ export class ActFigure {
   private seats: Float64Array = new Float64Array(0);
   /** Where the taken seat's row starts in `seats`. */
   private seat = 0;
+  /** The floor (world y) his body stands on, and how far (m) from the seat that is: he climbs to a stoop's step as he goes. */
+  private homeFeet = 0;
+  private climb = 0;
 
   /** He is drawn as this figure. */
   get active(): boolean {
@@ -64,6 +67,8 @@ export class ActFigure {
     pose.z = z;
     pose.yaw = yaw;
     pose.feetY = feetY;
+    this.homeFeet = feetY;
+    this.climb = 0;
     pose.stride = 0;
     pose.speed = 0;
     pose.clock = 0;
@@ -75,15 +80,24 @@ export class ActFigure {
   sit(seats: Float64Array, seat: number): void {
     this.seats = seats;
     this.seat = seat;
-    this.pose.surfaceY = seats[seat + SEAT.top]!;
-    this.pose.activity = ACTIVITY.none;
+    const { pose } = this;
+    pose.surfaceY = seats[seat + SEAT.top]!;
+    pose.activity = ACTIVITY.none;
     this.phase = "stepIn";
+    if (this.onSteps) this.climb = this.fromStand();
+    else pose.feetY = seats[seat + SEAT.floor]!;
+  }
+
+  /** The taken seat is a stoop's step. */
+  private get onSteps(): boolean {
+    return this.seats[this.seat + SEAT.floor] === this.seats[this.seat + SEAT.top];
   }
 
   /** He sits there already: somebody who has just come into the room sees no sitting down. */
   settle(): void {
     this.pose.yaw = this.seats[this.seat + SEAT.yaw]!;
     this.sinkTo(SIT_TO);
+    this.climbTo();
     this.takeSeat();
   }
 
@@ -151,7 +165,7 @@ export class ActFigure {
   drop(): number {
     const { pose } = this;
     if (pose.activity === ACTIVITY.kneel) return KNEEL_DROP * smoothstep(Math.max(0, Math.min(1, pose.clock / KNEEL_BLEND_S, pose.left / KNEEL_BLEND_S)));
-    return this.sunk * Math.max(0, HIP_Y + pose.feetY - pose.surfaceY - CAR_DOOR.hipOverSeat);
+    return this.sunk * Math.max(0, HIP_Y + this.homeFeet - pose.surfaceY - CAR_DOOR.hipOverSeat);
   }
 
   step(): void {
@@ -196,7 +210,7 @@ export class ActFigure {
 
   private takeSeat(): void {
     this.phase = "seated";
-    this.pose.activity = ACTIVITY.sit;
+    this.pose.activity = this.onSteps ? ACTIVITY.sitSteps : ACTIVITY.sit;
     this.pose.clock = 0;
   }
 
@@ -212,13 +226,27 @@ export class ActFigure {
       pose.x = x;
       pose.z = z;
       pose.speed = 0;
+      this.climbTo();
       return true;
     }
     pose.x += (dx / gap) * step;
     pose.z += (dz / gap) * step;
+    this.climbTo();
     pose.speed = speed;
     pose.stride += step * STRIDE_RADIANS_PER_METRE;
     return false;
+  }
+
+  /** How far (m) he is from the spot he stands on just before he sits. */
+  private fromStand(): number {
+    const { pose, seats, seat } = this;
+    return hypot2(pose.x - seats[seat + SEAT.standX]!, pose.z - seats[seat + SEAT.standZ]!);
+  }
+
+  /** On his way between the street and a stoop's step his feet are as high as he is near to it. */
+  private climbTo(): void {
+    const { pose, climb } = this;
+    if (climb > 0) pose.feetY = pose.surfaceY + (this.homeFeet - pose.surfaceY) * Math.min(1, this.fromStand() / climb);
   }
 
   private turnTo(yaw: number): void {

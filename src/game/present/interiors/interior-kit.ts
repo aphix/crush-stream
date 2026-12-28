@@ -153,13 +153,17 @@ const rail: Maker = (piece, look, _kind, out) => {
   out.solid.push([part(piece.depth, piece.height, piece.width, 0, 0, 0), look.trim]);
 };
 
+/** Soft seats are this deep (m) before their back cushion, which takes up the rest: whoever sits at the front edge has it at his back. */
+const SOFT_SEAT_DEEP = 0.48;
+
 /** Seat furniture: a base, cushions along its width, a back on its far side and arms. */
 function upholstered(piece: Furnishing, look: Look, out: Parts, baseHeight: number, withArms: boolean): void {
   const seats = FURNISHING[piece.kind].seats;
   const cushionHeight = FURNISHING[piece.kind].seatHeight - baseHeight;
   out.solid.push([part(piece.depth, baseHeight, piece.width, 0, 0, 0), look.wood]);
   for (let seat = 0; seat < seats; seat++) out.solid.push([part(piece.depth - 0.25, cushionHeight, piece.width / seats - 0.05, 0.12, baseHeight, (seat - (seats - 1) / 2) * (piece.width / seats)), look.fabric]);
-  out.solid.push([part(0.22, piece.height - baseHeight, piece.width, -piece.depth / 2 + 0.11, baseHeight, 0), look.fabric]);
+  const back = piece.depth - SOFT_SEAT_DEEP;
+  out.solid.push([part(back, piece.height - baseHeight, piece.width, (back - piece.depth) / 2, baseHeight, 0), look.fabric]);
   if (withArms) for (const side of [-1, 1]) out.solid.push([part(piece.depth, 0.3, 0.15, 0, baseHeight, side * (piece.width / 2 - 0.075)), look.fabric]);
 }
 
