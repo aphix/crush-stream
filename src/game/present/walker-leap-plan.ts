@@ -63,6 +63,8 @@ const STEP_IN_S = 0.3;
 const CROUCH = 0.88;
 /** He stands this far (m) in from the edge, or as far in as there is room. */
 const STAND_IN = [0.32, 0.22, 0.12] as const;
+/** Hung in a slot he gets back onto an edge no farther than this (m) behind him. */
+const BACK_MOST = 0.9;
 
 /** Sprinting, he takes off for what he runs at this long (s) before he is at it. */
 const TAKE_OFF_S = 0.2;
@@ -298,6 +300,34 @@ export class LeapPlan {
       this.knot(clock, before + EDGE_STEP, edge + OVER, 0.6, 0.6);
     }
     this.knot(clock + (hops ? (spot - before) / going : STEP_IN_S), spot, stand + CROUCH, going, 0);
+    this.then = "stand";
+    return true;
+  }
+
+  /** The way back for a man hung at (x, y, z), facing `yaw`, in a slot too narrow for him: up, his knees over the edge behind him, and onto it. False where he can stand on nothing there. */
+  protected planBack(x: number, y: number, z: number, yaw: number, hands: number): boolean {
+    // What he came off is in it, however high he hangs, and the slot's bottom, over a step lower, is not.
+    const least = Math.max(y, this.from[1]!) - LAND - ENDS;
+    this.stand(x, y, z, yaw + Math.PI, hands);
+    const ask = y + HANG + ASK_OVER;
+    let stand = NO_FLOOR;
+    let spot = 0;
+    // His chest may hang over the top of what stopped him: he looks on past it.
+    for (this.near = 0; this.near <= BACK_MOST && stand === NO_FLOOR; this.near += EDGE_STEP) {
+      if (!Number.isFinite(this.topAhead(this.near, ask, least))) continue;
+      for (let look = 0; look < STAND_IN.length && stand === NO_FLOOR; look++) {
+        spot = this.near + STAND_IN[look]!;
+        stand = this.reach.standTop(x + this.sin * spot, z + this.cos * spot, ask, least);
+      }
+    }
+    if (stand === NO_FLOOR) return false;
+    this.kind = LEAP.climb;
+    this.top = stand;
+    const over = Math.max(y, stand + OVER);
+    const clock = Math.max(RISE_LEAST_S, (over - y) / PULL);
+    this.knot(0, 0, y, 0, 0);
+    this.knot(clock, 0, over, 0, 0);
+    this.knot(clock + Math.max(STEP_IN_S, spot / HOP_ON), spot, stand + CROUCH, 0, 0);
     this.then = "stand";
     return true;
   }

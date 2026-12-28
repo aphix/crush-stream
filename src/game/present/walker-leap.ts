@@ -32,7 +32,7 @@ const BRACE_FROM = 1;
 /** His torso held back this far (m) from where a leap has it, he is blocked; in the air, or on a way he planned. */
 const BLOCKED = 0.08;
 const BLOCKED_ON_WAY = 0.25;
-/** Held up in the air with nothing to stand on for this long (s), he tumbles off it. */
+/** Held up in the air with nothing to stand on for this long (s), he gets back onto the edge behind him, or, with none there, tumbles off what holds him. */
 const HUNG_S = 0.35;
 
 /** A leap in one number for the wire (`Leap.word`): its kind, its phase, how high (m) what he goes over stands and how far (m) past its edge he is, the last two in steps this big. */
@@ -63,6 +63,8 @@ export class Leap extends LeapPlan {
   /** Whether he has been over the top he crosses yet. */
   private wasOver = false;
   private hung = 0;
+  /** He hung in a slot too narrow for him and is on his way back out of it, once a leap: `from` is where he hung. */
+  back = false;
 
   /** The speed (m/s) he goes over the ground. */
   get level(): number {
@@ -145,13 +147,17 @@ export class Leap extends LeapPlan {
     this.phase = "way";
     this.clock = this.along = this.hung = 0;
     this.above = Infinity;
-    this.wasOver = false;
+    this.wasOver = this.back = false;
   }
 
   /** One frame of `dt` s, his torso's centre at `body` as it is, wanting `asked` m/s along `heading`: how it ends (`LEAP_END`). */
   step(dt: number, body: ArrayLike<number>, heading: number, asked: number): number {
     this.heldBack(dt, body);
-    if (this.hung > HUNG_S) return LEAP_END.felled;
+    if (this.hung > HUNG_S) {
+      if (this.back || !this.planBack(body[0]!, body[1]!, body[2]!, this.yaw, this.hands)) return LEAP_END.felled;
+      this.goes(0);
+      this.back = true;
+    }
     if (this.phase === "cross") this.cross(dt);
     else if (this.phase === "air") return this.fly(dt, heading, asked);
     else if (this.followWay(dt)) {
