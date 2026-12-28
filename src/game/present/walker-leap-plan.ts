@@ -125,6 +125,8 @@ export class LeapPlan {
   protected then: "cross" | "air" | "stand" = "air";
   /** What he catches hold of moves (a car). */
   protected moves = false;
+  /** A wall stands under the edge he hangs on, for his feet to come up against (`feelsWall`). */
+  walled = false;
   /** How far ahead (m) of `from` he can stand on what he gets up on (`standIn`). */
   private spot = 0;
   /** The speed (m/s) he goes over a top at, and how far (m) over it. */
@@ -264,6 +266,13 @@ export class LeapPlan {
     return this.reach.sweep(x, passing, z, this.yaw, 0.2, Math.min(TUCKED, over - FREE_UNDER), 0.12, this.sin * (end - start), 0, this.cos * (end - start)) === 1;
   }
 
+  /** How far ahead (m) he goes up to get over an edge `top` high and on to `end` m: `OFF_EDGE` short of it, or, with something at his back, right where he is; Infinity where neither way is clear. */
+  private upAt(top: number, end: number): number {
+    const before = this.near - OFF_EDGE;
+    if (this.wayClear(top, OVER, Math.min(0, before), end)) return before;
+    return before < 0 && this.wayClear(top, OVER, 0, end) ? 0 : Infinity;
+  }
+
   /** Plans the vault over what is ahead: no higher than his waist, no deeper than he can clear, with a floor beyond. False where there is none. */
   private overIt(floor: number, speed: number): boolean {
     const deepest = speed > RUNNING ? DEEP_RUNNING : DEEP_STANDING;
@@ -314,8 +323,8 @@ export class LeapPlan {
     if (stand === NO_FLOOR) return false;
     const { spot } = this;
     const edge = Math.max(stand, this.topAhead(this.near + EDGE_STEP / 2, ask, floor));
-    const before = this.near - OFF_EDGE;
-    if (edge > most || !this.wayClear(edge, OVER, Math.min(0, before), spot)) return false;
+    const before = edge > most ? Infinity : this.upAt(edge, spot);
+    if (before === Infinity) return false;
     this.kind = LEAP.climb;
     this.top = edge;
     this.rise = edge - floor;
@@ -368,8 +377,8 @@ export class LeapPlan {
     this.moves = this.reach.drift(at[0]! + this.sin * over, top, at[2]! + this.cos * over, _drift);
     if (hypot2(_drift[0]!, _drift[1]!) > RIDE_MOST) return false;
     const stand = this.standIn(top + ASK_OVER, top - ENDS);
-    const before = near - OFF_EDGE;
-    if (stand === NO_FLOOR || !this.wayClear(top, OVER, Math.min(0, before), this.spot)) return false;
+    const before = stand === NO_FLOOR ? Infinity : this.upAt(top, this.spot);
+    if (before === Infinity) return false;
     this.kind = LEAP.climb;
     const y = at[1]!;
     const falls = Math.min(0, speed[1]!);
@@ -411,6 +420,13 @@ export class LeapPlan {
     this.top = top;
     this.rise = top - feet;
     return true;
+  }
+
+  /** Looks for a wall under the edge `near` m ahead, where his hanging legs are. */
+  protected feelsWall(): void {
+    const { from, near, top } = this;
+    const most = near + CATCH_SKEW;
+    this.walled = this.reach.ahead(from[0]!, from[2]!, this.yaw, top - 2 * HANG, top - HANG, SHOULDER, most) < most;
   }
 
   /** The plan `other` is his own from here. */

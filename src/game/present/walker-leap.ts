@@ -121,6 +121,7 @@ export class Leap extends LeapPlan {
     const { at, speed, from } = this;
     this.kind = word & 3;
     const phase = (word >> 2) & 3;
+    const catches = phase === WORD_CAUGHT && this.caught < 0;
     this.caught = phase === WORD_CAUGHT ? Math.max(0, this.caught) + dt : -1;
     this.phase = phase === WORD_CAUGHT ? "way" : WORD_PHASES[phase]!;
     // What his legs meet in the air his own machine has seen to.
@@ -142,6 +143,7 @@ export class Leap extends LeapPlan {
     from[0] = at[0]! - this.sin * this.along;
     from[1] = floor + STANDING;
     from[2] = at[2]! - this.cos * this.along;
+    if (catches) this.feelsWall();
     this.overWhat();
   }
 
@@ -224,6 +226,7 @@ export class Leap extends LeapPlan {
     if (this.fumbled || this.hands === HANDS.full || this.rounds || detCos(yaw - this.yaw) < LOOKS_WITHIN) return;
     if (ledge.catches(this.at, speed, yaw, this.hands, this.hung > 0) && (asked > 0 || clings)) {
       this.takeOver(ledge);
+      this.feelsWall();
       this.phase = "way";
       this.clock = this.along = this.hung = this.caught = 0;
       this.back = false;
@@ -371,10 +374,10 @@ export class Leap extends LeapPlan {
     this.move(dt);
     this.overWhat();
     if (speed[1]! > 0) return LEAP_END.none;
-    const down = this.leftAt - (this.at[1]! - STANDING);
-    if (down > LOOSE_AT || (down > LOOSE_FROM && this.fallsFree(LOOSE_AT - down))) return LEAP_END.felled;
     if (this.above < BRACE_FROM && Math.sqrt(speed[1]! * speed[1]! + 2 * GRAVITY * Math.max(0, this.above)) > HARD) return LEAP_END.felled;
-    return this.above <= 0 && this.above > LAND_LEAST - LAND && this.stands(false) ? LEAP_END.landed : LEAP_END.none;
+    if (this.above <= 0 && this.above > LAND_LEAST - LAND && this.stands(false)) return LEAP_END.landed;
+    const down = this.leftAt - (this.at[1]! - STANDING);
+    return down > LOOSE_AT || (down > LOOSE_FROM && this.fallsFree(LOOSE_AT - down)) ? LEAP_END.felled : LEAP_END.none;
   }
 
   /** Whether he falls `left` m more with nothing before him or under him to stop him or to catch hold of: his way there, bent, as two straight ones. */

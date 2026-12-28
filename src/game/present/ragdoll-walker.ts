@@ -986,13 +986,13 @@ export class Walker {
     this.anchor!.setRotation(_rot, false);
   }
 
-  /** The balance and the hold: the gimbal's stiffness follows his strength (his root's hold is linear, the balance angular), and fades as he tips past recovery; the get-up holds it whatever his tilt, since the frame leans him. */
+  /** The balance and the hold: the gimbal's stiffness follows his strength (his root's hold is linear, the balance angular), and fades as he tips past recovery; the get-up and a leap hold it whatever his tilt, since the frame leans him. */
   private driveGimbal(upright: number): void {
     const raw = this.world!.impulseJoints.raw;
     const handle = this.gimbal!.handle;
     const standing = this.up;
     const gimbal = standing ? STAND_GIMBAL : GETUP_GIMBAL;
-    const tipped = this.state === "getUp" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
+    const tipped = this.state === "getUp" || this.state === "leap" || (standing && this.strength >= 1) ? 1 : Math.max(0, Math.min(1, (upright - BALANCE_GONE) / (BALANCE_FULL - BALANCE_GONE)));
     const k = Math.max(MOTOR_FLOOR, gimbal.stiffness * this.strength * tipped);
     const d = Math.max(MOTOR_FLOOR, gimbal.damping * this.strength * tipped);
     for (let i = 0; i < ANG.length; i++) raw.jointConfigureMotorPosition(handle, ANG[i]!, 0, k, d);

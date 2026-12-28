@@ -28,8 +28,9 @@ const GRIP_RATE = 15;
 const LEAN_EASE = 12;
 const ROLL_EASE = 20;
 
-/** Swinging in under the edge he caught his legs go this far (rad) ahead of him, and are back in this long (s). */
+/** Swinging in under the edge he caught his legs go this far (rad) ahead of him, with a wall there only this far, and are back in this long (s). */
 const SWING_IN = 0.7;
+const SWING_TO_WALL = 0.15;
 const SWING_S = 0.45;
 /** Coming down, his limbs begin to wheel with the ground this far (m) under his feet and at this speed (m/s), and do so wholly from the second of each. */
 const WHEELS_OVER = [0.7, 1.5] as const;
@@ -152,7 +153,7 @@ export class LeapPose {
     const tread = 0.25 * detSin(9 * this.clock) * Math.min(1, Math.max(0, -hips * 4));
     this.legs(-0.35 - tread - 1.35 * tuck, 0.9 + 2 * tread + 0.9 * tuck, -0.35 + tread + 0.3 * tuck - 1.5 * follows, 0.9 - 2 * tread + 1.1 * follows, 0.2 - 0.4 * tuck);
     this.arms(-0.5, -0.5, 0.35, -0.6);
-    const swings = leap.caught < 0 || leap.caught > SWING_S ? 0 : SWING_IN * detSin((Math.PI * leap.caught) / SWING_S);
+    const swings = leap.caught < 0 || leap.caught > SWING_S ? 0 : (leap.walled ? SWING_TO_WALL : SWING_IN) * detSin((Math.PI * leap.caught) / SWING_S);
     this.aim[GAIT.HIP_L]! -= swings;
     this.aim[GAIT.HIP_R]! -= swings;
     return 0.1 + 0.45 * tuck - 0.4 * swings;
