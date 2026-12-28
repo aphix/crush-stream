@@ -93,11 +93,13 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
   markDirty(state, resident);
 }
 
-/** The others who live with `resident` and are of age (`grownUp`), or under it. */
-function housemates(state: CityState, resident: number, grownUp: boolean, day: number): number {
-  let count = 0;
-  for (let other = 0; other < state.capacity; other++) if (livesWith(state, other, resident) && ageOf(state, other, day) >= ADULT_AGE === grownUp) count++;
-  return count;
+/** A grown-up who lives at `home`, but for `without`: one there to look after children, or (`held`) one the police have; -1: nobody. */
+export function grownUpAt(state: CityState, home: number, day: number, without = -1, held = false): number {
+  for (let other = 0; other < state.capacity; other++) {
+    if (other === without || intAt(state, other, RESIDENT_INT.alive) === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person || intAt(state, other, RESIDENT_INT.home) !== home) continue;
+    if (((intAt(state, other, RESIDENT_INT.flags) & FLAG.custody) !== 0) === held && ageOf(state, other, day) >= ADULT_AGE) return other;
+  }
+  return -1;
 }
 
 function livesWith(state: CityState, other: number, resident: number): boolean {
@@ -110,12 +112,31 @@ export function hasHousemates(state: CityState, resident: number): boolean {
   return false;
 }
 
-/** Whether children would be left alone at home if `resident` moved out of it. */
+/** Whether children would be left alone at home if `resident` were gone from it. */
 export function isNeededAtHome(state: CityState, resident: number, day: number): boolean {
-  return housemates(state, resident, false, day) > 0 && housemates(state, resident, true, day) === 0;
+  if (grownUpAt(state, intAt(state, resident, RESIDENT_INT.home), day, resident) !== -1) return false;
+  for (let other = 0; other < state.capacity; other++) if (livesWith(state, other, resident) && ageOf(state, other, day) < ADULT_AGE) return true;
+  return false;
 }
 
-/** `parent` moves to `home` with her under-age children, and with any others who have nobody else there (they are hers from now on); false, and nobody moves, when it has no room for them all. */
+/** `child` is `parent`'s from now on, unless she has a parent living: then she only stays there, and goes home when she can (`goBackHome`). */
+export function adopt(state: CityState, child: number, parent: number): void {
+  const own = intAt(state, child, RESIDENT_INT.parent);
+  if (own !== NO_PLACE && intAt(state, own, RESIDENT_INT.alive) === 1) return;
+  state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
+  markDirty(state, child);
+}
+
+/** How many under-age children of `parent` live somewhere else. */
+export function childrenElsewhere(state: CityState, parent: number, day: number): number {
+  let count = 0;
+  for (let child = state.cast.length; child < state.capacity; child++) {
+    if (intAt(state, child, RESIDENT_INT.alive) === 1 && intAt(state, child, RESIDENT_INT.parent) === parent && intAt(state, child, RESIDENT_INT.home) !== intAt(state, parent, RESIDENT_INT.home) && ageOf(state, child, day) < ADULT_AGE) count++;
+  }
+  return count;
+}
+
+/** `parent` moves to `home` with her under-age children, and with any others who have nobody else there (`adopt`); false, and nobody moves, when it has no room for them all. */
 export function moveFamily(state: CityState, parent: number, home: number, day: number, tick: number): boolean {
   const alone = isNeededAtHome(state, parent, day);
   const comesAlong = (child: number): boolean => livesWith(state, child, parent) && ageOf(state, child, day) < ADULT_AGE && (alone || intAt(state, child, RESIDENT_INT.parent) === parent);
@@ -124,7 +145,7 @@ export function moveFamily(state: CityState, parent: number, home: number, day: 
   if (state.occupants[home]! + people > state.index.homeRoom[home]!) return false;
   for (let child = 0; child < state.capacity; child++) {
     if (!comesAlong(child)) continue;
-    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
+    adopt(state, child, parent);
     moveHome(state, child, home, tick);
   }
   moveHome(state, parent, home, tick);

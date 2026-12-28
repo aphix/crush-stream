@@ -249,7 +249,7 @@ const CARD_PLAYERS = 9;
 function cardTable(state: CityState, current: number, tick: number, hour: number): number {
   const room = nearestOpenVenue(state, VENUE.cardRoom, current, tick, hour);
   let there = 0;
-  for (let resident = 0; resident < state.capacity && room !== NO_PLACE; resident++) if (intAt(state, resident, RESIDENT_INT.place) === room) there++;
+  for (let resident = 0; resident < state.capacity && room !== NO_PLACE; resident++) if (intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.place) === room) there++;
   return there < CARD_PLAYERS ? room : NO_PLACE;
 }
 

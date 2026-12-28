@@ -1,11 +1,12 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { drunkOf, noteEvent, noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay, isHourTick } from "./civilian-clock.ts";
-import { CRIME_KIND, NEED, NO_PLACE, PURPOSE, PURSE_MOST, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
+import { CRIME_KIND, NEED, NEVER_TICK, NO_PLACE, PURPOSE, PURSE_MOST, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut } from "./civilian-plan.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
@@ -110,14 +111,15 @@ function lightStudio(state: CityState, place: number, tick: number): void {
   raiseSign(state, place, somebody ? SIGN.studioLit : SIGN.studioDark, tick);
 }
 
-/** The nearest free person indoors within earshot of `place`, who phones the police about it at `tick`. */
+/** The nearest free grown-up indoors within earshot of `place`, who phones the police about it at `tick`. */
 function tipOff(state: CityState, place: number, tick: number): void {
   const { placeX, placeZ } = state.index;
+  const day = dayOf(tick, state.startHour);
   let caller = -1;
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {
     const at = intAt(state, resident, RESIDENT_INT.place);
-    if (at === place || at === NO_PLACE || intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.rest || !isDwelling(state, resident, tick) || !isFreePerson(state, resident)) continue;
+    if (at === place || at === NO_PLACE || intAt(state, resident, RESIDENT_INT.legPurpose) !== NEED.rest || !isDwelling(state, resident, tick) || !isFreePerson(state, resident) || ageOf(state, resident, day) < ADULT_AGE) continue;
     const away = hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!);
     if (away >= nearest) continue;
     nearest = away;
@@ -142,7 +144,8 @@ function raid(state: CityState, place: number, tick: number): void {
   tipOff(state, place, tick);
   for (let resident = 0; resident < state.capacity; resident++) {
     if (!isAtCards(state, resident, place, tick)) continue;
-    openCrime(state, resident, CRIME_KIND.gambling, place, tick);
+    // Whoever is wanted for something already stays wanted for that.
+    if (intAt(state, resident, RESIDENT_INT.crimeTick) === NEVER_TICK) openCrime(state, resident, CRIME_KIND.gambling, place, tick);
     noteEvent(state, resident, EVENT_CODE.raided, place, tick);
     fleeHome(state, resident, tick);
   }

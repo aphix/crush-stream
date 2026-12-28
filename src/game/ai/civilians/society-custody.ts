@@ -7,7 +7,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { tickAtHour } from "./society-awake.ts";
-import { foster, hasHousemates, isNeededAtHome, moveHome } from "./society-family.ts";
+import { adopt, foster, grownUpAt, hasHousemates, isNeededAtHome, isOnWayHome, moveHome } from "./society-family.ts";
 import { setWork } from "./society.ts";
 
 /** Days in a cell for what somebody did, the first time; 0: `JAIL_TICKS`, some hours. Each time held before adds as much again, and a day at least. Nobody is held for longer than the most. */
@@ -84,7 +84,7 @@ export function letOutAt(struck: number, ticks: number, cell: number): number {
   return struck + ticks + (ticks > JAIL_TICKS ? cell * RELEASE_GAP_TICKS : 0);
 }
 
-/** The children `resident`, just taken in, would leave alone for a day or longer go to the nearest household that has room; they stay hers. */
+/** The children `resident`, just taken in, would leave alone for a day or longer go to the nearest household that has room; whose they are does not change. */
 export function leaveChildren(state: CityState, resident: number, struck: number): void {
   const day = dayOf(struck, state.startHour);
   const home = intAt(state, resident, RESIDENT_INT.home);
@@ -93,7 +93,7 @@ export function leaveChildren(state: CityState, resident: number, struck: number
     if (child === resident || intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.home) !== home || ageOf(state, child, day) >= ADULT_AGE) continue;
     const minder = foster(state, home, day, resident);
     if (minder === -1) return;
-    state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = resident;
+    adopt(state, child, resident);
     moveHome(state, child, intAt(state, minder, RESIDENT_INT.home), struck);
     noteEvent(state, child, EVENT_CODE.takenIn, residentName(state, minder), struck);
   }
@@ -110,19 +110,27 @@ export function shiftsBetween(state: CityState, resident: number, from: number, 
   return count;
 }
 
-/** `resident` is let out at `tick`: her children who were taken in come home again, as many as her home has room for. */
+/** `child`, who stays with others, goes home at `tick` if her parent has one with room for her and somebody grown up is there. */
+export function goBackHome(state: CityState, child: number, day: number, tick: number): void {
+  const parent = intAt(state, child, RESIDENT_INT.parent);
+  if (parent === NO_PLACE || intAt(state, parent, RESIDENT_INT.alive) === 0 || isOnWayHome(state, child, tick)) return;
+  const home = intAt(state, parent, RESIDENT_INT.home);
+  if (home === intAt(state, child, RESIDENT_INT.home) || state.occupants[home]! >= state.index.homeRoom[home]! || grownUpAt(state, home, day) === -1) return;
+  moveHome(state, child, home, tick);
+  noteEvent(state, child, EVENT_CODE.backWithParent, residentName(state, parent), tick);
+}
+
+/** `resident` is let out at `tick`: the children of her home who were taken in elsewhere come back at once, as many as it has room for; whoever cannot does on a later night (`runGameDay`). */
 export function comeOut(state: CityState, resident: number, tick: number): void {
+  const day = dayOf(tick, state.startHour);
+  for (let child = state.cast.length; child < state.capacity; child++) {
+    const parent = intAt(state, child, RESIDENT_INT.parent);
+    if (intAt(state, child, RESIDENT_INT.alive) === 0 || parent === NO_PLACE || intAt(state, parent, RESIDENT_INT.home) !== intAt(state, resident, RESIDENT_INT.home) || ageOf(state, child, day) >= ADULT_AGE) continue;
+    goBackHome(state, child, day, tick);
+  }
   if (tick - intAt(state, resident, RESIDENT_INT.arriveTick) < JAIL_TICKS) return;
   const work = intAt(state, resident, RESIDENT_INT.work);
   if (work !== NO_PLACE && shiftsBetween(state, resident, intAt(state, resident, RESIDENT_INT.arriveTick), tick) > 0) noteEvent(state, resident, EVENT_CODE.keptJob, work, tick);
-  const day = dayOf(tick, state.startHour);
-  const home = intAt(state, resident, RESIDENT_INT.home);
-  for (let child = state.cast.length; child < state.capacity; child++) {
-    if (intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.parent) !== resident || intAt(state, child, RESIDENT_INT.home) === home || ageOf(state, child, day) >= ADULT_AGE) continue;
-    if (state.occupants[home]! >= state.index.homeRoom[home]!) return;
-    moveHome(state, child, home, tick);
-    noteEvent(state, child, EVENT_CODE.backWithParent, residentName(state, resident), tick);
-  }
 }
 
 /** Whether `resident`, about to be let out, is sent to the regional jail: held too often. Not whoever has children nobody else is at home with. */

@@ -12,7 +12,7 @@ import { TRAIT } from "./civilian-traits.ts";
 import { ladderShare, rungOf } from "./needs.ts";
 import { bondOf, clearFriends } from "./society-friends.ts";
 import { closingKitchen, endHungryStay, wantsCell } from "./society-hunger.ts";
-import { needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
+import { intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 import { mulberry32 } from "../../world/placements.ts";
 
@@ -106,6 +106,27 @@ function atTheKitchen(generous: boolean) {
   for (const who of [cook, guest]) clearFriends(state, who);
   return { state, tick, cook, guest };
 }
+
+describe("given somebody with no home and three coins who comes to a door that is shut", () => {
+  /** Her hunger and coins before and after the visit, with `stay` ticks of it. */
+  function visit(purpose: number, stay: number): string {
+    const state = createCityState(5, map, 60);
+    const tick = tickOfHour(state, 3, 12);
+    const one = state.cast.length;
+    stageResident(state, one, { place: SHOP, home: SHELTER, tick, dwell: stay, purpose, needs: needsWith({ [NEED.food]: 0.9 }) });
+    put(state, one, { [RESIDENT_INT.purse]: 3 });
+    const before = hungerOf(state, one, tick);
+    endHungryStay(state, one, tick);
+    return `${hungerOf(state, one, tick) < before - 0.1 ? "fed" : "hungry"}, ${intAt(state, one, RESIDENT_INT.purse)} coins`;
+  }
+
+  // mutation: sed -i 's/ || intAt(state, resident, RESIDENT_INT.arriveTick) >= tick) return;/) return;/' src/game/ai/civilians/society-hunger.ts
+  it("when she turns round on the spot, then a meal costs her nothing and stealing one fills nobody; let in, she pays for the one and eats of the other", () => {
+    expect([visit(NEED.food, 0), visit(PURPOSE.shoplift, 0)].join(" | "), "turned away: to buy, to steal").toBe("hungry, 3 coins | hungry, 3 coins");
+    expect(visit(NEED.food, 30), "let in to buy").toContain("1 coins");
+    expect(visit(PURPOSE.shoplift, 30), "let in to steal").toBe("fed, 3 coins");
+  });
+});
 
 describe("given somebody with no home who waits by a kitchen's door at its last hour", () => {
   // mutation: sed -i 's/^const KIND = 0.55;/const KIND = 9;/' src/game/ai/civilians/society-hunger.ts

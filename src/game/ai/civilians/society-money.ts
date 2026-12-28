@@ -1,18 +1,19 @@
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
+import { dayOf } from "./civilian-clock.ts";
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, DEPOSIT_RENTS, RENT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState, isHomeless } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { homeFor, isOnWayHome, moveHome } from "./society-family.ts";
+import { childrenElsewhere, homeFor, isOnWayHome, moveHome } from "./society-family.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
 import { hasMissedShift, staysAway } from "./society-work.ts";
 
 /** Coins for a day at work, and a day's pension. A week of either is more than the `RENT` a home costs a week. */
 const WAGE = 3;
 const PENSION = 2;
-/** What somebody puts by at most: this many rents, and as many again as this for the most disciplined. The rest is spent. */
-const PUT_BY_RENTS = 0.5;
+/** What somebody puts by at most: this many rents (whoever has a wage can pay a home), and as many again as this for the most disciplined. The rest is spent. */
+const PUT_BY_RENTS = 1;
 const PUT_BY_LEAN = 2;
 /** A home's rent is due once in so many days; which day is the home's own. */
 const RENT_DAYS = 7;
@@ -44,15 +45,19 @@ export function payDay(state: CityState, resident: number, age: number, tick: nu
   setInt(state, resident, RESIDENT_INT.purse, Math.max(purse, Math.min(most, purse + coins)));
 }
 
-/** With a job, one rent put by is enough to get a room. */
+/** With a job or a pension, one rent put by is enough to get a room. */
 const JOB_DEPOSIT = 1;
 
-/** Somebody with no home gets a room again with the money put by for it: little with a job, more without. */
+/** Somebody with no home gets a room again with the money put by for it: little with a job or a pension, more without; one with room for the children who stay with others, if there is any. */
 export function findHome(state: CityState, resident: number, pick: number, tick: number): void {
   if (isOnWayHome(state, resident, tick)) return;
   const purse = intAt(state, resident, RESIDENT_INT.purse);
-  const asked = Math.round(RENT * (intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE ? JOB_DEPOSIT : DEPOSIT_RENTS));
-  const home = purse >= asked ? homeFor(state, 1, pick) : NO_PLACE;
+  const day = dayOf(tick, state.startHour);
+  const earns = intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE || ageOf(state, resident, day) >= RETIRE_AGE;
+  const asked = Math.round(RENT * (earns ? JOB_DEPOSIT : DEPOSIT_RENTS));
+  if (purse < asked) return;
+  let home = NO_PLACE;
+  for (let people = 1 + childrenElsewhere(state, resident, day); people > 0 && home === NO_PLACE; people--) home = homeFor(state, people, pick);
   if (home === NO_PLACE) return;
   setInt(state, resident, RESIDENT_INT.purse, purse - asked);
   moveHome(state, resident, home, tick);
@@ -122,7 +127,7 @@ function loseHome(state: CityState, resident: number, day: number, tick: number)
 function hostFor(state: CityState, resident: number, day: number): number {
   const home = intAt(state, resident, RESIDENT_INT.home);
   const hasRoom = (host: number): boolean => {
-    if (host < 0 || host === resident || !isPerson(state, host) || ageOf(state, host, day) < ADULT_AGE || isHomeless(state, host)) return false;
+    if (host < 0 || host === resident || !isPerson(state, host) || ageOf(state, host, day) < ADULT_AGE || isHomeless(state, host) || (intAt(state, host, RESIDENT_INT.flags) & FLAG.custody) !== 0) return false;
     const place = intAt(state, host, RESIDENT_INT.home);
     return place !== home && !state.castHomes.has(place) && intAt(state, host, RESIDENT_INT.rentMissed) === 0 && state.occupants[place]! < state.index.homeRoom[place]!;
   };

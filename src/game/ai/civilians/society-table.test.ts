@@ -71,6 +71,32 @@ describe("given the interaction table and a scene staged for each of its rows", 
   }
 });
 
+describe("given nine others on the books of the card room on an evening it is open", () => {
+  /** What the caller of the scene sets out for with nine others last seen at the table, living or dead. */
+  function purposeWithNine(alive: number): number {
+    const scene = SCENES["a game of cards for money"]!;
+    const cast = newCast(scene.hour, scene.map?.());
+    const { state } = cast;
+    scene.stage(cast);
+    const room = placeIn(state.map, scene.place!);
+    let there = 0;
+    for (let other = state.cast.length; there < 9; other++) {
+      if (other === cast.resident || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
+      stageResident(state, other, { place: room, home: intAt(state, other, RESIDENT_INT.home), tick: cast.tick });
+      state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = alive;
+      there++;
+    }
+    decideAs(state, cast.resident, cast.tick, 0);
+    return intAt(state, cast.resident, RESIDENT_INT.legPurpose);
+  }
+
+  // mutation: sed -i 's/if (intAt(state, resident, RESIDENT_INT.alive) === 1 \&\& intAt(state, resident, RESIDENT_INT.place) === room) there++;/if (intAt(state, resident, RESIDENT_INT.place) === room) there++;/' src/game/ai/civilians/society-table.ts
+  it("when they are alive, then there is no place left for one more, and when they have died, there is", () => {
+    expect(purposeWithNine(1), "with nine at the table").not.toBe(PURPOSE.knock);
+    expect(purposeWithNine(0), "with nine dead").toBe(PURPOSE.knock);
+  });
+});
+
 /** A jobless coffee fan at home who also wants company, with the bar as their favourite hangout. */
 function coffeeFanWantingCompany(hour: number): Cast {
   const cast = newCast(hour);

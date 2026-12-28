@@ -203,12 +203,12 @@ function petIsBy(state: CityState, resident: number, tick: number): boolean {
   return false;
 }
 
-/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. */
+/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. In custody no need wears: she is fed and sleeps. */
 function wearPerHour(state: CityState, resident: number, tick: number): number {
   workOutNeeds(state, resident, tick, needsNow);
   needsNow[NEED.work] = 0;
   const pressing = topNeed(needsNow, NEED_WEARS_FROM);
-  const worry = pressing < 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
+  const worry = pressing < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
   return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.broke) === 0 ? worry : worry + BROKE_WEAR_PER_HOUR;
 }
 
