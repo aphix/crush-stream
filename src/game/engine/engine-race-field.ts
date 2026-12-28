@@ -27,6 +27,7 @@ import { SURVIVAL, humanSlot, settleRun } from "../match/survival.ts";
 import { loadBest, saveBest } from "./survival-store.ts";
 import { DORMANT, TrafficBrain } from "../ai/traffic.ts";
 import type { TrackArt } from "../present/track-art.ts";
+import type { CourseHydrants } from "../present/hydrant-water.ts";
 import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
@@ -263,6 +264,7 @@ export abstract class RaceField {
       this.propsMoved();
       this.recorder.knock(index, car);
       this.host.knockProp(index, car, vx, vy, vz, at);
+      this.hydrants?.burst(index);
       this.host.heard(car, hypot2(vx, vz) * KNOCK_HEARD, 0, 0, index, true);
     },
     lean: (index, x, z) => {
@@ -320,8 +322,17 @@ export abstract class RaceField {
   get courseGroup(): THREE.Group | null {
     return this.art?.group ?? null;
   }
-  /** The course's puffed-away bushes back and its leaves gone (`clearTransients`); none before a course stands. */
-  readonly foliage = { reset: (): void => this.art?.foliage.reset() };
+  /** The water of the course's broken hydrants, null where no course with one is drawn. */
+  get hydrants(): CourseHydrants | null {
+    return this.art?.hydrants ?? null;
+  }
+  /** The course's puffed-away bushes back, its leaves and its hydrants' water gone (`clearTransients`); none before a course stands. */
+  readonly foliage = {
+    reset: (): void => {
+      this.art?.foliage.reset();
+      this.hydrants?.reset();
+    },
+  };
   private trackDebug = false;
   /** The Konami code has been typed on this course (`RaceDirector.revealSecret`): its secret sky is out, its VIP walks, its guards stand down. */
   protected secretOut = false;
@@ -693,7 +704,7 @@ export abstract class RaceField {
   }
 
   /** `NetRace.hearProps`. */
-  hearProps({ knocked, leans }: CourseKey, moved = NONE_MOVED): boolean {
+  hearProps({ knocked, leans }: CourseKey, moved = NONE_MOVED, fresh = false): boolean {
     const n = this.knocked.length;
     // Another build's course: nothing of it fits here.
     if (knocked.length !== (n + 7) >> 3) return true;
@@ -705,6 +716,7 @@ export abstract class RaceField {
       // One the table has is put where it says: no car sent it.
       if (moved.find(i) >= 0) this.fell(i);
       else this.flyFrom(i);
+      if (fresh) this.hydrants?.burst(i);
     }
     this.leanTo(leans, false);
     this.moved.copy(moved);

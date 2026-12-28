@@ -154,6 +154,7 @@ import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
 import { PUDDLES } from "../present/puddles.ts";
 import { TrackArt } from "../present/track-art.ts";
+import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
@@ -1998,6 +1999,8 @@ export class CrashEngine extends EngineGarage {
       armTops(null);
       lapPart(PART.fx);
       if (this.race.active) this.race.foliageFrame(cars, fxDt, this.fxDensity);
+      const water = this.race.active ? this.race.hydrants : null;
+      if (water?.active) water.frame(fxDt, this.camera.matrixWorld.elements, FOUNTAIN_TIER[this.cine.tier].spray * this.fxDensity, this.stage.smokeShade);
       lapPart(PART.scenery);
       this.fountains.setLook(this.cine.tier, this.fxDensity);
       this.fountains.update(fxDt);
@@ -2116,6 +2119,7 @@ export class CrashEngine extends EngineGarage {
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
+      if (simRate > 0 && this.race.active && this.race.hydrants?.active) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();

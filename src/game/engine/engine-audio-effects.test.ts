@@ -53,6 +53,19 @@ function expectAt(p: Played, x: number, y: number, z: number, digits: number): v
 
 afterEach(() => vi.restoreAllMocks());
 
+describe("given two spouts of a broken hydrant's water, one of them run dry", () => {
+  // mutation: sed -i 's/^      if (spouts\[at + SPOUT.flow\]! <= 0) continue;//' src/game/engine/engine-audio-effects.ts
+  it("when they are heard, then the one that runs hisses at its foot by its flow, under an id of its own, and the other is silent", () => {
+    const { sink, effects } = setup();
+    effects.hearWater(Float64Array.of(9, 0, 9, 0, 40, 3, 0.1, 4, 0.5, 2));
+    expect(sink.scrapes, "hisses").toHaveLength(1);
+    const { id, force, x, y, z, a } = sink.scrapes[0]!;
+    expect([force, x, y, z], "its force and where it is").toEqual([0.5, 3, 0.1, 4]);
+    expect(a, "what slides").toBe("water");
+    expect(id, "clear of the cars' own").toBeGreaterThanOrEqual(4 << 20);
+  });
+});
+
 describe("given the sparks' log", () => {
   it("when a shower of 56 sparks and one of 14 were poofed, then the biggest zings once at full strength where it was, and the log is emptied", () => {
     const { sink, sparks, frame } = setup();

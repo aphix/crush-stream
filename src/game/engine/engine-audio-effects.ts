@@ -3,6 +3,7 @@ import { EFFECT } from "../present/effect-synth.ts";
 import { POOF_LOG } from "../present/engine-fx.ts";
 import { BODY_HIT_FLOATS, BODY_HIT_LOG } from "../present/ragdoll-step.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
+import { SPOUT } from "../present/water-spray.ts";
 import { surfaceSoundMat, type EffectEvent, type HitEvent, type ScrapeEvent, type SoundMat } from "../present/hit-sound.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { flapInto } from "../vehicle/car-wear.ts";
@@ -93,6 +94,9 @@ const TELEPORT_M = 2;
 const ID_HUB = 1 << 20;
 const ID_DRAG = 2 << 20;
 const ID_SLIDE = 3 << 20;
+const ID_WATER = 4 << 20;
+/** Water off a broken hydrant hisses as the rustle loop does at this slide (m/s), its top open. */
+const WATER_MPS = 15;
 
 /** What the feed reads of the marks' wheel slots (`SkidMarks.wheels`): a bare hub's scrape, where it is and how it slides. */
 type HubWheels = Pick<SkidMarks["wheels"], "scrape" | "surface" | "px" | "py" | "pz" | "vx" | "vz">;
@@ -191,6 +195,22 @@ export class AudioEffects {
       if (_wheelDt[0]! > 0) this.hearWheels(i, car);
     }
     this.hearHubs(cars, wheels);
+  }
+
+  /** Each spout of `spouts` (`WaterSpray.spouts`) that runs hisses at its foot this frame, by its flow; one no longer heard here fades out. */
+  hearWater(spouts: Float64Array): void {
+    for (let at = 0; at < spouts.length; at += SPOUT.size) {
+      if (spouts[at + SPOUT.flow]! <= 0) continue;
+      _scrape.id = ID_WATER + at;
+      _scrape.speed = WATER_MPS;
+      _scrape.force = spouts[at + SPOUT.flow]!;
+      _scrape.x = spouts[at + SPOUT.x]!;
+      _scrape.y = spouts[at + SPOUT.y]!;
+      _scrape.z = spouts[at + SPOUT.z]!;
+      _scrape.a = "water";
+      _scrape.b = "stone";
+      this.sink.scrape(_scrape);
+    }
   }
 
   /** The next variation seed, kept to 30 bits so it crosses a call as a small integer, not a boxed double. */
