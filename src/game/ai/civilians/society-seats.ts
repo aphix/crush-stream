@@ -1,8 +1,10 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { OPEN_AIR } from "../../world/openworld/open-air.ts";
 import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
-import { NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import type { CityState } from "./civilian-state.ts";
+import { markDirty, type CityState } from "./civilian-state.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 
 /** Odd multiplier that scatters resident numbers over the counter's lanes. */
 const LANE_HASH = 2654435761;
@@ -96,6 +98,105 @@ export function claimSeat(state: CityState, resident: number, place: number, sto
   return false;
 }
 
+/** Whether those who go to `place` have a spot of it each or do not go: one in the open (`Place.openAir`) or on a roof. */
+export function hasSpots(state: CityState, place: number): boolean {
+  const entry = state.map.places[place]!;
+  return entry.openAir !== undefined || (entry.onRowhomeRoof === true && entry.seats !== undefined);
+}
+
+/** Whether every spot of such a place is held. */
+export function isFull(state: CityState, place: number): boolean {
+  if (!hasSpots(state, place)) return false;
+  const first = state.venues.seatBase[place]!;
+  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) if (state.seatOwner[first + spot] === NO_PLACE) return false;
+  return true;
+}
+
+/** Two who do not know each other talk when their sociability comes to this between them: two in three pairs do. */
+export const STRANGERS_TALK = 0.9;
+
+/** Purposes that bring somebody to a place in the open to be let alone. */
+const KEEPS_APART: ReadonlySet<number> = new Set([NEED.solitude, PURPOSE.flee, PURPOSE.sleepRough, PURPOSE.busAway]);
+
+/** Whether `resident` and `other` are out together: friends, or a child and whoever minds it. */
+function comesWith(state: CityState, resident: number, other: number): boolean {
+  const { ints } = state;
+  const his = resident * RESIDENT_INT_STRIDE;
+  const hers = other * RESIDENT_INT_STRIDE;
+  const lead = ints[his + RESIDENT_INT.groupLead]!;
+  return (lead !== NO_PLACE && lead === ints[hers + RESIDENT_INT.groupLead]) || ints[his + RESIDENT_INT.guardian] === other || ints[hers + RESIDENT_INT.guardian] === resident;
+}
+
+/** Whether `resident`, at a place in the open for `purpose`, falls into talk with `other` beside her. */
+function wouldTalk(state: CityState, resident: number, other: number, purpose: number): boolean {
+  if (comesWith(state, resident, other)) return true;
+  if (KEEPS_APART.has(purpose) || KEEPS_APART.has(state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose]!)) return false;
+  return traitOf(state, resident, TRAIT.sociability) + traitOf(state, other, TRAIT.sociability) >= STRANGERS_TALK;
+}
+
+/** Whoever holds the other spot of the pair `spot` of `place` is one of, `NO_PLACE` for nobody. */
+function besideSpot(state: CityState, place: number, spot: number): number {
+  const like = state.map.places[place]!.openAir?.[spot] ?? 0;
+  return (like & OPEN_AIR.pair) === 0 ? NO_PLACE : state.seatOwner[state.venues.seatBase[place]! + (spot ^ 1)]!;
+}
+
+/** `resident`, on a spot of a place in the open for `purpose`, and whoever is beside her are each other's company if they would talk. */
+export function joinBeside(state: CityState, resident: number, place: number, purpose: number): void {
+  const row = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.companion;
+  const other = besideSpot(state, place, state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.seat]!);
+  if (other === NO_PLACE || state.ints[row] !== NO_PLACE || !wouldTalk(state, resident, other, purpose)) return;
+  const hers = other * RESIDENT_INT_STRIDE + RESIDENT_INT.companion;
+  if (state.ints[hers] !== NO_PLACE && state.ints[hers] !== resident) return;
+  state.ints[row] = other;
+  state.ints[hers] = resident;
+  markDirty(state, other);
+}
+
+/** How well `spot` of `place` suits `resident` who is there for `purpose` (-1: not at all): best beside whoever she is out with; then, for company, beside somebody to talk to, else with nobody beside her. Whoever sleeps out has a pair, and a bench if there is one, to herself. */
+function spotWorth(state: CityState, resident: number, place: number, spot: number, purpose: number): number {
+  const beside = besideSpot(state, place, spot);
+  const lies = purpose === PURPOSE.sleepRough;
+  if (beside === NO_PLACE) return lies && state.map.places[place]!.seats![spot * SEAT_STRIDE + 3]! > 0 ? 3 : 1;
+  if (lies || state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.legPurpose] === PURPOSE.sleepRough) return -1;
+  if (comesWith(state, resident, beside)) return 3;
+  return wouldTalk(state, resident, beside, purpose) ? 2 : 0;
+}
+
+/** Gives `resident` a free spot of `place` (`hasSpots`), the one that suits her best from a drawn start; false when there is none. */
+export function claimSpot(state: CityState, resident: number, place: number, purpose: number): boolean {
+  const { seatBase, seatCount } = state.venues;
+  const count = seatCount[place]!;
+  const start = Math.floor(residentDraws(state.seed, resident, STREAM.seat, state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.decisionCount]!)() * count);
+  let best = NO_SEAT;
+  let bestWorth = -1;
+  for (let step = 0; step < count; step++) {
+    const spot = (start + step) % count;
+    if (state.seatOwner[seatBase[place]! + spot] !== NO_PLACE) continue;
+    const worth = spotWorth(state, resident, place, spot, purpose);
+    if (worth <= bestWorth) continue;
+    bestWorth = worth;
+    best = spot;
+  }
+  if (best === NO_SEAT) return false;
+  hold(state, resident, place, best);
+  joinBeside(state, resident, place, purpose);
+  return true;
+}
+
+/** Gives `resident` the free spot of `place`, one in the open, nearest (x, z): the sweeper goes to what he sweeps. */
+export function claimSpotNear(state: CityState, resident: number, place: number, x: number, z: number): void {
+  const seats = state.map.places[place]!.seats!;
+  let best = NO_SEAT;
+  let least = Infinity;
+  for (let spot = 0; spot < state.venues.seatCount[place]!; spot++) {
+    const gap = hypot2(seats[spot * SEAT_STRIDE]! - x, seats[spot * SEAT_STRIDE + 1]! - z);
+    if (gap >= least || seats[spot * SEAT_STRIDE + 3]! > 0 || state.seatOwner[state.venues.seatBase[place]! + spot] !== NO_PLACE) continue;
+    least = gap;
+    best = spot;
+  }
+  if (best !== NO_SEAT) hold(state, resident, place, best);
+}
+
 /** Where a standing spot is, into `out`: the owner table's index `index` of `place` (a customer's spot after the seats, then the clerks'), the counter's spots as its base. */
 export class StandSpot {
   x = 0;
@@ -163,8 +264,13 @@ function buildSpotTable(state: CityState, place: number): Float64Array {
   const points = roomPoints(state, place);
   const table = new Float64Array(spots + points * points).fill(-1, spots);
   const spot = new StandSpot();
+  const { counter, doorX, doorZ } = state.map.places[place]!;
   for (let at = 0; at < STAND_COLUMNS + stands + clerks; at++) {
-    if (at < STAND_COLUMNS) standSpotAt(state, place, at, false, spot, true);
+    if (counter === undefined) {
+      // Nothing is bought there: its lanes are its door.
+      spot.x = doorX;
+      spot.z = doorZ;
+    } else if (at < STAND_COLUMNS) standSpotAt(state, place, at, false, spot, true);
     else if (at < STAND_COLUMNS + stands) standSpotAt(state, place, at - STAND_COLUMNS, false, spot);
     else standSpotAt(state, place, at - STAND_COLUMNS - stands, true, spot);
     table.set([spot.x, spot.z, spot.yaw, spot.surfaceY], at * SPOT_FLOATS);
@@ -194,8 +300,21 @@ export function isStaffIn(state: CityState, resident: number, place: number): bo
   return state.ints[row + RESIDENT_INT.work] === place && (spot === NO_SEAT || spot >= state.venues.seatCount[place]! + state.venues.standCount[place]!);
 }
 
-/** Frees the seat or standing spot a resident holds at the place they are at (their row's place), if any. */
+/** `resident` leaves the seat or standing spot she holds, if any, and whoever kept her company beside it (`joinBeside`) is alone again. */
 export function releaseSeat(state: CityState, resident: number): void {
+  const row = resident * RESIDENT_INT_STRIDE;
+  const seat = state.ints[row + RESIDENT_INT.seat]!;
+  if (seat === NO_SEAT) return;
+  const beside = besideSpot(state, state.ints[row + RESIDENT_INT.place]!, seat);
+  if (beside !== NO_PLACE && state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] === resident) {
+    state.ints[beside * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = NO_PLACE;
+    markDirty(state, beside);
+  }
+  freeSeat(state, resident);
+}
+
+/** Frees the seat or standing spot a resident holds at the place they are at (their row's place), if any: the owner table's side of it alone. */
+export function freeSeat(state: CityState, resident: number): void {
   const row = resident * RESIDENT_INT_STRIDE;
   const seat = state.ints[row + RESIDENT_INT.seat]!;
   if (seat === NO_SEAT) return;

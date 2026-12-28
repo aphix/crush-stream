@@ -23,15 +23,18 @@ const RING = { hip: 5.92, walk: 5.5 } as const;
 const STOOP_WALK = 0.35;
 const FOLDING_WALK = 0.55;
 
+/** What a seat is made from: a piece of street furniture and where it stands. */
+type Piece = Pick<Placed, "prefab" | "x" | "y" | "z" | "yaw">;
+
 /** Local (along, across) of a placed piece in the world, added to `out`. */
-function pushSpot(out: number[], prop: Placed, along: number, across: number): void {
+function pushSpot(out: number[], prop: Piece, along: number, across: number): void {
   const cos = detCos(prop.yaw);
   const sin = detSin(prop.yaw);
   out.push(prop.x + along * cos + across * sin, prop.z - along * sin + across * cos);
 }
 
 /** One seat of `prop`: hips, standing and walking spots as local [along, across] pairs, facing from the hips to the standing spot. */
-function pushSeat(out: number[], prop: Placed, index: number, height: number, hip: readonly [number, number], stand: readonly [number, number], walk: readonly [number, number]): void {
+function pushSeat(out: number[], prop: Piece, index: number, height: number, hip: readonly [number, number], stand: readonly [number, number], walk: readonly [number, number]): void {
   const at = out.length;
   pushSpot(out, prop, hip[0], hip[1]);
   out.push(0, prop.y + height);
@@ -56,8 +59,8 @@ function pushPlace(out: number[], { seats, sits, stoopSeats = 0, roofSpots }: Pl
   for (let at = 0; at < roofSpots.length; at += ROOF_SPOT_STRIDE) if (roofSpots[at + 3] !== 0) pushAhead(out, roofSpots[at]!, roofSpots[at + 1]!, roofSpots[at + 2]!, roofSpots[at + 3]!, roofSpots[at + 4]!, HIPS_BACK, FOLDING_WALK);
 }
 
-/** Every seat of the city the player may take, `SEAT.FLOATS` floats a way in: the street furniture's among `placed` (two a bench, three a bus shelter, two a café set, each once for either way in, one a stone of the plaza's ring), then those at `places`. */
-export function citySeats(placed: readonly Placed[], places: readonly Place[]): Float64Array {
+/** The seats of the street furniture among `placed`, `SEAT.FLOATS` floats a way in: two a bench, three a bus shelter, two a café set (each once for either way in), one a stone of the plaza's ring. */
+export function streetSeats(placed: readonly Piece[]): number[] {
   const out: number[] = [];
   for (const [index, prop] of placed.entries()) {
     if (prop.prefab === PREFAB.bench) {
@@ -77,6 +80,12 @@ export function citySeats(placed: readonly Placed[], places: readonly Place[]): 
       }
     }
   }
+  return out;
+}
+
+/** Every seat of the city the player may take, `SEAT.FLOATS` floats a way in: the street furniture's among `placed` (two a bench, three a bus shelter, two a café set, each once for either way in, one a stone of the plaza's ring), then those at `places`. */
+export function citySeats(placed: readonly Placed[], places: readonly Place[]): Float64Array {
+  const out = streetSeats(placed);
   for (const place of places) pushPlace(out, place);
   return Float64Array.from(out);
 }

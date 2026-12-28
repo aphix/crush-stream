@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
@@ -18,6 +19,9 @@ import { heldClear } from "./society.test-util.ts";
 /** Nobody is down from a roof and up again in fewer seconds than the lowest one's stairs take twice. */
 const SOONEST_BACK_S = 12;
 
+/** The fastest (m/s) anybody goes over a roof. */
+const STROLL = 1.5;
+
 /** What a day of the drawn crowd shows of its roofs: how often somebody is drawn up there, sitting or standing; who went between the street's level and a roof, or to another spot of it, with no moment out of sight; and who was gone from her spot for less than the stairs take. */
 function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low: string[]; jumps: string[]; blinks: string[] } {
   const crowd = newCrowd(map, RESIDENTS, PARAPET_SEED);
@@ -25,7 +29,7 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
   crowd.stoops = new Stoops(homeFrontages(stooped), stooped.map((place) => place.doorNode));
   const { poses, state } = crowd;
   const reading = new ActivityReading();
-  const was = Array.from({ length: poses.count }, () => ({ shown: false, up: false, x: 0, z: 0 }));
+  const was = Array.from({ length: poses.count }, () => ({ pace: 0, shown: false, up: false, x: 0, z: 0 }));
   const lastUp = new Float64Array(poses.count).fill(-Infinity);
   const seen = { sitting: 0, standing: 0, low: [] as string[], jumps: [] as string[], blinks: [] as string[] };
   for (let tick = 1; tick < TICKS_PER_GAME_DAY; tick++) {
@@ -33,13 +37,15 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
     crowd.step(seconds, [], true);
     for (let resident = 0; resident < poses.count; resident++) {
       const last = was[resident]!;
-      const line = roofLine(state, resident);
-      const now = { shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > line, x: poses.x[resident]!, z: poses.z[resident]! };
+      const line = Math.min(roofLine(state, resident), roofLine(state, resident, RESIDENT_INT.fromPlace));
+      const now = { pace: poses.speed[resident]!, shown: poses.shown[resident] === 1, up: poses.feetY[resident]! > line, x: poses.x[resident]!, z: poses.z[resident]! };
       was[resident] = now;
       if (!now.shown) continue;
       const who = `resident ${resident} at ${seconds} s`;
       if (last.shown && last.up !== now.up) seen.jumps.push(who);
-      if (last.shown && last.up && now.up && Math.abs(last.x - now.x) + Math.abs(last.z - now.z) > 0.5) seen.jumps.push(`${who}, over the roof`);
+      // She walks between the hatch and her spot: no farther than her drawn pace has her (and half a meter, for whoever she passes), and at no more than a walk.
+      const pace = Math.max(last.pace, now.pace);
+      if (last.shown && last.up && now.up && (pace > STROLL || hypot2(last.x - now.x, last.z - now.z) > 0.5 + pace / DECISION_HZ)) seen.jumps.push(`${who}, over the roof`);
       readActivity(state, resident, seconds, reading);
       if (reading.placed && reading.feetY > line && !now.up) seen.low.push(who);
       if (!now.up) continue;
@@ -58,8 +64,8 @@ const PARAPET_SEED = 2;
 const ROOF_SLACK = 1;
 
 /** The height over which `resident`'s feet are on the roof of the place she is in; Infinity where nobody goes up. An artist at her easel or a guest over a shop is high up too, and on no roof. */
-function roofLine(state: CityState, resident: number): number {
-  const spots = state.map.places[state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!]!.roofSpots;
+function roofLine(state: CityState, resident: number, whose: number = RESIDENT_INT.place): number {
+  const spots = state.map.places[Math.max(0, state.ints[resident * RESIDENT_INT_STRIDE + whose]!)]!.roofSpots;
   return spots === undefined ? Infinity : spots[4]! - ROOF_SLACK;
 }
 
@@ -86,7 +92,7 @@ function watch(state: CityState): Sight[] {
 describe("given the city of 150 people over a game day", () => {
   const map = buildOpenWorldMap(layOutLots());
   let seen: Sight[] = [];
-  /** The city's next two days: on one evening alone it may be that no two feel like it (two of three evenings have a pair, counted over ten cities). */
+  /** The city's next two days, and three of two other cities: on one evening alone it may be that no two feel like it (nine of ten evenings have a pair, counted over ten cities). */
   let later: Sight[][] = [];
   let drawn: ReturnType<typeof watchDrawn>;
   beforeAll(() => {
@@ -94,6 +100,11 @@ describe("given the city of 150 people over a game day", () => {
     runTicks(state, TICKS_PER_GAME_DAY / 2);
     seen = watch(state);
     later = [watch(state), watch(state)];
+    for (const seed of [4, 5]) {
+      const other = createCityState(seed, map, RESIDENTS);
+      runTicks(other, TICKS_PER_GAME_DAY / 2);
+      later.push(watch(other), watch(other), watch(other));
+    }
     drawn = watchDrawn(map);
   }, 60_000);
 
@@ -102,18 +113,19 @@ describe("given the city of 150 people over a game day", () => {
     expect(new Set(seen.map((each) => each.resident)).size, "people seen on a roof").toBeGreaterThan(5);
     expect(seen.some((each) => each.code === ACTIVITY.sit), "somebody sits up there").toBe(true);
     const hasPair = (day: Sight[]): boolean => day.some((each, at) => each.hour >= 18 && each.hour < 23 && day.some((other, second) => second > at && other.tick === each.tick && other.place === each.place));
-    expect([seen, ...later].filter(hasPair).length, "evenings of three with two together").toBeGreaterThanOrEqual(2);
+    expect([seen, ...later].filter(hasPair).length, "evenings of nine, in three cities, with two together").toBeGreaterThanOrEqual(6);
     for (const each of seen) expect(each.feetY, `${map.places[each.place]!.name}: on its roof`).toBe(map.places[each.place]!.roofSpots![4]!);
   });
 
   // mutation: sed -i 's/ || isOnAir(state, resident, tick)) return false;/) return false;/' src/game/ai/civilians/society-awake.ts
-  it("when the pirate radio is on the air after midnight, then Dee is up at her mast and not in bed, in her chair the whole three hours but for the stairs", () => {
+  it("when the pirate radio is on the air after midnight, then Dee is up at her mast and not in bed, in her chair the whole three hours but for the stairs and the way over the roof", () => {
     const radio = map.places.findIndex((place) => place.name === PLACE_NAMES.deeHome);
     const onAir = seen.filter((each) => each.place === radio && each.hour < 3);
     expect(onAir.length, "of twelve looks in her first three hours, those that find her").toBeGreaterThanOrEqual(10);
-    const inChair: readonly number[] = [ACTIVITY.sitDown, ACTIVITY.sit, ACTIVITY.standUp];
+    const inChair: readonly number[] = [ACTIVITY.none, ACTIVITY.sitDown, ACTIVITY.sit, ACTIVITY.standUp];
     expect(onAir.every((each) => inChair.includes(each.code)), "in her chair").toBe(true);
-    expect(onAir.filter((each) => each.code !== ACTIVITY.sit).length, "looks that catch her sitting down or getting up").toBeLessThanOrEqual(1);
+    expect(onAir.filter((each) => each.code !== ACTIVITY.sit && each.code !== ACTIVITY.none).length, "looks that catch her sitting down or getting up").toBeLessThanOrEqual(1);
+    expect(onAir.filter((each) => each.code === ACTIVITY.none).length, "looks of two nights that catch her on her way over the roof, one climb a night").toBeLessThanOrEqual(2);
   });
 
   // mutation: sed -i 's/ \&\& feetY\[resident\] === 0 \&\& (onSpur/ \&\& (onSpur/' src/game/ai/civilians/crowd-placing.ts
@@ -123,7 +135,7 @@ describe("given the city of 150 people over a game day", () => {
     expect(drawn.standing, "ticks somebody is drawn at a parapet").toBeGreaterThan(20);
   });
 
-  // mutation: sed -i 's/^  if (leftSpot === LEFT_ROOF) return roofStairTicks(state, place);/  if (leftSpot === LEFT_ROOF) return 0;/' src/game/ai/civilians/society-aisle.ts
+  // mutation: sed -i 's/^  if (leftSpot <= LEFT_ROOF) return roofStairTicks(state, place) + ROOF_WALK_TICKS;/  if (leftSpot <= LEFT_ROOF) return 0;/' src/game/ai/civilians/society-aisle.ts
   it("when somebody goes up to a roof or comes down from it, then nobody sees her jump: she is out of sight on the stairs in between", () => {
     expect(drawn.jumps.slice(0, 4)).toEqual([]);
   });

@@ -9,7 +9,7 @@ import { TRAIT, traitOf } from "./civilian-traits.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { isAsleep } from "./society-awake.ts";
 import { goesByBus } from "./society-bus.ts";
-import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
+import { isHourIn, isOutOfDoors } from "./society-venues.ts";
 
 /** The small things people do with themselves standing about, or on their way (`readFidget`): nothing they could not break off. */
 export const HABITS: ReadonlySet<number> = new Set([ACTIVITY.handsInPockets, ACTIVITY.stretch, ACTIVITY.checkWatch, ACTIVITY.shiver, ACTIVITY.wipeSweat, ACTIVITY.sway]);
@@ -114,7 +114,7 @@ function weigh(state: CityState, resident: number, tick: number): void {
     return;
   }
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  const isOut = isOutdoorPurpose(purpose) || tick < intAt(state, resident, RESIDENT_INT.arriveTick);
+  const isOut = isOutOfDoors(state, resident) || tick < intAt(state, resident, RESIDENT_INT.arriveTick);
   const atWork = purpose === NEED.work;
   const phoneShare = age < PHONE_AGE ? 0 : (age >= OLD_AGE ? 0.35 : age < TEEN_AGE + 7 ? 1.5 : 1) * (atWork ? 0.3 : 1);
   const sociable = traitOf(state, resident, TRAIT.sociability);
@@ -132,6 +132,12 @@ function weigh(state: CityState, resident: number, tick: number): void {
   weights[PASTIME.sway] = drunkOf(state, resident, tick) >= UNSTEADY ? 6 : 0;
 }
 
+/** Whether whoever keeps `resident` company is with her: on their way together, or both where she is. */
+function hasCompanyAt(state: CityState, resident: number, tick: number): boolean {
+  const companion = intAt(state, resident, RESIDENT_INT.companion);
+  return companion !== NO_PLACE && (tick < intAt(state, resident, RESIDENT_INT.arriveTick) || intAt(state, companion, RESIDENT_INT.arriveTick) <= tick);
+}
+
 function drawPastime(state: CityState, resident: number, begins: number): number {
   weigh(state, resident, begins);
   let total = 0;
@@ -146,7 +152,7 @@ function drawPastime(state: CityState, resident: number, begins: number): number
 
 /** What `resident`, who stands, sits or walks with nothing else to do, does at `tick` (`PASTIME`), its first and last tick into `pastime`: from her rows and the clock alone. */
 export function pastimeOf(state: CityState, resident: number, tick: number): number {
-  if (!findStay(state, resident, tick) || KEEPS_STILL.has(intAt(state, resident, RESIDENT_INT.legPurpose)) || intAt(state, resident, RESIDENT_INT.companion) !== NO_PLACE) return PASTIME.none;
+  if (!findStay(state, resident, tick) || KEEPS_STILL.has(intAt(state, resident, RESIDENT_INT.legPurpose)) || hasCompanyAt(state, resident, tick)) return PASTIME.none;
   const first = stay.from + SETTLES_TICKS + (resident % OWN_TICKS);
   if (tick < first) return PASTIME.none;
   const every = ROUND_TICKS + ((resident >> 1) % OWN_TICKS);

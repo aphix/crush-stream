@@ -1,6 +1,8 @@
+import { drawnAt } from "./civilian-aside.ts";
 import { isDayTick, isHourTick } from "./civilian-clock.ts";
-import { NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { applyReactionEvents, applySocietyEvents, broadcastStatic, completeEvents, reopenClosedPlaces } from "./civilian-events.ts";
+import { legPose } from "./civilian-leg.ts";
 import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
@@ -12,7 +14,7 @@ import { stepDogs } from "./society-dogs.ts";
 import { DUTIES } from "./society-duties.ts";
 import { EVENINGS } from "./society-evenings.ts";
 import { offerSeats, shareTheWay } from "./society-share.ts";
-import { tipBins, handsDue } from "./society-litter.ts";
+import { tipBins, handsDue, isOnSpot } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { callIn } from "./society-rain.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
@@ -27,12 +29,17 @@ function runCue(state: CityState, resident: number, tick: number): void {
   else runBarCue(state, resident, cue, tick);
 }
 
+/** Whether `resident` is on her way at `tick`, or on her spot at a place in the open: where she is drawn is in `state.pose`. */
+function isSeen(state: CityState, resident: number, tick: number): boolean {
+  return legPose(state, resident, tick / DECISION_HZ, state.pose) || (isOnSpot(state, resident) && drawnAt(state, resident, tick / DECISION_HZ, state.pose));
+}
+
 /** Every walker a fight or something silly held until `tick` goes on, whoever has something in mind for it does it, and every resident whose dwell ends at or before it decides where to go next. */
 function decideDue(state: CityState, tick: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
-    if (state.ints[base + RESIDENT_INT.handTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) handsDue(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.handTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1 && isSeen(state, resident, tick)) handsDue(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.cueTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) runCue(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) {
       decideResident(state, resident, tick, EVENINGS, DUTIES);

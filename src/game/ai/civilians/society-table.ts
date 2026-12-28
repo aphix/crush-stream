@@ -41,9 +41,10 @@ import { carStandsAt } from "./society-cars.ts";
 import { ladderShare, PLEASURE_RUNG } from "./needs.ts";
 import { closingKitchen } from "./society-hunger.ts";
 import { binToEatFrom, nextBottle } from "./society-litter.ts";
-import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
+import { VENUE, isHourIn, isOutOfDoors } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 import { isRainedOff, isRainedShut } from "./society-rain.ts";
+import { isFull } from "./society-seats.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
 const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 32, criminal: 64, wanted: 128, homeless: 256 } as const;
@@ -162,7 +163,7 @@ function nearestOpenVenue(state: CityState, venue: number, from: number, tick: n
   for (let at = 0; at < list.length; at++) {
     const place = list[at]!;
     const distance = distanceBetween(state, from, place);
-    if (distance >= bestDistance || !isOpenAt(state, place, tick, hour)) continue;
+    if (distance >= bestDistance || !isOpenAt(state, place, tick, hour) || (place !== from && isFull(state, place))) continue;
     bestDistance = distance;
     best = place;
   }
@@ -272,7 +273,7 @@ function staffedShop(state: CityState, current: number, tick: number, hour: numb
 
 /** The place of the nearest person out on a stoop or at a door (not a mugger), who is the victim. */
 function stoopSitter(state: CityState, resident: number, current: number, tick: number): number {
-  const victim = nearestDweller(state, resident, current, tick, (other) => isOutdoorPurpose(intAt(state, other, RESIDENT_INT.legPurpose)) && intAt(state, other, RESIDENT_INT.legPurpose) !== PURPOSE.mug);
+  const victim = nearestDweller(state, resident, current, tick, (other) => isOutOfDoors(state, other) && intAt(state, other, RESIDENT_INT.legPurpose) !== PURPOSE.mug);
   state.scratchPartner = victim;
   return victim === -1 ? NO_PLACE : intAt(state, victim, RESIDENT_INT.place);
 }
@@ -290,7 +291,7 @@ function nearestHideout(state: CityState, current: number): number {
   let bestDistance = Infinity;
   for (let at = 0; at < list.length; at++) {
     const distance = distanceBetween(state, current, list[at]!);
-    if (distance >= bestDistance) continue;
+    if (distance >= bestDistance || (list[at] !== current && isFull(state, list[at]!))) continue;
     bestDistance = distance;
     best = list[at]!;
   }

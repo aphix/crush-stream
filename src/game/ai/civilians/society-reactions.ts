@@ -62,7 +62,8 @@ import { leaveCar } from "./society-outage.ts";
 import { crimeKindOf, isAngry } from "./society-crime.ts";
 import { replanWaits } from "./society-crossing.ts";
 import { releaseSeat } from "./society-seats.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isOutdoorPurpose, isOutOfDoors } from "./society-venues.ts";
+import { settleAway } from "./society-bus.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -170,15 +171,24 @@ function stepIn(state: CityState, resident: number, anchor: number, distance: nu
   return true;
 }
 
-/** Everyone standing at a door within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
+/** Where `resident`, at a place, is out of doors at `tick`, into `drawn`: on her spot of a place in the open, else at its door. */
+function standsAt(state: CityState, resident: number, tick: number): void {
+  const place = intAt(state, resident, RESIDENT_INT.place);
+  if (state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
+  drawn.x = state.index.placeX[place]!;
+  drawn.z = state.index.placeZ[place]!;
+}
+
+/** Everyone standing at a door, or in the open, within `WITNESS_RADIUS` of a crime or fight at `place` sees it: the first by it who will steps into a `fight`; most of the others report it, the generous more than the nervous, and the rest run home. */
 function witnessAll(state: CityState, place: number, tick: number, partyA: number, partyB: number, fight: boolean): void {
-  const { placeX, placeZ } = state.index;
+  standsAt(state, partyA, tick);
+  const { x, z } = drawn;
   let settled = !fight;
   for (let resident = 0; resident < state.capacity; resident++) {
     if (resident === partyA || resident === partyB || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
-    if (!isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose)) || intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) continue;
-    const at = intAt(state, resident, RESIDENT_INT.place);
-    const distance = hypot2(placeX[at]! - placeX[place]!, placeZ[at]! - placeZ[place]!);
+    if (!isOutOfDoors(state, resident) || intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) continue;
+    standsAt(state, resident, tick);
+    const distance = hypot2(drawn.x - x, drawn.z - z);
     if (distance > WITNESS_RADIUS) continue;
     const draw = residentDraws(state.seed, resident, STREAM.crime, tick);
     if (!settled && distance <= STEP_IN_METRES && stepIn(state, resident, place, distance, tick, partyA, partyB, draw())) {
@@ -265,7 +275,7 @@ const drawn = { x: 0, z: 0 };
 /** Whether a fighter can come to a fight that begins at `tick` from where she is: on foot on her walk (not clearing a road), or at a place's door (one drawn inside its room is not). */
 function canCome(state: CityState, resident: number, tick: number): boolean {
   if (isWalking(state, resident, tick)) return intAt(state, resident, RESIDENT_INT.driveLeaveTick) === NEVER_TICK && legPose(state, resident, tick / DECISION_HZ, state.pose) && !state.pose.evading;
-  return isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose)) || !drawnAt(state, resident, tick / DECISION_HZ, drawn);
+  return isOutOfDoors(state, resident) || !drawnAt(state, resident, tick / DECISION_HZ, drawn);
 }
 
 /** How many ticks of her walk `resident` goes back at `tick` for a fight over what happened at tick `met`: none from a door. */
@@ -274,13 +284,14 @@ function ticksBack(state: CityState, resident: number, met: number, tick: number
   return Math.min(EVENT_LEAD_TICKS, tick - Math.max(met, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.asideTick)));
 }
 
-/** Where `resident` comes to a fight, into `state.pose`: `back` ticks back along her walk from `tick` and facing along it, else the door of the place she is at, facing along x. */
+/** Where `resident` comes to a fight, into `state.pose`: `back` ticks back along her walk from `tick` and facing along it, else where she is at a place in the open or the door of the place she is at, facing along x. */
 function comesTo(state: CityState, resident: number, back: number, tick: number): void {
   const { pose } = state;
   if (isWalking(state, resident, tick) && legPose(state, resident, (tick - back) / DECISION_HZ, pose)) return;
   const place = state.map.places[intAt(state, resident, RESIDENT_INT.place)]!;
   pose.x = place.doorX;
   pose.z = place.doorZ;
+  if (place.openAir !== undefined) drawnAt(state, resident, tick / DECISION_HZ, pose);
   pose.dirX = 1;
   pose.dirZ = 0;
 }
@@ -305,6 +316,7 @@ function arriveLater(state: CityState, resident: number, later: number): void {
   if (left === 0) releaseSeat(state, resident);
   ints[base + RESIDENT_INT.arriveTick] = arrive;
   ints[base + RESIDENT_INT.nextDecisionTick] = arrive + left;
+  settleAway(state, resident);
 }
 
 /** Holds `resident`'s walk at (x, z) until tick `end` (a fight's, unless told): she comes `back` ticks of it back, and at the end walks on from there. */
@@ -430,7 +442,7 @@ export function applyPush(state: CityState, subject: number, seconds: number, ti
   const angry = isAngry(state, victim, tick) || (other >= 0 && isAngry(state, other, tick));
   if (residentDraws(state.seed, victim, STREAM.fight, tickAt(seconds))() >= FIGHT_CHANCE * (angry ? FIGHT_ANGRY_FACTOR : 1) * temperOf(state, victim, tick)) return;
   if (other >= 0 && bearing === NO_BEARING && backsDown(state, other, tick)) {
-    if (!isFreePerson(state, other) || !isDwelling(state, other, tick) || !isOutdoorPurpose(intAt(state, other, RESIDENT_INT.legPurpose))) return;
+    if (!isFreePerson(state, other) || !isDwelling(state, other, tick) || !isOutOfDoors(state, other)) return;
     const from = intAt(state, other, RESIDENT_INT.place);
     fleeHome(state, other, tick);
     noteEvent(state, other, EVENT_CODE.fledDanger, from, tick);
@@ -449,7 +461,7 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {
     const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-    if (resident === knocked || purpose === PURPOSE.fight || !isOutdoorPurpose(purpose) || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
+    if (resident === knocked || purpose === PURPOSE.fight || !isOutOfDoors(state, resident) || !isFreePerson(state, resident) || !isDwelling(state, resident, tick)) continue;
     const at = intAt(state, resident, RESIDENT_INT.place);
     const distance = hypot2(placeX[at]! - spotX, placeZ[at]! - spotZ);
     if (distance >= nearest) continue;

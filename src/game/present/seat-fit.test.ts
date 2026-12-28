@@ -11,7 +11,7 @@ import { openWorldCourse } from "../world/openworld/openworld-course.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { citySeats, SEAT } from "../world/openworld/street-seats.ts";
-import { ROOF_SPOT_STRIDE, SEAT_STRIDE, type Place } from "../world/openworld/walk-graph.ts";
+import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, type Place } from "../world/openworld/walk-graph.ts";
 import { placeProps } from "../world/placements.ts";
 import { Track } from "../world/track.ts";
 import { buildSignShape } from "./feed-signs/feed-sign-shapes.ts";
@@ -126,6 +126,37 @@ describe("given every roof with its hatch open, its two chairs and whatever come
     }
     expect(sat, "chairs on roofs").toBe(2 * hatches.length);
     expect(wrong.slice(0, 5).join("; "), `${wrong.length} meetings`).toBe("");
+  });
+
+  // mutation: sed -i 's/^const GUESTS_ACROSS = .*/const GUESTS_ACROSS = [1, 0.3, -0.4, -1.1, -1.8] as const;/' src/game/world/openworld/openworld-ways-up.ts
+  // mutation: sed -i 's/^  const lanes = .*/  const lanes = [-1.25, 1.25] as const;/' src/game/world/openworld/openworld-ways-up.ts
+  it("when guests come up, then each has a spot at the parapet and a way to it that nothing built there is in, nor another guest or a chair", () => {
+    const wrong = new Set<string>();
+    let stood = 0;
+    for (const way of hatches) {
+      const place = map.places.find((other) => other.onRowhomeRoof === true && other.x === map.places[way.place]!.x && other.z === map.places[way.place]!.z);
+      if (place === undefined) continue;
+      const { name, roofSpots: spots, roofWays: ways } = place;
+      const things = [...builtOn(way.roof), ...signsAt(map.places.indexOf(place), (spot) => spot.startsWith("roof")), ...signsAt(way.place, (spot) => spot.startsWith("roof"))];
+      const floor = spots![4]!;
+      const meets = (what: string, x: number, z: number, yaw: number): void => {
+        for (const line of said(`${name}, ${what}`, metAt({ x, z, yaw, top: floor, floor }, things, [], (_, part) => part === "foot", ACTIVITY.idle))) wrong.add(line);
+      };
+      const at = Array.from({ length: spots!.length / ROOF_SPOT_STRIDE }, (_, spot) => spots!.subarray(spot * ROOF_SPOT_STRIDE, (spot + 1) * ROOF_SPOT_STRIDE));
+      for (const [index, [x, z, yaw, top]] of at.entries()) {
+        if (top !== 0) continue;
+        stood++;
+        meets(`spot ${index}`, x!, z!, yaw!);
+        for (const [other, [ox, oz]] of at.entries()) if (other !== index && hypot2(ox! - x!, oz! - z!) < 0.5) wrong.add(`${name}: spots ${index} and ${other} are one`);
+      }
+      for (let node = AISLE_STRIDE; node < ways!.length; node += AISLE_STRIDE) {
+        const [x, z, parent, yaw] = ways!.subarray(node, node + AISLE_STRIDE);
+        const [fromX, fromZ] = ways!.subarray(parent! * AISLE_STRIDE, parent! * AISLE_STRIDE + 2);
+        for (let share = 0; share <= 1; share += 0.05) meets(`on the way to node ${node / AISLE_STRIDE}`, fromX! + (x! - fromX!) * share, fromZ! + (z! - fromZ!) * share, yaw!);
+      }
+    }
+    expect(stood, "control: spots to stand at on roofs people are asked to").toBeGreaterThan(6);
+    expect([...wrong].slice(0, 6).join("; "), `${wrong.size} meetings`).toBe("");
   });
 });
 

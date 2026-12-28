@@ -35,6 +35,16 @@ function plotPoint(plot: Plot, deep: number, across: number, out: GravePoint): v
   out.yaw = detAtan2(-cos, sin);
 }
 
+/** Whoever stands by the path stands this far (m) in from its edge. */
+const PATH_EDGE = 0.3;
+
+/** The point `deep` m in from the gate at the edge of the graveyard's path (`side` -1 or 1), or in its middle (0), facing the back. */
+export function graveyardPathSpot(plot: Plot, deep: number, side: number): GravePoint {
+  const out = { x: 0, z: 0, yaw: 0 };
+  plotPoint(plot, deep, side * (GRAVE_PATH_HALF - PATH_EDGE), out);
+  return out;
+}
+
 const rowDeep = (grave: number): number => FIRST_ROW + Math.floor(grave / GRAVE_COLUMNS) * ROW_PITCH;
 
 function columnAcross(grave: number): number {

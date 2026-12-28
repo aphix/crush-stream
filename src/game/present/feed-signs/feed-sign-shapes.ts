@@ -165,10 +165,13 @@ function bulbLine(half: number, sag: number, bulbs: number, at: Vec): SignPiece[
   return parts;
 }
 
+/** The poles of the deck's lights stand this far (m) either side of the roof's middle, at its edge: guests stand and walk between them. */
+const DECK_POLE_X = 2.68;
+
 function deckLights(): SignPiece[] {
   const [front, back] = [-0.9, -5.4];
-  const poles = [-2.1, 2.1].flatMap((x) => [...[front, back].map((z) => rod([x, 0, z], [x, 2.7, z], 0.03, BLACK)), rod([x, 2.66, front], [x, 2.66, back], 0.008, BLACK, 3)]);
-  return [...poles, ...bulbLine(2.1, 0.35, 11, [0, 2.65, front]), ...bulbLine(2.1, 0.45, 9, [0, 2.65, -3.1]), ...bulbLine(2.1, 0.35, 9, [0, 2.65, back]), box([0.5, 1, 0.4], [1.6, 0.5, -1.2], BLACK, [0, -0.3, 0]), tube(0.17, 0.17, 0.03, [1.53, 0.65, -0.99], 0x55555c, 10, [Math.PI / 2, 0, 0.3])];
+  const poles = [-DECK_POLE_X, DECK_POLE_X].flatMap((x) => [...[front, back].map((z) => rod([x, 0, z], [x, 2.7, z], 0.03, BLACK)), rod([x, 2.66, front], [x, 2.66, back], 0.008, BLACK, 3)]);
+  return [...poles, ...bulbLine(DECK_POLE_X, 0.35, 11, [0, 2.65, front]), ...bulbLine(DECK_POLE_X, 0.45, 9, [0, 2.65, -3.1]), ...bulbLine(DECK_POLE_X, 0.35, 9, [0, 2.65, back]), box([0.5, 1, 0.4], [1.6, 0.5, -1.2], BLACK, [0, -0.3, 0]), tube(0.17, 0.17, 0.03, [1.53, 0.65, -0.99], 0x55555c, 10, [Math.PI / 2, 0, 0.3])];
 }
 
 function laundry(): SignPiece[] {
