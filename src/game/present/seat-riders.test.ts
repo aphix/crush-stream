@@ -5,6 +5,7 @@ import { SeatTable } from "../scenes/seat-table.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { SCOOT_SECONDS, seatHip } from "../vehicle/car-seats.ts";
+import { BEARING, seatTurn } from "../vehicle/seat-body.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { driverLook } from "./driver-look.ts";
 import { JOINTS } from "./ragdoll-body.ts";
@@ -56,14 +57,14 @@ function draw(s: Sedan, dt: number, hidden = -1): void {
   s.drivers.sync([s.car], (c) => driverLook(1, c), uniform, -1, null, s.riders);
 }
 
-/** The H-point of seat `seat` of a sedan. */
+/** Where a grown-up's hips are in seat `seat` of a sedan, as a bullet meets him: on its H-point, or on the bench as far under it as the roof makes him slide down. */
 function seatPoint(seat: number): THREE.Vector3 {
   const hip = seatHip(CAR_STYLES.sedan, seat, { x: 0, y: 0, z: 0 });
-  return new THREE.Vector3(hip.x, hip.y, hip.z);
+  return new THREE.Vector3(hip.x, hip.y - seatTurn(CAR_STYLES.sedan, seat, BEARING.upright, { forward: 0, inward: 0, down: 0 }).down, hip.z);
 }
 
 describe("given a sedan whose four seats are held by four players", () => {
-  it("when they are drawn after their slides, then each sits at his own seat: his hips on that seat's H-point", () => {
+  it("when they are drawn after their slides, then each sits at his own seat: his hips where a bullet meets him in it", () => {
     const s = fullSedan();
     draw(s, 1);
     expect(s.riders.count, "four figures").toBe(SEATS);

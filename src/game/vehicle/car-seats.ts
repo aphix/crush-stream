@@ -60,11 +60,14 @@ export function fillSeat(rows: number, taken: number, doorSide: number): number 
   return -1;
 }
 
+/** The cabin is narrower at the back: whoever sits on a bench is this much (m) nearer the car's middle than in front, his head clear of the rear pillar; any more and two neighbours sit in each other. */
+const BENCH_INBOARD = 0.05;
+
 /** Where a seat's hip sits (m, car frame): across on `DRIVER_SIDE` for side 0, the front hip's height and depth, or the rear bench's. */
 export function seatHip(style: BodyStyle, seat: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const [across, up, along] = style.seats.front;
   const bench = seat >= SEATS_PER_ROW ? style.seats.rear : null;
-  out.x = seatDoorSide(seat) * across;
+  out.x = seatDoorSide(seat) * (bench ? across - BENCH_INBOARD : across);
   out.y = bench ? bench[0] : up;
   out.z = bench ? bench[1] : along;
   return out;

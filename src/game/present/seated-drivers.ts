@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_ACTORS } from "../scenes/seat-table.ts";
-import { MAX_SEATS, scootShare, seatCount, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
+import { frontNeighbour, MAX_SEATS, scootShare, seatCount, SEAT_DRIVER, seatDoorSide, seatHip } from "../vehicle/car-seats.ts";
 import { BEARING, seatTurn, type SeatTurn } from "../vehicle/seat-body.ts";
 import type { SeatRiders } from "./seat-riders.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { BodyStyle } from "../vehicle/car-variants.ts";
 import { copDriver } from "../vehicle/ejection.ts";
-import { driverSeat, HEAD } from "../vehicle/interior.ts";
+import { benchPlace, driverSeat, HEAD } from "../vehicle/interior.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
-import type { DriverLook } from "./driver-look.ts";
+import { statureOf, type DriverLook } from "./driver-look.ts";
 import { ANKLE_Y, JOINTS, PARTS } from "./ragdoll-body.ts";
 import { LEFT_LEG } from "./dummy-rig.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
@@ -68,8 +68,8 @@ const HANDS = { slumped: [0.1, -0.56, 0.12], ducked: [0.09, 0.1, 0.04] } as cons
 /** The elbows of raised arms point out and ahead. */
 const RAISED_POLE = [0.8, -0.2, 0.6] as const;
 
-/** Which of a style's poses: upright is one for all; ducked and slumped, each seat has its own. */
-const poseKey = (seat: number, bearing: number): number => (bearing === BEARING.upright ? 0 : 1 + MAX_SEATS * (bearing - 1) + seat);
+/** Which of a style's poses: upright is one for both front seats and one for the bench; ducked and slumped, each seat has its own. */
+const poseKey = (seat: number, bearing: number): number => (bearing === BEARING.upright ? Number(frontNeighbour(seat) < 0) : 2 + MAX_SEATS * (bearing - 1) + seat);
 
 /**
  * `style`'s driver sat on his drawn seat (`driverSeat`): hips on the H-point, back on the seat's lean, hands on the wheel's grips,
@@ -83,7 +83,8 @@ function seatedPose(style: BodyStyle, seatIndex: number = SEAT_DRIVER, bearing: 
   if (made[key] !== undefined) return made[key];
   const seat = driverSeat(style);
   const turn: SeatTurn = seatTurn(style, seatIndex, bearing, { forward: 0, inward: 0, down: 0 });
-  const hipAt = seat.hip.clone().setY(seat.hip.y - turn.down);
+  // How far one who sits upright has to slide down under a low roof depends on his size too: `slide`.
+  const hipAt = seat.hip.clone().setY(seat.hip.y - (bearing === BEARING.upright ? 0 : turn.down));
   const torso = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, seatDoorSide(seatIndex) * turn.inward).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, turn.forward));
   const p = PARTS.map(() => new THREE.Vector3());
   const q = PARTS.map(() => new THREE.Quaternion());
@@ -93,7 +94,7 @@ function seatedPose(style: BodyStyle, seatIndex: number = SEAT_DRIVER, bearing: 
   p[0]!.copy(onTorso(stand(0)));
   q[0]!.copy(torso);
   // His eyes are on the road: the head nods level against the lean at the skull's base (about the collar his crown would rise into a low roof).
-  if (bearing === BEARING.upright) q[1]!.setFromAxisAngle(X_AXIS, (HEAD_LEVEL - 1) * seat.recline);
+  if (bearing === BEARING.upright) q[1]!.setFromAxisAngle(X_AXIS, (1 - HEAD_LEVEL) * turn.forward);
   else q[1]!.copy(torso).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, bearing === BEARING.slumped ? NOD.slumped : NOD.ducked));
   p[1]!.copy(stand(1).sub(SKULL_BASE).applyQuaternion(q[1]!).add(onTorso(SKULL_BASE.clone())));
   const down = DOWN.clone().applyQuaternion(torso);
@@ -173,12 +174,21 @@ function duck(style: BodyStyle, d: number): { lean: number; down: number } {
   return _duck;
 }
 
+/** How far (m) somebody `size` times a grown-up, sat `lift` m over the bench of `style`, slides down on it to bring his head under its roof, crushed `crush` m. */
+function slide(style: BodyStyle, crush: number, size: number, lift: number): number {
+  const { lean, over } = benchPlace(style);
+  const crown = CUSHION_UNDER_HIP + HEAD.up * Math.cos(lean) + HEAD.r;
+  return Math.max(0, over + crush + lift - (1 - size) * crown);
+}
+
 /** Passengers of the open world's own in a car farther from the camera than this (m) are not drawn: a head behind glass is a few pixels there. */
 const PASSENGER_REACH = 40;
 /** Slots the draw holds: as many as a `DummyMesh` counts (a bit each). Every car's driver, then the players in other seats, then the open world's passengers, while there is one left: cars far off are drawn with nobody in them. */
 const SLOTS = 32;
 /** A figure drawn smaller is so about the cushion under it, this far (m) below its hip. */
 const CUSHION_UNDER_HIP = 0.075;
+/** A child under this size (times a grown-up: about 1.35 m) sits on a booster so high (m), in whichever seat: without it a small one's head is under the window sill. */
+const BOOSTER = { under: 0.75, high: 0.12 } as const;
 /** A rider's slot is keyed from here, above every car index. */
 const RIDER_KEY = MAX_CARS;
 /** A passenger of the open world's own: from here, by her number. */
@@ -199,6 +209,8 @@ export class SeatedDrivers {
   readonly mesh = new DummyMesh(SLOTS, false, seatedGeometry());
   /** Slots holding a figure, from 0. */
   private drawn = 0;
+  /** How far (0 to 1) whoever `shift` placed last is on his way to his own seat. */
+  private settled = 1;
   /** Each slot's key (a car's index for its driver, `RIDER_KEY` + the actor for a player the seat table holds, `CITY_KEY` + the number of a passenger of the open world's) and how it is dressed. */
   private readonly keyOf = new Int16Array(SLOTS).fill(-1);
   private readonly dressed: (DriverLook | null)[] = Array.from({ length: SLOTS }, () => null);
@@ -266,9 +278,10 @@ export class SeatedDrivers {
   private shift(car: DeformableCar, seat: number, from: number, slid: number): void {
     seatHip(car.style, SEAT_DRIVER, _driver);
     seatHip(car.style, seat, _hip);
+    this.settled = from >= 0 ? scootShare(slid) : 1;
     if (from >= 0) {
       seatHip(car.style, from, _from);
-      const share = scootShare(slid);
+      const share = this.settled;
       _hip.x = _from.x + (_hip.x - _from.x) * share;
       _hip.y = _from.y + (_hip.y - _from.y) * share;
       _hip.z = _from.z + (_hip.z - _from.z) * share;
@@ -285,20 +298,25 @@ export class SeatedDrivers {
       this.dressed[s] = look;
       this.cops[s] = Number(cop);
     }
-    const pose = seatedPose(car.style);
+    const pose = seatedPose(car.style, seat);
     const into = this.bearings?.shareOf(index, seat) ?? 0;
     const bent = into > 0 ? seatedPose(car.style, seat, this.bearings!.bearingOf(index, seat)) : pose;
     const frame = car.interior.matrixWorld;
     frame.decompose(_at, _turn, _scale);
     const place = driverSeat(car.style);
-    const drop = duck(car.style, -car.cabin.roofSink);
+    const size = statureOf(look);
+    const lift = size < BOOSTER.under ? BOOSTER.high : 0;
+    const isOnBench = frontNeighbour(seat) < 0;
+    const drop = duck(car.style, isOnBench ? 0 : -car.cabin.roofSink);
+    // He is posed at a grown-up's size and drawn at his own after.
+    if (isOnBench) drop.down = (this.settled * slide(car.style, -car.cabin.roofSink, size, lift)) / size;
     // Bent forward he is under a crushed roof already.
     drop.down *= 1 - into;
     _lean.setFromAxisAngle(X_AXIS, -drop.lean * (1 - into));
     // His legs (parts from LEFT_LEG on) are cut from `seatedGeometry`.
     for (let k = 0; k < LEFT_LEG; k++) {
       _p.copy(pose.p[k]!).lerp(bent.p[k]!, into).sub(place.hip).applyQuaternion(_lean).add(place.hip);
-      _p.y -= drop.down;
+      _p.y += lift / size - drop.down;
       _p.add(shift);
       this.mesh.pose(s, k, _p.applyMatrix4(frame), _q.copy(_turn).multiply(_lean).multiply(_bent.copy(pose.q[k]!).slerp(bent.q[k]!, into)));
     }
