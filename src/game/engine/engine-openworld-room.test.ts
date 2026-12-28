@@ -78,6 +78,8 @@ const ALONE_M = 10;
 const CLOCK_TOLERANCE_S = 0.02;
 /** A client's civilians are where the host's were at its clock, to the width of a float. */
 const POSE_TOLERANCE_M = 1e-3;
+/** Longer than a machine takes to give a near person a body (frames). */
+const GIVEN_FRAMES = 12;
 
 beforeAll(() => void (OFF_MENU as unknown[]).push(course));
 afterAll(() => void (OFF_MENU as unknown[]).splice((OFF_MENU as unknown[]).indexOf(course), 1));
@@ -323,7 +325,12 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
   for (let resident = 0; resident < guestCrowd.poses.count; resident++) {
     if (guestCrowd.poses.shown[resident] === 0) continue;
     shown++;
-    gap = legPositionAt(hostCrowd.state, resident, at, pose) ? Math.max(gap, hypot2(pose.x - guestCrowd.separation.brainX[resident]!, pose.z - guestCrowd.separation.brainZ[resident]!)) : Infinity;
+    // Who stands (a dog at its lamp post) is on no leg: there the host's own place for her counts, which stays the same.
+    if (!legPositionAt(hostCrowd.state, resident, at, pose)) {
+      pose.x = hostCrowd.separation.brainX[resident]!;
+      pose.z = hostCrowd.separation.brainZ[resident]!;
+    }
+    gap = Math.max(gap, hypot2(pose.x - guestCrowd.separation.brainX[resident]!, pose.z - guestCrowd.separation.brainZ[resident]!));
   }
   return { gap, shown };
 }
@@ -708,8 +715,8 @@ describe("given a civilian whom the host's car runs down", () => {
     open.push(r.hostNet, r.guestNet);
     r.step(60 + MORNING_FRAMES);
     const hostCrowd = r.host.director["crowd"]!;
-    while (shownResident(hostCrowd) < 0) r.step(1);
-    const resident = shownResident(hostCrowd);
+    while (personAlone(hostCrowd) < 0) r.step(1);
+    const resident = personAlone(hostCrowd);
     const at = { x: hostCrowd.poses.x[resident]!, z: hostCrowd.poses.z[resident]! };
     r.host.eye.x = at.x + HOST_EYE_AWAY_M;
     r.host.eye.z = at.z;
@@ -717,7 +724,12 @@ describe("given a civilian whom the host's car runs down", () => {
       r.guest.eye.x = at.x + EYES_AWAY_M;
       r.guest.eye.z = at.z;
     };
-    if (guest.comesAfter === 0) comes();
+    if (guest.comesAfter === 0) {
+      comes();
+      // His machine looks four times a second whom it gives a body.
+      r.step(GIVEN_FRAMES);
+      expect(r.guest.director["bodies"]!.slotOf(resident), "control: her body on his machine before the car comes").toBeGreaterThanOrEqual(0);
+    }
     const { place } = carAtWalker(hostCrowd, resident, 6, 14, HOST_CAR_SLOT);
     for (let travelled = 1 / 30; travelled < 1.5 && r.host.thrown.length === 0; travelled += 1 / 30) {
       place(travelled);
@@ -821,6 +833,9 @@ function hookRoom() {
   return { r, civilian, from: standWestOf(r, civilian), poses: hostCrowd.poses };
 }
 
+/** She is this far (m) from where she was: nowhere near the hook's line. */
+const WALKED_ON_M = 3;
+
 /** The guest stands on foot 6 m west of civilian `civilian`, the host having heard it: where he stands. */
 function standWestOf(r: ReturnType<typeof room>, civilian: number): { x: number; z: number } {
   const { poses } = r.host.director["crowd"]!;
@@ -836,7 +851,10 @@ describe("given a host and a guest in a room of the open world, a foot cop on th
     const hostScene = r.host.director["law"]!["scene"];
     const guestScene = r.guest.director["law"]!["scene"];
     const strip = { cops: 0, hold: 0, left: 0 };
-    hostScene.foot.walkers.place(0, poses.x[civilian]!, poses.z[civilian]!);
+    const spot = { x: from.x + HOOK_FROM_M, z: from.z };
+    // She walks on before he stands there: the hook takes whoever is first on its line.
+    while (hypot2(poses.x[civilian]! - spot.x, poses.z[civilian]! - spot.z) < WALKED_ON_M) r.step(1);
+    hostScene.foot.walkers.place(0, spot.x, spot.z);
     r.step(1);
     expect(hostScene.copPoses.shown[0], "control: the cop is out on the street").toBe(1);
     expect(hostScene.footChaseOf(strip, GUEST_CAR), "control: nobody is chased before the hook").toBe(false);

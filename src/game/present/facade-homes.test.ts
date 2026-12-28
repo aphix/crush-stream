@@ -6,7 +6,8 @@ import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, HOME_FADE_PER_MINUT
 import { shareOfTexel } from "./facade-homes.test-util.ts";
 
 const map = buildOpenWorldMap(layOutLots());
-const homes = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [{ place: index, x: place.x, z: place.z }] : []));
+/** The buildings somebody lives in, as the game lights them: flats over a shop light the building they are in (`host`). */
+const homes = Array.from(new Set(map.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : []))), (index) => ({ place: index, x: map.places[index]!.x, z: map.places[index]!.z }));
 /** Homes the real map has, at the least. */
 const HOMES_MIN = 100;
 const EPSILON = 1e-9;
