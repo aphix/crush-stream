@@ -1,5 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
+import { flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { ceilingOver, TURN, type Box, type InteriorPlan, type Rect } from "./interior-kinds.ts";
 import { CLERK_SPOTS, STAND_COLUMNS, STAND_ROW_DEPTH, STAND_SPACING, STAND_SPOTS } from "./walk-graph.ts";
 
@@ -21,6 +21,9 @@ const DOOR_INNER = 1;
 
 /** A room's aisle in plan metres: a tree over the walkable grid from just inside the street door (`deep`, `across`, `parent` per node, the root first, its parent -1), and the nodes a customer may stand at. */
 type PlanAisle = { deep: number[]; across: number[]; parent: number[]; room: number[] };
+
+/** Whoever comes in at a side door stands this far (m) before the stair. */
+const LANDING_STAND = 0.35;
 
 /** The room's boxes that block a body at body height: its walls, and those with its stair treads and furniture. */
 function blockers(plan: InteriorPlan): { walls: Box[]; all: Box[] } {
@@ -248,5 +251,9 @@ export function planAisle(plan: InteriorPlan, doorAcross: number, stands: Float3
   const onFloor = (node: number): number => (dance === undefined || clearOf([footprintOf(dance)], tree.deep[node]!, tree.across[node]!, 0) ? 0 : 1);
   tree.room.sort((a, b) => onFloor(a) - onFloor(b) || a - b);
   joinClerks(boxes, tree, stands);
-  return { deep: tree.deep, across: tree.across, parent: tree.parent, room: tree.room };
+  const flight = plan.stairs[0];
+  if (plan.inner === null || flight === undefined) return { deep: tree.deep, across: tree.across, parent: tree.parent, room: tree.room };
+  // A room of its own is walked into from its street door by the stair: the landing is the root, the stair the edge from it to where it ends in the room, and that leads to the room's first point.
+  const landing = Math.min(flight.deep0, flightHead(flight)) - LANDING_STAND;
+  return { deep: [landing, plan.inner.deep, ...tree.deep], across: [flight.across, plan.inner.across, ...tree.across], parent: [-1, 0, ...tree.parent.map((up) => (up < 0 ? 1 : up + 2))], room: tree.room.map((node) => node + 2) };
 }

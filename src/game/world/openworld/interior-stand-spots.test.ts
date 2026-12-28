@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { must } from "../../kernel/must.test-util.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { BODY_GAP } from "../../ai/civilians/civilian-crowd-constants.ts";
 import { ACROSS, AISLE_WALK, WALK, walkAisle } from "../../ai/civilians/society-aisle.ts";
@@ -6,7 +7,7 @@ import { buildVenueIndex, isSeatedVenue } from "../../ai/civilians/society-venue
 import { interiorSolids, planInterior } from "./interior-plan.ts";
 import { layOutLots } from "./openworld-lots.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
-import { AISLE_STRIDE, CLERK_SPOTS, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, CLERK_SPOTS, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const venues = buildVenueIndex(map);
@@ -21,7 +22,8 @@ const EPSILON = 1e-4;
 
 /** Every way a spot of `place` is too close to a solid or a seat, or (a buying lane or a clerk's) off the serving counter's length. */
 function faults(place: Place): string[] {
-  const floor = planInterior(place).floors[0]!;
+  const plan = planInterior(place);
+  const floor = plan.floors[plan.room]!;
   const solids = interiorSolids(place).filter((solid) => solid.y1 > floor + BODY_LOW && solid.y0 < floor + BODY_HIGH);
   const counter = place.counter!;
   const serving = solids.find((solid) => Math.abs(solid.y1 - counter[3]!) < EPSILON && hypot2(Math.max(solid.x0 - counter[0]!, 0, counter[0]! - solid.x1), Math.max(solid.z0 - counter[1]!, 0, counter[1]! - solid.z1)) < 1);
@@ -32,7 +34,9 @@ function faults(place: Place): string[] {
   for (let at = 0; at < spots.length; at += 2) {
     const [x, z] = [spots[at]!, spots[at + 1]!];
     const spot = at / 2;
-    const kind = spot < STAND_COLUMNS ? "lane" : spot < STAND_COLUMNS + STAND_SPOTS ? "stand" : "clerk";
+    // The first of the staff stand at the room's posts, not behind its counter.
+    const posted = spot - STAND_COLUMNS - STAND_SPOTS;
+    const kind = spot < STAND_COLUMNS ? "lane" : posted < (place.posts?.length ?? 0) / COUNTER_STRIDE ? "stand" : "clerk";
     for (const solid of solids) {
       const gap = hypot2(Math.max(solid.x0 - x, 0, x - solid.x1), Math.max(solid.z0 - z, 0, z - solid.z1));
       if (gap < BODY_HALF - EPSILON) found.push(`${place.name} ${kind} ${spot} is ${gap.toFixed(2)} m from a solid`);
@@ -54,7 +58,7 @@ describe("given every shop, coffee shop, bar and office of the neighbourhood wit
   const served = map.places.filter((place) => place.counter !== undefined);
 
   it("when its buying lanes, standing spots and clerks' spots are read, then each is a body's half-width clear of every wall and piece of furniture, off every seat, and the lanes and clerks face the counter", () => {
-    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar barber coffee garage laundry office pizza school station store");
+    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar barber club coffee garage laundry office pizza school station store");
     for (const place of served) expect(place.standSpots!.length, `spots of ${place.name}`).toBe(2 * (STAND_COLUMNS + STAND_SPOTS + CLERK_SPOTS));
     expect(served.flatMap(faults)).toEqual([]);
   });
@@ -75,14 +79,16 @@ function legCrosses(solid: { x0: number; x1: number; z0: number; z1: number }, a
   return near <= far;
 }
 
-/** Whether the walk from the door to (x, z) crosses a solid: the tree down to the nearest node (as `walkAisle` picks it), then a straight last leg. The solid a seat stands in is not one it crosses. */
-function walkCrosses(aisle: Float32Array, solids: readonly { x0: number; x1: number; z0: number; z1: number }[], x: number, z: number): boolean {
+/** Whether the walk from the door to (x, z) crosses a solid: the tree down to the nearest node (as `walkAisle` picks it), then a straight last leg. The solid a seat stands in is not one it crosses, and the stair into a room of its own is `interior-night.test.ts`'s. */
+function walkCrosses({ aisle, stair }: Place, solids: readonly { x0: number; x1: number; z0: number; z1: number }[], x: number, z: number): boolean {
+  must(aisle, "an aisle");
+  const from = stair === undefined ? 0 : 1;
   let node = 0;
   for (let other = 1; other * AISLE_STRIDE < aisle.length; other++) {
     if (hypot2(aisle[other * AISLE_STRIDE]! - x, aisle[other * AISLE_STRIDE + 1]! - z) < hypot2(aisle[node * AISLE_STRIDE]! - x, aisle[node * AISLE_STRIDE + 1]! - z)) node = other;
   }
   const legs: number[][] = [[aisle[node * AISLE_STRIDE]!, aisle[node * AISLE_STRIDE + 1]!, x, z]];
-  for (let up = node; aisle[up * AISLE_STRIDE + 2]! >= 0; up = aisle[up * AISLE_STRIDE + 2]!) {
+  for (let up = node; aisle[up * AISLE_STRIDE + 2]! >= from; up = aisle[up * AISLE_STRIDE + 2]!) {
     const parent = aisle[up * AISLE_STRIDE + 2]!;
     legs.push([aisle[up * AISLE_STRIDE]!, aisle[up * AISLE_STRIDE + 1]!, aisle[parent * AISLE_STRIDE]!, aisle[parent * AISLE_STRIDE + 1]!]);
   }
@@ -97,7 +103,8 @@ describe("given the aisle of every shop, coffee shop, bar and office of the neig
     let pairs = 0;
     // Nobody buys at a school's counter, the teacher's desk: a pupil walks from the door to her seat (`roomEnds`), never from a lane.
     for (const place of map.places.filter((entry) => entry.counter !== undefined && entry.interior !== "school")) {
-      const floor = planInterior(place).floors[0]!;
+      const plan = planInterior(place);
+      const floor = plan.floors[plan.room]!;
       const solids = interiorSolids(place).filter((solid) => solid.y1 > floor + BODY_LOW && solid.y0 < floor + BODY_HIGH);
       const spots = place.standSpots!;
       const seats = place.seats ?? new Float32Array(0);
@@ -128,20 +135,20 @@ describe("given the aisle of every shop, coffee shop, bar and office of the neig
   it("when each lane, standing spot, clerk's spot and seat is walked to from the door, then no leg of the walk crosses a wall or a piece of furniture, the clerks' behind the counter included", () => {
     const found: string[] = [];
     for (const place of map.places.filter((entry) => entry.counter !== undefined)) {
-      const floor = planInterior(place).floors[0]!;
+      const plan = planInterior(place);
+      const floor = plan.floors[plan.room]!;
       const solids = interiorSolids(place).filter((solid) => solid.y1 > floor + BODY_LOW && solid.y0 < floor + BODY_HIGH);
-      const aisle = place.aisle!;
       const spots = place.standSpots!;
       for (let at = 0; at < spots.length; at += 2) {
         const spot = at / 2;
         const kind = spot < STAND_COLUMNS ? "lane" : spot < STAND_COLUMNS + STAND_SPOTS ? "stand" : "clerk";
-        if (walkCrosses(aisle, solids, spots[at]!, spots[at + 1]!)) found.push(`${place.name} ${kind} ${spot}: a leg of the walk from the door crosses a solid`);
+        if (walkCrosses(place, solids, spots[at]!, spots[at + 1]!)) found.push(`${place.name} ${kind} ${spot}: a leg of the walk from the door crosses a solid`);
       }
       const seats = place.seats ?? new Float32Array(0);
       for (let seat = 0; seat < seats.length; seat += SEAT_STRIDE) {
         // Customers sit where the game seats them (`isSeatedVenue`); an office is not a seated venue, its seats are never walked to.
         if (seats[seat + 3]! > place.counter![3]! || !isSeatedVenue(venues.venueOf[map.places.indexOf(place)]!)) continue;
-        if (walkCrosses(aisle, solids, seats[seat]!, seats[seat + 1]!)) found.push(`${place.name} seat ${seat / SEAT_STRIDE}: a leg of the walk from the door crosses a solid`);
+        if (walkCrosses(place, solids, seats[seat]!, seats[seat + 1]!)) found.push(`${place.name} seat ${seat / SEAT_STRIDE}: a leg of the walk from the door crosses a solid`);
       }
     }
     expect(found).toEqual([]);

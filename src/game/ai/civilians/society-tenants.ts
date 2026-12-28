@@ -5,7 +5,7 @@ import { dayOf, hourOfDay, isHourTick } from "./civilian-clock.ts";
 import { CRIME_KIND, NEED, NEVER_TICK, NO_PLACE, PURPOSE, PURSE_MOST, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut } from "./civilian-plan.ts";
+import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut, STAY_SPOT } from "./civilian-plan.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
@@ -24,6 +24,8 @@ const INSIDE: Readonly<Record<number, { readonly purpose: number; readonly minut
 const TOO_DRUNK = 0.5;
 const DEBT_MOST = 6;
 const REFUSED = 0.08;
+/** The share of the club's guests who go straight to the dance floor; the rest take a stool or a booth. */
+const DANCERS = 0.75;
 /** The house wins the more often; the reckless play for double. */
 const WINS = 0.44;
 const RECKLESS = 0.6;
@@ -61,7 +63,7 @@ function goInside(state: CityState, resident: number, tick: number): boolean {
     noteMoment(state, resident, EVENT_CODE.turnedAway, place, tick);
     return false;
   }
-  stayPut(state, resident, tick, place, stay, inside.purpose);
+  stayPut(state, resident, tick, place, stay, inside.purpose, inside.purpose === PURPOSE.clubNight && draw() < DANCERS ? STAY_SPOT.floor : STAY_SPOT.keep);
   cutDwellForShift(state, resident, tick);
   cutDwellForDuty(state, resident, tick);
   if (inside.purpose === PURPOSE.clubNight) cueStay(state, resident);

@@ -340,7 +340,7 @@ const HOT = {
   "src/game/present/showcase-far-art.ts": ["frame"],
   "src/game/ai/civilians/society-commuters.ts": ["fillCommuterFeed", "driverStopped"],
   "src/game/ai/civilians/society-aboard.ts": ["read", "at"],
-  "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "hasDoor", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "fightEndTick", "stepAside", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "walkRoom", "aimWalk", "readBuying", "placeAt", "spotOf", "readLeaving", "readGraveside", "readAsleep", "walkTogether", "isBaby", "readHand", "readOnRoof", "readSeatAt"],
+  "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "hasDoor", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "fightEndTick", "stepAside", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "walkRoom", "aimWalk", "readBuying", "placeAt", "spotOf", "readLeaving", "readGraveside", "readAsleep", "walkTogether", "isBaby", "readHand", "readOnRoof", "readSeatAt", "standOnOwnFloor"],
   "src/game/ai/civilians/society-awake.ts": ["isAsleep", "isOnAir"],
   "src/game/world/openworld/graveyard.ts": ["mournerWay"],
   "src/game/present/life-art.ts": ["update", "stageOf"],

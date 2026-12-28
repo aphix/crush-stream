@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
+import { Track } from "../track.ts";
+import { footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
+import { ceilingOver, FURNISHING, isOwnRoom, type InteriorPlan, type Rect } from "./interior-kinds.ts";
+import { interiorSolids, planInterior } from "./interior-plan.ts";
+import { openWorldCourse } from "./openworld-course.ts";
+import { layOutLots } from "./openworld-lots.ts";
+import { AISLE_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAIR_ENDS, STAND_COLUMNS, STAND_SPOTS, type Place } from "./walk-graph.ts";
+
+const lots = layOutLots();
+const rooms = lots.places.filter((place) => place.interior !== undefined && isOwnRoom(place.interior)).map((place) => ({ place, plan: planInterior(place) }));
+const club = rooms.find(({ place }) => place.interior === "club")!;
+
+/** A walker's half-width as she goes by a thing, how high the tread behind her heel on a stair may stand over her feet, and how tall she is (m). */
+const BODY = 0.25;
+const STEP = 0.4;
+const TALL = 1.8;
+/** How far apart (m) an edge of the walk is looked at. */
+const SAMPLE = 0.1;
+
+/** The floor under (x, z) of a place with a stair of its own: the street's, the stair's or the room's. */
+function feetAt(place: Place, x: number, z: number): number {
+  const stair = place.stair!;
+  const alongX = stair[STAIR_ENDS.roomX]! - stair[STAIR_ENDS.streetX]!;
+  const alongZ = stair[STAIR_ENDS.roomZ]! - stair[STAIR_ENDS.streetZ]!;
+  const [fromX, fromZ] = [x - stair[STAIR_ENDS.streetX]!, z - stair[STAIR_ENDS.streetZ]!];
+  const square = alongX ** 2 + alongZ ** 2;
+  if (Math.abs(fromX * alongZ - fromZ * alongX) / Math.sqrt(square) > 0.6) return stair[STAIR_ENDS.roomY]!;
+  return stair[STAIR_ENDS.streetY]! + (stair[STAIR_ENDS.roomY]! - stair[STAIR_ENDS.streetY]!) * Math.min(1, Math.max(0, (fromX * alongX + fromZ * alongZ) / square));
+}
+
+const overlap = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.deep1, b.deep1) - Math.max(a.deep0, b.deep0)) * Math.max(0, Math.min(a.across1, b.across1) - Math.max(a.across0, b.across0));
+
+/** The solid pieces of the room's own floor that stand on it, with their footprints. */
+const standing = (plan: InteriorPlan) => plan.furnishings.filter((piece) => piece.level === plan.room && piece.lift === 0 && FURNISHING[piece.kind].solid).map((piece) => ({ kind: piece.kind, rect: footprintOf(piece) }));
+
+describe("given the rooms of their own in the shops' buildings", () => {
+  // mutation: sed -i 's/across: \[flight.across, plan.inner.across,/across: [flight.across, 0,/' src/game/world/openworld/interior-aisle.ts
+  it("when the way in is walked from the street door, then it goes by the stair to the room, and nothing stands in it at body height anywhere", () => {
+    for (const { place } of rooms) {
+      const solids = interiorSolids(place);
+      const aisle = place.aisle!;
+      expect(hypot2(aisle[0]! - place.doorX, aisle[1]! - place.doorZ), `${place.name}: from the door to the first point`).toBeLessThan(1.5);
+      expect(feetAt(place, aisle[0]!, aisle[1]!), `${place.name}: the first point is on the street's level`).toBeCloseTo(place.stair![STAIR_ENDS.streetY]!, 3);
+      const wrong: string[] = [];
+      for (let node = 1; node * AISLE_STRIDE < aisle.length; node++) {
+        const [x1, z1, up] = [aisle[node * AISLE_STRIDE]!, aisle[node * AISLE_STRIDE + 1]!, aisle[node * AISLE_STRIDE + 2]!];
+        const [x0, z0] = [aisle[up * AISLE_STRIDE]!, aisle[up * AISLE_STRIDE + 1]!];
+        const samples = Math.ceil(hypot2(x1 - x0, z1 - z0) / SAMPLE);
+        for (let at = 0; at <= samples; at++) {
+          const x = x0 + ((x1 - x0) * at) / samples;
+          const z = z0 + ((z1 - z0) * at) / samples;
+          const feet = feetAt(place, x, z);
+          const met = solids.find((solid) => x > solid.x0 - BODY && x < solid.x1 + BODY && z > solid.z0 - BODY && z < solid.z1 + BODY && solid.y1 > feet + STEP && solid.y0 < feet + TALL);
+          if (met !== undefined) wrong.push(`${place.name}: node ${node} at ${x.toFixed(2)}, ${feet.toFixed(2)}, ${z.toFixed(2)}`);
+        }
+      }
+      expect(wrong.slice(0, 3).join("; "), "met on the way").toBe("");
+    }
+  });
+
+  // mutation: sed -i 's/^const CLUB_BOOTH_ACROSS = 4.5;/const CLUB_BOOTH_ACROSS = 1.2;/' src/game/world/openworld/interior-night-layouts.ts
+  it("when each solid piece is laid on its plan, then it clears every wall, every tread and every other solid piece", () => {
+    for (const { place, plan } of rooms) {
+      const floor = plan.floors[plan.room]!;
+      const blocks = [...plan.walls.filter((wall) => wall.level === plan.room).flatMap((wall) => wallBoxes(wall, floor, ceilingOver(plan.floors, plan.topCeiling, plan.room))), ...plan.stairs.filter((flight) => flight.level === plan.room).flatMap((flight) => stairBoxes(flight, floor))];
+      const pieces = standing(plan);
+      expect(pieces.length, `${place.name}: solid pieces`).toBeGreaterThan(8);
+      const wrong: string[] = [];
+      for (const [at, { kind, rect }] of pieces.entries()) {
+        const slim = { deep0: rect.deep0 + 0.01, deep1: rect.deep1 - 0.01, across0: rect.across0 + 0.01, across1: rect.across1 - 0.01 };
+        if (blocks.some((box) => overlap(slim, box) > 0)) wrong.push(`${place.name}: ${kind} in a wall or on the stair`);
+        for (const other of pieces.slice(at + 1)) if (overlap(slim, other.rect) > 0) wrong.push(`${place.name}: ${kind} in ${other.kind}`);
+      }
+      expect(wrong.slice(0, 3).join("; "), "pieces").toBe("");
+    }
+  });
+
+  // mutation: sed -i 's/^const CLUB_BOOTHS = \[8.95, 10.95\] as const;/const CLUB_BOOTHS = [8.95, 12.9] as const;/' src/game/world/openworld/interior-night-layouts.ts
+  it("when its seats are read, then each is within a step or a bench's length of somewhere she can walk to, on the room's floor", () => {
+    for (const { place, plan } of rooms) {
+      const seats = place.seats!;
+      const aisle = place.aisle!;
+      expect(seats.length / SEAT_STRIDE, `${place.name}: seats`).toBeGreaterThan(8);
+      for (let seat = 0; seat < seats.length; seat += SEAT_STRIDE) {
+        let nearest = Infinity;
+        for (let node = 0; node < aisle.length; node += AISLE_STRIDE) nearest = Math.min(nearest, hypot2(aisle[node]! - seats[seat]!, aisle[node + 1]! - seats[seat + 1]!));
+        expect(nearest, `${place.name}: seat ${seat / SEAT_STRIDE}`).toBeLessThan(1.7);
+        const high = seats[seat + 3]! - plan.floors[plan.room]!;
+        expect(high > 0.35 && high < 0.9, `${place.name}: seat ${seat / SEAT_STRIDE} ${high.toFixed(2)} m over its floor`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("given The Pit, under the garage", () => {
+  const { place, plan } = club;
+  const dance = footprintOf(plan.furnishings.find((piece) => piece.kind === "danceFloor")!);
+  const booth = plan.furnishings.find((piece) => piece.kind === "djBooth")!;
+  /** World metres as plan metres. */
+  const deepOf = (z: number): number => z - (place.z - plan.depth / 2);
+  const acrossOf = (x: number): number => x - place.x;
+
+  // mutation: sed -i 's/onFloor(a) - onFloor(b) || a - b/a - b/' src/game/world/openworld/interior-aisle.ts
+  it("when its standing room is read from the end, as those who dance take it, then the first dozen spots are on the dance floor", () => {
+    const room = place.standRoom!;
+    for (let from = 1; from <= 12; from++) {
+      const node = room[room.length - from]! * AISLE_STRIDE;
+      const [deep, across] = [deepOf(place.aisle![node + 1]!), acrossOf(place.aisle![node]!)];
+      expect(deep > dance.deep0 && deep < dance.deep1 && across > dance.across0 && across < dance.across1, `spot ${from} at ${deep.toFixed(2)}, ${across.toFixed(2)}`).toBe(true);
+    }
+  });
+
+  // mutation: sed -i 's/, post: 0.42 }/ }/' src/game/world/openworld/interior-kinds.ts
+  it("when its first clerk's spot is read, then it is behind the decks, facing over them to the dance floor, and the others are behind the bar", () => {
+    const spots = place.standSpots!;
+    const at = 2 * (STAND_COLUMNS + STAND_SPOTS);
+    expect(place.posts!.length, "one post").toBe(COUNTER_STRIDE);
+    expect(deepOf(spots[at + 1]!), "behind the decks").toBeGreaterThan(booth.deep + booth.depth / 2);
+    expect(acrossOf(spots[at]!), "in their middle").toBeCloseTo(booth.across, 3);
+    expect(Math.cos(place.posts![2]!), "facing the floor (toward the street)").toBeCloseTo(-1, 3);
+    for (let clerk = 1; clerk < 3; clerk++) expect(acrossOf(spots[at + 2 * clerk]!), `bartender ${clerk}`).toBeLessThan(-3.75);
+  });
+
+  // mutation: sed -i '/^    sinkCellars(env.cellars, this.heights/d' src/game/world/track.ts
+  it("when the ground is asked for from its floor, from the garage over it and at its stair, then it lies under the club's floor, at the street's height, and open", () => {
+    const ground = new Track(openWorldCourse(lots)).ground();
+    const middle = { x: place.x, z: place.z };
+    expect(ground.heightAt(middle.x, middle.z, plan.floors[0]! + 1), "from the club").toBeLessThan(plan.floors[0]!);
+    expect(ground.heightAt(middle.x, middle.z, 0.5), "from the garage").toBeCloseTo(0, 3);
+    const stair = place.stair!;
+    const half = (from: number, to: number): number => (from + to) / 2;
+    expect(ground.heightAt(half(stair[STAIR_ENDS.streetX]!, stair[STAIR_ENDS.roomX]!), stair[STAIR_ENDS.streetZ]! + 1, 0.5), "in the stair's well").toBeLessThan(-1);
+    for (const beside of [-9, 9]) expect(ground.heightAt(middle.x + beside, middle.z, 0.5), `the house ${beside} m along`).toBeCloseTo(0, 3);
+    expect(ground.heightAt(middle.x, place.doorZ - 1, 0.5), "the sidewalk").toBeLessThan(0.3);
+    expect(ground.heightAt(middle.x, place.doorZ - 1, 0.5), "the sidewalk").toBeGreaterThan(-0.05);
+  });
+});

@@ -420,7 +420,7 @@ export const VENUES = {
   graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
   // Tenants
   studio: { about: "an artist's studio", hours: [11, 23], seated: false, counter: false },
-  club: { about: "a club in a cellar", hours: [21, 4], seated: false, counter: false, adults: true },
+  club: { about: "a club in a cellar", hours: [21, 4], seated: true, counter: true, adults: true },
   cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: false, counter: false, adults: true },
   redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: false, counter: false, adults: true },
   // ShopRooms

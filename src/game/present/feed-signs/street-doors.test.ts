@@ -25,7 +25,8 @@ const lots = layOutLots();
 const map = buildOpenWorldMap(lots);
 const stands = signStands(map.places, []);
 const hosted = map.places.flatMap((place, index) => (place.host === undefined ? [] : [{ place, index, building: map.places[place.host]! }]));
-const own = hosted.filter(({ place, building }) => hasOwnDoor(place, building));
+// One with a room of its own has a real doorway cut in the front (`SIDE_DOORWAY`), not a door set on its wall.
+const own = hosted.filter(({ place, building }) => hasOwnDoor(place, building) && place.interior === undefined);
 /** Metres between the points of a door that are looked at. */
 const STEP = 0.1;
 /** The glow strip's red marks the picture's glass: a texel over this is a pane. */

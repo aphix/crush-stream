@@ -10,6 +10,7 @@ import { placeCourse } from "../placements.ts";
 import { Track, blankProjection, projectPath } from "../track.ts";
 import { parseTrack } from "../track-schema.ts";
 import { ROOM_MAX } from "../../../lib/multiplayer/rooms.ts";
+import { SIDE_DOOR_MARK } from "./interior-kinds.ts";
 import { LAMP_FROM_CURB, LAYOUT, PARK, SPAWN_LATERAL_SHIFT, SPAWN_SEATS, WALL_THICKNESS } from "./openworld-constants.ts";
 import { OPENWORLD_ID, openWorldCourse } from "./openworld-course.ts";
 import { fixtureLots } from "./openworld-lots.test-util.ts";
@@ -97,7 +98,7 @@ for (const wallCase of WALL_CASES) {
       const withBuildings = map.places.filter((place) => place.doorNode >= 0 && place.style !== "");
       for (const place of withBuildings) {
         const behind = buildings.find((prop) => insideFootprint(prop, place.doorX - 0.5 * detCos(place.yaw), place.doorZ + 0.5 * detSin(place.yaw)));
-        if (!behind || behind.style !== place.style) wrong.push(`${place.name} (${place.style}) behind ${behind?.style}`);
+        if (!behind || behind.style !== `${place.style}${place.sideDoor === true ? SIDE_DOOR_MARK : ""}`) wrong.push(`${place.name} (${place.style}) behind ${behind?.style}`);
         else sheltering.add(behind);
       }
       expect(withBuildings.length, "places with a building").toBeGreaterThan(100);

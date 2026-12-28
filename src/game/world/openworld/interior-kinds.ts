@@ -290,7 +290,7 @@ export const BAY_WIDTH = LAYOUT.lotFrontage;
 const doorway = (centre: number, width: number, top: number): Opening => ({ centre, width, sill: 0, top, kind: OPENING.door });
 
 /** A building's side door (`Place.sideDoor`), measured in the last bay of its front: beside the party wall, wide enough for one. */
-export const SIDE_DOORWAY = doorway(1.9, 0.9, 2.1);
+export const SIDE_DOORWAY = doorway(1.9, 0.95, 2.1);
 /** Ends the style of a building prop whose front has one (`Building.style`): its facade is drawn with the doorway cut out. */
 export const SIDE_DOOR_MARK = "+";
 /** The room's own cut of it is this much (m) narrower, so its jambs stand proud of the building's where both are drawn. */
@@ -318,8 +318,9 @@ export const SHOPFRONT = {
 /** Where across a front `width` m wide a side door's middle is (m). */
 export const sideDoorAcross = (width: number): number => ((Math.round(width / BAY_WIDTH) - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
 
-/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle. */
+/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle; a room of its own has the building's side door alone. */
 export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
+  if (isOwnRoom(kind)) return [{ ...SHOPFRONT[kind][0]!, centre: sideDoorAcross(width) }];
   const bays = Math.max(1, Math.round(width / BAY_WIDTH));
   return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat();
 }

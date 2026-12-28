@@ -23,7 +23,7 @@ const variants = KINDS.flatMap((kind) =>
 );
 
 /** Seats a place should publish, counted by hand from what each layout puts in it: a rowhome's two on its stoop, four dining chairs, one in its kitchen and a desk chair on each floor from the second up (so `storeys + 7`); a shop's own, and the sofa of two in each flat over it. */
-const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0 };
+const SHOP_SEATS: Record<Exclude<InteriorKind, "rowhome">, number> = { coffee: 11, bar: 24, office: 22, store: 0, school: 36, station: 11, laundry: 6, barber: 9, pizza: 20, garage: 0, club: 13 };
 const SOFA_SEATS = 2;
 const expectedSeats = (kind: InteriorKind, storeys: number): number => (kind === "rowhome" ? storeys + 7 : SHOP_SEATS[kind] + SOFA_SEATS * (storeys - 1));
 
@@ -350,6 +350,8 @@ describe("given the plan of an office", () => {
 describe("given every place of the map with an interior", () => {
   it("when its aisle is read, then a business's starts within a metre and a half of its door, every node is half a metre or a diagonal step from the one it is reached from and clear of every solid at body height, and a home has none", () => {
     for (const place of furnished) {
+      // A room of its own is walked into down a stair: `interior-night.test.ts`.
+      if (place.stair !== undefined) continue;
       const aisle = place.aisle;
       if (place.interior === "rowhome") {
         expect(aisle, `${place.name}: a home's aisle`).toBeUndefined();

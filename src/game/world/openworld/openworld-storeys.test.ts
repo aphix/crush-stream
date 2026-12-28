@@ -8,7 +8,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 
 const lots = layOutLots();
 const playable = lots.places.slice(0, lots.backdropStart);
-const buildings = playable.filter((place) => place.storeys > 0 && place.interior !== undefined);
+const buildings = playable.filter((place) => place.storeys > 0 && place.interior !== undefined && place.host === undefined);
 const plans = planBlocks(lots.geometry).playable;
 /** Half a block's length (m): a building at a block's end reaches it. */
 const BLOCK_REACH = lots.geometry.blockLength / 2;

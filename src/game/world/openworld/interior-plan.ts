@@ -308,7 +308,6 @@ export function interiorDoor(kind: InteriorKind, width: number, depth: number, x
 
 /** Where across the plan the place's own door stands: the doorway with the smallest `across` over every frontage bay. */
 function doorAcrossOf(kind: InteriorKind, width: number): number {
-  if (isOwnRoom(kind)) return sideDoorAcross(width);
   return Math.min(...streetDoorways(kind, width).map((opening) => opening.centre));
 }
 

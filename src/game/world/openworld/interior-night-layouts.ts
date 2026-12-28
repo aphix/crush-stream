@@ -1,5 +1,5 @@
 import type { Draft } from "./interior-draft.ts";
-import { FURNISHING, PARTITION, PARTY_WALL, SHOPFRONT, SIDE_STRIP, sideDoorAcross, STREET_SKIN, STRIP_HOST_WALL, STRIP_WALL, TURN, type Rect, type Stairs } from "./interior-kinds.ts";
+import { FURNISHING, PARTITION, PARTY_WALL, SIDE_STRIP, STREET_SKIN, streetDoorways, STRIP_HOST_WALL, STRIP_WALL, TURN, type Rect, type Stairs } from "./interior-kinds.ts";
 
 /*
  * The rooms of their own in the shops' buildings: a side door at the far end of the front, a stair in a strip along the party wall, and the room it leads to. Positions are plan metres, as in `interior-layouts.ts`.
@@ -23,8 +23,7 @@ const LANE_CENTRE = LINING + 0.45;
 
 /** The walls round the strip on its street level, as far as `end` deep: the street wall with the side door, the shop's side, the party wall's lining and the wall across its end. */
 function wallInEntry(d: Draft, end: number): void {
-  const [door] = SHOPFRONT.club;
-  d.crossWall(d.street, (STREET_SKIN + STRIP_FRONT) / 2, SIDE_STRIP.across, d.width / 2, [{ ...door, centre: sideDoorAcross(d.width) }], true, STRIP_FRONT - STREET_SKIN);
+  d.crossWall(d.street, (STREET_SKIN + STRIP_FRONT) / 2, SIDE_STRIP.across, d.width / 2, streetDoorways(d.kind, d.width), true, STRIP_FRONT - STREET_SKIN);
   d.spineWall(d.street, STRIP_WALL_ACROSS, STRIP_FRONT, end, [], true, STRIP_WALL);
   d.spineWall(d.street, d.half - LINING / 2, STRIP_FRONT, end, [], true, LINING);
   d.crossWall(d.street, end + PARTITION / 2, SIDE_STRIP.across, d.width / 2, [], true);
@@ -37,8 +36,8 @@ const CLUB_WALL = 0.2;
 /** The bar's middle and length along the left wall, and where along it one is served: its end by the stair, clear of the stools (m). */
 const CLUB_BAR = { deep: 6, across: -3.75, length: 6, serveAt: -2.2 } as const;
 const CLUB_STOOLS = [5.2, 6.05, 6.9, 7.75, 8.6] as const;
-const CLUB_BOOTHS = [9.05, 11.35] as const;
-const CLUB_BOOTH_ACROSS = 4.3;
+const CLUB_BOOTHS = [8.95, 10.95] as const;
+const CLUB_BOOTH_ACROSS = 4.5;
 /** The middle of the dance floor, the decks and the name over them (m across). */
 const CLUB_MIDDLE = 0.3;
 /** The speakers stand this far either side of the decks (m): the DJ walks in between. */
@@ -80,9 +79,9 @@ export function layoutClub(d: Draft): void {
   d.put("brickwork", 0, CLUB_BACK - FURNISHING.brickwork.depth / 2, CLUB_MIDDLE, toStreet);
   d.put("neonName", 0, CLUB_BACK - 0.07, CLUB_MIDDLE, toStreet, { lift: 2.55, tint: MAGENTA });
   for (const deep of CLUB_BOOTHS) {
-    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet);
-    d.put("bench", 0, deep - 0.8, CLUB_BOOTH_ACROSS, toBack);
-    d.put("bench", 0, deep + 0.8, CLUB_BOOTH_ACROSS, toStreet);
+    d.put("table", 0, deep, CLUB_BOOTH_ACROSS, toStreet, { depth: 0.7 });
+    d.put("bench", 0, deep - 0.7, CLUB_BOOTH_ACROSS, toBack);
+    d.put("bench", 0, deep + 0.7, CLUB_BOOTH_ACROSS, toStreet);
     d.spotlight(0, deep, CLUB_BOOTH_ACROSS, RED);
   }
   for (const across of [0.4, 1.7]) d.put("wallDoor", 0, CLUB_FRONT + FURNISHING.wallDoor.depth / 2, across, toBack);
