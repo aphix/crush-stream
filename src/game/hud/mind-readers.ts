@@ -32,6 +32,8 @@ import { lastDecisionTick, weighLastDecision } from "../ai/civilians/civilian-we
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { NEEDS } from "../ai/civilians/resident-spine.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
@@ -252,6 +254,8 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
   // Nobody weighs these: a grown-up takes the small child she is out with home, and the child goes along.
   if (isSentHome && (intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || ageOf(state, resident, dayOf(now, state.startHour)) < ALONE_AGE)) return "The small child is taken home";
   if (isSentHome && areChildrenAlone(state, intAt(state, resident, RESIDENT_INT.home), now, resident)) return "Small children are alone at home";
+  // Whoever drives the same way takes her along (`offerSeats`, `shareTheWay`): she weighed nothing.
+  if (intAt(state, resident, RESIDENT_INT.carOwner) !== NO_PLACE && carSeatOf(state, resident) !== SEAT_DRIVER) return "Got a lift: somebody was driving the same way";
   if (isSentHome && options.length > 0) {
     const best = options[0]!;
     const from = intAt(state, resident, RESIDENT_INT.fromPlace);

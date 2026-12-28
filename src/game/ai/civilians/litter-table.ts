@@ -1,5 +1,5 @@
 /** What lies about in the streets, named as the held things leave it (`heldItem(id).litter`). */
-export const LITTER = { cup: 0, can: 1, bottle: 2, takeaway: 3, paper: 4 } as const;
+export const LITTER = { cup: 0, can: 1, bottle: 2, takeaway: 3, paper: 4, mess: 5 } as const;
 /** The city's own vehicles, as `LitterTable.ints` starts with them: the crowd tick each is out of service until. */
 export const SERVICE = { bus: 0, truck: 1 } as const;
 const SERVICES = 2;

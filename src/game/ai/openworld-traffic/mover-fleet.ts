@@ -592,13 +592,14 @@ export class MoverFleet {
       this.tow(slot);
       return;
     }
-    // A car that stands at a light cannot be passed into a turn: one about to turn there goes straight on round it, and on to where it was going.
-    if (this.wheels.mode[slot] === WHEEL.flee) {
+    // First, also for one that flees or is chased: it stands on its brake until it has a new way.
+    if (this.driver.back.wantsWay(id)) this.goAnotherWay(slot);
+    else if (this.wheels.mode[slot] === WHEEL.flee) {
       if (this.driver.remaining(id, this.routes[slot]!) < FLEE_REPLAN_METRES) this.planRun(slot, this.context.snaps[id]!, this.wheels.from[slot]!);
     } else if (this.chaser[slot]! >= 0) this.tendChased(slot);
-    else if (this.driver.back.hasTurned(id)) this.goAnotherWay(slot);
     else if (this.driver.back.isBusy(id)) return;
     else if (this.seesShutStreet(slot)) this.goAnotherWay(slot);
+    // A car that stands at a light cannot be passed into a turn: one about to turn there goes straight on round it, and on to where it was going.
     else if (this.driver.pass.heldByTurn(id)) this.rerouteFrom(slot, this.spot[slot]!, true);
     if (this.seconds > this.dueAt[slot]! && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
     else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;

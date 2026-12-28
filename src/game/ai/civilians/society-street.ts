@@ -2,7 +2,7 @@ import { eat, noteEvent, noteMoment, workOutNeeds } from "./civilian-body.ts";
 import { NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { residentName, type CityState } from "./civilian-state.ts";
+import { isHomeless, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { takeBottles } from "./society-litter.ts";
 import { moneyOf } from "./society-meals.ts";
@@ -20,21 +20,6 @@ const ROLL = 0.6;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
-}
-
-/** Whether `resident` has no home but the shelter's roof. */
-export function isHomeless(state: CityState, resident: number): boolean {
-  return state.index.shelter !== NO_PLACE && intAt(state, resident, RESIDENT_INT.home) === state.index.shelter;
-}
-
-/** Whether somebody lies or sits by the door of `place` at `tick` already. */
-export function isPitchTaken(state: CityState, resident: number, place: number, tick: number): boolean {
-  for (let other = 0; other < state.capacity; other++) {
-    const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
-    if ((purpose !== PURPOSE.sleepRough && purpose !== PURPOSE.askChange) || intAt(state, other, RESIDENT_INT.place) !== place || other === resident) continue;
-    if (intAt(state, other, RESIDENT_INT.alive) === 1 && tick < intAt(state, other, RESIDENT_INT.nextDecisionTick)) return true;
-  }
-  return false;
 }
 
 function save(state: CityState, resident: number, coins: number): void {

@@ -45,6 +45,7 @@ function fakeRopes(dollsOut: number[]) {
     ropeAttach: (slot: number, a: RopeEnd, b: RopeEnd): number => attached.push({ slot, a, b }),
     ropeCut: () => {},
     ropeReel: () => {},
+    ropeDrawnAt: (_slot: number, p: THREE.Vector3): THREE.Vector3 => p,
     dollOut: (slot: number) => dollsOut.includes(slot),
     torso: (slot: number, out: THREE.Vector3): boolean => dollsOut.includes(slot) && out.copy(torsoAt) === out,
     ropeReport: { command: 0, floats: new Float32Array(MAX_TETHERS * ROPE_FLOATS) },

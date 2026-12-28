@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, RESIDENT_INT } from "./civilian-constants.ts";
+import { workOutNeeds } from "./civilian-body.ts";
+import { DECISION_HZ, CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NEED_COUNT, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT } from "./civilian-constants.ts";
 import { applyReactionEvents, outSubject, queueEvents, spotSubject } from "./civilian-events.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -67,7 +69,8 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     const at = trip.tick / DECISION_HZ;
     expect(readAt(trip.state, trip.driver, at + 0.5).code).toBe(ACTIVITY.handsUp);
     const off = readAt(trip.state, trip.driver, at + 2);
-    expect([off.code, off.speed > 1], "what she does, and that she is moving").toEqual([ACTIVITY.none, true]);
+    expect(off.code, "what she does then").toBe(ACTIVITY.none);
+    expect(off.speed, "how fast she is off (m/s)").toBeGreaterThan(1);
   });
 
   // mutation: sed -i 's/^  fromTheCar.from = state.outOfCars.node\[resident\]!;/  fromTheCar.from = state.index.doorNode[home]!;/' src/game/ai/civilians/society-out-of-car.ts
@@ -82,6 +85,20 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     expect(legPose(state, driver, knows / DECISION_HZ, pose), "on a walk").toBe(true);
     expect(hypot2(pose.x - before.x, pose.z - before.z), "the step between them (m)").toBeLessThan(0.1);
     expect(intAt(state, driver, RESIDENT_INT.carOwner), "the car she is in").toBe(NO_PLACE);
+  });
+
+  // mutation: sed -i '/^  workOutNeeds(state, resident, tick);/d' src/game/ai/civilians/society-out-of-car.ts
+  it("when her row hears of it, then the needs she goes on with are her own, whoever's were worked out before hers", () => {
+    const trip = driving();
+    const { state, driver } = trip;
+    queueEvents(state, trip.tick, outLog(trip, OUT_HOW.pulled));
+    const knows = trip.tick + EVENT_LEAD_TICKS;
+    const hers = new Float32Array(NEED_COUNT);
+    workOutNeeds(state, driver, knows, hers);
+    state.scratchNeeds.fill(0.5);
+    applyReactionEvents(state, knows);
+    const from = driver * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs;
+    expect(firstMismatch(state.floats.subarray(from, from + NEED_COUNT), hers), "her needs in the row").toBeUndefined();
   });
 
   it("when a machine hears of it 4 s late, then it has her where the others have her", () => {

@@ -12,6 +12,7 @@ import { box, painted } from "./prefab-pieces.ts";
 
 const NEWSPRINT = 0xd9d5c8;
 const NEWSPRINT_FOLD = 0xc4bfb0;
+const DOG_BROWN = 0x4a3220;
 const CENTIMETRE = 0.01;
 /** A piece farther than this (m) from the eye is under a pixel or two high and is not drawn. */
 const DRAWN_WITHIN = 45;
@@ -25,6 +26,7 @@ const LIES: Readonly<Record<number, { readonly roll: number; readonly low: numbe
   [LITTER.bottle]: { roll: Math.PI / 2, low: 0.03, standing: 0.065 },
   [LITTER.takeaway]: { roll: 0, low: 0.05, standing: 0.05 },
   [LITTER.paper]: { roll: 0, low: 0.004, standing: 0.004 },
+  [LITTER.mess]: { roll: 0, low: 0.012, standing: 0.012 },
 };
 
 /** A newspaper lying half open: two leaves, one lifted. */
@@ -35,12 +37,21 @@ function paperGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** What a dog left and its person did not bag. */
+function messGeometry(): THREE.BufferGeometry {
+  return painted([
+    [box(0.1, 0.028, 0.045, 0, 0, 0), DOG_BROWN, MAT.SOIL],
+    [box(0.06, 0.026, 0.038, 0, 0, 0).rotateY(0.8).translate(0.02, 0.022, 0.01), DOG_BROWN, MAT.SOIL],
+  ]);
+}
+
 /** The shape of litter `kind` (`LITTER`) about the middle a hand has it by: what lies in the street is what was held. */
 function litterGeometry(kind: number): THREE.BufferGeometry {
   if (kind === LITTER.cup) return heldGeometry(HELD.cup);
   if (kind === LITTER.can) return heldGeometry(HELD.can);
   if (kind === LITTER.bottle) return heldGeometry(HELD.bottle);
   if (kind === LITTER.takeaway) return heldGeometry(HELD.takeaway);
+  if (kind === LITTER.mess) return messGeometry();
   return paperGeometry();
 }
 

@@ -248,6 +248,7 @@ export abstract class RagdollStepper extends RagdollPool {
         this.mesh.pose(s, k, _p, _q);
         if (this.debug.on) this.debug.pose(s, k, _p, _q);
       }
+      this.drawSized(s, d);
     }
     if (!this.hosted) this.purses?.pose(this.alpha);
     this.props.advance(dt, this.step);

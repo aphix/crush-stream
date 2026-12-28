@@ -1,12 +1,12 @@
 import { MAX_SEATS } from "../../vehicle/car-seats.ts";
-import { DECISION_HZ, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
-import { isOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { carSeatOf, getOutTick, mayDrive, satTick } from "./society-cars.ts";
 import { isInAt, mindsChildren } from "./society-children.ts";
 import { GROUP } from "./society-groups.ts";
 
+/** The seat is empty, or no resident's. */
 const NOBODY = -1;
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -26,7 +26,7 @@ const ROUND_TICKS = 4 * TICKS_PER_GAME_HOUR;
 
 /** Whether `resident` is at home by her row and drawn nowhere (`shown`, by resident) at `tick`: she can be out in a car that is on no trip of anybody's rows, and there is one of her. */
 export function isUnseenAtHome(state: CityState, resident: number, shown: Uint8Array, tick: number): boolean {
-  return shown[resident] === 0 && isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) && !isOutOfCar(state, resident, tick / DECISION_HZ);
+  return shown[resident] === 0 && isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) && tick >= state.outOfCars.untilTick[resident]!;
 }
 
 /** Whether `resident` can take a car about town from `tick` on: up, at home with nothing on for the round, and fit to drive. */

@@ -2,7 +2,7 @@ import type * as THREE from "three";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import type { SightField } from "../present/openworld-sight.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
@@ -11,7 +11,7 @@ import { COMPANY_LINE, companyOf, type Nerve, nerveOf } from "../ai/civilians/dr
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
-import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
@@ -24,6 +24,8 @@ import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_B
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
+import { OFF_THE_STREET } from "../present/roof-floors.ts";
+import { underARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
@@ -71,6 +73,8 @@ import { litterSubject } from "../ai/civilians/civilian-events.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS } from "../ai/civilians/civilian-constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { LITTER, PIECE, PIECE_INTS } from "../ai/civilians/litter-table.ts";
+import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
+import { handFedSubject } from "../ai/civilians/society-dogs.ts";
 import { litterKindAt, litterNear } from "../ai/civilians/society-litter.ts";
 import { type Bodies, type Holder, poseHeld } from "../present/hand-grips.ts";
 import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworld/held-items.ts";
@@ -81,7 +85,8 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
-import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { CityAwaited } from "./engine-openworld-joining.ts";
+import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
@@ -113,6 +118,7 @@ const NO_EVENTS = new Float64Array(0);
 const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
 const _hold = { x: 0, y: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 /** A player on foot, as `onlookers` asks for him. */
 const _onlooker: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 /** The HUD hears of the clock once every five game minutes, so it does not publish every real second. */
@@ -121,8 +127,8 @@ const CLOCK_STEP_MINUTES = 5;
 const BUST_LEFT_STEPS = 10;
 const BUST_HOLD_STEPS = 100;
 
-/** A player on foot: where he stands and his velocity (m, m/s). */
-type FootBody = { x: number; z: number; velocityX: number; velocityZ: number };
+/** A player on foot: where he stands and his velocity (m, m/s). `y`: his torso's height; absent, he is on the street. */
+type FootBody = { x: number; y?: number; z: number; velocityX: number; velocityZ: number };
 
 /** What each kind of litter is in the hand of whoever picks it up, by `LITTER` code. */
 // The cast holds: Object.keys lists exactly the table's keys.
@@ -161,7 +167,7 @@ type CrowdArt = {
 type AnimalDrawing = {
   /** The stoops the animals' paws stand on beside the ground. */
   stoops: Stoops | null;
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: CivilianCrowd["dogs"]): void;
   knocked(strike: FigureStrike, look: number): void;
   petted(resident: number, seconds: number, x: number, z: number, liked: boolean): void;
   dispose(): void;
@@ -203,8 +209,10 @@ type TrafficHostPorts = TrafficPorts & {
   makeLights(): LightsArt;
 };
 
+const NO_WAYS: readonly WayUp[] = [];
+
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -269,7 +277,7 @@ export type OpenWorldPorts = {
   hookWallHits(listener: (closing: number, x: number, z: number) => void): () => void;
   makeArt(capacity: number): CrowdArt;
   /** The crowd's cats and dogs drawn; absent: they walk unseen (a harness without art). */
-  makeAnimals?(capacity: number): AnimalDrawing;
+  makeAnimals?(residents: number, dogs: number): AnimalDrawing;
   /** The prams and the graveyard's stones (`LifeArt`); a host without them draws none. */
   makeLife?(capacity: number, places: readonly Place[]): LifeDrawing;
   /** The Track debug button is on: every place's name is printed on its building. */
@@ -299,7 +307,7 @@ export type OpenWorldPorts = {
   /** A civilian who turned on this browser's player on foot lands a swing: he takes the walker's knockdown, pushed along (dirX, dirZ). */
   strikeWalker(dirX: number, dirZ: number): void;
   /** His punch lands where no cop or civilian took it: a knockable prop within reach and arc is knocked. */
-  punchProp(x: number, z: number, dirX: number, dirZ: number): void;
+  punchProp(x: number, feet: number, z: number, dirX: number, dirZ: number): void;
   /** A civilian's swing lands on him and does not fell him yet: a blow and a stagger, pushed along (dirX, dirZ). */
   staggerWalker(dirX: number, dirZ: number): void;
   /** The first dummy of the ragdoll pool that the ray meets within `range` m, into `out`, skipping the walker of actor `actor` when he is this machine's own player. */
@@ -478,6 +486,9 @@ export class OpenWorldDirector {
   private heardKey = 0;
   private heardEvents: Float64Array = NO_EVENTS;
   private hasHeard = false;
+  /** A guest's way into the host's city, and the crowd second it was packed at: his clock runs a little behind the host's and may have yet to reach it. */
+  private readonly awaited = new CityAwaited();
+  private cityFrom = 0;
   private readonly ray = new LookRay();
   private text: LookText | null = null;
   private bust: ChaseHud | null = null;
@@ -513,7 +524,7 @@ export class OpenWorldDirector {
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
-    this.people = new CarPeople(() => ports.seatTable());
+    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1);
     this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
@@ -584,9 +595,10 @@ export class OpenWorldDirector {
   personSpot(civilian: number, out: { x: number; z: number }): boolean {
     const poses = this.crowd?.poses;
     if (poses === undefined || poses.shown[civilian] === 0 || poses.lying[civilian] === 1) return false;
-    if (this.bodies !== null && this.bodies.has(civilian)) return this.bodies.standing(civilian) && this.bodies.torsoOf(civilian, out);
-    out.x = poses.x[civilian]!;
-    out.z = poses.z[civilian]!;
+    const hasBody = this.bodies !== null && this.bodies.has(civilian);
+    if (hasBody && !(this.bodies!.standing(civilian) && this.bodies!.torsoOf(civilian, _torso))) return false;
+    out.x = hasBody ? _torso.x : poses.x[civilian]!;
+    out.z = hasBody ? _torso.z : poses.z[civilian]!;
     return true;
   }
 
@@ -611,7 +623,7 @@ export class OpenWorldDirector {
     const poses = this.crowd!.poses;
     const id = poses.held[resident]!;
     if (id === HELD.none || poses.shown[resident] === 0) return false;
-    const slot = this.bodies?.slotOf(resident) ?? -1;
+    const slot = this.bodies?.drawn[resident] === 1 ? this.bodies.slotOf(resident) : -1;
     this.holder.yaw = poses.yaw[resident]!;
     this.holder.use = poses.use[resident]!;
     return slot >= 0 ? poseHeld(pool, slot, id, this.holder, out) : poseHeld(this.figures, resident, id, this.holder, out);
@@ -679,6 +691,11 @@ export class OpenWorldDirector {
     return this.doings;
   }
 
+  /** The ways up onto the roofs (`OpenWorldMap.ways`), none with no city. */
+  get ways(): readonly WayUp[] {
+    return this.map?.ways ?? NO_WAYS;
+  }
+
   /** Whether another player has street seat `seat`, or is on his way to it. */
   seatTaken(seat: number): boolean {
     return this.doings?.takes(seat) === true;
@@ -700,13 +717,23 @@ export class OpenWorldDirector {
     if (seconds > 0 || (this.ownPet !== civilian && this.doings?.handOn(civilian) !== true)) this.animals?.petted(civilian, seconds, x, z, liked);
   }
 
-  /** Animal `civilian`, if it is one and is at rest: where, and whether it is a dog. */
+  /** Player `player` holds out what he has in his hand (`HELD`) to animal `civilian`: a stray remembers whose food it was. Nothing happens on a client: the host hears of it as of his other doings. */
+  feedAnimal(civilian: number, held: number, player = this.ports.ownCarIndex()): void {
+    const { crowd } = this;
+    if (crowd === null || civilian < crowd.poses.count || heldItem(held).use !== "eat") return;
+    crowd.raiseEvent(EVENT_KIND.handFed, handFedSubject(civilian - crowd.poses.count, player));
+  }
+
+  /** Animal `civilian` (a resident, or a dog numbered after them), if it is one and is at rest: where, and whether it is a dog. */
   private animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean {
-    const poses = this.crowd?.poses;
-    if (poses === undefined || civilian >= poses.count || poses.shown[civilian] === 0 || poses.speed[civilian] !== 0) return false;
-    const species = poses.look[civilian]! >>> LOOK.speciesShift;
-    out.x = poses.x[civilian]!;
-    out.z = poses.z[civilian]!;
+    const { crowd } = this;
+    if (crowd === null) return false;
+    const poses = animalPoses(crowd, civilian);
+    const row = animalRow(crowd, civilian);
+    if (row >= poses.count || poses.shown[row] === 0 || poses.speed[row] !== 0) return false;
+    const species = poses.look[row]! >>> LOOK.speciesShift;
+    out.x = poses.x[row]!;
+    out.z = poses.z[row]!;
     out.dog = species === SPECIES.dog;
     return species !== SPECIES.person;
   }
@@ -725,6 +752,23 @@ export class OpenWorldDirector {
     if (this.crowd !== null && this.crowdKey === seed) this.crowd.hear(events);
   }
 
+  packedCity(): Uint8Array<ArrayBuffer> | null {
+    return this.crowd !== null && this.crowdHosted ? this.crowd.packed() : null;
+  }
+
+  wantsCity(): boolean {
+    return this.ports.isClient() && this.hasHeard && !this.isUp(this.heardKey, true) && this.awaited.ask(this.heardKey);
+  }
+
+  hearCity(city: Uint8Array): void {
+    this.awaited.hear(city);
+  }
+
+  /** Whether the crowd of key `key` is up, as a guest's of the host's city (`client`) or this machine's own. */
+  private isUp(key: number, client: boolean): boolean {
+    return this.crowd !== null && this.crowdKey === key && this.crowdHosted !== client;
+  }
+
   /** Car `id` has nobody in it and the player may get into it: host and solo only (the cars are ours). */
   canEnter(id: number): boolean {
     return this.traffic !== null && this.traffic.isEmptyCar(id);
@@ -739,7 +783,10 @@ export class OpenWorldDirector {
     const { crowd, traffic, ports } = this;
     const car = ports.cars()[carIndex];
     if (crowd === null || traffic === null || car === undefined || (seat === SEAT_DRIVER && ports.driverOf(carIndex) >= 0)) return -1;
-    return putOut({ crowd, traffic, bodies: this.bodies, car, occupantAt: (index, at) => this.people.occupantAt(index, at), exitSide: ports.exitSide, driverLook: ports.driverLook, throwFigure: (strike, look) => ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS), eyeX: this.ray.eyeX, eyeZ: this.ray.eyeZ }, carIndex, seat, how, at);
+    const resident = putOut({ crowd, traffic, bodies: this.bodies, car, occupantAt: (index, at) => this.people.occupantAt(index, at), exitSide: ports.exitSide, driverLook: ports.driverLook, throwFigure: (strike, look) => ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS), eyeX: this.ray.eyeX, eyeZ: this.ray.eyeZ }, carIndex, seat, how, at);
+    // Whoever asks in this same step finds the seat free: the rows are read once a step, before anybody is put out.
+    if (resident >= 0) this.people.read();
+    return resident;
   }
 
   /** A crash threw the driver of car `carIndex` out of it, from `at`: one of the city's is run down as anyone is, on the host (a guest hears of it), and the dummy that flies is hers on every machine: the ambulance takes it, and no second one is thrown. */
@@ -775,21 +822,19 @@ export class OpenWorldDirector {
 
   /** The seats of car `id` but the driver's that the city's own sit in (bit = seat). */
   cityRiders(id: number): number {
-    let mask = 0;
-    if (this.traffic !== null) for (let seat = 1; seat < MAX_SEATS; seat++) if (this.traffic.occupantAt(id, seat) >= 0) mask |= 1 << seat;
-    return mask;
+    return this.people.takenMask(id) & ~(1 << SEAT_DRIVER);
   }
 
   /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's. */
   driverNerve(id: number, out: Nerve): void {
     const car = this.ports.cars()[id];
     if (this.crowd === null || car === undefined) return;
-    nerveOf(this.crowd.state, this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1, copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
+    nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
-  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city's rows do not name. */
+  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
-    const resident = this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1;
+    const resident = this.people.occupantAt(id, SEAT_DRIVER);
     if (this.crowd === null || resident < 0) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
     return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
@@ -813,7 +858,8 @@ export class OpenWorldDirector {
   /** Host: resident `resident` goes for whoever stands at (x, z), if she is on her feet within `reach` m of him. */
   goFor(resident: number, x: number, z: number, reach: number): void {
     const { crowd } = this;
-    if (crowd === null || resident < 0 || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
+    // The city can have been made again since she was hauled out: then her number is somebody else's.
+    if (crowd === null || resident < 0 || !isOutOfCar(crowd.state, resident, this.crowdTime()) || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
@@ -957,6 +1003,9 @@ export class OpenWorldDirector {
       this.dropDay();
       this.stop();
       this.setAuto(false);
+      // Back in the open world he hears of the host's city anew, and asks for it as it stands then.
+      this.hasHeard = false;
+      this.awaited.forget();
       return;
     }
     this.culling.frame(this.ports.cars(), wallDt);
@@ -967,7 +1016,10 @@ export class OpenWorldDirector {
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
-      this.openers.walker = this.ports.foot(this.foot) ? this.foot : null;
+      const afoot = this.ports.foot(this.foot);
+      const up = afoot ? (this.foot.y ?? 0) : 0;
+      this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
+      this.openers.walker = afoot && !this.isOverStreet(this.foot.x, up, this.foot.z) ? this.foot : null;
       this.pinned.count = this.bodies?.hookedSpots(this.pinned.x, this.pinned.z) ?? 0;
       this.interiors.update(this.ray.eyeX, this.ray.eyeZ, wallDt, this.sight, this.openers);
     }
@@ -975,14 +1027,22 @@ export class OpenWorldDirector {
     if (client && !this.hasHeard) return;
     if (!client) {
       this.hasHeard = false;
+      this.awaited.forget();
       if (this.crowd !== null && !this.crowdHosted) this.takeOver(this.map, this.crowd);
     }
     const key = client ? this.heardKey : this.hostKey();
-    if (this.crowd === null || this.crowdKey !== key || this.crowdHosted === client) this.start(this.map, key, client);
+    const isUp = this.isUp(key, client);
+    if (client && !isUp && this.awaited.isWaiting(wallDt)) {
+      // His own city, or the last host's: not a frame of it once he has heard of this one.
+      this.stopCrowd();
+      return;
+    }
+    const city = client ? this.awaited.take() : null;
+    if (!isUp || city !== null) this.start(this.map, key, client, city);
     const crowd = this.crowd!;
     if (client) {
       this.feedWalkers(crowd);
-      crowd.step(this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY), this.ports.cars(), false);
+      crowd.step(Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY)), this.ports.cars(), false);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1012,11 +1072,11 @@ export class OpenWorldDirector {
     this.gaze?.frame(crowd.poses, this.ray.eyeX, this.ray.eyeZ, wallDt, this.bodies);
     if (!this.mindsAuto && this.mindsSetting === null) this.mindsAuto = this.ports.mindsAuto?.() === true;
     this.minds?.frame(crowd, this.gaze?.gaze ?? null, this.ray, this.mindsSetting ?? this.mindsAuto, !this.ports.isClient(), wallDt);
-    this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.held ?? null);
+    this.art!.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, this.bodies?.drawn ?? null);
     if (this.players !== null && this.playersArt !== null) this.standInOwn(this.players, this.playersArt);
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
-    this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+    this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
@@ -1116,12 +1176,15 @@ export class OpenWorldDirector {
     this.bust = null;
   }
 
+  /** Whether somebody whose torso is at (x, y, z) is up over the street, on a roof, a ladder or a landing (not on the upper floor of a room): nobody down there steps round him or brakes for him. */
+  private readonly isOverStreet = (x: number, y: number, z: number): boolean => y > OFF_THE_STREET && !underARoof(this.map?.roofs ?? [], x, y, z);
+
   /** The player on foot is a body the crowd makes room round and can shove, as the ragdoll world's step has him: the same for every frame rate. */
   private feedWalkers(crowd: CivilianCrowd): void {
     crowd.walkers.clear();
-    if (this.ports.foot(this.foot)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ);
+    if (this.ports.foot(this.foot) && !this.isOverStreet(this.foot.x, this.foot.y ?? 0, this.foot.z)) crowd.walkers.add(this.foot.x, this.foot.z, this.foot.velocityX, this.foot.velocityZ, this.ports.ownCarIndex());
     this.law?.feedCops(crowd.walkers);
-    this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds);
+    this.players?.feed(this.seenFrame, crowd.walkers, this.ports.ownCarIndex(), crowd.crowdSeconds, this.isOverStreet);
     this.medics?.feed(crowd.walkers);
   }
 
@@ -1150,7 +1213,8 @@ export class OpenWorldDirector {
   /** A civilian the player shoved and who turned on him lands a swing while he is in reach: the walker's knockdown. The host's own walker only: a client's player is in none of the host's fights. */
   private landWalkerStrike(crowd: CivilianCrowd, dt: number): void {
     const { walkers } = crowd;
-    if (walkers.count === 0 || !findWalkerStrike(crowd.state, this.seconds - dt, this.seconds, walkers.x[0]!, walkers.z[0]!, this.walkerStrike)) return;
+    // The first of them is this player only while he is in reach of the street: else it is a cop or a medic.
+    if (walkers.count === 0 || walkers.shoves[0] === 0 || !findWalkerStrike(crowd.state, this.seconds - dt, this.seconds, walkers.x[0]!, walkers.z[0]!, this.walkerStrike)) return;
     if (this.seconds - this.walkerBlowAt > 4) this.walkerBlows = 0;
     this.walkerBlowAt = this.seconds;
     this.walkerBlows++;
@@ -1160,16 +1224,16 @@ export class OpenWorldDirector {
     } else this.ports.staggerWalker(this.walkerStrike.dirX, this.walkerStrike.dirZ);
   }
 
-  /** Actor `actor`'s punch lands from (x, z) going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
-  punch(actor: number, x: number, z: number, dirX: number, dirZ: number): void {
+  /** Actor `actor`'s punch lands from (x, z), his feet at `feet` m, going (dirX, dirZ), at the authority: the first of a foot cop, a civilian's body, a drawn civilian, another player, a knockable prop within reach and arc takes it. */
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void {
     const crowd = this.crowd;
     if (crowd === null || this.ports.isClient()) return;
-    if (this.law?.punchCop(x, z, dirX, dirZ, this.seconds, actor) === true) return;
-    let c = this.bodies?.punch(x, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
-    if (c < 0) c = crowd.punchTarget(x, z, dirX, dirZ, this.bodies?.held ?? null);
-    if (c < 0 && this.blows.punch(actor, x, z, dirX, dirZ, this.seconds)) return;
+    if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor) === true) return;
+    let c = this.bodies?.punch(x, feet, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
+    if (c < 0) c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
+    if (c < 0 && this.blows.punch(actor, x, feet, z, dirX, dirZ, this.seconds)) return;
     if (c < 0) {
-      this.ports.punchProp(x, z, dirX, dirZ);
+      this.ports.punchProp(x, feet, z, dirX, dirZ);
       return;
     }
     crowd.punched(c, x, z, this.seconds);
@@ -1478,7 +1542,7 @@ export class OpenWorldDirector {
   /** What the driver of car `car` does when he is shot at (`TEMPER`): one on duty stays, an anxious one ducks, the others make off. */
   private temperOf(car: number): number {
     if (this.traffic!.isOnDuty(car)) return TEMPER.stays;
-    const driver = this.traffic!.occupantAt(car, SEAT_DRIVER);
+    const driver = this.people.occupantAt(car, SEAT_DRIVER);
     return driver >= 0 && traitOf(this.crowd!.state, driver, TRAIT.neuroticism) > ANXIOUS ? TEMPER.ducks : TEMPER.bolts;
   }
 
@@ -1720,11 +1784,13 @@ export class OpenWorldDirector {
     if (this.crowd !== null) this.feedSigns?.update(this.crowd.state, tickAt(this.crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ);
   }
 
-  private start(map: OpenWorldMap, key: number, client: boolean): void {
+  /** `city`: the host's as it came over the wire, which a guest's crowd goes on from. */
+  private start(map: OpenWorldMap, key: number, client: boolean, city: Uint8Array | null = null): void {
     this.stopCrowd();
     const tier = Math.floor(key / CROWD_TIER_SCALE);
     const remote = CivilianRemote.open((err) => console.error("Crush Stream civilian worker failed", err));
-    this.crowd = new CivilianCrowd(map, key & CROWD_SEED_MASK, POPULATION[tier] ?? POPULATION[0], remote, true);
+    this.crowd = new CivilianCrowd(map, key & CROWD_SEED_MASK, POPULATION[tier] ?? POPULATION[0], remote, true, city);
+    this.cityFrom = this.crowd.crowdSeconds;
     this.crowd.aftermath.onAmbulanceCall = (x, z, seconds, victim) => {
       this.traffic?.callAmbulance(x, z, seconds, victim);
     };
@@ -1750,7 +1816,7 @@ export class OpenWorldDirector {
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
-    this.animals = this.ports.makeAnimals?.(this.crowd.poses.count) ?? null;
+    this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.punches = new Uint8Array(this.crowd.poses.count);
     this.punchedAt = new Float64Array(this.crowd.poses.count).fill(-Infinity);
@@ -1783,10 +1849,12 @@ export class OpenWorldDirector {
       seats: () => this.ports.seats(),
       animalAt: (civilian, out) => this.animalAt(civilian, out),
       counterAt: (place) => map.places[place]?.counter,
+      ways: () => this.ways,
       crowdSeconds: () => crowd.crowdSeconds,
       slotOf: (car) => this.playerSlot(car),
       host: this.ports.bodies ?? null,
       pet: (civilian, seconds, x, z, liked) => this.stroke(civilian, seconds, x, z, liked),
+      feed: (civilian, held, player) => this.feedAnimal(civilian, held, player),
     });
     this.playersArt = this.ports.makeArt(MAX_CARS);
     this.playersArt.dressOf = (row, out) => copyLook(this.ports.playerLook(row), out);
@@ -1801,8 +1869,7 @@ export class OpenWorldDirector {
       ports: {
         lookOf: (kind, id, out) => {
           if (kind === BODY_KIND.player) return copyLook(this.ports.playerLook(id), out);
-          dressOfLook(tables[kind]!.look[id]!, out);
-          out.marks = tables[kind]!.marks[id]!;
+          dressOfRow(tables[kind]!, id, out);
         },
         throwFigure: (strike, look, life) => {
           const flown = this.flownDummy(strike.guard);
@@ -1914,8 +1981,7 @@ export class OpenWorldDirector {
       }
       if (!this.hosted() && this.culling.anyoneNear(strike.x, strike.z, this.ray.eyeX, this.ray.eyeZ)) {
         const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-        dressOfLook(crowd.poses.look[strike.guard]!, look);
-        look.marks = crowd.poses.marks[strike.guard]!;
+        dressOfRow(crowd.poses, strike.guard, look);
         this.shared?.threw(strike.guard, this.ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS));
       }
       this.noteKnockSpot(strike.guard, strike.x, strike.z);

@@ -3,7 +3,7 @@ import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { DriverSeat } from "../vehicle/car-drive.ts";
 import type { Ejection } from "../vehicle/ejection.ts";
-import { blankStrike, fell, runsDown } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, footing, runsDown } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { FOOT_TOUCH, PAD_BUTTON, type PadState, type TouchPad } from "../vehicle/gamepad.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
@@ -83,13 +83,15 @@ interface OnFootHost extends InteractHost {
 /** The control that gets him out and in: F or Enter on the keyboard (F only in the open world; `SEAT_KEYS.onFoot`), Y (Triangle) on the pad. Neither drives, steers or switches a scene. */
 const ON_FOOT_BUTTON = 1 << PAD_BUTTON.north;
 /** Keys the car's seat uses that mean nothing on foot (and would pause, reset or switch cars under his feet). */
-const SWALLOWED_KEYS: readonly string[] = ["Space", SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar];
+const SWALLOWED_KEYS: readonly string[] = [SEAT_KEYS.jump, SEAT_KEYS.reset, SEAT_KEYS.stepOut, SEAT_KEYS.previousCar, SEAT_KEYS.nextCar];
 /** The pad's View button (Back, Share, Create: GTA's) is the camera out of the seat, in a race too: there Start pauses. */
 const VIEW_BUTTON = 1 << PAD_BUTTON.back;
 /** The pad's reset (D-pad down, the touch Respawn): in the open world it puts him back in a fresh car (`resetsToCar`). */
 const RESET_BUTTON = 1 << PAD_BUTTON.down;
 /** The pad's use, sit, talk: X (Square). */
 const INTERACT_BUTTON = 1 << PAD_BUTTON.west;
+/** The pad's jump: RB (R1). */
+const JUMP_BUTTON = 1 << PAD_BUTTON.rb;
 /** The pad's let go: B (Circle). */
 const LET_GO_BUTTON = 1 << PAD_BUTTON.east;
 const SWALLOWED_BUTTONS = VIEW_BUTTON | LET_GO_BUTTON | (1 << PAD_BUTTON.lb) | (1 << PAD_BUTTON.rb) | RESET_BUTTON;
@@ -97,6 +99,7 @@ const TOUCH_ACT_BUTTON = 1 << FOOT_TOUCH.act;
 const TOUCH_VIEW_BUTTON = 1 << FOOT_TOUCH.view;
 const TOUCH_WEAPON_BUTTON = 1 << FOOT_TOUCH.weapon;
 const TOUCH_LET_GO_BUTTON = 1 << FOOT_TOUCH.letGo;
+const TOUCH_JUMP_BUTTON = 1 << FOOT_TOUCH.jump;
 export const LET_GO_BUTTONS = LET_GO_BUTTON | TOUCH_LET_GO_BUTTON;
 
 /** Seconds a refusal stays on the prompt. */
@@ -294,7 +297,6 @@ export class OnFootDirector {
     const { seat } = this.host;
     if (!this.host.openWorld() || !this.host.available() || seat.mode !== "drive") return false;
     this.flow.thrownOut(seat.carIndex);
-    this.giveUpSeat();
     this.ride.dropOut();
     seat.esc();
     this.cam.unframe();
@@ -456,9 +458,20 @@ export class OnFootDirector {
       this.cycleView();
       return true;
     }
+    if (e.code === SEAT_KEYS.jump && this.flow.phase === "onFoot") {
+      this.jump();
+      return true;
+    }
     if (e.code === SEAT_KEYS.reset && this.resetsToCar) return false;
     if (!this.flow.active || !SWALLOWED_KEYS.includes(e.code)) return false;
     return e.code !== SEAT_KEYS.stepOut || !this.host.racing();
+  }
+
+  /** The jump control goes down: on his feet he leaps by what is ahead of him (`Walker.jump`), lying he gets up, and what he is busy with (a seat, a hand on a cat) goes on. */
+  private jump(): void {
+    if (this.interact.busy) return;
+    const { walker } = this.host.ragdolls;
+    if (!walker.jump()) walker.ask();
   }
 
   /** Whether the let-go control is among the buttons `pressed`: the pad's B or the touch strip's own. */
@@ -474,6 +487,7 @@ export class OnFootDirector {
     const byTouch = pressed & this.host.touch.held;
     const byPad = pressed & ~byTouch;
     if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
+    if (this.flow.phase === "onFoot" && ((byPad & JUMP_BUTTON) | (byTouch & TOUCH_JUMP_BUTTON)) !== 0) this.jump();
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
     const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
     if (interacts) this.interact.press();
@@ -612,6 +626,7 @@ export class OnFootDirector {
     this.arms.frame(wallDt);
     if (!this.armed()) this.interact.release();
     this.steer.laden = this.hands.load.index >= 0;
+    this.steer.atDoor = this.reach;
     // Both hands on whoever holds on to his wheel.
     this.host.ragdolls.walker.holds(this.fights() ? HELD.litterBin : this.armed() || this.steer.laden ? this.hands.held : HELD.none, this.hands.use);
     this.overhear(wallDt);
@@ -633,6 +648,7 @@ export class OnFootDirector {
       return;
     }
     if (flow.phase === "onFoot") {
+      this.interact.isSeen = this.footView !== "first";
       if (!this.host.available()) ragdolls.walker.command = 0;
       else if (!this.armed() || !this.interact.hold(wallDt)) this.steer.walk(wallDt, this.armed());
       this.runDown();
@@ -659,12 +675,13 @@ export class OnFootDirector {
     if (this.host.openWorld() && this.host.guest()) return;
     const { ragdolls } = this.host;
     const walker = ragdolls.walker;
-    if (walker.state !== "stand" || walker.sinceStruck < STRIKE_COOLDOWN || !ragdolls.walkerTorso(_torso)) return;
+    if (!walker.up || walker.sinceStruck < STRIKE_COOLDOWN || !ragdolls.walkerTorso(_torso)) return;
     const ground = activeGround().heightAt(_torso.x, _torso.z, _torso.y);
     if (ground === NO_FLOOR) return;
     const cars = this.host.cars();
+    const feet = footing(_torso.y, ground);
     for (let i = 0; i < cars.length; i++) {
-      if (!runsDown(cars[i]!, _torso.x, _torso.z, ground)) continue;
+      if (!runsDown(cars[i]!, _torso.x, _torso.z, feet)) continue;
       ragdolls.knockWalker(fell(cars[i]!, i, -1, _torso.x, ground, _torso.z, detSin(walker.facing), detCos(walker.facing), this.strike));
       return;
     }

@@ -6,6 +6,7 @@ import { wrapAngle } from "../present/walker-math.ts";
 import { exitDoorOf, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { ACT, ACT_KINDS, HOOK_CUT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { namedFits, namedReach, type Placed } from "./engine-openworld-named.ts";
@@ -57,7 +58,7 @@ const _named: Named = { kind: NAMED.nothing, id: 0, x: 0, y: 0, z: 0 };
 
 /** What the director resolves at the authority for an actor. */
 type ActResolver = {
-  punch(actor: number, x: number, z: number, dirX: number, dirZ: number): void;
+  punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void;
   shoot(actor: number, ray: LookRay, gun: Gun, range?: number): number;
   /** How far (m) along `ray`, within `range`, the nearest wall, ground, person, dummy, car or prop is, or `range`; nothing is struck. `name`, when given, is filled with what that was (`NamedThings.name`). */
   meet(actor: number, ray: LookRay, range: number, name?: Named | null): number;
@@ -119,14 +120,14 @@ export class PlayerBlows {
     this.ports = ports;
   }
 
-  /** A punch from `attacker` at (x, z) along the unit (dirX, dirZ) at `now` crowd seconds: true when another player took it. */
-  punch(attacker: number, x: number, z: number, dirX: number, dirZ: number, now: number): boolean {
+  /** A punch from `attacker` at (x, z), his feet at `feet` m, along the unit (dirX, dirZ) at `now` crowd seconds: true when another player took it. */
+  punch(attacker: number, x: number, feet: number, z: number, dirX: number, dirZ: number, now: number): boolean {
     let victim = -1;
     let nearest = Infinity;
     const actors = Math.min(this.ports.cars().length, MAX_ACTORS);
     for (let actor = 0; actor < actors; actor++) {
       if (actor === attacker || !this.ports.actorPlace(actor, this.place)) continue;
-      const gap = punchGap(x, z, dirX, dirZ, this.place.x, this.place.z);
+      const gap = punchGap(x, z, dirX, dirZ, this.place.x, this.place.z, this.place.y - TORSO_ABOVE_FEET - feet);
       if (gap < 0 || gap >= nearest) continue;
       nearest = gap;
       victim = actor;
@@ -259,7 +260,7 @@ export class OpenWorldActs {
   /** Actor `actor`, on foot, throws a punch along the unit (dirX, dirZ) from where he stands. */
   punchBy(actor: number, dirX: number, dirZ: number): void {
     if (!this.ports.actorPlace(actor, _place)) return;
-    this.resolver.punch(actor, _place.x, _place.z, dirX, dirZ);
+    this.resolver.punch(actor, _place.x, _place.y - TORSO_ABOVE_FEET, _place.z, dirX, dirZ);
   }
 
   /**

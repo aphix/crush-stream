@@ -68,22 +68,23 @@ import { bedTickOf, homeByTick, keepsLateHours, wakeTickOf } from "./society-awa
 import { funeralLeaveTick, isFuneralDay } from "./society-funerals.ts";
 import { fetchLeaveTick, schoolLeaveTick } from "./society-school.ts";
 import { dwellTicksOf, needWeight } from "./needs.ts";
-import { BENCH_SEATS, boardTicks, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
+import { BENCH_SEATS, carRide, carStandsAt, chooseCar, clearDriveLeg, driveTicks, planCarPath, reserveCar, rideWith, takeCarSeat, walkMetres } from "./society-cars.ts";
 import { busTrip, planBus } from "./society-bus.ts";
 import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
 import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
+import { paceOnPhone } from "./society-phone.ts";
 import { eatsAtHome, finishMeal, servesMeals } from "./society-meals.ts";
 import { claimFloor, claimSeat, claimStand, claimTable, isStaffIn, releaseSeat } from "./society-seats.ts";
 import { AISLE_WALK, LEFT_DOOR, LEFT_LANE, longestWalkOutTicks, planRoom, ROOM, ROOM_END, WALK, walkInTicks, walkOutTicks } from "./society-aisle.ts";
 import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
-import { placeNow } from "./civilian-leg.ts";
+import { boardTicks, placeNow } from "./civilian-leg.ts";
 import { DRINKING_AGE, INTERACTIONS, TARGET, considerInteractions, type InteractionRow } from "./society-table.ts";
 import { hasRoomFor, isCounterVenue, isForAdults, isOutdoorPurpose, isSeatedVenue, VENUE } from "./society-venues.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
+import { CLOSING_STAGGER_TICKS, shiftStartOf, staffTicksLeft, stayOnArrival, withinHours } from "./society-hours.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -91,33 +92,6 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function isOpen(state: CityState, place: number, tick: number): boolean {
   return state.closedUntilTick[place]! <= tick;
-}
-
-/** Whether `place` is within its opening hours at `tick`: the reading its sign shows (`fillClosedPlaces`). */
-function withinHours(state: CityState, place: number, tick: number): boolean {
-  return state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hourOfDay(tick, state.startHour)]! >= 1;
-}
-
-/** Customers leave a place over its last this many ticks open, each by her number, so they do not all come out of its door at once. */
-const CLOSING_STAGGER_TICKS = 30;
-
-/** Ticks from `tick` until `place` is outside its hours, at most `limit`: how long customer `resident` may stay in it (she leaves a little early, by her number). 0: it is shut now. */
-function ticksOpen(state: CityState, place: number, resident: number, tick: number, limit: number): number {
-  let at = tick;
-  while (at - tick < limit) {
-    if (!withinHours(state, place, at)) return at === tick ? 0 : Math.max(1, at - tick - (resident % CLOSING_STAGGER_TICKS));
-    at += TICKS_PER_GAME_HOUR - ((at + state.startHour * TICKS_PER_GAME_HOUR) % TICKS_PER_GAME_HOUR);
-  }
-  return limit;
-}
-
-/**
- * What she gets of a stay of `ticks` at `place`, reached at tick `arrive`: cut to end when it shuts for a `customer`, and when its staff close up for one who works there. 0, the door closed to her, where less is left than the walk to its farthest
- * seat takes: with a tick left of it she was drawn through the room and out again in half a second.
- */
-export function stayOnArrival(state: CityState, resident: number, place: number, arrive: number, ticks: number, customer: boolean): number {
-  const left = customer ? ticksOpen(state, place, resident, arrive, ticks) : place === intAt(state, resident, RESIDENT_INT.work) ? staffTicksLeft(state, place, arrive, ticks) : ticks;
-  return left < ticks && left < longestWalkOutTicks(state, resident, place) ? 0 : left;
 }
 
 /** A stay of `ticks` at `place`, cut to end when it shuts for a `guest` (a customer there, not staff, not at home) and when its staff close up for one who works there; a place already shut keeps the whole stay. */
@@ -308,6 +282,10 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  if (state.map.places[place]!.onRowhomeRoof === true) {
+    claimSeat(state, resident, place, false);
+    return;
+  }
   if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
   if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
   // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.
@@ -502,7 +480,9 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
   if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
-  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * (purpose === PURPOSE.flee || purpose === PURPOSE.race ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : 1);
+  const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
+  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? strollPace(state, resident, tick, current, destination, purpose, metres) : 1;
+  state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
   clearWaits(state, resident);
   // The leg sets off once she has walked out of the room she was in; one seen in no room waits for her bus where she is. People who go together do not take it.
   const ready = out >= 0 ? out : tick + walkOutTicks(state, resident, current, left);
@@ -653,6 +633,14 @@ function turnIn(state: CityState, resident: number, tick: number, current: numbe
   else if (planLeg(state, resident, tick, home, NEED.rest, 1)) state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, wake);
   else return false;
   return true;
+}
+
+/** The share of her pace `resident` walks at by herself (`paceOnPhone`): with the phone away where she would come home too late reading it, as the time she set out at was reckoned without (`homeLeaveTick`). */
+function strollPace(state: CityState, resident: number, tick: number, current: number, destination: number, purpose: number, metres: number): number {
+  const share = paceOnPhone(state, resident, tick, purpose);
+  if (share === 1 || destination !== intAt(state, resident, RESIDENT_INT.home) || keepsLateHours(state, resident, tick)) return share;
+  const homeBy = homeByTick(state, resident, tick, isNightOut(state, current, intAt(state, resident, RESIDENT_INT.legPurpose)));
+  return tick + ticksOver(state, resident, tick, metres / share) > homeBy ? 1 : share;
 }
 
 /** Whether `resident` would set out too late for `place` (for `purpose`) to be home in time (`homeByTick`) after `LEAST_OUTING_TICKS` there. */

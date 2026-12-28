@@ -6,7 +6,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { AnimalArt } from "./animal-art.ts";
 import { IN_SIGHT } from "./civilian-art.test-util.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, type AnimalFigures, animalGeometry, type AnimalShape, GROUND_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, PART, PAW_HEIGHT, PAW_FORWARD, ROLE, SIT_HIND_FOLD, sitPitchOf, turnAboutX, STANCE, STANCE_FLOATS, animalBody, animalLegs, animalPlant, LIFT_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_SHAPES, type AnimalFigures, animalGeometry, type AnimalShape, GROUND_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, neckHeight, PART, PAW_HEIGHT, PAW_FORWARD, ROLE, SIT_HIND_FOLD, sitPitchOf, turnAboutX, STANCE, STANCE_FLOATS, animalBody, animalLegs, animalPlant, LIFT_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
 
 /** The instance's pose: walk phase (rad), gait (0 still to 1 a full walk), sit and lie weights (0-1). */
 export type AnimalPose = { phase: number; gait: number; sit: number; lie: number };
@@ -62,6 +62,7 @@ export function animalPoint(x: number, y: number, z: number, part: number, pivot
     // The head turns on its neck and the tail at its root before the body is posed.
     if (part === PART.head || part === PART.tail) {
       const root = (part === PART.head ? 1 : -1) * (shape.bodyLength / 2);
+      if (part === PART.head) turnAboutX(out, turns[2] ?? 0, neckHeight(shape), root);
       out.z -= root;
       out.applyAxisAngle(THREE.Object3D.DEFAULT_UP, turns[part === PART.head ? 0 : 1]!);
       out.z += root;

@@ -5,7 +5,7 @@ import { GRAVE_PATH_HALF } from "./graveyard.ts";
 import { flatBeds, interiorDoor, interiorSpots, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
-import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan } from "./openworld-layout.ts";
+import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect } from "./openworld-layout.ts";
 import {
   BACKDROP_MARKET,
   BEYOND,
@@ -34,7 +34,9 @@ import {
 import { detCos, detSin } from "../../kernel/physics-core.js";
 import { homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
-import { PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
+import { ROOF_KIT, roofsOf } from "./openworld-roofs.ts";
+import { roofSpotsOf, waysUp } from "./openworld-ways-up.ts";
+import { PLACE_KIND, ROOF_SPOT_STRIDE, SEAT_STRIDE, SECTOR, WAY, type Place } from "./walk-graph.ts";
 
 /** A dumpster stands this far (m) in from the alley's south edge, at these shares of its length. */
 const DUMPSTER_BACK = 0.7;
@@ -47,7 +49,7 @@ const ELL_MIX = { column: 11, row: 17, lot: 29, south: 7 } as const;
 const STYLE_MIX = { column: 7, row: 13, lot: 5, south: 3 } as const;
 
 /** `plans`: the interiors planned so far, by kind and size, so the three hundred rowhomes share one. */
-type Layout = { places: Place[]; links: Link[]; buildings: Building[]; paths: PathPlan[]; areas: Area[]; dressing: Dressing[]; plans: Map<string, InteriorPlan> };
+type Layout = { places: Place[]; links: Link[]; buildings: Building[]; paths: PathPlan[]; areas: Area[]; dressing: Dressing[]; lanes: Rect[]; plans: Map<string, InteriorPlan> };
 
 const NO_STYLE = "";
 
@@ -265,7 +267,9 @@ function layLane(layout: Layout, plan: BlockPlan, blockIndex: number): void {
   if (index < 0) return;
   const lot = plan.lots.find((candidate) => candidate.face === LANE.face && candidate.index === index)!;
   layout.paths.push({ block: blockIndex, points: [[lot.x, plan.centreZ], [lot.x, lot.lineZ]], joins: [{ point: 1, side: lot.face }] });
-  layout.areas.push({ surface: SURFACE.asphalt, x0: lot.lot.x0, z0: Math.min(lot.lot.z0, lot.lot.z1), x1: lot.lot.x1, z1: Math.max(lot.lot.z0, lot.lot.z1) });
+  const lane = { x0: lot.lot.x0, z0: Math.min(lot.lot.z0, lot.lot.z1), x1: lot.lot.x1, z1: Math.max(lot.lot.z0, lot.lot.z1) };
+  layout.lanes.push(lane);
+  layout.areas.push({ surface: SURFACE.asphalt, ...lane });
 }
 
 function layPark(layout: Layout, plan: BlockPlan, blockIndex: number): void {
@@ -339,7 +343,7 @@ function layBackdrop(layout: Layout, plan: BlockPlan, geometry: Geometry): void 
 export function layOutLots(): Lots {
   const geometry = openWorldGeometry({ ...LAYOUT });
   const plans = planBlocks(geometry);
-  const layout: Layout = { places: [], links: [], buildings: [], paths: [], areas: [], dressing: [], plans: new Map() };
+  const layout: Layout = { places: [], links: [], buildings: [], paths: [], areas: [], dressing: [], lanes: [], plans: new Map() };
   for (const [blockIndex, plan] of plans.playable.entries()) {
     if (plan.park) {
       layPark(layout, plan, blockIndex);
@@ -357,5 +361,17 @@ export function layOutLots(): Lots {
   const backdropStart = layout.places.length;
   for (const plan of plans.backdrop) layBackdrop(layout, plan, geometry);
   const { plans: _plans, ...laid } = layout;
-  return { geometry, blocks: plans.playable, backdropStart, ...laid };
+  const ways = waysUp({ ...laid, backdropStart });
+  const roofs = roofsOf(laid);
+  for (const way of ways) {
+    const place = laid.places[way.place]!;
+    place.wayUp = way.kind;
+    if (way.kind !== WAY.hatch) continue;
+    const spots = roofSpotsOf(roofs[way.roof]!);
+    // A place on the roof (the coop, the deck) has its spots, whoever comes sits in its chairs; the house below it has none.
+    const above = laid.places.find((other) => other.onRowhomeRoof === true && other.x === place.x && other.z === place.z);
+    (above ?? place).roofSpots = spots;
+    if (above !== undefined) above.seats = Float32Array.from(ROOF_KIT.chairs.x.flatMap((_, chair) => [...spots.subarray(chair * ROOF_SPOT_STRIDE, chair * ROOF_SPOT_STRIDE + SEAT_STRIDE)]));
+  }
+  return { geometry, blocks: plans.playable, backdropStart, ways, ...laid };
 }

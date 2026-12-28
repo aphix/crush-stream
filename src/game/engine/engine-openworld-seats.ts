@@ -100,7 +100,7 @@ export class OpenWorldSeats {
   constructor(ports: SeatPorts) {
     this.ports = ports;
     this.swings = new DoorSwings({ cars: () => ports.cars(), place: (actor, out) => ports.place(actor, out), seated: (actor) => this.table.carOf(actor) >= 0 });
-    this.takeovers = new Takeovers({ cars: () => ports.cars(), table: this.table, place: (actor, out) => ports.place(actor, out), now: () => ports.now(), city: ports.city });
+    this.takeovers = new Takeovers({ cars: () => ports.cars(), table: this.table, place: (actor, out) => ports.place(actor, out), city: ports.city });
   }
 
   /** The seats of `car` somebody has, bit by bit: a player, or one of the city's people. */
@@ -249,14 +249,12 @@ export class OpenWorldSeats {
   /** Player `actor`, in `car` already, moves over to the best seat free. One of the city's at its wheel gives it to the player beside him, or fights for it. */
   private reseat(actor: number, car: number, body: DeformableCar): number {
     const old = this.table.seatOf(actor);
-    const pulls = old !== SEAT_DRIVER && this.ports.city.driven(car);
-    if (pulls) {
+    if (old !== SEAT_DRIVER && this.ports.city.driven(car)) {
       if (frontNeighbour(old) < 0) return SEATS_NOTICE.noCar;
       const answer = this.takeovers.pull(actor, car);
       if (answer !== SEATS_NOTICE.none) return answer;
     }
-    // Whoever he has just pulled from the wheel is in the city's rows until the next step.
-    const taken = this.taken(car) & ~(1 << old) & ~(pulls ? 1 << SEAT_DRIVER : 0);
+    const taken = this.taken(car) & ~(1 << old);
     const seat = fillSeat(seatRows(body.style), taken, seatDoorSide(old));
     if (seat !== old) this.table.sit(actor, car, seat);
     if (seat === SEAT_DRIVER) this.drives(actor, car, body);

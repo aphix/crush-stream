@@ -203,7 +203,10 @@ describe("given a mother with a car at home on a school day, a boy of thirteen a
     state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.work] = placeIn(map, "Bodega Supreme");
     state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.shiftStart] = 9;
     runTo(state, tick + 7.25 * TICKS_PER_GAME_HOUR);
-    for (const child of children) expect([intAt(state, child, RESIDENT_INT.place), intAt(state, child, RESIDENT_INT.arriveTick) <= state.nextTick], `child ${child} at a quarter past nine`).toEqual([SCHOOL, true]);
+    for (const child of children) {
+      expect(intAt(state, child, RESIDENT_INT.place), `where child ${child} goes`).toBe(SCHOOL);
+      expect(intAt(state, child, RESIDENT_INT.arriveTick), `child ${child} is there at a quarter past nine`).toBeLessThanOrEqual(state.nextTick);
+    }
   });
 });
 
@@ -258,7 +261,7 @@ describe("given four of one household who go out together by the car of one of t
     }
     expect(climbing, "times one was seen getting in").toBeGreaterThan(0);
     aboard.read(leaves);
-    expect([0, 1, 2, 3].map((seat) => aboard.at(party[0]!, seat)).sort(), "who sits in it as it leaves").toEqual([...party.subarray(0, 4)].sort());
+    expect([0, 1, 2, 3].map((seat) => aboard.at(party[0]!, seat)).sort().join(), "who sits in it as it leaves").toBe([...party.subarray(0, 4)].sort().join());
   });
 
   // mutation: sed -i '/^    if (ints\[riderBase + RESIDENT_INT.carOwner\] === owner \&\& .*walkInstead(state, rider, node, tick);/d' src/game/ai/civilians/society-outage.ts
@@ -297,6 +300,6 @@ describe("given three friends at a bar at the end of the evening, one of them wi
     runTo(state, tick + 8 * TICKS_PER_GAME_HOUR, (now) => {
       for (const friend of friends) if (intAt(state, friend, RESIDENT_INT.place) === intAt(state, friend, RESIDENT_INT.home) && intAt(state, friend, RESIDENT_INT.arriveTick) <= now) home.add(friend);
     });
-    expect([...home].sort(), "home by six").toEqual(friends);
+    expect([...home].sort().join(), "home by six").toBe(friends.join());
   });
 });

@@ -47,6 +47,7 @@ import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
+import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -123,6 +124,13 @@ function nextHourTick(tick: number): number {
   return Math.ceil(tick / TICKS_PER_GAME_HOUR) * TICKS_PER_GAME_HOUR;
 }
 
+/** An event as it waits in the queue: when the society hears of it follows from its kind and its reaction tick. `reactionDone`: that tick has been stepped. */
+export function pendingEvent(event: Omit<PendingEvent, "societyTick" | "reactionDone">, reactionDone: boolean): PendingEvent {
+  // An idea is kept until the decision it is for (`ideaOf`); it has no society side.
+  const societyTick = event.kind === EVENT_KIND.idea ? event.reactionTick + IDEA_TICKS : nextHourTick(event.reactionTick);
+  return { ...event, societyTick, reactionDone };
+}
+
 /**
  * Takes the host's events (kind, subject, crowd seconds; see `EVENT_KIND`), posted ahead of tick `postTick`, into the queue. Whoever an event names and whoever is drawn into it change `EVENT_LEAD_TICKS` after it, on every
  * peer the same tick however soon it heard, and the society at the first hour tick after that: none before the post, so no peer rewinds. A civilian is off the street from the tick of
@@ -160,9 +168,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       at += OUT_PARTS * EVENT_TRIPLE;
     }
     if (!subjectInRange(state, kind, subject)) continue;
-    // An idea is kept until the decision it is for (`ideaOf`); it has no society side.
-    const societyTick = kind === EVENT_KIND.idea ? reactionTick + IDEA_TICKS : nextHourTick(reactionTick);
-    state.events.push({ kind, subject, seconds, bearing, byCar, reactionTick, societyTick, reactionDone: false });
+    state.events.push(pendingEvent({ kind, subject, seconds, bearing, byCar, reactionTick }, false));
     const hiddenTicks = kind === EVENT_KIND.knock ? HOSPITAL_TICKS : kind === EVENT_KIND.bust ? JAIL_TICKS : kind === EVENT_KIND.jaywalk ? JAYWALK_CUSTODY_TICKS : 0;
     if (hiddenTicks === 0) continue;
     state.hiddenFromTick[subject] = happened;
@@ -174,12 +180,14 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
 const NAMES_A_RESIDENT: ReadonlySet<number> = new Set([EVENT_KIND.knock, EVENT_KIND.crime, EVENT_KIND.bust, EVENT_KIND.jaywalk, EVENT_KIND.ambulance, EVENT_KIND.sentHome, EVENT_KIND.antics, EVENT_KIND.outOfCar, EVENT_KIND.ran, EVENT_KIND.gotAway, EVENT_KIND.resisted]);
 
 /** The subject of one of `NAMES_A_RESIDENT` is a resident, a wreck's a place with a door, a danger's a walk-graph node, an idea's what `ideaSubject` packs, a push's or fight's a packed pair of residents (victim + capacity * (other + 1), other -1: a player); another kind (a lone `alongside`, `walker` or `car` too) is dropped. */
-function subjectInRange(state: CityState, kind: number, subject: number): boolean {
+export function subjectInRange(state: CityState, kind: number, subject: number): boolean {
   if (!Number.isInteger(subject) || subject < 0) return false;
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
+  if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
@@ -274,6 +282,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
     releaseFightPartner(state, subject);
   } else if (kind === EVENT_KIND.gotAway) applyGotAway(state, subject, seconds);
   else if (kind === EVENT_KIND.resisted) applyResisted(state, subject, seconds);
+  else if (kind === EVENT_KIND.handFed) eatFromPlayer(state, subject, tick);
 }
 
 /** The others' side of the event: who saw it, phones or takes it up. */

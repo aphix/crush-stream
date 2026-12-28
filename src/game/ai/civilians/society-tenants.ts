@@ -4,12 +4,12 @@ import { dayOf, hourOfDay, isHourTick } from "./civilian-clock.ts";
 import { CRIME_KIND, NEED, NO_PLACE, PURPOSE, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { cutDwellForDuty, cutDwellForShift, standOutside, stayOnArrival, stayPut } from "./civilian-plan.ts";
+import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
-import { staffTicksLeft } from "./society-hours.ts";
+import { staffTicksLeft, stayOnArrival } from "./society-hours.ts";
 import { cueStay } from "./society-nightlife.ts";
 import { fleeHome, isDwelling, isFreePerson, openCrime } from "./society-reactions.ts";
 import { VENUE } from "./society-venues.ts";
@@ -26,7 +26,7 @@ const REFUSED = 0.08;
 /** The house wins the more often; the reckless play for double. */
 const WINS = 0.44;
 const RECKLESS = 0.6;
-const PURSE_MOST = 9;
+export const PURSE_MOST = 9;
 
 /** The doors and windows of the night places are seen to this often. */
 const TEND_TICKS = 10 * TICKS_PER_GAME_MINUTE;

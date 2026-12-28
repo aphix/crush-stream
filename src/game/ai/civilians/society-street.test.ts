@@ -7,13 +7,13 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { isHomeless, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { runGameDay } from "./society-day.ts";
 import { EVENINGS } from "./society-evenings.ts";
-import { endStreetStay, isHomeless, RENT } from "./society-street.ts";
+import { endStreetStay, RENT } from "./society-street.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 

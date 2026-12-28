@@ -26,9 +26,9 @@ import {
   SHARED_DRIVE_METRES,
   SPECIES,
 } from "./civilian-constants.ts";
-import { ageOf, markDirty, measurePath, type CityState } from "./civilian-state.ts";
+import { boardTicks } from "./civilian-leg.ts";
+import { ageOf, isHomeless, markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { LEG_PURPOSES, flagsOf } from "./resident-spine.ts";
-import { isHomeless } from "./society-street.ts";
 
 /** One byte per purpose, 1 for reasons that take a car: the commute, home, errands, meals, company, a coffee or a drink. The stories, the bus, crime, a fight and hiding go on foot. */
 export const DRIVE_BY_PURPOSE = flagsOf(LEG_PURPOSES, (row) => row.drive);
@@ -105,16 +105,6 @@ export function takeCarSeat(state: CityState, resident: number, seat: number, tu
   state.ints[at] = (state.ints[at]! & ~(SEAT_MASK | FLAG.takesTurns)) | (seat * FLAG.seatAcross) | (turns ? FLAG.takesTurns : 0);
 }
 
-/** How many get in or out one after the other at a door of the car `resident` goes by. */
-function turnsAt(state: CityState, resident: number): number {
-  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.takesTurns) === 0 ? 1 : 2;
-}
-
-/** The ticks a car stands with its doors open for all who go by it to get in, or out. */
-export function boardTicks(state: CityState, resident: number, clipTicks: number): number {
-  return clipTicks * turnsAt(state, resident);
-}
-
 /** The tick `resident` has got in the car she goes by: those for the bench first where two share a door. */
 export function satTick(state: CityState, resident: number): number {
   const behind = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.seatBehind) !== 0;
@@ -128,7 +118,7 @@ export function getOutTick(state: CityState, resident: number): number {
 }
 
 /** Whether the car of `owner` is free and stands within `reach` m of the door of `current`. */
-export function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
+function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
   if (intAt(state, owner, RESIDENT_INT.alive) === 0 || !carIsFree(state, owner, tick)) return false;
   const stand = carStandsAt(state, owner, tick);
   if (stand === NO_PLACE || state.index.doorNode[stand]! < 0) return false;
@@ -150,14 +140,15 @@ export function handyCar(state: CityState, resident: number, current: number, ti
 
 /**
  * The owner of the car `resident` takes from `current` to `destination`, `metres` away, for `purpose` at `tick` with `seats` people in it, or none (`handyCar`). Only for the purposes that drive, by someone who may, and
- * only long trips: shorter ones when two or more go, and to bring a car of theirs home that was left about.
+ * only long trips: shorter ones when two or more go, and to bring a car of theirs home that was left about. The car stands no farther off than half the way, and one to be brought home no farther than home is: beyond that
+ * they would be there sooner on foot.
  */
 export function chooseCar(state: CityState, resident: number, current: number, destination: number, purpose: number, metres: number, tick: number, seats = 1): number {
   if (DRIVE_BY_PURPOSE[purpose] !== 1) return NO_PLACE;
-  if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats) : NO_PLACE;
+  if (metres >= (seats > 1 ? SHARED_DRIVE_METRES : DRIVE_MIN_METRES)) return mayDrive(state, resident, tick) ? handyCar(state, resident, current, tick, seats, Math.min(CAR_WALK_METRES, metres / 2)) : NO_PLACE;
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (destination !== home || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.hasCar) === 0 || seatsOf(resident) < seats || carStandsAt(state, resident, tick) === home) return NO_PLACE;
-  return carIsHandy(state, resident, current, tick, FETCH_CAR_METRES) && mayDrive(state, resident, tick) ? resident : NO_PLACE;
+  return carIsHandy(state, resident, current, tick, Math.min(FETCH_CAR_METRES, metres)) && mayDrive(state, resident, tick) ? resident : NO_PLACE;
 }
 
 /**

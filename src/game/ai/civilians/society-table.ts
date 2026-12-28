@@ -32,13 +32,12 @@ import {
 import { moodOf } from "./civilian-mood.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
-import { admits, ageOf, type CityState } from "./civilian-state.ts";
+import { admits, ageOf, isHomeless, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { placeCalls, SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
 import { SIGN_CALL, SIGN_SPOT } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { nextBottle } from "./society-litter.ts";
-import { isHomeless, isPitchTaken } from "./society-street.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -110,6 +109,16 @@ export const INTERACTIONS: readonly InteractionRow[] = [
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Whether somebody lies or sits by the door of `place` at `tick` already. */
+function isPitchTaken(state: CityState, resident: number, place: number, tick: number): boolean {
+  for (let other = 0; other < state.capacity; other++) {
+    const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
+    if ((purpose !== PURPOSE.sleepRough && purpose !== PURPOSE.askChange) || intAt(state, other, RESIDENT_INT.place) !== place || other === resident) continue;
+    if (intAt(state, other, RESIDENT_INT.alive) === 1 && tick < intAt(state, other, RESIDENT_INT.nextDecisionTick)) return true;
+  }
+  return false;
 }
 
 function jobsOf(state: CityState, resident: number, day: number): number {

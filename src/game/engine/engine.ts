@@ -86,7 +86,7 @@ import { LitterArt } from "../present/litter-art.ts";
 import { ServiceShells } from "../present/service-shells.ts";
 import { RagdollBodyHost } from "./ragdoll-body-host.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
+import { BODY_POSTURE, DOING, type BodyMotion } from "../net/body-codec.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { NO_CAR_PICK } from "../match/look-data.ts";
@@ -99,6 +99,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
 import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
@@ -747,6 +748,7 @@ export class CrashEngine extends EngineGarage {
       foot: (out) => {
         if (!this.ragdolls.torso(WALKER_SLOT, _v, _footVelocity)) return false;
         out.x = _v.x;
+        out.y = _v.y;
         out.z = _v.z;
         out.velocityX = _footVelocity.x;
         out.velocityZ = _footVelocity.z;
@@ -803,7 +805,7 @@ export class CrashEngine extends EngineGarage {
       actorPlace: (actor, out) => this.actorPlace(actor, out),
       seated: (actor) => !this.net.client && this.desk.table.carOf(actor) >= 0,
       strikeActor: (victim, dirX, dirZ, knockedOut) => this.strikeActor(victim, dirX, dirZ, knockedOut),
-      punchProp: (x, z, dirX, dirZ) => this.race.punchProp(x, z, dirX, dirZ),
+      punchProp: (x, feet, z, dirX, dirZ) => this.race.punchProp(x, feet, z, dirX, dirZ),
       pickDoll: (actor, ray, range, out) => this.pickDoll(actor, ray, range, out),
       pickCar: (ray, range, out) => this.pickCar(ray, range, out),
       strikeDoll: (slot, x, y, z, ray, speed) => this.strikeDoll(slot, x, y, z, ray, speed),
@@ -841,8 +843,8 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         return art;
       },
-      makeAnimals: (capacity) => {
-        const animals = new AnimalArt(capacity);
+      makeAnimals: (residents, dogs) => {
+        const animals = new AnimalArt(residents, dogs);
         this.scene.add(animals.group);
         this.queueWarm();
         return animals;
@@ -966,7 +968,7 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        const interiors = new InteriorSet(map);
+        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
         this.scene.add(interiors.group);
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));
@@ -1615,7 +1617,7 @@ export class CrashEngine extends EngineGarage {
 
   /** A shot strikes the dummy in pool slot `slot` at (x, y, z) along the ray, as a showcase click strikes one. */
   private strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void {
-    _p.set(x, y, z);
+    this.ragdolls.pickMesh.posedAt(slot, _p.set(x, y, z));
     _n.set(ray.dirX, ray.dirY, ray.dirZ);
     // A walker is felled as a showcase click fells one; a dummy already limp takes the blow alone.
     if (this.ragdolls.walkers[slot]?.active) this.ragdolls.strikeWalker(slot, _p, _n, speed);
@@ -1626,7 +1628,9 @@ export class CrashEngine extends EngineGarage {
   private poseHandGun(dt: number): void {
     const { arms, hands, interact } = this.onFoot;
     this.openWorld.armsHeld(hands.held);
-    this.openWorld.ownDoes(interact.does(), interact.at);
+    const { walker } = this.ragdolls;
+    const leaps = walker.state === "leap";
+    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
     const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;

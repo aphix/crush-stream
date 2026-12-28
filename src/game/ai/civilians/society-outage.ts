@@ -13,17 +13,18 @@ import {
   RESIDENT_INT_STRIDE,
   TICKS_PER_GAME_HOUR,
 } from "./civilian-constants.ts";
-import { stayOnArrival } from "./civilian-plan.ts";
 import { markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { SERVICE } from "./litter-table.ts";
 import { goesByBus } from "./society-bus.ts";
 import { carSeatOf, clearDriveLeg, dropCarLeg } from "./society-cars.ts";
+import { stayOnArrival } from "./society-hours.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** A wrecked bus or truck is off the road this long: three game hours. */
 const REPAIR_TICKS = 3 * TICKS_PER_GAME_HOUR;
 
+/** No walk node to go on from: the car has not left its kerb yet. */
 const NO_NODE = -1;
 
 /** Her ride is off at `tick`: she walks on from the stop or the kerb it would have left, or, on board, from `node` where the bus or the car stands. */

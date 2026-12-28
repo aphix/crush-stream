@@ -43,7 +43,7 @@ export interface CrimePorts extends LawPorts {
 }
 
 /** The pursuit strip's numbers: the cops and cars after him, the bust hold run so far, the step the chase is on (`CHASE_STEP`) and the seconds he must stay out of sight for it to come down one. */
-export type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
+type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
 /** Cops a guest's strip counts on each step: his machine has no patrol cars to count. */
 const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
 
@@ -269,15 +269,15 @@ export class CrimeScene {
     this.downCop(cop, felled(cop, x, Math.max(activeGround().heightAt(x, z), this.copPoses.feetY[cop]!), z, dirX, dirZ, blankStrike()), this.law.seconds);
   }
 
-  /** Player `actor`'s punch from (x, z) along (dirX, dirZ): the nearest shown foot cop in reach and arc takes it, the law knows of the fight at once, and his `COP_KO_BLOWS`th blow puts the cop down. False when no cop was hit, or without authority. */
-  punchCop(x: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.self()): boolean {
+  /** Player `actor`'s punch from (x, z), his feet at `feet` m, along (dirX, dirZ): the nearest shown foot cop in reach and arc takes it, the law knows of the fight at once, and his `COP_KO_BLOWS`th blow puts the cop down. False when no cop was hit, or without authority. */
+  punchCop(x: number, feet: number, z: number, dirX: number, dirZ: number, seconds: number, actor = this.ports.self()): boolean {
     if (!this.authority) return false;
     const poses = this.copPoses;
     let nearest = -1;
     let nearestGap = Infinity;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
       if (poses.shown[cop] === 0) continue;
-      const gap = punchGap(x, z, dirX, dirZ, poses.x[cop]!, poses.z[cop]!);
+      const gap = punchGap(x, z, dirX, dirZ, poses.x[cop]!, poses.z[cop]!, this.copGround(cop) - feet);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
       nearest = cop;

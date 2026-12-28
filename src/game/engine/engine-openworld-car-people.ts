@@ -1,12 +1,14 @@
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
-import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
 import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
+import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
 import { canDriveAbout, CarsAboard, isUnseenAtHome } from "../ai/civilians/society-aboard.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -17,10 +19,11 @@ import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
 const NAMELESS = -2;
-/** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides; one after the other this far apart (s). */
+/** The seat of a patrol car somebody under arrest rides in: behind, on the far side from the driver. */
+const CUSTODY_SEAT = 3;
+/** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides. */
 const STANDS_SPEED = 1;
 const LONGEST_SLIDE = 4;
-const NEXT_OUT_SECONDS = 0.7;
 
 /** Has whoever sits in `seat` of car `carIndex` get out of it; false when she cannot. */
 type GetOut = (carIndex: number, seat: number) => boolean;
@@ -31,6 +34,7 @@ type GetOut = (carIndex: number, seat: number) => boolean;
  */
 export class CarPeople {
   private readonly table: () => SeatTable;
+  private readonly inCustody: (carIndex: number) => number;
   private crowd: CivilianCrowd | null = null;
   private seats: CarsAboard | null = null;
   /** Host: by car, who drives it about town. */
@@ -42,8 +46,10 @@ export class CarPeople {
   /** By resident, her dress and what it was made from: another object once either changes (`SeatedDrivers` tells two looks apart by them). */
   private readonly dresses = new Map<number, { look: number; marks: number; dress: DriverLook }>();
 
-  constructor(table: () => SeatTable) {
+  /** `inCustody`: the resident a patrol car drives to the station, -1 for none (`OpenWorldLaw.riderOf`). */
+  constructor(table: () => SeatTable, inCustody: (carIndex: number) => number = () => NOBODY) {
     this.table = table;
+    this.inCustody = inCustody;
   }
 
   start(crowd: CivilianCrowd): void {
@@ -92,6 +98,7 @@ export class CarPeople {
 
   /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
   occupantAt(carIndex: number, seat: number): number {
+    if (seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);
     const table = this.table();
     const code = table.cityCar(carIndex);
     if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;
@@ -111,12 +118,15 @@ export class CarPeople {
   lookOf(resident: number): DriverLook {
     const { state, crowdSeconds } = this.crowd!;
     const look = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
-    const marks = marksWord(state, resident, tickAt(crowdSeconds));
+    const tick = tickAt(crowdSeconds);
+    const marks = marksWord(state, resident, tick);
+    const age = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
     const kept = this.dresses.get(resident);
-    if (kept !== undefined && kept.look === look && kept.marks === marks) return kept.dress;
+    if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;
     const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfLook(look, dress);
     dress.marks = marks;
+    dress.age = age;
     this.dresses.set(resident, { look, marks, dress });
     return dress;
   }

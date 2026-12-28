@@ -21,12 +21,11 @@ import {
   STREAM,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
-import { legPose } from "./civilian-leg.ts";
+import { boardTicks, legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { readTruck, TruckClock } from "./city-transit.ts";
-import { boardTicks } from "./society-cars.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS, SERVICE } from "./litter-table.ts";
 import { VENUE } from "./society-venues.ts";
 

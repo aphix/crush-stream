@@ -73,5 +73,5 @@ export function fixtureLots(wallReach: number): Lots {
     const x = geometry.halfX + BEYOND_WALLS_MARGIN + step * BEYOND_WALLS_STEP;
     mutable.places.push(place({ kind: PLACE_KIND.home, name: `Beyond ${step}`, doorX: x, doorZ: 0, yaw: 0, x, z: 0, width: geometry.lotFrontage, depth: geometry.houseDepth, style: ROW_STYLE }));
   }
-  return { geometry, blocks: plans.playable, backdropStart, ...mutable };
+  return { geometry, blocks: plans.playable, backdropStart, lanes: [], ways: [], ...mutable };
 }

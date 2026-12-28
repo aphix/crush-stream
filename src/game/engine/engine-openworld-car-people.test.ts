@@ -7,7 +7,9 @@ import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { packSeats, readSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
+import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -77,7 +79,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   const host = machine();
   const guest = machine();
   const { traffic, parked } = trafficOf(host.crowd);
-  let apart: string[] = [];
+  const apart: string[] = [];
   let passengers = 0;
   /** By car about town, the names it had on its first trip. */
   const names = Array.from({ length: ABOUT }, () => new Set<number>());
@@ -116,7 +118,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     }
   });
 
-  // mutation: sed -i 's/ \&\& !isOutOfCar(state, resident, tick \/ DECISION_HZ);/;/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/ \&\& isUnseenAtHome(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;/ ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when one who drives about town is put out on the host, then the wheel is nobody's on both machines at once, and she is on the street on both", () => {
     for (let car = 0; car < ABOUT; car++) parked.add(FIRST_POOL + car);
     let seconds = host.crowd.crowdSeconds;
@@ -133,6 +135,45 @@ describe("given a host's city and a guest's, and one who joins later", () => {
       expect(one.crowd.poses.shown[driver], `she is seen by the ${who}`).toBe(1);
     }
   });
+
+  // mutation: sed -i '/^  return shown/s/ \&\& tick >= state.outOfCars.untilTick\[resident\]!;/;/' src/game/ai/civilians/society-aboard.ts
+  it("when one who drives about town falls out of the car between two ticks of the rows, then the wheel is nobody's at once, though she is drawn nowhere", () => {
+    const car = FIRST_POOL + 1;
+    host.crowd.step(host.crowd.crowdSeconds + 0.2, [], true);
+    const driver = host.people.occupantAt(car, SEAT_DRIVER);
+    expect(driver, "control: somebody drives it").toBeGreaterThanOrEqual(0);
+    const { doorX, doorZ } = map.places[host.crowd.state.ints[driver * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!]!;
+    host.crowd.putOut(driver, OUT_HOW.fell, { x: doorX, y: 0, z: doorZ }, { x: 1, z: 0 });
+    host.crowd.fellOut(driver, felled(driver, doorX, 0, doorZ, 1, 0, blankStrike()), false);
+    expect(host.crowd.poses.shown[driver], "drawn on her feet").toBe(0);
+    expect(host.people.occupantAt(car, SEAT_DRIVER), "at the wheel").toBe(-1);
+  });
+});
+
+describe("given the people of a city and how they are dressed in a car", () => {
+  // mutation: sed -i '/^    dress.age = age;/d' src/game/engine/engine-openworld-car-people.ts
+  it("when a child and a grown-up are asked about, then each look carries her age by her row, so she sits as tall as she walks", () => {
+    const { crowd, people } = machine();
+    const { state } = crowd;
+    const day = dayOf(tickAt(crowd.crowdSeconds), state.startHour);
+    const isPerson = (resident: number) => state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person;
+    const everybody = Array.from({ length: state.capacity }, (_, resident) => resident).filter(isPerson);
+    const child = everybody.find((resident) => ageOf(state, resident, day) >= 3 && ageOf(state, resident, day) < 10)!;
+    const grownUp = everybody.find((resident) => ageOf(state, resident, day) >= ADULT_AGE)!;
+    expect([child, grownUp].every((resident) => resident !== undefined), "control: the city has both").toBe(true);
+    for (const resident of [child, grownUp]) expect(people.lookOf(resident).age, `resident ${resident}`).toBe(ageOf(state, resident, day));
+  });
+});
+
+describe("given a patrol car that drives somebody under arrest to the station", () => {
+  // mutation: sed -i 's/^    if (seat === CUSTODY_SEAT \&\& this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);/    void CUSTODY_SEAT;/' src/game/engine/engine-openworld-car-people.ts
+  it("when its seats are asked about, then she has the one behind on the far side, that seat is taken, and no other seat and no other car has anybody", () => {
+    const table = new SeatTable();
+    const people = new CarPeople(() => table, (car) => (car === 12 ? 88 : -1));
+    expect([0, 1, 2, 3].map((seat) => people.occupantAt(12, seat)), "the patrol car's seats").toEqual([-1, -1, -1, 88]);
+    expect(people.takenMask(12), "its taken seats").toBe(0b1000);
+    expect(people.takenMask(13), "another car's").toBe(0);
+  });
 });
 
 describe("given a car with somebody of the city's in the back and one beside the wheel", () => {
@@ -146,10 +187,10 @@ describe("given a car with somebody of the city's in the back and one beside the
     const car = { velocity: { length: () => speed }, driverOut: null, deform: { drivetrainAlive: !wrecked }, group: { matrixWorld: { elements: [1, 0, 0, 0, 0, 1] } } } as unknown as DeformableCar;
     const outs: string[] = [];
     const run = (seconds: number): void => {
-      for (let step = 0; step < Math.round(seconds * 60); step++) {
-        people.letOut({ isLeftBehind: () => false } as unknown as OpenWorldTraffic, [car], 1 / 60, (_car, seat) => {
+      for (let step = 0; step < Math.round(seconds * FRAME_HZ); step++) {
+        people.letOut({ isLeftBehind: () => false } as unknown as OpenWorldTraffic, [car], 1 / FRAME_HZ, (_car, seat) => {
           if (inSeat[seat] === slumped) return false;
-          outs.push(`${inSeat[seat]} at ${((step + 1) / 60).toFixed(1)} s`);
+          outs.push(`${inSeat[seat]} at ${((step + 1) / FRAME_HZ).toFixed(1)} s`);
           inSeat[seat] = NO_PLACE;
           return true;
         });
@@ -158,7 +199,7 @@ describe("given a car with somebody of the city's in the back and one beside the
     return { table, outs, run };
   }
 
-  // mutation: sed -i 's/^const NEXT_OUT_SECONDS = 0.7;/const NEXT_OUT_SECONDS = 0.01;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/^export const NEXT_OUT_SECONDS = 0.7;/export const NEXT_OUT_SECONDS = 0.01;/' src/game/ai/openworld-traffic/traffic-constants.ts
   it("when it is wrecked and stands, then they get out one after the other, the one in the back first; while it runs they stay in", () => {
     const well = scene(0, false);
     well.run(6);

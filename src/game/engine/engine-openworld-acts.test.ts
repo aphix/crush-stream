@@ -78,7 +78,7 @@ function rig(guest = false) {
       },
     },
     {
-      punch: (actor, x, z, dirX, dirZ) => void punches.push({ actor, x, z, dirX, dirZ }),
+      punch: (actor, x, _feet, z, dirX, dirZ) => void punches.push({ actor, x, z, dirX, dirZ }),
       shoot: (actor, ray) => {
         shots.push({ actor, ray: Object.assign(new LookRay(), ray) });
         return 7;
@@ -563,25 +563,27 @@ function crowdOfPlayers() {
 describe("given another player on foot a metre ahead of a puncher", () => {
   it("when the puncher punches him three times inside ten seconds, then he is staggered by the first two and knocked out by the third", () => {
     const { struck, blows } = crowdOfPlayers();
-    for (const now of [0, 1, 2]) expect(blows.punch(HOST, 0, 0, 0, 1, now), `punch at ${now} s`).toBe(true);
+    for (const now of [0, 1, 2]) expect(blows.punch(HOST, 0, 0, 0, 0, 1, now), `punch at ${now} s`).toBe(true);
     expect(struck.length, "blows landed").toBe(3);
     expect(firstMismatch(struck.map((blow) => (blow.victim === VICTIM && blow.knockedOut ? 1 : 0)), [0, 0, 1]), "which blows knocked him out").toBeUndefined();
   });
 
   it("when the punches are more than ten seconds apart, then none knocks him out", () => {
     const { struck, blows } = crowdOfPlayers();
-    for (const now of [0, 11, 22]) blows.punch(HOST, 0, 0, 0, 1, now);
+    for (const now of [0, 11, 22]) blows.punch(HOST, 0, 0, 0, 0, 1, now);
     expect(struck.length, "blows landed").toBe(3);
     expect(struck.some((blow) => blow.knockedOut), "a knock-out").toBe(false);
   });
 
-  it("when he stands behind the puncher or out of reach, or is the puncher, then no player takes the punch", () => {
+  it("when he stands behind the puncher or out of reach, on the roof over him, or is the puncher, then no player takes the punch", () => {
     const { places, struck, blows } = crowdOfPlayers();
-    expect(blows.punch(HOST, 0, 0, 0, -1, 0), "punching away from him").toBe(false);
+    expect(blows.punch(HOST, 0, 0, 0, 0, -1, 0), "punching away from him").toBe(false);
+    places.set(VICTIM, { x: 0, y: 13, z: 1, heading: 0, velocityX: 0, velocityZ: 0 });
+    expect(blows.punch(HOST, 0, 0, 0, 0, 1, 0), "punching the man 12 m over him").toBe(false);
     places.set(VICTIM, { x: 0, y: 1, z: 3, heading: 0, velocityX: 0, velocityZ: 0 });
-    expect(blows.punch(HOST, 0, 0, 0, 1, 0), "punching past reach").toBe(false);
+    expect(blows.punch(HOST, 0, 0, 0, 0, 1, 0), "punching past reach").toBe(false);
     places.delete(VICTIM);
-    expect(blows.punch(HOST, 0, 0, 0, 1, 0), "punching only himself").toBe(false);
+    expect(blows.punch(HOST, 0, 0, 0, 0, 1, 0), "punching only himself").toBe(false);
     expect(struck.length, "blows landed").toBe(0);
   });
 });

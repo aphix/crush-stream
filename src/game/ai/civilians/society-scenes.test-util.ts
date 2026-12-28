@@ -1,15 +1,23 @@
 import { ACTIVITY } from "./civilian-activity.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { PLACE_NAMES } from "./civilian-cast.ts";
+import { once } from "../../kernel/scalar.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { DECISION_HZ, FLAG, FRIDAY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
+import { TRAIT } from "./civilian-traits.ts";
+import { SIGN } from "./feed-shown.ts";
+import { raiseSign } from "./feed-signs.ts";
+import { LITTER } from "./litter-table.ts";
 import { createCityState } from "./society.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
+import { dropLitter } from "./society-litter.ts";
+import { COFFEE_SHOP, PIZZA, buildSocietyMap, decideAs, intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 
 export const societyMap = buildSocietyMap();
 const SEED = 5;
@@ -28,11 +36,10 @@ const PIZZA_PLACE = placeIn(societyMap, PIZZA);
 const BODEGA = placeIn(societyMap, PLACE_NAMES.bodega);
 
 /** The home of the map whose door is nearest that of `place`. */
-function homeNearest(place: number): number {
-  const { places } = societyMap;
+function homeNearest(place: number, { places }: OpenWorldMap = societyMap): number {
   const door = places[place]!;
   const gap = (home: number): number => hypot2(places[home]!.doorX - door.doorX, places[home]!.doorZ - door.doorZ);
-  const homes = places.flatMap((entry, at) => (entry.kind === PLACE_KIND.home ? [at] : []));
+  const homes = places.flatMap((entry, at) => (entry.kind === PLACE_KIND.home && entry.doorNode >= 0 && entry.host === undefined ? [at] : []));
   return homes.reduce((nearest, home) => (gap(home) < gap(nearest) ? home : nearest));
 }
 
@@ -41,9 +48,11 @@ export type Cast = { state: CityState; tick: number; resident: number; neighbour
 
 export type Scene = {
   hour: number;
+  /** The map it plays on, when it is about a place the small one does not have. */
+  map?: () => OpenWorldMap;
   stage: (cast: Cast) => void;
   purpose: number;
-  /** The place they go to by name, or its kind when it is any of a kind. */
+  /** The place they go to by name, or its kind when it is any of a kind; neither when any will do. */
   place?: string;
   placeKind?: number;
   /** What `readActivity` says `readAfter` seconds after they get there. */
@@ -60,6 +69,22 @@ export function newCast(hour: number, map = societyMap): Cast {
   let day = FIRST_DAY;
   while (weekdayOf(state, day) === FRIDAY) day++;
   return { state, tick: tickOfHour(state, day, hour), resident, neighbour: resident + 1, victim: resident + 2 };
+}
+
+/** The whole neighbourhood: built when the first scene that plays there is staged. */
+const cityMap = once(() => buildOpenWorldMap(layOutLots()));
+
+/** Somebody well rested whose friends never came (a mood that holds), with the most of `trait` (the least: `least`), is at home by the door of the place called `name`. */
+function stageCaller(cast: Cast, name: string, trait: number, least = false): void {
+  const home = homeNearest(placeIn(cast.state.map, name), cast.state.map);
+  cast.resident = stageByTrait(cast.state, cast.tick, home, trait).at(least ? 0 : -1)!;
+  stageResident(cast.state, cast.resident, { place: home, tick: cast.tick, needs: needsWith({ [NEED.rest]: 0 }), moodEvent: EVENT_CODE.stoodUp });
+}
+
+/** The least sociable one has no home but the shelter, and stands at the door of the place called `name`. */
+function stageHomeless(cast: Cast, name: string): void {
+  cast.resident = stageByTrait(cast.state, cast.tick, placeIn(cast.state.map, PLACE_NAMES.shelter), TRAIT.sociability)[0]!;
+  stageResident(cast.state, cast.resident, { place: placeIn(cast.state.map, name), home: placeIn(cast.state.map, PLACE_NAMES.shelter), tick: cast.tick, flags: FLAG.jobless });
 }
 
 function stageNeighbour(cast: Cast, flags: number, purpose: number, carPlace = NO_PLACE): void {
@@ -214,6 +239,77 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     placeKind: PLACE_KIND.hide,
     activity: ACTIVITY.none,
     readAfter: 1,
+  },
+  "a night at the club": {
+    hour: 22,
+    map: cityMap,
+    stage: (cast) => stageCaller(cast, PLACE_NAMES.club, TRAIT.thrill),
+    purpose: PURPOSE.clubQueue,
+    place: PLACE_NAMES.club,
+    activity: ACTIVITY.idle,
+    readAfter: 1,
+  },
+  "a game of cards for money": {
+    hour: 20,
+    map: cityMap,
+    stage: (cast) => stageCaller(cast, PLACE_NAMES.cardRoom, TRAIT.thrill),
+    purpose: PURPOSE.knock,
+    place: PLACE_NAMES.cardRoom,
+    activity: ACTIVITY.idle,
+    readAfter: 0.4,
+  },
+  "the red lamp door": {
+    hour: 19,
+    map: cityMap,
+    stage: (cast) => stageCaller(cast, PLACE_NAMES.redLamp, TRAIT.discipline, true),
+    purpose: PURPOSE.redLamp,
+    place: PLACE_NAMES.redLamp,
+    activity: ACTIVITY.none,
+    readAfter: 1,
+  },
+  "an artist's open studio": {
+    hour: 18,
+    map: cityMap,
+    stage: (cast) => {
+      stageCaller(cast, PLACE_NAMES.studio, TRAIT.sociability);
+      raiseSign(cast.state, placeIn(cast.state.map, PLACE_NAMES.studio), SIGN.openStudio, cast.tick);
+    },
+    purpose: PURPOSE.artShow,
+    place: PLACE_NAMES.studio,
+    activity: ACTIVITY.none,
+    readAfter: 1,
+  },
+  "a doorway for the night": {
+    hour: 21,
+    map: cityMap,
+    // A bench in the park or the nearest shop's doorway: either will do.
+    stage: (cast) => stageHomeless(cast, PLACE_NAMES.shelter),
+    purpose: PURPOSE.sleepRough,
+    activity: ACTIVITY.asleep,
+    readAfter: 2,
+  },
+  "cans and bottles for the deposit": {
+    hour: 7,
+    map: cityMap,
+    stage: (cast) => {
+      const { state } = cast;
+      stageHomeless(cast, PLACE_NAMES.bodega);
+      const door = homeNearest(placeIn(state.map, PLACE_NAMES.bodega), state.map);
+      dropLitter(state, LITTER.bottle, state.index.placeX[door]!, state.index.placeZ[door]!, cast.tick - 1);
+    },
+    purpose: PURPOSE.bottles,
+    placeKind: PLACE_KIND.home,
+    activity: ACTIVITY.idle,
+    readAfter: 0.1,
+  },
+  "asking for change by a shop": {
+    hour: 11,
+    map: cityMap,
+    stage: (cast) => stageHomeless(cast, PLACE_NAMES.shelter),
+    purpose: PURPOSE.askChange,
+    placeKind: PLACE_KIND.food,
+    activity: ACTIVITY.sit,
+    readAfter: 2,
   },
 };
 

@@ -23,7 +23,7 @@ import { RagdollRemote, type PostTraffic } from "./ragdoll-remote.ts";
 import { Ropes } from "./ragdoll-ropes.ts";
 import { ROPE_FLOATS } from "./ragdoll-wire.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
-import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
+import { AIR_ANGULAR, AIR_LINEAR, ARM, MASS, blendPose, type Doll, JOINTS, limp, lowestPoint, PARTS, partDensity, readPose, SHOULDER_Y } from "./ragdoll-body.ts";
 import { brace, joinUp, loosen } from "./ragdoll-joints.ts";
 import { Fall } from "./ragdoll-fall.ts";
 import { Walker } from "./ragdoll-walker.ts";
@@ -461,6 +461,13 @@ export abstract class RagdollPool {
     this.place(_p.set(d.cur[0]!, d.cur[1]!, d.cur[2]!), _q.set(d.cur[3]!, d.cur[4]!, d.cur[5]!, d.cur[6]!), v, _w.set(0, 0, 0), Infinity, s);
   }
 
+  /** Slot `s`'s dummy `d` is drawn as tall as whoever he is, about the point under his torso at the height of his lowest: he stands or lies on what holds him. His colliders stay a grown-up's. */
+  protected drawSized(s: number, d: Doll): void {
+    if (!this.mesh.isSized(s)) return;
+    lowestPoint(d.cur, _s);
+    this.mesh.sizeAbout(s, d.cur[0]!, _s.y, d.cur[2]!);
+  }
+
   /** The dummies' instanced mesh: what a press picks a dummy from (its instance is his pool slot). */
   get pickMesh(): DummyMesh {
     return this.mesh;
@@ -607,6 +614,7 @@ export abstract class RagdollPool {
     }
     const { look, spray } = this.dressingOf(t, dressed);
     this.mesh.dress(slot, t.cop, look);
+    this.drawSized(slot, d);
     this.mesh.spray(slot, spray);
     if (t.purse ?? (look.woman && !t.cop)) this.purses?.launch(slot, t.car, t.p, t.v, this.lookSeed);
     this.wake();

@@ -168,12 +168,12 @@ function duck(style: BodyStyle, d: number): { lean: number; down: number } {
   return _duck;
 }
 
-/** The most passengers of the open world's own drawn at once: the nearest cars have a few each. */
-const CITY_PASSENGERS = 24;
 /** Passengers of the open world's own in a car farther from the camera than this (m) are not drawn: a head behind glass is a few pixels there. */
 const PASSENGER_REACH = 40;
-/** Slots the draw holds: every car's driver, a player more for every seat but one (a player holds one seat), and the open world's passengers. */
-const SLOTS = MAX_CARS + MAX_ACTORS + CITY_PASSENGERS;
+/** Slots the draw holds: as many as a `DummyMesh` counts (a bit each). Every car's driver, then the players in other seats, then the open world's passengers, while there is one left: cars far off are drawn with nobody in them. */
+const SLOTS = 32;
+/** A figure drawn smaller is so about the cushion under it, this far (m) below its hip. */
+const CUSHION_UNDER_HIP = 0.075;
 /** A rider's slot is keyed from here, above every car index. */
 const RIDER_KEY = MAX_CARS;
 /** A passenger of the open world's own: from here, by her number. */
@@ -226,7 +226,7 @@ export class SeatedDrivers {
       _shift.set(0, 0, 0);
       this.figure(s++, c, car, uniform(c, copDriver(car)), lookOf(c), _shift, c, SEAT_DRIVER);
     }
-    for (let r = 0; riders !== null && r < riders.count; r++) {
+    for (let r = 0; riders !== null && r < riders.count && s < SLOTS; r++) {
       const car = cars[riders.car[r]!];
       const seat = car?.partSeats[PART_KIND.seatFront];
       if (!car || !seat || this.cut(car) || !seatedShown(car, seat)) continue;
@@ -271,7 +271,7 @@ export class SeatedDrivers {
     _shift.set(_hip.x - _driver.x, _hip.y - _driver.y, _hip.z - _driver.z);
   }
 
-  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, ducked or slumped as `bearings` has him. */
+  /** Slot `s` holds the figure `key` of `car`, dressed `look` (a `cop` in uniform), sat `shift` (car frame) from the driver's seat: in seat `seat` of car index `index`, ducked or slumped as `bearings` has him, a child as small as she walks. */
   private figure(s: number, key: number, car: DeformableCar, cop: boolean, look: DriverLook, shift: THREE.Vector3, index: number, seat: number): void {
     // Another figure in the slot dresses it afresh, so its bust starts at rest there.
     if (this.keyOf[s] !== key || this.cops[s] !== Number(cop) || !sameLook(this.dressed[s] ?? null, look)) {
@@ -297,6 +297,10 @@ export class SeatedDrivers {
       _p.add(shift);
       this.mesh.pose(s, k, _p.applyMatrix4(frame), _q.copy(_turn).multiply(_lean).multiply(_bent.copy(pose.q[k]!).slerp(bent.q[k]!, into)));
     }
+    _p.copy(place.hip).add(shift);
+    _p.y -= CUSHION_UNDER_HIP;
+    _p.applyMatrix4(frame);
+    this.mesh.sizeAbout(s, _p.x, _p.y, _p.z);
   }
 
   /** The body geometry is shared (`seatedGeometry`, on `dummyGeometry`'s attributes): only this mesh's material and instance buffers go. */
@@ -322,6 +326,7 @@ function sameLook(a: DriverLook | null, b: DriverLook): boolean {
     a.face === b.face &&
     a.tie === b.tie &&
     a.who === b.who &&
-    a.marks === b.marks
+    a.marks === b.marks &&
+    a.age === b.age
   );
 }

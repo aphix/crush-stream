@@ -19,7 +19,7 @@ import { dressOfLook } from "../present/civilian-dress.ts";
 import { STIMULUS, type CrowdGaze } from "../present/civilian-gaze.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
+import { blankStrike, felled, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
@@ -72,7 +72,7 @@ class Harness {
   now = 100;
   cars: DeformableCar[] = [];
   /** Where the player on foot stands and how fast he moves, null while he is in a car. */
-  footAt: { x: number; z: number; velocityX: number; velocityZ: number } | null = null;
+  footAt: { x: number; y?: number; z: number; velocityX: number; velocityZ: number } | null = null;
   readonly eye = new LookRay();
   readonly thrown: FigureStrike[] = [];
   readonly strikes: { dirX: number; dirZ: number }[] = [];
@@ -337,7 +337,7 @@ function pushedByWalker(log: Float64Array, resident: number): boolean {
 /** The player's punch from a metre short of `resident`'s drawn spot, along +x at her. */
 function punchAt(harness: Harness, resident: number): void {
   const poses = harness.crowd().poses;
-  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.z[resident]!, 1, 0);
+  harness.director.punch(PLAYER, poses.x[resident]! - 1, poses.feetY[resident]!, poses.z[resident]!, 1, 0);
 }
 
 describe("given the player on foot in the open world", () => {
@@ -351,6 +351,18 @@ describe("given the player on foot in the open world", () => {
     harness.footAt = null;
     harness.frame();
     expect(harness.crowd().walkers.count, "walkers after he is back in a car").toBe(0);
+  });
+
+  // mutation: sed -i 's/ => y > OFF_THE_STREET \&\& !underARoof/ => y > 99 \&\& !underARoof/' src/game/engine/engine-openworld.ts
+  it("when he hangs 8 m up a ladder over the street, then nobody down there has him for a body: no one steps round him, no car stops for him, no swing reaches him", () => {
+    const harness = hostWithMap();
+    harness.frame();
+    harness.footAt = { x: 5, y: 8, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers with him up the ladder").toBe(0);
+    harness.footAt = { x: 5, y: 1, z: 6, velocityX: 0, velocityZ: 0 };
+    harness.frame();
+    expect(harness.crowd().walkers.count, "walkers once he is down").toBe(1);
   });
 
   it("when the crowd is a client's, then it has him the same way", () => {
@@ -711,6 +723,32 @@ describe("given the hook aimed at the drawn people of the open world", () => {
   });
 });
 
+describe("given a 14-year-old suspect the police take down on the host, the eye near her", () => {
+  // mutation: sed -i 's/^    dressOfRow(poses, strike.guard, look);/    dressOfRow(this.scene.copPoses, strike.guard, look);/' src/game/engine/engine-openworld-law.ts
+  it("when the law throws her down, then the ragdoll wears her drawn clothes and marks and is her age, so she lies as tall as she ran", () => {
+    const harness = hostWithMap(null, true);
+    harness.frame();
+    const crowd = harness.crowd();
+    stepUntilShown(crowd, crowd.crowdSeconds);
+    const suspect = shownResident(crowd);
+    const { poses } = crowd;
+    const x = poses.x[suspect]!;
+    const z = poses.z[suspect]!;
+    poses.age[suspect] = 14;
+    eyeNear(harness, x, z, 1);
+    const law = harness.director["law"]!;
+    vi.spyOn(law["scene"], "takeStrikes").mockReturnValueOnce([felled(suspect, x, 0, z, 0, 1, blankStrike())]);
+    law.throwTakedowns();
+    const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
+    dressOfLook(poses.look[suspect]!, drawn);
+    expect(harness.thrown.length, "ragdolls thrown").toBe(1);
+    expect(harness.thrown[0]!.guard, "the one thrown").toBe(suspect);
+    expect(harness.looks[0]!.shirt, "her shirt").toBe(drawn.shirt);
+    expect(harness.looks[0]!.marks, "her build, years and bruises").toBe(poses.marks[suspect]);
+    expect(harness.looks[0]!.age, "her age").toBe(14);
+  });
+});
+
 describe("given a crowd that has been made and the course is then left, or the seed changes", () => {
   it("when the course is left, then the drawing, the wall hook and the crowd's brain are let go, and the link is gone", () => {
     const harness = hostWithMap();
@@ -764,8 +802,9 @@ describe("given a car on the host driving at a civilian, and a building hit", ()
     const drawn: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfLook(crowd.poses.look[resident]!, drawn);
     drawn.marks = crowd.poses.marks[resident]!;
+    drawn.age = crowd.poses.age[resident]!;
     expect(drawn.marks, "control: her build, years or bruises show on her").not.toBe(0);
-    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress, build and marks are the drawn dummy's").toBe(JSON.stringify(drawn));
+    expect(JSON.stringify(harness.looks[0]), "the thrown civilian's dress, build, marks and age are the drawn dummy's").toBe(JSON.stringify(drawn));
     expect(harness.looks[0]!.woman, "a woman is thrown a woman").toBe(crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.gender] === GENDER.female);
     const log = harness.director.eventLog();
     let knocked = false;

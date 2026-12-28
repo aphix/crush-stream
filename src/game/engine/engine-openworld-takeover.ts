@@ -37,7 +37,6 @@ type TakeoverPorts = {
   cars(): readonly DeformableCar[];
   table: SeatTable;
   place(actor: number, out: ActorPlace): boolean;
-  now(): number;
   city: CityWheel;
 };
 
@@ -84,6 +83,8 @@ const _place: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocit
  */
 export class Takeovers {
   private readonly ports: TakeoverPorts;
+  /** The seconds its frames have lasted, which everything here is timed by: the grip falls by the frames, so a press must count by them too, also where they run faster or slower than the wall's clock. */
+  private clock = 0;
   /** Per player: the car he fights for (-1: none), how much of its wheel he has, what a press wins him, since when, and his last press. */
   private readonly fight = new Int8Array(MAX_ACTORS).fill(NONE);
   private readonly grip = new Float64Array(MAX_ACTORS);
@@ -110,7 +111,7 @@ export class Takeovers {
   }
 
   isLocked(car: number): boolean {
-    return this.ports.now() < this.lockedUntil[car]!;
+    return this.clock < this.lockedUntil[car]!;
   }
 
   /** Player `actor` pulls at the driver of `car`, from his door or from the seat beside him: `SEATS_NOTICE.none` once the driver is out of it, else how the fight stands (`holdsOn`), or that the door is locked. */
@@ -120,7 +121,7 @@ export class Takeovers {
     if (!seated && this.isLocked(car)) return SEATS_NOTICE.locked;
     this.ports.city.nerve(car, _nerve);
     if (givesUp(_nerve, this.ports.city.threat(actor))) return this.win(actor, car, OUT_HOW.fled);
-    const now = this.ports.now();
+    const now = this.clock;
     this.fight[actor] = car;
     this.grip[actor] = FIRST_GRIP;
     this.gain[actor] = pressGain(_nerve);
@@ -131,7 +132,7 @@ export class Takeovers {
   }
 
   private press(actor: number, car: number): number {
-    const now = this.ports.now();
+    const now = this.clock;
     if (now - this.pressed[actor]! >= PRESS_GAP_S) {
       this.pressed[actor] = now;
       this.grip[actor] = this.grip[actor]! + this.gain[actor]!;
@@ -147,7 +148,7 @@ export class Takeovers {
     const riders = city.riders(car);
     for (let seat = 1; seat < MAX_SEATS; seat++) if ((riders & (1 << seat)) !== 0) city.putOut(car, seat, OUT_HOW.fled);
     this.victim[actor] = city.putOut(car, SEAT_DRIVER, how);
-    this.fistsAt[actor] = how === OUT_HOW.pulled && goesForHim(_nerve) ? this.ports.now() + FISTS_S : Infinity;
+    this.fistsAt[actor] = how === OUT_HOW.pulled && goesForHim(_nerve) ? this.clock + FISTS_S : Infinity;
     const at = this.ports.cars()[car]!.group.position;
     if (callsPolice(_nerve) || city.copSees(at.x, at.z)) city.crime(actor, car, SEAT_DRIVER);
     this.leavesAt[car] = Infinity;
@@ -172,14 +173,14 @@ export class Takeovers {
   }
 
   private driveOff(car: number): void {
-    const now = this.ports.now();
+    const now = this.clock;
     this.lockedUntil[car] = now + LOCKED_S;
     this.mindedUntil[car] = now + MINDED_S;
     this.ports.city.behave(car, MANNER.bolts, HURRIES_S);
   }
 
   private sendsOut(car: number): void {
-    this.leavesAt[car] = this.ports.now() + PATIENCE_S;
+    this.leavesAt[car] = this.clock + PATIENCE_S;
     this.ports.city.behave(car, MANNER.stands, 2 * PATIENCE_S);
   }
 
@@ -191,7 +192,7 @@ export class Takeovers {
     const company = companyOf(_nerve, city.threat(actor));
     if (company === COMPANY.sendsOut) this.sendsOut(car);
     else if (company === COMPANY.getsOut) {
-      this.leavesAt[car] = this.ports.now() + NERVOUS_S;
+      this.leavesAt[car] = this.clock + NERVOUS_S;
       city.behave(car, MANNER.stands, PATIENCE_S);
     }
   }
@@ -220,7 +221,8 @@ export class Takeovers {
 
   /** Once a frame at the authority. */
   frame(dt: number): void {
-    const now = this.ports.now();
+    this.clock += dt;
+    const now = this.clock;
     for (let actor = 0; actor < MAX_ACTORS; actor++) {
       if (this.fight[actor]! !== NONE) this.tendFight(actor, now, dt);
       if (now >= this.fistsAt[actor]!) this.settleScore(actor);

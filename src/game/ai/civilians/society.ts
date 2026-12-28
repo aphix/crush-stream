@@ -50,7 +50,7 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
 import { FAMILY_NAMES, FEMALE_NAMES, MALE_NAMES, NAME_NONE, castTitleIndex, jobTitlesOf, packName } from "./civilian-names.ts";
-import { admits, ageOf, CityState, commitResident, retractResident } from "./civilian-state.ts";
+import { admits, ageOf, CityState, commitResident, isHomeless, retractResident } from "./civilian-state.ts";
 import { castHomesOf, resolveCast } from "./civilian-story.ts";
 import { raiseStandingSigns } from "./feed-signs.ts";
 import { rollNeeds } from "./needs.ts";
@@ -58,10 +58,10 @@ import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
+import { giveStartingDogs } from "./society-dogs.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { digGrave } from "./society-funerals.ts";
-import { isHomeless } from "./society-street.ts";
 
 /** What a new resident is born, moves in or starts out as: the fields a row is made from. */
 type ResidentSpec = { species: number; gender: number; firstName: number; familyName: number; birthDay: number; home: number; parent: number; partner: number; flags: number; paceFactor: number };
@@ -240,20 +240,25 @@ function adultSpec(draw: () => number, home: number, age: number, gender: number
   return { species: SPECIES.person, gender, firstName: drawName(draw, gender), familyName: drawFamilyName(draw), birthDay: birthDayFor(age, 0), home, parent: NO_PLACE, partner: NO_PLACE, flags: 0, paceFactor: 1 };
 }
 
-/** This share of the flats let to two hold one grown-up, who has a child if she or he is of the years for it: with two grown-ups in each the city had too few children. */
-const FLAT_PARENT_SHARE = 0.5;
+/** The golden section: steps of it round a circle never come close together. */
+const AGE_STEP = 0.618034;
 
-/** One household of `size` at `home`, made from its own draws: an adult, a partner (half the time) or a flatmate, then children of a parent in the years for it, else more adults. Returns the next free resident id. */
+/**
+ * One household of `size` at `home`, made from its own draws: an adult, a partner (half the time) or a flatmate, then children of a parent in the years for it, else more adults. Three and more are led by somebody of those years: they
+ * are the families, and with too few children at first the city is full of old people all at once some weeks later. Returns the next free resident id.
+ */
 function composeHousehold(state: CityState, firstId: number, home: number, size: number): number {
   const draw = residentDraws(state.seed, home, STREAM.create, 2);
-  const adultAge = () => ADULT_AGE_MIN + Math.floor(draw() * ADULT_AGE_RANGE);
+  // Each next grown-up a golden-section step on through the years, so that no city begins with many of one age, all old at once later.
+  const spread = residentDraws(state.seed, 0, STREAM.create, 6)();
+  let grownUps = 0;
+  const adultAge = () => ADULT_AGE_MIN + Math.floor(((spread + (firstId + grownUps++) * AGE_STEP) % 1) * ADULT_AGE_RANGE);
   let id = firstId;
-  const leadAge = adultAge();
+  const leadAge = size > 2 ? PARENT_AGE_MIN + Math.floor(draw() * (PARENT_AGE_MAX - PARENT_AGE_MIN)) : adultAge();
   const lead = adultSpec(draw, home, leadAge, drawGender(draw));
   const adults = [lead];
   const ages = [leadAge];
-  const alone = state.map.places[home]!.host !== undefined && draw() < FLAT_PARENT_SHARE;
-  if (size >= 2 && !alone) {
+  if (size >= 2) {
     const coupled = draw() < COUPLE_SHARE;
     const age = coupled ? Math.min(ADULT_AGE_MAX, Math.max(ADULT_AGE_MIN, leadAge + Math.floor((draw() * 2 - 1) * PARTNER_AGE_GAP))) : adultAge();
     const second = adultSpec(draw, home, age, coupled ? 1 - lead.gender : drawGender(draw));
@@ -267,7 +272,7 @@ function composeHousehold(state: CityState, firstId: number, home: number, size:
     adults.push(second);
     ages.push(age);
   }
-  const mother = alone ? 0 : adults.findIndex((adult) => adult.gender === GENDER.female);
+  const mother = adults.findIndex((adult) => adult.gender === GENDER.female);
   const parentAge = mother === -1 ? 0 : ages[mother]!;
   const hasChildren = mother !== -1 && parentAge >= PARENT_AGE_MIN && parentAge <= PARENT_AGE_MAX;
   for (const adult of adults) createResident(state, id++, adult, 0);
@@ -339,7 +344,7 @@ function createHomeless(state: CityState, firstId: number, people: number): numb
 }
 
 /** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative: most who live alone or as two are in the flats, the families in the houses. */
-const START_HOUSEHOLD = { flat: [0.45, 1], house: [0.08, 0.28, 0.52, 0.78, 1] } as const;
+const START_HOUSEHOLD = { flat: [0.8, 1], house: [0.08, 0.28, 0.52, 0.78, 1] } as const;
 
 /** The seed moves a home's turn by up to this many turns either way. */
 const RANK_SHUFFLE = 10;
@@ -373,7 +378,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   const generated = homes.length === 0 ? 0 : Math.max(0, playableResidents - castPeople);
   const capacity = cast.length + generated + Math.ceil(generated * GROWTH_HEADROOM) + MIN_SPARE_SLOTS;
   const startWeekday = Math.floor(residentDraws(seed, 0, STREAM.week, 0)() * DAYS_PER_WEEK);
-  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity);
+  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity, castPeople + generated);
   state.signals = signals;
   state.transit = transit;
   state.targetPopulation = castPeople + generated;
@@ -386,6 +391,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   giveStartingCriminals(state, cast.length, id);
   layOldStones(state);
   giveStartingFriends(state, cast.length, id);
+  giveStartingDogs(state, cast.length, id);
   raiseStandingSigns(state);
   return state;
 }
