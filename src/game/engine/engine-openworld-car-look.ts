@@ -70,7 +70,7 @@ type CarLookWorld = {
 };
 
 /** The traffic's answers the panel reads. */
-export type CarLookTraffic = { ownerOf(carIndex: number): number; isEmptyCar(carIndex: number): boolean; ambulanceCar(): number };
+export type CarLookTraffic = { ownerOf(carIndex: number): number; isEmptyCar(carIndex: number): boolean; isStolen(carIndex: number): boolean; ambulanceCar(): number };
 
 /** The name of the paint nearest `hex` (sRGB). */
 export function colourWord(hex: number): string {
@@ -165,7 +165,8 @@ export class CarLook {
     const lines: string[] = [];
     const paint = ambulance ? AMBULANCE_COLOUR : owner >= 0 ? residentColour(owner) : car.paint.body;
     lines.push(patrol ? "black-and-white police cruiser" : `${colourWord(paint)} ${STYLE_WORDS[car.style.id]}`);
-    if (owner >= 0 && state !== null) lines.push(whereLine(state, owner, tick, moving));
+    if (traffic?.isStolen(index) === true && !player) lines.push(traffic.isEmptyCar(index) ? "left here after a getaway" : "on the run from the police");
+    else if (owner >= 0 && state !== null) lines.push(whereLine(state, owner, tick, moving));
     else lines.push(moving ? "on the move" : "parked");
     if (traffic !== null && !player) lines.push(traffic.isEmptyCar(index) ? "doors: unlocked" : moving ? "doors: someone at the wheel" : "doors: locked");
     lines.push(`condition: ${conditionWords(car)}`);

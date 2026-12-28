@@ -14,7 +14,7 @@ import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from 
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
-import type { FootArrestPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
+import type { FootArrestPorts, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
 import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
 import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.ts";
 import { TrafficPatrolPorts, type TrafficApi } from "../ai/openworld-crime/traffic-patrol-ports.ts";
@@ -79,6 +79,9 @@ export type LawEnginePorts = {
   driverActor(carIndex: number): number;
   /** The resident at the wheel of car `carIndex` comes out by the driver's door, `how` (`OUT_HOW`): her id, -1 for nobody (`OpenWorldDirector.putOut`). */
   driverOut(carIndex: number, how: number): number;
+  /** The cars suspects get away in (`getawayPorts`), and whose car car `carIndex` is (-1: nobody's). */
+  getaway: GetawayPorts;
+  ownerOf(carIndex: number): number;
   /** Whether a person at (ax, az) sees one at (bx, bz) past the course's buildings. */
   lineOfSight: LineOfSight;
   /** Turns the light bar of car `carIndex` of the engine's list on or off. */
@@ -150,6 +153,14 @@ export class OpenWorldLaw {
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
         wrecked: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestWreck, resident, carIndex, seconds),
         brokeOut: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.brokeOut, resident, seconds),
+        droveOff: (resident, carIndex, seconds) => {
+          crowd.raiseEvent(EVENT_KIND.getaway, resident, seconds);
+          // The event hides her from the next step on; in this one the crowd has placed her already.
+          crowd.poses.shown[resident] = 0;
+          const owner = ports.ownerOf(carIndex);
+          if (owner >= 0 && owner !== resident) crowd.raiseEvent(EVENT_KIND.carStolen, owner, seconds);
+        },
+        getaway: ports.getaway,
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
@@ -387,7 +398,7 @@ export class OpenWorldLaw {
   private hearSpared(): void {
     const log = this.crowd.eventLog();
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
-      if (log[at] === EVENT_KIND.spared) this.scene.hearSpared(log[at + 1]!, log[at + 2]!);
+      if (log[at] === EVENT_KIND.spared || log[at] === EVENT_KIND.getaway) this.scene.hearSpared(log[at + 1]!, log[at + 2]!);
     }
   }
 

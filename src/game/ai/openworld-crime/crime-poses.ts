@@ -63,6 +63,7 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
     poses.stride[resident] = walkers.drawnStride(walker, share);
     poses.speed[resident] = walkers.speed[walker]!;
     poses.partner[resident] = -1;
+    if (mode === SUBJECT_MODE.fleeing && law.getaways.poseIn(slot, law.seconds + share * CRIME_STEP_SECONDS, poses, resident)) continue;
     if (atCarDoor(mode)) law.arrests.poseAtDoor(slot, true, law.seconds + share * CRIME_STEP_SECONDS, poses, resident);
     else if (mode === SUBJECT_MODE.fighting) writeBlow(law, slot, true, poses, resident);
     else writeArrestActivity(law, slot, suspectActivity(mode), poses, resident);

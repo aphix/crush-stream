@@ -228,7 +228,7 @@ export const IMPOUND_SECONDS = 10;
 export const CAR_LINGER_SECONDS = 8;
 
 /** Seeded draw streams: one per kind of choice, so adding one never moves another. */
-export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11, breaksOut: 12 } as const;
+export const CRIME_STREAM = { patrolStart: 1, patrolTurn: 2, find: 4, hothead: 6, patrolPause: 7, fleeCorner: 8, will: 9, beatsCop: 10, fall: 11, breaksOut: 12, getaway: 13 } as const;
 /** A draw's hash input: the seed's low bits, the stream and the index scaled apart so no two choices share an input. */
 export const DRAW_SEED_MASK = 0xffff;
 export const DRAW_SEED_SCALE = 0.01;

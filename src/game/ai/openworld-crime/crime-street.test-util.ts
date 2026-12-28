@@ -17,6 +17,9 @@ const STEER_SPEED_REFERENCE = 5;
 const TRIP_SPEED = 20;
 const KERB_SPACE_OFFSET = 6;
 
+/** How fast (m/s) a car somebody got away in goes. */
+const GETAWAY_SPEED = 8;
+
 /** The traffic and the engine's cars as the patrol cars see them, with a point-mass for physics: a car with a driver does what the driver writes, a leased one without drives its trip along the streets (x, then z) to its kerb space, any other keeps its velocity. */
 export class FakeStreet {
   readonly snaps: AiCar[] = [];
@@ -70,6 +73,57 @@ export class FakeStreet {
   readonly leased = new Set<number>();
   /** The cars whose driver came out: nobody's. */
   readonly left = new Set<number>();
+  /** The cars somebody on the run can have, and who got away in which. */
+  readonly toTake = new Set<number>();
+  readonly gotAway = new Map<number, number>();
+
+  /** Stands an empty car at (x, z) that somebody on the run can have; it heads along `yaw` once she drives it. */
+  parkCar(x: number, z: number, yaw: number): number {
+    const car = this.addCar(x, z, yaw, 0, -1, false);
+    this.left.add(car);
+    this.toTake.add(car);
+    return car;
+  }
+
+  findCar(_resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean): number {
+    let best = -1;
+    let bestGap = Infinity;
+    for (const car of this.toTake) {
+      const at = this.snaps[car]!;
+      const gap = hypot2(at.x - x, at.z - z);
+      if (gap >= bestGap || (this.residents[car]! >= 0 && !bold) || !isClear(at.x, at.z)) continue;
+      best = car;
+      bestGap = gap;
+    }
+    return best;
+  }
+
+  holdCar(car: number, out: DoorSpot): boolean {
+    return this.toTake.has(car) && this.doorSpot(car, out);
+  }
+
+  takeWheel(car: number): boolean {
+    this.residents[car] = -1;
+    return true;
+  }
+
+  driveOff(car: number, resident: number): number {
+    const at = this.snaps[car]!;
+    this.toTake.delete(car);
+    this.left.delete(car);
+    this.residents[car] = resident;
+    this.traffic[car] = true;
+    this.gotAway.set(resident, car);
+    at.vx = detSin(at.yaw) * GETAWAY_SPEED;
+    at.vz = detCos(at.yaw) * GETAWAY_SPEED;
+    return car;
+  }
+
+  isAtWheel(resident: number): boolean {
+    const car = this.gotAway.get(resident);
+    return car !== undefined && this.residents[car] === resident;
+  }
+
   /** Cars the pool has in all. */
   pool = Infinity;
 

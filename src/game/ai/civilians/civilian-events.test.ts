@@ -3,13 +3,14 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, JAYWALK_STOP_TICKS, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
-import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
+import { applyReactionEvents, outSubject, queueEvents, spotSubject } from "./civilian-events.ts";
 import { buildFixtureMap, costOfWalk, placeNamed } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { type CityState, isOffStreet } from "./civilian-state.ts";
+import { OUT_HOW } from "./out-of-car.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { newCast, societyMap, type Cast } from "./society-scenes.test-util.ts";
 import { createCityState } from "./society.ts";
@@ -375,6 +376,23 @@ describe("given somebody under arrest who climbs out of a crashed police car", (
     applyReactionEvents(state, cast.tick + EVENT_LEAD_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "wanted").not.toBe(0);
     expect(intAt(state, resident, RESIDENT_INT.moodEvent), "what is on her mind").toBe(EVENT_CODE.brokeOut);
+  });
+});
+
+describe("given somebody who gets away from the police in a car", () => {
+  // mutation: sed -i 's/^      if (state.hiddenFromTick\[subject\]! <= happened) state.hiddenUntilTick/      if (false) state.hiddenUntilTick/' src/game/ai/civilians/civilian-events.ts
+  it("when the host's word of it and then of her getting out is heard, then she is off the street from the one to the other, wanted, and remembers it", () => {
+    const cast = newCast(12);
+    const { state, resident } = cast;
+    stageResident(state, resident, { place: placeIn(societyMap, "Rowhome A1-1"), tick: cast.tick });
+    queueEvents(state, cast.tick, [EVENT_KIND.getaway, resident, cast.tick / 2]);
+    applyReactionEvents(state, cast.tick + EVENT_LEAD_TICKS);
+    expect(isOffStreet(state, resident, cast.tick + EVENT_LEAD_TICKS), "off the street while she drives").toBe(true);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "wanted").not.toBe(0);
+    expect(intAt(state, resident, RESIDENT_INT.moodEvent), "what is on her mind").toBe(EVENT_CODE.getaway);
+    const out = cast.tick + 60;
+    queueEvents(state, out, [EVENT_KIND.outOfCar, outSubject(resident, OUT_HOW.fled), out / 2, EVENT_KIND.spotX, spotSubject(4), out / 2, EVENT_KIND.spotZ, spotSubject(4), out / 2, EVENT_KIND.outWay, 0, out / 2]);
+    expect([isOffStreet(state, resident, out - 1), isOffStreet(state, resident, out)], "off the street before she got out, and from then on").toEqual([true, false]);
   });
 });
 

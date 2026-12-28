@@ -273,6 +273,9 @@ export const EVENT_KINDS = {
   // Hands
   arrestWreck: { about: "the patrol car with an arrested resident in it has crashed and stands", remark: null, brain: [] },
   brokeOut: { about: "someone arrested climbed out of a crashed patrol car and ran", remark: "the break from the police car", brain: [`${CHASE}applyBrokeOut`] },
+  // Getaway
+  getaway: { about: "a suspect on the run drove off in a car", remark: "the getaway", brain: [`${CHASE}applyGetaway`] },
+  carStolen: { about: "a suspect on the run took a resident's car", remark: "the stolen car", brain: [`${CHASE}applyCarStolen`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -399,6 +402,9 @@ export const LOG_EVENTS = {
   // Hands
   brokeOut: { about: "climbed out of a crashed police car and ran", mood: M.worried, stress: 0.3 },
   jaywalkFined: { about: "was fined for jaywalking again", mood: M.annoyed, stress: 0.08 },
+  // Getaway
+  getaway: { about: "took off in a car with the police behind", mood: M.worried, stress: 0.3 },
+  carStolen: { about: "had the car stolen by somebody on the run", mood: M.angry, stress: 0.2 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

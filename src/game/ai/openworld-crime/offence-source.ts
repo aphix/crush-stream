@@ -1,3 +1,6 @@
+import type { DoorSpot } from "../civilians/civilian-car-door.ts";
+import type { Edge } from "./suspect-will.ts";
+
 /** A point on the ground. */
 export type Spot = { x: number; z: number };
 /** A person on the street: where, and which way they face (a unit vector on the ground). */
@@ -50,6 +53,8 @@ export interface OffenceSource {
   reportDoneTick(resident: number): number;
   /** What the resident is made of and how drunk she is at `seconds`, into `out`. */
   nerveOf(resident: number, seconds: number, out: Nerve): void;
+  /** Where life has brought the resident by `seconds`, into `out`. */
+  edgeOf(resident: number, seconds: number, out: Edge): void;
   /** What a suspect of a `kind` case (`CASE_KIND`) with nerve `nerve` does with `cops` cops about her (`WILL`), by the draw `unit`. */
   willOf(resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number;
   /** The walk-graph node at the resident's own door, -1 for none. */
@@ -72,6 +77,21 @@ export interface FootArrestPorts {
   freed(x: number, z: number, yaw: number): void;
 }
 
+/** What a getaway by car asks of the traffic, on the machine that runs the cars. */
+export interface GetawayPorts {
+  /** The car resident `resident` at (x, z) goes for: her own near by, else the nearest that stands empty, or (`bold`) waits in traffic with somebody at its wheel, whose door `isClear`; never a police car or a player's. -1 for none. */
+  findCar(resident: number, x: number, z: number, bold: boolean, isClear: (x: number, z: number) => boolean): number;
+  /** Car `carIndex` is kept for her a little longer, its driver's door into `out`; false once it is not to be had any more. */
+  holdCar(carIndex: number, out: DoorSpot): boolean;
+  openDoor(carIndex: number, radians: number): void;
+  /** Whoever sits in car `carIndex` is pulled out of it; false when she cannot have it. */
+  takeWheel(carIndex: number): boolean;
+  /** Resident `resident`, in at the wheel of car `carIndex`, drives off: the car's number from now on, -1 when it does not go. */
+  driveOff(carIndex: number, resident: number): number;
+  /** Whether `resident` is at the wheel of a car she got away in. */
+  isAtWheel(resident: number): boolean;
+}
+
 /** What the law does to the world: the host's events, called only with authority. */
 export interface LawPorts {
   bust(resident: number, seconds: number): void;
@@ -81,6 +101,8 @@ export interface LawPorts {
   ran(resident: number, seconds: number): void;
   gotAway(resident: number, seconds: number): void;
   resisted(resident: number, seconds: number): void;
+  /** The suspect `resident` drove off in car `carIndex` of the engine's list. */
+  droveOff(resident: number, carIndex: number, seconds: number): void;
   /** Foot cop `cop` run down by a car. */
   copDown(cop: number, seconds: number): void;
   /** Patrol car `carIndex` has come for the arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop, who waited for it, at crowd second `seconds`; `NO_CAR_COMES`: they walk. */
@@ -107,6 +129,8 @@ export interface LawPorts {
   carOfActor(actor: number): number;
   /** The resident at the wheel of car `carIndex` comes out of it: pulled out, or by herself; false when nobody of the city's did. */
   driverOut(carIndex: number, pulled: boolean): boolean;
+  /** The cars suspects get away in; null: they run on foot only. */
+  getaway: GetawayPorts | null;
   /** The actor (car index) this machine's player is: the one whose arrest `footArrest` leads. */
   self(): number;
   /** The host puts player `actor`'s car fresh on the road nearest (x, z), facing `yaw`, where the law sets him down: a guest's car is the host's to move. False where there is no clear spot. */

@@ -653,6 +653,42 @@ describe("given the player takes a resident's kerb car on foot", () => {
     expect(traffic.owns(id), "it is not traffic's").toBe(false);
   });
 
+  // mutation: sed -i 's/^    if (owner !== NO_RESIDENT \&\& residentSpot\[owner\] === CARLESS) residentSpot\[owner\] = -1;$//' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when somebody on the run drives off in it instead, then she is at its wheel and it is still the owner's, who has none until it was left and nobody saw it go", () => {
+    const THIEF = OWNER + 1;
+    const { field, traffic, clock, id, spot } = takenWorld();
+    const { x, z } = traffic.parkingSpots;
+    expect(traffic.carToTake(THIEF, x[spot]! + 2, z[spot]!, false, () => true), "the car she goes for").toBe(id);
+    const now = traffic.stealCar(id, THIEF);
+    expect([traffic.residentOf(now), traffic.occupantAt(now, SEAT_DRIVER), traffic.cityOwnerOf(now)].join(), "driven by, at the wheel, whose").toBe([THIEF, THIEF, OWNER].join());
+    runSeconds(field, traffic, clock, 20);
+    const car = field.cars[now]!.group.position;
+    expect(hypot2(car.x - x[spot]!, car.z - z[spot]!), "how far she got in twenty seconds (m)").toBeGreaterThan(20);
+    const pose: ResidentCarPose = { x: 0, z: 0, yaw: 0, groundY: 0, bodyStyle: "sedan" };
+    expect(traffic.carPoseOf(OWNER, pose), "the owner has a car meanwhile").toBe(false);
+    traffic.abandon(now);
+    expect([traffic.isEmptyCar(now), traffic.isLeftBehind(now)], "empty, left behind").toEqual([true, true]);
+    field.cars[0]!.stand(car.x + 3 * KERB_KEEP, car.z, 0);
+    runSeconds(field, traffic, clock, 30);
+    expect(traffic.carPoseOf(OWNER, pose), "the owner has his car again").toBe(true);
+  });
+
+  // mutation: sed -i 's/ || heldByHuman(this.context, id) || this.isOnDuty(id) || ports.roped(id)/ || ports.roped(id)/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when a player has it, rides in it or has left it, or a car is the police's, then nobody on the run can have it", () => {
+    const { field, traffic, id } = takenWorld();
+    expect(traffic.canTake(id, true), "control: a resident's car at the kerb").toBe(true);
+    field.ridden.add(id);
+    expect(traffic.canTake(id, true), "a player rides in it").toBe(false);
+    field.ridden.clear();
+    traffic.takeCar(id);
+    expect(traffic.canTake(id, true), "a player took it and left it standing").toBe(false);
+    const police = new FakeField();
+    const patrolled = makeTraffic(police, { movers: 3, kerb: 0, patrol: 1 });
+    runSeconds(police, patrolled, new Clock(), 1);
+    const cruiser = patrolled.spawnDrivenCar(-1, patrolled.nearestSpot(HOME.x, HOME.z), patrolled.nearestSpot(WORK.x, WORK.z), { urgent: true })!;
+    expect(patrolled.canTake(cruiser.index, true), "a police car, standing").toBe(false);
+  });
+
   it("when it is taken and left, then it stays an empty car anyone may take, and a car on a trip is no such car", () => {
     const { field, traffic, clock, id } = takenWorld();
     traffic.takeCar(id);

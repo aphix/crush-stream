@@ -1,18 +1,26 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "../civilians/civilian-ages.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
-import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
+import { ageOf, isHomeless, isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { crimePlaceOf, isWanted } from "../civilians/society-crime.ts";
 import type { Nerve, Spot, Walk } from "./offence-source.ts";
-import { drunkOf, fitnessOf, strengthOf, weightOf } from "../civilians/civilian-body.ts";
-import { hourOfDay, tickAt } from "../civilians/civilian-clock.ts";
+import { drunkOf, fitnessOf, strengthOf, stressOf, weightOf } from "../civilians/civilian-body.ts";
+import { dayOf, hourOfDay, tickAt } from "../civilians/civilian-clock.ts";
+import { EVENT_CODE } from "../civilians/civilian-names.ts";
+import { hasLogged } from "../civilians/society-custody.ts";
+import { snapLimitOf } from "../civilians/society-work.ts";
 import { isOpenAt } from "../civilians/society-table.ts";
 import { TRAIT, traitOf } from "../civilians/civilian-traits.ts";
 import { wantsCell } from "../civilians/society-hunger.ts";
-import { WILL, willOf } from "./suspect-will.ts";
+import { type Edge, WILL, willOf } from "./suspect-will.ts";
+
+/** Within this of the stress she would walk out of a job at, somebody is at the end of her rope. */
+const NEAR_SNAPPING = 0.1;
+/** So is whoever lost the job in the last day: by herself, or let go. */
+const LOST_WORK = [EVENT_CODE.walkedOut, EVENT_CODE.fired, EVENT_CODE.sackedAway] as const;
 
 /** The crowd's owner: its society rows and its drawn poses. */
 type CrowdView = { readonly state: CityState; readonly poses: CrowdPoses };
@@ -103,6 +111,16 @@ export class StateOffenceSource {
     out.fitness = fitnessOf(state, resident);
     out.weight = weightOf(state, resident);
     out.drunk = drunkOf(state, resident, tickAt(seconds));
+  }
+
+  edgeOf(resident: number, seconds: number, out: Edge): void {
+    const { state } = this.crowd;
+    const tick = tickAt(seconds);
+    const heldBefore = this.int(resident, RESIDENT_INT.holds) > 0;
+    out.age = ageOf(state, resident, dayOf(tick, state.startHour));
+    out.record = heldBefore || (this.int(resident, RESIDENT_INT.flags) & FLAG.criminal) !== 0;
+    out.atEnd = heldBefore || isHomeless(state, resident) || stressOf(state, resident, tick) >= snapLimitOf(state, resident) - NEAR_SNAPPING;
+    for (let at = 0; at < LOST_WORK.length; at++) out.atEnd ||= hasLogged(state, resident, LOST_WORK[at]!, tick - TICKS_PER_GAME_DAY);
   }
 
   willOf(resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {

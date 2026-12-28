@@ -8,6 +8,7 @@ import type { FightRules } from "./fight-rules.ts";
 import type { Flight } from "./flight.ts";
 import type { FootCops } from "./foot-cops.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
+import type { Getaways } from "./getaways.ts";
 import type { OffenceSource, Walk } from "./offence-source.ts";
 import { beatsCop, breathOf, fallsOver, runPaceOf, WILL } from "./suspect-will.ts";
 
@@ -47,11 +48,12 @@ export class Suspects {
   private readonly flight: Flight;
   private readonly fights: FightRules;
   private readonly arrests: Arrests;
+  private readonly getaways: Getaways;
   private readonly hooks: SuspectHooks;
   private readonly seed: number;
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
 
-  constructor(parts: { table: CaseTable; walkers: FootWalkers; cops: FootCops; graph: WalkGraph; source: OffenceSource; flight: Flight; fights: FightRules; arrests: Arrests }, hooks: SuspectHooks, seed: number) {
+  constructor(parts: { table: CaseTable; walkers: FootWalkers; cops: FootCops; graph: WalkGraph; source: OffenceSource; flight: Flight; fights: FightRules; arrests: Arrests; getaways: Getaways }, hooks: SuspectHooks, seed: number) {
     this.table = parts.table;
     this.walkers = parts.walkers;
     this.cops = parts.cops;
@@ -60,6 +62,7 @@ export class Suspects {
     this.flight = parts.flight;
     this.fights = parts.fights;
     this.arrests = parts.arrests;
+    this.getaways = parts.getaways;
     this.hooks = hooks;
     this.seed = seed;
   }
@@ -247,7 +250,7 @@ export class Suspects {
   }
 
   private stepFleeing(caseIndex: number, slot: number): void {
-    const { table, walkers, cops } = this;
+    const { table, walkers } = this;
     const { nodeX, nodeZ } = this.graph;
     const walker = FOOT_COP_COUNT + slot;
     const seconds = this.hooks.seconds();
@@ -257,6 +260,12 @@ export class Suspects {
       table.seenAt[slot] = seconds;
       table.spotX[slot] = walkers.x[walker]!;
       table.spotZ[slot] = walkers.z[walker]!;
+    }
+    const pace = table.fleeSpeed[slot]! * breathOf(nerve.fitness, seconds - table.since[slot]!) * CRIME_STEP_SECONDS;
+    if (this.getaways.step(caseIndex, slot, pace, seconds)) {
+      // Once at the car's door she gets in, also with nobody after her any more.
+      if (table.mode[slot] === SUBJECT_MODE.fleeing) this.endRun(caseIndex, slot, seconds, table.boardedAt[slot] !== Infinity);
+      return;
     }
     const hide = table.hideNode[slot]!;
     if (hide >= 0 && hypot2(nodeX[hide]! - walkers.x[walker]!, nodeZ[hide]! - walkers.z[walker]!) <= HIDE_ARRIVE) {
@@ -284,13 +293,20 @@ export class Suspects {
       this.fall(slot);
       return;
     }
-    walkers.advance(walker, table.fleeSpeed[slot]! * breathOf(nerve.fitness, seconds - table.since[slot]!) * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
+    walkers.advance(walker, pace, CRIME_STEP_SECONDS);
+    // One on her way home runs on till she is there, also with nobody after her any more.
+    this.endRun(caseIndex, slot, seconds, table.brokeOut[slot] === 1 && table.hideNode[slot]! >= 0);
+  }
+
+  /** Whether this step ends her run: in the hands of a cop who has caught up with her, or lost to them all; `runsOn`: the second does not stop her. */
+  private endRun(caseIndex: number, slot: number, seconds: number, runsOn: boolean): void {
+    const { table } = this;
     if (seconds - table.since[slot]! < STARTLED_SECONDS) return;
     const cop = this.nearestCop(caseIndex, slot);
-    // One on her way home runs on till she is there, also with nobody after her any more.
-    const runsHome = table.brokeOut[slot] === 1 && table.hideNode[slot]! >= 0;
-    if (cop >= 0 && cops.nearestGap <= BUST_REACH) this.grip(slot, cop);
-    else if ((!this.hooks.chased(caseIndex, table.seenAt[slot] === seconds) && !runsHome) || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
+    if (cop >= 0 && this.cops.nearestGap <= BUST_REACH) {
+      this.getaways.giveUp(slot);
+      this.grip(slot, cop);
+    } else if ((!this.hooks.chased(caseIndex, table.seenAt[slot] === seconds) && !runsOn) || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
   }
 
   /** Too drunk to run: over she goes (a figure the engine throws, the way she was running), and lies there. */

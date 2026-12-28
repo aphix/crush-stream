@@ -57,6 +57,10 @@ export class CaseTable {
   readonly spoiltNode = new Int32Array(MAX_SUBJECTS).fill(-1);
   /** 1 for one who climbed out of a wrecked police car: she runs for home, wherever else she could hide. */
   readonly brokeOut = new Uint8Array(MAX_SUBJECTS);
+  /** How each runner means to get away (`GETAWAY`, asked once), the car of the engine's list she goes for (-1: none) and the crowd second she began to get in (Infinity: she has not). */
+  readonly getaway = new Uint8Array(MAX_SUBJECTS);
+  readonly getawayCar = new Int16Array(MAX_SUBJECTS).fill(-1);
+  readonly boardedAt = new Float64Array(MAX_SUBJECTS).fill(Infinity);
   /** Whether each hider is in a house (`INDOORS`). */
   readonly indoors = new Uint8Array(MAX_SUBJECTS);
   readonly hideNode = new Int32Array(MAX_SUBJECTS).fill(-1);
@@ -111,6 +115,9 @@ export class CaseTable {
     this.spoiltNode[slot] = -1;
     this.indoors[slot] = 0;
     this.brokeOut[slot] = 0;
+    this.getaway[slot] = 0;
+    this.getawayCar[slot] = -1;
+    this.boardedAt[slot] = Infinity;
     this.hideNode[slot] = -1;
     this.fleeNode[slot] = -1;
     this.carOf[slot] = -1;

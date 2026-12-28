@@ -59,7 +59,9 @@
             "outOfCar",
             "ran",
             "resisted",
-            "brokeOut"
+            "brokeOut",
+            "getaway",
+            "carStolen"
           ]
         }
       },

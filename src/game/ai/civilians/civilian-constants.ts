@@ -586,8 +586,10 @@ export const PLAYER_KO_WINDOW = 10;
 export const COP_KO_BLOWS = 3;
 /** A jaywalker the police stop stands there this long (ticks): the event's lead, in which the law has her, and as long again. */
 export const JAYWALK_STOP_TICKS = 2 * EVENT_LEAD_TICKS;
+/** The longest somebody at the wheel of a getaway car is kept off the street (ten crowd minutes): coming out of it ends it, and this only when the car was taken away with her in it. */
+const GETAWAY_TICKS = 600 * DECISION_HZ;
 /** The events that take the resident they name off the street at once, and for how long (ticks). */
-export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS };
+export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.getaway]: GETAWAY_TICKS };
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance

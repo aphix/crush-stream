@@ -94,8 +94,8 @@ export class CrimeScene {
     this.ports = ports;
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
-    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
-    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), crashed: (slot, copHurt, seconds) => this.law.arrests.crashed(slot, copHurt, seconds), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
+    this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ), droveOff: (caseIndex, resident, carIndex, alone) => this.chases.takeToCar(caseIndex, resident, carIndex, alone, this.law.seconds) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
+    this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), crashed: (slot, copHurt, seconds) => this.law.arrests.crashed(slot, copHurt, seconds), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => !this.chases.runsByCar(resident) && this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
     this.pack = this.patrol === null || ports.cars === null || ports.hunters === null ? null : new ChasePack(this.patrol, ports.hunters, ports.cars);
     this.chases = new Chases(this.law, this.patrol, this.pack, ports, ports.lineOfSight);
   }
@@ -133,6 +133,7 @@ export class CrimeScene {
     this.applyDueFootEvents();
     this.drawShare = Math.min(1, Math.max(0, (crowdSeconds - this.law.seconds) * CRIME_HZ));
     this.law.arrests.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
+    this.law.getaways.swingDoors(this.law.seconds + this.drawShare * CRIME_STEP_SECONDS);
     if (!this.heardPoses || authority) {
       overlaySuspects(this.law, crowdPoses, this.drawShare, this.stoops);
       fillCopPoses(this.law, this.copPoses, this.drawShare, this.stoops);
@@ -165,7 +166,7 @@ export class CrimeScene {
     this.copDownDue[cop] = seconds;
   }
 
-  /** The host's release of `resident` from the police's hands (the hook took her) at crowd second `seconds`, heard (a client) or its own echoed back: applied once, when this peer's clock reaches it. */
+  /** The host's release of `resident` from the police's hands (the hook took her, or she drove off) at crowd second `seconds`, heard (a client) or its own echoed back: applied once, when this peer's clock reaches it. */
   hearSpared(resident: number, seconds: number): void {
     if (resident < 0 || resident >= this.sparedAt.length || seconds <= this.sparedAt[resident]!) return;
     this.sparedAt[resident] = seconds;

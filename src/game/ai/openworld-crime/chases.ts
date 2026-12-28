@@ -16,7 +16,7 @@ const PACK_AT = [0, 0, 0, 2, PATROL_SLOTS] as const;
 /** Cars asked of an empty pool are asked for again this often (grid steps). */
 const ASK_EVERY = REDIRECT_SECONDS * CRIME_HZ;
 
-type ChasePorts = Pick<LawPorts, "driverActor" | "carOfActor" | "chaseStep" | "gotAway">;
+type ChasePorts = Pick<LawPorts, "driverActor" | "carOfActor" | "chaseStep">;
 
 const blankQuarry = (): Quarry => ({ x: 0, z: 0, yaw: 0, vx: 0, vz: 0, car: -1 });
 
@@ -34,6 +34,9 @@ export class Chases {
   /** Per rung: the car the police are after for it (-1: none), and per driver's rung when that chase began. */
   private readonly carOf = new Int32Array(RUNG.driver + DRIVER_RUNGS).fill(-1);
   private readonly since = new Float64Array(DRIVER_RUNGS);
+  /** Per driver's rung: who was last at the wheel (-1: nobody yet), and 1 for one who ran to that car from the police. */
+  private readonly driverOf = new Int32Array(DRIVER_RUNGS).fill(-1);
+  private readonly isGetaway = new Uint8Array(DRIVER_RUNGS);
   /** The cars taken from somebody that the police look for (-1: none), one per player, and since when (s). */
   private readonly stolen = new Int32Array(PLAYER_ACTORS).fill(-1);
   private readonly stolenAt = new Float64Array(PLAYER_ACTORS);
@@ -61,14 +64,43 @@ export class Chases {
     const actor = this.ports.driverActor(carIndex);
     let rung = RUNG.player + actor;
     if (actor < 0) {
-      rung = RUNG.driver + this.ladder.step.subarray(RUNG.driver).indexOf(CHASE_STEP.none);
-      if (rung < RUNG.driver || this.patrol.driverAt(carIndex) < 0) return false;
+      rung = this.freeDriverRung();
+      if (rung < 0 || this.patrol.driverAt(carIndex) < 0) return false;
       this.since[rung - RUNG.driver] = seconds;
     }
     if (!this.patrol.pursue(carIndex, 1, x, z, seconds)) return false;
     this.carOf[rung] = carIndex;
     this.ladder.open(rung, step, grace);
     return true;
+  }
+
+  private freeDriverRung(): number {
+    const free = this.ladder.step.subarray(RUNG.driver).indexOf(CHASE_STEP.none);
+    return free < 0 ? -1 : RUNG.driver + free;
+  }
+
+  /** The suspect `resident` of foot case `caseIndex` drove off in car `carIndex`: the chase goes on after the car, a step up. `alone`: nobody else of the case is left to chase on foot. */
+  takeToCar(caseIndex: number, resident: number, carIndex: number, alone: boolean, seconds: number): void {
+    const foot = RUNG.foot + caseIndex;
+    const rung = this.freeDriverRung();
+    const step = this.ladder.step[foot]!;
+    if (step === CHASE_STEP.none || rung < 0 || !this.atWheel(carIndex)) {
+      this.law.gotAway(resident);
+      return;
+    }
+    if (alone) this.ladder.move(foot, rung);
+    this.ladder.open(rung, Math.min(CHASE_STEP.hunt, step + 1));
+    const driver = rung - RUNG.driver;
+    this.since[driver] = seconds;
+    this.driverOf[driver] = resident;
+    this.isGetaway[driver] = 1;
+    this.sendCars(rung, seconds, true);
+  }
+
+  /** Whether `resident` is at the wheel of the car she ran to, the police after her: she pulls over for nobody. */
+  runsByCar(resident: number): boolean {
+    for (let driver = 0; driver < DRIVER_RUNGS; driver++) if (this.isGetaway[driver] === 1 && this.driverOf[driver] === resident) return true;
+    return false;
   }
 
   /** Player `actor` took car `carIndex` from somebody at crowd second `seconds`. */
@@ -169,16 +201,29 @@ export class Chases {
       this.at.car = car;
       const there = this.patrol !== null && this.patrol.driverAt(car) >= 0 && this.atWheel(car);
       const resident = this.patrol?.driverAt(car) ?? -1;
-      if (!there) this.ladder.close(rung);
+      if (!there) this.goOnBeside(rung, car, seconds);
       else if (seconds - this.since[driver]! > DRIVER_CHASE_SECONDS || !this.ladder.tick(rung, this.isSeen(), dt)) {
         this.ladder.close(rung);
-        this.ports.gotAway(resident, seconds);
+        this.law.gotAway(resident);
       } else {
+        this.driverOf[driver] = resident;
         this.sendCars(rung, seconds, asks);
         this.addQuarry(rung);
       }
     }
     this.keepCar(rung, seconds);
+    if (this.ladder.step[rung] !== CHASE_STEP.none) return;
+    this.driverOf[driver] = -1;
+    this.isGetaway[driver] = 0;
+  }
+
+  /** Whoever drove car `car` is out of it, and not by the police: the chase goes on on foot if she is on her feet, else it is over. */
+  private goOnBeside(rung: number, car: number, seconds: number): void {
+    const resident = this.driverOf[rung - RUNG.driver]!;
+    const step = this.ladder.step[rung]!;
+    this.ladder.close(rung);
+    const caseIndex = resident < 0 ? -1 : this.law.runsFromCar(resident, step);
+    if (caseIndex >= 0) this.patrol?.stepOut(car, caseIndex, seconds);
   }
 
   /** The cars go off one whose chase is over, or who is in no car, or in another. */

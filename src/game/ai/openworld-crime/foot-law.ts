@@ -17,6 +17,7 @@ import { Flight } from "./flight.ts";
 import { COP_MODE, FootCops } from "./foot-cops.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { FootWalkers } from "./foot-walkers.ts";
+import { Getaways } from "./getaways.ts";
 import { Suspects } from "./suspects.ts";
 import type { CrossingSignals, FootArrestPorts, LawPorts, LawSenses, LineOfSight, OffenceSource, OtherCopsSee, Spot, Walk } from "./offence-source.ts";
 
@@ -27,6 +28,8 @@ interface LawHooks {
   cars(): PatrolCars | null;
   /** The cars an arrest rides in: the patrol cars, or on a client the host's (`ArrestRides`); null: none. */
   rides(): ArrestCars | null;
+  /** The suspect `resident` of case `caseIndex` drove off in car `carIndex` of the engine's list; `alone`: nobody else of the case is left to chase. */
+  droveOff(caseIndex: number, resident: number, carIndex: number, alone: boolean): void;
   /** A suspect put foot cop `cop` down in a fight, along (dirX, dirZ). */
   copBeaten(cop: number, dirX: number, dirZ: number): void;
 }
@@ -40,7 +43,7 @@ export class FootLaw {
   readonly walkers: FootWalkers;
   readonly cops: FootCops;
   readonly table: CaseTable;
-  readonly stats = { cases: 0, busts: 0, takedowns: 0, lost: 0, jaywalkers: 0, wrecks: 0, breakouts: 0 };
+  readonly stats = { cases: 0, busts: 0, takedowns: 0, lost: 0, jaywalkers: 0, wrecks: 0, breakouts: 0, getaways: 0 };
   seconds = 0;
   /** Whether this peer raises the host's events. */
   authority = false;
@@ -49,6 +52,8 @@ export class FootLaw {
   private readonly ports: LawPorts;
   private readonly hooks: LawHooks;
   private readonly suspects: Suspects;
+  /** The runners who go for a car. */
+  readonly getaways: Getaways;
   private readonly facing: Spot = { x: 0, z: 0 };
   private readonly graph: WalkGraph;
   private readonly lineOfSight: LineOfSight | null;
@@ -103,8 +108,10 @@ export class FootLaw {
       brokeOut: (slot) => this.brokeOut(slot),
     });
     this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
+    const flight = new Flight(map, this.walkers, finder, this.table, source, this.cops);
+    this.getaways = new Getaways({ table: this.table, walkers: this.walkers, finder, source, flight }, ports.getaway, { stepIndex: () => this.stepIndex, droveOff: (caseIndex, slot, car) => this.droveOff(caseIndex, slot, car) }, map.graph.nodeX.length, seed);
     this.suspects = new Suspects(
-      { table: this.table, walkers: this.walkers, cops: this.cops, graph: map.graph, source, flight: new Flight(map, this.walkers, finder, this.table, source, this.cops), fights: this.fights, arrests: this.arrests },
+      { table: this.table, walkers: this.walkers, cops: this.cops, graph: map.graph, source, flight, fights: this.fights, arrests: this.arrests, getaways: this.getaways },
       {
         seconds: () => this.seconds,
         stepIndex: () => this.stepIndex,
@@ -112,10 +119,7 @@ export class FootLaw {
         ran: (resident) => {
           if (this.authority) this.ports.ran(resident, this.seconds);
         },
-        gotAway: (resident) => {
-          this.table.handledSpell[resident] = this.source.spellOf(resident);
-          if (this.authority) this.ports.gotAway(resident, this.seconds);
-        },
+        gotAway: (resident) => this.gotAway(resident),
         resisted: (resident) => {
           if (this.authority) this.ports.resisted(resident, this.seconds);
         },
@@ -130,6 +134,22 @@ export class FootLaw {
       },
       seed,
     );
+  }
+
+  /** The police have lost `resident`, on foot or in a car: what they were after her for is done with. */
+  gotAway(resident: number): void {
+    this.table.handledSpell[resident] = this.source.spellOf(resident);
+    if (this.authority) this.ports.gotAway(resident, this.seconds);
+  }
+
+  /** The suspect of subject slot `slot` drove off in car `carIndex`: she is no case of the foot law's any more. */
+  private droveOff(caseIndex: number, slot: number, carIndex: number): void {
+    const { table } = this;
+    const resident = table.resident[slot]!;
+    this.stats.getaways++;
+    if (this.authority) this.ports.droveOff(resident, carIndex, this.seconds);
+    table.free(slot);
+    this.hooks.droveOff(caseIndex, resident, carIndex, !table.active(table.slotOf(caseIndex, 0)) && !table.active(table.slotOf(caseIndex, 1)));
   }
 
   /** The foot walker of subject slot `slot`. */
@@ -273,7 +293,7 @@ export class FootLaw {
     const tick = tickAt(this.seconds);
     const { source, table } = this;
     for (let resident = 0; resident < source.residentCount; resident++) {
-      if (table.subjectOf[resident] !== -1 || !source.wanted(resident, tick)) continue;
+      if (table.subjectOf[resident] !== -1 || !source.wanted(resident, tick) || this.ports.getaway?.isAtWheel(resident) === true) continue;
       const spell = source.spellOf(resident);
       if (spell === table.handledSpell[resident] || !this.witnessed(resident, spell, tick)) continue;
       const brawling = source.fightTick(resident) !== NEVER_TICK && source.fightPartner(resident) >= 0;
@@ -338,6 +358,17 @@ export class FootLaw {
     table.carCalled[caseIndex] = 1;
     this.ladder.open(RUNG.foot + caseIndex, step);
     if (this.authority) this.ports.ran(resident, this.seconds);
+    return caseIndex;
+  }
+
+  /** `resident`, chased at the wheel on step `step`, got out of her car by herself or was thrown from it: she runs on foot, a case of its own. Its index, -1 when she is not on her feet or there is no room. */
+  runsFromCar(resident: number, step: number): number {
+    if (this.source.knocked(resident) || !this.source.onStreet(resident, this.walk)) return -1;
+    const caseIndex = this.takeDriver(resident, this.walk.x, this.walk.z, step);
+    if (caseIndex < 0) return -1;
+    // She runs whatever her answer is, but it is with it that her nerve is read, which her pace goes by.
+    this.driverWill(caseIndex);
+    this.driverRuns(caseIndex);
     return caseIndex;
   }
 
