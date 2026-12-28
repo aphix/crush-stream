@@ -146,7 +146,7 @@ describe("given him on foot before a litter bin", () => {
     expect(held.ahead, "ahead of him (m)").toBeLessThan(0.7);
     expect(Math.abs(held.aside), "off to a side (m)").toBeLessThan(0.15);
     expect(hud().act, "what E does").toBeNull();
-    expect(hud().thing?.name, "what the HUD says he holds").toBe("Bin");
+    expect(hud().thing?.name, "what the HUD says he holds").toBe("Trash can");
     rig.press("KeyE");
     rig.run(LIFT_S);
     expect(hands().load.index, "in his hands after E").toBe(index);
