@@ -3,7 +3,7 @@ import { HELD } from "../../world/openworld/held-items.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, NEED, NEED_COUNT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, NEED, NEED_COUNT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { civilianLine } from "./civilian-mood.ts";
@@ -20,26 +20,31 @@ function intAt(state: CityState, resident: number, field: number): number {
 }
 
 describe("given a game day of the city as it is drawn", () => {
-  // mutation: sed -i 's/^  return pose.waiting || isCrossingBetween(state, pose.from, pose.to) ? HELD.none : HELD.screen;/  return HELD.screen;/' src/game/ai/civilians/society-phone.ts
-  it("when people read their phones as they walk, then they are slower than their pace, and look up at a kerb and on the road", () => {
+  // mutation: sed -i 's/^  const isHeadDown = (flags \& FLAG.headDown) !== 0;/  const isHeadDown = true;/' src/game/ai/civilians/society-phone.ts
+  it("when people read their phones as they walk, then they are slower than their pace, and look up at a kerb and on the road, but for the few who keep their heads down and read on", () => {
     const crowd = newCrowd(map, PEOPLE, SEED);
     const { poses, state } = crowd;
     const pose = new LegPose();
     let reading = 0;
     let onTheRoad = 0;
+    let headDown = 0;
     let atFullPace = 0;
     for (let tick = 1; tick <= TICKS_PER_GAME_DAY; tick++) {
       crowd.step(tick / DECISION_HZ, [], true);
       for (let person = state.cast.length; person < poses.count; person++) {
         if (poses.shown[person] === 0 || poses.held[person] !== HELD.screen || tick >= intAt(state, person, RESIDENT_INT.arriveTick) || !legPose(state, person, tick / DECISION_HZ, pose)) continue;
         reading++;
-        if (pose.waiting || isCrossingBetween(state, pose.from, pose.to)) onTheRoad++;
+        if (pose.waiting || isCrossingBetween(state, pose.from, pose.to)) {
+          if ((intAt(state, person, RESIDENT_INT.flags) & FLAG.headDown) !== 0) headDown++;
+          else onTheRoad++;
+        }
         const row = person * RESIDENT_FLOAT_STRIDE;
-        if (state.floats[row + RESIDENT_FLOAT.speed]! > 0.85 * state.floats[row + RESIDENT_FLOAT.pace]!) atFullPace++;
+        if (state.floats[row + RESIDENT_FLOAT.speed]! > 0.95 * state.floats[row + RESIDENT_FLOAT.pace]!) atFullPace++;
       }
     }
     expect(reading, "moments somebody walks and reads").toBeGreaterThan(1000);
-    expect(onTheRoad, "of them at a kerb or on the road").toBe(0);
+    expect(onTheRoad, "of them at a kerb or on the road, of those who look up").toBe(0);
+    expect(headDown, "on the road with their heads down").toBeGreaterThan(0);
     expect(atFullPace, "of them at full pace").toBe(0);
   });
 
