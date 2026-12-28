@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { PageWorker } from "../../engine/page-worker.test-util.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { cityOf } from "./busy-city.test-util.ts";
 import { cityDifference } from "./city-compare.test-util.ts";
 import { packCity } from "./city-snapshot.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
@@ -179,10 +180,12 @@ describe("given a guest's brain in a worker thread that starts from the city a h
   });
 });
 
-describe("given a brain and its mirror on the main thread, with a row nobody lives in", () => {
+describe("given a brain and its mirror on the main thread in a town with rooms, with a row nobody lives in", () => {
   // mutation: sed -i 's/if (seat !== NO_SEAT \&\& state.ints\[intBase + RESIDENT_INT.alive\] === 1)/if (seat !== NO_SEAT)/' src/game/ai/civilians/civilian-wire.ts
   it("when an answer carries that row, then the mirror gives it no seat, as the brain does", () => {
-    const [brain, mirror] = [createCityState(SEED, buildFixtureMap(), RESIDENTS), createCityState(SEED, buildFixtureMap(), RESIDENTS)];
+    const brain = cityOf(RESIDENTS, SEED).state;
+    const mirror = cityOf(RESIDENTS, SEED).state;
+    expect(mirror.seatOwner.length, "control: seats in the town").toBeGreaterThan(0);
     const empty = brain.capacity - 1;
     expect(brain.ints[empty * RESIDENT_INT_STRIDE + RESIDENT_INT.alive], "control: nobody lives in it").toBe(0);
     markDirty(brain, empty);
