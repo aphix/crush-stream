@@ -135,7 +135,7 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
     const spec = PREFABS[p.prefab];
     if (spec.collider.length > 0 || GROUND_PAINT_PREFABS.has(p.prefab)) continue;
     const size = occluder(p.x, p.z, p.yaw, (spec.size[0] * p.sx) / 2, (spec.size[2] * p.sz) / 2, false, p.y, p.y + spec.size[1] * p.sy);
-    size.hollow = p.prefab === PREFAB.buildingShell;
+    size.hollow = p.prefab === PREFAB.buildingShell || p.prefab === PREFAB.cafeSet || p.prefab === PREFAB.busShelter;
     occ.push(size);
   }
   for (const { x0, z0, x1, z1, y0, y1 } of track.json.environment.eyeWalls) occ.push(occluder((x0 + x1) / 2, (z0 + z1) / 2, 0, (x1 - x0) / 2, (z1 - z0) / 2, false, y0, y1));
