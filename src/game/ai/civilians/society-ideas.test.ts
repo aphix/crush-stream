@@ -57,6 +57,14 @@ describe("given a reckless and a careful person with the same three things to do
     expect(answerIdea(state, careful, 0, BEST, CLOSE), "the careful one").toBe(IDEA_ANSWER.refused);
   });
 
+  // mutation: in society-ideas.ts, `ear: 0`
+  it("when many people get an idea a little behind the best, then most take it, and not all", () => {
+    const answers = Array.from({ length: IDEA_PEOPLE }, (_, resident) => answerIdea(state, resident, 0, BEST, CLOSE));
+    const took = answers.filter((answer) => answer === IDEA_ANSWER.took).length / IDEA_PEOPLE;
+    expect(took, "the share who take it").toBeGreaterThan(0.75);
+    expect(took, "the share who take it").toBeLessThan(1);
+  });
+
   // mutation: sed -i 's/return idea.score >= best.score - Math.max(0, give)/return idea.score >= 0/' src/game/ai/civilians/society-ideas.ts
   it("when an idea lies far behind the best, then neither takes it; when it is the best, then both agree", () => {
     for (const person of [reckless, careful]) {

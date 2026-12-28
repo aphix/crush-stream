@@ -133,6 +133,18 @@ describe("given a host's city with the Minds on", () => {
     expect(city.raised(), "events in the city's log").toBe(took);
   });
 
+  // mutation: in idea-asker.ts `settle`, `firstCall(text)` and its `.name` for `calledName(text)`
+  it("when Needle's text breaks off at the brackets of the tool it names, as it does with every tool that takes nothing, then that is its idea; and it was given an order in the options' words, with nobody's name or age", async () => {
+    const city = await thinkingCity();
+    const tools = city.untilAsked();
+    const { ideas, log } = city.minds;
+    const ask = city.workers[0]!.sent.at(-1)!;
+    city.workers[0]!.answer(`<think>\n'some quiet' -> tool.\n</think>\n<tool_call>[{"name":"${tools[0]!.name}","arguments":{"`);
+    expect(log.asks[0]!.pick, "what it picked").not.toBeNull();
+    expect(ideas.answers.reduce((sum, count) => sum + count, 0), "ideas she has answered").toBe(1);
+    expect(ask.kind === "ask" && ask.query, "the question").toMatch(/^Get me [a-z ]+\. I'm [a-z ]+\.$/);
+  });
+
   // mutation: sed -i 's/!== this.decision || next - world.tick < EVENT_LEAD_TICKS ||/=== -1 ||/' src/game/present/minds/idea-asker.ts
   it("when the answer comes after she has decided, then it is late, nobody hears of it, and nothing goes to the city", async () => {
     const city = await thinkingCity();

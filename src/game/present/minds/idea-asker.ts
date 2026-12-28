@@ -1,6 +1,7 @@
 import { DECISION_HZ, EVENT_LEAD_TICKS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
 import { shiftIsDue } from "../../ai/civilians/civilian-plan.ts";
 import type { CityState, WeighedOption } from "../../ai/civilians/civilian-state.ts";
+import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
 import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { isFuneralDay } from "../../ai/civilians/society-funerals.ts";
@@ -8,8 +9,8 @@ import { IDEA_ANSWER, answerIdea, optionName, optionText } from "../../ai/civili
 import { isFighter } from "../../ai/civilians/society-reactions.ts";
 import type { NeedleAsk } from "./ask-log.ts";
 import { readResident, type MindsWorld } from "./minds-read.ts";
-import { Situation, situationQuery } from "./thought-situation.ts";
-import { VERDICT, VERDICT_WORDS, firstCall, type ToolJson } from "./thought-tools.ts";
+import { Situation } from "./thought-situation.ts";
+import { VERDICT, VERDICT_WORDS, calledName, type ToolJson } from "./thought-tools.ts";
 
 /** Somebody this near the eye (m) may be asked about: as far as one sees what she does about it (tuned by feel). */
 const REACH_METRES = 40;
@@ -29,6 +30,12 @@ const ANSWER_WORDS: readonly string[] = Object.values(WORD_OF);
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** The question about her: an order and her mood, in the options' own words. Needle was made for orders to a phone; a name, an age, an hour or what she has heard it takes for numbers to dial. */
+function ideaQuery(sit: Situation): string {
+  const wish = sit.topNeed < 0 || sit.topNeed === NEED.work ? "something to do" : PURPOSE_LABELS[sit.topNeed]!;
+  return `Get me ${wish}. I'm ${sit.feeling}.`;
 }
 
 /** The name Needle calls an option by. */
@@ -88,14 +95,14 @@ export class IdeaAsker {
     this.options = options;
     this.weighed = weighed;
     this.asked++;
-    return { query: situationQuery(this.sit), tools: toolsOf(state, options) };
+    return { query: ideaQuery(this.sit), tools: toolsOf(state, options) };
   }
 
   /** The question that is out gets `text` for an answer after `seconds` (null: none in time); what became of it, for the log. */
   settle(world: MindsWorld, state: CityState, text: string | null, seconds: number): NeedleAsk {
     const { resident, decision, options, sit } = this;
-    const call = text === null ? VERDICT.late : firstCall(text);
-    const idea = typeof call === "number" ? undefined : options.find((option) => toolNameOf(option) === call.name);
+    const call = text === null ? VERDICT.late : calledName(text);
+    const idea = options.find((option) => toolNameOf(option) === call);
     const became = idea === undefined ? VERDICT_WORDS[typeof call === "number" ? call : VERDICT.unknownTool]! : this.answer(world, state, idea);
     this.resident = NONE;
     return {
@@ -103,7 +110,7 @@ export class IdeaAsker {
       resident,
       decision,
       who: sit.who,
-      query: situationQuery(sit),
+      query: ideaQuery(sit),
       choices: options.map((option) => optionText(state, option)).join("; "),
       answer: text,
       pick: idea === undefined ? null : optionText(state, idea),

@@ -13,8 +13,11 @@ const IDEA_COUNT = NEED_COUNT + INTERACTIONS.length;
 /** An idea is for one decision: the event says which by her count of them, modulo this. With the resident and the idea it has to fit the wire's 16 bits. */
 const DECISIONS_APART = 4;
 
-/** How far under her best option (utilities, 0..1) an idea may lie for her to act on it: farther for whoever loves a thrill or has been drinking, less far for the disciplined; on an average, sober day about 0.05. */
-const GIVE = { thrill: 0.3, drunk: 0.3, discipline: 0.2 } as const;
+/**
+ * How far under her best option (utilities, 0..1) an idea may lie for her to act on it: `ear` for anybody, farther for whoever loves a thrill or has been drinking, less far for the disciplined; on an average, sober day about 0.17.
+ * Needle's ideas lie 0.22 under the best in the middle (24 asked): without an `ear` hardly anybody ever took one.
+ */
+const GIVE = { ear: 0.12, thrill: 0.3, drunk: 0.3, discipline: 0.2 } as const;
 
 /** She sings out as she sets off on a whim, once she is through the door, for less time than a cop on the corner lets such a thing go on. */
 const SINGS_TICKS = 5;
@@ -40,7 +43,7 @@ export function optionText(state: CityState, option: WeighedOption): string {
 /** What `resident` makes at `tick` of the idea `idea`, when `best` is what she would do of her own accord. */
 export function answerIdea(state: CityState, resident: number, tick: number, best: WeighedOption, idea: WeighedOption): number {
   if (idea === best) return IDEA_ANSWER.agreed;
-  const give = GIVE.thrill * traitOf(state, resident, TRAIT.thrill) + GIVE.drunk * drunkOf(state, resident, tick) - GIVE.discipline * traitOf(state, resident, TRAIT.discipline);
+  const give = GIVE.ear + GIVE.thrill * traitOf(state, resident, TRAIT.thrill) + GIVE.drunk * drunkOf(state, resident, tick) - GIVE.discipline * traitOf(state, resident, TRAIT.discipline);
   return idea.score >= best.score - Math.max(0, give) ? IDEA_ANSWER.took : IDEA_ANSWER.refused;
 }
 

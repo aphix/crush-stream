@@ -265,16 +265,18 @@ brain (below).
   weights), never while the look panel's own ask waits. She is the nearest shown one within 40 m whose next decision is hers to make (a
   grown-up, not a named resident, in no fight, at no shift and due at none, with no funeral that day) and 12 s to half a game hour off.
   `weighNextDecision` runs that decision's own code ahead without changing her or her draws; the best 3 to 6 things she will weigh, work
-  left out, are the tools. `answerIdea` is her answer: her own best is `agreed`; another is taken when it scores within
-  `GIVE.thrill` × thrill + `GIVE.drunk` × drunk − `GIVE.discipline` × discipline of the best (about 0.05 on an average, sober day), else
-  she is too careful for it. An answer that comes after she has decided, or under `EVENT_LEAD_TICKS` before, does nothing.
+  left out, are the tools. The question is an order in the options' own words, with her need and her mood (`Get me company. I'm lonely.`):
+  Needle took a name, an age or an hour for something to dial or to book. Of its answer only the tool's name is read (`calledName`), as its
+  text breaks off at the empty brackets of a tool that takes nothing. `answerIdea` is her answer: her own best is `agreed`; another is taken
+  when it scores within `GIVE.ear` + `GIVE.thrill` × thrill + `GIVE.drunk` × drunk − `GIVE.discipline` × discipline of the best (about
+  0.17 on an average, sober day), else she is too careful for it. An answer that comes after she has decided, or under `EVENT_LEAD_TICKS` before, does nothing.
 - **A taken idea is one host event** (`EVENT_KIND.idea`): the subject packs the resident, the need or table row and which of her
   decisions it is for (her count modulo 4), under the wire's 16 bits. Every brain keeps it for up to a game hour and `ideaOf` hands it to
   that one decision, where it wins if it can still be done; duties, appointments and shut doors come first as for any choice. Her log
   gets "on a whim, …", and if she sets off on foot she sings out for 2.5 s. A guest asks for no ideas and gets the host's as events; off, on a
   phone or after a failed load there is no event and the city is the one it was, bit for bit.
-- **Ideas, measured** (`newCrowd` at 150 people, three game days, a stand-in that answers at random after 2-6 s, the eye beside another person
-  every 20 s): 61 asked, 5 agreed, 5 taken, 51 refused; a joiner who lived through the log had the host's `stateDigest`.
+- **Ideas, measured** (Needle 2 itself in node, `newCrowd` at 150 people, the eye beside another person every 100 s): 26 asked, 23 of them with a
+  readable answer (6 taken, 5 agreed, 12 refused, 3 abstained), median 2.7 s. A joiner who lived through a log of ideas had the host's `stateDigest`.
 - **Groups stay on the fallback.** A new crash, knock or shot pulse in the gaze table (read at 4 Hz) gathers the shown people within
   15 m (2-12 of them); their shared thought is the fallback's, and their heads turn one after another (0.15 s a rank plus up to 0.4 s
   of their own). Needle is not asked for groups: it read "a group of N people" as a group-chat request.

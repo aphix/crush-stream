@@ -128,6 +128,8 @@ const ABSTAIN = "[]";
 /** The first whole call in a payload: Needle often lists more calls than asked for and runs out of tokens inside a later one. Thought arguments are flat, so no `{` nests inside. */
 const FIRST_CALL = /\{\s*"name"\s*:\s*"[^"]*"\s*,\s*"arguments"\s*:\s*\{[^{}]*\}\s*\}/;
 
+const CALLED_NAME = /^\s*\[?\s*\{\s*"name"\s*:\s*"([^"]+)"/;
+
 /** One call as the model writes it: a tool name and its arguments. */
 const callSchema = z.object({ name: z.string(), arguments: z.record(z.string(), z.unknown()) });
 
@@ -140,10 +142,22 @@ function parsed(payload: string): unknown {
   }
 }
 
-/** The first call of a model's completion; without one, the `VERDICT` that says why. */
-export function firstCall(completion: string): z.infer<typeof callSchema> | number {
+/** What a completion says after its thinking. */
+function payloadOf(completion: string): string {
   const open = completion.lastIndexOf(CALL_OPEN);
-  const payload = open < 0 ? completion : completion.slice(open + CALL_OPEN.length);
+  return open < 0 ? completion : completion.slice(open + CALL_OPEN.length);
+}
+
+/** The name of the first tool a completion calls, for tools without arguments: at the empty brackets of one Needle's text breaks off (`"arguments":{"`), its name whole before them. Without a name, the `VERDICT` that says why. */
+export function calledName(completion: string): string | number {
+  const payload = payloadOf(completion);
+  if (payload.trimStart().startsWith(ABSTAIN)) return VERDICT.abstained;
+  return CALLED_NAME.exec(payload)?.[1] ?? VERDICT.malformed;
+}
+
+/** The first call of a model's completion; without one, the `VERDICT` that says why. */
+function firstCall(completion: string): z.infer<typeof callSchema> | number {
+  const payload = payloadOf(completion);
   if (payload.trimStart().startsWith(ABSTAIN)) return VERDICT.abstained;
   const first = FIRST_CALL.exec(payload);
   const read = callSchema.safeParse(first === null ? undefined : parsed(first[0]));
