@@ -554,7 +554,8 @@ describe("given a civilian getting into and out of a car by its driver's door, s
 });
 
 describe("given a witness to a crash: the phone call, the person on the ground, the flinch", () => {
-  const EAR = [new THREE.Vector3(-0.14, 1.62, 0.02), new THREE.Vector3(0.14, 1.62, 0.02)] as const;
+  /** The fingertips are off the head by the phone that lies between. */
+  const EAR = [new THREE.Vector3(-0.2, 1.65, 0.03), new THREE.Vector3(0.2, 1.65, 0.03)] as const;
   const ON_IT = 0.04;
   const PARTNER_ON_PLUS_X = { hasPartner: true, bearing: 0.6 } as const;
 

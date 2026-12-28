@@ -8,12 +8,12 @@ import type { AiCar } from "../derby-ai.ts";
 import type { ShutStreets } from "./shut-streets.ts";
 import type { StandingPass } from "./standing-pass.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
-import { FOLLOW_GAP, GIVE_UP, STANDING_SPEED } from "./traffic-constants.ts";
+import { FOLLOW_GAP, GIVE_UP, STANDING_SPEED, STUCK_SECONDS } from "./traffic-constants.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { laneAt } from "./trip-route.ts";
 
-/** What a car that turns back does now: nothing of the kind, backs down its lane to where it can turn, turns in the road, or is done, turned or not, and waits for a new way. */
-const PHASE = { none: 0, backing: 1, turning: 2, done: 3 } as const;
+/** What a car that turns back does now: nothing of the kind, backs down its lane to where it can turn, turns in the road, or waits for a new way: it has turned round, or found no room to. */
+const PHASE = { none: 0, backing: 1, turning: 2, turned: 3, stuck: 4 } as const;
 /** Farther than this (m) from where it came to a stand, a car has moved on and its wait begins again: less than a place in a queue, more than it creeps after a jam that gives a little. */
 const MOVED_ON_M = 5;
 /** Speed (m/s) in the turn and backing down the lane. */
@@ -71,8 +71,9 @@ export class TurnBack {
   private readonly followedAt = new Float64Array(MAX_CARS).fill(-Infinity);
   private readonly askAt = new Float64Array(MAX_CARS);
   private readonly turnsFrom = new Float64Array(MAX_CARS);
-  /** Per car: the lane it turns back in, and the gear it is in as it turns (1 or -1). */
+  /** Per car: the lane it turns back in, how far (m) along it its tail may back, and the gear it is in as it turns (1 or -1). */
   private readonly lane = new Int16Array(MAX_CARS);
+  private readonly backsTo = new Float64Array(MAX_CARS);
   private readonly gear = new Int8Array(MAX_CARS);
   private readonly found = { along: 0, side: 0 };
   /** Where a car would be a little further on (`fits`), and where it is in a turn that is only thought through (`canTurn`). */
@@ -86,10 +87,16 @@ export class TurnBack {
     this.streets = streets;
   }
 
-  /** Car `id` has a new way or none: it stands nowhere and turns nowhere. */
+  /** Car `id` was put somewhere, or sets off: it stands nowhere and turns nowhere. */
   forget(id: number): void {
-    this.phase[id] = PHASE.none;
+    this.newWay(id);
     this.stoodX[id] = Infinity;
+  }
+
+  /** Car `id` has a new way from where it is. How long it has stood there goes on counting unless it has turned round: one held before its light gets a new way at every green, and would never have had enough. */
+  newWay(id: number): void {
+    if (this.phase[id] === PHASE.turned) this.stoodX[id] = Infinity;
+    this.phase[id] = PHASE.none;
     this.givenUp[id] = 0;
     this.askAt[id] = 0;
     this.followedAt[id] = -Infinity;
@@ -102,7 +109,12 @@ export class TurnBack {
 
   /** Whether car `id` is through with it, turned round or not, and waits for a new way from where it is: its old one may begin before or behind it. */
   wantsWay(id: number): boolean {
-    return this.phase[id] === PHASE.done;
+    return this.phase[id]! >= PHASE.turned;
+  }
+
+  /** Whether car `id` found no room to turn and has been where it is for `STUCK_SECONDS`: it can go neither on nor back. */
+  isStuck(id: number, self: AiCar, seconds: number): boolean {
+    return this.phase[id] === PHASE.stuck && seconds - this.stoodFrom[id]! > STUCK_SECONDS && hypot2(self.x - this.stoodX[id]!, self.z - this.stoodZ[id]!) <= MOVED_ON_M;
   }
 
   /** One step of car `self` on its way behind `lead` (null: no car holds it; `person`: somebody on foot does): counts how long it has stood, and once its driver has had enough begins the turn when there is room. `urgent`: on a call. */
@@ -152,6 +164,8 @@ export class TurnBack {
     const hasRoom = Math.abs(found.side - network.laneOffset) < IN_LANE && this.canTurn(self, heading, others, seconds);
     if (!hasRoom && isFollowed) return;
     this.streets.remember(id, lane, seconds);
+    // One that stands in the crossing it came from, its tail over the bar, may back over it; any other stops short of the bar.
+    this.backsTo[id] = along - HALF_LONG < network.stopBar ? -network.boxHalf : network.stopBar;
     this.gear[id] = 1;
     this.turnsFrom[id] = seconds;
     this.phase[id] = hasRoom ? PHASE.turning : PHASE.backing;
@@ -185,7 +199,7 @@ export class TurnBack {
     let gear = 1;
     let isStuck = false;
     for (let stretch = 0; stretch < TURN_STRETCHES; stretch++) {
-      if (hasTurnedFrom(heading, thought.yaw)) return true;
+      if (this.facesOut(self.id, heading, thought)) return true;
       if (this.lockThatFits(self.id, thought, heading, gear, others, THOUGHT_ROOM) === NO_WAY) {
         if (isStuck) return false;
         isStuck = true;
@@ -200,13 +214,28 @@ export class TurnBack {
     return false;
   }
 
+  /** Whether car `id` at `pose` faces a way out: back down the street of heading `heading` or, in the crossing it came from where no street goes on there, into the one on its left. */
+  private facesOut(id: number, heading: number, pose: Pose): boolean {
+    if (faces((heading + 2) % HEADING_COUNT, pose.yaw)) return true;
+    const { network } = this;
+    const crossing = this.lane[id]! - heading;
+    const left = (heading + HEADING_COUNT - 1) % HEADING_COUNT;
+    if (!faces(left, pose.yaw) || network.neighbour[crossing + ((heading + 2) % HEADING_COUNT)]! >= 0 || network.neighbour[crossing + left]! < 0) return false;
+    const junction = crossing / HEADING_COUNT;
+    return (pose.x - network.junctionX[junction]!) * HEADING_DX[heading]! + (pose.z - network.junctionZ[junction]!) * HEADING_DZ[heading]! < network.boxHalf;
+  }
+
   /** To the left, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. */
   private turnRound(self: AiCar, heading: number, others: readonly AiCar[], seconds: number, out: DriveInput): void {
     const id = self.id;
     out.brake = 1;
+    if (this.facesOut(id, heading, self)) {
+      this.phase[id] = PHASE.turned;
+      return;
+    }
     // One that stands across the road goes on trying: left so, it would shut the street itself.
-    if (hasTurnedFrom(heading, self.yaw) || (seconds - this.turnsFrom[id]! > TURN_PATIENCE && Math.abs(wrapPi(HEADING_YAW[heading]! - self.yaw)) < TURNED)) {
-      this.phase[id] = PHASE.done;
+    if (seconds - this.turnsFrom[id]! > TURN_PATIENCE && Math.abs(wrapPi(HEADING_YAW[heading]! - self.yaw)) < TURNED) {
+      this.phase[id] = PHASE.stuck;
       return;
     }
     const gear = this.gear[id]!;
@@ -244,11 +273,11 @@ export class TurnBack {
       }
     }
     if (seconds - this.turnsFrom[id]! > TURN_PATIENCE) {
-      this.phase[id] = PHASE.done;
+      this.phase[id] = PHASE.stuck;
       return;
     }
     const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
-    if (along - HALF_LONG < network.stopBar || !this.pass.clearBehind(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, HALF_LONG + BACK_ROOM, others)) return;
+    if (along - HALF_LONG < this.backsTo[id]! || !this.pass.clearBehind(self, HEADING_DX[heading]!, HEADING_DZ[heading]!, HALF_LONG + BACK_ROOM, others)) return;
     // Rolling back, a nose turned to the right takes the car to the left.
     const lean = clamp(-right * BACK_LEAN_PER_M, -BACK_LEAN, BACK_LEAN);
     const steer = clamp(2 * wrapPi(HEADING_YAW[heading]! + lean - self.yaw), -1, 1);
@@ -277,6 +306,10 @@ export class TurnBack {
     const sideAcross = Math.sqrt(Math.max(0, 1 - noseAcross * noseAcross));
     const reach = Math.abs(right) + HALF_LONG * noseAcross + HALF_WIDE * sideAcross;
     if (reach > network.boxHalf - KERB_ROOM && Math.abs(right) >= Math.abs((from.x - network.junctionX[junction]!) * rightX(heading) + (from.z - network.junctionZ[junction]!) * rightZ(heading))) return false;
+    // Where no street goes on behind the crossing it came from, the road ends with that.
+    const back = HALF_LONG * sideAcross + HALF_WIDE * noseAcross - (next.x - network.junctionX[junction]!) * HEADING_DX[heading]! - (next.z - network.junctionZ[junction]!) * HEADING_DZ[heading]!;
+    const goesBack = (next.x - from.x) * HEADING_DX[heading]! + (next.z - from.z) * HEADING_DZ[heading]! <= 0;
+    if (goesBack && back > network.boxHalf - KERB_ROOM && network.neighbour[junction * HEADING_COUNT + ((heading + 2) % HEADING_COUNT)]! < 0) return false;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
       if (other.id === id || hypot2(other.x - next.x, other.z - next.z) > 2 * HALF_LONG + 2) continue;
@@ -294,9 +327,9 @@ export class TurnBack {
   }
 }
 
-/** Whether a car that turns back in a lane of heading `heading` faces the other way at `yaw`. */
-function hasTurnedFrom(heading: number, yaw: number): boolean {
-  return Math.abs(wrapPi(HEADING_YAW[(heading + 2) % HEADING_COUNT]! - yaw)) < TURNED;
+/** Whether a car at `yaw` faces along streets of heading `heading`. */
+function faces(heading: number, yaw: number): boolean {
+  return Math.abs(wrapPi(HEADING_YAW[heading]! - yaw)) < TURNED;
 }
 
 /** How far (m) the point (x, z) is outside the body of `car`; 0 and under in it. */

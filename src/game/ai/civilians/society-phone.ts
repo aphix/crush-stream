@@ -1,27 +1,28 @@
 import { sinCosAt } from "../../kernel/physics-core.js";
 import { HELD } from "../../world/openworld/held-items.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { ALONE_AGE, OLD_AGE } from "./civilian-ages.ts";
+import { ADULT_AGE, ALONE_AGE, OLD_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { legPose } from "./civilian-leg.ts";
+import { DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { legPoseAtClock } from "./civilian-leg.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import type { ActivityReading } from "./society-activity.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
-import { drawnFor, PASTIME, pastime, pastimeOf } from "./society-idle.ts";
+import { drawnFor, isDrawnUnder, PASTIME, pastime, pastimeOf } from "./society-idle.ts";
 
-/** Reading as she goes, she walks at this share of her pace; it is also what says so in her row (`RESIDENT_FLOAT.speed` under `pace`). */
-const TEXTING_PACE = 0.78;
-const TEXTING_BELOW = 0.8;
-const TEXTING_ABOVE = 0.76;
+/** Reading as she goes, she walks at this share of her pace. */
+export const TEXTING_PACE = 0.9;
+/** The share of the grown-ups' walks with a phone on which they do not look up at a kerb: on across, whatever the light says. */
+const HEAD_DOWN = 0.15;
 /** The share of walks on which somebody reads, and of the others on which they talk. */
 const READS = { least: 0.08, nervous: 0.16 } as const;
 const CALLS = 0.06;
 /** The draws of a walk are apart from those of the rounds of standing about. */
 const READS_ROUND = 1 << 24;
 const CALLS_ROUND = 1 << 25;
+const HEAD_DOWN_ROUND = 1 << 26;
 /** The phone is put away this long (ticks) before a door and taken out as long after one. */
 const DOOR_TICKS = 5;
 /** Up and down on the phone: this far (m) each way from where she stood, there and back in this long (s): a call is a whole number of times. */
@@ -40,27 +41,38 @@ function walksAlone(state: CityState, resident: number, purpose: number): boolea
   return !HURRIED.has(purpose) && intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && intAt(state, resident, RESIDENT_INT.charge) === NO_PLACE && intAt(state, resident, RESIDENT_INT.guardian) === NO_PLACE;
 }
 
-/** The share of her pace `resident` goes at on a leg planned at `tick`: less when she will be reading her phone. */
-export function paceOnPhone(state: CityState, resident: number, tick: number, purpose: number): number {
-  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || !walksAlone(state, resident, purpose)) return 1;
+/** Whether `resident` feels like reading her phone on a leg planned at `tick`. Whether she has the time for it is `planLeg`'s to say. */
+export function likesToRead(state: CityState, resident: number, tick: number, purpose: number): boolean {
+  if (intAt(state, resident, RESIDENT_INT.species) !== SPECIES.person || !walksAlone(state, resident, purpose)) return false;
   const age = ageOf(state, resident, dayOf(tick, state.startHour));
-  if (age < ALONE_AGE || age >= OLD_AGE) return 1;
+  if (age < ALONE_AGE || age >= OLD_AGE) return false;
   const share = READS.least + READS.nervous * traitOf(state, resident, TRAIT.neuroticism);
-  return drawnFor(state, resident, READS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount)) < share ? TEXTING_PACE : 1;
+  return drawnFor(state, resident, READS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount)) < share;
 }
 
-/** What `resident`, on her way at `tick`, does with her phone: she looks up at a kerb and on the road. */
+/** Writes into `resident`'s row whether she `reads` on the leg being planned at `tick`, and whether she keeps her head down at its kerbs. */
+export function noteReading(state: CityState, resident: number, tick: number, reads: boolean): void {
+  const at = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags;
+  state.ints[at] = state.ints[at]! & ~(FLAG.reading | FLAG.headDown);
+  if (!reads) return;
+  const isHeadDown = drawnFor(state, resident, HEAD_DOWN_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount)) < HEAD_DOWN && ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE;
+  state.ints[at] = state.ints[at]! | FLAG.reading | (isHeadDown ? FLAG.headDown : 0);
+}
+
+/** What `resident`, on her way at `tick`, does with her phone: she looks up at a kerb and on the road, unless she is one who does not (`FLAG.headDown`). */
 function phoneOnTheWay(state: CityState, resident: number, tick: number): number {
-  const row = resident * RESIDENT_FLOAT_STRIDE;
   const { pose } = state;
   if (!walksAlone(state, resident, intAt(state, resident, RESIDENT_INT.legPurpose)) || intAt(state, resident, RESIDENT_INT.handTick) !== NEVER_TICK) return HELD.none;
   if (tick < intAt(state, resident, RESIDENT_INT.departTick) + DOOR_TICKS || tick >= intAt(state, resident, RESIDENT_INT.arriveTick) - DOOR_TICKS) return HELD.none;
-  const share = state.floats[row + RESIDENT_FLOAT.speed]! / state.floats[row + RESIDENT_FLOAT.pace]!;
-  const reads = share > TEXTING_ABOVE && share < TEXTING_BELOW;
-  const talks = !reads && drawnFor(state, resident, CALLS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount)) < CALLS && ageOf(state, resident, dayOf(tick, state.startHour)) >= ALONE_AGE;
-  if ((!reads && !talks) || !legPose(state, resident, tick / DECISION_HZ, pose) || pose.evading) return HELD.none;
+  const flags = intAt(state, resident, RESIDENT_INT.flags);
+  const reads = (flags & FLAG.reading) !== 0;
+  const talks = !reads && isDrawnUnder(state, resident, CALLS_ROUND + intAt(state, resident, RESIDENT_INT.decisionCount), CALLS) && ageOf(state, resident, dayOf(tick, state.startHour)) >= ALONE_AGE;
+  if (!reads && !talks) return HELD.none;
+  pose.clock = tick / DECISION_HZ;
+  if (!legPoseAtClock(state, resident, pose) || pose.evading) return HELD.none;
   if (talks) return HELD.phone;
-  return pose.waiting || isCrossingBetween(state, pose.from, pose.to) ? HELD.none : HELD.screen;
+  const isHeadDown = (flags & FLAG.headDown) !== 0;
+  return !isHeadDown && (pose.waiting || isCrossingBetween(state, pose.from, pose.to)) ? HELD.none : HELD.screen;
 }
 
 /** The phone in `resident`'s hand at `tick`, read (`HELD.screen`) or at her ear (`HELD.phone`), or `HELD.none`. */

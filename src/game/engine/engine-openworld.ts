@@ -7,7 +7,7 @@ import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
-import { COMPANY_LINE, companyOf, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
+import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
@@ -115,6 +115,8 @@ export type DollPick = { slot: number; x: number; y: number; z: number; along: n
 export type CarPick = { car: number; x: number; y: number; z: number; along: number; pane: GlassName | null };
 
 const NO_EVENTS = new Float64Array(0);
+/** A guest who goes on in the city as its host has it made again at his own device's size only up to this age (s): five game days, about 0.6 s of work for 300 people. */
+const REBUILD_SECONDS = secondsOfGameMinutes(5 * MINUTES_PER_GAME_DAY);
 /** Every kind of person a host's frame has records of, as `OpenWorldShared.bodyRecords` takes them. */
 const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
@@ -778,9 +780,10 @@ export class OpenWorldDirector {
   /**
    * At the authority: whoever sits in `seat` of car `carIndex` (no player) comes out by that seat's door, `how` (`OUT_HOW`): hauled out and up again, gone by herself, or fallen out limp, run down as anyone is (hospital, witnesses, ambulance).
    * She is on the ground there at once, on every machine and for whoever joins (`EVENT_KIND.outOfCar`); from the wheel, her trip is over and the car nobody's. `at`: where she lies already, thrown out by a crash. The resident, -1
-   * for nobody or for a driver who is none of the city's (a cop, the bus's): a figure of him is thrown.
+   * for nobody or for a driver who is none of the city's (a cop, the bus's): a figure of him is thrown. One who was shot and has slumped falls out limp, whatever was asked.
    */
-  putOut(carIndex: number, seat: number, how: number, at: { x: number; z: number } | null = null): number {
+  putOut(carIndex: number, seat: number, asked: number, at: { x: number; z: number } | null = null): number {
+    const how = this.shotSeats.stateOf(carIndex, seat) === SHOT.slumped ? OUT_HOW.fell : asked;
     const { crowd, traffic, ports } = this;
     const car = ports.cars()[carIndex];
     if (crowd === null || traffic === null || car === undefined || (seat === SEAT_DRIVER && ports.driverOf(carIndex) >= 0)) return -1;
@@ -826,17 +829,21 @@ export class OpenWorldDirector {
     return this.people.takenMask(id) & ~(1 << SEAT_DRIVER);
   }
 
-  /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's. */
+  /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's, and one who was shot and has slumped has none left. */
   driverNerve(id: number, out: Nerve): void {
     const car = this.ports.cars()[id];
     if (this.crowd === null || car === undefined) return;
+    if (this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) {
+      Object.assign(out, LIMP);
+      return;
+    }
     nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
   /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
     const resident = this.people.occupantAt(id, SEAT_DRIVER);
-    if (this.crowd === null || resident < 0) return null;
+    if (this.crowd === null || resident < 0 || this.shotSeats.stateOf(id, SEAT_DRIVER) === SHOT.slumped) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
     return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
   }
@@ -1042,8 +1049,11 @@ export class OpenWorldDirector {
     if (!isUp || city !== null) this.start(this.map, key, client, city);
     const crowd = this.crowd!;
     if (client) {
+      const seconds = Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY));
+      // What he would see on the way is the city's past: nobody is placed until he is there.
+      if (!crowd.catchUp(seconds)) return;
       this.feedWalkers(crowd);
-      crowd.step(Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY)), this.ports.cars(), false);
+      crowd.step(seconds, this.ports.cars(), false);
       this.people.read();
       this.players?.clearRows();
       this.seenFrame = this.shared !== null && this.shared.fresh(this.ports.now()) ? this.shared.frame : null;
@@ -1745,7 +1755,8 @@ export class OpenWorldDirector {
     const seed = this.crowdKey & CROWD_SEED_MASK;
     const key = (this.ports.tier() * CROWD_TIER_SCALE + seed) >>> 0;
     const ambulance = this.stages.state;
-    if (key !== this.crowdKey) {
+    // An older one he keeps at the size he had it in as a guest: it would have to be lived through again in one go.
+    if (key !== this.crowdKey && crowdSeconds <= REBUILD_SECONDS) {
       this.heardEvents = followed.eventLog();
       this.start(map, key, true);
       // As a guest: with authority the crimes the log already has would be raised again.

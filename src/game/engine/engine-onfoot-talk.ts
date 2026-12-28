@@ -25,6 +25,8 @@ export class OnFootTalk {
   private resident = -1;
   private turn = 0;
   private sinceSpoke = Infinity;
+  /** What was on her mind as the chat began: said first or not in it, or a thought that comes later has her say a line twice. */
+  private thought: string | null = null;
 
   frame(dt: number): void {
     this.sinceSpoke += dt;
@@ -32,9 +34,10 @@ export class OnFootTalk {
     if (this.saidLeft <= 0) this.said = null;
   }
 
-  /** The words on the screen go. */
+  /** He is off the street: the words on the screen go, and whoever he spoke to begins anew the next time, since `sinceSpoke` counts only while he is on foot. */
   hush(): void {
     this.said = null;
+    this.resident = -1;
   }
 
   /** Resident `resident` turns to him at (x, z) and says her next line; `gun`, `cup`: he has one in his hand. */
@@ -42,6 +45,7 @@ export class OnFootTalk {
     const crowd = people.city;
     if (crowd === null) return;
     this.turn = resident === this.resident && this.sinceSpoke < CHAT_S ? this.turn + 1 : 0;
+    if (this.turn === 0) this.thought = people.minds?.minds.aloud(resident) ?? null;
     this.resident = resident;
     this.sinceSpoke = 0;
     const facts = {
@@ -50,7 +54,7 @@ export class OnFootTalk {
       gun,
       cup,
       trouble: people.didHarm,
-      thought: people.minds?.minds.aloud(resident) ?? null,
+      thought: this.thought,
     };
     // After her thought, whose own look (a passing car) would else turn her away from him.
     this.tell(people, crowd, resident, speechLine(facts, this.turn), x, z);

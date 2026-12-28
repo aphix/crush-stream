@@ -2,6 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import {
   CROSS_DART_MOST,
   DECISION_HZ,
+  FLAG,
   MAX_PATH_NODES,
   MAX_WAITS,
   RESIDENT_FLOAT,
@@ -29,7 +30,7 @@ export function clearWaits(state: CityState, resident: number): void {
 
 /**
  * Works out the waits at kerbs of the leg resident \`resident\` has just been given along \`state.pathNodes\` (departing at \`departTick\`, walking at their pace): each crossing a walker comes to is waited at while the cars of the
- * street have the green (\`state.signals\`), the next crossing met that much later. A walker who goes against the light (by a seeded draw for each crossing, likelier for the reckless) waits for none. Up to \`MAX_WAITS\` are kept in the
+ * street have the green (\`state.signals\`), the next crossing met that much later. A walker who goes against the light (by a seeded draw for each crossing, likelier for the reckless) waits for none, nor does one with her head down over her phone (\`FLAG.headDown\`). Up to \`MAX_WAITS\` are kept in the
  * row (the later crossings are walked without one); returns their total, in ticks, for the leg to be that much longer. Nothing is written, and 0 returned, without lights.
  */
 export function planWaits(state: CityState, resident: number, departTick: number): number {
@@ -64,6 +65,7 @@ export function replanWaits(state: CityState, resident: number, tick: number): n
 /** Writes the waits from `tick` on of the row's path walked from `departTick`, beside those the row has that ended before, drawn as the leg of decision `decision`; the ticks of them all. */
 function askLights(state: CityState, resident: number, signals: PedestrianSignals, departTick: number, tick: number, decision: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
+  if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.headDown) !== 0) return 0;
   const kept = state.ints[base + RESIDENT_INT.waitCount]!;
   const first = resident * MAX_PATH_NODES;
   const count = state.ints[base + RESIDENT_INT.pathCount]!;

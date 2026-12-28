@@ -45,10 +45,7 @@ describe("given the real engine in the fleet, its player at the wheel of car 0",
     rig.run(0.2);
   });
   afterAll(() => rig.dispose());
-  const tap = (button: number): void => {
-    rig.engine.touch.tapped |= 1 << button;
-    rig.run(CLIMB_S);
-  };
+  const tap = (button: number): void => rig.tapPad(button, CLIMB_S);
 
   it("when Y is pressed at the wheel, then he gets out, and Y at his door gets him back in; B does neither", () => {
     tap(PAD_BUTTON.east);

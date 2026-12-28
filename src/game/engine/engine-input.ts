@@ -1116,10 +1116,10 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
-    const letsGo = this.onFoot.lettingGo(pad.pressed) && this.tether.letGo();
+    const letsGo = this.onFoot.lettingGo(pad.pressed, pad.touched) && this.tether.letGo();
     const hit = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
     if (hit === 0) return;
-    if (this.onFoot.padPress(hit)) {
+    if (this.onFoot.padPress(hit, pad.touched)) {
       this.emitHud();
       return;
     }

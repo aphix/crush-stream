@@ -11,6 +11,7 @@ import { OpenWorldTraffic, type DrivenCar } from "./openworld-traffic.ts";
 import { fleetStyle } from "../../scenes/fleet.ts";
 import { KERB_CANDIDATES } from "../../world/openworld/openworld-parking.ts";
 import { AMBULANCE } from "./ambulance.ts";
+import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import { DWELL_SECONDS, NOSE_OVERHANG, OFF_SPACE_M, PERSON_GAP, STUCK_SECONDS, TOW_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR, AMBULANCE_DEPOT_METRES, AMBULANCE_LOAD_SECONDS, AMBULANCE_QUEUE, EVERYDAY_BODIES, KERB_JITTER_SIDE, KERB_KEEP, KERB_REACH } from "./traffic-constants.ts";
 import { LIGHT, lightState, SIGNAL_PHASE } from "./traffic-lights.ts";
@@ -2353,6 +2354,70 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     expect(Math.max(...seen.ways.map((way) => way.stood)), "the longest (s) one stood at one spot").toBeLessThan(LONGEST_WAIT_S);
     expect(Math.max(...seen.ways.map((way) => way.visits)), "the most times one came up to the pair").toBeLessThanOrEqual(1);
     expect(seen.clear, "metres between any two at their nearest").toBeGreaterThan(0.1);
+  });
+
+  it("when a careful driver before the pair across both lanes is given a new way every 20 s, as one held before his light is at every green, then he turns back within two game hours all the same", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const { traffic, clock } = run;
+    const car = run.eastward(2);
+    traffic["driver"].back.temper[car.index] = 0;
+    const goals = traffic.parkingSpots.laneStart[junction * HEADING_COUNT + HEADING.east]!;
+    let given = 0;
+    let next = clock.seconds + 20;
+    const [way] = watch(run, [car], DAY_PART_S, () => {
+      if (clock.seconds < next || traffic["driver"].back.isBusy(car.index)) return;
+      next = clock.seconds + 20;
+      if (traffic.redirect(car, goals + 4 + (given % 2))) given++;
+    }).ways;
+    expect(given, "control: new ways he was given").toBeGreaterThan(3);
+    expect(way!.turnedAt, "turned back at crowd second").toBeLessThan(Infinity);
+    expect(way!.stood, "the longest (s) he stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+  });
+
+  it("when a street is shut 12 m past the crossing a car turns in from, then the car, its tail still in the crossing, gets out of it and parks: it stands there for no two game hours and is not put away", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const { field, traffic } = run;
+    // Two cars nobody drives across the mouth of the street, far from the pair.
+    const mouthX = network.junctionX[junctionIndex(network, 0, 1)]! + 12;
+    field.ports.ensureCars(field.cars.length + 2, () => null);
+    for (const [id, right] of [[field.cars.length - 2, 2.4], [field.cars.length - 1, -2.4]] as const) {
+      field.seats.add(id);
+      field.cars[id]!.stored = false;
+      field.cars[id]!.stand(mouthX, middleZ + right, 0);
+    }
+    const car = run.fromSouth(2);
+    traffic["driver"].back.temper[car.index] = 1;
+    const body = field.cars[car.index]!;
+    const edgeX = mouthX - 12;
+    let west = Infinity;
+    const seen = watch(run, [car], DAY_PART_S, () => {
+      const { x, z } = body.group.position;
+      if (x < edgeX + 12 && Math.abs(z - middleZ) < boxHalf) west = Math.min(west, x - edgeX - HALF_LONG * Math.abs(detSin(body.yaw)) - HALF_WIDE * Math.abs(detCos(body.yaw)));
+    });
+    // Its tail comes to a stand at the kerb, a hand's breadth more or less.
+    expect(west, "metres its body reached west of the crossing's middle, where no street goes on").toBeGreaterThan(-boxHalf - 0.1);
+    expect(car.arrived, "parked").toBe(true);
+    expect(seen.vanished, "put away").toBe(false);
+    expect(seen.ways[0]!.stood, "the longest (s) it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+  });
+
+  it("when a driver before the pair can go neither on nor back, a car behind him and people beside him, then he stands there a minute and a half and is taken away, though a player looks on", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const { field, traffic, clock } = run;
+    const car = run.eastward(2);
+    const body = field.cars[car.index]!;
+    runSeconds(field, traffic, clock, 20);
+    const { x } = body.group.position;
+    const PEOPLE = 8;
+    traffic.setPeople({ count: PEOPLE, x: Float32Array.from({ length: PEOPLE }, (_, at) => x + 8 - 3 * at), z: new Float32Array(PEOPLE).fill(middleZ - IN_LANE), shown: new Uint8Array(PEOPLE).fill(1) });
+    field.cars[0]!.stand(x - 6, middleZ + IN_LANE, Math.PI / 2);
+    const stands = clock.seconds;
+    let goneAt = Infinity;
+    runSeconds(field, traffic, clock, 200, () => {
+      if (body.stored || hypot2(body.group.position.x - x, body.group.position.z - middleZ) > 20) goneAt = Math.min(goneAt, clock.seconds - stands);
+    });
+    expect(goneAt, "seconds until he was gone").toBeGreaterThan(STUCK_SECONDS - 20);
+    expect(goneAt, "seconds until he was gone").toBeLessThan(180);
   });
 
   it("when a driver has backed down the shut street past where his trip began and can turn nowhere, for people stand all along it, then he goes on from where he is and stops behind a car that has come to stand before him", () => {

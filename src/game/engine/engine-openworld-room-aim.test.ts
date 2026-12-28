@@ -11,6 +11,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { detAtan2, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { ACT, NAMED, Named } from "../net/act-codec.ts";
 import { BODY_POSTURE, type BodyMotion } from "../net/body-codec.ts";
+import { CitiesUnderWay } from "../net/cities-under-way.test-util.ts";
 import { FRAME_MS, Hub } from "../net/net-hub.test-util.ts";
 import { NetPlay } from "../net/net-play.ts";
 import { worldGame } from "../net/net-world-game.test-util.ts";
@@ -63,8 +64,12 @@ const MAX_LAG_S = 0.4;
 /** Net frames the host takes to hear a guest's foot message over the slowed link, and the eye's height over the torso (m). */
 const HEAR_FRAMES = 20;
 const EYE_UP_M = 0.3;
-/** The civilians' trials: the pace (m/s) of a walk across, and the frames to look for them. */
+/** How long (net frames) the host's city has run when the guest joins it, in the row about his way in. */
+const HOST_ALONE_FRAMES = 300;
+/** The civilians' trials: the pace (m/s) of a walk across, how near (m) to the line of a shot somebody else is in its way, how far (m) across it she has gone on the host in the quarter second the guest is behind, and the frames to look for them. */
 const WALK_MPS = [1.3, 1.6] as const;
+const IN_THE_WAY_M = 1;
+const ACROSS_M = 0.25;
 const MAX_SEARCH_FRAMES = 6000;
 const PISTOL_SLOT = 1;
 /** A car this far (m) past the open ground's middle is 40 m from the shooter, past what a car can have moved in the oldest honest view. */
@@ -249,11 +254,11 @@ function room(bodies: boolean) {
   const hostActs = resolver(host, HOST_CAR, false, () => {});
   const hostNet = new NetPlay(worldGame(hostWorld, "Ann", () => host.director.link(), (actor, act) => hostActs.hear(actor, act)).game, { connect: hub.connect, now: () => now });
   const guestNet = new NetPlay(worldGame(guestWorld, "Zed", () => guest.director.link()).game, { connect: hub.connect, now: () => now });
+  const cities = new CitiesUnderWay(hub);
+  for (const net of [hostNet, guestNet]) cities.watch(net);
   const names = { on: true };
   const guestActs = resolver(guest, GUEST_CAR, true, (kind, arg, eye, dir, name) => guestNet.sendAct(kind, arg, eye, dir, names.on ? (name ?? null) : null));
   hostNet.hostRoom({ kind: "openworld", code: "R", tx: "bc", minPlayers: 1, course: "", playlist: [], autoNext: true });
-  guestNet.join("R", "bc");
-  hub.setDelay(hostNet["transport"]!.selfId, guestNet["transport"]!.selfId, LINK_DELAY_MS);
   const worldClock = { acc: 0 };
   return {
     host,
@@ -264,6 +269,12 @@ function room(bodies: boolean) {
     hooks,
     seen,
     nets: [hostNet, guestNet],
+    /** The host's city, on its way to the guest who has just joined. */
+    cities,
+    guestJoins(): void {
+      guestNet.join("R", "bc");
+      hub.setDelay(hostNet["transport"]!.selfId, guestNet["transport"]!.selfId, LINK_DELAY_MS);
+    },
     /** `n` net frames of 1/30 s. */
     step(n: number): void {
       for (let k = 0; k < n; k++) {
@@ -291,11 +302,22 @@ afterEach(() => {
   for (const net of open.splice(0)) net.leave();
 });
 
-/** A started room whose crowd has run its morning. */
-function started(bodies: boolean, morning = 0): Room {
-  const r = room(bodies);
+/** The guest joins the host's city over the slowed link: `frames` net frames from the first, `each` after every one, in each of which what is unpacked is done as it is in a game's. */
+async function join(r: Room, frames: number, each: () => void = () => {}): Promise<void> {
   open.push(...r.nets);
-  r.step(60 + morning);
+  r.guestJoins();
+  for (let frame = 0; frame < frames; frame++) {
+    r.step(1);
+    await r.cities.settle();
+    each();
+  }
+}
+
+/** A started room, the host's city come to the guest, whose crowd has run its morning. */
+async function started(bodies: boolean, morning = 0): Promise<Room> {
+  const r = room(bodies);
+  await join(r, 60);
+  r.step(morning);
   return r;
 }
 
@@ -348,6 +370,30 @@ function seesChest(r: Room, eye: Point, c: number): boolean {
   return !r.guest.director.wallBetween(eye.x, eye.y, eye.z, guest.x[c]!, chest, guest.z[c]!) && !r.host.director.wallBetween(eye.x, eye.y, eye.z, host.x[c]!, chest, host.z[c]!);
 }
 
+/** Whether civilian `c` is walking across the line from `eye` to where the guest draws her: the host, whose picture is newer, has her at least `ACROSS_M` beside it. One who has turned a corner since, or waits at a kerb, is not. */
+function isAcross(r: Room, eye: Point, c: number): boolean {
+  const drawn = r.guest.director["crowd"]!.poses;
+  const real = r.host.director["crowd"]!.poses;
+  const [toX, toZ] = [drawn.x[c]! - eye.x, drawn.z[c]! - eye.z];
+  return Math.abs((real.x[c]! - eye.x) * toZ - (real.z[c]! - eye.z) * toX) / hypot2(toX, toZ) >= ACROSS_M;
+}
+
+/** Whether somebody else walks within `IN_THE_WAY_M` of the line from `eye` to civilian `c`, on either machine's picture: he would take the shot meant for her. */
+function isCovered(r: Room, eye: Point, c: number): boolean {
+  return [r.host, r.guest].some((side) => {
+    const { x, z, shown, count } = side.director["crowd"]!.poses;
+    const [toX, toZ] = [x[c]! - eye.x, z[c]! - eye.z];
+    const length = hypot2(toX, toZ);
+    for (let other = 0; other < count; other++) {
+      if (other === c || shown[other] === 0) continue;
+      const [dx, dz] = [x[other]! - eye.x, z[other]! - eye.z];
+      const along = (dx * toX + dz * toZ) / length;
+      if (along > 0 && along < length && Math.abs(dx * toZ - dz * toX) / length < IN_THE_WAY_M) return true;
+    }
+    return false;
+  });
+}
+
 /** An eye `SHOOTER_AWAY_M` from civilian `c`, across her way, with nothing between it and her; null when walls stand on both sides. */
 function eyeAcross(r: Room, c: number): Point | null {
   const guest = r.guest.director["crowd"]!.poses;
@@ -358,11 +404,13 @@ function eyeAcross(r: Room, c: number): Point | null {
   return null;
 }
 
-/** The first civilian walking across that is none of `used`, with the eye to shoot her from; null for none. */
-function nextTarget(r: Room, used: Set<number>): { c: number; eye: Point } | null {
+/** The tick civilian `c` set out at on the walk she is on: a walk's name. */
+const walkOf = (r: Room, c: number): number => r.guest.director["crowd"]!.state.ints[c * RESIDENT_INT_STRIDE + RESIDENT_INT.departTick]!;
+
+/** The first civilian walking across, on another walk than the one `shotOn` names for her, in sight from an eye beside her way, with that eye; null for none. */
+function nextTarget(r: Room, shotOn: ReadonlyMap<number, number>): { c: number; eye: Point } | null {
   for (let c = 0; c < r.guest.director["crowd"]!.poses.count; c++) {
-    if (used.has(c) || !isWalking(r, c)) continue;
-    used.add(c);
+    if (!isWalking(r, c) || shotOn.get(c) === walkOf(r, c)) continue;
     const eye = eyeAcross(r, c);
     if (eye !== null) return { c, eye };
   }
@@ -372,18 +420,19 @@ function nextTarget(r: Room, used: Set<number>): { c: number; eye: Point } | nul
 /** `SHOTS` pistol shots, each at a civilian walking at 1.3 to 1.6 m/s, 15 m off, across her way, aimed at where `side`'s own crowd draws her (once the shooter has walked there and the host has heard it, she is still walking in sight); hits are the shots that took the civilian aimed at. */
 function shootCivilians(r: Room, side: "guest" | "host"): Tally {
   const taken = takenCivilians(r);
-  const used = new Set<number>();
+  const shotOn = new Map<number, number>();
   const poses = (side === "guest" ? r.guest : r.host).director["crowd"]!.poses;
   const tally = { hits: 0, shots: 0 };
   for (let frames = 0; frames < MAX_SEARCH_FRAMES && tally.shots < SHOTS; frames++) {
-    const target = nextTarget(r, used);
+    const target = nextTarget(r, shotOn);
     if (target === null) {
       r.step(1);
       continue;
     }
     const { c, eye } = target;
     standAt(r, side, eye.x, eye.z);
-    if (!isWalking(r, c) || !seesChest(r, eye, c)) continue;
+    if (!isWalking(r, c) || !seesChest(r, eye, c) || !isAcross(r, eye, c) || isCovered(r, eye, c)) continue;
+    shotOn.set(c, walkOf(r, c));
     const before = taken.length;
     (side === "guest" ? r.guestActs : r.hostActs).shootLocal(rayTo(eye, { x: poses.x[c]!, y: poses.feetY[c]! + CHEST_HEIGHT, z: poses.z[c]! }), WEAPONS.pistol);
     r.step(SHOT_GAP_FRAMES);
@@ -474,12 +523,18 @@ function playerRunner(r: Room): Runner {
 }
 
 describe("given the guest's view of the host's world", () => {
-  it("when the link is slowed, then the guest's crowd is 0.2 to 0.3 s behind the host's", () => {
-    const r = started(false);
-    r.step(30);
-    const age = r.host.director.crowdTime() - r.guest.director.crowdTime();
-    expect(age, "seconds the guest's crowd is behind the host's").toBeGreaterThan(VIEW_AGE_S - 0.05);
-    expect(age, "seconds the guest's crowd is behind the host's").toBeLessThan(VIEW_AGE_S + 0.05);
+  // mutation: sed -i 's/const seconds = Math.max(this.cityFrom, this.clock.crowdSeconds(this.ports.now(), INTERP_DELAY));/const seconds = this.cityFrom;/' src/game/engine/engine-openworld.ts
+  it("when the link is slowed and the host's city has come to a guest who joins, then he is in it within a second, and from his first frame there 0.2 to 0.3 s behind the host's", async () => {
+    const r = room(false);
+    r.step(HOST_ALONE_FRAMES);
+    const ages: number[] = [];
+    await join(r, 90, () => {
+      if (r.guest.director.city !== null) ages.push(r.host.director.crowdTime() - r.guest.director.crowdTime());
+    });
+    expect(r.guest.director["cityFrom"], "control: he goes on from the city the host sent (its second)").toBeGreaterThan(0);
+    expect(ages.length, "frames of ninety he was in it").toBeGreaterThanOrEqual(60);
+    expect(Math.min(...ages), "the least his crowd was behind (s)").toBeGreaterThan(VIEW_AGE_S - 0.05);
+    expect(Math.max(...ages), "the most").toBeLessThan(VIEW_AGE_S + 0.05);
   });
 });
 
@@ -487,8 +542,8 @@ describe("given the guest's view of the host's world", () => {
 const MOST_MISS = 3;
 
 describe("given a guest 15 m from the open ground a car crosses at 20 m/s, over a link that puts his view 0.25 s behind", () => {
-  it("when he fires 30 pistol shots at the car where his machine draws it, then none of them hit when his act names nothing, and the host's own player's rate (30 of 30) is his when it names the car", () => {
-    const r = started(false);
+  it("when he fires 30 pistol shots at the car where his machine draws it, then none of them hit when his act names nothing, and the host's own player's rate (30 of 30) is his when it names the car", async () => {
+    const r = await started(false);
     const hostOwn = shootRunner(r, "host", CAR_MPS, carRunner(r, CAR_MPS));
     r.names.on = false;
     const unnamed = shootRunner(r, "guest", CAR_MPS, carRunner(r, CAR_MPS));
@@ -499,8 +554,8 @@ describe("given a guest 15 m from the open ground a car crosses at 20 m/s, over 
     expect(named.hits, "shots that hit, the act naming the car").toBe(SHOTS);
   });
 
-  it("when a modified client names a car that stands 40 m from the line it sends, then the shot goes along the line it sent and does not hit it; named honestly it hits", () => {
-    const r = started(false);
+  it("when a modified client names a car that stands 40 m from the line it sends, then the shot goes along the line it sent and does not hit it; named honestly it hits", async () => {
+    const r = await started(false);
     const from = eyeAt(OPEN_AT.x, OPEN_AT.z + SHOOTER_AWAY_M);
     standAt(r, "guest", from.x, from.z);
     placeCar(r.host.car, OPEN_AT.x, OPEN_AT.z - MODIFIED_CAR_AWAY_M, CAR_MPS);
@@ -515,8 +570,8 @@ describe("given a guest 15 m from the open ground a car crosses at 20 m/s, over 
     expect(r.host.sparks.count, "hits on the car from a line aimed at it").toBe(1);
   });
 
-  it("when a modified client names a parked car with a point in the air above its roof, on the line to a person standing 3 m past it, then the shot flies no farther than that point and the person is not hit", () => {
-    const r = started(false);
+  it("when a modified client names a parked car with a point in the air above its roof, on the line to a person standing 3 m past it, then the shot flies no farther than that point and the person is not hit", async () => {
+    const r = await started(false);
     const from = eyeAt(OPEN_AT.x, OPEN_AT.z + SHOOTER_AWAY_M);
     standAt(r, "guest", from.x, from.z);
     for (const side of [r.host, r.guest]) placeCar(side.car, OPEN_AT.x, OPEN_AT.z, 0);
@@ -535,8 +590,8 @@ describe("given a guest 15 m from the open ground a car crosses at 20 m/s, over 
 });
 
 describe("given a guest 15 m from the open ground the host's player sprints across at 7 m/s", () => {
-  it("when he fires 30 pistol shots at the dummy his machine draws for him, then none hit when his act names nothing, and all hit when it names the player", () => {
-    const r = started(true);
+  it("when he fires 30 pistol shots at the dummy his machine draws for him, then none hit when his act names nothing, and all hit when it names the player", async () => {
+    const r = await started(true);
     standAt(r, "guest", OPEN_AT.x, OPEN_AT.z + SHOOTER_AWAY_M);
     r.step(30);
     r.names.on = false;
@@ -569,8 +624,8 @@ const BESIDE_AXIS_M = 0.48;
 const BEHIND_PERSON_M = 2;
 
 describe("given a guest 15 m from civilians walking across at 1.3 to 1.6 m/s, over the slowed link", () => {
-  it("when he fires 30 pistol shots, one at each civilian where his crowd draws her, then none hit when his act names nothing, and nearly all hit when it names her (a civilian stepping in front takes the rest), as the host's own do", () => {
-    const r = started(false, MORNING_FRAMES);
+  it("when he fires 30 pistol shots, one at each civilian where his crowd draws her, then none hit when his act names nothing, and nearly all hit when it names her (a civilian stepping in front takes the rest), as the host's own do", async () => {
+    const r = await started(false, MORNING_FRAMES);
     const hostOwn = shootCivilians(r, "host");
     r.names.on = false;
     const unnamed = shootCivilians(r, "guest");
@@ -581,8 +636,8 @@ describe("given a guest 15 m from civilians walking across at 1.3 to 1.6 m/s, ov
     expect(named.hits, "shots that hit, the act naming her").toBeGreaterThanOrEqual(SHOTS - 3);
   });
 
-  it("when a modified client names a standing civilian with a point 0.48 m beside her axis, outside her chest, on the line to a person 2 m past that point, then the shot flies no farther than the point and the person behind is not hit; the same line naming nothing hits the person behind", () => {
-    const r = started(false, MORNING_FRAMES);
+  it("when a modified client names a standing civilian with a point 0.48 m beside her axis, outside her chest, on the line to a person 2 m past that point, then the shot flies no farther than the point and the person behind is not hit; the same line naming nothing hits the person behind", async () => {
+    const r = await started(false, MORNING_FRAMES);
     const taken = takenCivilians(r);
     const { c, eye } = standingCivilianInSight(r);
     const poses = r.host.director["crowd"]!.poses;
@@ -607,8 +662,8 @@ describe("given a guest 15 m from civilians walking across at 1.3 to 1.6 m/s, ov
 });
 
 /** The guest sprints at 7 m/s along +x with the hook in hand; his camera's ray runs along +z from `behind` m behind his torso (as he is in his own view) and 0.65 m over it. The host's hook fires after the act has crossed the link; how far (m) its view of his torso is from the ray. */
-function sprintingHookFire(behind: number): { fires: number; gap: number } {
-  const r = started(false);
+async function sprintingHookFire(behind: number): Promise<{ fires: number; gap: number }> {
+  const r = await started(false);
   r.guest.walk.path = { x0: OPEN_AT.x - SPRINT_RUN_UP_M, z0: OPEN_AT.z, vx: SPRINT_MPS, vz: 0, t0: r.guest.director.crowdTime() };
   for (const side of [r.host, r.guest]) {
     side.eye.x = OPEN_AT.x;
@@ -625,19 +680,19 @@ function sprintingHookFire(behind: number): { fires: number; gap: number } {
 }
 
 describe("given a guest sprinting at 7 m/s with the hook in hand, his camera over his shoulder behind him", () => {
-  it("when his camera's ray passes 3 to 4 m from where the host sees his torso, as the host's lead and the camera's lag make it, then the host fires his hook; and when it passes more than 4.1 m from it, then it does not", () => {
-    const near = sprintingHookFire(HOOK_BEHIND_M);
+  it("when his camera's ray passes 3 to 4 m from where the host sees his torso, as the host's lead and the camera's lag make it, then the host fires his hook; and when it passes more than 4.1 m from it, then it does not", async () => {
+    const near = await sprintingHookFire(HOOK_BEHIND_M);
     expect(near.gap, "control: metres from the host's torso to the ray, more than a shot's bound").toBeGreaterThan(SHOT_RAY_REACH_M);
     expect(near.gap, "metres from the host's torso to the ray").toBeLessThan(HOOK_RAY_REACH_M);
     expect(near.fires, "hook fires the host made").toBe(1);
-    const far = sprintingHookFire(HOOK_BEHIND_M + HOOK_RAY_REACH_M);
+    const far = await sprintingHookFire(HOOK_BEHIND_M + HOOK_RAY_REACH_M);
     expect(far.gap, "control: this ray passes farther than the hook's bound").toBeGreaterThan(HOOK_RAY_REACH_M);
     expect(far.fires, "hook fires the host made").toBe(0);
   });
 });
 
 /** The fixture's places have no rooms, so no street doorways: one gets an office's (a 1.5 m door at the middle of its street face) for `body`, and is a plain wall again after. */
-function withOfficeDoor<T>(body: (place: Place, world: (lx: number, lz: number) => { x: number; z: number }, door: number) => T): T {
+async function withOfficeDoor<T>(body: (place: Place, world: (lx: number, lz: number) => { x: number; z: number }, door: number) => Promise<T>): Promise<T> {
   const place = map.places.find((p) => p.doorNode >= 0)!;
   place.interior = "office";
   try {
@@ -645,7 +700,7 @@ function withOfficeDoor<T>(body: (place: Place, world: (lx: number, lz: number) 
     const sin = Math.sin(place.yaw);
     const bays = Math.max(1, Math.round(place.width / BAY_WIDTH));
     const door = SHOPFRONT.office[0].centre - ((bays - 1) / 2) * BAY_WIDTH;
-    return body(place, (lx, lz) => ({ x: place.x + lx * cos + lz * sin, z: place.z - lx * sin + lz * cos }), door);
+    return await body(place, (lx, lz) => ({ x: place.x + lx * cos + lz * sin, z: place.z - lx * sin + lz * cos }), door);
   } finally {
     place.interior = undefined;
   }
@@ -661,9 +716,9 @@ function pistolAlong(r: Room, torso: BodyMotion, along: { x: number; z: number }
 }
 
 /** A guest stands inside an office, `DOOR_RUN_UP_M` m from where the line he sprints at 7 m/s along meets the door, `angle` rad off the door's axis toward +across; he sprints out through the door, turns along the sidewalk (toward `turn` along the face) once he is `outM` m past the face, and fires `after` s later; how many shots the host carried out, over the slowed link. */
-function doorwayShot(after: number, outM: number, angle: number, turn: 1 | -1): number {
-  return withOfficeDoor((place, world, door) => {
-    const r = started(false);
+function doorwayShot(after: number, outM: number, angle: number, turn: 1 | -1): Promise<number> {
+  return withOfficeDoor(async (place, world, door) => {
+    const r = await started(false);
     const cos = Math.cos(place.yaw);
     const sin = Math.sin(place.yaw);
     const start = world(place.depth / 2 - DOOR_RUN_UP_M * Math.cos(angle), door - DOOR_RUN_UP_M * Math.sin(angle));
@@ -687,9 +742,9 @@ function doorwayShot(after: number, outM: number, angle: number, turn: 1 | -1): 
 }
 
 /** A guest standing still `DOOR_INSIDE_M` m inside an office's street face, 2 m along it from the door, fires out along the face from a tip that is outside it; how many shots the host carried out. */
-function insideShot(): number {
-  return withOfficeDoor((place, world, door) => {
-    const r = started(false);
+function insideShot(): Promise<number> {
+  return withOfficeDoor(async (place, world, door) => {
+    const r = await started(false);
     const sin = Math.sin(place.yaw);
     const cos = Math.cos(place.yaw);
     const spot = world(place.depth / 2 - DOOR_INSIDE_M, door + 2);
@@ -715,13 +770,13 @@ const SHOTS_AFTER_S = [0.1, 0.2, 0.3] as const;
 
 describe("given a guest in a room over the slowed link, an office's street face with its door beside him", () => {
   // The 30 and 45 degree exits were added to a row that already passed: they pin behaviour that was already right.
-  it("when he sprints out through the door at 7 m/s straight out, at 30 or at 45 degrees, turns along the sidewalk either way 0.05 or 1 m out and fires 0.1, 0.2 or 0.3 s later, then the host carries every shot out (guard)", () => {
+  it("when he sprints out through the door at 7 m/s straight out, at 30 or at 45 degrees, turns along the sidewalk either way 0.05 or 1 m out and fires 0.1, 0.2 or 0.3 s later, then the host carries every shot out (guard)", async () => {
     for (const angle of EXIT_ANGLES) for (const turn of [1, -1] as const) for (const outM of TURNS_OUT_M) for (const after of SHOTS_AFTER_S) {
-      expect(doorwayShot(after, outM, angle, turn), `shots carried out, exit ${Math.round((angle * 180) / Math.PI)} degrees, turned ${turn > 0 ? "away from" : "back toward"} the door ${outM} m out, fired ${after} s later`).toBe(1);
+      expect(await doorwayShot(after, outM, angle, turn), `shots carried out, exit ${Math.round((angle * 180) / Math.PI)} degrees, turned ${turn > 0 ? "away from" : "back toward"} the door ${outM} m out, fired ${after} s later`).toBe(1);
     }
   });
 
-  it("when he stands still inside the face, away from the door, and fires out along it from a tip outside it, then the host refuses the shot: the wall is solid", () => {
-    expect(insideShot(), "shots carried out through the wall").toBe(0);
+  it("when he stands still inside the face, away from the door, and fires out along it from a tip outside it, then the host refuses the shot: the wall is solid", async () => {
+    expect(await insideShot(), "shots carried out through the wall").toBe(0);
   });
 });

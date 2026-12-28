@@ -93,7 +93,7 @@ own door has no room is left by the far front door when the seat beside it is em
 `OpenWorldSeats.exitSideOf`, the one rule for his own machine's prompt, his climb and the host's door swing; a guest's get-out act names the door
 his machine chose, and the host swings that door or refuses him when it has no room there, so he never climbs out through a door that stays shut;
 a guest whose own machine finds no door with room is refused there and sends nothing), his own car's driver door is not
-within 1.9 m (`Walk up to your car's driver door`); a press while exiting or entering is ignored. `engine/engine-onfoot.ts` carries out what the flow
+within 1.9 m (`Walk up to your car's driver door`), and none from a ladder or a roof over the car (`DOOR_UNDER`); a press while exiting or entering is ignored. `engine/engine-onfoot.ts` carries out what the flow
 decides: on exit the dummy is placed at the door in the player's own look and facing the car's way and the seat is stepped back (the car is the engine's
 to hold, above); on entry he turns to the car, and after the climb the dummy leaves the pool and the seat takes the wheel (`seat.mode = "drive"`).
 

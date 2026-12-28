@@ -92,6 +92,7 @@ function countersServed(seed: number, days: number): { all: number; early: numbe
 describe("given the neighbourhood's shops, cafes, bars and offices and its people living four game days", () => {
   // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
   // mutation: sed -i 's/^  else cutDwellForShift(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/ \&\& !isMissedAtWork(state, resident, tick);/;/' src/game/ai/civilians/society-dogs.ts
   it("when their counters are looked at every open quarter hour, then most have a clerk at them, in the first hours after opening too", () => {
     const seen = [5, 7, 11].map((seed) => countersServed(seed, 4));
     const mean = (part: "all" | "early"): number => seen.reduce((sum, city) => sum + city[part], 0) / seen.length;

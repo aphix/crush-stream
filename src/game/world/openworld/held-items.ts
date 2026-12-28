@@ -45,6 +45,8 @@ const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DO
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
 /** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on. */
 const against = (round: number) => ({ grip: [round, 0, 0.015], round }) as const;
+/** What a phone shares: its back is to the palm, aslant across the fingers, which close round its edges; it is seen past both sides of the hand. */
+const PHONE = { ...WEAPON, name: "Phone", grip: [0.03, 0, 0.015], round: 0.046, up: [0, -0.8, 0.6], throwSpeed: 11, setDown: true } as const;
 /** What fills both hands. */
 const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 
@@ -59,12 +61,12 @@ const HELD_ITEMS = {
   bottle: { ...DRINK, name: "Bottle", ...against(0.031), uses: 6, throwSpeed: 12, litter: "bottle" },
   glass: { ...DRINK, name: "Glass", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
   takeaway: { ...DRINK, name: "Takeaway", ...against(0.046), use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
-  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.037, -0.01, 0], use: "call", throwSpeed: 11, setDown: true },
+  phone: { ...PHONE, carry: "ear", use: "call" },
   broom: { ...WEAPON, name: "Broom", carry: "pole", ...against(0.0175), up: TO_THUMB, use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
   litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true },
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },
   newsBox: { ...LOAD, name: "News box", throwSpeed: 5.5 },
-  screen: { ...WEAPON, name: "Phone", carry: "read", grip: [0.037, -0.01, 0], use: "none", throwSpeed: 11, setDown: true },
+  screen: { ...PHONE, carry: "read", use: "none" },
 } as const satisfies Readonly<Record<string, HeldItem>>;
 
 type HeldName = keyof typeof HELD_ITEMS;

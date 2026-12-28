@@ -114,8 +114,14 @@ export class TrafficDriver {
     this.back = new TurnBack(network, this, this.pass, this.streets);
   }
 
-  /** Car `id` starts a new route (or was put somewhere new): it has no history on it. */
+  /** Car `id` sets off or was put somewhere new: it has no history. */
   forget(id: number): void {
+    this.newRoute(id);
+    this.back.forget(id);
+  }
+
+  /** Car `id`, on its trip, starts a new route from where it is: it has no history on it. */
+  newRoute(id: number): void {
     this.segment[id] = 0;
     this.aimSegment[id] = 0;
     this.sampleSegment[id] = 0;
@@ -129,7 +135,7 @@ export class TrafficDriver {
     this.pedals.forget(id);
     this.wedge.reset(id);
     this.pass.forget(id);
-    this.back.forget(id);
+    this.back.newWay(id);
   }
 
   /** The lane car `id` on `route` drives into past its next light, once it is near enough (`SHUT_SEEN_FROM`) to see down it; -1 until then. */

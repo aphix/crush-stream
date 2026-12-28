@@ -68,10 +68,12 @@ export type PadState = {
   held: number;
   /** Buttons that went down on this poll. */
   pressed: number;
+  /** Those of `pressed` a finger on the touch controls raised, one already lifted again among them. */
+  touched: number;
 };
 
 export function blankPad(): PadState {
-  return { connected: false, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0, held: 0, pressed: 0 };
+  return { connected: false, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0, held: 0, pressed: 0, touched: 0 };
 }
 
 /**
@@ -152,6 +154,7 @@ export function mergeTouch(t: TouchPad, out: PadState, prev: number): void {
   out.lt = Math.max(out.lt, t.y, t.brake);
   out.held |= t.held;
   out.pressed = (out.held & ~prev) | t.tapped;
+  out.touched = out.pressed & (t.held | t.tapped);
   if (t.x !== 0 || t.y !== 0 || t.gas !== 0 || t.brake !== 0 || out.held !== 0 || t.tapped !== 0) out.connected = true;
   t.tapped = 0;
 }

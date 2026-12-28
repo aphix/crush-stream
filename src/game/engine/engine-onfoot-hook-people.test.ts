@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { isSmall } from "../ai/civilians/crowd-poses.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { BODY_KIND } from "../net/body-codec.ts";
 import { planInterior } from "../world/openworld/interior-plan.ts";
@@ -87,21 +90,25 @@ describe("given the real engine in the open world, the hook in hand and a civili
     const house = world["map"]!.places.find((place) => place.interior === "rowhome" && place.doorNode >= 0 && hypot2(place.x - torso.x, place.z - torso.z) > HOUSE_NEAR_M && hypot2(place.x - torso.x, place.z - torso.z) < HOUSE_FAR_M);
     expect(house, "a rowhome in range").toBeDefined();
     const poses = world["crowd"]!.poses;
+    // The hook takes grown people only: a cat or a child in her place lets the sight line through to the wall behind.
+    const isGrown = (resident: number): boolean => poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person && !isSmall(poses, resident);
     let c = -1;
-    for (let resident = 0; resident < poses.count && c < 0; resident++) if (poses.shown[resident] === 1 && world["bodies"]!.slotOf(resident) < 0) c = resident;
-    expect(c, "a shown civilian with no body").toBeGreaterThanOrEqual(0);
+    for (let resident = 0; resident < poses.count && c < 0; resident++) if (poses.shown[resident] === 1 && isGrown(resident) && world["bodies"]!.slotOf(resident) < 0) c = resident;
+    expect(c, "a shown grown-up with no body").toBeGreaterThanOrEqual(0);
     const floor = planInterior(house!).floors[0]!;
     poses.x[c] = house!.x;
     poses.z[c] = house!.z;
     poses.feetY[c] = floor;
     poses.speed[c] = 0;
+    // She stands: seated, her chest is below the sight line.
+    poses.activity[c] = ACTIVITY.idle;
     const eye = new THREE.Vector3(house!.x - EYE_FROM_CHEST_M, floor + CHEST_HEIGHT, house!.z);
     expect(rig.engine["ragdolls"]["boxList"].length, "control: no house's floors held yet").toBe(0);
     fire(eye, new THREE.Vector3(house!.x, floor + CHEST_HEIGHT, house!.z));
-    expect(rig.engine.tether.hud()?.pending, "the first fire holds her").toBe(true);
-    expect(rig.engine["ragdolls"]["boxList"].length, "the house's floors are held").toBeGreaterThan(0);
+    expect(rig.engine.tether.hud()?.pending, "the first fire holds something").toBe(true);
     const slot = world["bodies"]!.slotOf(c);
-    expect(slot, "a body stands for her").toBeGreaterThanOrEqual(0);
+    expect(slot, "it is her: a body stands for her").toBeGreaterThanOrEqual(0);
+    expect(rig.engine["ragdolls"]["boxList"].length, "the house's floors are held").toBeGreaterThan(0);
     fire(eye, new THREE.Vector3(house!.x, floor, house!.z - GROUND_AHEAD_M));
     rig.run(0.2);
     expect(rig.engine["ragdolls"].dollRoped(slot), "a rope holds her body").toBe(true);
