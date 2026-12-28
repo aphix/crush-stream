@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import type { DriverLook } from "./driver-look.ts";
+import { BODY_VERTICES } from "./dummy-bodies.ts";
+import { dressRow } from "./dummy-dress.ts";
+import { FACE_PAINT_COMMON, PAINT_LOOK } from "./dummy-face-paint.ts";
+import { writePerson } from "./dummy-person.ts";
+import { BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHADES, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { applyDolls, DOLL_LOOK } from "./dummy-shader.ts";
+import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
+import { PARTS } from "./ragdoll-body.ts";
+import { DummyMesh } from "./ragdoll-mesh.ts";
+
+/** The most (m) a feature may lie off its place on the head. */
+const OFF = 0.003;
+/** A profile is read every this far (m) up the paint. */
+const STEP = 0.0005;
+/** How far (m) over the paint's origin the forehead over any brow ridge is, and how far under it the hollow of any chin. */
+const FOREHEAD_Y = 0.03;
+const CHIN_HOLLOW_Y = -0.096;
+/** The nostrils' middles, out from the face's (m), and how far under the origin a nose is all over. */
+const NOSTRIL_X = 0.0066;
+const LIP_Y = -0.072;
+/** The middle is read this far (m) to its side: the mesh's own edge runs down it. */
+const MIDDLE_X = 0.0005;
+/** A ridge is where the skin comes within this (m) of its foremost. */
+const RIDGE_BAND = 0.001;
+/** The lips stand furthest out of the line between the face this far (m) over and under them. */
+const LIPS_REACH = 0.007;
+/** The upper lip is clear of its bow this far (m) out; in the middle, where its relief is highest, it may be this many times steeper. */
+const BESIDE_BOW_X = 0.0058;
+const MIDDLE_STEEPER = 1.2;
+/** The lenses lie between these (m) out from the middle, clear of the bridge and the hinges. */
+const LENS_X = [0.025, 0.05] as const;
+
+const LOOK: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false, shades: true, who: 77 };
+const PEOPLE: Readonly<Record<string, DriverLook>> = {
+  man: LOOK,
+  woman: { ...LOOK, woman: true },
+  "portly man": { ...LOOK, portly: true },
+  boy: { ...LOOK, age: 9 },
+  girl: { ...LOOK, woman: true, age: 9 },
+};
+
+const ATTRIBUTES = ["position", "normal", BONES_ATTRIBUTE, KINDS_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, PRINT_ATTRIBUTE] as const;
+const IDENTITY = [0, 1, 2, 3].map((column) => [0, 1, 2, 3].map((row) => Number(row === column)));
+
+/** The standing head of whoever wears `look` by the dummies' own vertex GLSL: the skin under a point of the face paint (m, as the paint has it), and the heights of the lenses' lowest and highest points. */
+function headOf(look: DriverLook): { at: (x: number, y: number) => THREE.Vector3; lenses: readonly [number, number] } {
+  const mesh = new DummyMesh(1);
+  mesh.dress(0, false, look);
+  for (const [k, { c }] of PARTS.entries()) mesh.pose(0, k, new THREE.Vector3(...c), new THREE.Quaternion());
+  const shader = { uniforms: {}, vertexShader: "#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}", fragmentShader: "" };
+  const material = new THREE.MeshStandardMaterial();
+  applyDolls(material, mesh["dolls"], true, { value: -1 });
+  Reflect.apply(material.onBeforeCompile, material, [shader]);
+  const row = mesh["rows"].subarray(0, ROW_TEXELS * 4);
+  const run = glslProgram(shader.vertexShader, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)) });
+  const { geometry } = mesh;
+  const [kinds, print] = [geometry.getAttribute(KINDS_ATTRIBUTE), geometry.getAttribute(PRINT_ATTRIBUTE)];
+  const drawn = (vertex: number): { skin: THREE.Vector3; paint: THREE.Vector3 } => {
+    const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))]));
+    const read = run({ ...held, dolls: 0, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+    const [u, v] = read("vPrint") as number[];
+    const { metres, originV } = PAINT_LOOK;
+    return { skin: new THREE.Vector3().fromArray(read("transformed") as number[]), paint: new THREE.Vector3((u! - 0.5) * metres[0]!, (v! - originV) * metres[1]!, 0) };
+  };
+  const points = Array.from({ length: kinds.count }, (_, vertex) => (vertex < BODY_VERTICES && print.getW(vertex) > 0 ? drawn(vertex) : null));
+  const index = geometry.index!;
+  const skin: { flat: THREE.Triangle; corners: [THREE.Vector3, THREE.Vector3, THREE.Vector3] }[] = [];
+  for (let t = 0; t < index.count; t += 3) {
+    const [a, b, c] = [points[index.getX(t)], points[index.getX(t + 1)], points[index.getX(t + 2)]];
+    if (a && b && c) skin.push({ flat: new THREE.Triangle(a.paint, b.paint, c.paint), corners: [a.skin, b.skin, c.skin] });
+  }
+  const at = (x: number, y: number): THREE.Vector3 => {
+    const point = new THREE.Vector3(x, y, 0);
+    const under = skin.filter(({ flat }) => flat.containsPoint(point)).map(({ flat, corners }) => flat.getInterpolation(point, ...corners, new THREE.Vector3())!);
+    return foremost(under);
+  };
+  const lens = Array.from({ length: kinds.count - BODY_VERTICES }, (_, k) => BODY_VERTICES + k)
+    .filter((vertex) => kinds.getX(vertex) === ROLE.EYES && (kinds.getY(vertex) & SHADES) !== 0 && isDrawn(kinds.getY(vertex), row[FLAGS_AT * 4]!))
+    .map((vertex) => drawn(vertex).skin)
+    .filter(({ x }) => x > LENS_X[0] && x < LENS_X[1])
+    .map(({ y }) => y);
+  return { at, lenses: [Math.min(...lens), Math.max(...lens)] };
+}
+
+const foremost = (points: readonly THREE.Vector3[]): THREE.Vector3 => points.reduce((best, point) => (point.z > best.z ? point : best));
+const level = (a: THREE.Vector3, b: THREE.Vector3): number => Math.abs(a.y - b.y);
+/** How far (m) `point` lies behind the straight line from `a` to `b`. */
+const behind = (point: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number => a.z + ((b.z - a.z) * (point.y - a.y)) / (b.y - a.y) - point.z;
+
+/** How steeply (rise over run) the paint of whoever wears `look` slants up the face at a point `x` out from the middle and `over` the mouth's line (m). */
+function reliefSlope(look: DriverLook, x: number, over: number): number {
+  const row = new Float32Array(ROW_TEXELS * 4);
+  dressRow(row, 0, false, look);
+  writePerson(row, 0, look);
+  const flat = [0.5, 0.5, 0.5, 0.5];
+  const source = `vec4 dollRow(int x, int slot) { return texelFetch(dolls, ivec2(x, slot), 0); }${FACE_PAINT_COMMON}
+void main() { FacePaint face = paintFace(vec3(0.4), at, 0.0004, 0, 0); float relief = face.relief; }`;
+  const run = glslProgram(source, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)), textureLod: () => flat });
+  const [under, above] = [-STEP / 2, STEP / 2].map((off) => Number(run({ dolls: 0, fabrics: 0, at: [x, PAINT_LOOK.mouthY + over + off] })("relief")));
+  return Math.abs(above! - under!) / STEP;
+}
+
+describe("given the mouth painted on a woman's face", () => {
+  // mutation: sed -i 's/vec2(0.7 \* corner, 0.8 \* fullTop + 0.0005)/vec2(0.7 * corner, 0.8 * top + 0.0005)/' src/game/present/dummy-face-paint.ts
+  it("when its relief is read up from the lips' parting, then it is no steeper in the upper lip's bow than beside it: a slope of its own there shines as a pale spot", () => {
+    const steepest = (x: number): number => Math.max(...Array.from({ length: 20 }, (_, k) => reliefSlope(PEOPLE.woman!, x, k * STEP)));
+    expect(steepest(BESIDE_BOW_X), "control: the lip's relief beside the bow").toBeGreaterThan(0.1);
+    expect(steepest(0), "in the bow against beside it").toBeLessThan(MIDDLE_STEEPER * steepest(BESIDE_BOW_X));
+  });
+});
+
+describe("given the face painted on a head", () => {
+  for (const [who, look] of Object.entries(PEOPLE)) {
+    const { eyeX, eyeY, browY, nostrilY, mouthY, tipY } = PAINT_LOOK;
+    const { at, lenses } = headOf(look);
+    /** The skin up the paint at `x` from its height `from` to `to`. */
+    const profile = (x: number, from: number, to: number): THREE.Vector3[] => Array.from({ length: Math.round((to - from) / STEP) + 1 }, (_, k) => at(x, from + k * STEP));
+
+    // mutation: sed -i 's/^const EYE_Y = face.eyes.print - ORIGIN;/const EYE_Y = 0;/' src/game/present/dummy-face-paint.ts
+    it(`when a ${who}'s head is measured, then the eyes are painted where the sockets are deepest`, () => {
+      const column = profile(eyeX, tipY, FOREHEAD_Y);
+      const ridge = foremost(column);
+      const socket = column.slice(0, column.indexOf(ridge)).reduce((best, point) => (behind(point, column[0]!, ridge) > behind(best, column[0]!, ridge) ? point : best));
+      expect(behind(socket, column[0]!, ridge), "control: how deep the socket is (m)").toBeGreaterThan(OFF);
+      expect(level(at(eyeX, eyeY), socket), "the eye's height off the socket's (m)").toBeLessThan(OFF);
+    });
+
+    // mutation: sed -i 's/^const BROW_Y = face.brows.print - ORIGIN;/const BROW_Y = 0.0198;/' src/game/present/dummy-face-paint.ts
+    it(`when a ${who}'s head is measured, then the brows are painted along the ridge over the sockets`, () => {
+      const column = profile(eyeX, eyeY, FOREHEAD_Y);
+      const ridge = column.find((point) => point.z > foremost(column).z - RIDGE_BAND)!;
+      expect(level(at(eyeX, browY), ridge), "the brow's height off the ridge's (m)").toBeLessThan(OFF);
+    });
+
+    // mutation: sed -i 's/NO_PRINT\[2\] - printV(printedAs(herFace, y))/NO_PRINT[2] - printV(y)/' src/game/present/dummy-skin.ts
+    it(`when a ${who}'s head is measured, then the nostrils are painted half way back along the nose's underside`, () => {
+      const column = profile(NOSTRIL_X, LIP_Y, 0);
+      const tip = foremost(column);
+      const underside = column.slice(0, column.indexOf(tip));
+      const lipZ = Math.min(...underside.map((point) => point.z));
+      const half = underside.reduce((best, point) => (Math.abs(point.z - (tip.z + lipZ) / 2) < Math.abs(best.z - (tip.z + lipZ) / 2) ? point : best));
+      expect(tip.z - lipZ, "control: how far the nose stands out (m)").toBeGreaterThan(OFF);
+      expect(at(NOSTRIL_X, nostrilY).distanceTo(half), "the nostril off the underside's middle (m)").toBeLessThan(OFF);
+    });
+
+    // mutation: sed -i 's/^const MOUTH_Y = face.mouth.print - ORIGIN;/const MOUTH_Y = -0.0755;/' src/game/present/dummy-face-paint.ts
+    it(`when a ${who}'s head is measured, then the mouth's line is painted where the lips are fullest`, () => {
+      const column = profile(MIDDLE_X, CHIN_HOLLOW_Y, LIP_Y + LIPS_REACH);
+      const reach = LIPS_REACH / STEP;
+      const fullness = (k: number): number => -behind(column[k]!, column[k - reach]!, column[k + reach]!);
+      let fullest = reach;
+      for (let k = reach; k < column.length - reach; k++) if (fullness(k) > fullness(fullest)) fullest = k;
+      expect(level(at(MIDDLE_X, mouthY), column[fullest]!), "the mouth's height off the lips' (m)").toBeLessThan(OFF);
+    });
+
+    // mutation: sed -i 's/shades(fit, head, face.eyes.own, build | SHADES)/shades(fit, head, face.brows.own, build | SHADES)/' src/game/present/dummy-wear.ts
+    it(`when a ${who} wears dark glasses, then each lens lies about an eye`, () => {
+      expect(Math.abs((lenses[0] + lenses[1]) / 2 - at(eyeX, eyeY).y), "the lens's middle off the eye's (m)").toBeLessThan(OFF);
+    });
+  }
+
+  // mutation: sed -i 's/^const EYE_V = printV(hisFace().eyes.print);/const EYE_V = printV(hisFace().brows.print);/' src/game/present/dummy-shader.ts
+  it("when eyes turn in a face's picture, then what moves there is where the paint has the eyes", () => {
+    const { metres, originV, eyeY } = PAINT_LOOK;
+    expect(Math.abs((DOLL_LOOK.eyes.v - originV) * metres[1]! - eyeY), "the picture's irises off the paint's (m)").toBeLessThan(STEP);
+  });
+});

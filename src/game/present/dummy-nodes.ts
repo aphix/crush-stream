@@ -235,8 +235,10 @@ function vertexVaryings(row: RowReader, slot: Int, { own, wrapped }: { own: Rgb;
   const bodyRole = role.add(int(bodyMesh).mul(onBodyMesh));
   const flat = varying(ivec2(bodyRole.add(wordOf(row, slot).mul(2 ** ROLE_BITS)), slot)).setInterpolation(THREE.InterpolationSamplingType.FLAT);
   const body = asNode(varying(vec4(own, wrapped)), "vec4");
+  const flags = row(FLAGS_AT, slot);
+  const isFace = print.z.lessThan(-0.5);
   return {
-    print: asNode(varying(vec4(print.xy, select(print.z.lessThan(-0.5), row(FLAGS_AT, slot).y, print.z), print.w)), "vec4"),
+    print: asNode(varying(vec4(print.x, select(isFace.and(marked(int(flags.x.add(0.5)), BUILD.WOMAN)), float(-1).sub(print.z), print.y), select(isFace, flags.y, print.z), print.w)), "vec4"),
     role: asNode(flat.x.bitAnd(2 ** ROLE_BITS - 1), "int"),
     region: asNode(varying(region).setInterpolation(THREE.InterpolationSamplingType.PERSPECTIVE, THREE.InterpolationSamplingMode.CENTROID), "vec4"),
     colour: asNode(varying(select(total.greaterThan(0), cut.colour, bareColour)), "vec3"),
@@ -390,7 +392,7 @@ function printOf(held: HeldValues, row: RowReader, v: DollVaryings, pixel: Pixel
   const isFace = v.print.w.greaterThan(0).and(v.print.z.lessThan(PRINT_CELL.BADGE - 0.5));
   const near = faceNear(pixel.facing);
   const isPainted = isFace.and(near.greaterThan(0));
-  const at = asNode(uv.sub(vec2(0.5, PAINT_LOOK.eyeV)).mul(vec2(PAINT_LOOK.metres[0]!, PAINT_LOOK.metres[1]!)), "vec2");
+  const at = asNode(uv.sub(vec2(0.5, PAINT_LOOK.originV)).mul(vec2(PAINT_LOOK.metres[0]!, PAINT_LOOK.metres[1]!)), "vec2");
   const face = paintedFace(row, v.slot, v.word, at, pixel.along);
   const painted = near.mul(share);
   // The paint's relief and wet, read by the finish of every point: in one branch, not one each.

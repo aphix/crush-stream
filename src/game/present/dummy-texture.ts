@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FACE, FACE_TEXELS, FACES } from "./dummy-faces.ts";
-import { EYE_U, EYES_AT, FACE_SPAN, LIP_AT } from "./dummy-head.ts";
+import { bent, EYE_ROUND, EYE_U, hisFace, printTall, printV, type Face } from "./dummy-head.ts";
 import { smooth } from "./dummy-rig.ts";
 
 /**
@@ -145,18 +145,53 @@ function paint(px: Uint8Array, cell: number, picture: (u: number, v: number) => 
 /** A face cell holds its picture over the skin it was taken with, times this (linear), so one picture serves every skin and a highlight up to twice as bright is kept. */
 export const FACE_OVER_SKIN = 0.5;
 
-/** Face `face`'s cell: the baked picture (rows from the top) over its own skin, under its mask. */
-function paintFace(px: Uint8Array, face: number): void {
+/** The rows, from its bottom, each picture has the mouth's line, the nostrils, the eyes and the brows on (read off its darkest rows; the capped man's brows are behind his glasses). */
+const PICTURE_ROWS: Record<keyof typeof FACE, readonly [mouth: number, nostrils: number, eyes: number, brows: number]> = {
+  MAN: [13.2, 22.1, 38.4, 42.5],
+  WOMAN: [14.1, 22.5, 39.3, 44.9],
+  CAP_MAN: [13.8, 22.7, 39.2, 45],
+  PRESIDENT: [14, 21.5, 38, 42.9],
+  ELDER: [7.3, 18.2, 40.4, 46.6],
+  COP: [14.8, 22.8, 37.9, 41.4],
+};
+/** A brow keeps its thickness within this many rows over and under its middle. */
+const BROW_ROUND = 1.25;
+
+/** What bends each of picture `rows` onto the head's place for it: (cell row, picture row), from the bottom. */
+function bendsOf([mouth, nostrils, eyes, brows]: (typeof PICTURE_ROWS)[keyof typeof FACE]): [number, number][] {
+  const face = hisFace();
+  const cellRow = (place: Face["mouth"]) => printV(place.print) * PRINT_TEXELS - 0.5;
+  const eyeRound = (EYE_ROUND / printTall()) * PRINT_TEXELS;
+  const [eyeRow, browRow] = [cellRow(face.eyes), cellRow(face.brows)];
+  return [
+    [0, 0],
+    [cellRow(face.mouth), mouth],
+    [cellRow(face.nostrils), nostrils],
+    [eyeRow - eyeRound, eyes - eyeRound],
+    [eyeRow + eyeRound, eyes + eyeRound],
+    [browRow - BROW_ROUND, brows - BROW_ROUND],
+    [browRow + BROW_ROUND, brows + BROW_ROUND],
+    [PRINT_TEXELS - 1, PRINT_TEXELS - 1],
+  ];
+}
+
+/** Face `name`'s cell: the baked picture (rows from the top), bent onto the head's features, over its own skin, under its mask. */
+function paintFace(px: Uint8Array, name: keyof typeof FACE): void {
+  const face = FACE[name];
   const rgb = Uint8Array.from(atob(FACES[face]!.rgb), (char) => char.charCodeAt(0));
   const skin = new THREE.Color(FACES[face]!.skin);
+  const bends = bendsOf(PICTURE_ROWS[name]);
   const texel = new THREE.Color();
   for (let y = 0; y < PRINT_TEXELS; y++) {
+    const row = bent(bends, y);
+    const under = Math.min(Math.floor(row), PRINT_TEXELS - 2);
     for (let x = 0; x < PRINT_TEXELS; x++) {
-      const from = ((PRINT_TEXELS - 1 - y) * PRINT_TEXELS + x) * 3;
+      const from = ((PRINT_TEXELS - 1 - under) * PRINT_TEXELS + x) * 3;
+      const inked = (channel: number) => (rgb[from + channel]! + (row - under) * (rgb[from + channel - PRINT_TEXELS * 3]! - rgb[from + channel]!)) / 255;
       const i = ((face * PRINT_TEXELS + y) * PRINT_TEXELS + x) * 4;
       const u = (x + 0.5) / PRINT_TEXELS;
       const v = (y + 0.5) / PRINT_TEXELS;
-      texel.setRGB(rgb[from]! / 255, rgb[from + 1]! / 255, rgb[from + 2]! / 255, THREE.SRGBColorSpace);
+      texel.setRGB(inked(0), inked(1), inked(2), THREE.SRGBColorSpace);
       texel.setRGB(Math.min(1, (FACE_OVER_SKIN * texel.r) / skin.r), Math.min(1, (FACE_OVER_SKIN * texel.g) / skin.g), Math.min(1, (FACE_OVER_SKIN * texel.b) / skin.b));
       px.set([...texel.convertLinearToSRGB().toArray(), faceAlpha(u, v)].map((share) => Math.round(255 * share)), i);
     }
@@ -165,7 +200,7 @@ function paintFace(px: Uint8Array, face: number): void {
 
 function buildAtlas(): THREE.DataTexture {
   const px = new Uint8Array(PRINT_TEXELS * PRINT_TEXELS * PRINT_CELLS * 4);
-  for (let face = 0; face < FACES.length; face++) paintFace(px, face);
+  for (const name of Object.keys(FACE) as (keyof typeof FACE)[]) paintFace(px, name);
   paint(px, PRINT_CELL.BADGE, badge, SILVER);
   paint(px, PRINT_CELL.PATCH, patch, PATCH_BORDER);
   paint(px, PRINT_CELL.EMBLEM, emblem, STAR_WHITE);
@@ -190,11 +225,8 @@ export function printMap(): THREE.DataTexture {
 
 /** The face's relief (m, crest over hollow): brow ridges, eye sockets, the lips and the chin a few millimetres proud. */
 export const FACE_RELIEF = 0.005;
-/** The features' rows in a face cell's v: the eyes, the brows 4 texels over them, the nose's tip half way to the mouth, and the mouth. */
-const EYE_V = EYES_AT / FACE_SPAN;
-const BROW_V = EYE_V + 4 / FACE_TEXELS;
-const MOUTH_V = LIP_AT / FACE_SPAN;
-const NOSE_V = (EYE_V + MOUTH_V) / 2;
+/** The features' rows in a face cell's v. */
+const [EYE_V, BROW_V, NOSE_V, MOUTH_V] = [hisFace().eyes, hisFace().brows, hisFace().tip, hisFace().mouth].map((place) => printV(place.print)) as [number, number, number, number];
 
 /** A bump of `height` at (u0, v0) over radii (ru, rv) in the cell. */
 function bump(u: number, v: number, u0: number, v0: number, ru: number, rv: number, height: number): number {

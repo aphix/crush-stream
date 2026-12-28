@@ -155,7 +155,7 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */
   ventBelow?: number;
   ventBack?: boolean };
-/** A vertex's print (u, v, atlas cell, weight): the slot's face row is cell -1; weight 0 shows no print. */
+/** A vertex's print (u, v, atlas cell, weight): the slot's face row is cell -1, less the v a woman has there; weight 0 shows no print. */
 export const NO_PRINT = [0, 0, -1, 0] as const;
 
 /** `print`'s (u, v, cell, weight) at rest point (x, y, z). */

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { ankleShare, hairShare, HAND_LENGTH, hipShare, KNEE_HALF_BAND, neckShare, restFits, RIG_KNEE_Y } from "./dummy-fit.ts";
-import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, FACE_SPAN, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
+import { FACE_FRONT_FROM, FACE_FRONT_TO, FACE_HALF_WIDTH, headAt, measureFace, measureHead, printedAs, printV, RIM_AT } from "./dummy-head.ts";
 import { scalpHairline } from "./dummy-hair.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { BACK_FADE_WIDTH, BONES_ATTRIBUTE, BUILD, EVERY_BUILD, FLAGS_AT, HEAD, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LEFT_FOOT, LEFT_LEG, NO_PRINT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, smooth, TORSO, type Fit } from "./dummy-rig.ts";
@@ -35,11 +35,12 @@ const FOOT_TOP = 0.1;
  * anatomy on each. Neck skin begins where the neck's blend is done, all round: below it the shirt's neckline is the slot's
  * cut (front and back), so it follows the trapezius instead of cutting the mesh's rings in a zigzag. The face is the slot's
  * face print, projected flat from the front; the scalp under the hair has its place on that print too, at no weight, or the whole
- * picture would be squeezed into the triangles between skin and hair. A print weight under 0 is the forearm's share of a vertex:
- * where a cast or a bandage goes on.
+ * picture would be squeezed into the triangles between skin and hair. Her nose hangs lower than his, so her v is her own (in the
+ * cell's lane, `NO_PRINT`). A print weight under 0 is the forearm's share of a vertex: where a cast or a bandage goes on.
  */
 function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: number[] } {
   const head = measureHead(fit);
+  const herFace = measureFace(restFits().woman);
   const height = head.top - head.chin;
   const wrist = fit.fingertipY + HAND_LENGTH;
   const bones: number[] = [];
@@ -65,7 +66,7 @@ function paintBody(fit: Fit): { bones: number[]; roleKind: number[]; print: numb
       const [, halfDepth, middleZ] = headAt(head, y);
       const frontness = (z - middleZ) / halfDepth;
       if (y > head.chin + height * scalpHairline(detAtan2(Math.abs(x), z))) kind = y > head.chin + RIM_AT * height ? HAIR : LOCKS;
-      printed = [0.5 + x / (2 * FACE_HALF_WIDTH), (y - head.chin) / (FACE_SPAN * height), NO_PRINT[2], kind === SKIN ? smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness) : 0];
+      printed = [0.5 + x / (2 * FACE_HALF_WIDTH), printV(y), NO_PRINT[2] - printV(printedAs(herFace, y)), kind === SKIN ? smooth(FACE_FRONT_FROM, FACE_FRONT_TO, frontness) : 0];
     } else if (fit.shoulderWeight[i]! >= 1) printed = [0, 0, NO_PRINT[2], -fit.elbowWeight[i]!];
     roleKind.push(kind, EVERY_BUILD);
     print.push(...printed);
