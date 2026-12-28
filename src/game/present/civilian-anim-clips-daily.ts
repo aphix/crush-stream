@@ -229,13 +229,13 @@ const LEAD_CHILD: ClipSpec = {
     ...breath(),
   ],
 };
-/** Where the hand with the leash is (m, her frame: x to her left, y up, z ahead): the leash hangs from there (`LeashArt`). */
+/** Where the hand with the leash is (m, her frame: x out to her right, y up, z ahead): the leash hangs from there (`LeashArt`). Things are held in the other. */
 export const LEASH_HAND = { x: 0.24, y: 0.9, z: 0.26 } as const;
 /** Out with the dog: the leash hand low before her, a look down at the dog now and then. */
 const LEAD_DOG: ClipSpec = {
   blendIn: 0.5,
   blendOut: BLEND.gentle,
-  side: "left",
+  side: "right",
   stands: true,
   tracks: [
     hold(armPart(MAIN, "hand"), 1),

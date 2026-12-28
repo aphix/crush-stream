@@ -59,7 +59,7 @@ const STREET_EVENT_MOODS = [M.happy, M.sad, M.happy, M.busy, M.worried, M.proud,
 const BREAK_EVENT_CODE = { brokeOut: 104, jaywalkFined: 105 };
 const BREAK_EVENT_MOODS = [M.worried, M.annoyed];
 const P = OLD_PURPOSE;
-const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
+const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink, 35, 36, 37, 38, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.lift];
 const OLD_DEFAULT_HOURS = [null, null, null, [6, 15], [16, 3], [7, 23], [7, 22], [8, 21], null, null];
 const V = OLD_VENUE;
@@ -104,7 +104,7 @@ describe("given the spine's rows, the code maps the brain reads", () => {
 describe("given the spine's rows, the words and moods the look-at panel and the life log show", () => {
   it("when a walk's purpose is named, then its label, log line and mood are the hand-kept ones", () => {
     expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral", "a lift home for friends", "walking the dog", "looking for a stray dog", ...TENANT_PURPOSE_LABELS, ...STREET_PURPOSE_LABELS]), "purpose labels").toBeUndefined();
-    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a lift to", "walked the dog to", "went to feed a stray dog by", ...TENANT_PURPOSE_LOG_TEXT, ...STREET_PURPOSE_LOG_TEXT]), "purpose log lines").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a lift to", "walked the dog from", "went to feed a stray dog by", ...TENANT_PURPOSE_LOG_TEXT, ...STREET_PURPOSE_LOG_TEXT]), "purpose log lines").toBeUndefined();
     expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "purpose moods").toBeUndefined();
   });
 

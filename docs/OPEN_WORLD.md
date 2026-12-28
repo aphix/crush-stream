@@ -132,11 +132,14 @@ warned of a car or held as a physical body (`CivilianCrowd.isAnimal`); a car run
 knock (and its push) is logged and heard like a person's, the brain sends it "to hospital", and nobody calls it an ambulance. The
 cast's animals belong to nobody.
 
-**Dogs with a home, and strays** (`society-dogs.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
+**Dogs with a home, and strays** (`society-dogs.ts`, `society-dog-walks.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
 one table (`DogTable.ints`, a dog every 13 people and a stray every 45), which a tick that changed it sends whole in its answer, as litter is.
 - **A home.** The people fondest of animals (`ANIMAL_LOVE`) have one each at the city's start. Three hours after its last walk somebody of the household who is
-  home takes it round the block (`takeOut`; half the time to where a cat sits) if the whole round, there, a while there and back, is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), else round the corner, else not at all, nor while a counter stands empty for want of her (`isMissedAtWork`); and whoever is out with nothing to do goes home to one that has
-  been in for seven (`keepDogWalk`): about one and a half walks a day. On three walks in five it does its business: a person of any discipline
+  home takes it out (`takeOut`), if the whole round is over before whatever waits for her (`dueTick`: a shift, school, a child to fetch, a funeral, the night), nor while a counter stands empty for want of her
+  (`isMissedAtWork`); and whoever is out with nothing to do goes home to one that has been in for seven (`keepDogWalk`): about one walk a day.
+- **A walk** is one leg from her door to her door (`planRound`): there the shortest way, back another if one is not much longer, over two to six blocks (`BLOCKS`) by her fitness and the hour, by the nearest cat, through the park, or by the
+  corner that comes nearest to the length she likes; one block when it has waited long and she is short of time. A leg waits at `MAX_WAITS` lights at most, so no round has more crossings. By a post, a tree, a hydrant, a stray at rest or another dog on a leash she
+  stops and waits while it sniffs (`stopOnTheWay`: 3 to 10 s, at least 8 s apart), now and then with her phone out; about a tenth of the time. The purpose ends with the walk (`bringIn`): nobody walks a dog that is not with her. On three walks in five it does its business: a person of any discipline
   bends down and bags it, a careless one leaves it (`LITTER.mess`), for the sweepers.
 - **Strays** trot from corner to corner near where they are and rest there. Somebody fond of animals who passes one that is hungry crouches and holds out food
   (`meetSomebody`). It takes one person for its friend; after four meals out of her hand (`TRUSTS_AT`), at least three hours apart, it goes home with her if there is no dog yet, with a
@@ -965,7 +968,7 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | The engine's end: crowd, link, look-at, wall hook | `engine/engine-openworld.ts` (`OpenWorldDirector`, held by `CrashEngine`) |
 | Drawing | `present/civilian-art.ts`, `civilian-dress.ts`, `civilian-pose.ts`, `civilian-figure.ts` |
 | Cats and dogs | placed `ai/civilians/animal-spot.ts`; drawn `present/animal-art.ts`, `animal-figure.ts` |
-| Dogs with a home, strays, leashes | decided `ai/civilians/society-dogs.ts`, `dog-table.ts`; placed `dog-spot.ts`; drawn `present/animal-art.ts`, `leash-art.ts` |
+| Dogs with a home, strays, leashes | decided `ai/civilians/society-dogs.ts`, `society-dog-walks.ts`, `dog-table.ts`; placed `dog-spot.ts`; drawn `present/animal-art.ts`, `leash-art.ts` |
 | Small habits and phones | `ai/civilians/society-idle.ts`, `society-phone.ts`; clips `present/civilian-anim-clips-daily.ts` |
 | Trees and greenery: street trees, park trees, stoop plants | `world/openworld/openworld-{greenery,park-trees}.ts`, `present/street-trees.ts`, `DrawnPose` in `present/prop-tumble.ts` |
 | What a feed leaves in the street | rows `ai/civilians/feed-{shown,signs}.ts`, `SIGNS` in `resident-spine.ts`; drawn `present/feed-signs/` |

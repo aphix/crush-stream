@@ -417,7 +417,7 @@
   },
   {
     "name": "activity_leadDog",
-    "description": "out with a dog on a leash. Read by ai/civilians/society-activity.ts#readHand, ai/civilians/society-activity.ts#readOutdoor.",
+    "description": "out with a dog on a leash. Read by ai/civilians/society-activity.ts#readHand, ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2532,7 +2532,7 @@
   },
   {
     "name": "purpose_walkDog",
-    "description": "walking the dog: takes the dog out (ends standing outdoors, on foot). Launched by ai/civilians/society-dogs.ts#takeOut.",
+    "description": "walking the dog: takes the dog out (ends at a door, on foot). Launched by ai/civilians/society-dog-walks.ts#takeOut.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -14,7 +14,7 @@ import { DOG, NOBODY, ownerPlayer, STREET } from "./dog-table.ts";
 /** From its person's middle to its own (m): with a hand held out and the collar of a dog that strains away at the far end, the leash is 0.65 m longer. */
 const LEASH_M = 1.4;
 const LOST_A_METRE_UP = 0.35;
-/** On a leash it is this far (s) ahead of its person on their way, off it this far behind, and to their side by this much (m). */
+/** On a leash it is this far (s) ahead of its person on their way, off it this far behind, and to their right by this much (m), where the leash hand is. */
 const AHEAD_S = 0.9;
 const BEHIND_S = 1.1;
 const ASIDE_M = 0.38;
@@ -209,8 +209,8 @@ export class DogPlacing {
     if (isOnWay) {
       // On a door's own path there is room for one.
       const aside = people.onSpur[walker] === 1 ? 0 : ASIDE_M;
-      goalX[0] = pose.x + pose.dirZ * aside;
-      goalZ[0] = pose.z - pose.dirX * aside;
+      goalX[0] = pose.x - pose.dirZ * aside;
+      goalZ[0] = pose.z + pose.dirX * aside;
     } else {
       goalX[0] = place.doorX;
       goalZ[0] = place.doorZ;

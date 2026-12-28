@@ -35,7 +35,7 @@ import { NEEDS } from "../ai/civilians/resident-spine.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
-import { isDogWaiting } from "../ai/civilians/society-dogs.ts";
+import { isDogWaiting } from "../ai/civilians/society-dog-walks.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";

@@ -69,9 +69,9 @@ export class LeashArt {
     const cos = Math.cos(people.yaw[person]!);
     const ground = people.feetY[person]!;
     const before = LEASH_HAND.z - PALM.back;
-    const handX = people.x[person]! + (cos * LEASH_HAND.x + sin * before) * size;
+    const handX = people.x[person]! + (sin * before - cos * LEASH_HAND.x) * size;
     const handY = ground + (LEASH_HAND.y + PALM.over) * size;
-    const handZ = people.z[person]! + (cos * before - sin * LEASH_HAND.x) * size;
+    const handZ = people.z[person]! + (cos * before + sin * LEASH_HAND.x) * size;
     const ahead = this.necks[dog * NECK_FLOATS]!;
     const wayX = dogs.poses.x[dog]! + Math.sin(dogs.poses.yaw[dog]!) * ahead - handX;
     const wayY = this.necks[dog * NECK_FLOATS + 1]! - handY;

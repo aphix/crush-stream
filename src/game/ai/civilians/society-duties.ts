@@ -15,7 +15,7 @@ import { rideAlong } from "./society-cars.ts";
 import { crimeKindOf } from "./society-crime.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
-import { keepDogWalk } from "./society-dogs.ts";
+import { keepDogWalk } from "./society-dog-walks.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { releaseSeat } from "./society-seats.ts";
