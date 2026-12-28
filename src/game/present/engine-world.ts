@@ -328,6 +328,8 @@ export function courseDay(light: Daylight | null, sky?: string): Day {
 const OVERCAST = { gray: 0.85, sky: 0.3, sun: 0.92, hemi: 0.2, fill: 0.5, env: 0.35 } as const;
 /** What a thunderstorm takes besides. */
 const STORM_DARK = { sky: 0.38, sun: 0.04, hemi: 0.3, fill: 0.25, env: 0.3 } as const;
+/** The dome's overcast is the hour's gray whatever hangs under it: a thunderstorm veils it this much with the dark of its horizon (a share of fog). */
+const STORM_VEIL = 0.7;
 /** What a full flash of lightning adds to the sky's colour (linear), and to the light it sheds. */
 const FLASH_SKY = [0.5, 0.56, 0.72] as const;
 const FLASH_LIGHT = 3;
@@ -648,7 +650,7 @@ export class WorldStage {
   setWeather(now: Weather | null): void {
     this.weather = now;
     tellSky(this.sky, "setCover", now?.cover ?? 0);
-    tellSky(this.sky, "setFog", now?.fog ?? 0);
+    tellSky(this.sky, "setFog", now === null ? 0 : Math.max(now.fog, STORM_VEIL * now.storm));
     this.apply();
   }
 

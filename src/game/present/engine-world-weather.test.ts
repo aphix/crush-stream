@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { openWorldCourse } from "../world/openworld/openworld-course.ts";
+import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { newWeather, weatherAt, type WeatherChoice } from "../world/openworld/weather.ts";
 import { WorldStage } from "./engine-world.ts";
 
 const HOURS = [0, 6, 12, 18, 21] as const;
+const CITY = openWorldCourse(layOutLots()).environment!;
 
 /** The stage at `hour` of the open world's day under `choice`, and what its sky was told. */
 function lit(hour: number, choice: WeatherChoice) {
@@ -12,6 +15,7 @@ function lit(hour: number, choice: WeatherChoice) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0x000000, 0.001);
   const stage = new WorldStage(scene);
+  stage.look(CITY.light!, CITY.sky);
   const told = { cover: -1, fog: -1 };
   Object.assign(stage.sky, { setCover: (share: number) => void (told.cover = share), setFog: (share: number) => void (told.fog = share) });
   stage.setDayHour(hour);
@@ -45,7 +49,18 @@ describe("given the open world's light under its weather", () => {
     }
   });
 
-  // mutation: sed -i 's/^    tellSky(this.sky, "setFog", now?.fog ?? 0);/    void 0;/' src/game/present/engine-world.ts
+  // mutation: sed -i 's/ - STORM_DARK\[light\] \* this.weather.storm;/;/' src/game/present/engine-world.ts
+  it("when it storms, then at every hour the horizon is under six tenths as bright as in plain rain, and the dome is veiled in it; plain rain veils nothing", () => {
+    for (const hour of HOURS) {
+      const storm = lit(hour, "storm");
+      const rain = lit(hour, "rain");
+      expect(brightness(storm.sky), `the horizon at ${hour}`).toBeLessThan(0.6 * brightness(rain.sky));
+      expect(storm.told.fog, `the dome's veil at ${hour}`).toBeGreaterThan(0.5);
+      expect(rain.told.fog, `in rain at ${hour}`).toBe(0);
+    }
+  });
+
+  // mutation: sed -i 's/^    tellSky(this.sky, "setFog", .*/    void 0;/' src/game/present/engine-world.ts
   it("when the weather comes and goes, then the sky is told its clouds and its fog, and that both are gone", () => {
     const { stage, told } = lit(12, "fog");
     expect(told.fog, "fog over the sky").toBe(1);
