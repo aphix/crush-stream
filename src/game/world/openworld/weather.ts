@@ -1,0 +1,109 @@
+import { detCos } from "../../kernel/physics-core.js";
+import { clamp01 } from "../../kernel/scalar.ts";
+import { mix, unit } from "../scenery-field.ts";
+
+/** What the player may pick; a choice's place in the list is its code on the wire, so new ones go at the end. */
+export const WEATHER_CHOICES = ["auto", "clear", "rain", "storm", "fog"] as const;
+export type WeatherChoice = (typeof WEATHER_CHOICES)[number];
+
+/** Shares, 0 to 1. `cover`: clouds, overcast at 1; `wet`: the water on the ground; `cold`: 1 the coldest night of the coldest day (what falls then is still drawn as rain). */
+export type Weather = { rain: number; storm: number; fog: number; cover: number; wind: number; wet: number; cold: number };
+
+export function newWeather(): Weather {
+  return { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0, wet: 0, cold: 0 };
+}
+
+const HOUR = 60;
+const DAY = 24 * HOUR;
+/** Each stretch of this many game minutes has one bad spell or none, whole within it. */
+const STRETCH = 5 * HOUR;
+const SPELL_CHANCE = 0.8;
+const SHORTEST = 1 * HOUR;
+const LONGEST = 4 * HOUR;
+/** Short spells are commoner than long ones: the power their length is drawn with. */
+const LENGTH_SKEW = 1.4;
+/** A city opens a game day old: no cloud before noon of the first day anybody sees. */
+const CLEAR_UNTIL = DAY + DAY / 2;
+/** Fog comes to spells that start in these hours (game time), and seldom to others. */
+const FOG_HOURS = { from: 3 * HOUR, to: 8 * HOUR } as const;
+const FOG_CHANCE = { morning: 0.65, other: 0.03 } as const;
+const STORM_CHANCE = 0.12;
+/** Game minutes: rain comes on and stops, fog rolls in and lifts, clouds gather before the rain and break after it, the ground fills and dries. */
+const RAMP = { rain: 15, fog: 40, clouds: 30, fill: 12, dry: 80 } as const;
+/** The lightest rain of a spell that is no storm, and what the heaviest has over it. */
+const RAIN = { least: 0.35, more: 0.45 } as const;
+const COVER = { rain: 0.85, storm: 1, fog: 0.6 } as const;
+const WIND = { calm: 0.1, breeze: 0.25, rain: 0.4, storm: 0.85, turns: 3 * HOUR } as const;
+/** How cold it is by the day (drawn) and by the hour, coldest at `at`. */
+const COLD = { base: 0.3, day: 0.5, night: 0.2, at: 5 * HOUR } as const;
+const SALT = { spell: 0x3c6ef372, wind: 0x510e527f, cold: 0x1f83d9ab } as const;
+const DRAW = { any: 1, lasts: 2, starts: 3, kind: 4, heavy: 5 } as const;
+
+const FORCED: Record<Exclude<WeatherChoice, "auto">, Omit<Weather, "cold">> = {
+  clear: { rain: 0, storm: 0, fog: 0, cover: 0, wind: 0.15, wet: 0 },
+  rain: { rain: 0.65, storm: 0, fog: 0, cover: COVER.rain, wind: WIND.rain, wet: 1 },
+  storm: { rain: 1, storm: 1, fog: 0, cover: COVER.storm, wind: WIND.storm, wet: 1 },
+  fog: { rain: 0, storm: 0, fog: 1, cover: COVER.fog, wind: 0.05, wet: 0 },
+};
+
+function smooth(share: number): number {
+  const t = clamp01(share);
+  return t * t * (3 - 2 * t);
+}
+
+/** A value drawn afresh every `each` minutes, smooth between the draws. */
+function wander(seed: number, minute: number, each: number): number {
+  const at = Math.floor(minute / each);
+  const from = unit(mix(seed, at));
+  return from + (unit(mix(seed, at + 1)) - from) * smooth(minute / each - at);
+}
+
+/** Raises `out` to what the spell of stretch `stretch`, if it has one, brings at `minute`. */
+function addSpell(seed: number, stretch: number, minute: number, out: Weather): void {
+  const key = mix(seed ^ SALT.spell, stretch);
+  const lasts = SHORTEST + (LONGEST - SHORTEST) * unit(mix(key, DRAW.lasts)) ** LENGTH_SKEW;
+  const starts = stretch * STRETCH + (STRETCH - lasts) * unit(mix(key, DRAW.starts));
+  if (unit(mix(key, DRAW.any)) >= SPELL_CHANCE || starts - RAMP.clouds < CLEAR_UNTIL) return;
+  const since = minute - starts;
+  const left = lasts - since;
+  const kind = unit(mix(key, DRAW.kind));
+  const startsAt = starts % DAY;
+  if (kind < (startsAt >= FOG_HOURS.from && startsAt < FOG_HOURS.to ? FOG_CHANCE.morning : FOG_CHANCE.other)) {
+    const thick = smooth(since / RAMP.fog) * smooth(left / RAMP.fog);
+    out.fog = Math.max(out.fog, thick);
+    out.cover = Math.max(out.cover, COVER.fog * thick);
+    return;
+  }
+  const isStorm = kind > 1 - STORM_CHANCE;
+  const falling = smooth(since / RAMP.rain) * smooth(left / RAMP.rain);
+  const clouds = smooth(1 + since / RAMP.clouds) * smooth(1 + left / RAMP.clouds);
+  out.rain = Math.max(out.rain, falling * (isStorm ? 1 : RAIN.least + RAIN.more * unit(mix(key, DRAW.heavy))));
+  if (isStorm) out.storm = Math.max(out.storm, falling);
+  out.cover = Math.max(out.cover, clouds * (isStorm ? COVER.storm : COVER.rain));
+  out.wind = Math.max(out.wind, clouds * (isStorm ? WIND.storm : WIND.rain));
+  out.wet = Math.max(out.wet, smooth(since / RAMP.fill) * smooth(1 + left / RAMP.dry));
+}
+
+/**
+ * `out` = the weather of the city of `seed` at `minute`, game minutes since midnight of its first day: a function of these alone, so every machine in a room has the same with nothing sent.
+ * A `choice` other than auto holds that weather whatever the clock says.
+ */
+export function weatherAt(seed: number, minute: number, choice: WeatherChoice, out: Weather): Weather {
+  const night = 0.5 + 0.5 * detCos((2 * Math.PI * (minute - COLD.at)) / DAY);
+  out.cold = clamp01(COLD.base + COLD.day * (2 * wander(seed ^ SALT.cold, minute, DAY) - 1) + COLD.night * night);
+  if (choice !== "auto") {
+    const { rain, storm, fog, cover, wind, wet } = FORCED[choice];
+    out.rain = rain;
+    out.storm = storm;
+    out.fog = fog;
+    out.cover = cover;
+    out.wind = wind;
+    out.wet = wet;
+    return out;
+  }
+  out.rain = out.storm = out.fog = out.cover = out.wet = 0;
+  out.wind = WIND.calm + WIND.breeze * wander(seed ^ SALT.wind, minute, WIND.turns);
+  const stretch = Math.floor(minute / STRETCH);
+  for (let near = stretch - 1; near <= stretch + 1; near++) addSpell(seed, near, minute, out);
+  return out;
+}
