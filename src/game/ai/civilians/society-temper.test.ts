@@ -44,7 +44,7 @@ function fightsWithABystander(count: number, { map, door, seat, elsewhere }: Sce
     const bystanders = stageByTrait(state, cast.tick, elsewhere, TRAIT.aggression).filter((other) => other !== resident && other !== neighbour);
     const bystander = bystanders[at % bystanders.length]!;
     const tick = cast.tick + at * APART;
-    for (const person of [resident, neighbour]) stageResident(state, person, { place: DOOR, home: ELSEWHERE, tick, nextDecision: tick + STAY, purpose: PURPOSE.loiter });
+    for (const person of [resident, neighbour]) stageResident(state, person, { place: door, home: elsewhere, tick, nextDecision: tick + STAY, purpose: PURPOSE.loiter });
     stageResident(state, bystander, { place: seat, tick, nextDecision: tick + STAY, purpose: PURPOSE.stoopSit });
     queueEvents(state, tick, [EVENT_KIND.fight, neighbour, tick / DECISION_HZ, EVENT_KIND.alongside, resident, tick / DECISION_HZ]);
     applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
