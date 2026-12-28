@@ -117,6 +117,9 @@ export const PURPOSES = {
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
   schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
   funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
+  // IdleLife
+  walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#takeOut"] },
+  seekStray: { about: "goes to feed the stray dog that is getting to know her", label: "looking for a stray dog", log: "went to feed a stray dog by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#goToStray"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -172,6 +175,9 @@ export const ACTIVITIES = {
   howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${ACTS}readStreetAct`] },
   hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${ACTS}readStreetAct`] },
   wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  // IdleLife
+  feedDog: { about: "crouching to hold out food to a stray", words: "feeding a stray", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${READ}readOutdoor`] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -304,6 +310,10 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // IdleLife
+  fedStray: { about: "fed a stray dog", mood: M.happy, stress: -0.05 },
+  tookInDog: { about: "took a stray dog home for good", mood: M.happy, stress: -0.2 },
+  tookOverDog: { about: "looks after the dog somebody of the household left behind", mood: M.busy },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */

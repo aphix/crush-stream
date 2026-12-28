@@ -41,6 +41,9 @@ export type CrowdPoses = {
   lying: Uint8Array;
 };
 
+/** What the drawing of an animal reads: the crowd's own rows have it, and the dogs that are no residents. */
+export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock">;
+
 /** Whether row `row` is a child: no car, fist, bullet or hook of the game ever meets one, and none is given a body in the ragdolls' world, whose dummies are grown-ups. */
 export function isSmall(poses: Pick<CrowdPoses, "age">, row: number): boolean {
   return poses.age[row]! < TEEN_AGE;

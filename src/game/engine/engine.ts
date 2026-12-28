@@ -827,8 +827,8 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         return art;
       },
-      makeAnimals: (capacity) => {
-        const animals = new AnimalArt(capacity);
+      makeAnimals: (residents, dogs) => {
+        const animals = new AnimalArt(residents, dogs);
         this.scene.add(animals.group);
         this.queueWarm();
         return animals;

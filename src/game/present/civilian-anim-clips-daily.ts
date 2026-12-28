@@ -151,6 +151,24 @@ const LEAD_CHILD: ClipSpec = {
     ...breath(),
   ],
 };
+/** Where the hand with the leash is (m, her frame: out to her left, up, ahead): the leash hangs from there (`LeashArt`). */
+export const LEASH_HAND = { out: 0.24, up: 0.9, ahead: 0.26 } as const;
+/** Out with the dog: the leash hand low before her, a look down at the dog now and then. */
+const LEAD_DOG: ClipSpec = {
+  blendIn: 0.5,
+  blendOut: BLEND.gentle,
+  side: "left",
+  stands: true,
+  tracks: [
+    hold(armPart(MAIN, "hand"), 1),
+    hold(armPart(MAIN, "handOut"), LEASH_HAND.out),
+    hold(armPart(MAIN, "handY"), LEASH_HAND.up),
+    hold(armPart(MAIN, "handZ"), LEASH_HAND.ahead),
+    loop(CHANNEL.headPitch, 9, 0, 0, 5, 0, 5.8, 0.28, 7.4, 0.28, 8.2, 0, 9, 0),
+    loop(CHANNEL.headYaw, 9, 0, 0, 5, 0, 5.8, 0.3, 7.4, 0.3, 8.2, 0, 9, 0),
+    ...breath(),
+  ],
+};
 /** The child: that hand up in the grown-up's, a look up now and then. The figures are a child's 0.6 of a grown-up tall. */
 const HAND_UP: ArmPose = [0.25, 0.17, 0.99, -2.53];
 const LED_BY_HAND: ClipSpec = {
@@ -424,4 +442,5 @@ export const DAILY_CLIPS = {
   howl: HOWL,
   hugPost: HUG_POST,
   wearBin: WEAR_BIN,
+  leadDog: LEAD_DOG,
 } as const satisfies Readonly<Partial<Record<ActivityName, ClipSpec>>>;

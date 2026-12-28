@@ -146,7 +146,7 @@ type CrowdArt = {
 type AnimalDrawing = {
   /** The stoops the animals' paws stand on beside the ground. */
   stoops: Stoops | null;
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void;
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: CivilianCrowd["dogs"]): void;
   knocked(strike: FigureStrike, look: number): void;
   petted(resident: number, seconds: number, x: number, z: number, liked: boolean): void;
   dispose(): void;
@@ -244,7 +244,7 @@ export type OpenWorldPorts = {
   hookWallHits(listener: (closing: number, x: number, z: number) => void): () => void;
   makeArt(capacity: number): CrowdArt;
   /** The crowd's cats and dogs drawn; absent: they walk unseen (a harness without art). */
-  makeAnimals?(capacity: number): AnimalDrawing;
+  makeAnimals?(residents: number, dogs: number): AnimalDrawing;
   /** The prams and the graveyard's stones (`LifeArt`); a host without them draws none. */
   makeLife?(capacity: number, places: readonly Place[]): LifeDrawing;
   /** The Track debug button is on: every place's name is printed on its building. */
@@ -853,7 +853,7 @@ export class OpenWorldDirector {
     if (this.players !== null && this.playersArt !== null) this.standInOwn(this.players, this.playersArt);
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
-    this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
+    this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
@@ -1535,7 +1535,7 @@ export class OpenWorldDirector {
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
     this.art = this.ports.makeArt(this.crowd.poses.count);
-    this.animals = this.ports.makeAnimals?.(this.crowd.poses.count) ?? null;
+    this.animals = this.ports.makeAnimals?.(this.crowd.poses.count, this.crowd.dogs.poses.count) ?? null;
     this.life = this.ports.makeLife?.(this.crowd.poses.count, map.places) ?? null;
     this.punches = new Uint8Array(this.crowd.poses.count);
     this.punchedAt = new Float64Array(this.crowd.poses.count).fill(-Infinity);

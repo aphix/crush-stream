@@ -8,6 +8,9 @@ export const TRAIT = { neuroticism: 0, aggression: 1, sociability: 2, discipline
 /** The builds people come back to without the food, the walking or the lifting that moves them, drawn like the traits. */
 export const FRAME = { weight: 6, strength: 7, fitness: 8 } as const;
 
+/** How fond of animals she is: apart from `TRAIT`, whose rows are what people say of each other. */
+export const ANIMAL_LOVE = 9;
+
 /** Odd multipliers that scramble the look's who-hash, one number a trait, so that being jumpy goes with nothing else read from the look (dress, face, skin). */
 const TRAIT_SALT = 0x6a09e667;
 const SCRAMBLE_FIRST = 0x85ebca6b;

@@ -551,6 +551,7 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   carOut: CAR_OUT,
   phoneCall: PHONE_CALL,
   kneel: KNEEL,
+  feedDog: KNEEL,
   recoil: RECOIL,
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,

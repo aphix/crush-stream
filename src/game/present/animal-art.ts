@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
 import { CAT_COAT, DOG_COAT, DOWNED_LIFE_SECONDS, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
@@ -9,6 +10,7 @@ import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, POSE_FLOATS, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
+import { LeashArt } from "./leash-art.ts";
 import { HIDE_GRACE } from "./openworld-sight.ts";
 
 const FAR_DRAW_SQUARED = FAR_DRAW * FAR_DRAW;
@@ -22,8 +24,8 @@ const POSTURE_TAU = 0.4;
 const HEAD_TURN = 1;
 const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPECIES.dog]: 0.7 };
 const TAIL_HZ: Readonly<Record<number, number>> = { [SPECIES.cat]: 1, [SPECIES.dog]: 3 };
-/** Figures per species at once: the cast has five cats and a dog; room for a city that keeps more. */
-const ANIMAL_SLOTS = 16;
+/** Figures per species at once: a city of 300 has some thirty dogs, most of them indoors. */
+const ANIMAL_SLOTS = 24;
 /** Animals run down at once, lying where they were struck. */
 const DOWNED_SLOTS = 4;
 /** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
@@ -110,6 +112,7 @@ type Kind = { species: number; figures: AnimalFigures; coats: Float32Array; coat
 export class AnimalArt {
   readonly group = new THREE.Group();
   private readonly kinds: readonly Kind[];
+  private readonly leashes = new LeashArt();
   private readonly unseenSeconds: Float32Array;
   private readonly sit: Float32Array;
   private readonly lie: Float32Array;
@@ -127,6 +130,11 @@ export class AnimalArt {
   private readonly tailShare: Float32Array;
   private downedNext = 0;
   private clock = 0;
+  /** How many of the per-animal rows are residents'; the dogs' come after them. */
+  private readonly residents: number;
+  /** Where this frame is seen from: fields, so `drawRows` is passed no boxed number. */
+  private eyeX = 0;
+  private eyeZ = 0;
   /** This frame's share of the way a posture eases (`POSTURE_TAU`): a field, so `easePosture` is passed no boxed number. */
   private ease = 0;
   /** This frame's share of the way the body follows its paws' ground (`GROUND_TAU`). */
@@ -148,14 +156,17 @@ export class AnimalArt {
   /** The stoops the animals' paws stand on beside the ground (`Stoops.liftFeet`, as the people's feet read them); null where the map has none. */
   stoops: Stoops | null = null;
 
-  /** For a crowd of `capacity` residents. */
-  constructor(capacity: number) {
+  /** For a crowd of `residents` and `dogs` that are none. */
+  constructor(residents: number, dogs = 0) {
+    const capacity = residents + dogs;
+    this.residents = residents;
     this.group.name = "openworld-animals";
     this.kinds = [
       { species: SPECIES.cat, figures: animalFigures(SPECIES.cat, ANIMAL_SLOTS + DOWNED_SLOTS), coats: linearCoats(CAT_COATS), coatCount: Object.keys(CAT_COAT).length, drawn: 0 },
       { species: SPECIES.dog, figures: animalFigures(SPECIES.dog, ANIMAL_SLOTS + DOWNED_SLOTS), coats: linearCoats(DOG_COATS), coatCount: Object.keys(DOG_COAT).length, drawn: 0 },
     ];
     for (const kind of this.kinds) this.group.add(kind.figures.mesh);
+    this.group.add(this.leashes.mesh);
     this.unseenSeconds = new Float32Array(capacity).fill(HIDE_GRACE);
     this.bodyState = new Float32Array(capacity * LIFT_FLOATS).fill(NaN);
     this.lookLeft = new Float32Array(capacity);
@@ -197,8 +208,10 @@ export class AnimalArt {
     this.petLiked[resident] = liked ? 1 : 0;
   }
 
-  /** A frame: the animals of `poses` drawn as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last. */
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
+  /** A frame: the animals of `poses` and the `dogs` drawn as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last. */
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: DogPlacing | null = null): void {
+    this.eyeX = eyeX;
+    this.eyeZ = eyeZ;
     this.clock += wallDt;
     this.ease = 1 - Math.exp(-wallDt / POSTURE_TAU);
     this.frameSeconds = wallDt;
@@ -208,49 +221,59 @@ export class AnimalArt {
       this.cacheStoops = this.stoops;
     }
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
-    const count = Math.min(poses.count, this.unseenSeconds.length);
-    const probe = sight.probe;
-    probe.radius = SIGHT_RADIUS;
-    for (let resident = 0; resident < count; resident++) {
-      const species = poses.look[resident]! >>> LOOK.speciesShift;
-      const dx = poses.x[resident]! - eyeX;
-      const dz = poses.z[resident]! - eyeZ;
-      if (poses.shown[resident] === 0 || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
+    sight.probe.radius = SIGHT_RADIUS;
+    this.drawRows(poses, 0, Math.min(poses.count, this.residents), sight);
+    if (dogs !== null) {
+      this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
+      this.leashes.update(poses, dogs);
+    }
+    this.drawDowned();
+    for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
+  }
+
+  /** The first `count` rows of `poses`, whose per-animal state starts at `first`. */
+  private drawRows(poses: AnimalPoses, first: number, count: number, sight: CrowdSight): void {
+    const { probe } = sight;
+    for (let row = 0; row < count; row++) {
+      const resident = first + row;
+      const species = poses.look[row]! >>> LOOK.speciesShift;
+      const dx = poses.x[row]! - this.eyeX;
+      const dz = poses.z[row]! - this.eyeZ;
+      if (poses.shown[row] === 0 || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
         this.unseenSeconds[resident] = HIDE_GRACE;
         this.bodyState.fill(NaN, resident * LIFT_FLOATS, (resident + 1) * LIFT_FLOATS);
         this.lookLeft[resident] = 0;
         this.cacheOn[resident] = 0;
         continue;
       }
-      probe.x = poses.x[resident]!;
-      probe.z = poses.z[resident]!;
-      const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + wallDt);
+      probe.x = poses.x[row]!;
+      probe.z = poses.z[row]!;
+      const unseen = sight.seenAtProbe() ? 0 : Math.min(HIDE_GRACE, this.unseenSeconds[resident]! + this.frameSeconds);
       this.unseenSeconds[resident] = unseen;
       if (unseen >= HIDE_GRACE) continue;
-      this.easePosture(poses, resident, species);
-      this.easeTurns(poses, resident, species);
+      this.easePosture(poses, row, resident, species);
+      this.easeTurns(poses, row, resident, species);
       const kind = this.kindOf(species);
       if (kind.drawn >= ANIMAL_SLOTS) continue;
       const shape = ANIMAL_SHAPES[species]!;
-      PLACE[AT.x] = poses.x[resident]!;
+      PLACE[AT.x] = poses.x[row]!;
       // The origin stays at the street: the stoop and the ground are read under each paw (`standOn`), so the body follows them over a stride, not over a riser's ease (`Stoops`, for people).
       PLACE[AT.y] = FEET_Y;
-      PLACE[AT.z] = poses.z[resident]!;
-      PLACE[AT.yaw] = poses.yaw[resident]!;
-      PLACE[AT.phase] = (poses.stride[resident]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
-      PLACE[AT.gait] = Math.min(1, poses.speed[resident]! / SPECIES_SPEED[species]!);
-      PLACE[AT.speed] = poses.speed[resident]!;
+      PLACE[AT.z] = poses.z[row]!;
+      PLACE[AT.yaw] = poses.yaw[row]!;
+      PLACE[AT.phase] = (poses.stride[row]! / STRIDE_RADIANS_PER_METRE) * ((2 * Math.PI) / shape.stride);
+      PLACE[AT.gait] = Math.min(1, poses.speed[row]! / SPECIES_SPEED[species]!);
+      PLACE[AT.speed] = poses.speed[row]!;
       PLACE[AT.sit] = this.sit[resident]!;
       PLACE[AT.lie] = this.lie[resident]!;
       this.drawStance(shape, resident);
-      this.write(kind, (poses.look[resident]! & LOOK.hashMask) % kind.coatCount, false);
+      this.write(kind, (poses.look[row]! & LOOK.hashMask) % kind.coatCount, false);
     }
-    this.drawDowned();
-    for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
   }
 
   dispose(): void {
     this.group.removeFromParent();
+    this.leashes.dispose();
     for (const kind of this.kinds) {
       kind.figures.mesh.geometry.dispose();
       kind.figures.mesh.material.dispose();
@@ -263,15 +286,15 @@ export class AnimalArt {
   }
 
   /** `TURNS` for resident `resident`: its head toward whoever pets it (away, when it does not like it) and its tail's swing, eased in and out. */
-  private easeTurns(poses: CrowdPoses, resident: number, species: number): void {
+  private easeTurns(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const liked = this.petLiked[resident] === 1;
     let turn = 0;
     if (petted) {
-      const sin = Math.sin(poses.yaw[resident]!);
-      const cos = Math.cos(poses.yaw[resident]!);
-      const dx = this.petX[resident]! - poses.x[resident]!;
-      const dz = this.petZ[resident]! - poses.z[resident]!;
+      const sin = Math.sin(poses.yaw[row]!);
+      const cos = Math.cos(poses.yaw[row]!);
+      const dx = this.petX[resident]! - poses.x[row]!;
+      const dz = this.petZ[resident]! - poses.z[row]!;
       const across = dx * cos - dz * sin;
       turn = liked ? Math.max(-HEAD_TURN, Math.min(HEAD_TURN, Math.atan2(across, dx * sin + dz * cos))) : across > 0 ? -HEAD_TURN : HEAD_TURN;
     }
@@ -282,11 +305,11 @@ export class AnimalArt {
   }
 
   /** Still: sitting, then after `LIE_AFTER_SECONDS` of rest (the crowd's `activityClock`) lying, unless a hand is on it, which it sits up for twice as fast; moving: standing. Eased toward it. */
-  private easePosture(poses: CrowdPoses, resident: number, species: number): void {
+  private easePosture(poses: AnimalPoses, row: number, resident: number, species: number): void {
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? this.ease * (2 - this.ease) : this.ease;
-    const still = poses.speed[resident]! < STILL_SPEED;
-    const lying = still && !petted && poses.activityClock[resident]! >= LIE_AFTER_SECONDS[species]!;
+    const still = poses.speed[row]! < STILL_SPEED;
+    const lying = still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!;
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;
   }

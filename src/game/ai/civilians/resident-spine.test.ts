@@ -35,8 +35,12 @@ const LIFE_PURPOSE = { school: 40, schoolRun: 41, funeral: 42 };
 const LIFE_EVENT_CODE = { expecting: 70, startedSchool: 71, leftSchool: 72, leftHome: 73, takenIn: 74 };
 const LIFE_EVENT_MOODS = [M.happy, M.proud, M.proud, M.proud, M.sad];
 const LIFE_VENUE = { school: 10, graveyard: 11 };
+// The dogs' rows, added after those.
+const DOG_EVENT_CODE = { fedStray: 75, tookInDog: 76, tookOverDog: 77 };
+const DOG_EVENT_MOODS = [M.happy, M.happy, M.busy];
+const DOG_PURPOSE = { walkDog: 43, seekStray: 44 };
 const P = OLD_PURPOSE;
-const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral];
+const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink];
 const OLD_DEFAULT_HOURS = [null, null, null, [6, 15], [16, 3], [7, 23], [7, 22], [8, 21], null, null];
 const V = OLD_VENUE;
@@ -60,14 +64,14 @@ function entriesOf(map: Readonly<Record<string, number>>): string[] {
 
 const codeCases = [
   { it: "when the need codes are derived, then they are the hand-kept ones", derived: "NEED", expected: OLD_NEED },
-  { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: { ...OLD_PURPOSE, stormOut: 32, partFight: 33, sweep: 34, meetUp: 35, nightOut: 36, mealOut: 37, homeward: 38, race: 39, ...LIFE_PURPOSE } },
+  { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: { ...OLD_PURPOSE, stormOut: 32, partFight: 33, sweep: 34, meetUp: 35, nightOut: 36, mealOut: 37, homeward: 38, race: 39, ...LIFE_PURPOSE, ...DOG_PURPOSE } },
   { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18, serviceCar: 19, serviceOut: 20, litterDown: 21, litterUp: 22, spotX: 23, spotZ: 24, sentHome: 25, antics: 26 } },
   { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: OLD_CRIME_KIND },
-  { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23, asleep: 24, mourn: 25, leadChild: 26, ledByHand: 27, pushPram: 28, pickUp: 29, tossLitter: 30, stagger: 31, dance: 32, cheers: 33, sweep: 34, sing: 35, howl: 36, hugPost: 37, wearBin: 38 } },
+  { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23, asleep: 24, mourn: 25, leadChild: 26, ledByHand: 27, pushPram: 28, pickUp: 29, tossLitter: 30, stagger: 31, dance: 32, cheers: 33, sweep: 34, sing: 35, howl: 36, hugPost: 37, wearBin: 38, feedDog: 39, leadDog: 40 } },
   { it: "when the mood codes are derived, then they are the hand-kept ones", derived: "MOOD", expected: OLD_MOOD },
   { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE } },
-  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE } },
-  { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6, asleep: 0, mourn: 0, leadChild: 0, ledByHand: 0, pushPram: 0, pickUp: 1.6, tossLitter: 1.3, stagger: 0, dance: 0, cheers: 2.8, sweep: 0, sing: 0, howl: 0, hugPost: 0, wearBin: 0 } },
+  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ...DOG_EVENT_CODE } },
+  { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6, asleep: 0, mourn: 0, leadChild: 0, ledByHand: 0, pushPram: 0, pickUp: 1.6, tossLitter: 1.3, stagger: 0, dance: 0, cheers: 2.8, sweep: 0, sing: 0, howl: 0, hugPost: 0, wearBin: 0, feedDog: 0, leadDog: 0 } },
 ] as const;
 
 describe("given the spine's rows, the code maps the brain reads", () => {
@@ -80,9 +84,9 @@ describe("given the spine's rows, the code maps the brain reads", () => {
 
 describe("given the spine's rows, the words and moods the look-at panel and the life log show", () => {
   it("when a walk's purpose is named, then its label, log line and mood are the hand-kept ones", () => {
-    expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral"]), "purpose labels").toBeUndefined();
-    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in"]), "purpose log lines").toBeUndefined();
-    expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad]), "purpose moods").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral", "walking the dog", "looking for a stray dog"]), "purpose labels").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "walked the dog to", "went to feed a stray dog by"]), "purpose log lines").toBeUndefined();
+    expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, -1, -1]), "purpose moods").toBeUndefined();
   });
 
   it("when a mood is worded or a pressing need colours it, then the words and need moods are the hand-kept ones", () => {
@@ -91,15 +95,15 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
   });
 
   it("when an event or a walk colours a mood, then each code leaves the hand-kept mood and walks start after the last event", () => {
-    expect(VISIT_BASE, "first walk code").toBe(75);
-    const moods = Array.from({ length: VISIT_BASE + OLD_PURPOSE_MOODS.length + 11 }, (_, code) => moodOfCode(code));
+    expect(VISIT_BASE, "first walk code").toBe(78);
+    const moods = Array.from({ length: VISIT_BASE + OLD_PURPOSE_MOODS.length + 13 }, (_, code) => moodOfCode(code));
     const nights = NIGHT_LINES.map(([, mood]) => mood);
-    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad]), "mood of each life log code").toBeUndefined();
+    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, ...DOG_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, -1, -1]), "mood of each life log code").toBeUndefined();
   });
 
   it("when an activity is worded for the bubble, then each code reads the hand-kept words", () => {
     const words = Array.from({ length: PROBE_CODES }, (_, code) => activityLine(code));
-    const ofDailyLife = ["asleep", "paying respects", "out with a child", "holding a grown-up's hand", "pushing a pram", "picking something up", "using a bin", "reeling", "dancing", "raising a glass", "sweeping up", "singing", "howling at the moon", "hugging a post", "wearing a bin"];
+    const ofDailyLife = ["asleep", "paying respects", "out with a child", "holding a grown-up's hand", "pushing a pram", "picking something up", "using a bin", "reeling", "dancing", "raising a glass", "sweeping up", "singing", "howling at the moon", "hugging a post", "wearing a bin", "feeding a stray", "walking the dog"];
     const expected = [...OLD_ACTIVITY_WORDS, "getting into a patrol car", "getting out of a patrol car", ...ofDailyLife];
     expect(firstMismatch(words, Array.from({ length: PROBE_CODES }, (_, code) => expected[code] ?? null)), "activity words by code").toBeUndefined();
   });

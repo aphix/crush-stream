@@ -432,7 +432,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
     return;
   }
   const talking = companion >= 0 && (purpose === PURPOSE.stoopTalk || purpose === PURPOSE.argue || purpose === PURPOSE.stoopSit || purpose === PURPOSE.partFight || purpose === PURPOSE.meetUp || purpose === PURPOSE.race);
-  out.code = talking ? ACTIVITY.talk : ACTIVITY.idle;
+  out.code = purpose === PURPOSE.walkDog ? ACTIVITY.leadDog : talking ? ACTIVITY.talk : ACTIVITY.idle;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
 }
@@ -671,7 +671,8 @@ function readHand(state: CityState, resident: number, out: ActivityReading): voi
   } else if (minder !== NO_PLACE && walkTogether(state, minder, resident)) {
     out.code = ACTIVITY.ledByHand;
     out.partner = minder;
-  } else return;
+  } else if (intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.walkDog) out.code = ACTIVITY.leadDog;
+  else return;
   out.sinceSeconds = scratch.clock - intAt(state, resident, RESIDENT_INT.departTick) / DECISION_HZ;
   out.leftSeconds = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - scratch.clock;
 }

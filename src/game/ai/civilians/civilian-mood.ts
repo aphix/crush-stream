@@ -36,6 +36,7 @@ import {
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
+import { dogName } from "./dog-table.ts";
 import { signLines } from "./feed-signs.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
@@ -149,6 +150,9 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.leftSchool: return "finished school";
     case EVENT_CODE.leftHome: return `moved out of the parents' home to ${place()}`;
     case EVENT_CODE.takenIn: return `was taken in by ${packedNameText(subject)}`;
+    case EVENT_CODE.fedStray: return `fed a stray dog outside ${place()}`;
+    case EVENT_CODE.tookInDog: return `took in a stray and called it ${dogName(subject)}`;
+    case EVENT_CODE.tookOverDog: return `looks after ${dogName(subject)} from now on`;
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
     case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;

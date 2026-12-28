@@ -26,6 +26,7 @@ import type { MapIndex } from "./civilian-map-index.ts";
 import { moodHold, packName } from "./civilian-names.ts";
 import { castHomesOf, newAppointmentSlot, type ResolvedMember } from "./civilian-story.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
+import { DogTable } from "./dog-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
@@ -114,6 +115,7 @@ export class CityState {
   /** The engine's: the crowd second the bus was last seen standing at each stop, so nobody is drawn getting on one that has not come. Null in the brain, whose bus is on time. */
   busSeen: Float64Array | null = null;
   readonly litter: LitterTable;
+  readonly dogs: DogTable;
   /** The reaction steps one alarm has given out (1: taken), so that no two people react on one. */
   readonly alarmSlots: Uint8Array;
   readonly scratchNeeds: Float32Array;
@@ -129,12 +131,14 @@ export class CityState {
   /** Set only while a decision is replayed for the debug view: the candidates are noted here. */
   weighing: Weighing | null = null;
 
-  constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number) {
+  /** `people`: how many the city begins with, which says how many dogs it has. */
+  constructor(seed: number, map: OpenWorldMap, index: MapIndex, cast: readonly ResolvedMember[], startHour: number, startWeekday: number, capacity: number, people: number) {
     this.seed = seed;
     this.map = map;
     this.index = index;
     this.venues = buildVenueIndex(map);
     this.litter = new LitterTable(map.bins ?? new Float32Array(0), map.benches ?? new Float32Array(0));
+    this.dogs = new DogTable(people, cast.length);
     this.seatOwner = new Int32Array(this.venues.seatTotal).fill(NO_PLACE);
     this.cast = cast;
     this.castHomes = castHomesOf(cast);

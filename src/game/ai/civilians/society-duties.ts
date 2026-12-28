@@ -13,6 +13,7 @@ import { isAsleep } from "./society-awake.ts";
 import { clearDriveLeg } from "./society-cars.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
+import { keepDogWalk } from "./society-dogs.ts";
 import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolOutTick } from "./society-school.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -224,7 +225,7 @@ function attendFuneral(state: CityState, resident: number, tick: number, current
 function keepDuty(state: CityState, resident: number, tick: number, current: number): boolean {
   if (attendFuneral(state, resident, tick, current)) return true;
   if (ageOf(state, resident, dayOf(tick, state.startHour)) < ALONE_AGE) minorDay(state, resident, tick, current);
-  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current)) {
+  else if (!takeChargeHome(state, resident, tick, current) && !goToSchool(state, resident, tick, current) && !fetchFromSchool(state, resident, tick, current) && !keepDogWalk(state, resident, tick, current)) {
     const morning = schoolMorningTicks(state, resident, tick, current);
     if (morning <= 0) return false;
     stayPut(state, resident, tick, current, morning, NEED.rest);

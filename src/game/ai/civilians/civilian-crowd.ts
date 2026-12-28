@@ -42,6 +42,7 @@ import { buildingAt, nearestNode } from "./crowd-places.ts";
 import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
+import { DogPlacing } from "./dog-spot.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
@@ -68,6 +69,7 @@ export class CivilianCrowd {
   activityReader: typeof readActivity = readActivity;
   /** Who is in danger of a car and who is down awaiting an ambulance; its `onAmbulanceCall` is called on the host. */
   readonly aftermath: CrowdAftermath;
+  readonly dogs: DogPlacing;
   readonly walkers = new CrowdWalkers();
   readonly separation: CrowdSeparation;
   private readonly remote: CivilianRemote;
@@ -109,6 +111,7 @@ export class CivilianCrowd {
     const { capacity } = remote.state;
     this.poses = createCrowdPoses(capacity);
     this.separation = new CrowdSeparation(capacity);
+    this.dogs = new DogPlacing(remote.state.dogs.capacity);
     this.log = new CrowdEventLog(capacity, remote);
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(capacity);
@@ -151,6 +154,7 @@ export class CivilianCrowd {
       keepOverlaidOut(this.stoops, this.poses, this.separation);
     }
     liftWalkers(this.stoops, this.poses, this.separation);
+    this.dogs.fill(crowdSeconds, this.remote.state, this.poses, this.stoops);
     if (authority) {
       this.findPunches();
       this.findHits(cars, crowdSeconds);
