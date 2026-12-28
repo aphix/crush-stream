@@ -19,7 +19,7 @@ const SOONEST_BACK_S = 12;
 
 /** What a day of the drawn crowd shows of its roofs: how often somebody is drawn up there, sitting or standing; who went between the street's level and a roof, or to another spot of it, with no moment out of sight; and who was gone from her spot for less than the stairs take. */
 function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low: string[]; jumps: string[]; blinks: string[] } {
-  const crowd = newCrowd(map, RESIDENTS, 5);
+  const crowd = newCrowd(map, RESIDENTS, PARAPET_SEED);
   const stooped = map.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
   crowd.stoops = new Stoops(homeFrontages(stooped), stooped.map((place) => place.doorNode));
   const { poses, state } = crowd;
@@ -50,6 +50,8 @@ function watchDrawn(map: OpenWorldMap): { sitting: number; standing: number; low
 }
 
 const RESIDENTS = 150;
+/** A city where somebody also stands at a parapet that day: in half of them everybody up there sits. */
+const PARAPET_SEED = 2;
 /** Under this height (m) nobody is on a roof: the lowest stands higher. */
 const UP = 5;
 /** How often (ticks) the city is looked at: four times a game hour. */

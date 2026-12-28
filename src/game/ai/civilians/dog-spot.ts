@@ -13,6 +13,7 @@ import { DOG, NOBODY, ownerPlayer, STREET } from "./dog-table.ts";
 
 /** From its person's middle to its own (m): with a hand held out and the collar of a dog that strains away at the far end, the leash is 0.65 m longer. */
 const LEASH_M = 1.4;
+const LOST_A_METRE_UP = 0.35;
 /** On a leash it is this far (s) ahead of its person on their way, off it this far behind, and to their side by this much (m). */
 const AHEAD_S = 0.9;
 const BEHIND_S = 1.1;
@@ -328,8 +329,10 @@ export class DogPlacing {
     const outX = x[dog]! - people.x[walker]!;
     const outZ = z[dog]! - people.z[walker]!;
     const gap = hypot2(outX, outZ);
-    if (gap <= LEASH_M) return;
-    x[dog] = people.x[walker]! + (outX / gap) * LEASH_M;
-    z[dog] = people.z[walker]! + (outZ / gap) * LEASH_M;
+    // Up on her stoop her hand is higher over the dog, and so much of the leash is gone.
+    const reach = LEASH_M - people.feetY[walker]! * LOST_A_METRE_UP;
+    if (gap <= reach) return;
+    x[dog] = people.x[walker]! + (outX / gap) * reach;
+    z[dog] = people.z[walker]! + (outZ / gap) * reach;
   }
 }
