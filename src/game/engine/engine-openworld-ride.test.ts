@@ -255,6 +255,21 @@ describe("given the real engine in the open world, its player on foot with an em
     expect(table().driverOf(target), "who drives the car he rode in").toBe(OTHER);
   });
 
+  // mutation: sed -i 's/^    if (!this.flow.active \&\& !this.outOfTheCar()) return;/    if (!this.flow.active) return;/' src/game/engine/engine-onfoot.ts
+  it("when the police pull him out of the car he drives and lead him off, then he is in custody on the street where his cop leads him, nobody is at the wheel, and his car is left where it stood", () => {
+    const own = rig.cars()[0]!;
+    const where = own.group.position.clone();
+    const by = rig.beside(own, 2, 0);
+    expect(rig.engine["seat"].mode, "control: he drives").toBe("drive");
+    rig.engine["onFoot"].arrest();
+    rig.engine["onFoot"].lead(by.x, by.z);
+    rig.run(0.3);
+    expect(rig.phase(), "he is in custody").toBe("arrested");
+    expect(hypot2(rig.torso().x - by.x, rig.torso().z - by.z), "how far he is from where he is led (m)").toBeLessThan(BESIDE_DOOR_M);
+    expect(table().driverOf(0), "who is at the wheel").toBe(-1);
+    expect(own.group.position.distanceTo(where), "how far his car moved (m)").toBeLessThan(HELD_CREEP_M);
+  });
+
   it("when a scene reset ends his walk after a ride, then he is at the wheel of his own car where it stands, his view on it and not on the car he rode in", () => {
     const target = outOfARide();
     const where = rig.cars()[target]!.group.position.clone();
