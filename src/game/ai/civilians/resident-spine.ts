@@ -469,7 +469,7 @@ export const SIGNS = {
   studioDark: { about: "the studio's big window with nobody in", words: "a big studio window", spot: SIGN_SPOT.upper, hours: 0, by: null, call: SIGN_CALL.none },
   studioLit: { about: "the studio's big window, somebody at work", words: "the big studio window is lit", spot: SIGN_SPOT.upper, hours: 0, by: null, call: SIGN_CALL.none },
   openStudio: { about: "an artist's show tonight", words: "a board outside: OPEN STUDIO TONIGHT", spot: SIGN_SPOT.front, hours: 6, by: null, call: SIGN_CALL.none },
-  blueFlicker: { about: "a night of games", words: "a blue flicker in the window", spot: SIGN_SPOT.upper, hours: 9, by: [17, 7], call: SIGN_CALL.none },
+  blueFlicker: { about: "a night of games", words: "a blue flicker in the window", spot: SIGN_SPOT.upper, hours: 14, by: [17, 7], call: SIGN_CALL.none },
   pizzaBoxes: { about: "what a night of games ate", words: "pizza boxes by the door", spot: SIGN_SPOT.steps, hours: 14, by: null, call: SIGN_CALL.none },
   bedroll: { about: "somebody sleeps in the doorway", words: "cardboard and a blanket in the doorway", spot: SIGN_SPOT.front, hours: 8, by: null, call: SIGN_CALL.none },
   crate: { about: "somebody asks passers-by for change", words: "a crate, a blanket and a paper cup", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },

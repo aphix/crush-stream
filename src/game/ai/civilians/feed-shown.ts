@@ -123,7 +123,7 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   foundHome: { signs: [raise("movingBoxes")], lowers: raise("forRent") },
   gotChange: act("sit"),
   gaveChange: act("idle"),
-  upAllNight: { signs: [raise("pizzaBoxes", "there")] },
+  upAllNight: { signs: [raise("pizzaBoxes", "there")], lowers: raise("blueFlicker", "there") },
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */

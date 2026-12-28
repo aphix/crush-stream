@@ -3,7 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drunkOf, noteMoment, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, DISTANCE_SCALE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { DECISION_HZ, DISTANCE_SCALE, HOURS_PER_GAME_DAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { planLeg, stayOnArrival, stayPut, STAY_SPOT, walkTicks } from "./civilian-plan.ts";
@@ -56,8 +56,8 @@ const EVENING_BOND = 9;
 const WORTH_FOLLOWING = 45;
 /** A place nobody can be seen in counts this many times as far. */
 const UNSEEN_DISTANCE = 2.5;
-/** A night of games goes on this long (game minutes). */
-const GAMES = [240, 420] as const;
+/** A night of games goes on until some time between these hours, past 24 those of the next morning. */
+const GAMES_END = [24, 27] as const;
 
 /** The people in a group, whoever leads first; those of them who are there; and those of these who live together. */
 const members = new Int32Array(GROUP_MOST);
@@ -147,6 +147,13 @@ export function eatOut(state: CityState, party: Int32Array, count: number, tick:
 function goTogether(state: CityState, count: number, tick: number, place: number, purpose: number, dwell: number): void {
   travelTogether(state, present, count, tick, place, () => ({ purpose, dwell }));
   tellOthers(state, count, place);
+}
+
+/** The ticks from `tick`, an evening's, till a night of games is over by the unit draw `unit`. */
+function gamesTicks(state: CityState, tick: number, unit: number): number {
+  const hour = hourOfDay(tick, state.startHour);
+  const until = GAMES_END[0] + (GAMES_END[1] - GAMES_END[0]) * unit - (hour < MORNING_HOUR ? hour + HOURS_PER_GAME_DAY : hour);
+  return Math.max(TICKS_PER_GAME_HOUR, Math.round(until * TICKS_PER_GAME_HOUR));
 }
 
 /** The first `count` of `present` sit down to a night of games at `home`, where they have met. */
@@ -276,7 +283,7 @@ function setOut(state: CityState, lead: number, tick: number): boolean {
     noteMoment(state, lead, EVENT_CODE.wentWithout, residentName(state, members[at]!), tick);
     break;
   }
-  if (games) playGames(state, there, tick, place, spanTicks(GAMES, draw()));
+  if (games) playGames(state, there, tick, place, gamesTicks(state, tick, draw()));
   else goTogether(state, there, tick, place, PURPOSE.nightOut, spanTicks(ROUND, draw()));
   return true;
 }

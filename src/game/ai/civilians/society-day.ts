@@ -324,7 +324,8 @@ function rollHousing(state: CityState, resident: number, age: number, rolls: { h
   if (isHomeless(state, resident)) {
     const home = works || purse >= RENT ? homeFor(state, 1, rolls.pick) : NO_PLACE;
     if (home === NO_PLACE) return;
-    state.ints[row + RESIDENT_INT.purse] = 0;
+    // The rent takes what was put by; what is owed at cards stays owed.
+    state.ints[row + RESIDENT_INT.purse] = Math.min(0, purse);
     moveHome(state, resident, home, tick);
     noteEvent(state, resident, EVENT_CODE.foundHome, home, tick);
     return;
