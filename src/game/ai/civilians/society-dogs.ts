@@ -9,13 +9,14 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { isTooLateFor, sendResidentTo, shiftIsDue } from "./civilian-plan.ts";
+import { dueTick, isTooLateFor, sendResidentTo, shiftIsDue, walkTicks } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
 import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, WALK_EVERY_TICKS, whelp } from "./dog-homes.ts";
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER } from "./litter-table.ts";
-import { hasTimeBeforeShift, isInAt, mindsChildren } from "./society-children.ts";
+import { isInAt, mindsChildren } from "./society-children.ts";
+import { isOpenAt } from "./society-table.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { ANTIC_PACE, isActing, startAct } from "./society-cues.ts";
 import { dropLitter } from "./society-litter.ts";
@@ -34,6 +35,11 @@ const CAT_FAR = 75;
 const TO_THE_CAT = 0.5;
 const LINGER_TICKS = { least: 40, most: 90 } as const;
 const HOME_TICKS = 2 * TICKS_PER_GAME_HOUR;
+/** Short of time they go round the corner and stay this long there (ticks): all of it takes about so long. */
+const CORNER_LINGER_TICKS = 16;
+const CORNER_ROUND_TICKS = 70;
+/** They are back this long (ticks) before anything is due: for the stairs, a red light, a coat. */
+const TO_SPARE_TICKS = 40;
 /** How often a dog that is due, or a stray's friend, is thought of: each dog at its own moment, so they do not all go out as the city wakes. */
 const ASK_EVERY_TICKS = TICKS_PER_GAME_HOUR / 2;
 const ASK_STEP = 23;
@@ -74,10 +80,33 @@ function dogOutWith(state: CityState, walker: number): number {
   return -1;
 }
 
-/** Whether `resident`, old enough to be out alone, is at home, awake and has the time for a round with a dog. */
-function hasTimeForDog(state: CityState, resident: number, tick: number): boolean {
-  if (!isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) || !isPersonOf(state, resident, tick, ALONE_AGE) || isAsleep(state, resident, tick)) return false;
-  return intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && hasTimeBeforeShift(state, resident, tick, 1) && !mindsChildren(state, resident, tick) && dogOutWith(state, resident) < 0;
+/** Whether `resident`'s workplace is open at `tick` and nobody else is behind its counter, or on the way there: no dog comes before that. */
+function isMissedAtWork(state: CityState, resident: number, tick: number): boolean {
+  const { venues, seatOwner } = state;
+  const work = intAt(state, resident, RESIDENT_INT.work);
+  if (work === NO_PLACE || venues.opensAt[work]! < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.laidOff) !== 0 || !isOpenAt(state, work, tick, hourOfDay(tick, state.startHour))) return false;
+  const first = venues.seatBase[work]! + venues.seatCount[work]! + venues.standCount[work]!;
+  for (let spot = first; spot < first + venues.clerkCount[work]!; spot++) if (seatOwner[spot]! !== NO_PLACE && seatOwner[spot]! !== resident) return false;
+  return venues.clerkCount[work]! > 0;
+}
+
+/** Whether `resident`, old enough to be out alone, has nobody to look after or to meet, no counter that is empty without her and no dog with her. */
+function isFreeForDog(state: CityState, resident: number, tick: number): boolean {
+  if (!isFreePerson(state, resident) || !isPersonOf(state, resident, tick, ALONE_AGE) || intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE) return false;
+  return intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && !mindsChildren(state, resident, tick) && dogOutWith(state, resident) < 0 && !isMissedAtWork(state, resident, tick);
+}
+
+/** Whether `resident` is at home, awake and free for a dog. */
+function isInForDog(state: CityState, resident: number, tick: number): boolean {
+  return isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) && !isAsleep(state, resident, tick) && isFreeForDog(state, resident, tick);
+}
+
+/** Whether `resident`, setting out from home at `tick`, is back from `place`, after `linger` ticks there, a while before anything is due (`dueTick`). */
+function isBackInTime(state: CityState, resident: number, tick: number, place: number, linger: number, due: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const there = walkTicks(state, resident, home, place, tick);
+  const back = walkTicks(state, resident, place, home, tick);
+  return there >= 0 && back >= 0 && tick + there + linger + back + TO_SPARE_TICKS <= due;
 }
 
 function isRoundTheBlock(state: CityState, home: number, place: number): boolean {
@@ -93,6 +122,20 @@ function roundTheBlock(state: CityState, home: number, share: number): number {
   let left = Math.floor(share * count);
   for (let place = 0; place < state.index.placeCount; place++) if (isRoundTheBlock(state, home, place) && left-- === 0) return place;
   return NO_PLACE;
+}
+
+/** The nearest door that is a walk at all: round the corner. */
+function roundTheCorner(state: CityState, home: number): number {
+  const { placeX, placeZ } = state.index;
+  let nearest = NO_PLACE;
+  let least = Infinity;
+  for (let place = 0; place < state.index.placeCount; place++) {
+    const away = hypot2(placeX[place]! - placeX[home]!, placeZ[place]! - placeZ[home]!);
+    if (away >= least || !isRoundTheBlock(state, home, place)) continue;
+    least = away;
+    nearest = place;
+  }
+  return nearest;
 }
 
 /** The place where the cat nearest `home` sits, if one is near enough for a walk; none otherwise. */
@@ -126,17 +169,36 @@ export function keepDogWalk(state: CityState, resident: number, tick: number, cu
   const home = intAt(state, resident, RESIDENT_INT.home);
   if (current === home) return false;
   if (dogOutWith(state, resident) >= 0) return sendResidentTo(state, resident, tick, home, PURPOSE.walkDog, HOME_TICKS);
-  const isFree = intAt(state, resident, RESIDENT_INT.groupLead) === NO_PLACE && hasTimeBeforeShift(state, resident, tick, 2);
-  return isFree && isDogWaiting(state, home, tick) && !shiftIsDue(state, resident, current, tick) && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
+  if (!isDogWaiting(state, home, tick) || !isFreeForDog(state, resident, tick) || shiftIsDue(state, resident, current, tick)) return false;
+  const walk = walkTicks(state, resident, current, home, tick);
+  const isWorthIt = walk >= 0 && tick + walk + CORNER_ROUND_TICKS + TO_SPARE_TICKS <= dueTick(state, resident, home, tick + walk);
+  return isWorthIt && sendResidentTo(state, resident, tick, home, NEED.rest, HOME_TICKS);
 }
 
-/** Whether `resident` steps in at her own door in this tick, her coat still on, with nobody to look after there. */
+/** Whether `resident` steps in at her own door in this tick, her coat still on, free for a dog. */
 function justCameHome(state: CityState, resident: number, tick: number): boolean {
-  if (intAt(state, resident, RESIDENT_INT.arriveTick) !== tick || intAt(state, resident, RESIDENT_INT.place) !== intAt(state, resident, RESIDENT_INT.home)) return false;
-  return isFreePerson(state, resident) && isPersonOf(state, resident, tick, ALONE_AGE) && intAt(state, resident, RESIDENT_INT.charge) === NO_PLACE && hasTimeBeforeShift(state, resident, tick, 1) && !mindsChildren(state, resident, tick);
+  return intAt(state, resident, RESIDENT_INT.arriveTick) === tick && intAt(state, resident, RESIDENT_INT.place) === intAt(state, resident, RESIDENT_INT.home) && isFreeForDog(state, resident, tick);
 }
 
-/** Dog `dog` has waited long enough: its owner, else the first of the household, takes it round the block as they come in, or, when it is asked about, from what they do at home. */
+/** The round `planRound` found: where to, for how long there (ticks), and at what share of the way the dog does its business (over 1: not this time). */
+const round = { place: NO_PLACE, linger: 0, mess: 0 };
+
+/** Into `round`: where `resident` goes with dog `dog` at `tick`, a round by the draw, or, short of time, round the corner. False when not even that fits before what waits for her. */
+function planRound(state: CityState, dog: number, resident: number, tick: number): boolean {
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const due = dueTick(state, resident, home, tick);
+  const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
+  const cats = draw() < TO_THE_CAT ? placeOfCat(state, home) : NO_PLACE;
+  round.place = cats !== NO_PLACE ? cats : roundTheBlock(state, home, draw());
+  round.linger = Math.round(LINGER_TICKS.least + (LINGER_TICKS.most - LINGER_TICKS.least) * draw());
+  round.mess = draw() < MESS_SHARE ? 0.3 + 0.5 * draw() : 2;
+  if (round.place !== NO_PLACE && isBackInTime(state, resident, tick, round.place, round.linger, due)) return true;
+  round.place = roundTheCorner(state, home);
+  round.linger = CORNER_LINGER_TICKS;
+  return round.place !== NO_PLACE && isBackInTime(state, resident, tick, round.place, round.linger, due);
+}
+
+/** Dog `dog` has waited long enough: its owner, else the first of the household with the time, takes it round the block as they come in, or, when it is asked about, from what they do at home. */
 function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean): void {
   const { dogs } = state;
   if (tick - dogs.get(dog, DOG.walkedTick) < WALK_EVERY_TICKS) return;
@@ -145,19 +207,14 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   let walker = NOBODY;
   for (let resident = state.cast.length; resident < state.capacity && walker !== owner; resident++) {
     if (intAt(state, resident, RESIDENT_INT.home) !== home || (walker !== NOBODY && resident !== owner)) continue;
-    if (justCameHome(state, resident, tick) || (isAsked && hasTimeForDog(state, resident, tick))) walker = resident;
+    if ((justCameHome(state, resident, tick) || (isAsked && isInForDog(state, resident, tick))) && planRound(state, dog, resident, tick)) walker = resident;
   }
-  if (walker === NOBODY) return;
-  const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
-  const cats = draw() < TO_THE_CAT ? placeOfCat(state, home) : NO_PLACE;
-  const place = cats !== NO_PLACE ? cats : roundTheBlock(state, home, draw());
-  const linger = Math.round(LINGER_TICKS.least + (LINGER_TICKS.most - LINGER_TICKS.least) * draw());
-  // Late in the day only as far as there and back before bedtime: at the next look another way round is drawn.
-  if (place === NO_PLACE || isTooLateFor(state, walker, tick, home, place, PURPOSE.walkDog) || !sendResidentTo(state, walker, tick, place, PURPOSE.walkDog, linger)) return;
+  // Planned again for whoever goes: the owner, looked at last, may not have had the time.
+  if (walker === NOBODY || !planRound(state, dog, walker, tick) || isTooLateFor(state, walker, tick, home, round.place, PURPOSE.walkDog) || !sendResidentTo(state, walker, tick, round.place, PURPOSE.walkDog, round.linger)) return;
   dogs.set(dog, DOG.out, walker);
   dogs.set(dog, DOG.leashed, 1);
   const way = intAt(state, walker, RESIDENT_INT.arriveTick) - tick;
-  dogs.set(dog, DOG.messTick, draw() < MESS_SHARE ? tick + Math.round(way * (0.3 + 0.5 * draw())) : NEVER_TICK);
+  dogs.set(dog, DOG.messTick, round.mess <= 1 ? tick + Math.round(way * round.mess) : NEVER_TICK);
 }
 
 /** Whether stray `dog` trusts its friend, a resident with no dog at home, enough to go with her: she need not wait until it is hungry again. */
@@ -175,9 +232,10 @@ function isHomeward(state: CityState, resident: number): boolean {
 function goToStray(state: CityState, dog: number, tick: number): void {
   const { dogs } = state;
   const friend = dogs.get(dog, DOG.friend);
-  if (friend < 0 || (tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS && !isWonOver(state, dog)) || !hasTimeForDog(state, friend, tick)) return;
+  if (friend < 0 || (tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS && !isWonOver(state, dog)) || !isInForDog(state, friend, tick)) return;
   const place = nearestPlaceTo(state.index, dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE, dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE, intAt(state, friend, RESIDENT_INT.home));
-  if (place !== NO_PLACE) sendResidentTo(state, friend, tick, place, PURPOSE.seekStray, LINGER_TICKS.least);
+  if (place === NO_PLACE || !isBackInTime(state, friend, tick, place, LINGER_TICKS.least, dueTick(state, friend, intAt(state, friend, RESIDENT_INT.home), tick))) return;
+  sendResidentTo(state, friend, tick, place, PURPOSE.seekStray, LINGER_TICKS.least);
 }
 
 function bringInWhenHome(state: CityState, dog: number, tick: number): void {
