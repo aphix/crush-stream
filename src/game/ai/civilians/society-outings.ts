@@ -404,8 +404,10 @@ function leadOn(state: CityState, lead: number, tick: number): boolean {
   const round = spanTicks(ROUND, draw());
   const late = (hour >= LATE_HOUR && hour < MORNING_HOUR) || tick - intAt(state, lead, RESIDENT_INT.groupTick) > EVENING_HOURS * TICKS_PER_GAME_HOUR;
   const choice = draw();
-  if (!late && choice < ANOTHER_ROUND && state.closedUntilTick[place]! <= tick && stayOnArrival(state, lead, place, tick, round, true) >= round / 2) {
-    orderAgain(state, count, tick, place, round, draw);
+  // Not past closing time: a round that has half its length left before it is a short one.
+  const tillClosing = stayOnArrival(state, lead, place, tick, round, true);
+  if (!late && choice < ANOTHER_ROUND && state.closedUntilTick[place]! <= tick && tillClosing >= round / 2) {
+    orderAgain(state, count, tick, place, tillClosing, draw);
     return true;
   }
   const next = !late && choice < ON_TO_THE_NEXT ? pickPlace(state, lead, place, count, tick, false, draw) : NO_PLACE;
