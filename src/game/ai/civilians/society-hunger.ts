@@ -76,9 +76,9 @@ export function closingKitchen(state: CityState, resident: number, current: numb
   return best;
 }
 
-/** What `resident`, who has no home, has eaten by the end of her stay at `tick`, and who gave it to her. */
+/** What `resident`, who has no home, has eaten by the end of her stay at `tick`, and who gave it to her; nothing where the door was shut when she came. */
 export function endHungryStay(state: CityState, resident: number, tick: number): void {
-  if (!isHomeless(state, resident)) return;
+  if (!isHomeless(state, resident) || intAt(state, resident, RESIDENT_INT.arriveTick) >= tick) return;
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   const place = intAt(state, resident, RESIDENT_INT.place);
   if (purpose === NEED.food && place !== state.index.shelter) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse] = Math.max(0, intAt(state, resident, RESIDENT_INT.purse) - MEAL);

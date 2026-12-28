@@ -2,17 +2,18 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
-import { workOutNeeds } from "./civilian-body.ts";
+import { stressOf, workOutNeeds } from "./civilian-body.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import { createCityState } from "./society.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { decideResident } from "./civilian-plan.ts";
 import { logHistory, type CityState, isHomeless } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { cellOf, isAway, isHeld } from "./society-custody.ts";
+import { diesOfWounds } from "./society-day.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
@@ -203,6 +204,7 @@ describe("given somebody taken in by the police at noon", () => {
     const { state, tick, people } = wanted(1);
     const [one] = people as [number];
     state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    for (const need of [NEED.food, NEED.rest]) state.floats[one * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + need] = 1;
     takeIn(state, one, tick);
     const out = intAt(state, one, RESIDENT_INT.nextDecisionTick);
     for (let at = tick + JAIL_TICKS; at < out; at += JAIL_TICKS / 2) {
@@ -257,6 +259,100 @@ describe("given a mother alone with two children who is held for some days", () 
   it("when nobody has room for them, then she is let out the same day", () => {
     const { tick, out } = motherHeld(false);
     expect(out - tick, "ticks held").toBe(JAIL_TICKS);
+  });
+});
+
+const NEXT = placeIn(societyMap, "Rowhome A1-2");
+const FARTHER = placeIn(societyMap, "Rowhome B2-1");
+
+/** A city at noon where only these live, each at a home with an age, and with the parent named by her number in the list: nobody's child else. Whoever is grown up is wanted for a mugging. */
+function households(...people: readonly (readonly [home: number, age: number, parent?: number])[]): { state: CityState; tick: number; who: number[] } {
+  const { state, tick, people: who } = wanted(people.length);
+  for (let other = state.cast.length; other < state.capacity; other++) if (!who.includes(other)) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+  state.occupants.fill(0);
+  for (const [at, [home, age, parent]] of people.entries()) {
+    const row = who[at]! * RESIDENT_INT_STRIDE;
+    stageResident(state, who[at]!, { place: home, home, tick, age, flags: age >= 18 ? FLAG.wanted : 0, nextDecision: tick + 30 * TICKS_PER_GAME_DAY });
+    state.ints[row + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    state.ints[row + RESIDENT_INT.partner] = NO_PLACE;
+    state.ints[row + RESIDENT_INT.parent] = parent === undefined ? NO_PLACE : who[parent]!;
+    state.occupants[home]!++;
+  }
+  return { state, tick, who };
+}
+
+/** `resident` is let out when her hold ends. */
+function letOut(state: CityState, resident: number): void {
+  decideResident(state, resident, intAt(state, resident, RESIDENT_INT.nextDecisionTick));
+}
+
+describe("given a girl of eight, her mother and her father at one home, and a neighbour", () => {
+  const homeOf = (state: CityState, resident: number): number => intAt(state, resident, RESIDENT_INT.home);
+
+  // mutation: sed -i 's/if (((intAt(state, other, RESIDENT_INT.flags) \& FLAG.custody) !== 0) === held \&\& ageOf/if (ageOf/' src/game/ai/civilians/society-family.ts
+  it("when her father is held and then her mother too, then she lives next door as long as neither is out", () => {
+    const { state, tick, who } = households([HOME, 40], [HOME, 38], [HOME, 8, 1], [NEXT, 45]);
+    const [father, mother, girl] = who as [number, number, number];
+    takeIn(state, father, tick);
+    expect(homeOf(state, girl), "with her mother at home").toBe(HOME);
+    takeIn(state, mother, tick + 20);
+    expect(homeOf(state, girl), "with both held").toBe(NEXT);
+  });
+
+  // mutation: sed -i 's/ || intAt(state, parent, RESIDENT_INT.home) !== intAt(state, resident, RESIDENT_INT.home) || / || parent !== resident || /' src/game/ai/civilians/society-custody.ts
+  it("when her father comes out first, then she is home with him though it is her mother she goes by, who is still held", () => {
+    const { state, tick, who } = households([HOME, 40], [HOME, 38], [HOME, 8, 1], [NEXT, 45]);
+    const [father, mother, girl] = who as [number, number, number];
+    takeIn(state, father, tick);
+    takeIn(state, mother, tick + 20);
+    expect(isHeld(state, mother, intAt(state, father, RESIDENT_INT.nextDecisionTick)), "control: her mother is held then").toBe(true);
+    letOut(state, father);
+    expect(homeOf(state, girl), "where she lives").toBe(HOME);
+  });
+
+  // mutation: sed -i 's/^    adopt(state, child, held === -1 ? parent : held);$/    adopt(state, child, parent);/' src/game/ai/civilians/society-day.ts
+  it("when her mother dies while her father is held, then she lives next door until he is out, and with him after", () => {
+    const { state, tick, who } = households([HOME, 40], [HOME, 38], [HOME, 8, 1], [NEXT, 45]);
+    const [father, mother, girl] = who as [number, number, number];
+    takeIn(state, father, tick);
+    let died = false;
+    for (let at = 0; at < 400 && !died; at++) {
+      state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.knockTick] = at;
+      died = diesOfWounds(state, mother, tick + 30);
+    }
+    expect(died, "control: her mother is dead").toBe(true);
+    expect(homeOf(state, girl), "while he is held").toBe(NEXT);
+    letOut(state, father);
+    expect(homeOf(state, girl), "once he is out").toBe(HOME);
+  });
+});
+
+describe("given a boy of eight whose mother is held, and two neighbours who take him in one after the other", () => {
+  // mutation: sed -i 's/^  if (own !== NO_PLACE \&\& intAt(state, own, RESIDENT_INT.alive) === 1) return;$//' src/game/ai/civilians/society-family.ts
+  it("when the first of them is held as well, then he moves on to the second, and his own mother has him home when she is out", () => {
+    const { state, tick, who } = households([HOME, 40], [NEXT, 41], [FARTHER, 42], [HOME, 8, 0]);
+    const [mother, first, second, boy] = who as [number, number, number, number];
+    takeIn(state, mother, tick);
+    const with1 = intAt(state, boy, RESIDENT_INT.home) === NEXT ? first : second;
+    takeIn(state, with1, tick + 20);
+    const with2 = with1 === first ? second : first;
+    expect(intAt(state, boy, RESIDENT_INT.home), "his second stay").toBe(intAt(state, with2, RESIDENT_INT.home));
+    letOut(state, mother);
+    expect(intAt(state, boy, RESIDENT_INT.home), "where he lives once she is out").toBe(HOME);
+  });
+});
+
+describe("given somebody of average nerves held for three days", () => {
+  // mutation: sed -i 's/ || (intAt(state, resident, RESIDENT_INT.flags) \& FLAG.custody) !== 0 ? 0 :/ ? 0 :/' src/game/ai/civilians/civilian-body.ts
+  it("when she comes out, then the days have not worn her down: she slept and was fed", () => {
+    const { state, tick, who } = households([HOME, 40]);
+    const [one] = who as [number];
+    // She longs for company as she is taken in, and there is little of it in a cell.
+    state.floats[one * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + NEED.social] = 1;
+    takeIn(state, one, tick);
+    const before = stressOf(state, one, tick);
+    letOut(state, one);
+    expect(stressOf(state, one, intAt(state, one, RESIDENT_INT.departTick)), `stress as she leaves, ${before.toFixed(2)} at the arrest`).toBeLessThan(before + 0.1);
   });
 });
 

@@ -8,10 +8,11 @@ import { historyLines } from "./civilian-mood.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import { isHomeless, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { TRAIT } from "./civilian-traits.ts";
+import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { isHeld } from "./society-custody.ts";
+import { runGameDay } from "./society-day.ts";
 import { collectRents, findHome, payDay } from "./society-money.ts";
 import { judgeAbsence } from "./society-work.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
@@ -97,7 +98,7 @@ describe("given somebody who lives on her own", () => {
     expect(historyLines(flat.state, daughter)[0], "her daughter's newest line").toMatch(/^took .+ in$/);
   });
 
-  // mutation: sed -i 's/  const home = purse >= asked ? homeFor(state, 1, pick) : NO_PLACE;/  const home = homeFor(state, 1, pick);/' src/game/ai/civilians/society-money.ts
+  // mutation: sed -i 's/^  if (purse < asked) return;$//' src/game/ai/civilians/society-money.ts
   it("when she has none and tries for a room, then with a job one rent will do, without it takes three, and what it costs is gone", () => {
     const asks = (purse: number, work: number): string => {
       const { state, one, tick } = tenant(purse);
@@ -109,6 +110,93 @@ describe("given somebody who lives on her own", () => {
     expect(asks(DEPOSIT_RENTS * RENT + 2, NO_PLACE), "without a job").toBe("a room, 2 left");
     expect(asks(RENT - 1, SHOP), "with a job, a coin short").toBe("none");
     expect(asks(RENT, SHOP), "with a job").toBe("a room, 0 left");
+  });
+
+  // mutation: sed -i 's/ || (intAt(state, host, RESIDENT_INT.flags) \& FLAG.custody) !== 0) return false;/) return false;/' src/game/ai/civilians/society-money.ts
+  it("when she cannot pay and the daughter with room is in a cell, then nobody takes her in", () => {
+    const flat = tenant(0);
+    const daughter = flat.one + 1;
+    const house = flat.state.index.homes.find((place) => flat.state.occupants[place] === 0 && place !== flat.home && !flat.state.castHomes.has(place))!;
+    stageResident(flat.state, daughter, { place: house, tick: flat.tick, age: 25, flags: FLAG.custody, nextDecision: flat.tick + 30 * TICKS_PER_GAME_DAY });
+    flat.state.occupants[house] = 1;
+    put(flat.state, daughter, { [RESIDENT_INT.parent]: flat.one, [RESIDENT_INT.purse]: 3 * RENT });
+    for (let later = 0; later < 4; later++) morning(flat, later);
+    expect(isHomeless(flat.state, flat.one), "without a home").toBe(true);
+  });
+});
+
+/** The least and the most disciplined of a city, thirty years old, and `one` set to `age` with `work` (a trait goes with the birthday, so nobody's age is changed but through `age`, and the least disciplined of that age is asked for). */
+function leastDisciplined(age: number, work: number, home: number, day: number): { state: CityState; one: number } {
+  const state = createCityState(5, map, 300);
+  const tick = tickOfHour(state, day, 0);
+  let one = -1;
+  for (let resident = state.cast.length; resident < state.capacity; resident++) {
+    if (intAt(state, resident, RESIDENT_INT.alive) === 0) continue;
+    stageResident(state, resident, { place: home, tick, age, work, nextDecision: tick + 90 * TICKS_PER_GAME_DAY });
+    if (one === -1 || traitOf(state, resident, TRAIT.discipline) < traitOf(state, one, TRAIT.discipline)) one = resident;
+  }
+  put(state, one, { [RESIDENT_INT.purse]: 0 });
+  return { state, one };
+}
+
+describe("given the least thrifty of 300 people, out at the shelter with nothing", () => {
+  /** On which of 40 days she has a room again by what she is paid, -1 for none. */
+  function dayOfARoom(age: number, work: number): number {
+    const { state, one } = leastDisciplined(age, work, SHELTER, 1);
+    for (let day = 1; day <= 40; day++) {
+      const tick = tickOfHour(state, day, 0);
+      payDay(state, one, age, tick);
+      findHome(state, one, 0.5, tick);
+      if (!isHomeless(state, one)) return day;
+    }
+    return -1;
+  }
+
+  // mutation: sed -i 's/^const PUT_BY_RENTS = 1;/const PUT_BY_RENTS = 0.5;/' src/game/ai/civilians/society-money.ts
+  it("when she has a job, then she has a room of her own within a week by her wages alone", () => {
+    expect(dayOfARoom(30, SHOP), "the day she has a room").toBeGreaterThan(0);
+    expect(dayOfARoom(30, SHOP), "the day she has a room").toBeLessThanOrEqual(7);
+  });
+
+  // mutation: sed -i 's/ || ageOf(state, resident, day) >= RETIRE_AGE;/;/' src/game/ai/civilians/society-money.ts
+  it("when she lives on a pension, then she has one within two weeks", () => {
+    expect(dayOfARoom(70, NO_PLACE), "the day she has a room").toBeGreaterThan(0);
+    expect(dayOfARoom(70, NO_PLACE), "the day she has a room").toBeLessThanOrEqual(14);
+  });
+});
+
+describe("given a mother with no home whose boy of eight lives with others, and the money for a room", () => {
+  /** She is at the shelter with a job; only two homes have any room: a flat with one place, which is the first to be given, and a house with two. */
+  function motherWithoutHome() {
+    const flat = tenant(RENT, [8]);
+    const { state, one, others, tick } = flat;
+    const boy = others[0]!;
+    put(state, boy, { [RESIDENT_INT.parent]: one });
+    put(state, one, { [RESIDENT_INT.home]: SHELTER, [RESIDENT_INT.place]: SHELTER, [RESIDENT_INT.work]: SHOP });
+    const { homes, homeRoom } = state.index;
+    const free = homes.filter((place) => place !== flat.home && !state.castHomes.has(place));
+    const small = free.find((place) => homeRoom[place] === 2)!;
+    const house = free.find((place) => homeRoom[place] === 6)!;
+    for (const place of homes) state.occupants[place] = homeRoom[place]!;
+    state.occupants[small] = 1;
+    state.occupants[house] = 4;
+    return { state, one, boy, tick, small, house };
+  }
+
+  // mutation: sed -i 's/for (let people = 1 + childrenElsewhere(state, resident, day);/for (let people = 1;/' src/game/ai/civilians/society-money.ts
+  it("when she looks for one, then she takes the home that has room for both", () => {
+    const { state, one, tick, house } = motherWithoutHome();
+    findHome(state, one, 0.5, tick);
+    expect(intAt(state, one, RESIDENT_INT.home), "her home").toBe(house);
+  });
+
+  // mutation: sed -i 's/^  if (age < ADULT_AGE) goBackHome(state, resident, day, tick);$//' src/game/ai/civilians/society-day.ts
+  it("when the next night has passed, then he lives with her again, and his log says so", () => {
+    const { state, one, boy, tick, house } = motherWithoutHome();
+    findHome(state, one, 0.5, tick);
+    runGameDay(state, tick + TICKS_PER_GAME_DAY);
+    expect(intAt(state, boy, RESIDENT_INT.home), "where he lives").toBe(house);
+    expect(historyLines(state, boy)[0], "his newest line").toContain("is home again with");
   });
 });
 

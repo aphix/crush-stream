@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { BROKE_AFTER_DAYS, CRIME_LEAN, FLAG, JOB_AGE, NO_PLACE, REFORM_CHANCE, RESIDENT_INT, RETIRE_AGE } from "./civilian-constants.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { BROKE_AFTER_DAYS, CRIME_LEAN, FLAG, GENDER, JOB_AGE, NO_PLACE, REFORM_CHANCE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { ageOf, isHomeless, type CityState } from "./civilian-state.ts";
 import { buildAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 import { runGameDay } from "./society-day.ts";
 import { rollCrimeDay } from "./society-crime.ts";
-import { intAt, stageResident, type Stage } from "./society.test-util.ts";
+import { isExpecting } from "./society-family.ts";
+import { intAt, placeIn, stageResident, type Stage } from "./society.test-util.ts";
+
+const city = buildOpenWorldMap(layOutLots());
 
 const SEED = 7;
 /** Rolls spread evenly over [0, 1): the share of them that turn a resident criminal is the day's chance, to a thousandth. */
@@ -84,6 +90,72 @@ function startingShares(seeds: readonly number[]): { employed: number; jobless: 
   }
   return { employed: counts.employed[1]! / counts.employed[0]!, jobless: counts.jobless[1]! / counts.jobless[0]! };
 }
+
+/** How many of a city of 150 are expecting a baby after one night's chances on each of sixty days, everybody as at the start on each; `heldGender`: with all grown-ups of that gender in the police's hands. */
+function expectingAfter(heldGender: number | null): number {
+  let expecting = 0;
+  for (let day = 1; day <= 60; day++) {
+    const state = createCityState(5, buildFixtureMap(4), 150);
+    for (let resident = state.cast.length; resident < state.capacity; resident++) if (ageOf(state, resident, day) >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === heldGender) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.custody;
+    runGameDay(state, tickOfHour(state, day, 0));
+    for (let resident = state.cast.length; resident < state.capacity; resident++) if (intAt(state, resident, RESIDENT_INT.alive) === 1 && isExpecting(state, resident)) expecting++;
+  }
+  return expecting;
+}
+
+describe("given a city whose grown-ups are held by the police", () => {
+  // mutation: sed -i 's/  if (age >= JOB_AGE \&\& !held \&\& /  if (age >= JOB_AGE \&\& /' src/game/ai/civilians/society-day.ts
+  it("when all its women are, then none of them conceives a child in there, as some do with nobody held", () => {
+    expect(expectingAfter(null), "expecting with nobody held").toBeGreaterThan(3);
+    expect(expectingAfter(GENDER.female), "expecting in a cell").toBe(0);
+  });
+
+  // mutation: sed -i 's/  if (mate !== NO_PLACE \&\& (intAt(state, mate, RESIDENT_INT.flags) \& FLAG.custody) === 0 \&\& /  if (mate !== NO_PLACE \&\& /' src/game/ai/civilians/society-day.ts
+  it("when all its men are, then nobody conceives a child by one of them", () => {
+    expect(expectingAfter(GENDER.male), "expecting by somebody in a cell").toBe(0);
+  });
+});
+
+describe("given a woman who expects a baby and lives alone", () => {
+  /** She is at `home` on the night of day 5, held by the police or not, with nobody else there; `rooms`: only one other home has room, for so many. */
+  function expectingAt(home: number, held: boolean, rooms?: number) {
+    const state = createCityState(5, city, 60);
+    const tick = tickOfHour(state, 5, 0);
+    const [mother, father] = [state.cast.length, state.cast.length + 1];
+    for (let other = state.cast.length; other < state.capacity; other++) if (other !== mother && intAt(state, other, RESIDENT_INT.home) === home) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.home] = NO_PLACE;
+    stageResident(state, mother, { place: home, tick, age: 30, flags: held ? FLAG.custody : 0, nextDecision: tick + 9 * TICKS_PER_GAME_DAY });
+    state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = father;
+    state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.partner] = NO_PLACE;
+    state.occupants[home] = 1;
+    if (rooms !== undefined) {
+      for (const place of state.index.homes) state.occupants[place] = state.index.homeRoom[place]!;
+      state.occupants[state.index.homes.find((place) => state.index.homeRoom[place]! >= rooms && !state.castHomes.has(place))!] -= rooms;
+      state.occupants[home] = 5;
+    }
+    const isBorn = (day: number): boolean => {
+      runGameDay(state, tickOfHour(state, day, 0));
+      return !isExpecting(state, mother);
+    };
+    return { state, mother, isBorn };
+  }
+  const HOUSE = placeIn(city, "938 Morris St");
+
+  // mutation: sed -i 's/  if (isExpecting(state, resident) \&\& !held) bearChild/  if (isExpecting(state, resident)) bearChild/' src/game/ai/civilians/society-day.ts
+  it("when she is held the night it is due, then it is not born into the empty home, but on the first night after she is out", () => {
+    expect(expectingAt(HOUSE, false).isBorn(5), "control: born on the night with her at home").toBe(true);
+    const { state, mother, isBorn } = expectingAt(HOUSE, true);
+    expect(isBorn(5), "born while she is held").toBe(false);
+    state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] &= ~FLAG.custody;
+    expect(isBorn(6), "born the night after she is out").toBe(true);
+  });
+
+  // mutation: sed -i 's/  const people = isHomeless(state, mother) ? 2 : /  const people = /' src/game/ai/civilians/society-day.ts
+  it("when she has no home and five live at the shelter, then a room for two is enough for her and the baby", () => {
+    const { state, mother, isBorn } = expectingAt(placeIn(city, PLACE_NAMES.shelter), false, 2);
+    expect(isBorn(5), "born").toBe(true);
+    expect(isHomeless(state, mother), "without a home").toBe(false);
+  });
+});
 
 describe("given eight cities as they start", () => {
   const shares = startingShares([1, 2, 3, 4, 5, 6, 7, 8]);

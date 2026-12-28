@@ -512,19 +512,22 @@ Each step follows from the one before; none is drawn for its own sake.
 - **Held.** `isHeld` and `cellOf` answer for everybody, from the arrest until she is let out; the cell (the lowest free one) is kept in her row. A hold is one stay: from `arriveTick` to `nextDecisionTick`. How long depends on what she did (`HOLD_DAYS`), how often she was held before, and whether she ran or fought (`RAN_DAYS`), at most `HOLD_DAYS_MOST` days; a first small thing is `JAIL_TICKS`, and so is anything for a parent whose children nobody could take. In there she sleeps and eats (`CELL_NEEDS`, from `JAIL_TICKS` on). A hold of days ends at nine in the morning, so she is seen walking home; several who come out on one morning go one behind another, by their cells (`letOutAt`). Whoever is run down while she is held goes to hospital, which ends the hold: her cell is free at once. Her children stay with the nearest who has room and come back when she does.
 - **Sent away.** The `AWAY_HOLDS`th hold is one night; then she is taken to a bus stop at the edge of the map and is gone for `AWAY_DAYS` or more. Her home and her job are gone. She counts as alive, and comes back by the stop she left from; one in four (`STAYS_ON`) stays as long again.
 - **Not at work.** Each morning whoever missed a shift in a cell is judged by the boss (`judgeAbsence`): the more shifts and the lower the post, the likelier the sack; a generous boss who is not strict and a disciplined worker make it less likely. The place is filled as any other.
-- **Rent.** `purse` is what somebody has put by, in coins: a shift brings `WAGE`, a pension `PENSION`, and what is above the week's rent is saved by thrift. Every home pays `RENT` once in `RENT_DAYS` days, each on its own day, out of what its grown-ups have together. Without it they get a warning (THE RENT IS LATE on the door) and `DAYS_ALLOWED` days; then whoever has no child there is out. A relative or a friend with room and rent of their own takes them in first (`hostFor`).
+- **The children** of whoever is held go to the nearest household with room (`leaveChildren`, `foster`) when nobody grown up is left at home; somebody in custody or away is not there to mind them (`grownUpAt`). They stay whose they are (`adopt`) and go home as soon as their parent has a home with room and somebody grown up in it: at once when one comes out, else on the next night (`goBackHome`). Who looks for a room asks for one with room for them. Nobody has or conceives a child in custody: a baby on the way is born the night after its mother is out.
+- **Rent.** `purse` is what somebody has put by, in coins: a shift brings `WAGE`, a pension `PENSION`, and what is above the week's rent is saved by thrift (whoever has a wage or a pension can put by one rent at least, which is what a room costs her). Every home pays `RENT` once in `RENT_DAYS` days, each on its own day, out of what its grown-ups have together. Without it they get a warning (THE RENT IS LATE on the door) and `DAYS_ALLOWED` days; then whoever has no child there is out. A relative or a friend with room and rent of their own takes them in first (`hostFor`).
 - **Without a home** the same needs are weighed from the bottom up (`RUNGS`, `ladderShare` in `needs.ts`): food and sleep pull `BASE_PULL` times as hard as on others, and safety, company, then work and errands count only as far as what stands below them is met.
 - **Food** comes from the shelter's soup (`SOUP_HOURS`), change and bottles, a kitchen's back door in its last hour where somebody generous is at work (`closingKitchen`; the two know each other better each time, and she comes back there), a bin with something in it, or a shop without paying. Whoever is caught may not mind: with no home, and having been in a cell before, `RATHER_IN` of them do not run (`wantsCell`).
 
-Thirty game days in plain Node, three seeds each, with **everybody arrested who commits a crime** (the police of the game catch fewer):
+Thirty game days in plain Node, three seeds each, with **half of those arrested who commit a crime**:
 
 | People | Held at noon, mean (most) | Longest hold | Sacked for it | Evicted | Taken in | Sent away | No home, first day | No home, day 30 |
 |---|---|---|---|---|---|---|---|---|
-| 60 | 0 to 0.4 (1) | 3.4 days | 0 | 0 | 1 to 3 | 0 | 1 | 0 |
-| 150 | 0.5 to 1.2 (4) | 6.4 days | 1 to 2 | 2 to 4 | 3 to 6 | 0 to 1 | 3 | 0 to 1 (0.7 %) |
-| 300 | 1.6 to 2.1 (6) | 6.3 days | 5 to 11 | 1 to 3 | 7 to 8 | 0 | 6 | 1 to 3 (1.0 %) |
+| 60 | 0.1 to 0.2 (1) | 2.5 days | 0 | 0 | 0 to 1 | 0 | 1 | 0 |
+| 150 | 0.5 to 0.8 (2) | 3.3 days | 1 | 0 to 1 | 0 to 3 | 0 | 3 | 0 |
+| 300 | 1.1 to 2.3 (5) | 3.4 days | 4 to 6 | 0 to 1 | 1 to 4 | 0 | 6 | 0 to 1 (0.3 %) |
 
-The aim for the second pass: at 150 people somebody loses the flat about once in a game week; it is once in about eleven days now. The knob for it is `WAGE`.
+The aim for the second pass: at 150 people somebody loses the flat about once in a game week; it is about once in three months now that every wage can pay a home. The knob for it is `WAGE`.
+
+**Children.** With six parents a day taken in for a mugging at 150 people (30 days, three seeds) no child was alone at home for an hour, 61 to 74 stays with others began, and none was away for a day while a parent's home could have her. Before `grownUpAt` left out whoever is in custody it was 1,900 to 3,200 hours alone.
 
 ## What a client sees of the host's scenes
 
