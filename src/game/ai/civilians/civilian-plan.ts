@@ -204,7 +204,7 @@ function candidateFor(state: CityState, resident: number, need: number, current:
   else if (need === NEED.social) {
     const deck = state.index.placeByName.get(PLACE_NAMES.okaforDeck);
     const partyHour = hour >= PARTY_FIRST_HOUR && hour <= PARTY_LAST_HOUR;
-    if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE) {
+    if (deck !== undefined && partyHour && weekdayOf(state, day) === FRIDAY && draw() < PARTY_INVITE_SHARE && isOpen(state, deck, tick)) {
       state.chosenPlace = deck;
       state.chosenPurpose = PURPOSE.partyGuest;
     } else {

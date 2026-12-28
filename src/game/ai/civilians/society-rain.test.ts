@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { WEATHER_CHOICES, type WeatherChoice } from "../../world/openworld/weather.ts";
-import { NEED, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { PLACE_NAMES } from "./civilian-cast.ts";
+import { NEED, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
+import { callIn } from "./society-rain.ts";
 import { isDwelling } from "./society-reactions.ts";
 import { isOnRoof } from "./society-roof.ts";
 import { decideAs, intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
@@ -92,6 +94,23 @@ describe("given somebody sitting out on her stoop for the evening", () => {
       runTicks(state, 12);
       expect(intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.stoopSit, `still out under ${choice}`).toBe(sitsOn);
     }
+  });
+});
+
+describe("given a guest and one of the staff on a rooftop deck, both there for hours", () => {
+  // mutation: sed -i 's/(purpose !== NEED.work \&\& isDeck/(isDeck/' src/game/ai/civilians/society-rain.ts
+  it("when it rains, then the guest thinks again within a game minute's few seconds and the one at work stays her shift", () => {
+    const map = buildOpenWorldMap(layOutLots());
+    const { state, tick, resident, neighbour } = newCast(18, map);
+    hold(state, "rain");
+    const deck = placeIn(map, PLACE_NAMES.okaforDeck);
+    const until = tick + 400;
+    stageResident(state, resident, { place: deck, tick, nextDecision: until, purpose: NEED.social });
+    stageResident(state, neighbour, { place: deck, tick, nextDecision: until, purpose: NEED.work });
+    const minute = (Math.floor(tick / TICKS_PER_GAME_MINUTE) + 1) * TICKS_PER_GAME_MINUTE;
+    callIn(state, minute);
+    expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "the guest").toBeLessThan(minute + 10);
+    expect(intAt(state, neighbour, RESIDENT_INT.nextDecisionTick), "at work").toBe(until);
   });
 });
 

@@ -43,7 +43,7 @@ import { closingKitchen } from "./society-hunger.ts";
 import { binToEatFrom, nextBottle } from "./society-litter.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
-import { isRainedOff } from "./society-rain.ts";
+import { isRainedOff, isRainedShut } from "./society-rain.ts";
 
 /** Who a resident is to the table: bits a row asks for any of. */
 const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 32, criminal: 64, wanted: 128, homeless: 256 } as const;
@@ -151,7 +151,7 @@ function distanceBetween(state: CityState, from: number, to: number): number {
 
 /** Whether `place` lets anyone in at `tick`, whose hour of the day is `hour`. */
 export function isOpenAt(state: CityState, place: number, tick: number, hour: number): boolean {
-  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1;
+  return state.closedUntilTick[place]! <= tick && state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]! >= 1 && !isRainedShut(state, place, tick);
 }
 
 /** The nearest place of `venue` that is open at this hour and not shut by a wreck; ties go to the lower place id. */

@@ -1,6 +1,6 @@
 import { newWeather, WEATHER_CHOICES, weatherAt } from "../../world/openworld/weather.ts";
 import { gameTickOf, ticksIntoHour } from "./civilian-clock.ts";
-import { PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { markDirty, type CityState } from "./civilian-state.ts";
 
 /** Rain harder than this (0 to 1) keeps people off their stoops. */
@@ -55,12 +55,21 @@ export function hasteAt(state: CityState, tick: number): number {
   return rainsAt(state, tick) ? RAIN_HASTE : 1;
 }
 
-/**
- * Whether the rain at `tick` shuts `place`: a deck on a roof, where there is nothing overhead.
- * shortcut: it lets nobody in, and whoever is up there already stays her visit out; call her in (`callIn`) once the city has drivers to spare: that left one car in twenty about town with nobody at the wheel.
- */
+/** Whether `place` is a deck on a roof, where there is nothing overhead. */
+function isDeck(state: CityState, place: number): boolean {
+  return state.map.places[place]?.onRowhomeRoof === true;
+}
+
+/** Whether the rain at `tick` shuts `place`: a deck on a roof. */
 export function isRainedShut(state: CityState, place: number, tick: number): boolean {
-  return state.map.places[place]?.onRowhomeRoof === true && rainsAt(state, tick);
+  return isDeck(state, place) && rainsAt(state, tick);
+}
+
+/** Whether `resident` is out in the open where she is: about the street or on a stoop, or a guest on a deck. Its staff is not: a shift cut short takes its people from the cars about town (`canDriveAbout`). */
+function isOutInIt(state: CityState, resident: number): boolean {
+  const base = resident * RESIDENT_INT_STRIDE;
+  const purpose = state.ints[base + RESIDENT_INT.legPurpose]!;
+  return IN_THE_OPEN.has(purpose) || (purpose !== NEED.work && isDeck(state, state.ints[base + RESIDENT_INT.place]!));
 }
 
 /** Whether `purpose` is one the rain at `tick` keeps people from. */
@@ -68,13 +77,13 @@ export function isRainedOff(state: CityState, purpose: number, tick: number): bo
   return IN_THE_OPEN.has(purpose) && rainsAt(state, tick);
 }
 
-/** Once a game minute of rain: whoever sits or stands about outside thinks again within a few seconds, and finds nothing to do out there. */
+/** Once a game minute of rain: whoever is out in it (`isOutInIt`) thinks again within a few seconds, and finds nothing to do out there. */
 export function callIn(state: CityState, tick: number): void {
   if (tick % TICKS_PER_GAME_MINUTE !== 0 || !rainsAt(state, tick)) return;
   const { ints } = state;
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
-    if (ints[base + RESIDENT_INT.alive] === 0 || !IN_THE_OPEN.has(ints[base + RESIDENT_INT.legPurpose]!) || ints[base + RESIDENT_INT.arriveTick]! > tick) continue;
+    if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.arriveTick]! > tick || !isOutInIt(state, resident)) continue;
     const soon = tick + 1 + (resident % IN_WITHIN_TICKS);
     if (ints[base + RESIDENT_INT.nextDecisionTick]! <= tick + IN_WITHIN_TICKS) continue;
     ints[base + RESIDENT_INT.nextDecisionTick] = soon;
