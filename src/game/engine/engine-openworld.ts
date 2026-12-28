@@ -25,6 +25,7 @@ import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { CarsAboard } from "../ai/civilians/society-aboard.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
 import { CarLook } from "./engine-openworld-car-look.ts";
@@ -409,6 +410,8 @@ export class OpenWorldDirector {
   private lights: LightsArt | null = null;
   /** The residents' drives and parked cars, written by the society before each traffic step (host and solo). */
   private feed: CommuterFeed | null = null;
+  /** Who sits in which seat of whose car. */
+  private aboard: CarsAboard | null = null;
   private crowdKey = 0;
   /** The crowd was made by this machine as host or solo (a client's follows the host's key and has no traffic of its own). */
   private crowdHosted = false;
@@ -781,6 +784,7 @@ export class OpenWorldDirector {
     this.releaseGotUp();
     if (this.traffic !== null && this.feed !== null) {
       fillCommuterFeed(this.crowd.state, tickAt(this.seconds), this.feed.legs, this.feed.parked);
+      this.aboard?.read(tickAt(this.seconds));
       this.doors?.step(this.crowd.poses);
       this.traffic.step(this.seconds, dt);
       this.stages.note(this.crowd, this.traffic.ambulanceState(), this.traffic.ambulanceCar());
@@ -1624,6 +1628,7 @@ export class OpenWorldDirector {
     this.feed = {
       legs: { count: 0, resident: new Int32Array(capacity), fromPlace: new Int32Array(capacity), toPlace: new Int32Array(capacity), arriveSeconds: new Float64Array(capacity) },
       parked: { count: 0, resident: new Int32Array(capacity), place: new Int32Array(capacity) },
+      aboard: this.aboard = new CarsAboard(crowd.state),
     };
     const device = phone ? "phone" : "desktop";
     this.traffic = new OpenWorldTraffic(map.places, host, this.sight, { movers: MOVER_CARS[device], kerb: KERB_CARS[device], patrol: PATROL_CARS[device], ambulance: AMBULANCE_CARS[device], service: SERVICE_CARS[device] }, this.feed, this.serviceCars.desk(map, crowd));
@@ -1639,6 +1644,7 @@ export class OpenWorldDirector {
     this.traffic = null;
     this.doors = null;
     this.feed = null;
+    this.aboard = null;
     this.lights?.dispose();
     this.lights = null;
   }
