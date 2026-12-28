@@ -586,6 +586,8 @@ export const PLAYER_KO_WINDOW = 10;
 export const COP_KO_BLOWS = 3;
 /** A jaywalker arrested by the police spends a game hour in custody. */
 export const JAYWALK_CUSTODY_TICKS = TICKS_PER_GAME_HOUR;
+/** The events that take the resident they name off the street at once, and for how long (ticks). */
+export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.jaywalk]: JAYWALK_CUSTODY_TICKS };
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance

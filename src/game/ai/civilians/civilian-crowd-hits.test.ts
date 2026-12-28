@@ -5,7 +5,7 @@ import type { DeformableCar } from "../../vehicle/car.ts";
 import { activeGround } from "../../world/ground.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { WRECK_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { historyLines } from "./civilian-mood.ts";
@@ -70,6 +70,65 @@ describe("given a host crowd, a civilian walking out and a car driving at them",
     expect(crowd.poses.shown[resident], "still shown").toBe(1);
     expect(crowd.eventLog().length, "log").toBe(0);
   });
+});
+
+describe("given a guest, who hears of a knock a tenth of a second before his clock is at it, in the middle of a tick", () => {
+  /** Seconds into the tick at which he hears, and of the knock. */
+  const HEARD = 0.2;
+  const KNOCKED = 0.3;
+  const victims = [
+    {
+      // mutation: sed -i 's/ \&\& hasLeftStreet(state, resident, seconds)) return false;/) return false;/' src/game/ai/civilians/civilian-leg.ts
+      who: "somebody who walks",
+      walks: true,
+      out: (crowd: CivilianCrowd): number => {
+        const { shown, speed } = crowd.poses;
+        const walker = (): number => speed.findIndex((pace, resident) => pace > 0 && shown[resident] === 1 && !crowd.isAnimal(resident));
+        let seconds = stepUntilShown(crowd);
+        while (walker() < 0 && seconds < 600) crowd.step((seconds += FRAME_SECONDS), [], false);
+        return walker();
+      },
+    },
+    {
+      // mutation: sed -i 's/ \&\& hasLeftStreet(state, resident, seconds))) return;/)) return;/' src/game/ai/civilians/society-activity.ts
+      who: "somebody who stands at a door",
+      walks: false,
+      out: (crowd: CivilianCrowd): number => {
+        crowd.step(1, [], false);
+        const first = crowd.state.cast.length + 2;
+        for (const person of [first, first + 1]) stageResident(crowd.state, person, { place: placeNamed(map, "Rowhome A1-1"), tick: tickAt(1), nextDecision: 4000, purpose: PURPOSE.stoopTalk });
+        return first;
+      },
+    },
+    {
+      // mutation: sed -i 's/ \&\& hasLeftStreet(state, resident, seconds)) return false;/) return false;/' src/game/ai/civilians/animal-spot.ts
+      who: "a dog at rest",
+      walks: false,
+      out: (crowd: CivilianCrowd): number => {
+        crowd.step(1, [], false);
+        return shownResident(crowd, SPECIES.dog);
+      },
+    },
+  ];
+  for (const { who, walks, out } of victims) {
+    it(`when ${who} is run down, then he sees them until the second of the knock, and in the step that reaches it they are gone and thrown at once`, () => {
+      const crowd = newCrowd(map);
+      const victim = out(crowd);
+      const tickStart = (tickAt(crowd.crowdSeconds) + 1) / DECISION_HZ;
+      crowd.step(tickStart + HEARD, [], false);
+      expect(crowd.poses.shown[victim], "control: out as he hears").toBe(1);
+      expect(crowd.poses.speed[victim]! > 0, "control: walking").toBe(walks);
+      crowd.takeStrikes();
+      const { car } = carAtWalker(crowd, victim, RUN_UP, CAR_SPEED);
+      crowd.hear(Float64Array.of(EVENT_KIND.knock, victim, tickStart + KNOCKED));
+      crowd.step(tickStart + KNOCKED - 0.01, [car], false);
+      expect(crowd.poses.shown[victim], "shown a hundredth of a second before the knock").toBe(1);
+      expect(crowd.takeStrikes().length, "thrown before it").toBe(0);
+      crowd.step(tickStart + KNOCKED, [car], false);
+      expect(crowd.poses.shown[victim], "shown at the knock").toBe(0);
+      expect(crowd.takeStrikes().map(({ guard }) => guard), "thrown at the knock").toContain(victim);
+    });
+  }
 });
 
 describe("given a host crowd with civilians out and a wheel popped off a car parked a kilometre away", () => {

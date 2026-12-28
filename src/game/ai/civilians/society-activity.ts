@@ -37,7 +37,7 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { legPose } from "./civilian-leg.ts";
+import { hasLeftStreet, legPose } from "./civilian-leg.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
@@ -853,7 +853,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
     readCell(state, resident, seconds, out);
     return;
   }
-  if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
+  if ((ints[base + RESIDENT_INT.flags]! & FLAG.hurt) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, seconds))) return;
   if (isOutOfCar(state, resident, seconds)) {
     readOutOfCar(state, resident, seconds, out);
     return;

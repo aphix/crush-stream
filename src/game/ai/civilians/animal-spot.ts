@@ -3,7 +3,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
-import { legPositionAt, type LegPose } from "./civilian-leg.ts";
+import { hasLeftStreet, legPositionAt, type LegPose } from "./civilian-leg.ts";
 import { lookOf } from "./civilian-look-word.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -33,7 +33,7 @@ export function placeAnimal(state: CityState, resident: number, seconds: number,
   const base = resident * RESIDENT_INT_STRIDE;
   const tick = seconds * DECISION_HZ;
   if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return false;
-  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!) return false;
+  if (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]! && hasLeftStreet(state, resident, seconds)) return false;
   const departTick = ints[base + RESIDENT_INT.departTick]!;
   const arriveTick = ints[base + RESIDENT_INT.arriveTick]!;
   const leaving = ints[base + RESIDENT_INT.pathCount]! > 0;
