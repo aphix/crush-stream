@@ -421,6 +421,12 @@ export abstract class RagdollPool {
     return this.spawn(t, slot, life);
   }
 
+  /** Where the driver a crash threw out of car `car` is now (his torso) into `p`; false when none is about. One the car ran down is not taken for him. */
+  thrownFrom(car: number, p: THREE.Vector3): boolean {
+    for (let s = 0; s < this.dolls.length; s++) if (this.dolls[s]?.car === car && this.dolls[s]!.braced) return this.torso(s, p, null);
+    return false;
+  }
+
   /** Slot `s`'s torso centre after the last step into `p`, and its velocity (world) into `v` unless null; false while no dummy is out in it. */
   torso(s: number, p: THREE.Vector3, v: THREE.Vector3 | null): boolean {
     const d = this.dolls[s];

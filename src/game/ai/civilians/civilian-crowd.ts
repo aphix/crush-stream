@@ -177,14 +177,18 @@ export class CivilianCrowd {
 
   /** A hard hit of a car on something that is no building's, near enough a street, is a crash for those who see it: one in `CRASH_LOCKOUT_SECONDS`. */
   private noteCrash(x: number, z: number): void {
-    if (this.seconds - this.lastCrashSeconds < CRASH_LOCKOUT_SECONDS) return;
+    if (this.seconds - this.lastCrashSeconds >= CRASH_LOCKOUT_SECONDS && this.alarm(x, z)) this.lastCrashSeconds = this.seconds;
+  }
+
+  /** Something frightening happens at (x, z) that hurts nobody on foot (a crash, somebody shot in a car): those who see it take fright. False too far from any street, or without authority. */
+  alarm(x: number, z: number): boolean {
     const node = nearestNode(this.map, x, z);
-    if (node === NO_PLACE) return;
+    if (!this.authority || node === NO_PLACE) return false;
     const { nodeX, nodeZ } = this.map.graph;
-    if (hypot2(nodeX[node]! - x, nodeZ[node]! - z) > CRASH_NODE_REACH) return;
-    this.lastCrashSeconds = this.seconds;
+    if (hypot2(nodeX[node]! - x, nodeZ[node]! - z) > CRASH_NODE_REACH) return false;
     this.log.logHostEvent(EVENT_KIND.danger, node, this.seconds);
     this.log.postBatch();
+    return true;
   }
 
   /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. */

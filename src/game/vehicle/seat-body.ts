@@ -1,5 +1,5 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
-import { MAX_SEATS, SEAT_DRIVER, seatCount, seatDoorSide, seatHip } from "./car-seats.ts";
+import { frontNeighbour, MAX_SEATS, SEAT_DRIVER, seatCount, seatDoorSide, seatHip } from "./car-seats.ts";
 import type { BodyStyle } from "./car-variants.ts";
 import { driverSeat, HEAD } from "./interior.ts";
 
@@ -11,9 +11,12 @@ export const NO_BEARING = -1;
 /** An upper body turned about the hip: forward past upright and toward the car's middle (rad), and slid down in the seat (m). */
 export type SeatTurn = { forward: number; inward: number; down: number };
 type Turns = Record<"ducked" | "slumped", SeatTurn>;
-/** The driver ducks sideways past the wheel and slumps with his chest on it (it stands 0.28 m ahead of his hip in every body); anyone else ducks behind the seat or dash ahead and hangs forward in the seat. */
-const DRIVER_TURNS: Turns = { ducked: { forward: 0.35, inward: 0.75, down: 0.1 }, slumped: { forward: 0.5, inward: 0.15, down: 0.02 } };
-const RIDER_TURNS: Turns = { ducked: { forward: 0.8, inward: 0.1, down: 0.08 }, slumped: { forward: 0.6, inward: -0.12, down: 0.05 } };
+/** The driver ducks sideways past the wheel and slumps with his chest on it (it stands 0.28 m ahead of his hip in every body). */
+const DRIVER_TURNS: Turns = { ducked: { forward: 0.1, inward: 0.85, down: 0.1 }, slumped: { forward: 0.5, inward: 0.15, down: 0.02 } };
+/** The one beside him ducks behind the dash and hangs forward. */
+const BESIDE_TURNS: Turns = { ducked: { forward: 0.8, inward: 0.1, down: 0.08 }, slumped: { forward: 0.6, inward: -0.12, down: 0.05 } };
+/** In the back the seat ahead leaves no room to bend forward: he slides down out of sight, or sags sideways. */
+const BACK_TURNS: Turns = { ducked: { forward: -0.35, inward: 0.35, down: 0.28 }, slumped: { forward: -0.3, inward: 0.5, down: 0.08 } };
 
 /** How whoever sits in `seat` of `style` is turned by `bearing`, into `out`. */
 export function seatTurn(style: BodyStyle, seat: number, bearing: number, out: SeatTurn): SeatTurn {
@@ -23,7 +26,7 @@ export function seatTurn(style: BodyStyle, seat: number, bearing: number, out: S
     out.down = 0;
     return out;
   }
-  const turns = seat === SEAT_DRIVER ? DRIVER_TURNS : RIDER_TURNS;
+  const turns = seat === SEAT_DRIVER ? DRIVER_TURNS : frontNeighbour(seat) >= 0 ? BESIDE_TURNS : BACK_TURNS;
   const { forward, inward, down } = bearing === BEARING.ducked ? turns.ducked : turns.slumped;
   out.forward = forward;
   out.inward = inward;

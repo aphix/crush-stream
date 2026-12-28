@@ -33,6 +33,8 @@ const NEXT_OUT_SECONDS = 0.7;
 /** The slumped one is out on the ground once the car has stood this long (s), or this long after the shot if it only creeps by then. */
 const FALLS_OUT_SECONDS = 4;
 const CREEP_SECONDS = 20;
+/** A slumped driver the crash threw out of the car is a casualty where he lies this long (s) after it. */
+const LANDS_SECONDS = 2;
 /** A foot stuck on the gas slides off it after this long (s). */
 const STUCK_FOOT_SECONDS = 6;
 
@@ -40,6 +42,8 @@ const STUCK_FOOT_SECONDS = 6;
 export type ShotSeatPorts = {
   /** Somebody of the city's (no player) is in the seat. */
   inSeat(car: number, seat: number): boolean;
+  /** A crash threw the driver out of the car. */
+  thrownOut(car: number): boolean;
   /** The car's speed (m/s); -1 when it is not on the streets. */
   speedOf(car: number): number;
   /** Has car `car` driven as `WHEEL` says, running from (x, z); false when it is on no trip. */
@@ -62,6 +66,7 @@ export class ShotSeats {
   /** Per car: how many of its seats are not well, how long (s) it has stood, and where the last shot came from. */
   private readonly busy = new Uint8Array(MAX_CARS);
   private readonly stood = new Float64Array(MAX_CARS);
+  private readonly thrownFor = new Float64Array(MAX_CARS);
   private readonly fromX = new Float64Array(MAX_CARS);
   private readonly fromZ = new Float64Array(MAX_CARS);
   private seconds = 0;
@@ -104,7 +109,11 @@ export class ShotSeats {
   private tend(car: number, dt: number): void {
     const { ports } = this;
     const speed = ports.speedOf(car);
-    for (let seat = 0; seat < MAX_SEATS; seat++) if (this.stateOf(car, seat) !== SHOT.well && (speed < 0 || !ports.inSeat(car, seat))) this.set(car, seat, SHOT.well);
+    const thrown = this.stateOf(car, SEAT_DRIVER) === SHOT.slumped && ports.thrownOut(car);
+    this.thrownFor[car] = thrown ? this.thrownFor[car]! + dt : 0;
+    for (let seat = 0; seat < MAX_SEATS; seat++) {
+      if (this.stateOf(car, seat) !== SHOT.well && (speed < 0 || !(ports.inSeat(car, seat) || (thrown && seat === SEAT_DRIVER)))) this.set(car, seat, SHOT.well);
+    }
     if (this.busy[car] === 0) return;
     this.stood[car] = speed < STANDS ? this.stood[car]! + dt : 0;
     if (this.stateOf(car, SEAT_DRIVER) === SHOT.slumped) this.tendAdrift(car, speed);
@@ -115,6 +124,7 @@ export class ShotSeats {
   private tendAdrift(car: number, speed: number): void {
     const age = this.seconds - this.since[car * MAX_SEATS]!;
     if (age > STUCK_FOOT_SECONDS) this.ports.takeWheel(car, WHEEL.limp, this.fromX[car]!, this.fromZ[car]!);
+    if (this.thrownFor[car]! > LANDS_SECONDS) this.leave(car, SEAT_DRIVER, "fell");
     if (speed > STEP_OUT_SPEED) return;
     for (let seat = SEAT_DRIVER + 1; seat < MAX_SEATS; seat++) {
       if (this.stateOf(car, seat) !== SHOT.slumped && age > FIRST_OUT_SECONDS + NEXT_OUT_SECONDS * seat && this.ports.inSeat(car, seat)) this.leave(car, seat, "fled");
