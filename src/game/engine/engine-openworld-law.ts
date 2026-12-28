@@ -359,6 +359,11 @@ export class OpenWorldLaw {
     this.art.update(this.scene.copPoses, eyeX, eyeZ, sight, wallDt);
   }
 
+  /** The arrested resident on the back seat of police car `carIndex`, on her way to the station; -1 for none. She is drawn on foot again in the step it turns -1. */
+  riderOf(carIndex: number): number {
+    return this.scene.foot.arrests.riderOf(carIndex);
+  }
+
   /** The pursuit strip's numbers for player `actor` on foot into `out`: see `PlayerLaw.chaseOf`. */
   footChaseOf(out: ChaseHud, actor = this.ports.ownActor()): boolean {
     return this.scene.footChaseOf(out, actor);
