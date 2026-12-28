@@ -1,8 +1,10 @@
 import type { DriveInput } from "../../vehicle/car-drive.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
-import type { CarDriver } from "./patrol-cars.ts";
+import type { CarDriver, KerbSpace } from "./patrol-cars.ts";
+import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
 import { clearAhead } from "../openworld-traffic/traffic-sight.ts";
+import { CAR_AVOID_SWATH } from "./crime-constants.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 
 /** A bare car's pace (m/s2, m/s), and how fast its nose turns at full lock above `STEER_SPEED_REFERENCE` m/s (rad/s). */
@@ -114,6 +116,20 @@ export class FakeStreet {
     return true;
   }
 
+  /** The fake street has a space wherever one is wanted, 20 m on for a car that is there already. */
+  kerbAhead(handle: number, x: number, z: number, _pastMost: number, out: KerbSpace): boolean {
+    const car = this.snaps[handle]!;
+    const way = x < car.x ? -1 : 1;
+    out.x = Math.abs(x - car.x) < 20 ? car.x + 20 * way : x;
+    out.z = z;
+    out.laneX = out.x;
+    out.laneZ = z;
+    out.free = true;
+    out.dirX = way;
+    out.dirZ = 0;
+    return true;
+  }
+
   carIndex(handle: number): number {
     return handle;
   }
@@ -186,7 +202,7 @@ export class FakeStreet {
     this.move(car, dt);
   }
 
-  /** The traffic's trip: along x to the space's x, then along z to it, at `TRIP_SPEED`; there it stands. */
+  /** The traffic's trip: along x to the space's x, then along z to it, at `TRIP_SPEED`; there it stands. Like the traffic it stops `PERSON_GAP` m short of people. */
   private driveTrip(index: number, car: AiCar, dt: number): void {
     const dx = this.tripX[index]! - car.x;
     const dz = this.tripZ[index]! - car.z;
@@ -199,6 +215,11 @@ export class FakeStreet {
       return;
     }
     car.yaw = Math.abs(dx) > 0.01 ? detAtan2(Math.sign(dx), 0) : detAtan2(0, Math.sign(dz));
+    if (this.clearOfPeople(car.x, car.z, car.yaw, PERSON_GAP, CAR_AVOID_SWATH) < PERSON_GAP) {
+      car.vx = 0;
+      car.vz = 0;
+      return;
+    }
     car.vx = Math.abs(dx) > 0.01 ? (Math.sign(dx) * step) / dt : 0;
     car.vz = Math.abs(dx) > 0.01 ? 0 : (Math.sign(dz) * step) / dt;
     this.move(car, dt);

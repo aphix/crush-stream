@@ -444,6 +444,27 @@ describe("given the real engine as a guest on foot who has asked for the seat be
   });
 });
 
+describe("given the real engine as a guest at the wheel of his car whom the police have boxed in", () => {
+  // mutation: sed -i 's/^    this.flow.thrownOut(seat.carIndex);/    this.flow.thrownOut(seat.carIndex); this.giveUpSeat();/' src/game/engine/engine-onfoot.ts
+  it("when he is arrested there and led off, then he tells the host once that he is out, and is in custody on the street", () => {
+    hear(packSeats(tableWith([[GUEST_CAR, GUEST_CAR, 0]]), SEATS_NOTICE.none));
+    rig.run(0.2);
+    expectDrives(GUEST_CAR, "control: before");
+    const by = rig.beside(rig.cars()[GUEST_CAR]!, 2, 0);
+    const sent = vi.spyOn(rig.engine["net"], "sendAct");
+    try {
+      rig.engine["onFoot"].arrest();
+      rig.engine["onFoot"].lead(by.x, by.z);
+      rig.run(0.3);
+      expect(sent.mock.calls.filter(([kind]) => kind === ACT.getOut).length, "get-outs sent").toBe(1);
+    } finally {
+      sent.mockRestore();
+    }
+    expect(rig.phase(), "he is in custody").toBe("arrested");
+    expect(rig.engine["ragdolls"].walker.active, "his walker is out").toBe(true);
+  });
+});
+
 describe("given the real engine as a guest at the wheel of his car who asked to get out and heard nothing for three seconds", () => {
   /** He has given up waiting and sits at his wheel; the number of his ask. */
   function gaveUpGettingOut(): number {

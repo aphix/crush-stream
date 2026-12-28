@@ -2,6 +2,7 @@ import { MAX_CARS } from "../../scenes/fleet.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { BARRIER } from "../../vehicle/seat-body.ts";
 import { WHEEL } from "./shot-wheel.ts";
+import { NEXT_OUT_SECONDS } from "./traffic-constants.ts";
 
 /** What one ray does to somebody in a seat, by gun, in the head and in the body: at 1 in all he slumps, under it he is grazed. `sheet`: the share of it left behind a door, a pillar or the roof (glass takes nothing). */
 const WOUND = {
@@ -29,9 +30,8 @@ const CARRY_SECONDS = 9;
 /** A car under this speed (m/s) stands; under the other one people get out of it. */
 const STANDS = 0.4;
 const STEP_OUT_SPEED = 2.5;
-/** Out of a car whose driver has slumped: the first this long (s) after it, the next this long after him. */
+/** Out of a car whose driver has slumped the first gets this long (s) after it. */
 const FIRST_OUT_SECONDS = 1;
-const NEXT_OUT_SECONDS = 0.7;
 /** The slumped one is out on the ground once the car has stood this long (s), or this long after the shot if it only creeps by then. */
 const FALLS_OUT_SECONDS = 4;
 const CREEP_SECONDS = 20;

@@ -138,8 +138,16 @@ export const CAR_ARRIVE_DISTANCE = 14;
 /** A patrol car kept off the scene by the people round it has come when it is this near (m). */
 export const CROWD_ARRIVE_DISTANCE = 35;
 export const SCENE_GIVE_UP_SECONDS = 60;
-/** A hothead gives the wheel back this far (m) from the scene, so that he ends along the kerb as everybody does. */
-export const PARK_DISTANCE = 28;
+/** A police car that has driven itself lines up with the street from this far (m) from the scene, so that it ends along the kerb as everybody's does. */
+export const PARK_DISTANCE = 45;
+/** It lines up at this pace (m/s), looking this far (m) down the lane, for at most this long (s); the traffic takes it only with this much lane (m) left before its space (its `REJOIN_LEAD` and `PARK_SWING`), or it would go round the block. */
+export const LINE_UP_SPEED = 8;
+export const LINE_UP_LEAD = 7;
+export const LINE_UP_SECONDS = 12;
+export const LINE_UP_RUN = 16;
+/** One that would come to stand farther than this (m) past the scene drives nearer first, up to `LINE_UP_NOW` m from it: another street, or the other side of this one, may do better. */
+export const LINE_UP_PAST = 12;
+export const LINE_UP_NOW = 20;
 /** A cop gets out of a car slower than this (m/s); one after somebody who has left his car has so long (s) to stop beside it. */
 export const STEP_OUT_SPEED = 3;
 export const STEP_OUT_SECONDS = 5;
@@ -187,6 +195,8 @@ export const CAR_AVOID_SWATH = 2.2;
 export const CAR_AVOID_GAP = 5;
 /** The patrol driver plans its stop behind a car with this deceleration (m/s2): the traffic's own comfortable stop (`STOP_BRAKE`), which the brake's ramp reaches without overshooting the gap. */
 export const CAR_AVOID_DECEL = 3.2;
+/** A police driver sees people this long (s) before he has to brake for them: the pedal's ramp and the car's own pace meanwhile. */
+export const BRAKE_SECONDS = 0.6;
 /** Wanting to stand still under this speed (m/s), the patrol car holds the brake: the race brake's latch does not bite within about 1.5 m/s of its target, so a car would coast on. */
 export const HOLD_BRAKE_SPEED = 2.5;
 /** A patrol car's siren makes a traffic car it is within this many metres of pull over, and stop. */

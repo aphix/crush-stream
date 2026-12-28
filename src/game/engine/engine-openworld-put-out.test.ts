@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVENT_KIND, EVENT_TRIPLE } from "../ai/civilians/civilian-constants.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
+import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import type { Nerve } from "../ai/civilians/driver-nerve.ts";
 import { isFreePerson } from "../ai/civilians/society-reactions.ts";
 import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -31,7 +33,10 @@ beforeAll(async () => {
   rig = await OnFootRig.boot("#scene=openworld&seed=beef");
   rig.run(SETTLE_S);
 });
-beforeEach(() => rig.freshAtWheel());
+beforeEach(() => {
+  Reflect.deleteProperty(world(), "driverNerve");
+  rig.freshAtWheel();
+});
 afterAll(() => rig.dispose());
 
 /** A free grown-up nobody sees: she can be the one at the wheel. */
@@ -140,6 +145,21 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     expect(knocksOf(driver), "knocks").toBe(0);
   });
 
+  // mutation: sed -i 's/ || !isOutOfCar(crowd.state, resident, this.crowdTime()) || / || /' src/game/engine/engine-openworld.ts
+  it("when she is sent after the player who hauled her out, then she goes; somebody who came out of no car does not", () => {
+    const driver = somebody();
+    const { id } = drivenBy(driver);
+    world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);
+    rig.run(1);
+    const { x, z, shown } = crowd().poses;
+    const other = shown.findIndex((drawn, who) => drawn === 1 && who !== driver);
+    expect(other, "control: somebody else is about").toBeGreaterThanOrEqual(0);
+    const goes = vi.spyOn(crowd(), "goFor").mockReturnValue(undefined);
+    for (const who of [driver, other]) world().goFor(who, x[who]!, z[who]!, 1);
+    expect(goes.mock.calls.map(([who]) => who).join(), "who goes for him").toBe(String(driver));
+    goes.mockRestore();
+  });
+
   // mutation: sed -i 's/^  if (how === OUT_HOW.fell) crowd.fellOut(resident, strike, thrownAlready);/  if (how === OUT_HOW.fell) void strike;/' src/game/engine/engine-openworld-put-out.ts
   it("when he falls out limp, then he lies by the door, run down as anyone is, and is drawn on his feet no more", () => {
     const driver = somebody();
@@ -164,7 +184,20 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     onDuty.mockRestore();
   });
 
-  // mutation: in engine-openworld-car-people.ts `note`, `this.drivers[car] = NOBODY;` for `this.pick(car)`
+  // mutation: sed -i 's/^    const resident = this.people.occupantAt(id, SEAT_DRIVER);/    const resident = this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1;/' src/game/engine/engine-openworld.ts
+  it("when the driver of a car that only passes by is asked for his nerve and his words, then they are those of the resident who drives it", () => {
+    const { id } = drivenBy(-1);
+    world().people.note(traffic());
+    const { state } = crowd();
+    const driver = world().people.occupantAt(id, SEAT_DRIVER);
+    expect(driver, "control: he has a name").toBeGreaterThanOrEqual(0);
+    const nerve: Nerve = { ...CALM };
+    world().driverNerve(id, nerve);
+    expect([nerve.aggression, nerve.neuroticism, nerve.thrill].join()).toBe([TRAIT.aggression, TRAIT.neuroticism, TRAIT.thrill].map((trait) => traitOf(state, driver, trait)).join());
+    expect(world().companyLine(id, false)?.name).toBe(residentFirstName(state, driver));
+  });
+
+  // mutation: sed -i 's/^      else if (this.drivers\[car\] === NOBODY) this.drivers\[car\] = this.pick(car);/      else this.drivers[car] = NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when the driver of a car of nobody's is hauled out, then he is one of the city's grown-ups, who gets up and walks away", () => {
     const { id, door } = drivenBy(-1);
     const driver = world().putOut(id, SEAT_DRIVER, OUT_HOW.pulled);

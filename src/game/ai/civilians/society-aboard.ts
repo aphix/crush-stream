@@ -7,6 +7,7 @@ import { carSeatOf, getOutTick, mayDrive, satTick } from "./society-cars.ts";
 import { isInAt, mindsChildren } from "./society-children.ts";
 import { GROUP } from "./society-groups.ts";
 
+/** The seat is empty, or no resident's. */
 const NOBODY = -1;
 
 function intAt(state: CityState, resident: number, field: number): number {

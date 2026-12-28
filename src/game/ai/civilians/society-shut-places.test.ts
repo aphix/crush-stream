@@ -112,7 +112,7 @@ describe("given the neighbourhood living three game days (Jamal hands out flyers
 });
 
 describe("given the neighbourhood's customers over three game days, coming to places at every minute of their hours, the last ones too", () => {
-  // mutation: sed -i 's/ && left < longestWalkOutTicks(state, resident, place) ? 0 : left;/ \&\& left < 0 ? 0 : left;/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/ && left < longestWalkOutTicks(state, resident, place) ? 0 : left;/ \&\& left < 0 ? 0 : left;/' src/game/ai/civilians/society-hours.ts
   it("when each comes in at a place's door, then she has the time to walk in: nobody is drawn running through a room that is about to shut", () => {
     for (const seed of [5, 7, 11]) {
       const state = createCityState(seed, map, RESIDENTS);

@@ -1,15 +1,21 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { AiCar } from "../derby-ai.ts";
 import type { DoorSpot } from "../civilians/civilian-car-door.ts";
-import { HOME_CARS, MAX_PATROL_CARS, PATROL_SLOTS, PATROL_START_DISTANCE } from "./crime-constants.ts";
-import type { CarDriver } from "./patrol-cars.ts";
+import { CROWD_ARRIVE_DISTANCE, HOME_CARS, LINE_UP_RUN, MAX_PATROL_CARS, PATROL_SLOTS, PATROL_START_DISTANCE } from "./crime-constants.ts";
+import type { CarDriver, KerbSpace } from "./patrol-cars.ts";
+
+/** So much more road (m) a car needs to line up for each metre it is off the lane, and to come round from the opposite way. */
+const RUN_PER_ASIDE = 0.4;
+const RUN_TO_TURN = 10;
 
 /** A car the traffic leased: its engine index, the driver slot the traffic applies when it is set (null: its own trip driver), whether it is on a call, so it leaves a kerb without waiting for a gap, and whether it is the law's no more. */
 export type LeasedCar = { readonly index: number; readonly arrived: boolean; driver: CarDriver | null; onCall: boolean; readonly lost: boolean };
 
 /** What the law uses of the open world's traffic (`OpenWorldTraffic` has all of it). */
 export type TrafficApi = {
-  readonly parkingSpots: { readonly count: number; readonly x: ArrayLike<number>; readonly z: ArrayLike<number> };
+  readonly parkingSpots: { readonly count: number; readonly x: ArrayLike<number>; readonly z: ArrayLike<number>; readonly yaw: ArrayLike<number>; readonly stays: ArrayLike<number> };
+  /** How far (m) from the street's middle its lane's and its kerb spaces' lines are. */
+  readonly network: { readonly laneOffset: number; readonly parkingOffset: number };
   readonly snaps: readonly AiCar[];
   /** How many pool cars the law may lease. */
   readonly patrolPool: number;
@@ -81,6 +87,41 @@ export class TrafficPatrolPorts {
   redirect(handle: number, toX: number, toZ: number): boolean {
     const to = this.traffic.nearestSpot(toX, toZ);
     return to >= 0 && this.traffic.redirect(this.leased[handle]!, to);
+  }
+
+  /** The space nearest (x, z) no car stands in or holds, `CROWD_ARRIVE_DISTANCE` m off at most, with road enough before it for the car to line up on its lane from where it is; with none, the space beside whose lane the car comes to stand nearest (x, z), if that is no more than `pastMost` m past it. */
+  kerbAhead(handle: number, x: number, z: number, pastMost: number, out: KerbSpace): boolean {
+    const { parkingSpots: spots, network } = this.traffic;
+    const car = this.snap(handle);
+    const noseX = detSin(car.yaw);
+    const noseZ = detCos(car.yaw);
+    let nearest = Infinity;
+    for (let spot = 0; spot < spots.count; spot++) {
+      const gap = hypot2(spots.x[spot]! - x, spots.z[spot]! - z);
+      if (gap >= CROWD_ARRIVE_DISTANCE) continue;
+      const dirX = detSin(spots.yaw[spot]!);
+      const dirZ = detCos(spots.yaw[spot]!);
+      // The lane is nearer the middle of the street than the kerb, which is on its right.
+      const laneX = spots.x[spot]! + dirZ * (network.parkingOffset - network.laneOffset);
+      const laneZ = spots.z[spot]! - dirX * (network.parkingOffset - network.laneOffset);
+      const ahead = (laneX - car.x) * dirX + (laneZ - car.z) * dirZ;
+      const aside = Math.abs((laneX - car.x) * dirZ - (laneZ - car.z) * dirX);
+      const turn = (1 - (noseX * dirX + noseZ * dirZ)) / 2;
+      const run = LINE_UP_RUN + RUN_PER_ASIDE * aside + RUN_TO_TURN * turn;
+      const free = ahead >= run && spots.stays[spot] === 0 && this.traffic.spotIsFree(spot);
+      const past = Math.max(0, run - ahead);
+      const rank = free ? gap : CROWD_ARRIVE_DISTANCE + gap + past;
+      if (rank >= nearest || past > pastMost) continue;
+      nearest = rank;
+      out.free = free;
+      out.x = spots.x[spot]!;
+      out.z = spots.z[spot]!;
+      out.laneX = laneX;
+      out.laneZ = laneZ;
+      out.dirX = dirX;
+      out.dirZ = dirZ;
+    }
+    return nearest < Infinity;
   }
 
   carIndex(handle: number): number {

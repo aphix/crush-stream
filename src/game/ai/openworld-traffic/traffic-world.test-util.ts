@@ -173,6 +173,7 @@ export class FakeField {
       car.velocity.z = speed * cos;
     }
   }
+
   readonly ports: TrafficPorts = {
     cars: () => this.cars,
     ensureCars: (count, bodyOf) => {

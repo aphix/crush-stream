@@ -292,10 +292,11 @@ describe("given the seated drivers' batch and cars the open world says are parke
 });
 
 describe("given a car of the open world's with one of the city's at its wheel, one beside her and one behind", () => {
-  /** Who sits in the only car: residents 70, 71 and 72, the seat behind the driver empty. */
-  const inSeat = [70, 71, -1, 72];
+  const CHILD = 72;
+  /** Who sits in the only car: residents 70, 71 and the child 72, the seat behind the driver empty. */
+  const inSeat = [70, 71, -1, CHILD];
   const looks = new Map(inSeat.map((resident) => [resident, driverLook(3, resident)]));
-  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)! };
+  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)!, statureOf: (resident: number) => (resident === CHILD ? 0.7 : 1) };
 
   // mutation: sed -i 's/^    if (city !== null \&\& eye !== null) s = this.passengers(s, cars, city, eye);/    void city;/' src/game/present/seated-drivers.ts
   test("when the camera is 20 m off, then all three are drawn, each passenger on her own seat; from 50 m the driver alone, and in a wreck whose driver was thrown the two others", () => {
@@ -318,6 +319,29 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     expect(from(50), "figures from 50 m").toBe(1);
     car.driverOut = "windshield";
     expect(from(20), "the driver thrown").toBe(2);
+    drivers.dispose();
+  });
+
+  // mutation: sed -i 's/^    this.mesh.sizeAbout(s, size, _p.x, _p.y, _p.z);/    void size;/' src/game/present/seated-drivers.ts
+  test("when one of them is a child, then she is drawn as small as she is on foot, sat on the same cushion, and a grown-up who sits there after her is not", () => {
+    const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
+    car.spawn(0, 0, 0);
+    car.group.updateMatrixWorld(true);
+    const drivers = new SeatedDrivers(() => false);
+    const sync = (): void => drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(5, 1.5, 0));
+    /** The third figure's size, and the height (m) its hip joint is drawn at. */
+    const third = (): { size: number; hip: number } => ({ size: drivers.mesh.instanceMatrix.array[2 * 16]!, hip: drivers.mesh.partPoint(2, 0, joint(5), new THREE.Vector3()).y });
+    sync();
+    const child = third();
+    inSeat[3] = 73;
+    looks.set(73, driverLook(3, 73));
+    sync();
+    const grown = third();
+    inSeat[3] = CHILD;
+    expect(child.size, "the child's size").toBeCloseTo(0.7, 5);
+    expect(grown.size, "the grown-up's after her").toBe(1);
+    // The hip joint is 7.5 cm over the cushion on a grown-up, seven tenths of that on her.
+    expect(grown.hip - child.hip, "her hip is this much lower (m)").toBeCloseTo(0.3 * 0.075, 2);
     drivers.dispose();
   });
 });
