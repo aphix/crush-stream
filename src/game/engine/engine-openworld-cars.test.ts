@@ -81,7 +81,8 @@ describe("given a driver whose car stands in a space", () => {
       poses.activityClock[resident] = CLOCK_WIDE_OPEN;
     }
     doors.step(poses);
-    expect(calls.map(({ resident, far }) => `${resident} ${far ? "far" : "near"}`), "doors opened").toEqual([`${DRIVER} near`, `${DRIVER} far`]);
+    expect(calls.map(({ resident }) => resident === DRIVER), "both of the driver's car").toEqual([true, true]);
+    expect(calls.map(({ far }) => far), "the far door: his, hers").toEqual([false, true]);
   });
 
   it("when she is not drawn or her activity is no car clip, or there is no traffic (a client), then no door is set", () => {
