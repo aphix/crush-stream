@@ -10,11 +10,10 @@ import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
 import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { ADULT_AGE } from "./civilian-ages.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { createCrowdPoses } from "./crowd-poses.ts";
@@ -24,7 +23,6 @@ import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { walkTicks } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import { mindsChildren } from "./society-children.ts";
 import { eatFromPlayer, handFedSubject, keepDogWalk } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
 import { shiftStartOf } from "./society-hours.ts";
@@ -221,13 +219,16 @@ describe("given somebody whose dog has been in all night, beside the shop she wo
     const state = createCityState(TAMING_SEED, map, PEOPLE);
     computeTick(state, 0);
     const { dogs } = state;
-    // One whose owner minds no small child: with one she does not go for the dog.
-    const dog = Array.from({ length: dogs.capacity }, (_, at) => at).find((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && ageOf(state, dogs.get(at, DOG.owner), 0) >= ADULT_AGE && !mindsChildren(state, dogs.get(at, DOG.owner), 0))!;
-    const owner = dogs.get(dog, DOG.owner);
-    const home = dogs.get(dog, DOG.home);
     // No counter is empty without her there: no dog comes before one.
     const work = placeIn(map, "Moore Fresh Market");
-    const far = walkTicks(state, owner, home, work, tickOfHour(state, 1, 12));
+    const walkOf = (at: number): number => walkTicks(state, dogs.get(at, DOG.owner), dogs.get(at, DOG.home), work, tickOfHour(state, 1, 12));
+    // The one nearest to an hour from the shop, and no nearer: from farther off there is no time for both in four hours.
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at)
+      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && walkOf(at) > TICKS_PER_GAME_HOUR)
+      .reduce((one, other) => (walkOf(other) < walkOf(one) ? other : one));
+    const owner = dogs.get(dog, DOG.owner);
+    const home = dogs.get(dog, DOG.home);
+    const far = walkOf(dog);
     const near = (place: number): number => hypot2(map.places[place]!.x - map.places[work]!.x, map.places[place]!.z - map.places[work]!.z);
     const cafe = map.places.map((_, place) => place).filter((place) => state.index.doorNode[place]! >= 0 && place !== home && place !== work).reduce((one, other) => (near(other) < near(one) ? other : one));
     expect(far, "control: ticks from home to work").toBeGreaterThan(TICKS_PER_GAME_HOUR);
