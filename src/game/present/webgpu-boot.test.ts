@@ -8,6 +8,7 @@ import { effectsAsked } from "./frame-effects.ts";
 import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
+import { ServiceShells } from "./service-shells.ts";
 import { StreetMirror } from "./street-mirror.ts";
 import { endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
 
@@ -49,6 +50,31 @@ async function compiledFrame() {
 }
 
 describe("given a scene compiled again and again, as each warm-up does", () => {
+  it("when no car is the bus or the rubbish truck at the first, which is shown what is hidden, and two cars are by the next, then that one finds every shader built", async () => {
+    const { renderer, gpu } = await standInRenderer();
+    const made = vi.spyOn(gpu, "createRenderPipeline");
+    const shells = new ServiceShells();
+    const cars = [new THREE.Group(), new THREE.Group()].map((group) => ({ group, crashed: false, deform: null as never }));
+    shells.update(cars, Int32Array.of(-1, -1));
+    const scene = new THREE.Scene().add(shells.waiting, ...cars.map(({ group }) => group));
+    const frame = nativePipeline(renderer, scene);
+    // As `EngineWarm.withCrash` does.
+    await frame.compile((start) => {
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((object) => void (object.visible || hidden.push(object)));
+      for (const object of hidden) object.visible = true;
+      const list = start();
+      for (const object of hidden) object.visible = false;
+      return list;
+    });
+    const before = made.mock.calls.length;
+    expect(before, "control: pipelines made by the first").toBeGreaterThan(0);
+    shells.update(cars, Int32Array.of(0, 1));
+    expect(cars.map(({ group }) => group.children.length).join(), "control: the bodies on the cars").toBe("1,1");
+    await frame.compile();
+    expect(made.mock.calls.length - before, "pipelines made by the next").toBe(0);
+  });
+
   it("when the compiles have ended, then three counts its nested draws as before the first: it files every draw by that count, and one off, the next frame would make all its records anew", async () => {
     const { renderer } = await standInRenderer();
     const depthOf = (): number => Reflect.get(renderer, "_callDepth");

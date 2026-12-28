@@ -1026,7 +1026,7 @@ export class CrashEngine extends EngineGarage {
       makeServices: (litter, isLifted) => {
         const pieces = new LitterArt(litter, isLifted);
         const shells = new ServiceShells();
-        this.scene.add(pieces.mesh);
+        this.scene.add(pieces.mesh, shells.waiting);
         this.queueWarm();
         return {
           update: (cars, carOf, eyeX, eyeZ) => {
@@ -1035,7 +1035,7 @@ export class CrashEngine extends EngineGarage {
           },
           lifted: () => pieces.recheck(),
           dispose: () => {
-            this.scene.remove(pieces.mesh);
+            this.scene.remove(pieces.mesh, shells.waiting);
             pieces.dispose();
             shells.dispose();
           },

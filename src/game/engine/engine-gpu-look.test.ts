@@ -72,7 +72,7 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
 
 describe("given a page booting with WebGPU into the open world, whose first frame makes its people, signs, rooms and litter, and whose empty pools hide themselves", () => {
   /** What the city's first frame puts into the scene. */
-  const CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs"] as const;
+  const CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs", "service-bus", "service-truck"] as const;
 
   it("when the boot warm-up compiles the scene, then all of it stands there behind a black page with no time gone, the pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
