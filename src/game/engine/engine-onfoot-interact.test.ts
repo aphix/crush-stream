@@ -220,9 +220,9 @@ describe("given him at a bench with the hook in hand and a cable out", () => {
     tethers.fit(slot, rig.cars());
     rig.run(0.3);
     expect(tethers.count, "control: the cable is out").toBe(1);
-    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right);
+    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right, 0);
     expect(interact().busy, "after D-pad right").toBe(false);
-    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.west);
+    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.west, 0);
     expect(interact().busy, "after X").toBe(true);
     rig.engine.tether.cut();
     interact().release();

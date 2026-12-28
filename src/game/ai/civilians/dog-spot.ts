@@ -5,7 +5,7 @@ import type { Place } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
-import { LegPose, legPose } from "./civilian-leg.ts";
+import { LegPose, legPoseAtClock } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { AnimalPoses, CrowdPoses } from "./crowd-poses.ts";
 import type { CrowdWalkers } from "./crowd-walkers.ts";
@@ -64,6 +64,8 @@ const goalZ = new Float32Array(1);
 /** What a sniffing dog faces. */
 const faceX = new Float32Array(1);
 const faceZ = new Float32Array(1);
+/** The way (x, z) the dog in hand turns to: in slots, as what is worked out and handed to a call that is not inlined is boxed. */
+const way = new Float64Array(2);
 const trig = new Float64Array(2);
 
 /** The dogs of the table as they are drawn: what each is after is read from the rows and the crowd's clock, the same on every machine, and it runs there from where it was last drawn. */
@@ -81,6 +83,8 @@ export class DogPlacing {
   readonly sniffs: Uint8Array;
   private lookIn = 0;
   private seconds = 0;
+  /** The seconds since the frame before. */
+  private readonly step = new Float64Array(1);
 
   constructor(capacity: number) {
     this.poses = {
@@ -108,6 +112,7 @@ export class DogPlacing {
     const { shown, look } = this.poses;
     const dt = Math.max(0, Math.min(0.25, seconds - this.seconds));
     this.seconds = seconds;
+    this.step[0] = dt;
     this.lookIn -= dt;
     const looksRound = this.lookIn <= 0;
     if (looksRound) this.lookIn = LOOK_ROUND_S;
@@ -135,7 +140,7 @@ export class DogPlacing {
       }
       // The spot, not the dog: thrown back from one it ran for, it would run on the spot.
       if (stoops !== null && (isStray || (player < 0 && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, null, null);
-      this.runTo(dog, dt, player < 0 ? FASTEST : FASTEST_AT_HEEL);
+      this.runTo(dog, player >= 0);
       if (this.holder[dog] !== NOBODY) this.holdBack(dog, people);
     }
   }
@@ -198,7 +203,8 @@ export class DogPlacing {
     const place = state.map.places[state.ints[row + RESIDENT_INT.place]!]!;
     trig[0] = place.yaw;
     sinCosAt(trig, 0);
-    const isOnWay = legPose(state, walker, Math.max(setsOut, seconds + (isLeashed ? AHEAD_S : -BEHIND_S)), pose);
+    pose.clock = Math.max(setsOut, seconds + (isLeashed ? AHEAD_S : -BEHIND_S));
+    const isOnWay = legPoseAtClock(state, walker, pose);
     if (isOnWay) {
       // On a door's own path there is room for one.
       const aside = people.onSpur[walker] === 1 ? 0 : ASIDE_M;
@@ -270,11 +276,14 @@ export class DogPlacing {
     goalZ[0] = z + backZ * share;
   }
 
-  private runTo(dog: number, dt: number, fastest: number): void {
-    const { x, z, yaw, speed, stride, activityClock } = this.poses;
+  /** Toward its goal, the player's own at his pace. */
+  private runTo(dog: number, isAtHeel: boolean): void {
+    const { x, z, speed, stride, activityClock } = this.poses;
+    const dt = this.step[0]!;
     const wayX = goalX[0]! - x[dog]!;
     const wayZ = goalZ[0]! - z[dog]!;
-    const gap = hypot2(wayX, wayZ);
+    // Not `hypot2`: V8 has room to inline it or the angle in `turnTo`, and boxes the numbers of the other.
+    const gap = Math.sqrt(wayX * wayX + wayZ * wayZ);
     if (this.placed[dog] === 0 || gap > APPEARS_M) {
       this.placed[dog] = 1;
       x[dog] = goalX[0]!;
@@ -284,21 +293,32 @@ export class DogPlacing {
       return;
     }
     if (dt === 0) return;
-    const step = Math.min(gap * Math.min(1, KEENNESS * dt), fastest * dt);
+    const step = Math.min(gap * Math.min(1, KEENNESS * dt), (isAtHeel ? FASTEST_AT_HEEL : FASTEST) * dt);
     const pace = step / dt;
-    const turned = Math.min(1, TURNS_ROUND * dt);
     if (pace < ANIMAL_STILL_SPEED) {
-      if (this.sniffs[dog] === 1) yaw[dog] = wrapPi(yaw[dog]! + wrapPi(detAtan2(faceX[0]! - x[dog]!, faceZ[0]! - z[dog]!) - yaw[dog]!) * turned);
+      if (this.sniffs[dog] === 1) {
+        way[0] = faceX[0]! - x[dog]!;
+        way[1] = faceZ[0]! - z[dog]!;
+        this.turnTo(dog);
+      }
       speed[dog] = 0;
       activityClock[dog] = activityClock[dog]! + dt;
       return;
     }
     x[dog] = x[dog]! + (wayX / gap) * step;
     z[dog] = z[dog]! + (wayZ / gap) * step;
-    yaw[dog] = wrapPi(yaw[dog]! + wrapPi(detAtan2(wayX, wayZ) - yaw[dog]!) * turned);
+    way[0] = wayX;
+    way[1] = wayZ;
+    this.turnTo(dog);
     speed[dog] = pace;
     stride[dog] = stride[dog]! + step * STRIDE_RADIANS_PER_METRE;
     activityClock[dog] = 0;
+  }
+
+  /** Part of the way round to `way`. */
+  private turnTo(dog: number): void {
+    const { yaw } = this.poses;
+    yaw[dog] = wrapPi(yaw[dog]! + wrapPi(detAtan2(way[0]!, way[1]!) - yaw[dog]!) * Math.min(1, TURNS_ROUND * this.step[0]!));
   }
 
   /** No farther from the hand that holds it than the leash is long. */

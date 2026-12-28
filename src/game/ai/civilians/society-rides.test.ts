@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
@@ -10,6 +11,7 @@ import { DECISION_HZ, EVENT_KIND, FLAG, MAX_PATH_NODES, NEED, NO_PLACE, PURPOSE,
 import { queueEvents } from "./civilian-events.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
+import { applyAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
 import { CarsAboard } from "./society-aboard.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
@@ -177,6 +179,24 @@ describe("given a mother with a car at home on a school day, a boy of thirteen a
       expect(intAt(state, child, RESIDENT_INT.place), `child ${child}'s place at a quarter past nine`).toBe(SCHOOL);
       expect(intAt(state, child, RESIDENT_INT.arriveTick), `child ${child} is there`).toBeLessThanOrEqual(state.nextTick);
     }
+  });
+
+  // mutation: sed -i '/^  takeSeat(state, child, ints\[base + RESIDENT_INT.place\]!, purpose);/{n;d}' src/game/ai/civilians/society-duties.ts
+  it("when a guest's city only hears the host's answers, then all three have the same way to school there at every moment of the morning", () => {
+    const { state, tick, mother, children } = morning();
+    const guest = morning().state;
+    const apart = new Set<string>();
+    let rides = 0;
+    while (state.nextTick < tick + 7.25 * TICKS_PER_GAME_HOUR) {
+      applyAnswer(guest, computeTick(state, state.nextTick));
+      for (const child of children) {
+        const row = child * RESIDENT_INT_STRIDE;
+        if (intAt(state, child, RESIDENT_INT.carOwner) === mother) rides++;
+        if (firstMismatch(guest.ints.subarray(row, row + RESIDENT_INT_STRIDE), state.ints.subarray(row, row + RESIDENT_INT_STRIDE)) !== undefined) apart.add(`child of ${ageOf(state, child, dayOf(tick, state.startHour))}`);
+      }
+    }
+    expect(rides, "control: moments a child was driven").toBeGreaterThan(0);
+    expect([...apart], "children whose row a guest had otherwise").toEqual([]);
   });
 
   // mutation: sed -i 's/!hasTimeBeforeShift(state, minder, leaves + saved, SCHOOL_RUN_HOURS)/false/' src/game/ai/civilians/society-school.ts

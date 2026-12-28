@@ -4,7 +4,7 @@ import "../kernel/rapier-node.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { DISC_GROUND, DISC_RADIUS, setGround } from "../world/ground.ts";
-import { doorBlocked, doorInReach, doorSpot } from "./onfoot-doors.ts";
+import { doorAt, doorBlocked, doorInReach, doorSpot } from "./onfoot-doors.ts";
 
 /** A sedan at (x, z) facing +z, nobody else on the ground. */
 function carAt(x: number, z: number): DeformableCar {
@@ -36,6 +36,14 @@ describe("given a car and the spot outside its driver door", () => {
       expect(doorInReach(car, spot.clone().add(new THREE.Vector3(testCase.offset, 0, 0)), speed)).toBe(testCase.expectedReach);
     });
   }
+
+  // mutation: sed -i 's/^const DOOR_UNDER = 3;/const DOOR_UNDER = 300;/' src/game/engine/onfoot-doors.ts
+  it("when he is on a ladder, a landing or a roof over it, then no door of it is in reach; on the car's own roof they are", () => {
+    const car = carAt(INSIDE_X, 0);
+    const over = (feet: number): THREE.Vector3 => doorSpot(car, new THREE.Vector3()).setY(feet + 1.11);
+    for (const feet of [0, 1.4]) expect([doorAt(car, over(feet), speed) !== 0, doorInReach(car, over(feet), speed)], `feet ${feet} m up`).toEqual([true, true]);
+    for (const feet of [3, 7]) expect([doorAt(car, over(feet), speed) !== 0, doorInReach(car, over(feet), speed)], `feet ${feet} m up`).toEqual([false, false]);
+  });
 
   it("when its car has fallen off the ground, then its door is out of reach whoever stands at it", () => {
     const car = carAt(INSIDE_X, 0);

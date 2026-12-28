@@ -313,12 +313,14 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     };
     expect(from(20), "figures from 20 m").toBe(3);
     const toCabin = car.interior.matrixWorld.clone().invert();
-    const chest = (slot: number) => drivers.mesh.partPoint(slot, 0, new THREE.Vector3(...PARTS[0].c), new THREE.Vector3()).applyMatrix4(toCabin);
-    expect(chest(0).x, "the driver's side").toBeGreaterThan(0.2);
-    expect(chest(1).x, "beside her").toBeLessThan(-0.2);
-    expect(Math.abs(chest(1).z - chest(0).z), "in one row").toBeLessThan(0.15);
-    expect(chest(2).x, "behind, on the far side").toBeLessThan(-0.2);
-    expect(chest(0).z - chest(2).z, "the row behind (m)").toBeGreaterThan(0.6);
+    // The hips say which seat she is on: a child's chest leans back less far from them than a grown-up's.
+    const { front, rear } = CAR_STYLES.sedan.seats;
+    expect(front[2] - rear![1], "control: the bench is behind the front seats (m)").toBeGreaterThan(0.4);
+    for (const [slot, who, across, along] of [[0, "the driver", front[0], front[2]], [1, "beside her", -front[0], front[2]], [2, "the child on the bench, on the far side", -front[0], rear![1]]] as const) {
+      const hips = drivers.mesh.partPoint(slot, 0, joint(5).add(joint(7)).multiplyScalar(0.5), new THREE.Vector3()).applyMatrix4(toCabin);
+      expect(hips.x, `${who}: across the car (m)`).toBeCloseTo(across, 2);
+      expect(hips.z, `${who}: along the car (m)`).toBeCloseTo(along, 2);
+    }
     expect(from(50), "figures from 50 m").toBe(1);
     car.driverOut = "windshield";
     expect(from(20), "the driver thrown").toBe(2);

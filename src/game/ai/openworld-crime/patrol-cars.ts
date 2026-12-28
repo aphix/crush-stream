@@ -366,9 +366,9 @@ export class PatrolCars {
     if (this.ports.redirect(this.handle[slot]!, this.aimX[slot]!, this.aimZ[slot]!)) this.mode[slot] = PATROL_MODE.called;
   }
 
-  /** The foot case is over: its car's siren goes off and it is let go in a while. */
+  /** The foot case is over: the siren of whatever car is at it goes off, a cop's own too (the pack takes that along), and it is let go in a while. */
   finishCase(caseIndex: number, seconds: number): void {
-    for (let slot = 0; slot < MAX_PATROL_CARS; slot++) {
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) {
       if (this.caseIndex[slot] === caseIndex && (this.mode[slot] === PATROL_MODE.toScene || this.mode[slot] === PATROL_MODE.atScene)) this.linger(slot, seconds, CAR_LINGER_SECONDS);
     }
   }
