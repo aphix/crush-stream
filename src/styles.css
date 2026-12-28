@@ -28,6 +28,8 @@
 }
 
 :root {
+  /* The browser's own parts too: a panel's scrollbar was white on black. */
+  color-scheme: dark;
   --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.08);
   --shadow-border-hover: 0 0 0 1px rgba(255, 255, 255, 0.13);
   --motion-quick: 150ms;
