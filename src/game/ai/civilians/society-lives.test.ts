@@ -30,6 +30,12 @@ const SCHOOL = placeIn(map, PLACE_NAMES.school);
 const GRAVEYARD = placeIn(map, PLACE_NAMES.graveyard);
 const PEOPLE = 150;
 
+/** Whether home `place` has a room anybody can be seen in; a flat or the shelter in a building with none has no bed to be drawn in either. */
+function hasRoom(place: number): boolean {
+  const home = map.places[place]!;
+  return home.host === undefined ? home.interior !== undefined : map.places[home.host]!.interior !== undefined;
+}
+
 /** The living people of `state` who are not named residents. */
 function peopleOf(state: CityState): number[] {
   const people: number[] = [];
@@ -56,7 +62,7 @@ function schoolDay(state: CityState, from: number): number {
 
 describe("given a city whose people are born, grow old and die for sixty game days", () => {
   for (const seed of [1, 2, 3]) {
-    it(`when seed ${seed}'s days have passed, then on each of them the city is as full as it was, neither full of children nor of the old, and everybody has a bed and every child a grown-up at home`, () => {
+    it(`when seed ${seed}'s days have passed, then on each of them the city is as full as it was, neither full of children nor of the old, and everybody in a home with rooms has a bed and every child a grown-up at home`, () => {
       const state = createCityState(seed, map, PEOPLE);
       for (let day = 1; day <= 60; day++) {
         runGameDay(state, tickOfHour(state, day, 0));
@@ -70,7 +76,7 @@ describe("given a city whose people are born, grow old and die for sixty game da
         expect(share(ages.filter((age) => age < ADULT_AGE).length), `day ${day}: share under age`).toBeLessThan(0.3);
         expect(share(ages.filter((age) => age < ADULT_AGE).length), `day ${day}: share under age`).toBeGreaterThan(0.08);
         expect(share(ages.filter((age) => age >= OLD_AGE).length), `day ${day}: share of the old`).toBeLessThan(0.3);
-        expect(people.filter((resident) => intAt(state, resident, RESIDENT_INT.bed) === NO_SEAT), `day ${day}: without a bed`).toHaveLength(0);
+        expect(people.filter((resident) => (intAt(state, resident, RESIDENT_INT.bed) === NO_SEAT) === hasRoom(intAt(state, resident, RESIDENT_INT.home))), `day ${day}: without a bed in a home with rooms, or with one in a home without`).toHaveLength(0);
         const grownUpAt = new Set(people.filter((_, at) => ages[at]! >= ADULT_AGE).map((resident) => intAt(state, resident, RESIDENT_INT.home)));
         expect(people.filter((resident, at) => ages[at]! < ADULT_AGE && !grownUpAt.has(intAt(state, resident, RESIDENT_INT.home))), `day ${day}: children with no grown-up at home`).toHaveLength(0);
       }
@@ -299,7 +305,7 @@ describe("given a day on which more people die than one morning has room to bury
 
 describe("given a city at three in the night", () => {
   for (const seed of [1, 2, 3]) {
-    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home, two never in the same one, and whoever is still out works, comes from work or is out late`, () => {
+    it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home where it has rooms, two never in the same one, and whoever is still out works, comes from work or is out late`, () => {
       const state = createCityState(seed, map, PEOPLE);
       const three = tickOfHour(state, 2, 3);
       runTo(state, tickOfHour(state, 1, 20));
@@ -311,6 +317,7 @@ describe("given a city at three in the night", () => {
       const taken = new Set<string>();
       const out: string[] = [];
       let home = 0;
+      let unseen = 0;
       for (const resident of peopleOf(state)) {
         const house = intAt(state, resident, RESIDENT_INT.home);
         if ((intAt(state, resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody)) !== 0) continue;
@@ -322,6 +329,10 @@ describe("given a city at three in the night", () => {
           continue;
         }
         home++;
+        if (!hasRoom(house)) {
+          unseen++;
+          continue;
+        }
         readActivity(state, resident, three / DECISION_HZ, reading);
         expect(reading.code, `resident ${resident}, purpose ${intAt(state, resident, RESIDENT_INT.legPurpose)}`).toBe(ACTIVITY.asleep);
         const beds = map.places[house]!.beds!;
@@ -329,7 +340,7 @@ describe("given a city at three in the night", () => {
         expect(at, `resident ${resident}: beds of that home at the spot she lies`).toHaveLength(1);
         taken.add(`${house} ${at[0]}`);
       }
-      expect(taken.size, "beds slept in").toBe(home);
+      expect(taken.size, "beds slept in").toBe(home - unseen);
       expect(home, "people at home").toBeGreaterThan(0.7 * PEOPLE);
       expect(out.join("; "), "still out for no reason").toBe("");
     });

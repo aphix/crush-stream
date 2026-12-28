@@ -4,7 +4,7 @@ import { clearAside } from "./civilian-aside.ts";
 import { workOutNeeds } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CRIME_KIND, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
@@ -30,12 +30,22 @@ const OUTING_FROM_HOUR = 8;
 const OUTING_TO_HOUR = 19;
 const OUTING_CHANCE = 0.4;
 const OUTING_SPARE_HOURS = 6;
+/** An outing lasts about this long (hours) once there, and a small child is home from it by this hour. */
+const OUTING_STAY_HOURS = 2;
+const OUTING_HOME_HOUR = 22;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, she goes alone, she is up to no good, or another small one would stay behind with nobody. */
+/** The hours `child`'s walk from `home` to `place` takes, along streets that run square to each other. */
+function walkHours(state: CityState, child: number, home: number, place: number): number {
+  const { placeX, placeZ } = state.index;
+  const metres = Math.abs(placeX[place]! - placeX[home]!) + Math.abs(placeZ[place]! - placeZ[home]!);
+  return ((metres / state.floats[child * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) / TICKS_PER_GAME_HOUR;
+}
+
+/** The small child `grownUp`, setting out from home for `place`, takes along; none when there is none to take, it is too far to be home by bedtime, she goes alone, she is up to no good, or another small one would stay behind with nobody. */
 function childToTake(state: CityState, grownUp: number, place: number, purpose: number, tick: number): number {
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);
@@ -54,6 +64,7 @@ function childToTake(state: CityState, grownUp: number, place: number, purpose: 
     if (child === NO_PLACE && !isAsleep(state, other, tick)) child = other;
   }
   if (child === NO_PLACE || (othersIn === 0 && smallIn > 1) || schoolLeaveTick(state, child, home, tick) - tick < OUTING_SPARE_HOURS * TICKS_PER_GAME_HOUR) return NO_PLACE;
+  if (hour + 2 * walkHours(state, child, home, place) + OUTING_STAY_HOURS > OUTING_HOME_HOUR) return NO_PLACE;
   return othersIn === 0 || residentDraws(state.seed, grownUp, STREAM.outing, intAt(state, grownUp, RESIDENT_INT.decisionCount))() < OUTING_CHANCE ? child : NO_PLACE;
 }
 
