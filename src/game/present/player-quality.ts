@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CarDetail } from "./car-detail.ts";
+import { DetailGovernor } from "./detail-governor.ts";
 import { ScaleGovernor } from "./scale-governor.ts";
 import type { WorldStage } from "./engine-world.ts";
 
@@ -14,10 +15,12 @@ export const RENDER_SCALES = ["auto", "0.25", "0.33", "0.5", "0.75", "1", "1.5",
 export type RenderScale = (typeof RENDER_SCALES)[number];
 /** Scale 1: native, no upscaler. Under it WebGPU draws the scene small and upscales it to a canvas of this ratio. */
 const NATIVE_SCALE = 1;
-/** Auto's scale runs from the screen's own ratio (at most this) down to the floor, each rung this many times the one below it per side (about 17 % of the pixels). */
+/** On WebGPU Auto's scale runs from the screen's own ratio (at most the top) down to the floor, each rung this many times the one below it per side (about 17 % of the pixels). */
 const AUTO_TOP = 1.5;
 const AUTO_FLOOR = 0.25;
 const AUTO_STEP = 1.08;
+/** Auto's rungs on WebGL, which has no upscaler and never goes under native; fill cost goes with the ratio squared, so 1.5 → 1 shades 0.44 of the pixels. */
+const WEBGL_RUNGS = [AUTO_TOP, 1.25, NATIVE_SCALE] as const;
 
 /** The player's Shadows: the sun's map and the box it covers round the followed car. */
 export const SHADOW_QUALITIES = ["auto", "high", "max"] as const;
@@ -55,17 +58,14 @@ export function knobValue<T extends string>(values: readonly T[], text: string |
   return values.find((v) => v === text) ?? null;
 }
 
-/**
- * Auto's scales on a device of pixel ratio `deviceRatio`, top first: its own (no higher than `AUTO_TOP`), then each rung down to `floor`. Under 1 only an
- * upscaler rebuilds the picture, so WebGL's floor is native (or the device's own ratio, where that is lower): its drawing buffer never goes blurred.
- */
-export function autoScaleRungs(deviceRatio: number, upscales = true): number[] {
-  const floor = upscales ? AUTO_FLOOR : Math.min(NATIVE_SCALE, deviceRatio);
+/** Auto's scales on a device of pixel ratio `deviceRatio`, top first: its own (no higher than `AUTO_TOP`), then each lower rung: `WEBGL_RUNGS`'s, or where an upscaler rebuilds the picture a fine ladder down to `AUTO_FLOOR`. */
+export function autoScaleRungs(deviceRatio: number, upscales: boolean): number[] {
+  const own = Math.min(deviceRatio, AUTO_TOP);
+  if (!upscales) return [own, ...WEBGL_RUNGS.filter((rung) => rung < own)];
   const rungs: number[] = [];
-  const top = Math.max(floor, Math.min(deviceRatio, AUTO_TOP));
   // A rung within half a step of the floor is left out: the governor counts on every rung buying a step's worth of fill, the last one too.
-  for (let rung = top; rung > floor * Math.sqrt(AUTO_STEP); rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
-  rungs.push(floor);
+  for (let rung = own; rung > AUTO_FLOOR * Math.sqrt(AUTO_STEP); rung /= AUTO_STEP) rungs.push(Math.round(rung * 100) / 100);
+  rungs.push(AUTO_FLOOR);
   return rungs;
 }
 
@@ -126,8 +126,8 @@ export class PlayerQuality {
   scale: RenderScale = "auto";
   shadow: ShadowQuality = "auto";
   readonly view: ViewDistance;
-  /** Auto's scale rung (an index into `autoRungs`): found by `ScaleGovernor`'s scan, held, and lowered by a sustained fall in the frame rate. */
-  scaleGov: ScaleGovernor;
+  /** Auto's scale rung (an index into `autoRungs`): on WebGL walked by how GPU-bound a match is, on WebGPU found by `ScaleGovernor`'s scan and held. */
+  scaleGov: DetailGovernor | ScaleGovernor;
   private readonly autoRungs: number[];
   private current = NATIVE_SCALE;
   /** Knobs the page's URL set: a saved preference never overrides them, the player's pick does. */
@@ -208,16 +208,20 @@ export class PlayerQuality {
     this.applyScale();
   }
 
-  /** One frame (`ScaleGovernor.frame`'s inputs), whatever the FX tier: true when Auto moved the scale. */
-  govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean): boolean {
-    if (this.scale !== "auto") return false;
-    if (this.scaleGov.frame(ms, workMs, renderMs, gpuMs, matching) === null) return false;
+  /** One frame (`ScaleGovernor.frame`'s inputs), `tierAuto` while the FX tier is automatic: true when Auto moved the scale. On WebGL it moves with the tier's Auto alone; on WebGPU whatever the tier, as one picked by hand is when the GPU may need it. */
+  govern(ms: number, workMs: number, renderMs: number, gpuMs: number, matching: boolean, tierAuto: boolean): boolean {
+    if (this.scale !== "auto" || !(tierAuto || this.host.upscales)) return false;
+    const { scaleGov } = this;
+    // The sim's lost time is not the render scale's to fix: the pacer's share is left out.
+    const rung = scaleGov instanceof ScaleGovernor ? scaleGov.frame(ms, workMs, renderMs, gpuMs, matching) : scaleGov.frame(ms, 0, workMs, renderMs, gpuMs, matching);
+    if (rung === null) return false;
     this.applyScale();
     return true;
   }
 
-  private newScaleGov(): ScaleGovernor {
-    return new ScaleGovernor(this.autoRungs.length - 1, AUTO_STEP ** 2);
+  private newScaleGov(): DetailGovernor | ScaleGovernor {
+    const last = this.autoRungs.length - 1;
+    return this.host.upscales ? new ScaleGovernor(last, AUTO_STEP ** 2) : new DetailGovernor(0, last, "gpu");
   }
 
   private putDraw(value: DrawDistance): void {

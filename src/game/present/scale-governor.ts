@@ -1,16 +1,16 @@
 import { FrameWork } from "./frame-work.ts";
 
 /**
- * Auto Scale's governor, over a ladder of rungs (0: the sharpest). It finds the scale that gives the most frames a second and keeps the picture as sharp as that allows:
+ * Auto Scale's governor on WebGPU, over a ladder of rungs (0: the sharpest). It finds the scale that gives the most frames a second and keeps the picture as sharp as that allows:
  * probe the top rung; scan down in coarse strides while each step still buys frames; settle on the sharpest rung that keeps the peak (one rung at a time between the best
  * coarse step and the one above it); hold there on a watermark, the frame rate the settled rung showed. A fall of more than `dropBand` under it, while the GPU is the limit,
  * drops the scale at once, for as long as the fall lasts: when the rate has been back for `RETURN_WINDOWS` it tries the settled rung again, and only a fall that outlasts
- * `SUSTAIN_WINDOWS` makes the lower rung the new watermark. A fall the main thread causes (a smaller picture cannot help it) never lowers the scale, and a drop that buys no
+ * `SUSTAIN_WINDOWS` makes the lower rung the new watermark. A held rung that leaves the GPU room climbs again (`climb`): the heavy street that lowered it is behind him. A fall the main thread causes (a smaller picture cannot help it) never lowers the scale, and a drop that buys no
  * frames is undone at once. A new match (a scene or course change), or a drop that even the lowest rung cannot bring back above half the watermark, scans again. The rate is
  * the median frame interval of a one-second window (`FrameWork`), none counted for a moment after a step (the upscaler reallocates its targets and starts its history over on
  * one) and none for `WARMUP_MS` after a match begins (loading, shader links and the other Auto knobs settling).
  */
-type Phase = "probe" | "scan" | "settle" | "hold" | "drop" | "return";
+type Phase = "probe" | "scan" | "settle" | "hold" | "climb" | "drop" | "return";
 
 /** Rungs a scan step goes down: coarse, so the peak is found in a few steps. */
 const SCAN_STRIDE = 3;
@@ -29,6 +29,9 @@ const GPU_BOUND = 0.7;
 const RETURN_WINDOWS = 3;
 /** Windows a drop may last (counting its tries of the settled rung) before it is a new scene's cost and its rung becomes the watermark. */
 const SUSTAIN_WINDOWS = 10;
+/** Windows in a row with room before a sharper rung is tried, doubled (to the most) by each try that lost frames until one holds. */
+const CLIMB_WINDOWS = 5;
+const MAX_CLIMB_WINDOWS = 80;
 /** Ms of frames not counted after a match begins. */
 const WARMUP_MS = 6000;
 
@@ -52,6 +55,13 @@ export class ScaleGovernor {
   private droppedFps = 0;
   private dropWindows = 0;
   private backInside = 0;
+  /** While holding: the rung the scan found, windows in a row with room, and how many of them a climb takes. */
+  private scannedLevel = 0;
+  private roomy = 0;
+  private climbAfter = CLIMB_WINDOWS;
+  /** While climbing: the rung held before it, and the rate it showed. */
+  private climbedFrom = 0;
+  private climbFps = 0;
   /** A drop bought nothing: no more drops until the rate is back inside the band. */
   private futile = false;
   private matching = false;
@@ -88,6 +98,7 @@ export class ScaleGovernor {
     if (this.phase === "probe") return this.probed(fps, gpuBound);
     if (this.phase === "scan") return this.scanned(fps);
     if (this.phase === "settle") return this.settled(fps);
+    if (this.phase === "climb") return this.climbed(fps);
     if (this.phase === "drop") return this.dropped(fps, gpuBound);
     if (this.phase === "return") return this.returned(fps, gpuBound);
     return this.held(fps, gpuBound);
@@ -95,6 +106,7 @@ export class ScaleGovernor {
 
   private probed(fps: number, gpuBound: boolean): number | null {
     this.peak = this.fpsAt[this.level] = fps;
+    this.scannedLevel = this.level;
     if (!gpuBound || this.level >= this.last) return this.hold(fps);
     this.phase = "scan";
     return this.move(this.level + SCAN_STRIDE);
@@ -130,20 +142,53 @@ export class ScaleGovernor {
       return this.move(this.holding - 1);
     }
     this.hold(this.fpsAt[this.holding]!);
+    this.scannedLevel = this.holding;
     return this.move(this.holding);
   }
 
   private held(fps: number, gpuBound: boolean): number | null {
     if (fps >= this.watermark - this.dropBand()) {
       this.futile = false;
-      return null;
+      return this.climb(fps, this.hasRoom(gpuBound));
     }
+    this.roomy = 0;
     if (!gpuBound || this.futile) return null;
     this.phase = "drop";
     this.settledLevel = this.level;
     this.droppedFps = fps;
     this.dropWindows = this.backInside = 0;
     return this.lowerFor(fps);
+  }
+
+  /** Whether the GPU could draw one rung more: by its timer, the rung's cost still fits the frame interval. With no timer an idle GPU looks like a full one (both wait for the display): then only up to the rung the scan found. */
+  private hasRoom(gpuBound: boolean): boolean {
+    const { gpuMs, wallMedMs } = this.win;
+    if (this.level === 0) return false;
+    return gpuMs >= 0 ? gpuMs * this.rungPixels <= wallMedMs : !gpuBound || this.level > this.scannedLevel;
+  }
+
+  /** The rate holds: after `climbAfter` windows in a row with room it tries a sharper rung, the first time as many up as leave the GPU short of full. */
+  private climb(fps: number, room: boolean): number | null {
+    const { gpuMs, wallMedMs } = this.win;
+    this.roomy = room ? this.roomy + 1 : 0;
+    if (this.roomy < this.climbAfter) return null;
+    this.phase = "climb";
+    this.climbedFrom = this.level;
+    this.climbFps = fps;
+    // After a try that lost frames the GPU's time has shown to say too little: one rung then.
+    const sized = gpuMs > 0 && this.climbAfter === CLIMB_WINDOWS ? Math.floor(Math.log((GPU_BOUND * wallMedMs) / gpuMs) / Math.log(this.rungPixels)) : 1;
+    return this.move(this.level - Math.max(1, sized));
+  }
+
+  /** The sharper rung stays if the rate does; otherwise back, and the next try waits twice as long. */
+  private climbed(fps: number): number | null {
+    if (fps >= this.climbFps * (1 - PEAK_MARGIN)) {
+      this.climbAfter = CLIMB_WINDOWS;
+      return this.hold(Math.max(this.watermark, fps));
+    }
+    this.climbAfter = Math.min(MAX_CLIMB_WINDOWS, 2 * this.climbAfter);
+    this.hold(this.watermark);
+    return this.move(this.climbedFrom);
   }
 
   private dropped(fps: number, gpuBound: boolean): number | null {
@@ -189,6 +234,7 @@ export class ScaleGovernor {
 
   private hold(watermark: number): null {
     this.phase = "hold";
+    this.roomy = 0;
     this.watermark = watermark;
     return null;
   }
@@ -200,6 +246,7 @@ export class ScaleGovernor {
   /** Back to the top rung and a fresh probe after `settleMs` of frames not counted: true when that moved the scale. */
   private rescan(settleMs?: number): boolean {
     this.phase = "probe";
+    this.climbAfter = CLIMB_WINDOWS;
     this.peak = 0;
     this.futile = false;
     this.fpsAt.fill(0);

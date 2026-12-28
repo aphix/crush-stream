@@ -101,6 +101,37 @@ describe("given Auto holding on a watermark of 60", () => {
     expect(moves.at(-1)![0], "settled well inside the run (s)").toBeLessThan(40);
   });
 
+  it("when a heavy street has lowered the scale for good and he then drives off to a quiet one, then with a GPU timer the scale is back within 40 s at the settled rung or one under it, and without one within 90 s at the settled rung", () => {
+    for (const [timer, seconds, under] of [[true, 40, 1], [false, 90, 0]] as const) {
+      const gov = new ScaleGovernor(LAST, RUNG_PIXELS);
+      drive(gov, 60, gpuBound(36), true, timer);
+      const quiet = gov.level;
+      drive(gov, 60, gpuBound(60), true, timer);
+      expect(gov.level, `timer ${timer}, control: the heavy street lowered it for good`).toBeGreaterThan(quiet);
+      drive(gov, seconds, gpuBound(36), true, timer);
+      expect(gov.level, `timer ${timer}: back`).toBeLessThanOrEqual(quiet + under);
+      expect(gov.phase, `timer ${timer}`).toBe("hold");
+    }
+  });
+
+  it("when the sharper rung a GPU with room is given loses frames all the same, then it goes back each time and waits twice as long: 5 tries in 3 minutes, not one every 10 s", () => {
+    const gov = settled();
+    const held = gov.level;
+    // The timer reads 4 ms, but any rung sharper than the held one takes 30.
+    const lying: Model = (level) => ({ wall: level < held ? 30 : 1000 / 60, work: MAIN_THREAD_MS, gpu: 4 });
+    const moves = drive(gov, 180, lying);
+    expect(moves.filter(([, rung]) => rung < held).length, "tries").toBe(5);
+    expect(gov.level, "the rung held").toBe(held);
+  });
+
+  it("when nothing changes for 5 minutes on a rung the scan found, with a GPU timer and without, then no sharper rung is tried: the scan has seen it fail", () => {
+    for (const timer of [true, false]) {
+      const gov = new ScaleGovernor(LAST, RUNG_PIXELS);
+      drive(gov, 60, gpuBound(40), true, timer);
+      expect(drive(gov, 300, gpuBound(40), true, timer).length, `timer ${timer}: moves`).toBe(0);
+    }
+  });
+
   it("when a GPU-bound burst of 4 s passes (36 fps, then 60 again), then the scale drops at once, comes back to the settled rung, and the watermark has not moved", () => {
     const gov = settled();
     const before = gov.watermark;

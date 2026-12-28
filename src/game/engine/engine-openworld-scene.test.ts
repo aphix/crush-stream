@@ -339,32 +339,37 @@ describe("given the open world up on Auto, with no match running", () => {
   });
 });
 
-/** Auto's scales as a phone's screen (pixel ratio 2.6) gives them on WebGL, 1.5 down to 1, started over at the top: this stub's screen is 1, where WebGL's Auto has no scale under it to step to. */
+/** Auto's scales as a phone's screen (pixel ratio 2.6) gives them on WebGL, started over at the top: this stub's screen is 1, where WebGL's Auto has no scale under it to step to. */
 function autoOnPhoneScreen(): void {
   Object.assign(engine["quality"], { autoRungs: autoScaleRungs(2.6, false) });
   engine["quality"].restartAuto();
 }
 
-describe("given the open world with the FX tier picked by hand and Scale on Auto", () => {
-  it("when GPU-bound frames run past the governor's warm-up and probe, then Auto has lowered the render scale: a hand-picked tier does not freeze it", async () => {
+describe("given the open world with Scale on Auto", () => {
+  it("when GPU-bound frames run for 40 s under a tier picked by hand and then under Auto's, then WebGL's render scale stays under the first and is lowered under the second", async () => {
     await engine.setFxTier("high");
     engine.setRenderScale("auto");
     autoOnPhoneScreen();
     expect(engine["showOpenWorld"], "control: the city is up").toBe(true);
-    expect(engine["autoFx"].auto, "control: the tier is the player's pick").toBe(false);
     const top = engine["quality"].pixelRatio;
     // A frame costs 28 ms of GPU at a scale of 1, the fill going with its square: lowering the scale buys frames.
     const gpu = vi.spyOn(engine["cine"], "gpuMs").mockImplementation(() => 28 * engine["quality"].pixelRatio ** 2);
     engine["workMs"] = 4;
     engine["renderMs"] = 4;
-    try {
-      // 40 s: the governor's 6 s warm-up, its 1 s windows and the scan down.
+    const run = (): void => {
       for (let ms = 0; ms < 40_000; ) {
         const wall = Math.max(1000 / 60, engine["cine"].gpuMs());
         ms += wall;
         engine["fxFrame"](wall / 1000, 0);
       }
-      expect(engine["quality"].pixelRatio, "Auto's render scale after 40 s of GPU-bound frames").toBeLessThan(top);
+    };
+    try {
+      run();
+      expect(engine["autoFx"].auto, "control: the tier is the player's pick").toBe(false);
+      expect(engine["quality"].pixelRatio, "under a picked tier").toBe(top);
+      engine.setFxAuto();
+      run();
+      expect(engine["quality"].pixelRatio, "under Auto's").toBeLessThan(top);
     } finally {
       gpu.mockRestore();
       engine.setFxAuto();

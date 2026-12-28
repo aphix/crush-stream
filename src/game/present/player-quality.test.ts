@@ -147,7 +147,7 @@ describe("given each Scale rung on each renderer", () => {
 describe("given Auto's ladder", () => {
   it("when it is built for a desktop and a phone, then it runs from the screen's own ratio (at most 1.5) to 0.25 in steps finer than 0.25", () => {
     for (const [deviceRatio, top] of [[1, 1], [2.6, 1.5]] as const) {
-      const rungs = autoScaleRungs(deviceRatio);
+      const rungs = autoScaleRungs(deviceRatio, true);
       expect(`${rungs[0]} ${rungs.at(-1)}`, `device ${deviceRatio}`).toBe(`${top} 0.25`);
       expect(rungs.length, "rungs").toBeGreaterThan(top === 1 ? 15 : 20);
       for (let at = 1; at < rungs.length; at++) expect(rungs[at - 1]! - rungs[at]!, `step ${at}`).toBeLessThan(0.25);
@@ -156,10 +156,9 @@ describe("given Auto's ladder", () => {
     }
   });
 
-  it("when it is built for WebGL, which has no upscaler, then it stops at native: 1.5 down to 1 on a phone, 1 alone on a desktop, the screen's own ratio where that is under 1", () => {
-    const phone = autoScaleRungs(2.6, false);
-    expect(`${phone[0]} ${phone.at(-1)}`, "phone").toBe("1.5 1");
-    expect(Math.min(...phone), "phone's lowest").toBe(1);
+  it("when it is built for WebGL, then it is the three rungs it always had: 1.5, 1.25 and 1 on a phone, 1 alone on a desktop, the screen's own ratio where that is under 1", () => {
+    expect(autoScaleRungs(2.6, false), "phone").toEqual([1.5, 1.25, 1]);
+    expect(autoScaleRungs(1.3, false), "a scaled laptop screen").toEqual([1.3, 1.25, 1]);
     expect(autoScaleRungs(1, false), "desktop").toEqual([1]);
     expect(autoScaleRungs(0.8, false), "a zoomed-out page").toEqual([0.8]);
   });
@@ -175,10 +174,41 @@ function runAuto(quality: PlayerQuality, seconds: number, gpuMs: (scale: number)
     const gpu = gpuMs(quality.pixelRatio);
     const wall = Math.max(1000 / 60, gpu, workMs);
     t += wall;
-    if (quality.govern(wall, workMs, workMs, timer ? gpu : -1, true)) changes++;
+    if (quality.govern(wall, workMs, workMs, timer ? gpu : -1, true, true)) changes++;
   }
   return changes;
 }
+
+describe("given a WebGL page on a device of pixel ratio 2 in a match, whose player picked nothing", () => {
+  /** Every ratio Auto steps to in 60 s of frames `ms` long, 4 ms of it the main thread's, `gpuMs` the timer's reading (-1: no timer). */
+  const steps = (quality: PlayerQuality, ms: number, gpuMs: number, tierAuto = true): string => {
+    const ratios: number[] = [];
+    for (let t = 0; t < 60_000; t += ms) if (quality.govern(ms, 4, 4, gpuMs, true, tierAuto)) ratios.push(quality.pixelRatio);
+    return ratios.join(",");
+  };
+
+  it("when it is GPU-bound (25 ms frames, no GPU timer) and Render scale is Auto, then it steps 1.5 → 1.25 → 1; when it is picked at 1.5, then it never moves", () => {
+    const auto = boot(2).quality;
+    expect(steps(auto, 25, -1), "Auto walks down its rungs").toBe("1.25,1");
+    const picked = boot(2).quality;
+    picked.setScale("1.5");
+    expect(steps(picked, 25, -1), "the picked scale never moves").toBe("");
+    expect(String(picked.pixelRatio), "and it is still 1.5").toBe("1.5");
+  });
+
+  it("when it holds 60 fps, by a GPU of 15 ms, with no timer to tell, or at 90 fps on a faster screen, then the scale never moves and the canvas is sized once", () => {
+    for (const [what, ms, gpuMs] of [["a full GPU", 1000 / 60, 15], ["no timer", 1000 / 60, -1], ["90 fps", 1000 / 90, 1000 / 90]] as const) {
+      const { quality, sent } = boot(2);
+      expect(steps(quality, ms, gpuMs), what).toBe("");
+      expect(sent.postSizes, `${what}: sizes`).toBe(1);
+    }
+  });
+
+  it("when he has picked the FX tier by hand, then Auto scale stays where it is on WebGL and still moves on WebGPU", () => {
+    expect(steps(boot(2).quality, 25, -1, false), "WebGL").toBe("");
+    expect(steps(boot(2, true).quality, 25, 21, false), "WebGPU").not.toBe("");
+  });
+});
 
 describe("given Auto in a match on a screen of pixel ratio 2.6 whose GPU takes 63 ms a frame at the top scale", () => {
   it("when Auto has scanned and settled on WebGPU, then the canvas never leaves 1.5 and the scene is drawn small and upscaled at a scale that holds 60 fps", () => {

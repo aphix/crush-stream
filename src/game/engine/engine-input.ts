@@ -351,7 +351,7 @@ export abstract class EngineInput extends EngineRigs {
   }
 
 
-  /** Per frame after boot: the auto FX tier and, while it is automatic, a running match's distance-detail rung; Auto render scale's rung whatever the FX tier (a hand-picked tier is exactly when the GPU may need it), from how full the frame is; `lostSimS` is the pacer's running total of sim time given up (s). */
+  /** Per frame after boot: the auto FX tier and, while it is automatic, a running match's distance-detail rung and Auto render scale's rung (on WebGPU whatever the tier: `PlayerQuality.govern`), from how full the frame is; `lostSimS` is the pacer's running total of sim time given up (s). */
   protected fxFrame(wallDt: number, lostSimS: number): void {
     this.chooseEnvironment();
     this.stage.setSkyTier(this.cine.tier);
@@ -370,7 +370,7 @@ export abstract class EngineInput extends EngineRigs {
         this.detail.setLevel(level);
       }
     }
-    if (this.quality.govern(wallDt * 1000, this.workMs, this.renderMs, gpuMs, matching)) {
+    if (this.quality.govern(wallDt * 1000, this.workMs, this.renderMs, gpuMs, matching, this.autoFx.auto)) {
       console.info(`Crush Stream render scale auto: ${this.quality.pixelRatio}`);
       this.emitHud();
     }
