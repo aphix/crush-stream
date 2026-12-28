@@ -187,9 +187,10 @@ describe("given a cop and his suspect at the driver's door of his patrol car", (
 });
 
 describe("given two who have fought, each led away by a cop of his own, and the one patrol car of their case", () => {
-  it("when the first pair has got out at the station and the car is let go, then the other pair has walked: a car takes one pair (they were after it still, and the law threw at a car that was gone)", () => {
-    /** So far (m) from the car that the first pair has gone in it, and the car been let go, before the second would have come to it. */
-    const FARTHER = 30;
+  // mutation: sed -i 's/ || this.hasPair\[slot\] === 1 || / || /' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when the first pair has the case's car, then the other gets a car of its own, and both come to the station (two pairs were after one car, and the law threw at it when it was gone)", () => {
+    /** So far (m) the one fighter stands from the other: both near enough to the case's car to be led to it. */
+    const FARTHER = 8;
     const run = harness([CRIME_X, CRIME_X - FARTHER, 0], { station: true, withCars: true });
     const street = streetOf(run);
     street.leaseAt = { x: CRIME_X, z: -20, yaw: 0 };
@@ -201,14 +202,11 @@ describe("given two who have fought, each led away by a cop of his own, and the 
     run.offences.endFight(FIRST_FIGHTER, SECOND_FIGHTER);
     runTo(run, SUBJECT_MODE.escorted, 0, 0);
     runTo(run, SUBJECT_MODE.escorted, 0, 1);
-    const ways = table.escortTo.subarray(0, 2).join(" ");
-    runUntil(run, STAGE_LIMIT_SECONDS, () => street.released.length > 0);
-    // The other pair's walk went on for a while after the car was let go.
-    runFor(run, 5);
-    expect(street.released, "the car is let go").toContain(CAR);
-    expect(ways, "one pair to the car, the other to the station").toBe(`${ESCORT_TO.car} ${ESCORT_TO.station}`);
+    expect(table.carOf[0], "the first pair's car: the case's").toBe(CAR);
+    expect(table.carOf[1], "the other pair's").toBeGreaterThan(CAR);
     runUntil(run, STAGE_LIMIT_SECONDS, () => run.busts.length > 1);
     expect(bustedResidents(run), "both are at the station").toBe(`${FIRST_FIGHTER},${SECOND_FIGHTER}`);
+    expect(new Set(run.rodes.map((ride) => ride.car)).size, "cars that took somebody").toBe(2);
   });
 });
 

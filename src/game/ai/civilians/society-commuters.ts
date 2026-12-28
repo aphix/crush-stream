@@ -1,6 +1,7 @@
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
-import { carStandsAt } from "./society-cars.ts";
+import { carSeatOf, carStandsAt } from "./society-cars.ts";
 
 /** Whether whoever was on the way to `owner`'s car was run down or arrested before getting in: the trip is off at once, though the rows give it up only at the event's reaction tick. */
 function driverStopped(state: CityState, owner: number, tick: number): boolean {
@@ -8,7 +9,7 @@ function driverStopped(state: CityState, owner: number, tick: number): boolean {
   const leaves = ints[owner * RESIDENT_INT_STRIDE + RESIDENT_INT.carLeaveTick]!;
   for (let at = 0; at < events.length; at++) {
     const { subject, reactionDone } = events[at]!;
-    if (reactionDone || subject >= state.capacity || ints[subject * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] !== owner) continue;
+    if (reactionDone || subject >= state.capacity || ints[subject * RESIDENT_INT_STRIDE + RESIDENT_INT.carOwner] !== owner || carSeatOf(state, subject) !== SEAT_DRIVER) continue;
     if (state.hiddenFromTick[subject]! < leaves && isOffStreet(state, subject, tick)) return true;
   }
   return false;

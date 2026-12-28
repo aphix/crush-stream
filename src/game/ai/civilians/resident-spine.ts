@@ -108,15 +108,17 @@ export const PURPOSES = {
   // CityServices
   sweep: { about: "sweeps the streets, a job", label: "sweeping the street", log: "swept the street to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#sweepOn"] },
   // NightLife
-  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
-  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
-  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
-  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}breakUp`] },
+  meetUp: { about: "waits at a door for the friends she is going out with", label: "meeting friends", log: "went to meet friends at", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${OUTINGS}goToMeeting`] },
+  nightOut: { about: "an evening out with friends", label: "a night out with friends", log: "went out with friends to", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}setOut`, `${OUTINGS}leadOn`] },
+  mealOut: { about: "the household eats out together", label: "a meal out with the family", log: "went out to eat with the family at", mood: M.happy, outdoor: false, drive: true, crime: C.none, launch: ["ai/civilians/society-invitations.ts#takeHouseholdOut"] },
+  homeward: { about: "walks home from an evening or a meal out", label: "the way home", log: "set off home to", mood: NO_MOOD, outdoor: false, drive: true, crime: C.none, launch: [`${OUTINGS}breakUp`] },
   race: { about: "races the others there down the street", label: "a race down the street", log: "raced the others to", mood: M.happy, outdoor: true, drive: false, crime: C.none, launch: [`${OUTINGS}callItANight`] },
   // LifeCycle
   school: { about: "goes to school", label: "school", log: "went to school at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`] },
-  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
+  schoolRun: { about: "brings a child to school", label: "bringing a child to school", log: "brought a child to", mood: NO_MOOD, outdoor: true, drive: true, crime: C.none, launch: [`${DUTY}goToSchool`, `${DUTY}fetchFromSchool`] },
   funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
+  // Riders
+  lift: { about: "gives friends a lift home", label: "a lift home for friends", log: "gave a friend a lift to", mood: M.happy, outdoor: true, drive: true, crime: C.none, launch: ["ai/civilians/society-lifts.ts#driveOn"] },
   // IdleLife
   walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#takeOut"] },
   seekStray: { about: "goes to feed the stray dog that is getting to know her", label: "looking for a stray dog", log: "went to feed a stray dog by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#goToStray"] },
@@ -176,6 +178,8 @@ export const ACTIVITIES = {
   howl: { about: "howling at the moon", words: "howling at the moon", clip: 0, launch: [`${ACTS}readStreetAct`] },
   hugPost: { about: "hugging a post", words: "hugging a post", clip: 0, launch: [`${ACTS}readStreetAct`] },
   wearBin: { about: "walking about with a bin over the head", words: "wearing a bin", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  // PersonCore: suspects with a will of their own
+  handsUp: { about: "standing with both hands up before a cop, or whoever takes her car", words: "giving up, hands in the air", clip: 0, launch: LAW },
   // IdleLife
   feedDog: { about: "crouching to hold out food to a stray", words: "feeding a stray", clip: 0, launch: [`${ACTS}readStreetAct`] },
   leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${READ}readOutdoor`] },
@@ -196,6 +200,7 @@ type EventKindRow = Row & { readonly remark: string | null; readonly brain: Laun
 const EVENTS = "ai/civilians/civilian-events.ts#";
 const REACT = "ai/civilians/society-reactions.ts#";
 const ALARM = "ai/civilians/society-alarm.ts#";
+const CHASE = "ai/civilians/society-chase.ts#";
 const SECOND_PARTY: Launch = [`${EVENTS}queueEvents`];
 
 export const EVENT_KINDS = {
@@ -229,6 +234,19 @@ export const EVENT_KINDS = {
   // NightLife
   sentHome: { about: "a cop sent someone making a fool of themselves home", remark: "the police sending someone home", brain: ["ai/civilians/society-antics.ts#applySentHome"] },
   antics: { about: "a player does something silly in the street", remark: "someone playing the fool", brain: ["ai/civilians/society-antics.ts#catchOn"] },
+  // NeedleSay
+  idea: { about: "someone will act on an idea at her next decision", remark: null, brain: ["ai/civilians/society-ideas.ts#ideaOf"] },
+  // Hands
+  outOfCar: { about: "someone was put out of a car, or left it in the road", remark: "someone being pulled out of a car", brain: ["ai/civilians/society-out-of-car.ts#applyOutOfCar", `${ALARM}alarmAt`] },
+  outWay: { about: "the walk node someone out of a car makes for", remark: null, brain: SECOND_PARTY },
+  // PeopleMotion
+  shotInCar: { about: "how somebody in a car who was shot at is: well, ducked, fleeing or slumped", remark: null, brain: [] },
+  // PersonCore: suspects with a will of their own
+  ran: { about: "a suspect ran from the police", remark: "the chase", brain: [`${CHASE}applyRan`, `${REACT}releaseFightPartner`] },
+  gotAway: { about: "the police lost a suspect", remark: null, brain: [`${CHASE}applyGotAway`] },
+  resisted: { about: "a suspect fought the cop who laid hands on her", remark: "the fight with the cop", brain: [`${CHASE}applyResisted`] },
+  arrestCar: { about: "the patrol car for an arrested resident and her cop has come, or none does", remark: null, brain: [] },
+  chaseStep: { about: "how far the police go after a player now", remark: null, brain: [] },
   // IdleLife
   handFed: { about: "a stray eats out of a player's hand", remark: null, brain: ["ai/civilians/society-dogs.ts#eatFromPlayer"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
@@ -319,6 +337,15 @@ export const LOG_EVENTS = {
   leftSchool: { about: "finished school", mood: M.proud },
   leftHome: { about: "moved out of the parents' home", mood: M.proud, stress: 0.05 },
   takenIn: { about: "an orphan taken in by another household", mood: M.sad, stress: 0.05 },
+  // NeedleSay
+  onWhim: { about: "did something on a whim", mood: M.happy, stress: -0.05 },
+  // Hands
+  pulledFromCar: { about: "was pulled out of the car in the road", mood: M.angry, stress: 0.35 },
+  leftCar: { about: "left the car in the road and ran", mood: M.worried, stress: 0.35 },
+  // PersonCore: suspects with a will of their own
+  ranFromPolice: { about: "ran from the police", mood: M.worried, stress: 0.15 },
+  gotAway: { about: "got away from the police", mood: M.happy, stress: -0.1 },
+  foughtPolice: { about: "fought a cop", mood: M.angry, stress: 0.15 },
   // IdleLife
   fedStray: { about: "fed a stray dog", mood: M.happy, stress: -0.05 },
   tookInDog: { about: "took a stray dog home for good", mood: M.happy, stress: -0.2 },

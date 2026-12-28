@@ -1,3 +1,4 @@
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
@@ -16,9 +17,11 @@ import {
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
 import { goesByBus } from "./society-bus.ts";
+import { carSeatOf } from "./society-cars.ts";
 import {
   BUS_WORD,
   DRIVING_WORD,
+  RIDING_WORD,
   EVENT_CODE,
   KIND_WORDS,
   MOOD,
@@ -90,7 +93,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
-  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : carSeatOf(state, resident) === SEAT_DRIVER ? DRIVING_WORD : RIDING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   const group = groupOf(state, resident);
   const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
   // A fight holds the walk she was on: its place is not where she fights.
@@ -102,6 +105,11 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const job = entry === undefined ? "" : `, ${jobTitleText(entry.kind, entry.sector, intAt(state, resident, RESIDENT_INT.jobTitle))} at ${entry.name}`;
   const family = `${isExpecting(state, resident) ? ", expecting a baby" : ""}${isMourning(state, resident, tick) ? ", in mourning" : ""}`;
   return `${name}, ${age}${job}${family} - ${purpose}${idea}${destination}${phoneWords(state, resident, tick)}, feeling ${mood}`;
+}
+
+/** The subject of an `onWhim` line: where she went, and what for. */
+export function whimSubject(state: CityState, place: number, purpose: number): number {
+  return place + state.index.placeCount * purpose;
 }
 
 export function historyText(state: CityState, code: number, subject: number): string {
@@ -154,6 +162,10 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.fedStray: return `fed a stray dog outside ${place()}`;
     case EVENT_CODE.tookInDog: return `took in a stray and called it ${dogName(subject)}`;
     case EVENT_CODE.tookOverDog: return `looks after ${dogName(subject)} from now on`;
+    case EVENT_CODE.onWhim: return `on a whim, ${PURPOSE_LOG_TEXT[Math.floor(subject / state.index.placeCount)]!} ${placeName(state, subject % state.index.placeCount)}`;
+    case EVENT_CODE.ranFromPolice: return "ran from the police";
+    case EVENT_CODE.gotAway: return "got away from the police";
+    case EVENT_CODE.foughtPolice: return "fought the police";
     case EVENT_CODE.walkedOut: return `had enough and walked out of the job at ${place()}`;
     case EVENT_CODE.sawWalkout: return `saw ${packedNameText(subject)} walk out of the job`;
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
@@ -185,6 +197,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.complained: return `called the police about ${packedNameText(subject)}'s noise`;
     case EVENT_CODE.toldToGoHome: return "was sent home by the police";
     case EVENT_CODE.embarrassed: return "would rather not think about last night";
+    case EVENT_CODE.pulledFromCar: return "was pulled out of the car in the road";
+    case EVENT_CODE.leftCar: return "left the car in the road and ran";
     default: return "";
   }
 }

@@ -63,7 +63,7 @@ describe("given a city that lives a day", () => {
     expect(asked.end, "the rows at the day's end").toBe(left.end);
   });
 
-  // mutation: sed -i 's/STREAM.decision, decisions - 1/STREAM.decision, decisions/' src/game/ai/civilians/civilian-weighed.ts
+  // mutation: sed -i 's/return weigh(state, resident, decisions - 1,/return weigh(state, resident, decisions,/' src/game/ai/civilians/civilian-weighed.ts
   it("when somebody who has just set out is asked what she weighed, then where she goes comes first", () => {
     const { walks, agree } = replayADay();
     expect(walks, "walks by choice in the day").toBeGreaterThan(PEOPLE);

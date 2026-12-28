@@ -228,15 +228,17 @@ export function solidAt(s: Sight, occ: readonly Occluder[], terrain: boolean): b
     // In a wall, or low behind it (so a sight line that leaves the corridor under the wall top is blocked).
     if ((left ? p.wallL[k] : p.wallR[k]) && over > -pad && over < 3 && y < levelAt(p, k, lat) + s.wallTop + pad) return true;
   }
-  for (let i = 0; i < occ.length; i++) if (inside(occ[i]!, x, y, z, pad)) return true;
+  for (let i = 0; i < occ.length; i++) if (probeIn(occ[i]!)) return true;
   return false;
 }
 
-/** (x, y, z) is within `pad` of occluder `o`; an occluder parked at `y0` = Infinity is never. */
-export function inside(o: Occluder, x: number, y: number, z: number, pad: number): boolean {
+/** The point in `PROBE` is within its pad of occluder `o`; an occluder parked at `y0` = Infinity is never. */
+export function probeIn(o: Occluder): boolean {
+  const y = PROBE[PROBE_Y]!;
+  const pad = PROBE[PROBE_PAD]!;
   if (y < o.y0 - pad || y > o.y1 + pad) return false;
-  const ex = x - o.x;
-  const ez = z - o.z;
+  const ex = PROBE[PROBE_X]! - o.x;
+  const ez = PROBE[PROBE_Z]! - o.z;
   if (o.circle) return ex * ex + ez * ez < (o.hx + pad) ** 2;
   return Math.abs(ex * o.cos - ez * o.sin) < o.hx + pad && Math.abs(ex * o.sin + ez * o.cos) < o.hz + pad;
 }
@@ -404,7 +406,11 @@ export function sightBlocker(s: Sight, ax: number, ay: number, az: number, bx: n
   const step = sampleStep(len);
   const f = (n * step) / len;
   const occ = gather(s, ax, az, bx, bz, step / 2);
-  for (let i = 0; i < occ.length; i++) if (inside(occ[i]!, ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f, step / 2)) return occ[i]!;
+  PROBE[PROBE_X] = ax + (bx - ax) * f;
+  PROBE[PROBE_Y] = ay + (by - ay) * f;
+  PROBE[PROBE_Z] = az + (bz - az) * f;
+  PROBE[PROBE_PAD] = step / 2;
+  for (let i = 0; i < occ.length; i++) if (probeIn(occ[i]!)) return occ[i]!;
   return null;
 }
 
@@ -421,10 +427,11 @@ export function sightMeets(s: Sight, o: Occluder | null, ax: number, ay: number,
     const k = j % 2 === 0 ? n - j / 2 : n + (j + 1) / 2;
     if (k < 1 || k > last) continue;
     const f = (k * step) / len;
-    const x = ax + (bx - ax) * f;
-    const y = ay + (by - ay) * f;
-    const z = az + (bz - az) * f;
-    if (o === null ? solid(s, x, y, z, step / 2, NO_OCCLUDERS) : inside(o, x, y, z, step / 2)) return k;
+    PROBE[PROBE_X] = ax + (bx - ax) * f;
+    PROBE[PROBE_Y] = ay + (by - ay) * f;
+    PROBE[PROBE_Z] = az + (bz - az) * f;
+    PROBE[PROBE_PAD] = step / 2;
+    if (o === null ? solidAt(s, NO_OCCLUDERS, true) : probeIn(o)) return k;
   }
   return 0;
 }
@@ -475,14 +482,23 @@ export function carsBlock(s: Sight, eye: Vec3, target: Vec3): boolean {
   const dz = target.z - eye.z;
   const len = hypot3(dx, dy, dz);
   const end = len > CINE.stop ? (len - CINE.stop) / len : 0;
+  PROBE[PROBE_X] = eye.x;
+  PROBE[PROBE_Y] = eye.y;
+  PROBE[PROBE_Z] = eye.z;
+  PROBE[PROBE_PAD] = CLEAR.pad;
   for (const o of boxes) {
-    if (inside(o, eye.x, eye.y, eye.z, CLEAR.pad)) return true;
+    if (probeIn(o)) return true;
     if (end !== 0 && boxEntry(o, eye.x, eye.y, eye.z, dx, dy, dz, 0, end, 0) !== Infinity) return true;
   }
   return false;
 }
 
-const _slab = new Float64Array(2);
+const _slab = new Float64Array(5);
+const SLAB_FROM = 0;
+const SLAB_TO = 1;
+const SLAB_AT = 2;
+const SLAB_WAY = 3;
+const SLAB_HALF = 4;
 
 /** The first `t` in [`from`, `to`] at which (x, y, z) + t (vx, vy, vz) is within `pad` of box `o` (its circle flag ignored); Infinity when none is, or `o` is parked. */
 function boxEntry(o: Occluder, x: number, y: number, z: number, vx: number, vy: number, vz: number, from: number, to: number, pad: number): number {
@@ -508,26 +524,38 @@ export function boxHit(o: Occluder): boolean {
   const vz = RAY[RAY_VZ]!;
   const ex = RAY[RAY_X]! - o.x;
   const ez = RAY[RAY_Z]! - o.z;
-  _slab[0] = RAY[RAY_FROM]!;
-  _slab[1] = RAY[RAY_TO]!;
-  slab(ex * o.cos - ez * o.sin, vx * o.cos - vz * o.sin, o.hx + pad);
-  slab(ex * o.sin + ez * o.cos, vx * o.sin + vz * o.cos, o.hz + pad);
-  slab(RAY[RAY_Y]! - (o.y0 + o.y1) / 2, RAY[RAY_VY]!, (o.y1 - o.y0) / 2 + pad);
-  if (_slab[0]! > _slab[1]!) return false;
-  RAY[RAY_T] = _slab[0]!;
+  _slab[SLAB_FROM] = RAY[RAY_FROM]!;
+  _slab[SLAB_TO] = RAY[RAY_TO]!;
+  _slab[SLAB_AT] = ex * o.cos - ez * o.sin;
+  _slab[SLAB_WAY] = vx * o.cos - vz * o.sin;
+  _slab[SLAB_HALF] = o.hx + pad;
+  slab();
+  _slab[SLAB_AT] = ex * o.sin + ez * o.cos;
+  _slab[SLAB_WAY] = vx * o.sin + vz * o.cos;
+  _slab[SLAB_HALF] = o.hz + pad;
+  slab();
+  _slab[SLAB_AT] = RAY[RAY_Y]! - (o.y0 + o.y1) / 2;
+  _slab[SLAB_WAY] = RAY[RAY_VY]!;
+  _slab[SLAB_HALF] = (o.y1 - o.y0) / 2 + pad;
+  slab();
+  if (_slab[SLAB_FROM]! > _slab[SLAB_TO]!) return false;
+  RAY[RAY_T] = _slab[SLAB_FROM]!;
   return true;
 }
 
-/** Narrows `_slab` (a share of a line, from, to) to where the coordinate `p + t v` lies within ±`half`. */
-function slab(p: number, v: number, half: number): void {
+/** Narrows `_slab`'s share of a line (from, to) to where its coordinate `at + t way` lies within ±`half`. */
+function slab(): void {
+  const p = _slab[SLAB_AT]!;
+  const v = _slab[SLAB_WAY]!;
+  const half = _slab[SLAB_HALF]!;
   if (Math.abs(v) < 1e-12) {
-    if (Math.abs(p) > half) _slab[1] = -1;
+    if (Math.abs(p) > half) _slab[SLAB_TO] = -1;
     return;
   }
   const a = (-half - p) / v;
   const b = (half - p) / v;
-  _slab[0] = Math.max(_slab[0]!, Math.min(a, b));
-  _slab[1] = Math.min(_slab[1]!, Math.max(a, b));
+  _slab[SLAB_FROM] = Math.max(_slab[SLAB_FROM]!, Math.min(a, b));
+  _slab[SLAB_TO] = Math.min(_slab[SLAB_TO]!, Math.max(a, b));
 }
 
 type Vec3 = { x: number; y: number; z: number };

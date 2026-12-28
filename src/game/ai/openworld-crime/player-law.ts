@@ -1,9 +1,10 @@
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED, PLAYER_CHASE_GIVE_UP_SECONDS } from "./crime-constants.ts";
+import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED } from "./crime-constants.ts";
+import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
 import type { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, FootArrestPorts, FootBody, Walk } from "./offence-source.ts";
+import type { CrossingSignals, FootArrestPorts, FootBody, Spot, Walk } from "./offence-source.ts";
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
@@ -17,8 +18,8 @@ export class PlayerLaw {
   private readonly bustSeconds: number;
   private readonly actor: number;
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
+  private readonly door: Spot = { x: 0, z: 0 };
   private caseIndex = -1;
-  private since = 0;
   private heldFor = 0;
   /** The crossing walks he has begun, and the one he was stopped on (one walk across is stopped once). */
   private onCrossing = false;
@@ -52,9 +53,32 @@ export class PlayerLaw {
     return this.law.engineOf(this.actor);
   }
 
-  /** Whether a chase of him is open. */
+  /** The case of him on foot, -1 for none. */
+  get openCase(): number {
+    return this.caseIndex;
+  }
+
+  /** Whether cops on foot are after him, or have him. */
   get chasing(): boolean {
     return this.caseIndex >= 0;
+  }
+
+  /** The police are after him still (`ChaseLadder`) and he is on foot: out of the car he fled in, or the cops who were on it have gone. */
+  goOn(seconds: number): void {
+    if (this.body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(this.body.x, this.body.z), CHASE_STEP.alone);
+  }
+
+  /** He is out of the car the police boxed in, at (x, z) by its driver's door: the case of him on foot, for the cop who gets out of his own car (`carCopArrived`) to take him. Its index, -1 with no room or in custody already. */
+  pulledOut(x: number, z: number, seconds: number): number {
+    if (this.arrested) return -1;
+    this.body.x = x;
+    this.body.z = z;
+    return this.caseIndex >= 0 || this.open(seconds, -1, CHASE_STEP.alone) ? this.caseIndex : -1;
+  }
+
+  /** The cop of the car that stopped him, out on the street by now, has him in custody. */
+  heldByCarCop(seconds: number): void {
+    if (this.caseIndex >= 0) this.arrest(this.caseIndex, this.law.table.slotOf(this.caseIndex, 0), CAR_COP, seconds);
   }
 
   /** Twice a second: a walk across a crossing against the signal a free cop sees is an offence; so is the walk that began since he left the last one. */
@@ -75,24 +99,25 @@ export class PlayerLaw {
     if (this.caseIndex >= 0 || this.signals === null || this.stoppedWalk === this.walks) return;
     if (!this.signals.againstSignal(body.x, body.z, this.crossings.dirX[crossing]!, this.crossings.dirZ[crossing]!, seconds)) return;
     const cop = this.law.copWhoSees(body.x, body.z);
-    if (cop >= 0 && this.open(seconds, cop)) this.stoppedWalk = this.walks;
+    if (cop >= 0 && this.open(seconds, cop, CHASE_STEP.alone)) this.stoppedWalk = this.walks;
   }
 
   /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. */
   shoved(seconds: number): void {
     const { body } = this;
     if (!body.present || !this.law.authority || this.caseIndex >= 0 || !this.law.copSeesSpot(body.x, body.z)) return;
-    this.open(seconds, this.law.cops.nearestFree(body.x, body.z));
+    this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
-  /** A fight he started has been seen or reported: the cops come for him as for the one he fought. */
-  fightKnown(seconds: number): void {
+  /** A fight he started has been seen or reported, or he has fired: the cops come for him, two and a car; after him already, they come on harder by what he did (`DEED`). */
+  fightKnown(seconds: number, deed: number = DEED.blow): void {
     const { body } = this;
-    if (!body.present || !this.law.authority || this.caseIndex >= 0) return;
-    this.open(seconds, this.law.cops.nearestFree(body.x, body.z));
+    if (!this.law.authority || this.arrested) return;
+    this.law.ladder.add(RUNG.player + this.actor, deed);
+    if (body.present && this.caseIndex < 0) this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.backup);
   }
 
-  /** One grid step of his chase `caseIndex`: the cops aim where he is and the hold runs while one stands beside him and he is slow; it ends in his arrest, his escape or his getting into a car. In custody: the cop's lead of him. */
+  /** One grid step of his chase `caseIndex`: the cops aim where he is and the hold runs while one stands beside him and he is slow; it ends in his arrest, his escape or his getting into a car (the cars are after him then). In custody: the cop's lead of him. */
   step(caseIndex: number, seconds: number): void {
     const { body } = this;
     const { table, cops } = this.law;
@@ -100,7 +125,7 @@ export class PlayerLaw {
       this.stepCustody(table.slotOf(caseIndex, 0));
       return;
     }
-    if (!body.present || seconds - this.since > PLAYER_CHASE_GIVE_UP_SECONDS) {
+    if (!body.present || this.law.ladder.step[RUNG.player + this.actor] === CHASE_STEP.none) {
       this.close();
       return;
     }
@@ -127,14 +152,23 @@ export class PlayerLaw {
   /** The host's word that the cops are after him, cop `cop` first (-1: none yet, which this peer's own calling fills as the host's does): the same chase opens here, from where he stands on this machine. */
   hearChase(cop: number, seconds: number): void {
     if (!this.body.present || this.caseIndex >= 0) return;
-    this.open(seconds, this.law.cops.isFree(cop) ? cop : -1);
+    this.open(seconds, this.law.cops.isFree(cop) ? cop : -1, CHASE_STEP.alone);
   }
 
   /** The host's word that cop `cop` has him in custody: the same arrest starts here, the chase opened first when this peer has none. */
   hearArrest(cop: number, seconds: number): void {
     const { body } = this;
     const { table, cops } = this.law;
-    if (this.arrested || (this.caseIndex < 0 && (!body.present || !this.open(seconds, cop)))) return;
+    if (cop === CAR_COP && !cops.onStreet(cop)) {
+      // He was taken at the wheel: this peer has not seen the car's cop get out.
+      const caseIndex = this.law.driverSpot(this.actor, this.door) ? this.pulledOut(this.door.x, this.door.z, seconds) : this.caseIndex;
+      if (caseIndex >= 0) {
+        this.law.carCopArrived(caseIndex, body.x, body.z);
+        this.heldByCarCop(seconds);
+      }
+      return;
+    }
+    if (this.arrested || (this.caseIndex < 0 && (!body.present || !this.open(seconds, cop, CHASE_STEP.alone)))) return;
     const holder = this.enlist(cop) ? cop : cops.nearestOfCase(table, this.caseIndex, body.x, body.z);
     if (holder >= 0) this.arrest(this.caseIndex, table.slotOf(this.caseIndex, 0), holder, seconds);
   }
@@ -160,6 +194,7 @@ export class PlayerLaw {
     stats.busts++;
     this.law.raiseFootArrested(this.actor, cop, seconds);
     this.engine?.busted(seconds);
+    this.law.ladder.close(RUNG.player + this.actor);
     this.arrested = true;
     this.heldFor = 0;
     table.holder[slot] = cop;
@@ -212,8 +247,8 @@ export class PlayerLaw {
     return true;
   }
 
-  /** Opens his chase with cop `cop` (-1: the nearest free one comes with the call): false with no room or no cop free. */
-  private open(seconds: number, cop: number): boolean {
+  /** Opens his chase on foot, on step `step` at least, with cop `cop` (-1: the nearest free one comes with the call): false with no room for the case. */
+  private open(seconds: number, cop: number, step: number): boolean {
     const caseIndex = this.law.beginCase(CASE_KIND.player, tickAt(seconds));
     if (caseIndex < 0) return false;
     const { table, cops } = this.law;
@@ -222,7 +257,7 @@ export class PlayerLaw {
     table.spotX[slot] = this.body.x;
     table.spotZ[slot] = this.body.z;
     this.caseIndex = caseIndex;
-    this.since = seconds;
+    this.law.ladder.open(RUNG.player + this.actor, step);
     this.heldFor = 0;
     if (cop >= 0) {
       cops.assign(cop, caseIndex);

@@ -235,12 +235,12 @@ export class OnFootInteract {
     } else if (load.index >= 0 && !load.lowering && load.index !== given) load.lose();
   }
 
-  /** What the control does now, for the prompt and the touch button; `onPad`: the pad's button does it too. */
-  act(onPad: boolean): FootHud["act"] {
-    if (this.shape.phase === "seated") return { verb: "Stand", text: "Stand up", onPad };
+  /** What the control does now, for the prompt and the touch button. */
+  act(): FootHud["act"] {
+    if (this.shape.phase === "seated") return { verb: "Stand", text: "Stand up" };
     const { words } = this;
     if (this.hands.load.index >= 0) return null;
-    return (this.doing === "free" || this.doing === "talk") && words !== null ? { verb: words.verb, text: words.text, onPad } : null;
+    return (this.doing === "free" || this.doing === "talk") && words !== null ? { verb: words.verb, text: words.text } : null;
   }
 
   /** One frame on foot: looks round while he is free, else carries the action on. True while his walk controls are not his. */

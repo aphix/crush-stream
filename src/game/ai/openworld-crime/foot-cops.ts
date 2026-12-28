@@ -100,6 +100,13 @@ export class FootCops {
     this.assign(CAR_COP, caseIndex);
   }
 
+  /** The patrol car's cop drove it: it stands at (x, z) now, where he goes back to it. Any other cop's car waits by his beat. */
+  carStandsAt(cop: number, x: number, z: number): void {
+    if (cop !== CAR_COP) return;
+    this.carHomeX = x;
+    this.carHomeZ = z;
+  }
+
   /** The cop of case `caseIndex` of `table` nearest (x, z) (the lower number on a tie), its gap left in `nearestGap`; -1 with none on the street. */
   nearestOfCase(table: CaseTable, caseIndex: number, x: number, z: number): number {
     let best = -1;

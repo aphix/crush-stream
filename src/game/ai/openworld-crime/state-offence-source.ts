@@ -5,7 +5,12 @@ import { placeNow } from "../civilians/civilian-leg.ts";
 import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { crimePlaceOf, isWanted } from "../civilians/society-crime.ts";
-import type { Spot, Walk } from "./offence-source.ts";
+import type { Nerve, Spot, Walk } from "./offence-source.ts";
+import { drunkOf, fitnessOf, strengthOf, weightOf } from "../civilians/civilian-body.ts";
+import { hourOfDay, tickAt } from "../civilians/civilian-clock.ts";
+import { isOpenAt } from "../civilians/society-table.ts";
+import { TRAIT, traitOf } from "../civilians/civilian-traits.ts";
+import { willOf } from "./suspect-will.ts";
 
 /** The crowd's owner: its society rows and its drawn poses. */
 type CrowdView = { readonly state: CityState; readonly poses: CrowdPoses };
@@ -83,6 +88,34 @@ export class StateOffenceSource {
       done = Math.min(done, this.int(caller, RESIDENT_INT.nextDecisionTick));
     }
     return done;
+  }
+
+  nerveOf(resident: number, seconds: number, out: Nerve): void {
+    const { state } = this.crowd;
+    out.thrill = traitOf(state, resident, TRAIT.thrill);
+    out.neuroticism = traitOf(state, resident, TRAIT.neuroticism);
+    out.aggression = traitOf(state, resident, TRAIT.aggression);
+    out.discipline = traitOf(state, resident, TRAIT.discipline);
+    out.sociability = traitOf(state, resident, TRAIT.sociability);
+    out.strength = strengthOf(state, resident);
+    out.fitness = fitnessOf(state, resident);
+    out.weight = weightOf(state, resident);
+    out.drunk = drunkOf(state, resident, tickAt(seconds));
+  }
+
+  willOf(_resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {
+    return willOf(kind, nerve, cops, unit);
+  }
+
+  homeNode(resident: number): number {
+    const home = this.int(resident, RESIDENT_INT.home);
+    return home === NO_PLACE ? -1 : (this.map.places[home]?.doorNode ?? -1);
+  }
+
+  isOpen(place: number, seconds: number): boolean {
+    const { state } = this.crowd;
+    const tick = tickAt(seconds);
+    return isOpenAt(state, place, tick, hourOfDay(tick, state.startHour));
   }
 
   /** The tick the resident's crime or fight happened, `NEVER_TICK` for neither. */

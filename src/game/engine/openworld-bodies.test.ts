@@ -349,7 +349,7 @@ describe("given a civilian a car runs down while her body stands for her", () =>
     body.standing = true;
     body.z = -4;
     bodies.aim(0, { x: body.x, y: 0, z: body.z, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 }, 1, 3.5);
-    bodies.unfollow(0);
+    bodies.unfollow(0, true);
     poses.x[0] = -6;
     poses.z[0] = -4;
     poses.speed[0] = 0;

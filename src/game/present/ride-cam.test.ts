@@ -7,7 +7,8 @@ import { Fall } from "./ragdoll-fall.ts";
 import { GroundHold } from "./ragdoll-ground.ts";
 import { RideAlong } from "./ragdoll-ride.ts";
 import { MINIGAME_AIM_LEAD, RideCam } from "./ride-cam.ts";
-import { inside, occluder, type Occluder, type Sight } from "./spectate-cam.ts";
+import { inside } from "./sight-scratch.test-util.ts";
+import { occluder, type Occluder, type Sight } from "./spectate-cam.ts";
 
 /**
  * The ride cam over a dummy flung on a ballistic path (released from the origin under the sim's gravity, 60 Hz frames, the

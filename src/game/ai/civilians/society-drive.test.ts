@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import {
   CAR_IN_TICKS,
@@ -30,6 +31,7 @@ import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { createCityState } from "./society.ts";
+import { CarsAboard } from "./society-aboard.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { fillCommuterFeed } from "./society-commuters.ts";
@@ -225,6 +227,21 @@ describe("given three of a household, one with a car", () => {
     expect(intAt(state, owner, RESIDENT_INT.carLeaveTick), "tick it leaves").toBe(intAt(state, driver, RESIDENT_INT.driveLeaveTick));
     decideAs(state, other, cast.tick, 0);
     expect([intAt(state, other, RESIDENT_INT.carOwner), intAt(state, other, RESIDENT_INT.driveFirst)].join("/"), "car owner and node they get in at for the second").toBe([NO_PLACE, NO_INDEX].join("/"));
+  });
+
+  // mutation: sed -i 's/^  return tick >= ints\[base + RESIDENT_INT.driveLeaveTick\]! \&\& /  return /' src/game/ai/civilians/society-aboard.ts
+  it("when one with no car drives the household's, then she sits at its wheel from the tick it leaves until it is parked, and its owner never does", () => {
+    const { cast, owner, driver } = household();
+    const { state } = cast;
+    decideAs(state, driver, cast.tick, 0);
+    const aboard = new CarsAboard(state);
+    const wheelAt = (tick: number): number => {
+      aboard.read(tick);
+      return aboard.at(owner, SEAT_DRIVER);
+    };
+    const leave = intAt(state, driver, RESIDENT_INT.driveLeaveTick);
+    const park = intAt(state, driver, RESIDENT_INT.driveParkTick);
+    expect([wheelAt(leave - 1), wheelAt(leave), wheelAt(park - 1), wheelAt(park)], "at the wheel before it leaves, as it leaves, before it is parked, once it is").toEqual([-1, driver, driver, -1]);
   });
 });
 

@@ -13,6 +13,9 @@ const YARDS_PER_M = 1.0936;
 /** Top-centre column offset of the touch strips: the start-lights strip is 44 px (2.75 rem) tall, plus a 0.5 rem gap. */
 const BELOW_LIGHTS = "pt-[3.25rem] phone-landscape:pt-0";
 
+/** The steps of an open-world chase, by number. */
+const CHASE_STEPS = ["", "One after you", "Backup on the way", "They hunt as a pack", "Every car they have"] as const;
+
 /**
  * The pursuit strip: police are chasing the viewed car. Cop count and, while the cops hold it slow beside one (the bust rule counting), the bust hold running out
  * with the seconds left. `touch`: smaller, top centre; `band`: smaller still, left-aligned under Survival's phone read-outs (`race-readouts.tsx`).
@@ -24,8 +27,14 @@ export function PursuitStrip({ chase, size }: { chase: NonNullable<RaceView["cha
       <div className={cn("absolute inset-0 bg-linear-to-r to-transparent", size === "band" ? "from-signal-red/60" : "from-transparent via-signal-red/60")} aria-hidden />
       <p className={cn("relative flex items-center gap-2 font-semibold uppercase text-fg", size === "band" ? "gap-1.5 text-sm tracking-[0.12em]" : "tracking-[0.2em]", size === "touch" && "text-base", desk && "text-lg md:text-2xl")}>
         <Siren className={cn(desk ? "size-5 md:size-6" : "size-4", chase.hold > 0.6 && "motion-safe:animate-pulse")} />
-        Chased by {copCount(chase.cops)}
+        {chase.cops > 0 ? `Chased by ${copCount(chase.cops)}` : "The police are looking for you"}
       </p>
+      {chase.step ? (
+        <p className="relative text-sm font-semibold tabular-nums text-fg/80">
+          Step {chase.step} of 4: {CHASE_STEPS[chase.step]}
+          {chase.hide ? ` · out of sight, ${chase.hide} s to shake them` : ""}
+        </p>
+      ) : null}
       {chase.hold > 0 ? (
         <div className="relative flex items-center gap-2">
           <div className={cn("h-2 overflow-hidden rounded-full bg-fg/25 shadow-[var(--shadow-border)]", desk ? "w-48" : "w-32")} role="meter" aria-label="Bust hold" aria-valuenow={Math.round(chase.hold * 100)}>

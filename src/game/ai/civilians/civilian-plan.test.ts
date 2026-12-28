@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, MAX_PATH_NODES, NEED, NEED_COUNT, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, MAX_PATH_NODES, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { LegPose, legPose } from "./civilian-leg.ts";
 import { decideResident, sendResidentTo } from "./civilian-plan.ts";
@@ -288,7 +288,7 @@ function edgeExists(from: number, to: number): boolean {
 }
 
 describe("given the neighbourhood living through a game day", () => {
-  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; tick: number }[] = [];
+  const legs: { from: number; to: number; nodes: number[]; purpose: number; departTick: number; carLeaves: number; tick: number }[] = [];
   const placesEverIn = new Set<number>();
   beforeAll(() => {
     liveThrough(1, (state, tick, rows) => {
@@ -297,7 +297,7 @@ describe("given the neighbourhood living through a game day", () => {
       placesEverIn.add(intAt(state, resident, RESIDENT_INT.place));
       if (count === 0) continue;
       const nodes = Array.from(state.pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + count));
-      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), tick });
+      legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), carLeaves: intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE ? NEVER_TICK : intAt(state, resident, RESIDENT_INT.driveLeaveTick), tick });
     }
     });
   });
@@ -308,7 +308,9 @@ describe("given the neighbourhood living through a game day", () => {
       expect(leg.nodes[0], `first node of a walk from ${map.places[leg.from]!.name}`).toBe(map.places[leg.from]!.doorNode);
       expect(leg.nodes[leg.nodes.length - 1], `last node of a walk to ${map.places[leg.to]!.name}`).toBe(map.places[leg.to]!.doorNode);
       for (let step = 1; step < leg.nodes.length; step++) expect(edgeExists(leg.nodes[step - 1]!, leg.nodes[step]!), `street from ${leg.nodes[step - 1]} to ${leg.nodes[step]}`).toBe(true);
-      expect(leg.departTick, "tick a walk sets out on").toBeLessThanOrEqual(leg.tick);
+      if (leg.carLeaves === NEVER_TICK) expect(leg.departTick, "tick a walk sets out on").toBeLessThanOrEqual(leg.tick);
+      // Whoever rides with somebody, or waits for her riders, sets out in time for the car.
+      else expect(leg.departTick, "tick one who goes by car sets out on").toBeLessThan(leg.carLeaves);
     }
   });
 

@@ -209,7 +209,7 @@ describe("given him seated on a park bench", () => {
 });
 
 describe("given him at a bench with the hook in hand and a cable out", () => {
-  it("when D-pad right is pressed, then he does not sit and the pad's prompt is off; E still sits him", () => {
+  it("when D-pad right is pressed, then he does not sit: it reels; the pad's X sits him all the same", () => {
     standByBench();
     rig.press("Digit0");
     const tethers = rig.engine["world"].tethers;
@@ -220,15 +220,12 @@ describe("given him at a bench with the hook in hand and a cable out", () => {
     tethers.fit(slot, rig.cars());
     rig.run(0.3);
     expect(tethers.count, "control: the cable is out").toBe(1);
-    expect(act()?.onPad, "the pad's button interacts").toBe(false);
     rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right);
-    expect(interact().busy, "D-pad right with a cable out").toBe(false);
-    rig.press("KeyE");
-    expect(interact().busy, "E with a cable out").toBe(true);
+    expect(interact().busy, "after D-pad right").toBe(false);
+    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.west);
+    expect(interact().busy, "after X").toBe(true);
     rig.engine.tether.cut();
     interact().release();
-    rig.engine["onFoot"].padPress(1 << PAD_BUTTON.right);
-    expect(interact().busy, "D-pad right with none").toBe(true);
   });
 });
 
