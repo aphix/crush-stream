@@ -119,9 +119,10 @@ describe("given cars that set out about town at five in the morning, when nobody
     };
     run(STEP);
     for (let car = 0; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `control: car ${car} as it sets out`).toBe(-1);
-    run(60);
-    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one a minute later").toBe(-1);
-    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} a minute later`).toBeGreaterThanOrEqual(0);
+    // Seven o'clock: a dozen people have time by then.
+    run(120);
+    expect(people.occupantAt(FIRST_POOL, SEAT_DRIVER), "the watched one two minutes later").toBe(-1);
+    for (let car = 1; car < ABOUT; car++) expect(people.occupantAt(FIRST_POOL + car, SEAT_DRIVER), `car ${car} two minutes later`).toBeGreaterThanOrEqual(0);
   });
 
   // mutation: sed -i 's/(asksAgain \&\& this.about(car) === NOBODY \&\& traffic/(asksAgain \&\& this.drivers[car] === NAMELESS \&\& traffic/' src/game/engine/engine-openworld-car-people.ts
@@ -210,7 +211,8 @@ describe("given a host's city and a guest's, and one who joins later", () => {
   const { traffic, parked } = trafficOf(host.crowd);
   const apart: string[] = [];
   let passengers = 0;
-  /** By car about town, the names it had on its first trip. */
+  /** By car about town, when somebody first had time for it, and who was at its wheel in the minute from then on (-1: nobody with a name). */
+  const namedAt = Array.from({ length: ABOUT }, () => Infinity);
   const names = Array.from({ length: ABOUT }, () => new Set<number>());
 
   beforeAll(() => {
@@ -218,7 +220,11 @@ describe("given a host's city and a guest's, and one who joins later", () => {
       stepBoth(host, guest, traffic, seconds);
       if (seatsOf(host) !== seatsOf(guest)) apart.push(`${seconds}: ${seatsOf(host)} | ${seatsOf(guest)}`);
       for (let car = 0; car < MAX_CARS; car++) for (let seat = SEAT_DRIVER + 1; seat < MAX_SEATS; seat++) if (host.people.occupantAt(car, seat) >= 0) passengers++;
-      if (seconds < 60) for (let car = 0; car < ABOUT; car++) names[car]!.add(host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER));
+      for (let car = 0; car < ABOUT; car++) {
+        const driver = host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
+        if (driver >= 0) namedAt[car] = Math.min(namedAt[car]!, seconds);
+        if (seconds >= namedAt[car]! && seconds < namedAt[car]! + 60) names[car]!.add(driver);
+      }
     }
   });
 
@@ -232,10 +238,11 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     expect(seatsOf(joiner), "the joiner's seats").toBe(seatsOf(host));
   });
 
+  // mutation: sed -i 's/ || !hasDog(state, home);/ || true;/' src/game/ai/civilians/society-aboard.ts
   // mutation: sed -i 's/ \&\& this.drivers.indexOf(resident) === -1) return resident;/) return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
   it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is in at home or at work by her row and drawn nowhere else", () => {
     const { state, poses, crowdSeconds } = host.crowd;
-    for (const [car, seen] of names.entries()) expect([...seen].filter((name) => name >= 0).length, `names of car ${car}'s driver in a minute`).toBe(1);
+    for (const [car, seen] of names.entries()) expect([...seen].length, `at the wheel of car ${car} in the minute from its first driver on: ${[...seen].join()}`).toBe(1);
     const drivers = Array.from({ length: ABOUT }, (_, car) => host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER)).filter((driver) => driver >= 0);
     expect(new Set(drivers).size, "each another one").toBe(drivers.length);
     for (const driver of drivers) {

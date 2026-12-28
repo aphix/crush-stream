@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GRAVE_FIELD } from "../ai/civilians/civilian-constants.ts";
 import { digGrave, funeralEnd, graveRow } from "../ai/civilians/society-funerals.ts";
 import { hypot2 } from "../kernel/physics-core.js";
-import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { GRAVE_MAX, headstoneProps, MOURNER_SPOTS, MOURNER_WAY, mournerWay, mournerWays, stoneSpot } from "../world/openworld/graveyard.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { SECTOR } from "../world/openworld/walk-graph.ts";
@@ -13,7 +12,9 @@ const lots = layOutLots();
 const plot = lots.places.find((place) => place.sector === SECTOR.burial)!;
 /** Half of the widest mourner across her shoulders (m), with a hand to spare. */
 const BODY_CLEAR = 0.45;
-const WALKS_S = 3;
+/** He walks at the stone for this many bursts of the keys (`pushToward`; three seconds), toward a spot this far (m) behind it. */
+const PUSHES = 15;
+const BEYOND_M = 4;
 /** A car driven at a stone's back, from the rows nobody lies in yet, `RUN_UP_M` off (its middle; its nose is half of that): its speed (m/s, enough to cross the spot with its brakes on) and how long it is watched. */
 const RUN_UP_M = 4.5;
 const DRIVEN_MPS = 10;
@@ -63,20 +64,18 @@ describe("given the real engine in the open world, its player on foot before a f
   });
   afterAll(() => rig.dispose());
 
-  /** How far (m) past the stone's middle he comes in `WALKS_S` seconds' walk at it from 1.2 m before it, as someone who looks at its face. */
+  /** How far (m) past the stone's middle he comes with the keys held toward it from 1.2 m before it, as someone who looks at its face. */
   function walksPast(): number {
     const ahead = { x: Math.sin(stone.yaw), z: Math.cos(stone.yaw) };
     rig.standAt(stone.x - 1.2 * ahead.x, stone.z - 1.2 * ahead.z, stone.yaw);
-    const walker = rig.walker();
+    const beyond = { x: stone.x + BEYOND_M * ahead.x, z: stone.z + BEYOND_M * ahead.z };
     let most = -Infinity;
-    for (let t = 0; t < WALKS_S; t += FRAME) {
-      walker.heading = stone.yaw;
-      walker.command = WALK_SPEED;
-      walker.ask();
-      rig.engine.advance(FRAME, { frameDt: FRAME });
+    for (let pushed = 0; pushed < PUSHES; pushed++) {
+      if (rig.pushToward(beyond, 1)) break;
       const at = rig.torso();
       most = Math.max(most, (at.x - stone.x) * ahead.x + (at.z - stone.z) * ahead.z);
     }
+    rig.engine["keys"].clear();
     return most;
   }
 

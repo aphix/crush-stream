@@ -240,26 +240,8 @@ export class OnFootRig {
 
   /** Walks toward `target` with the driving keys in bursts until his torso is within `within` m of it on the level. */
   walkTo(target: THREE.Vector3, within: number, limitSeconds: number): void {
-    const keys = this.engine["keys"];
-    const eye = this.engine["camera"].position;
-    const look = this.engine["view"].look;
-    for (let t = 0; t < limitSeconds; t += BURST_S) {
-      const at = this.torso();
-      const gap = hypot2(target.x - at.x, target.z - at.z);
-      keys.clear();
-      if (gap < within) return;
-      const reach = hypot2(look.x - eye.x, look.z - eye.z) || 1;
-      const fx = (look.x - eye.x) / reach;
-      const fz = (look.z - eye.z) / reach;
-      const ahead = ((target.x - at.x) * fx + (target.z - at.z) * fz) / gap;
-      const across = ((target.x - at.x) * -fz + (target.z - at.z) * fx) / gap;
-      if (ahead > KEY_SHARE) keys.add("KeyW");
-      else if (ahead < -KEY_SHARE) keys.add("KeyS");
-      if (across > KEY_SHARE) keys.add("KeyD");
-      else if (across < -KEY_SHARE) keys.add("KeyA");
-      this.run(BURST_S);
-    }
-    keys.clear();
+    for (let t = 0; t < limitSeconds; t += BURST_S) if (this.pushToward(target, within)) return;
+    this.engine["keys"].clear();
     const at = this.torso();
     const near: string[] = [];
     for (const [i, car] of this.cars().entries()) {
@@ -297,6 +279,28 @@ export class OnFootRig {
     for (let t = 0; t < GET_UP_LIMIT_S && walker.state !== "stand"; t += BURST_S) this.run(BURST_S);
     this.engine["keys"].clear();
     expect(walker.state, `he is up: ${walker.state}`).toBe("stand");
+  }
+
+  /** The keys that take him toward `target` are down for a burst (`BURST_S`); true, and none is, once he is `within` m of it. */
+  pushToward(target: { x: number; z: number }, within: number): boolean {
+    const keys = this.engine["keys"];
+    const eye = this.engine["camera"].position;
+    const look = this.engine["view"].look;
+    const at = this.torso();
+    const gap = hypot2(target.x - at.x, target.z - at.z);
+    keys.clear();
+    if (gap < within) return true;
+    const reach = hypot2(look.x - eye.x, look.z - eye.z) || 1;
+    const fx = (look.x - eye.x) / reach;
+    const fz = (look.z - eye.z) / reach;
+    const ahead = ((target.x - at.x) * fx + (target.z - at.z) * fz) / gap;
+    const across = ((target.x - at.x) * -fz + (target.z - at.z) * fx) / gap;
+    if (ahead > KEY_SHARE) keys.add("KeyW");
+    else if (ahead < -KEY_SHARE) keys.add("KeyS");
+    if (across > KEY_SHARE) keys.add("KeyD");
+    else if (across < -KEY_SHARE) keys.add("KeyA");
+    this.run(BURST_S);
+    return false;
   }
 
   /** Walks to `car`'s front door at x sign `side` (by default the one on the side he stands on: with a car passing the driver's he got out by the other) by a point out from it, so he does not walk into the body. */
