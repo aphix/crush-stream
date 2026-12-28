@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { PARK_NAME, PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { DECISION_HZ, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { planLeg } from "./civilian-plan.ts";
@@ -61,6 +61,12 @@ describe("given somebody who lives on her own", () => {
   });
 });
 
+function metresToBench(x: number, z: number): number {
+  let least = Infinity;
+  for (let at = 0; at < map.benches.length; at += 2) least = Math.min(least, hypot2(map.benches[at]! - x, map.benches[at + 1]! - z));
+  return least;
+}
+
 describe("given somebody with no home by a shop's door", () => {
   /** What she has got from an hour there with everybody else passing (`passing`) or at home, over ten afternoons. */
   function givenBy(passing: boolean): number {
@@ -86,27 +92,31 @@ describe("given somebody with no home by a shop's door", () => {
 
   // mutation: sed -i 's/^    else if (purpose === PURPOSE.sleepRough) cueBench(state, resident, tick);/    else if (purpose === PURPOSE.sleepRough) void tick;/' src/game/ai/civilians/society-evenings.ts
   it("when she sets out for the park to sleep, then on the way she lies down on a bench, and is up again by the next noon", () => {
-    const park = map.places.findIndex((place) => place.name === "Moore Park");
+    const park = placeIn(map, PARK_NAME);
     let lay = 0;
+    let farthest = 0;
     for (let day = 1; day <= 6; day++) {
       const state = createCityState(5, map, 60);
       const tick = tickOfHour(state, day, 23);
       const resident = state.cast.length;
       state.nextTick = tick + 1;
-      stageResident(state, resident, { place: SHELTER, home: SHELTER, tick, dwell: 1, nextDecision: tick + 1 });
+      stageResident(state, resident, { place: SHOP, home: SHELTER, tick, dwell: 1, nextDecision: tick + 1 });
       expect(planLeg(state, resident, tick, park, PURPOSE.sleepRough, 6 * TICKS_PER_GAME_HOUR), "a way there").toBe(true);
-      EVENINGS.afterwards(state, resident, SHELTER, tick);
+      EVENINGS.afterwards(state, resident, SHOP, tick);
       const out = new ActivityReading();
       let asleep = false;
       for (let at = tick + 1; at < tick + 13 * TICKS_PER_GAME_HOUR; at++) {
         computeTick(state, at);
         readActivity(state, resident, at / DECISION_HZ, out);
         asleep = out.code === ACTIVITY.asleep;
-        if (asleep) lay++;
+        if (!asleep) continue;
+        lay++;
+        farthest = Math.max(farthest, metresToBench(out.x, out.z));
       }
       expect(asleep, `day ${day}: still lying there at noon`).toBe(false);
     }
-    expect(lay, "ticks asleep on a bench").toBeGreaterThan(6 * TICKS_PER_GAME_HOUR);
+    expect(lay, "ticks asleep in six nights").toBeGreaterThan(6 * TICKS_PER_GAME_HOUR);
+    expect(farthest, "from the nearest bench while asleep (m)").toBeLessThan(1);
   });
 
   // mutation: sed -i 's/looks: LOOKS.along, code: ACTIVITY.asleep, top: 0.12/looks: LOOKS.along, code: ACTIVITY.idle, top: 0/' src/game/ai/civilians/society-activity.ts

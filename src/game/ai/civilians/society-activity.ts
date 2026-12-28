@@ -175,7 +175,11 @@ const DOOR_STAYS: Readonly<Record<number, DoorStay | undefined>> = {
   [PURPOSE.askChange]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.street, code: ACTIVITY.sit, top: 0.42 },
 };
 
+/** Whoever is at a door for less than this (s) is only passing: she does not settle there. */
+const PASSING_SECONDS = 2;
+
 function readDoorStay(state: CityState, resident: number, place: number, stay: DoorStay, out: ActivityReading): void {
+  if (scratch.age + scratch.rest < PASSING_SECONDS) return;
   const entry = state.map.places[place]!;
   const row = place * FACING;
   const facing = DOOR_FACINGS.get(state.map) ?? buildDoorFacings(state);
