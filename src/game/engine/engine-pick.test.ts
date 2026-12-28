@@ -176,6 +176,9 @@ describe("given the open world, the player on foot with a kerb car 6 m off and a
     const shoot = (): void => {
       for (let shot = 0; shot < SHOTS; shot++) rig.engine["pickDoll"](rig.engine["drivenCar"](), ray, WEAPONS.pistol.range, out);
     };
+    // The bound is for one man: whoever of the city has come to stand beside the line costs as much again, so only the staged one (slot 0) is out.
+    const mesh = rig.engine["ragdolls"].pickMesh;
+    mesh["shown"] &= 1;
     const bytes = untilQuiet(() => allocatedBytes(shoot), SHOT_BOUND_BYTES * SHOTS);
     // The heap profiler does not see a typed array's own memory, which is off the heap.
     const buffersBefore = process.memoryUsage().arrayBuffers;
