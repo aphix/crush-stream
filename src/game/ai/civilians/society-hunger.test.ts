@@ -10,7 +10,7 @@ import { tickOfHour } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { ladderShare, rungOf } from "./needs.ts";
-import { bondOf } from "./society-friends.ts";
+import { bondOf, clearFriends } from "./society-friends.ts";
 import { closingKitchen, endHungryStay, wantsCell } from "./society-hunger.ts";
 import { intAt, needsWith, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
@@ -102,6 +102,8 @@ function atTheKitchen(generous: boolean) {
   const guest = people[people.length >> 1]!;
   stageResident(state, cook, { place: BAR, home: HOME, work: BAR, tick, dwell: 4 * TICKS_PER_GAME_HOUR, nextDecision: tick + 4 * TICKS_PER_GAME_HOUR, purpose: NEED.work });
   stageResident(state, guest, { place: BAR, home: SHELTER, tick, dwell: 30, purpose: PURPOSE.leftovers, needs: needsWith({ [NEED.food]: 0.9 }) });
+  // With four closer friends already, neither has room for a new acquaintance.
+  for (const who of [cook, guest]) clearFriends(state, who);
   return { state, tick, cook, guest };
 }
 

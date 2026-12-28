@@ -9,7 +9,7 @@ import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { sendResidentTo, shiftIsDue } from "./civilian-plan.ts";
+import { isTooLateFor, sendResidentTo, shiftIsDue } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, TRAIT, traitOf } from "./civilian-traits.ts";
 import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, WALK_EVERY_TICKS, whelp } from "./dog-homes.ts";
@@ -152,7 +152,8 @@ function takeOut(state: CityState, dog: number, tick: number, isAsked: boolean):
   const cats = draw() < TO_THE_CAT ? placeOfCat(state, home) : NO_PLACE;
   const place = cats !== NO_PLACE ? cats : roundTheBlock(state, home, draw());
   const linger = Math.round(LINGER_TICKS.least + (LINGER_TICKS.most - LINGER_TICKS.least) * draw());
-  if (place === NO_PLACE || !sendResidentTo(state, walker, tick, place, PURPOSE.walkDog, linger)) return;
+  // Late in the day only as far as there and back before bedtime: at the next look another way round is drawn.
+  if (place === NO_PLACE || isTooLateFor(state, walker, tick, home, place, PURPOSE.walkDog) || !sendResidentTo(state, walker, tick, place, PURPOSE.walkDog, linger)) return;
   dogs.set(dog, DOG.out, walker);
   dogs.set(dog, DOG.leashed, 1);
   const way = intAt(state, walker, RESIDENT_INT.arriveTick) - tick;

@@ -329,9 +329,9 @@ export const MIN_SPARE_SLOTS = 6;
 export const BIRTH_CAP_SHARE = 0.1;
 export const MOVE_IN_AGE_MIN = 18;
 export const MOVE_IN_AGE_MAX = 45;
-/** Start population: adults 18-70; a couple in half of the households of two or more; the rest of a family are children under 16. */
+/** Start population: adults of every age a life has, or all grow old at once; a couple in half of the households of two or more; the rest of a family are children under 16. */
 export const ADULT_AGE_MIN = 18;
-export const ADULT_AGE_MAX = 70;
+export const ADULT_AGE_MAX = 79;
 export const ADULT_AGE_RANGE = ADULT_AGE_MAX - ADULT_AGE_MIN;
 export const CHILD_AGE_LIMIT = ADULT_AGE;
 export const COUPLE_SHARE = 0.5;
@@ -380,6 +380,8 @@ export const LAST_BIRTH_AGE = 45;
 export const PARTNER_YEARS = 15;
 /** No baby is conceived while the under-age are over this share of the city: past it the school fills and the streets empty of grown-ups. */
 export const CHILDREN_SHARE_MAX = 0.24;
+/** While a larger share of the people is old, there are jobs and homes for younger ones: they move in though the city is as full as it was made for. */
+export const OLD_SHARE_MAX = 0.24;
 /** The chance a day that a grown child of this age moves out of the parents' home. */
 export const LEAVE_HOME_AGE = 20;
 export const LEAVE_HOME_CHANCE = 0.15;

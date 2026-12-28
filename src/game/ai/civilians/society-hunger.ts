@@ -3,11 +3,10 @@ import { eat, noteEvent, noteMoment, workOutNeeds } from "./civilian-body.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { DECISION_HZ, HOURS_PER_GAME_DAY, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { residentName, type CityState } from "./civilian-state.ts";
+import { residentName, type CityState, isHomeless } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { befriend } from "./society-day.ts";
 import { bondOf } from "./society-friends.ts";
-import { isHomeless } from "./society-street.ts";
 import { cooksAt } from "./society-venues.ts";
 
 /** Soup is on at the shelter from this hour until that one. */

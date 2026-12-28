@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { workOutNeeds } from "./civilian-body.ts";
-import { hourOfDay } from "./civilian-clock.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { SIGN } from "./feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
@@ -114,7 +115,10 @@ const ROWHOMES = societyMap.places.flatMap((place, at) => (place.name.startsWith
 function familyMeal() {
   for (const home of ROWHOMES) {
     const cast = newCast(10);
-    const { state, tick } = cast;
+    const { state } = cast;
+    // The next Saturday: on a school day this map's walks are too long for a boy who has to be home by ten.
+    let tick = cast.tick;
+    while (weekdayOf(state, dayOf(tick, state.startHour)) !== FRIDAY + 1) tick += TICKS_PER_GAME_DAY;
     const family = [cast.resident, cast.neighbour, cast.victim];
     for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
     for (const [at, person] of family.entries()) stageResident(state, person, { place: home, tick, nextDecision: tick + 1 + at, age: [36, 34, 8][at]!, needs: needsWith({ [NEED.food]: 0.8 }) });

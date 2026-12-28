@@ -22,7 +22,7 @@ export type MapIndex = {
   byKind: readonly Int32Array[];
   /** The homes people live in: those with beds and the flats; every home on a map whose homes have no beds (a map with no interiors). */
   homes: Int32Array;
-  /** The same in the order they fill up: from the middle of the neighbourhood outward, a flat before a house `FLAT_PULL` times as near. */
+  /** The same in the order they fill up: from the middle of the neighbourhood outward, the flats first with houses between them (`inTurn`). */
   homesByRank: Int32Array;
   /** How many people each place in `homes` takes; 0 anywhere else. */
   homeRoom: Uint8Array;
@@ -68,8 +68,17 @@ export function nearestPlaceTo(index: MapIndex, x: number, z: number, except: nu
   return best;
 }
 
-/** A flat counts as this many times nearer the middle than it is: the flats over the shops go first. */
-const FLAT_PULL = 3;
+/** While there are flats to let, one home in this many to fill is a house all the same: in a small city the families would have no place. */
+const HOUSE_EVERY = 3;
+
+/** Homes `near` the middle first, in the order they fill up: the flats, with a house at every `HOUSE_EVERY`th place, then the other houses. */
+function inTurn(near: Int32Array, isFlat: (home: number) => boolean): Int32Array {
+  const flats = near.filter(isFlat);
+  const houses = near.filter((home) => !isFlat(home));
+  let flat = 0;
+  let house = 0;
+  return near.map((_, turn) => (flat < flats.length && (house === houses.length || turn % HOUSE_EVERY !== 1) ? flats[flat++]! : houses[house++]!));
+}
 
 export function buildMapIndex(map: OpenWorldMap): MapIndex {
   const placeCount = map.places.length;
@@ -103,7 +112,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
   const homes = lettable.length > 0 ? lettable : listWhere(placeCount, isHome);
   const homeRoom = new Uint8Array(placeCount);
   for (const home of homes) homeRoom[home] = isFlat(home) ? FLAT_CAPACITY : HOME_CAPACITY;
-  const away = (place: number): number => hypot2(placeX[place]!, placeZ[place]!) / (isFlat(place) ? FLAT_PULL : 1);
+  const away = (place: number): number => hypot2(placeX[place]!, placeZ[place]!);
   return {
     placeCount,
     nodeCount: map.graph.nodeX.length,
@@ -117,7 +126,7 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     // A trade in another's building is nobody's pick by its kind: only its own rows of the interaction table send people there.
     byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1 && (kind === PLACE_KIND.home || !isFlat(place)))),
     homes,
-    homesByRank: homes.slice().sort((first, second) => away(first) - away(second) || first - second),
+    homesByRank: inTurn(homes.slice().sort((first, second) => away(first) - away(second) || first - second), isFlat),
     homeRoom,
     shelter: map.places.findIndex((place) => place.sector === SECTOR.shelter),
     workplaces: listWhere(placeCount, (place) => jobCapacity[place]! > 0),

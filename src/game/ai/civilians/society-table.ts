@@ -32,7 +32,7 @@ import {
 import { moodOf } from "./civilian-mood.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
-import { admits, ageOf, type CityState } from "./civilian-state.ts";
+import { admits, ageOf, isHomeless, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { placeCalls, SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
 import { SIGN_CALL, SIGN_SPOT } from "./resident-spine.ts";
@@ -40,7 +40,6 @@ import { carStandsAt } from "./society-cars.ts";
 import { ladderShare, PLEASURE_RUNG } from "./needs.ts";
 import { closingKitchen } from "./society-hunger.ts";
 import { binToEatFrom, nextBottle } from "./society-litter.ts";
-import { isHomeless, isPitchTaken } from "./society-street.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -116,6 +115,16 @@ export const INTERACTIONS: readonly InteractionRow[] = [
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
+}
+
+/** Whether somebody lies or sits by the door of `place` at `tick` already. */
+function isPitchTaken(state: CityState, resident: number, place: number, tick: number): boolean {
+  for (let other = 0; other < state.capacity; other++) {
+    const purpose = intAt(state, other, RESIDENT_INT.legPurpose);
+    if ((purpose !== PURPOSE.sleepRough && purpose !== PURPOSE.askChange) || intAt(state, other, RESIDENT_INT.place) !== place || other === resident) continue;
+    if (intAt(state, other, RESIDENT_INT.alive) === 1 && tick < intAt(state, other, RESIDENT_INT.nextDecisionTick)) return true;
+  }
+  return false;
 }
 
 function jobsOf(state: CityState, resident: number, day: number): number {
@@ -207,6 +216,15 @@ function neighbourDoor(state: CityState, resident: number, current: number, tick
 
 /** The share of nights out that are spent on a bench in the park (`cueBench`), the others in a shop's doorway. */
 const BENCH_SHARE = 0.4;
+
+/** A bench in the park is worth the walk for the night from this near (m); from farther off a doorway has to do. */
+const BENCH_METRES = 45;
+
+function isParkNear(state: CityState, current: number): boolean {
+  const parks = state.venues.byVenue[VENUE.park]!;
+  for (let at = 0; at < parks.length; at++) if (distanceBetween(state, current, parks[at]!) < BENCH_METRES) return true;
+  return false;
+}
 
 /** The nearest eatery or shop that is open (or shut for the night) at `tick` with nobody by its door yet. */
 function doorstep(state: CityState, resident: number, current: number, tick: number, hour: number, open: boolean): number {
@@ -314,7 +332,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.openStudio:
       return openStudio(state, current, tick, hour);
     case TARGET.doorway:
-      return draw() < BENCH_SHARE ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
+      return draw() < BENCH_SHARE && isParkNear(state, current) ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
     case TARGET.pitch:
       return doorstep(state, resident, current, tick, hour, true);
     case TARGET.kitchen:

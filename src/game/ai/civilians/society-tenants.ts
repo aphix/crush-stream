@@ -26,7 +26,7 @@ const REFUSED = 0.08;
 /** The house wins the more often; the reckless play for double. */
 const WINS = 0.44;
 const RECKLESS = 0.6;
-const PURSE_MOST = 9;
+export const PURSE_MOST = 9;
 
 /** The doors and windows of the night places are seen to this often. */
 const TEND_TICKS = 10 * TICKS_PER_GAME_MINUTE;

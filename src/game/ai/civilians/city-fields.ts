@@ -39,6 +39,8 @@ import { LEFT_ROOF } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
+import { RENT } from "./society-street.ts";
+import { PURSE_MOST } from "./society-tenants.ts";
 
 /** The arrays the city's tables are kept and sent in. */
 export type Numbers = Int32Array | Float32Array | Float64Array | Uint16Array | Uint8Array;

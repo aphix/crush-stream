@@ -6,14 +6,14 @@ import { DECISION_HZ, EVENT_KIND, FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STR
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { isHomeless, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { CrimeDesk } from "./society-crime.ts";
 import { isHeld } from "./society-custody.ts";
 import { collectRents, findHome, payDay } from "./society-money.ts";
-import { DEPOSIT_RENTS, isHomeless, RENT } from "./society-street.ts";
+import { DEPOSIT_RENTS, RENT } from "./society-street.ts";
 import { judgeAbsence } from "./society-work.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";

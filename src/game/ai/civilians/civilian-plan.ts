@@ -59,7 +59,7 @@ import { clearAside, drawnAt, setAside } from "./civilian-aside.ts";
 import { fitnessOf, keepNeeds, noteEvent, noteSleep, settleBody, workOutNeeds } from "./civilian-body.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE, PURPOSE_MOODS, VISIT_BASE } from "./civilian-names.ts";
-import { admits, ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood } from "./civilian-state.ts";
+import { admits, ageOf, CityState, logHistory, markDirty, measurePath, residentName, setMoodEvent, setVisitMood, isHomeless } from "./civilian-state.ts";
 import { nextAppointment, weekdayOf } from "./civilian-story.ts";
 import { paceWith } from "./society-children.ts";
 import { diesOfWounds } from "./society-day.ts";
@@ -75,7 +75,6 @@ import { clearWaits, planWaits, takeWaits } from "./society-crossing.ts";
 import { clearCues } from "./society-cues.ts";
 import { comeOut, goAway, isAway, isDueAway } from "./society-custody.ts";
 import { canPayForMeal, SOUP_HOURS } from "./society-hunger.ts";
-import { isHomeless } from "./society-street.ts";
 import { ideaOf, noteWhim } from "./society-ideas.ts";
 import { leaveGroup } from "./society-groups.ts";
 import { isSweeping, nextToSweep, packHands } from "./society-litter.ts";
@@ -493,7 +492,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   if (byCar && company !== null) takeCarSeat(state, resident, SEAT_DRIVER, company.turns);
   const pace = company === null ? state.floats[floatBase + RESIDENT_FLOAT.pace]! : company.pace;
   const hurries = purpose === PURPOSE.flee || purpose === PURPOSE.race;
-  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? paceOnPhone(state, resident, tick, purpose) : 1;
+  const factor = hurries ? FLEE_SPEED_FACTOR * (1 + FLEE_FITNESS_SPAN * (2 * fitnessOf(state, resident) - 1)) : company === null ? strollPace(state, resident, tick, current, destination, purpose, metres) : 1;
   state.floats[floatBase + RESIDENT_FLOAT.speed] = pace * factor;
   // After her speed: when she has to set out for his car is reckoned with it.
   if (rides && !rideWith(state, resident, company.lead, company.seat, current, destination)) return false;
@@ -649,6 +648,14 @@ function turnIn(state: CityState, resident: number, tick: number, current: numbe
   else if (planLeg(state, resident, tick, home, NEED.rest, 1)) state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, wake);
   else return false;
   return true;
+}
+
+/** The share of her pace `resident` walks at by herself (`paceOnPhone`): with the phone away where she would come home too late reading it, as the time she set out at was reckoned without (`homeLeaveTick`). */
+function strollPace(state: CityState, resident: number, tick: number, current: number, destination: number, purpose: number, metres: number): number {
+  const share = paceOnPhone(state, resident, tick, purpose);
+  if (share === 1 || destination !== intAt(state, resident, RESIDENT_INT.home) || keepsLateHours(state, resident, tick)) return share;
+  const homeBy = homeByTick(state, resident, tick, isNightOut(state, current, intAt(state, resident, RESIDENT_INT.legPurpose)));
+  return tick + ticksOver(state, resident, tick, metres / share) > homeBy ? 1 : share;
 }
 
 /** Whether `resident` would set out too late for `place` (for `purpose`) to be home in time (`homeByTick`) after `LEAST_OUTING_TICKS` there. */

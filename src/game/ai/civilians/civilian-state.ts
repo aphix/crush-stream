@@ -285,6 +285,11 @@ export function ageOf(state: CityState, resident: number, day: number): number {
   return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
 }
 
+/** Whether `resident` has no home but the shelter's roof. */
+export function isHomeless(state: CityState, resident: number): boolean {
+  return state.index.shelter !== NO_PLACE && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] === state.index.shelter;
+}
+
 /** Whether `resident` may be at `place` on game day `day`, as a guest, a worker or a child taken along: every way into a place asks this. */
 export function admits(state: CityState, resident: number, place: number, day: number): boolean {
   return !isForAdults(state.venues.venueOf[place]!) || ageOf(state, resident, day) >= ADULT_AGE;

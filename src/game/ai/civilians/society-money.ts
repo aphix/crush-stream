@@ -3,11 +3,11 @@ import { noteEvent } from "./civilian-body.ts";
 import { FLAG, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, RETIRE_AGE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, markDirty, residentName, type CityState, isHomeless } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
-import { homeFor, moveHome } from "./society-family.ts";
+import { homeFor, isOnWayHome, moveHome } from "./society-family.ts";
 import { FRIEND_SLOTS, friendAt } from "./society-friends.ts";
-import { DEPOSIT_RENTS, isHomeless, RENT } from "./society-street.ts";
+import { DEPOSIT_RENTS, RENT } from "./society-street.ts";
 import { hasMissedShift, staysAway } from "./society-work.ts";
 
 /** Coins for a day at work, and a day's pension. A week of either is more than the `RENT` a home costs a week. */
@@ -56,6 +56,7 @@ const JOB_DEPOSIT = 1;
 
 /** Somebody with no home gets a room again with the money put by for it: little with a job, more without. */
 export function findHome(state: CityState, resident: number, pick: number, tick: number): void {
+  if (isOnWayHome(state, resident, tick)) return;
   const purse = intAt(state, resident, RESIDENT_INT.purse);
   const asked = Math.round(RENT * (intAt(state, resident, RESIDENT_INT.work) !== NO_PLACE ? JOB_DEPOSIT : DEPOSIT_RENTS));
   const home = purse >= asked ? homeFor(state, 1, pick) : NO_PLACE;
@@ -110,7 +111,8 @@ function missRent(state: CityState, hasChildren: boolean, day: number, tick: num
 }
 
 /** `resident` is out of her home: family or a friend with room takes her in, else she has nothing but the shelter's roof. */
-export function loseHome(state: CityState, resident: number, day: number, tick: number): void {
+function loseHome(state: CityState, resident: number, day: number, tick: number): void {
+  if (isOnWayHome(state, resident, tick)) return;
   const old = intAt(state, resident, RESIDENT_INT.home);
   const host = hostFor(state, resident, day);
   if (host === -1) {

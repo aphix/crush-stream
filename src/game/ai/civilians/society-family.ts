@@ -62,6 +62,11 @@ export function claimBed(state: CityState, resident: number): void {
   state.ints[row + RESIDENT_INT.bed] = first;
 }
 
+/** Whether `resident` is on the way home at `tick`: whoever moved house then would come to a door that is not theirs any more. */
+export function isOnWayHome(state: CityState, resident: number, tick: number): boolean {
+  return intAt(state, resident, RESIDENT_INT.place) === intAt(state, resident, RESIDENT_INT.home) && intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
+}
+
 /** `resident` lives at `home` from now on: the headcounts, her car and her bed follow, and if she is at the old home she is at the new one. */
 export function moveHome(state: CityState, resident: number, home: number, tick: number): void {
   const row = resident * RESIDENT_INT_STRIDE;
@@ -81,6 +86,9 @@ export function moveHome(state: CityState, resident: number, home: number, tick:
     ints[row + RESIDENT_INT.pathCount] = 0;
     ints[row + RESIDENT_INT.legPurpose] = NEED.rest;
     ints[row + RESIDENT_INT.leftSpot] = NO_SEAT;
+  } else if (ints[row + RESIDENT_INT.place] === old && ints[row + RESIDENT_INT.legPurpose] === NEED.rest) {
+    // On her way there: she finds out at the old door, and goes on to the new one.
+    ints[row + RESIDENT_INT.nextDecisionTick] = ints[row + RESIDENT_INT.arriveTick]! + 1;
   }
   markDirty(state, resident);
 }
