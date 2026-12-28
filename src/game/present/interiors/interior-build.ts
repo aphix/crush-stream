@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { stairBoxes, wallBoxes } from "../../world/openworld/interior-draft.ts";
-import { ceilingOver, lookKind, PARTITION, ROOM_LOOK, STREET_SKIN, type Alcove, type Box, type InteriorPlan, type Wall } from "../../world/openworld/interior-kinds.ts";
+import { ceilingOver, lookKind, PARTITION, ROOM_LOOK, STREET_SKIN, STRIP_WALL, type Alcove, type Box, type InteriorPlan, type Wall } from "../../world/openworld/interior-kinds.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { BAY } from "../../world/openworld/openworld-facade-solids.ts";
 import { brick } from "./interior-brick.ts";
@@ -227,8 +227,8 @@ function wallPieces(plan: InteriorPlan, shell: boolean): Piece[] {
   return out;
 }
 
-/** Whether `wall` is part of the envelope (the street, back and party walls of any level): only its face toward the room is seen. */
-const isEnvelope = (wall: Wall): boolean => wall.thick !== PARTITION;
+/** Whether `wall` is part of the envelope (the street, back and party walls of any level): only its face toward the room is seen. A wall along a stair of a room's own is seen from both sides. */
+const isEnvelope = (wall: Wall): boolean => wall.thick !== PARTITION && wall.thick !== STRIP_WALL;
 
 /** Whether the room lies toward the greater coordinate of an envelope wall's thin axis (deep for a wall that runs across, across for one that runs deep). */
 const roomIsBeyond = (plan: InteriorPlan, wall: Wall): boolean => wall.fixed < (wall.axis === "across" ? plan.depth / 2 : 0);

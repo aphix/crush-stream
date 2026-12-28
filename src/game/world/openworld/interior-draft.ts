@@ -13,7 +13,11 @@ import {
   PARTY_WALL,
   SHELL_WALL,
   SHOPFRONT,
+  SIDE_DOORWAY,
+  sideDoorAcross,
+  SIDE_STRIP,
   SLAB_THICK,
+  STRIP_HOST_WALL,
   STREET_SKIN,
   TREAD_RUN,
   type Box,
@@ -128,6 +132,9 @@ export class Draft {
   readonly alcoves: Alcove[] = [];
   readonly floors: readonly number[];
   readonly topCeiling: number;
+  street: InteriorPlan["street"] = 0;
+  room: InteriorPlan["room"] = 0;
+  inner: InteriorPlan["inner"] = null;
   /** The clear half width between the party walls, and the clear depths from the street wall to the back wall. */
   readonly half: number;
   readonly front = STREET_SKIN + SHELL_WALL;
@@ -135,12 +142,14 @@ export class Draft {
 
   /** Every window a room of this interior looks out of (the facade's own, from its picture), on every face, at every level. */
   private readonly windows: readonly RoomWindow[];
-  /** Whether the ground floor's back wall has its door (`Place.backDoor`). */
+  /** Whether the ground floor's back wall has its door (`Place.backDoor`), and its front a side door (`Place.sideDoor`). */
   private readonly backDoor: boolean;
+  private readonly sideDoor: boolean;
 
-  constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = [], backDoor = false) {
+  constructor(kind: InteriorKind, width: number, depth: number, storeys: number, windows: readonly RoomWindow[] = [], backDoor = false, sideDoor = false) {
     this.windows = windows;
     this.backDoor = backDoor;
+    this.sideDoor = sideDoor;
     this.kind = kind;
     this.width = width;
     this.depth = depth;
@@ -165,14 +174,19 @@ export class Draft {
     this.walls.push({ level, axis: "deep", fixed: across, from, to, thick, openings, shell });
   }
 
-  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt">> = {}): void {
+  put(kind: FurnishingKind, level: number, deep: number, across: number, facing: Turn, over: Partial<Pick<Furnishing, "width" | "depth" | "height" | "lift" | "serves" | "serveAt" | "tint">> = {}): void {
     const spec = FURNISHING[kind];
-    this.furnishings.push({ kind, level, deep, across, facing, width: spec.width, depth: spec.depth, height: spec.height, lift: 0, serves: false, serveAt: 0, ...over });
+    this.furnishings.push({ kind, level, deep, across, facing, width: spec.width, depth: spec.depth, height: spec.height, lift: 0, serves: false, serveAt: 0, tint: 0, ...over });
   }
 
   /** A pendant lamp hanging from the ceiling of `level`. */
   lamp(level: number, deep: number, across: number): void {
     this.put("lamp", level, deep, across, TURN.front, { lift: this.ceilingOf(level) - this.floors[level]! - LAMP_DROP });
+  }
+
+  /** A coloured spotlight under the ceiling of `level`. */
+  spotlight(level: number, deep: number, across: number, tint: number): void {
+    this.put("spotlight", level, deep, across, TURN.front, { lift: this.ceilingOf(level) - this.floors[level]! - LAMP_DROP, tint });
   }
 
   /** A straight flight from `level` to the next, as many treads as the climb needs at no more than `MAX_RISER`, its foot at `deep0` and climbing toward the back (`dir` 1) or the street (-1). */
@@ -231,6 +245,7 @@ export class Draft {
     const ground = level === 0;
     const bays = Math.round(this.width / BAY_WIDTH);
     const doors = ground ? Array.from({ length: bays }, (_, bay) => SHOPFRONT[this.kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH }))).flat() : [];
+    if (ground && this.sideDoor) doors.push({ ...SIDE_DOORWAY, centre: sideDoorAcross(this.width) });
     const streetAt = STREET_SKIN + SHELL_WALL / 2;
     const backAt = this.depth - STREET_SKIN - SHELL_WALL / 2;
     this.crossWall(level, streetAt, -this.half, this.half, [...doors, ...this.glazed(level, FACADE_FACE.street, streetAt), ...this.bayOpening(level)], ground, SHELL_WALL);
@@ -249,19 +264,30 @@ export class Draft {
     this.slab(y0, top, holes, level === 0);
   }
 
+  /** The stair behind the side door is not this building's: walled off, `sideHole` cut in the floor under it. */
+  wallOffSideStrip(): void {
+    this.spineWall(0, SIDE_STRIP.across + STRIP_HOST_WALL / 2, this.front, SIDE_STRIP.deep, [], true, STRIP_HOST_WALL);
+    this.crossWall(0, SIDE_STRIP.deep - PARTITION / 2, SIDE_STRIP.across, this.half, [], true);
+  }
+
+  sideHole(): Rect[] {
+    return this.sideDoor ? [{ deep0: STREET_SKIN, deep1: SIDE_STRIP.deep, across0: SIDE_STRIP.across, across1: this.width / 2 }] : [];
+  }
+
   /** The ceiling over the topmost level; a shop's belongs to the shell. */
   roof(): void {
     this.slab(this.topCeiling, this.topCeiling + SLAB_THICK, [], this.floors.length === 1);
   }
 
-  private slab(y0: number, y1: number, holes: readonly Rect[], shell: boolean): void {
-    let parts: Rect[] = [{ deep0: STREET_SKIN, deep1: this.depth - STREET_SKIN, across0: -this.width / 2, across1: this.width / 2 }];
+  /** A slab over `whole` (the building's floor), with `holes` cut through it. */
+  slab(y0: number, y1: number, holes: readonly Rect[], shell: boolean, whole: Rect = { deep0: STREET_SKIN, deep1: this.depth - STREET_SKIN, across0: -this.width / 2, across1: this.width / 2 }): void {
+    let parts: Rect[] = [whole];
     for (const hole of holes) parts = parts.flatMap((part) => (overlaps(part, hole) ? aroundHole(part, hole) : [part]));
     for (const rect of parts) this.slabs.push({ y0, y1, rect, shell });
   }
 
   plan(): InteriorPlan {
-    return { kind: this.kind, width: this.width, depth: this.depth, floors: this.floors, topCeiling: this.topCeiling, walls: this.walls, slabs: this.slabs, furnishings: this.furnishings, stairs: this.stairs, panes: this.panes, alcoves: this.alcoves };
+    return { kind: this.kind, width: this.width, depth: this.depth, floors: this.floors, topCeiling: this.topCeiling, street: this.street, room: this.room, inner: this.inner, walls: this.walls, slabs: this.slabs, furnishings: this.furnishings, stairs: this.stairs, panes: this.panes, alcoves: this.alcoves };
   }
 }
 

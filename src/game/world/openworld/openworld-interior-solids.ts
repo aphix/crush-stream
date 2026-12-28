@@ -54,7 +54,7 @@ function mergeAlong(walls: readonly Wall[], alongX: boolean): Wall[] {
  */
 export function interiorEnvelopeProps(lots: Pick<Lots, "buildings" | "places" | "backdropStart">): Prop[] {
   const topOf = new Map(roofsOf(lots).map((roof) => [`${roof.x},${roof.z}`, WALL_TOP_SHARE * roof.top]));
-  const walls = lots.places.slice(0, lots.backdropStart).flatMap((place): Wall[] => (place.interior === undefined ? [] : interiorEnvelope(place).map((column) => ({ ...column, top: topOf.get(`${place.x},${place.z}`)! }))));
+  const walls = lots.places.slice(0, lots.backdropStart).flatMap((place): Wall[] => (place.host !== undefined || (place.interior === undefined && place.sideDoor !== true) ? [] : interiorEnvelope(place).map((column) => ({ ...column, top: topOf.get(`${place.x},${place.z}`)! }))));
   return mergeAlong(mergeAlong(walls, true), false).map((wall): Prop => {
     const alongX = wall.x1 - wall.x0 > wall.z1 - wall.z0;
     const thickness = alongX ? wall.z1 - wall.z0 : wall.x1 - wall.x0;

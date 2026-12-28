@@ -6,6 +6,7 @@ import { clamp01, wrapPi } from "../kernel/scalar.ts";
 import { SURFACE_IDS, type SurfaceId } from "./catalog.ts";
 import { parseTrack, type SurvivalSpec, type TrackJson } from "./track-schema.ts";
 import { checkPlateaus, paintGrid, raisePlateaus } from "./terrain.ts";
+import { cellarLids, sinkCellars } from "./cellars.ts";
 import { capsuleRow, sameRun } from "./ground-stamp.ts";
 import { RoadCrease } from "./road-crease.ts";
 import { longestSegment, nearestOnPath, PATH_POINT } from "./path-grid.ts";
@@ -719,6 +720,7 @@ export class TrackGround extends Ground {
     for (const p of track.paths()) if (p !== track.path) this.stampPath(p, stamp, true);
     this.bakeCounts.paintCellsVisited = paintGrid(env.paint, this.surf, this.terrain, this.minX, this.minZ, this.nx, CELL);
     raisePlateaus(env.plateaus, this.heights, this.surf, this.minX, this.minZ, this.nx, CELL);
+    sinkCellars(env.cellars, this.heights, this.minX, this.minZ, this.nx, CELL);
     this.terrainCells = bakeTerrainCells(this.heights, this.crease.lat, this.nx, this.nz, nodeOnLattice(this.minX), nodeOnLattice(this.minZ), env.fineMiss);
     this.register(track);
     this.bakeCounts.patches = this.count;
@@ -752,6 +754,8 @@ export class TrackGround extends Ground {
       outside: { surface: this.terrain, hills },
       unbounded: true,
     });
+    // A floor over a cellar is a deck to whoever asks from on it, and nothing to whoever is under it.
+    for (const cellar of track.json.environment.cellars) for (const lid of cellarLids(cellar)) this.addPlane(0, lid.x0, lid.x1, lid.z0, lid.z1, STEP_UP, 0, this.terrain);
     const p = track.path;
     for (let k = 0; k < p.count; k++) {
       if (!p.deck[k]) continue;

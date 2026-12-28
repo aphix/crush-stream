@@ -10,6 +10,7 @@ import { ARCH_STEPS, DECK_LIP, DECK_THICK, GANTRY_BEAM, RoadIndex, TUNNEL_GAP, T
 import { levelAt, sampleStep, sections, surfY, wallColliders } from "../world/track-sections.ts";
 import { pillarPieces } from "./track-structures.ts";
 import { flightsOf, isFlight, type Flight } from "../world/stairs.ts";
+import { cellarLids } from "../world/cellars.ts";
 import { FIXED_GROUPS } from "./ragdoll-config.ts";
 import type { FloorBox } from "./walker-floor.ts";
 
@@ -20,6 +21,8 @@ import type { FloorBox } from "./walker-floor.ts";
  */
 export type Solid = { x: number; z: number; r: number; make: (R: Rapier) => ColliderDesc | null; post?: number; floor?: true };
 
+/** How thick (m) the floor over a cellar is. */
+const CELLAR_LID = 0.2;
 /** Longest beam (m) a tunnel roof or a deck is cut into: bends and crests stay within a few cm of the drawn shell. */
 const BEAM = 8;
 /** Beams overlap their neighbours by this much (m), so no gap opens on a bend. */
@@ -243,6 +246,10 @@ export function courseSolids(track: Track, placed: readonly Placed[]): Solid[] {
     out[walls.length + i] = { x: block.x, z: block.z, r: block.r, make: () => null };
   }
   for (const flight of flightsOf(props, placed)) treadSolids(flight, out);
+  _q.identity();
+  for (const cellar of track.json.environment.cellars) {
+    for (const lid of cellarLids(cellar)) out.push({ ...box((lid.x0 + lid.x1) / 2, -CELLAR_LID / 2, (lid.z0 + lid.z1) / 2, (lid.x1 - lid.x0) / 2, CELLAR_LID / 2, (lid.z1 - lid.z0) / 2), floor: true });
+  }
   structures(track, out);
   return out;
 }

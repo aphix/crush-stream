@@ -29,6 +29,7 @@ import { QUARTER_TURN } from "./openworld-fabric-constants.ts";
 import { fabricProps } from "./openworld-fabric.ts";
 import { graveyardProps } from "./graveyard.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
+import { cellarUnder } from "./interior-plan.ts";
 import type { Geometry, Lots } from "./openworld-layout.ts";
 import { buildOpenWorldMap } from "./openworld-map.ts";
 import { buildRoadNetwork } from "./openworld-roads.ts";
@@ -199,6 +200,7 @@ export function openWorldCourse(lots: Lots): TrackInput {
       terrain: SURFACE.concrete,
       far: COURSE_LOOK.far,
       paint: [...parkPaint(lots), ...paintOf(lots)],
+      cellars: lots.places.filter((place) => place.interior === "club").map((place) => cellarUnder(place)),
       light: { sun: COURSE_LOOK.sun, sunIntensity: COURSE_LOOK.sunIntensity, hemi: COURSE_LOOK.hemi, fill: COURSE_LOOK.fill },
     },
   };

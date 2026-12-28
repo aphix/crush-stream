@@ -43,12 +43,15 @@ type FurnishingSpec = {
   seatHeight: number;
   /** Drawn unlit (a lamp, a screen): the night's light. */
   glow: boolean;
+  /** Somebody who works there stands this far (m) behind its back, at it (`Place.posts`). */
+  post?: number;
 };
 
 const BARE = { solid: true, seats: 0, seatHeight: 0, glow: false } as const;
 const SEAT = { solid: false, seats: 1, glow: false } as const;
 const LIGHT = { solid: false, seats: 0, seatHeight: 0, glow: true } as const;
 const SOFT = { solid: true, glow: false } as const;
+const DRESSING = { ...BARE, solid: false } as const;
 
 /** A furnishing's size (m): across its front, along its front's direction, and its height. */
 const size = (width: number, depth: number, height: number) => ({ width, depth, height });
@@ -88,6 +91,16 @@ export const FURNISHING = {
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },
   ladder: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.06, 2.6) },
   hatchway: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.9, 0.9, 0.04) },
+  djBooth: { ...BARE, ...size(1.9, 0.7, 1.05), post: 0.42 },
+  speaker: { ...BARE, ...size(0.7, 0.6, 2.2) },
+  danceFloor: { ...DRESSING, ...size(4.2, 3.6, 0.02) },
+  cashMachine: { ...BARE, ...size(0.55, 0.45, 1.5) },
+  wallDoor: { ...DRESSING, ...size(0.95, 0.06, 2.1) },
+  pipes: { ...DRESSING, ...size(9, 0.5, 0.2) },
+  brickwork: { ...DRESSING, ...size(6, 0.03, 3.4) },
+  neonName: { ...DRESSING, ...size(3, 0.06, 0.6) },
+  neonTube: { ...DRESSING, ...size(5.8, 0.03, 0.04) },
+  spotlight: { ...LIGHT, ...size(0.22, 0.22, 0.3) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
 
@@ -110,6 +123,8 @@ export type Furnishing = {
   /** The one counter customers buy at: its stand points are published on the place, `serveAt` m along its width from its middle. */
   serves: boolean;
   serveAt: number;
+  /** The colour (sRGB) of its light, in place of the room's; 0: the room's. */
+  tint: number;
 };
 
 /** A straight flight: `steps` treads of `rise` and `run` from its foot `deep0` on the floor of `level`, climbing toward the back (`dir` 1) or toward the street (-1). */
@@ -122,6 +137,11 @@ export type InteriorPlan = {
   /** Floor tops by level, and the underside of the topmost ceiling (m above the ground). */
   floors: readonly number[];
   topCeiling: number;
+  /** The levels its street doors open on and its people are walked on: both 0 but in a room of its own in another's building (`isOwnRoom`). */
+  street: number;
+  room: number;
+  /** Where those levels' stair ends in the room, and the hole it goes through, in plan metres; null where the street door opens on the room itself. */
+  inner: { deep: number; across: number; well: Rect } | null;
   walls: readonly Wall[];
   slabs: readonly Slab[];
   furnishings: readonly Furnishing[];
@@ -146,6 +166,17 @@ export const PARTITION = 0.15;
 export const STREET_SKIN = 0.02;
 /** The most a stair step may rise (m): the walker climbs 0.22 and a person is happiest on less. */
 export const MAX_RISER = 0.19;
+/** The Pit's floor, under the garage's (m): as deep as a stair in the strip along the building's side wall goes in one flight. */
+export const CLUB_FLOOR_Y = -4;
+/** The floor behind a side door stands under the shop's beside it (m), so that where both are built the shop's is the one seen. */
+const SIDE_FLOOR_Y = 0.03;
+/** The ceiling over a side door's stair down, under the shop's own (m). */
+const SIDE_CEILING_Y = 2.65;
+/** What a building with a side door leaves free on its ground floor for the stair behind it: from its front this deep, along the party wall from this far across (m). */
+export const SIDE_STRIP = { deep: 7.5, across: 4.1 } as const;
+/** The building's own wall along that strip, and the one the strip has of its own against it (m thick). */
+export const STRIP_HOST_WALL = 0.06;
+export const STRIP_WALL = 0.09;
 /** Depth of a tread (m). */
 export const TREAD_RUN = 0.26;
 /** The clear height a climber needs over every tread (m): a standing walker (1.8 m) and a margin. */
@@ -171,6 +202,9 @@ export const CORNICE_DEPTH = 0.9;
 const ROOF_ALLOWANCE = CORNICE_DEPTH + 0.4;
 /** A floor stands this far (m) over its storey line, so a window's sill and the floor beside it never share a plane. */
 const FLOOR_OVER_LINE = 0.1;
+
+/** Whether an interior is a room of its own in another place's building, with a street door at the far end of that building's front and a stair behind it. */
+export const isOwnRoom = (kind: InteriorKind): boolean => kind === "club";
 
 /** Whether an interior's building has a shop's taller ground storey. */
 const hasShopGround = (kind: InteriorKind): boolean => kind !== "rowhome";
@@ -202,6 +236,7 @@ export function storeyLines(storeys: number, shopGround: boolean): number[] {
  * 5 cm over the sidewalk, then the flats over it the same way. Level `k` stands in the storey whose top is line `k + 1`.
  */
 export function levelsOf(kind: InteriorKind, storeys: number): { floors: readonly number[]; topCeiling: number } {
+  if (kind === "club") return { floors: [CLUB_FLOOR_Y, SIDE_FLOOR_Y], topCeiling: SIDE_CEILING_Y };
   const lines = storeyLines(storeys, hasShopGround(kind));
   const floors = Array.from({ length: storeys }, (_, level) => (level === 0 ? (kind === "rowhome" ? ROWHOME_FLOOR_Y : SHOP_FLOOR_Y) : lines[level]! + FLOOR_OVER_LINE));
   return { floors, topCeiling: lines[storeys]! - FLOOR_OVER_LINE };
@@ -230,6 +265,13 @@ export const BAY_WIDTH = LAYOUT.lotFrontage;
 /** A doorway of a frontage bay: its centre from the bay's centre line, its width and its top above the floor (m). */
 const doorway = (centre: number, width: number, top: number): Opening => ({ centre, width, sill: 0, top, kind: OPENING.door });
 
+/** A building's side door (`Place.sideDoor`), measured in the last bay of its front: beside the party wall, wide enough for one. */
+export const SIDE_DOORWAY = doorway(1.9, 0.9, 2.1);
+/** Ends the style of a building prop whose front has one (`Building.style`): its facade is drawn with the doorway cut out. */
+export const SIDE_DOOR_MARK = "+";
+/** The room's own cut of it is this much (m) narrower, so its jambs stand proud of the building's where both are drawn. */
+const SIDE_DOOR_JAMB = 0.02;
+
 /**
  * The street wall's doorways per bay, cut through the facade's ground band and through the street wall alike. A doorway is at least 0.9 m wide. Its windows are not here: they are the facade
  * picture's (`facade-windows.ts`), so the room and the facade cannot disagree. A facade's u runs to the viewer's right, the plan's -across: the corner store's door (+0.9) is on the viewer's left.
@@ -242,7 +284,11 @@ export const SHOPFRONT = {
   store: [doorway(0.9, 0.9, 2.1)],
   school: [doorway(0, 1.5, 2.4)],
   station: [doorway(0, 1.5, 2.4)],
+  club: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
+
+/** Where across a front `width` m wide a side door's middle is (m). */
+export const sideDoorAcross = (width: number): number => ((Math.round(width / BAY_WIDTH) - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
 
 /** The back door of a rowhome, down into its yard, in the houses that have one (`Place.backDoor`). */
 export const BACK_DOOR = doorway(0, 1, 2.1);
@@ -253,7 +299,7 @@ export const STOOP_SEAT_OUT = 0.92;
 export const STOOP_SEAT_SPREAD = 0.4;
 
 /** The look a floor of an interior wears: a flat over a shop is dressed as a home, whatever the shop below. */
-export const lookKind = (kind: InteriorKind, level: number): InteriorKind => (level > 0 ? "rowhome" : kind);
+export const lookKind = (kind: InteriorKind, level: number): InteriorKind => (level > 0 && !isOwnRoom(kind) ? "rowhome" : kind);
 
 /** Furniture's colours and the room's by interior (sRGB). */
 export const ROOM_LOOK = {
@@ -264,4 +310,5 @@ export const ROOM_LOOK = {
   store: { floor: 0xb9b4a8, wall: 0xeae3cf, ceiling: 0xf1eee2, trim: 0xd9d2bf, wood: 0x7a5a3a, accent: 0xc0392b, fabric: 0x2b5ea8 },
   school: { floor: 0xa88f63, wall: 0xf0e6c4, ceiling: 0xf6f3e8, trim: 0x7fa39a, wood: 0x9c7443, accent: 0xd98b2b, fabric: 0x3f7f8f },
   station: { floor: 0x7c8480, wall: 0xd6dcd2, ceiling: 0xeef1ee, trim: 0x55636e, wood: 0x6f5a43, accent: 0x26466b, fabric: 0x4a5561 },
+  club: { floor: 0x2b2a31, wall: 0x33303c, ceiling: 0x1a191f, trim: 0x201e27, wood: 0x2c2230, accent: 0x6a2f78, fabric: 0x7b1f3f },
 } as const satisfies Record<InteriorKind, Record<string, number>>;

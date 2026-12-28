@@ -1,21 +1,23 @@
-import { detAtan2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos } from "../../kernel/physics-core.js";
+import { CELLAR_EASE } from "../cellars.ts";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
-import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
+import { Draft, flightHead, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
 import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
-import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
+import { layoutClub } from "./interior-night-layouts.ts";
+import { BAY_WIDTH, ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
-import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, club: layoutClub } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp">;
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.hostStoreys ?? place.storeys}:${place.openSides ?? 0}${place.backDoor === true ? ":back" : ""}${place.sideDoor === true ? ":side" : ""}${place.wayUp === WAY.hatch ? ":hatch" : ""}`;
 }
 
 /**
@@ -26,11 +28,14 @@ export function planInterior(place: PlanPlace): InteriorPlan {
   const roomPlace = roomPlaceOf(place);
   if (roomPlace === null) throw new Error("this place has no interior");
   const kind = roomPlace.interior;
-  const draft = new Draft(kind, 2 * (drawnHalf(place.width) - STREET_SKIN), 2 * drawnHalf(place.depth), place.storeys, roomWindows(roomPlace), place.backDoor === true);
-  draft.floor(0);
-  draft.roof();
-  for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
+  const draft = new Draft(kind, 2 * (drawnHalf(place.width) - STREET_SKIN), 2 * drawnHalf(place.depth), place.hostStoreys ?? place.storeys, roomWindows(roomPlace), place.backDoor === true, place.sideDoor === true);
+  if (!isOwnRoom(kind)) {
+    draft.floor(0, draft.sideHole());
+    draft.roof();
+    for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
+  }
   LAYOUTS[kind](draft);
+  if (place.sideDoor === true) draft.wallOffSideStrip();
   if (place.wayUp === WAY.hatch) layoutRoofLadder(draft);
   return draft.plan();
 }
@@ -139,7 +144,7 @@ function turnStep(turn: Turn): readonly [number, number] {
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
-type InteriorSpots = { seats: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null };
+type InteriorSpots = { seats: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
 
 /** The police station's holding cells; null in any other place. */
 export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
@@ -156,11 +161,34 @@ export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
   });
 }
 
+/** Where those who work away from the counter stand (`FurnishingSpec.post`), in plan metres, at what and facing which way. */
+function planPosts(plan: InteriorPlan): { deep: number; across: number; facing: Turn; top: number }[] {
+  const posts = [];
+  for (const piece of plan.furnishings) {
+    const { post } = FURNISHING[piece.kind] as { post?: number };
+    if (post === undefined) continue;
+    const [stepDeep, stepAcross] = turnStep(piece.facing);
+    const behind = piece.depth / 2 + post;
+    posts.push({ deep: piece.deep - stepDeep * behind, across: piece.across - stepAcross * behind, facing: piece.facing, top: plan.floors[piece.level]! + piece.height });
+  }
+  return posts;
+}
+
+/** The stair of a room of its own (`Place.stair`), from inside its street door to where it ends in the room. */
+function stairEnds(plan: InteriorPlan, frame: Frame, width: number): Float32Array | null {
+  const flight = plan.stairs[0];
+  if (plan.inner === null || flight === undefined) return null;
+  const down = plan.floors[plan.room]! < plan.floors[plan.street]!;
+  const head = flightHead(flight);
+  const across = sideDoorAcross(width);
+  return Float32Array.of(frame.x(down ? head : flight.deep0, across), frame.z(down ? head : flight.deep0, across), plan.floors[plan.street]!, frame.x(down ? flight.deep0 : head, across), frame.z(down ? flight.deep0 : head, across), plan.floors[plan.room]!);
+}
+
 export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)): InteriorSpots {
   const frame = new Frame(place);
   const rows: number[][] = [];
   const stoopSeats = place.interior === "rowhome" ? 2 : 0;
-  const doorAcross = SHOPFRONT[plan.kind][0]!.centre;
+  const doorAcross = SHOPFRONT.rowhome[0].centre;
   for (let at = 0; at < stoopSeats; at++) {
     const across = doorAcross + (at === 0 ? -1 : 1) * STOOP_SEAT_SPREAD;
     rows.push([frame.x(-STOOP_SEAT_OUT, across), frame.z(-STOOP_SEAT_OUT, across), frame.yaw(TURN.front), STOOP_SEAT_HEIGHT]);
@@ -180,6 +208,8 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   const serving = plan.furnishings.find((piece) => piece.serves);
   const sides = serving === undefined ? null : counterSides(plan, serving);
   const planStands = sides === null ? new Float32Array(0) : planStandSpots(plan, sides.customer, sides.clerk);
+  const posts = planPosts(plan);
+  for (const [at, post] of posts.entries()) planStands.set([post.deep, post.across], 2 * (STAND_COLUMNS + STAND_SPOTS + at));
   const tree = planAisle(plan, doorAcrossOf(plan.kind, place.width), planStands);
   const aisle = tree === null ? null : new Float32Array(tree.deep.length * AISLE_STRIDE);
   if (tree !== null) for (let node = 0; node < tree.deep.length; node++) aisle!.set([frame.x(tree.deep[node]!, tree.across[node]!), frame.z(tree.deep[node]!, tree.across[node]!), tree.parent[node]!], node * AISLE_STRIDE);
@@ -189,7 +219,8 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   const counter = serving === undefined || sides === null ? null : counterSpots(plan, serving, sides, frame);
   // The beds over a shop are its flats' (`flatBeds`).
   const beds = plan.kind === "rowhome" ? bedRows(plan, frame, 0, plan.floors.length) : null;
-  return { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room) };
+  const postRows = posts.flatMap((post) => [frame.x(post.deep, post.across), frame.z(post.deep, post.across), frame.yaw(post.facing), post.top]);
+  return { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */
@@ -221,24 +252,52 @@ function counterSpots(plan: InteriorPlan, counter: Furnishing, sides: { customer
 /** A column of the ground-floor envelope in world metres (full height: a prism stands from the ground). */
 export type EnvelopeColumn = { x0: number; z0: number; x1: number; z1: number };
 
+function columnOf(frame: Frame, box: Box): EnvelopeColumn {
+  const { x0, z0, x1, z1 } = frame.solid(box);
+  return { x0, z0, x1, z1 };
+}
+
+/** The ground lies this far (m) under a cellar's floor: under its slab. */
+const CELLAR_CLEAR = 0.3;
+
 /**
  * The ground floor's street, party and back walls as columns, the street and back ones running the building's whole width so neighbours' touch: whole but for the doorways, front and back (a window is
  * closed to a walker, who cannot pass a gap above a sill).
  */
 export function interiorEnvelope(place: Place): EnvelopeColumn[] {
-  const plan = planOf(place);
   const frame = new Frame(place);
   const columns: EnvelopeColumn[] = [];
+  // A building with nothing of its own to walk in but the stair behind its side door: only its outer walls stand.
+  if (place.interior === undefined) {
+    const draft = new Draft("store", 2 * (drawnHalf(place.width) - STREET_SKIN), 2 * drawnHalf(place.depth), place.storeys);
+    const side = { ...SIDE_DOORWAY, centre: sideDoorAcross(place.width) };
+    const across = { from: -place.width / 2, to: place.width / 2 };
+    draft.crossWall(0, STREET_SKIN + SHELL_WALL / 2, across.from, across.to, [side], true, SHELL_WALL);
+    draft.crossWall(0, draft.depth - STREET_SKIN - SHELL_WALL / 2, across.from, across.to, [], true, SHELL_WALL);
+    for (const end of [-1, 1]) draft.spineWall(0, end * (draft.width / 2 - PARTY_WALL / 2), STREET_SKIN, draft.depth - STREET_SKIN, [], true, PARTY_WALL);
+    for (const wall of draft.walls) for (const box of wallBoxes(wall, 0, 1)) columns.push(columnOf(frame, box));
+    return columns;
+  }
+  const plan = planOf(place);
   for (const wall of plan.walls) {
     if (wall.level !== 0 || !wall.shell) continue;
     const across = wall.axis === "across" ? { from: -place.width / 2, to: place.width / 2 } : {};
     const doorways = { ...wall, ...across, openings: wall.openings.filter((opening) => opening.kind === OPENING.door) };
-    for (const box of wallBoxes(doorways, 0, 1)) {
-      const { x0, z0, x1, z1 } = frame.solid(box);
-      columns.push({ x0, z0, x1, z1 });
-    }
+    for (const box of wallBoxes(doorways, 0, 1)) columns.push(columnOf(frame, box));
   }
   return columns;
+}
+
+/** The club's cellar as the course's ground is sunk for it (`TrackSchema`'s `cellars`): its rim on even metres, inside the building before and behind and under its neighbours, whose floors hide it, on either side. */
+export function cellarUnder(place: Place, plan: InteriorPlan = planOf(place)): { x0: number; z0: number; x1: number; z1: number; depth: number; well: EnvelopeColumn } {
+  const frame = new Frame(place);
+  const { x0, z0, x1, z1 } = frame.solid({ deep0: 0, deep1: plan.depth, across0: -plan.width / 2, across1: plan.width / 2, y0: 0, y1: 0 });
+  const alongX = Math.abs(detCos(place.yaw)) > 0.5;
+  const within = (from: number, to: number): [number, number] => [2 * Math.ceil(from / 2), 2 * Math.floor(to / 2)];
+  const beyond = (from: number, to: number): [number, number] => [2 * Math.floor(from / 2) - CELLAR_EASE, 2 * Math.ceil(to / 2) + CELLAR_EASE];
+  const [rimX0, rimX1] = alongX ? within(x0, x1) : beyond(x0, x1);
+  const [rimZ0, rimZ1] = alongX ? beyond(z0, z1) : within(z0, z1);
+  return { x0: rimX0, z0: rimZ0, x1: rimX1, z1: rimZ1, depth: CELLAR_CLEAR - plan.floors[plan.room]!, well: columnOf(frame, { ...plan.inner!.well, y0: 0, y1: 0 }) };
 }
 
 /** The place's own door: the doorway with the smallest `across` over every frontage bay, as the point on the street face where it stands. */
@@ -250,6 +309,7 @@ export function interiorDoor(kind: InteriorKind, width: number, depth: number, x
 
 /** Where across the plan the place's own door stands: the doorway with the smallest `across` over every frontage bay. */
 function doorAcrossOf(kind: InteriorKind, width: number): number {
+  if (isOwnRoom(kind)) return sideDoorAcross(width);
   const bays = Math.round(width / BAY_WIDTH);
   let across = Infinity;
   for (let bay = 0; bay < bays; bay++) {
@@ -305,13 +365,14 @@ function vestibuleRect(plan: InteriorPlan, { opening, face }: Doorway): { deep0:
   return { deep0, deep1: deep0 + VESTIBULE_DEPTH, across0: opening.centre - half, across1: opening.centre + half };
 }
 
-/** The ground floor's doorways: every one in the street wall, then the back door. */
+/** The street level's doorways: every one in the street wall but a side door, whose leaf is the room's behind it; then the back door. */
 function doorways(plan: InteriorPlan): Doorway[] {
   const out: Doorway[] = [];
+  const sideDoor = isOwnRoom(plan.kind) ? NaN : sideDoorAcross(plan.width);
   for (const wall of plan.walls) {
-    if (wall.level !== 0 || !wall.shell || wall.axis !== "across") continue;
+    if (wall.level !== plan.street || !wall.shell || wall.axis !== "across") continue;
     const face = wall.fixed < plan.depth / 2 ? DOOR_FACE.street : DOOR_FACE.back;
-    for (const opening of wall.openings) if (opening.kind === OPENING.door) out.push({ opening, face });
+    for (const opening of wall.openings) if (opening.kind === OPENING.door && (opening.width !== SIDE_DOORWAY.width || opening.centre !== sideDoor)) out.push({ opening, face });
   }
   return out.sort((a, b) => b.face - a.face);
 }
@@ -319,7 +380,7 @@ function doorways(plan: InteriorPlan): Doorway[] {
 /** Every door of the place's ground floor, each with its vestibule: its street doors, then its back door if it has one. */
 export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)): DoorLeaf[] {
   const frame = new Frame(place);
-  const floorY = plan.floors[0]!;
+  const floorY = plan.floors[plan.street]!;
   return doorways(plan).map((doorway): DoorLeaf => {
     const { opening, face } = doorway;
     const deep = face === DOOR_FACE.street ? STREET_SKIN + LEAF_INSET : plan.depth + BACK_LEAF_OUT;
@@ -347,7 +408,7 @@ export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)):
 /** What a walker at a door stands on and is closed in by while the room behind is not built: the vestibule's floor (from the ground), its two sides and its far end. */
 export function vestibuleSolids(place: Place, plan: InteriorPlan = planOf(place)): InteriorSolid[] {
   const frame = new Frame(place);
-  const floorY = plan.floors[0]!;
+  const floorY = plan.floors[plan.street]!;
   const boxes: Box[] = [];
   for (const doorway of doorways(plan)) {
     const room = vestibuleRect(plan, doorway);
