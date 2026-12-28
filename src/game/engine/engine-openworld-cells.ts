@@ -6,7 +6,7 @@ import { cellOf } from "../ai/civilians/society-custody.ts";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { DOING } from "../net/body-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
-import type { Cell, CellSpot } from "../world/openworld/openworld-cells.ts";
+import { cellOfHeld, type Cell, type CellSpot } from "../world/openworld/openworld-cells.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import type { OpenWorldPlayers } from "./openworld-players.ts";
 
@@ -63,21 +63,24 @@ export class StationCells {
       const near = this.was[at] === 1 ? DOORWAY_M : 0;
       if (y > box.y1 || x < box.x0 - near || x > box.x1 + near || z < box.z0 - near || z > box.z1 + near) continue;
       this.open[at] = 1;
-      if (this.attended < 0 && near === 0) this.attended = at;
+      const inside = x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1;
+      if (this.attended < 0 && inside) this.attended = at;
     }
   }
 
-  /** The cell a player whom the law sets down at (x, z) is held in: the one with the fewest in it; null when that is not at the station's door. */
+  /** The cell a player whom the law sets down at (x, z) is held in: the last one with nobody in it, since residents fill them from the first; null with somebody in every one, or when that is not at the station's door: he is let go there. */
   admit(state: CityState, seconds: number, x: number, z: number): HeldIn | null {
     if (hypot2(x - this.door.x, z - this.door.z) > AT_DOOR_M) return null;
-    const inside = new Uint16Array(this.cells.length);
+    const taken = new Uint8Array(this.cells.length);
     const tick = tickAt(seconds);
     for (let resident = 0; resident < state.capacity; resident++) {
-      const number = cellOf(state, resident, tick);
-      if (number >= 0) inside[number % inside.length]!++;
+      const held = cellOf(state, resident, tick);
+      const number = held < 0 ? -1 : cellOfHeld(held, taken.length);
+      if (number >= 0) taken[number] = 1;
     }
-    if (this.attended >= 0) inside[this.attended]!++;
-    const index = inside.indexOf(Math.min(...inside));
+    if (this.attended >= 0) taken[this.attended] = 1;
+    const index = taken.lastIndexOf(0);
+    if (index < 0) return null;
     const cell = this.cells[index]!;
     const spot = cell.way[cell.way.length - 1]!;
     return { index, x: spot.x, y: cell.floorY, z: spot.z, yaw: spot.yaw, officerAfter: cell.officerLength / OFFICER_PACE };

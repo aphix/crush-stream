@@ -6,7 +6,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { hourOfDay } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
@@ -22,6 +22,8 @@ const HOME = map.places.findIndex((place) => place.interior === "rowhome" && pla
 const TAKEN = 7;
 /** They come in this many ticks apart. */
 const APART = 90;
+/** The cell of each of those with a cot, in the order they come in: the last one fills last, so a player has it to himself until five are held. */
+const CELL_BY_TURN: readonly number[] = [0, 1, 0, 1, 2, 2];
 /** She is looked at this often (s); nobody walks farther than `STEP_M` in that time. */
 const LOOK_S = 0.1;
 const STEP_M = 0.16;
@@ -79,8 +81,8 @@ describe("given seven people whom the police take in one after another and hold 
         const moved = hypot2(looks[look]!.x - looks[look - 1]!.x, looks[look]!.z - looks[look - 1]!.z);
         if (moved > STEP_M) jumps.push(`${at} at ${looks[look]!.seconds.toFixed(1)} s: ${moved.toFixed(2)} m`);
       }
-      const inside = looks.filter((look) => cellAt(cells, look.x, look.z) === at % cells.length).length / looks.length;
-      expect(inside, `${at}: share of her day in cell ${at % cells.length}`).toBeGreaterThan(0.95);
+      const inside = looks.filter((look) => cellAt(cells, look.x, look.z) === CELL_BY_TURN[at]).length / looks.length;
+      expect(inside, `${at}: share of her day in cell ${CELL_BY_TURN[at]}`).toBeGreaterThan(0.95);
     }
     expect(jumps.slice(0, 4)).toEqual([]);
   });
@@ -88,12 +90,12 @@ describe("given seven people whom the police take in one after another and hold 
   // mutation: sed -i 's/^  const acts = (index + side) % 2 === 0 ? ON_HER_FEET : OFF_HER_FEET;/  const acts = ON_HER_FEET;/' src/game/ai/civilians/society-cells.ts
   it("when two share a cell, then they are never on the same spot, and never both on their feet in it for long", () => {
     for (let cell = 0; cell < cells.length; cell++) {
-      const other = new Map(held.looks[cell + cells.length]!.map((look) => [look.seconds.toFixed(1), look]));
+      const other = new Map(held.looks[CELL_BY_TURN.lastIndexOf(cell)]!.map((look) => [look.seconds.toFixed(1), look]));
       let closest = Infinity;
       let bothUp = 0;
       let both = 0;
       const down: readonly number[] = [ACTIVITY.sit, ACTIVITY.asleep, ACTIVITY.sitDown, ACTIVITY.standUp];
-      for (const one of held.looks[cell]!) {
+      for (const one of held.looks[CELL_BY_TURN.indexOf(cell)]!) {
         const two = other.get(one.seconds.toFixed(1));
         if (two === undefined || cellAt(cells, one.x, one.z) !== cell || cellAt(cells, two.x, two.z) !== cell) continue;
         both++;
@@ -131,8 +133,55 @@ describe("given seven people whom the police take in one after another and hold 
     }
   });
 
-  // mutation: sed -i 's/ number >= BUNKS_A_CELL \* cells.length) return;/ number >= 99) return;/' src/game/ai/civilians/society-cells.ts
+  // mutation: sed -i 's/ : held < BUNKS_A_CELL \* count ? count - 1 : -1;/ : count - 1;/' src/game/world/openworld/openworld-cells.ts
   it("when there are more than cots, then the one too many is held and not seen", () => {
     expect(held.looks[TAKEN - 1]).toEqual([]);
+  });
+});
+
+describe("given four muggers taken in on one day, all held until the same morning three nights on", () => {
+  const FOUR = 4;
+  /** Nobody is drawn nearer to another than this (m): shoulder to shoulder. */
+  const APART_M = 0.4;
+  const state = createCityState(5, map, 60);
+  const first = 2 * TICKS_PER_GAME_HOUR;
+  const people = Array.from({ length: FOUR }, (_, at) => state.cast.length + 3 + at);
+  for (const [at, one] of people.entries()) {
+    stageResident(state, one, { place: HOME, home: HOME, tick: first, age: 30, flags: FLAG.criminal | FLAG.wanted, nextDecision: first + 9 * TICKS_PER_GAME_DAY });
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    queueEvents(state, first + at * APART, [EVENT_KIND.bust, one, (first + at * APART) / DECISION_HZ]);
+    applyReactionEvents(state, first + at * APART + EVENT_LEAD_TICKS);
+  }
+  const out = people.map((one) => state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.nextDecisionTick]! / DECISION_HZ);
+
+  // mutation: sed -i 's/^const RELEASE_GAP_TICKS = 10;/const RELEASE_GAP_TICKS = 0;/' src/game/ai/civilians/society-custody.ts
+  it("when they are let out, then they walk to the door one behind another, no two of them in one spot, all between nine and ten", () => {
+    const readings = people.map(() => new ActivityReading());
+    let nearest = Infinity;
+    for (let seconds = Math.min(...out) - 40; seconds < Math.max(...out); seconds += LOOK_S) {
+      const there = readings.filter((reading, at) => {
+        readActivity(state, people[at]!, seconds, reading);
+        return seconds < out[at]! && reading.placed;
+      });
+      for (const [at, one] of there.entries()) for (const other of there.slice(at + 1)) nearest = Math.min(nearest, hypot2(one.x - other.x, one.z - other.z));
+    }
+    expect(nearest, "the nearest two of them come (m)").toBeGreaterThan(APART_M);
+    for (const seconds of out) expect(hourOfDay(seconds * DECISION_HZ, state.startHour), "the hour one is out").toBe(9);
+  });
+
+  // mutation: sed -i 's/^  const side = bunkOfHeld(held, cells.length);/  const side = 0;/' src/game/ai/civilians/society-cells.ts
+  it("when they are looked at all through the three nights, then each is always seen in her own cell, and no two on one cot", () => {
+    const reading = new ActivityReading();
+    const settled = (first + FOUR * APART) / DECISION_HZ + 40;
+    for (let seconds = settled; seconds < Math.min(...out) - 40; seconds += 45) {
+      const spots = new Set<string>();
+      for (const [at, one] of people.entries()) {
+        readActivity(state, one, seconds, reading);
+        expect(reading.placed, `${at} is seen at ${seconds} s`).toBe(true);
+        expect(cellAt(cells, reading.x, reading.z), `${at}'s cell at ${seconds} s`).toBe(CELL_BY_TURN[at]);
+        spots.add(`${reading.x.toFixed(2)},${reading.z.toFixed(2)}`);
+      }
+      expect(spots.size, `spots taken at ${seconds} s`).toBe(FOUR);
+    }
   });
 });

@@ -4,13 +4,15 @@ import { BusyCity, cityOf, DAY_SECONDS, STEP_SECONDS } from "./busy-city.test-ut
 import { cityDifference } from "./city-compare.test-util.ts";
 import { CITY_FIELDS } from "./city-fields.ts";
 import { packCity, takeCity } from "./city-snapshot.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, MAX_PATH_NODES, NO_BEARING, NO_SEAT, RESIDENT_FLOAT, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { tickAt } from "./civilian-clock.ts";
+import { CRIME_KIND, EVENT_KIND, EVENT_TRIPLE, FIGHT_PLAYER, FLAG, MAX_PATH_NODES, NO_BEARING, NO_SEAT, RESIDENT_FLOAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { EVENT_LOG_CAPACITY } from "./civilian-crowd-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { pendingEvent } from "./civilian-events.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
+import { cellOf } from "./society-custody.ts";
 import { intAt } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
@@ -62,6 +64,41 @@ describe("given a host's city of 60 people on its first day, its event log not y
     expect(cityDifference(host.state, replayer.state), "from the log").toBe(null);
     expect(guest.crowdSeconds, "the guest's clock").toBe(seconds);
     expect(aDayOn(city, guest), "a game day later").toBe(null);
+  });
+});
+
+describe("given a host's city with eight people held for days, two more than its cells have cots", () => {
+  const HELD = 8;
+  const host = cityOf(60, SEED);
+  host.step(1, [], true);
+  const { state } = host;
+  const people = Array.from({ length: state.capacity - state.cast.length }, (_, at) => state.cast.length + at).filter((one) => state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person).slice(0, HELD);
+  for (const [at, one] of people.entries()) {
+    host.step(2 + 20 * at, [], true);
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.wanted;
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
+    host.raiseEvent(EVENT_KIND.bust, one, 2 + 20 * at);
+  }
+  host.step(HELD * 20 + 20, [], true);
+
+  // mutation: sed -i 's/^  cell: { least: NO_CELL, most: (state) => state.capacity - 1 },/  cell: { least: NO_CELL, most: () => 5 },/' src/game/ai/civilians/city-fields.ts
+  it("when a guest joins, then he has each of them in the cell the host has her in, past the last cot too, and sees them where the host does, a day long", () => {
+    const guest = cityOf(60, SEED, host.packed());
+    const cells = (crowd: CivilianCrowd): string => people.map((one) => cellOf(crowd.state, one, tickAt(crowd.crowdSeconds))).join();
+    expect(cells(host), "control: the host's").toBe("0,1,2,3,4,5,6,7");
+    expect(cells(guest), "the guest's as he joins").toBe(cells(host));
+    for (let seconds = HELD * 20 + 21; seconds < DAY_SECONDS; seconds += 30) {
+      host.step(seconds, [], true);
+      guest.hear(host.eventLog());
+      guest.step(seconds, [], false);
+      expect(cells(guest), `the guest's at ${seconds} s`).toBe(cells(host));
+      for (const one of people) {
+        expect(guest.poses.shown[one], `${one} is drawn at ${seconds} s`).toBe(host.poses.shown[one]!);
+        expect(guest.poses.abed[one], `${one} lies at ${seconds} s`).toBe(host.poses.abed[one]!);
+        if (host.poses.shown[one] === 0) continue;
+        for (const part of ["x", "z"] as const) expect(guest.poses[part][one], `${part} of ${one} at ${seconds} s`).toBeCloseTo(host.poses[part][one]!, 4);
+      }
+    }
   });
 });
 

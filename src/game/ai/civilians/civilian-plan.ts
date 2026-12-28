@@ -746,7 +746,8 @@ function noteReturn(state: CityState, resident: number, tick: number, current: n
     state.ints[base + RESIDENT_INT.flags] &= ~FLAG.hurt;
     logHistory(state, resident, EVENT_CODE.backFromHospital, current, tick);
     setMoodEvent(state, resident, EVENT_CODE.backFromHospital, tick);
-  } else if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
+  }
+  if ((state.ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) {
     const away = isAway(state, resident);
     state.ints[base + RESIDENT_INT.flags] &= ~FLAG.custody;
     state.ints[base + RESIDENT_INT.cell] = NO_CELL;

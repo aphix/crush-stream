@@ -3,6 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import {
   FLAG,
+  JAIL_TICKS,
   NEED,
   HOURS_PER_GAME_DAY,
   NEED_COUNT,
@@ -131,11 +132,16 @@ function isDrinkingStay(purpose: number): boolean {
   return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut || purpose === PURPOSE.clubNight;
 }
 
+/** Whoever has been in custody for `JAIL_TICKS` has slept and eaten there: her needs are at most these. */
+const CELL_NEEDS = [0.3, 0.35, 0.5, 0.7, 0.6, 0.4] as const;
+
 /** Her needs at `tick` into `out`: her stay eases them as its kind of place does, and as an eatery does when she is there for a meal, at home or in a bar. */
 export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
   const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : purpose === PURPOSE.sleepRough ? PLACE_KIND.home : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, out);
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) === 0 || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < JAIL_TICKS) return;
+  for (let need = 0; need < NEED_COUNT; need++) out[need] = Math.min(out[need]!, CELL_NEEDS[need]!);
 }
 
 /** The needs last worked out into `state.scratchNeeds` are `resident`'s from the leg or stay being written on. */

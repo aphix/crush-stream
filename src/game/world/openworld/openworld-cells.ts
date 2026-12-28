@@ -5,6 +5,19 @@ import { FURNISHING, PARTITION, TURN, type Box, type Turn } from "./interior-kin
 export const CELL_ROW = { count: 3, front: 11.5, from: -3.05, doorWidth: 0.9, doorTop: 2.1 } as const;
 /** Cots in a cell. */
 export const BUNKS_A_CELL = 2;
+
+/** Which of `count` cells number `held` (from 0) of those held is in: every cell but the last fills first, both its cots, so a player who is held has one to himself. -1 past the last cot. */
+export function cellOfHeld(held: number, count: number): number {
+  const shared = BUNKS_A_CELL * (count - 1);
+  return held < shared ? held % (count - 1) : held < BUNKS_A_CELL * count ? count - 1 : -1;
+}
+
+/** Which of the two cots there is hers (`cellOfHeld`). */
+export function bunkOfHeld(held: number, count: number): number {
+  const shared = BUNKS_A_CELL * (count - 1);
+  return held < shared ? Math.floor(held / (count - 1)) : held - shared;
+}
+
 /** How deep (m) into the station one walks along the bars, and how far inside them one stands on coming in. */
 const AISLE_DEEP = 10.6;
 const INSIDE = 0.75;

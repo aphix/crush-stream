@@ -52,7 +52,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
 import { stayOnArrival } from "./society-hours.ts";
 import { clearCues } from "./society-cues.ts";
-import { freeCell, holdTicks, leaveChildren } from "./society-custody.ts";
+import { freeCell, holdTicks, leaveChildren, letOutAt } from "./society-custody.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -480,8 +480,8 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   ints[base + RESIDENT_INT.pathCount] = 0;
   ints[base + RESIDENT_INT.legPurpose] = NEED.rest;
   ints[base + RESIDENT_INT.companion] = NO_PLACE;
-  ints[base + RESIDENT_INT.nextDecisionTick] = struck + ticks;
   ints[base + RESIDENT_INT.cell] = freeCell(state, struck);
+  ints[base + RESIDENT_INT.nextDecisionTick] = letOutAt(struck, ticks, ints[base + RESIDENT_INT.cell]!);
   ints[base + RESIDENT_INT.flags] |= FLAG.custody;
   keepNeeds(state, resident);
   noteSleep(state, resident, ageOf(state, resident, dayOf(struck, state.startHour)));
@@ -493,7 +493,7 @@ export function applyBust(state: CityState, resident: number, seconds: number): 
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const arrestable = (ints[base + RESIDENT_INT.flags]! & FLAG.wanted) !== 0 || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK;
-  if (ints[base + RESIDENT_INT.alive] === 0 || !arrestable || (ints[base + RESIDENT_INT.flags]! & FLAG.custody) !== 0) return;
+  if (ints[base + RESIDENT_INT.alive] === 0 || !arrestable || (ints[base + RESIDENT_INT.flags]! & (FLAG.custody | FLAG.hurt)) !== 0) return;
   const ticks = holdTicks(state, resident, ints[base + RESIDENT_INT.crimeKind]!, tickAt(seconds));
   ints[base + RESIDENT_INT.holds]++;
   ints[base + RESIDENT_INT.flags] &= ~FLAG.wanted;
