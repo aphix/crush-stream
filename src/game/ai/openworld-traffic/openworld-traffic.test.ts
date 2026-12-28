@@ -169,7 +169,7 @@ describe("given the open world's traffic on a field with the local player's car"
     expect(parkedSeen, "parked cars looked at").toBeGreaterThan(20);
   });
 
-  // mutation: sed -i 's/^    if (spare < tripSeconds(this.routes\[slot\]!.length)) {/    if (false) {/' src/game/ai/openworld-traffic/mover-fleet.ts
+  // mutation: sed -i 's/^    if (this.spare < tripSeconds(this.routes\[slot\]!.length)) {/    if (false) {/' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when nobody of the city has more than two and a half minutes, then every trip about town takes no longer; when nobody has any time, no car sets out", () => {
     /** What each trip of ten minutes would take (s) as it began, with somebody free for `spare` seconds. */
     const trips = (spare: number): number[] => {
@@ -199,7 +199,7 @@ describe("given the open world's traffic on a field with the local player's car"
     expect(trips(0).length, "begun with nobody free").toBe(0);
   });
 
-  // mutation: sed -i 's/ || (this.spareTime !== null && this.outAt === this.seconds)) {/) {/' src/game/ai/openworld-traffic/mover-fleet.ts
+  // mutation: sed -i 's/^    if (this.spareTime !== null) this.spare = 0;$//' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when somebody comes free while several parked cars wait to go about, then they set out one after another: she can drive only one", () => {
     const field = new FakeField();
     const traffic = makeTraffic(field, { movers: 8, kerb: 4 });

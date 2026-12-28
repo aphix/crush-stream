@@ -92,8 +92,8 @@ export class MoverFleet {
   temperOf: ((resident: number) => number) | null = null;
   /** The longest time (s) anybody of the city has for a drive about town now; null: nobody of the city drives. */
   spareTime: (() => number) | null = null;
-  /** When (s) a car last set out about town. */
-  private outAt = -Infinity;
+  /** `spareTime` in this pass, asked once: -1 until a car wants to know, 0 once one has set out, for who drives it is known only after the pass. */
+  private spare = -1;
   private readonly context: TrafficContext;
   private readonly planner: RoutePlanner;
   private readonly driver: TrafficDriver;
@@ -224,6 +224,7 @@ export class MoverFleet {
     this.sinceBookkeeping = 0;
     this.passes++;
     this.spawnedThisPass = false;
+    this.spare = -1;
     for (let slot = 0; slot < this.size; slot++) this.tend(slot, passDt);
   }
 
@@ -715,9 +716,9 @@ export class MoverFleet {
       return;
     }
     if (this.role[slot] !== ROLE.ambient) return;
-    // Nobody drives about town but somebody of the city: with nobody free the car stays where it is parked. One sets out a pass, for who drives it is known only after it.
-    const spare = this.spareTime?.() ?? Infinity;
-    if (spare < tripSeconds(MIN_TRIP_METRES) || (this.spareTime !== null && this.outAt === this.seconds)) {
+    // Nobody drives about town but somebody of the city: with nobody free the car stays where it is parked.
+    if (this.spare < 0) this.spare = this.spareTime?.() ?? Infinity;
+    if (this.spare < tripSeconds(MIN_TRIP_METRES)) {
       this.readyAt[slot] = this.seconds + 1;
       return;
     }
@@ -728,11 +729,11 @@ export class MoverFleet {
       return;
     }
     // Nobody has the time for a trip this long: it looks for a nearer one.
-    if (spare < tripSeconds(this.routes[slot]!.length)) {
+    if (this.spare < tripSeconds(this.routes[slot]!.length)) {
       this.readyAt[slot] = this.seconds + 1;
       return;
     }
-    this.outAt = this.seconds;
+    if (this.spareTime !== null) this.spare = 0;
     this.launch(slot, destination);
   }
 
