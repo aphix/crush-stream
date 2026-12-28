@@ -39,9 +39,10 @@ export class RagdollBodyHost {
     this.ragdolls().stopWalker(slot);
   }
 
-  torso(slot: number, out: { x: number; z: number }): boolean {
+  torso(slot: number, out: { x: number; y: number; z: number }): boolean {
     if (!this.ragdolls().torso(slot, _at, null)) return false;
     out.x = _at.x;
+    out.y = _at.y;
     out.z = _at.z;
     return true;
   }

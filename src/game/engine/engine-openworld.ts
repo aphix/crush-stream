@@ -115,6 +115,7 @@ const NO_EVENTS = new Float64Array(0);
 const EVERY_KIND = (1 << BODY_KIND.civilian) | (1 << BODY_KIND.player) | (1 << BODY_KIND.cop) | (1 << BODY_KIND.medic);
 /** Where an actor's first hook end is, as `writeBodies` asks it. */
 const _hold = { x: 0, y: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 /** A player on foot, as `onlookers` asks for him. */
 const _onlooker: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
 /** The HUD hears of the clock once every five game minutes, so it does not publish every real second. */
@@ -588,9 +589,10 @@ export class OpenWorldDirector {
   personSpot(civilian: number, out: { x: number; z: number }): boolean {
     const poses = this.crowd?.poses;
     if (poses === undefined || poses.shown[civilian] === 0 || poses.lying[civilian] === 1) return false;
-    if (this.bodies !== null && this.bodies.has(civilian)) return this.bodies.standing(civilian) && this.bodies.torsoOf(civilian, out);
-    out.x = poses.x[civilian]!;
-    out.z = poses.z[civilian]!;
+    const hasBody = this.bodies !== null && this.bodies.has(civilian);
+    if (hasBody && !(this.bodies!.standing(civilian) && this.bodies!.torsoOf(civilian, _torso))) return false;
+    out.x = hasBody ? _torso.x : poses.x[civilian]!;
+    out.z = hasBody ? _torso.z : poses.z[civilian]!;
     return true;
   }
 

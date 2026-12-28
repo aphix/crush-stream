@@ -5,7 +5,7 @@ import { OLDEST_DRAWN, STATURE_OF_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";

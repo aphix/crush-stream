@@ -40,7 +40,7 @@ type DoingsWorld = {
   pet(civilian: number, seconds: number, x: number, z: number, liked: boolean): void;
 };
 
-const _spot = { x: 0, z: 0 };
+const _spot = { x: 0, y: 0, z: 0 };
 const _animal = { x: 0, z: 0, dog: false };
 
 /** Whether animal `civilian` likes a hand at crowd second `seconds`, the same on every machine: a dog always does, a cat two times in three. */

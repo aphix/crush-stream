@@ -63,8 +63,8 @@ export type BodyHost = {
   start(x: number, y: number, z: number, yaw: number, look: DriverLook, slot: number, vx: number, vz: number): number;
   /** The body in `slot` goes (his slot is free again). */
   stop(slot: number): void;
-  /** The torso's (x, z) into `out`; false while nobody is out in the slot. */
-  torso(slot: number, out: { x: number; z: number }): boolean;
+  /** The torso's place into `out`; false while nobody is out in the slot. */
+  torso(slot: number, out: { x: number; y: number; z: number }): boolean;
   /** Where the body in `slot` walks (x, z) into `out`: its torso's path without the step's sway. */
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
@@ -101,7 +101,7 @@ export type BodyHost = {
   leap(slot: number, to: BodyMotion, word: number): void;
 };
 
-const _torso = { x: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 const _path = { x: 0, z: 0 };
 const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
@@ -627,8 +627,8 @@ export class OpenWorldBodies {
     return body === NOBODY ? NOBODY : this.slot[body]!;
   }
 
-  /** Person `person`'s body's torso (x, z) into `out`; false when she has none. */
-  torsoOf(person: number, out: { x: number; z: number }): boolean {
+  /** Person `person`'s body's torso into `out`; false when she has none. */
+  torsoOf(person: number, out: { x: number; y: number; z: number }): boolean {
     const body = this.bodyOf[person]!;
     return body !== NOBODY && this.host.torso(this.slot[body]!, out);
   }

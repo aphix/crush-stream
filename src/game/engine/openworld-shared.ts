@@ -45,7 +45,7 @@ const OTHER_CLASS = 2;
 
 const _target: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-const _torso = { x: 0, z: 0 };
+const _torso = { x: 0, y: 0, z: 0 };
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _strike = blankStrike();
 /** The records to place, nearest the eye first, and how far each is. */
