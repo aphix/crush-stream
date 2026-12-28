@@ -41,7 +41,7 @@ import { GROUP } from "./society-groups.ts";
 /** The arrays the city's tables are kept and sent in. */
 export type Numbers = Int32Array | Float32Array | Float64Array | Uint16Array | Uint8Array;
 
-/** The numbers a column may hold: `least` to `most`; `atDoor`: a place's number is that of one with a door, or `NO_PLACE` where `least` allows it. */
+/** The numbers a column may hold: `least` to `most`; `atDoor`: whoever lives in the row walks to that place, so it has a door (or is `NO_PLACE`, where `least` allows it). */
 type Range = { readonly least: number; readonly most: (state: CityState) => number; readonly atDoor?: true };
 
 const upTo = (most: number, least = 0): Range => ({ least, most: () => most });
@@ -54,6 +54,9 @@ const TICK = COUNT;
 const EITHER_WAY = upTo(NEVER_TICK, -NEVER_TICK);
 const DOOR: Range = { least: 0, most: (state) => state.index.placeCount - 1, atDoor: true };
 const DOOR_OR_NONE: Range = { ...DOOR, least: NO_PLACE };
+const PLACE_OR_NONE: Range = { least: NO_PLACE, most: (state) => state.index.placeCount - 1 };
+/** The spots of the city's rooms; an empty row says 0, in a town without any too. */
+const spotFrom = (least: number): Range => ({ least, most: (state) => Math.max(0, state.venues.seatTotal - 1) });
 const SOMEBODY: Range = { least: -1, most: (state) => state.capacity - 1 };
 const FRIEND: Range = { least: -1, most: (state) => state.capacity * BOND_STEP - 1 };
 const LOG_CODE = upTo(VISIT_BASE + PURPOSE_LABELS.length - 1);
@@ -105,7 +108,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   knockTick: TICK,
   historyHead: COUNT,
   carPlace: DOOR_OR_NONE,
-  seat: { least: NO_SEAT, most: (state) => state.venues.seatTotal - 1 },
+  seat: spotFrom(NO_SEAT),
   companion: SOMEBODY,
   joblessDays: COUNT,
   wantedUntilTick: TICK,
@@ -133,7 +136,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   waitTicks0: TICK,
   waitTicks1: TICK,
   waitTicks2: TICK,
-  leftSpot: { least: LEFT_DOOR, most: (state) => state.venues.seatTotal - 1 },
+  leftSpot: spotFrom(LEFT_DOOR),
   fightBack: TICK,
   asideX: EITHER_WAY,
   asideZ: EITHER_WAY,
@@ -206,7 +209,7 @@ for (let line = 0; line < LOG_LINES; line++) {
 const FLOAT_RANGES = rangesOf(RESIDENT_FLOAT_STRIDE, RESIDENT_FLOAT, FLOAT_COLUMNS);
 FLOAT_RANGES.fill(SHARE, RESIDENT_FLOAT.needs, RESIDENT_FLOAT.rates + NEED_COUNT);
 
-const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: EITHER_WAY, home: DOOR_OR_NONE };
+const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: EITHER_WAY, home: PLACE_OR_NONE };
 const GRAVE_RANGES = rangesOf(GRAVE_FIELDS, GRAVE_FIELD, GRAVE_COLUMNS);
 const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(highest(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
 const PIECE_RANGES = rangesOf(PIECE_INTS, PIECE, PIECE_COLUMNS);
@@ -236,7 +239,7 @@ function outOfRange(state: CityState, heard: Numbers, rangeOf: (at: number, stat
     const value = heard[at]!;
     const range = rangeOf(at, state);
     // Not a number is in no range either.
-    if (!(value >= range.least && value <= range.most(state)) || (range.atDoor && value !== NO_PLACE && state.index.doorNode[value]! < 0)) return `number ${at} is ${value}`;
+    if (!(value >= range.least && value <= range.most(state))) return `number ${at} is ${value}`;
   }
   return null;
 }
@@ -268,8 +271,11 @@ const spotsOf = ({ venues }: CityState, place: number): number => venues.seatCou
 /** What a resident's row says that no range can judge: her seat is one of the place she is at and nobody else's (`held`), her bed one of her home's. Where she left and what she drove say nothing of a room or a path she is no longer on: someone run down keeps the numbers of the one before. */
 function rowFault(state: CityState, rows: Numbers, resident: number, held: Set<number>): string | null {
   const at = (field: number): number => rows[resident * RESIDENT_INT_STRIDE + field]!;
-  // A row nobody lives in (or has yet) names a spot only by chance.
+  // A row nobody lives in (or has yet) names a place or a spot only by chance.
   if (at(RESIDENT_INT.alive) === 0) return null;
+  for (let field = 0; field < RESIDENT_INT_STRIDE; field++) {
+    if (INT_RANGES[field]!.atDoor && at(field) !== NO_PLACE && state.index.doorNode[at(field)]! < 0) return `resident ${resident} has place ${at(field)}, which has no door, in column ${field}`;
+  }
   const place = at(RESIDENT_INT.place);
   const seat = at(RESIDENT_INT.seat);
   if (seat !== NO_SEAT) {
