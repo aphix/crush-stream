@@ -5,15 +5,13 @@ import type { HunterWorld } from "../cop-brain.ts";
 import { type AiCar, blankAiCar } from "../derby-ai.ts";
 import { HUNT, type HunterBrain } from "../hunter.ts";
 import { PERSON_GAP } from "../openworld-traffic/traffic-constants.ts";
-import { CAR_AVOID_DECEL, CAR_AVOID_SWATH, PATROL_SLOTS } from "./crime-constants.ts";
+import { BRAKE_SECONDS, CAR_AVOID_DECEL, CAR_AVOID_SWATH, PATROL_SLOTS } from "./crime-constants.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 
 /** Most people the pack hunts at once. */
 export const QUARRIES = 4;
 /** The brain's units: one for each police car, and the ones it keeps back from its cap for its wrecks (`huntCap`). */
 const UNITS = PATROL_SLOTS + HUNT.units - HUNT.cap;
-/** He sees people this long (s) before he has to brake for them. */
-const BRAKE_SECONDS = 0.6;
 
 /** Whom the pack is after: where he is and moves, and the car he drives (-1: on foot). */
 export type Quarry = { x: number; z: number; yaw: number; vx: number; vz: number; car: number };

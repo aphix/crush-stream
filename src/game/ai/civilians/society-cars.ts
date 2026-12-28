@@ -26,6 +26,7 @@ import {
   SHARED_DRIVE_METRES,
   SPECIES,
 } from "./civilian-constants.ts";
+import { boardTicks } from "./civilian-leg.ts";
 import { ageOf, markDirty, measurePath, type CityState } from "./civilian-state.ts";
 import { LEG_PURPOSES, flagsOf } from "./resident-spine.ts";
 
@@ -104,16 +105,6 @@ export function takeCarSeat(state: CityState, resident: number, seat: number, tu
   state.ints[at] = (state.ints[at]! & ~(SEAT_MASK | FLAG.takesTurns)) | (seat * FLAG.seatAcross) | (turns ? FLAG.takesTurns : 0);
 }
 
-/** How many get in or out one after the other at a door of the car `resident` goes by. */
-function turnsAt(state: CityState, resident: number): number {
-  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.takesTurns) === 0 ? 1 : 2;
-}
-
-/** The ticks a car stands with its doors open for all who go by it to get in, or out. */
-export function boardTicks(state: CityState, resident: number, clipTicks: number): number {
-  return clipTicks * turnsAt(state, resident);
-}
-
 /** The tick `resident` has got in the car she goes by: those for the bench first where two share a door. */
 export function satTick(state: CityState, resident: number): number {
   const behind = (intAt(state, resident, RESIDENT_INT.flags) & FLAG.seatBehind) !== 0;
@@ -127,7 +118,7 @@ export function getOutTick(state: CityState, resident: number): number {
 }
 
 /** Whether the car of `owner` is free and stands within `reach` m of the door of `current`. */
-export function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
+function carIsHandy(state: CityState, owner: number, current: number, tick: number, reach = CAR_WALK_METRES): boolean {
   if (intAt(state, owner, RESIDENT_INT.alive) === 0 || !carIsFree(state, owner, tick)) return false;
   const stand = carStandsAt(state, owner, tick);
   if (stand === NO_PLACE || state.index.doorNode[stand]! < 0) return false;

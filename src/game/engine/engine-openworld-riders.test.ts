@@ -59,7 +59,7 @@ function carWith(count: number): { id: number; inside: number[] } {
     return gone.has(who) ? -1 : who;
   };
   people().note(traffic());
-  expect(inside.map((_, seat) => people().occupantAt(index, seat)), "control: they sit in it").toEqual(inside);
+  expect(inside.map((_, seat) => people().occupantAt(index, seat)).join(), "control: they sit in it").toBe(inside.join());
   return { id: index, inside };
 }
 
