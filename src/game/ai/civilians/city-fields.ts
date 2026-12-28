@@ -44,7 +44,7 @@ export type Numbers = Int32Array | Float32Array | Float64Array | Uint16Array | U
 type Range = { readonly least: number; readonly most: (state: CityState) => number; readonly atDoor?: true };
 
 const upTo = (most: number, least = 0): Range => ({ least, most: () => most });
-const HIGHEST = (codes: Readonly<Record<string, number>>): number => Math.max(...Object.values(codes));
+const highest = (codes: Readonly<Record<string, number>>): number => Math.max(...Object.values(codes));
 
 const BIT = upTo(1);
 const COUNT = upTo(NEVER_TICK);
@@ -65,8 +65,8 @@ const PACE = upTo(50);
 /** What each column of a resident's integer row may hold. A new column needs its range here before the build passes: a guest reads the rows from a peer. */
 const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   alive: BIT,
-  species: upTo(HIGHEST(SPECIES)),
-  flags: upTo(2 * HIGHEST(FLAG) - 1),
+  species: upTo(highest(SPECIES)),
+  flags: upTo(2 * highest(FLAG) - 1),
   place: DOOR,
   fromPlace: DOOR,
   departTick: TICK,
@@ -82,7 +82,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   alarmDelay: upTo(ALARM_DELAY_STEPS),
   firstName: COUNT,
   bornName: COUNT,
-  gender: upTo(HIGHEST(GENDER)),
+  gender: upTo(highest(GENDER)),
   birthDay: EITHER_WAY,
   home: DOOR,
   work: DOOR_OR_NONE,
@@ -108,7 +108,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   joblessDays: COUNT,
   wantedUntilTick: TICK,
   crimeTick: TICK,
-  crimeKind: upTo(HIGHEST(CRIME_KIND)),
+  crimeKind: upTo(highest(CRIME_KIND)),
   crimePlace: DOOR_OR_NONE,
   crimeVictim: SOMEBODY,
   crimeNotBefore: TICK,
@@ -143,19 +143,19 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   plasterUntilTick: TICK,
   fightPartedTick: TICK,
   handTick: TICK,
-  handWhat: upTo(HIGHEST(LITTER) + 1, -LITTER_CAP),
+  handWhat: upTo(highest(LITTER) + 1, -LITTER_CAP),
   friend0: FRIEND,
   friend1: FRIEND,
   friend2: FRIEND,
   friend3: FRIEND,
   groupLead: SOMEBODY,
-  groupKind: upTo(HIGHEST(GROUP)),
+  groupKind: upTo(highest(GROUP)),
   groupMeet: DOOR_OR_NONE,
   groupPlace: DOOR_OR_NONE,
   groupTick: EITHER_WAY,
   cueTick: TICK,
-  cue: upTo(2 * HIGHEST(ACT_FLAG) - 1),
-  act: upTo(HIGHEST(ACTIVITY)),
+  cue: upTo(2 * highest(ACT_FLAG) - 1),
+  act: upTo(highest(ACTIVITY)),
   actTick: TICK,
   actUntilTick: TICK,
   actX: EITHER_WAY,
@@ -206,7 +206,7 @@ FLOAT_RANGES.fill(SHARE, RESIDENT_FLOAT.needs, RESIDENT_FLOAT.rates + NEED_COUNT
 
 const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: EITHER_WAY, home: DOOR_OR_NONE };
 const GRAVE_RANGES = rangesOf(GRAVE_FIELDS, GRAVE_FIELD, GRAVE_COLUMNS);
-const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(HIGHEST(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
+const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(highest(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
 const PIECE_RANGES = rangesOf(PIECE_INTS, PIECE, PIECE_COLUMNS);
 const BIN = upTo(BIN_ROOM);
 
@@ -385,7 +385,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   fear: table(FLOATS, (state) => state.fear, () => SHARE),
   graves: table(INTS, (state) => state.graves, (at) => GRAVE_RANGES[at % GRAVE_FIELDS]!),
   graveCount: single((state) => state.graveCount, (state, value) => void (state.graveCount = value), COUNT),
-  signOf: table(BYTES, (state) => state.signOf, () => upTo(HIGHEST(SIGN))),
+  signOf: table(BYTES, (state) => state.signOf, () => upTo(highest(SIGN))),
   signUntil: table(INTS, (state) => state.signUntil, () => TICK),
   litter: table(INTS, (state) => state.litter.ints, (at, { litter }) => (at < litter.binBase ? TICK : at < litter.pieceBase ? BIN : PIECE_RANGES[(at - litter.pieceBase) % PIECE_INTS]!)),
   events,

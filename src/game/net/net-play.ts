@@ -122,8 +122,9 @@ export class NetPlay extends NetPlayClient {
   private readonly wreckChangedAt: number[] = [];
   /** The `raceKey` of the last race message sent. */
   private raceSent = "";
-  /** Host: numbers in the crowd's event log when its last message went out; a longer log sends at once. */
+  /** Host: numbers in the crowd's event log when its last message went out, and its newest event's second: a longer log sends at once, and so does a full one (it stays as long) with a newer event. */
   private crowdLogSent = 0;
+  private crowdNewestSent = 0;
 
   /** Host: seconds the finished public race has been showing its results. */
   private finishedFor = 0;
@@ -476,6 +477,7 @@ export class NetPlay extends NetPlayClient {
     this.playlist = [];
     this.autoNext = true;
     this.crowdLogSent = 0;
+    this.crowdNewestSent = 0;
     this.nextLeft = null;
     this.heardGate = null;
   }
@@ -638,6 +640,8 @@ export class NetPlay extends NetPlayClient {
       const car = this.slots.get(from);
       const link = this.game.crowdLink();
       if (car !== undefined && link !== null) this.bodyWire.takeFoot(data, this.r, link, car);
+    } else if (type === MSG.city) {
+      if (this.slots.has(from)) this.cityWire.asked(from);
     } else if (type === MSG.act) {
       const car = this.slots.get(from);
       this.actFrom = from;
@@ -793,6 +797,7 @@ export class NetPlay extends NetPlayClient {
     const crowd = this.game.crowdLink();
     if (crowd) {
       this.sendCrowd(crowd, t, s.keyframe);
+      this.cityWire.answer(crowd, t, this.now());
       this.statBytes += this.bodyWire.send(crowd, t, this.w, this.seq);
     }
     const derby = s.keyframe || this.seq % RACE_EVERY === 0 ? this.game.derbyState() : null;
@@ -882,14 +887,16 @@ export class NetPlay extends NetPlayClient {
   /** Host: the open world's crowd clock and event log to every guest, reliably, with every keyframe and at once when the log grew. */
   private sendCrowd(link: CrowdLink, t: NetTransport, keyframe: boolean): void {
     const log = link.eventLog();
-    if (!keyframe && log.length === this.crowdLogSent) return;
+    const newest = log.at(-1) ?? 0;
+    if (!keyframe && log.length === this.crowdLogSent && newest === this.crowdNewestSent) return;
     this.crowdLogSent = log.length;
+    this.crowdNewestSent = newest;
     const msg = packCrowd(link.seed, this.now() / 1000, link.crowdTime(), log);
     t.send(msg, undefined, true);
     this.statBytes += msg.length;
   }
 
-  /** Host: one message to every peer on the reliable channel (a `reelParts` frame of the end-of-race highlight reel, an ejection). */
+  /** Host: one message to every peer on the reliable channel (a `messageParts` frame of the end-of-race highlight reel, an ejection). */
   sendReliable(msg: Uint8Array<ArrayBuffer>): void {
     if (this.role !== "host" || !this.transport) return;
     this.transport.send(msg, undefined, true);

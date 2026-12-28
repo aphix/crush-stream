@@ -12,7 +12,7 @@ import type { CrowdLink, HostRoom, NetStatus, NetTx } from "./net-ports.ts";
 import { publicRoomName } from "./matchmaking.ts";
 import { Hub, FRAME_MS, RELAY_MSG_MAX } from "./net-hub.test-util.ts";
 import { packReel } from "./reel-codec.ts";
-import { reelParts } from "./reel-wire.ts";
+import { messageParts } from "./message-parts.ts";
 import { makeClip, sameClip } from "./reel-clip.test-util.ts";
 import { HOST_WAIT_MS, SLOT_GRACE_MS } from "./net-constants.ts";
 import type { LookData } from "./look-codec.ts";
@@ -637,7 +637,7 @@ for (const testCase of hostModeCases) {
 
 describe("given a guest in its host's open-world city", () => {
   /** The city's crowd as a guest has it: up, and asked nothing. */
-  const CITY: CrowdLink = { seed: 0, crowdTime: () => 0, eventLog: () => new Float64Array(0), hear: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
+  const CITY: CrowdLink = { seed: 0, crowdTime: () => 0, eventLog: () => new Float64Array(0), hear: () => {}, packedCity: () => null, wantsCity: () => false, hearCity: () => {}, writeBodies: () => {}, hearBodies: () => {}, writeFoot: () => false, hearFoot: () => {} };
   function inTheCity() {
     const guest = guestInHostMode("race");
     Object.assign(guest.s.cg, { crowdLink: () => CITY });
@@ -895,7 +895,7 @@ describe("given a guest whose host sends the highlight reel", () => {
       s.cg.playReel = (reel, startAt) => resolve([reel, startAt]);
     });
     const hostStart = s.clock() / 1000 + 3;
-    for (const part of reelParts(await packReel({ seed: 7, clips: [] }, hostStart))) s.host.sendReliable(part);
+    for (const part of messageParts(MSG.reelPart, await packReel({ seed: 7, clips: [] }, hostStart))) s.host.sendReliable(part);
     s.hub.flush();
     const [reel, startAt] = await played;
     expect(reel.seed).toBe(7);
@@ -927,7 +927,7 @@ describe("given a guest whose host sends the highlight reel", () => {
     const clips = [big, { ...big, score: 9 }, { ...big, score: 8 }, { ...big, score: 7 }, { ...big, score: 6 }];
     const msg = await packReel({ seed: 5, clips }, s.clock() / 1000 + 3);
     expect(msg.length, `precondition: the reel is ${msg.length} bytes, over the cap`).toBeGreaterThan(RELAY_MSG_MAX);
-    const parts = reelParts(msg);
+    const parts = messageParts(MSG.reelPart, msg);
     expect(parts.length > 1 && parts.every((p) => p.length <= RELAY_MSG_MAX), "no frame over the cap").toBeTruthy();
     for (const part of parts) s.host.sendReliable(part);
     s.hub.flush();

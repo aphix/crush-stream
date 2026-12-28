@@ -93,7 +93,7 @@ export class CivilianRemote {
     this.postedThrough = this.mirror.nextTick - 1;
     if (this.worker !== null) {
       const wire = mapForWorker(map);
-      const copy = isTaken && city !== null ? city.slice() : null;
+      const copy = isTaken ? city!.slice() : null;
       this.send({ kind: "init", seed, playableResidents, map: wire.map, signals, city: copy }, copy === null ? wire.buffers : [...wire.buffers, copy.buffer]);
     }
     return isTaken ? log : null;
