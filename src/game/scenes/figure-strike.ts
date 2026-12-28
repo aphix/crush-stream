@@ -12,6 +12,13 @@ const KNOCK_DV = 1;
 /** A figure's body for a striker to meet: a post of this radius (m: his arms' reach) and this height (m) over the ground. */
 const BODY_RADIUS = 0.3;
 const BODY_HEIGHT = 1.8;
+/** Feet this far (m) over a car's own ground are on it or going over it: slower than this (m/s) it does not run him down; and this far over it he is on a bridge or a roof above it. */
+const ON_CAR = 0.5;
+const ON_CAR_SPEED = 3.5;
+const ABOVE_CAR = 2.5;
+/** A torso's centre higher (m) than this over the ground is no standing man's: his feet are this far (m) under it then, his knees up. */
+const FOOTING_FROM = 1.4;
+const TORSO_OVER_KNEES_UP = 0.9;
 /** A car's plan box reaches no further than this (m) from its origin (a truck's far corner is under 5): only a car nearer than it is tested against a figure. */
 const CAR_REACH = 6.5;
 /** `CAR_REACH` squared, compared with a squared plan distance: no root per car per figure per step. */
@@ -93,6 +100,8 @@ function inCarFrame(car: DeformableCar, x: number, z: number): void {
  */
 export function runsDown(car: DeformableCar, x: number, z: number, groundY: number): boolean {
   if (car.falling || car.vaporized || !car.group.visible || car.group.position.y - groundY > BODY_HEIGHT) return false;
+  const over = groundY - car.group.position.y;
+  if (over > ABOVE_CAR || (over > ON_CAR && hypot2(car.velocity.x, car.velocity.z) < ON_CAR_SPEED)) return false;
   inCarFrame(car, x, z);
   const plan = car.cage.fields.planBox;
   const left = _frame.across - plan[0]! + BODY_RADIUS;
@@ -108,6 +117,11 @@ export function runsDown(car: DeformableCar, x: number, z: number, groundY: numb
   const nx = sign * (side ? _frame.rightX : _frame.fwdX);
   const nz = sign * (side ? _frame.rightZ : _frame.fwdZ);
   return knocksDown(car.deform.totalMass, _v.x * nx + _v.z * nz);
+}
+
+/** How high (m) the feet of a man on his feet stand whose torso's centre is at `torsoY`, the ground under him at `ground`: on it, or, higher than he stands, on or over something (his knees up). */
+export function footing(torsoY: number, ground: number): number {
+  return torsoY - ground > FOOTING_FROM ? torsoY - TORSO_OVER_KNEES_UP : ground;
 }
 
 /** `body`'s middle in the world, into `out`. */

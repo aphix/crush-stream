@@ -89,7 +89,7 @@ export class OpenWorldTraffic {
     this.places = places;
     this.feed = feed;
     let first = 1;
-    for (let id = 1; id < ports.cars().length; id++) if (ports.seated(id)) first = id + 1;
+    for (let id = 1; id < ports.cars().length; id++) if (ports.seated(id) || ports.ridden(id)) first = id + 1;
     const movers = Math.min(size.movers, MAX_CARS - first);
     const kerb = Math.min(size.kerb, MAX_CARS - first - movers);
     const patrol = Math.min(size.patrol, movers);
@@ -454,7 +454,7 @@ export class OpenWorldTraffic {
     sight.release(sightBase, this.total + 1);
     ports.markPolice(MAX_CARS, 0);
     for (let id = this.first; id < this.first + this.total; id++) {
-      if (id >= ports.cars().length || ports.seated(id)) continue;
+      if (id >= ports.cars().length || ports.seated(id) || ports.ridden(id)) continue;
       ports.sirens(id, false);
       ports.putAway(id);
       ports.release(id);
@@ -554,7 +554,7 @@ export class OpenWorldTraffic {
     let farthestDistance = -1;
     for (let id = this.first; id < this.first + this.total; id++) {
       const car = ports.cars()[id];
-      if (car === undefined || humans[id] !== 1 || ports.seated(id) || kept(id)) continue;
+      if (car === undefined || humans[id] !== 1 || ports.seated(id) || ports.ridden(id) || kept(id)) continue;
       const distance = hypot2(car.group.position.x - x, car.group.position.z - z);
       if (distance <= farthestDistance) continue;
       farthest = id;

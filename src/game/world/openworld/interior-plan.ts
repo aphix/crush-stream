@@ -2,19 +2,19 @@ import { detAtan2 } from "../../kernel/physics-core.js";
 import { CUSTOMER_REACH, planAisle, planStandSpots, type CounterSide } from "./interior-aisle.ts";
 import { Draft, footprintOf, stairBoxes, wallBoxes } from "./interior-draft.ts";
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
-import { layoutBar, layoutCoffee, layoutOffice, layoutRowhome, layoutSchool, layoutStore } from "./interior-layouts.ts";
+import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStore } from "./interior-layouts.ts";
 import { BAY_WIDTH, ceilingOver, FURNISHING, MATTRESS_TOP, OPENING, PARTITION, SHELL_WALL, SHOPFRONT, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
-import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, type InteriorKind, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
 const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
-/** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open) and its footprint (m). */
-type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides">;
+/** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m) and whether a ladder goes up from its top room. */
+type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "wayUp">;
 
 /** Places with this key have the same plan: share it. */
 export function planKey(place: PlanPlace): string {
-  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.storeys}:${place.openSides ?? 0}`;
+  return `${place.interior}:${place.style}:${place.width}:${place.depth}:${place.storeys}:${place.openSides ?? 0}${place.wayUp === WAY.hatch ? ":hatch" : ""}`;
 }
 
 /**
@@ -30,6 +30,7 @@ export function planInterior(place: PlanPlace): InteriorPlan {
   draft.roof();
   for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
   LAYOUTS[kind](draft);
+  if (place.wayUp === WAY.hatch) layoutRoofLadder(draft);
   return draft.plan();
 }
 

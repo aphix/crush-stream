@@ -20,7 +20,7 @@ const ASIDE_M = 0.38;
 /** With somebody who comes to a door or stands at it, whichever way she faces, it is this far (m) out on the street from it: she stands right at the wall, and the leash would go through it. */
 const STREETWARD_M = 0.6;
 /** She has gone in once she is this far (m) behind the door: the dog waits outside, off her hand, till she sets out again. */
-const INDOORS_M = 0.3;
+const INDOORS_M = 0.05;
 /** She has a hand on the door she comes out by for this long (s) after she has set out. */
 const LETS_GO_S = 1;
 /** It leaves the way for a lamp post or a tree this near (m) its person, and stands this far (m) from it. */

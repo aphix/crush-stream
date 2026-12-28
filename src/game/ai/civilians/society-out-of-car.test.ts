@@ -67,7 +67,8 @@ describe("given somebody driving to work who is hauled out of her car in the roa
     const at = trip.tick / DECISION_HZ;
     expect(readAt(trip.state, trip.driver, at + 0.5).code).toBe(ACTIVITY.handsUp);
     const off = readAt(trip.state, trip.driver, at + 2);
-    expect([off.code, off.speed > 1], "what she does, and that she is moving").toEqual([ACTIVITY.none, true]);
+    expect(off.code, "what she does then").toBe(ACTIVITY.none);
+    expect(off.speed, "how fast she is off (m/s)").toBeGreaterThan(1);
   });
 
   // mutation: sed -i 's/^  fromTheCar.from = state.outOfCars.node\[resident\]!;/  fromTheCar.from = state.index.doorNode[home]!;/' src/game/ai/civilians/society-out-of-car.ts

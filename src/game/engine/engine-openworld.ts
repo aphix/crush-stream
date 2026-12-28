@@ -11,7 +11,7 @@ import { COMPANY_LINE, companyOf, type Nerve, nerveOf } from "../ai/civilians/dr
 import { copDriver } from "../vehicle/ejection.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
-import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
 import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
@@ -24,6 +24,8 @@ import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_B
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
+import { OFF_THE_STREET } from "../present/roof-floors.ts";
+import { onARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
@@ -83,7 +85,7 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
-import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
+import { isOutOfCar, OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
 import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
@@ -123,8 +125,8 @@ const CLOCK_STEP_MINUTES = 5;
 const BUST_LEFT_STEPS = 10;
 const BUST_HOLD_STEPS = 100;
 
-/** A player on foot: where he stands and his velocity (m, m/s). */
-type FootBody = { x: number; z: number; velocityX: number; velocityZ: number };
+/** A player on foot: where he stands and his velocity (m, m/s). `y`: his torso's height; absent, he is on the street. */
+type FootBody = { x: number; y?: number; z: number; velocityX: number; velocityZ: number };
 
 /** What each kind of litter is in the hand of whoever picks it up, by `LITTER` code. */
 // The cast holds: Object.keys lists exactly the table's keys.
@@ -205,8 +207,10 @@ type TrafficHostPorts = TrafficPorts & {
   makeLights(): LightsArt;
 };
 
+const NO_WAYS: readonly WayUp[] = [];
+
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -515,7 +519,7 @@ export class OpenWorldDirector {
   constructor(ports: OpenWorldPorts) {
     this.ports = ports;
     this.culling = new OpenWorldCulling(ports.cull);
-    this.people = new CarPeople(() => ports.seatTable());
+    this.people = new CarPeople(() => ports.seatTable(), (carIndex) => this.law?.riderOf(carIndex) ?? -1);
     this.carLook = new CarLook({ cars: () => ports.cars(), playerCars: () => ports.cull.playerCars(), own: () => ports.ownCar(), followed: () => (ports.foot(this.lookFoot) ? null : ports.cull.followed()), traffic: () => this.traffic });
     this.blows = new PlayerBlows(ports);
     this.named = new NamedThings({
@@ -681,6 +685,11 @@ export class OpenWorldDirector {
     return this.doings;
   }
 
+  /** The ways up onto the roofs (`OpenWorldMap.ways`), none with no city. */
+  get ways(): readonly WayUp[] {
+    return this.map?.ways ?? NO_WAYS;
+  }
+
   /** Whether another player has street seat `seat`, or is on his way to it. */
   seatTaken(seat: number): boolean {
     return this.doings?.takes(seat) === true;
@@ -787,21 +796,19 @@ export class OpenWorldDirector {
 
   /** The seats of car `id` but the driver's that the city's own sit in (bit = seat). */
   cityRiders(id: number): number {
-    let mask = 0;
-    if (this.traffic !== null) for (let seat = 1; seat < MAX_SEATS; seat++) if (this.traffic.occupantAt(id, seat) >= 0) mask |= 1 << seat;
-    return mask;
+    return this.people.takenMask(id) & ~(1 << SEAT_DRIVER);
   }
 
   /** The nerve of the city's driver of car `id`, into `out`: a cop's and a service driver's is a trained one's. */
   driverNerve(id: number, out: Nerve): void {
     const car = this.ports.cars()[id];
     if (this.crowd === null || car === undefined) return;
-    nerveOf(this.crowd.state, this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1, copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
+    nerveOf(this.crowd.state, this.people.occupantAt(id, SEAT_DRIVER), copDriver(car) || this.traffic?.isOnDuty(id) === true, out);
   }
 
-  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city's rows do not name. */
+  /** What the driver of car `id` says to this machine's player, who has sat down beside him (`threat`: see `companyOf`); null for one the city has no name for. */
   companyLine(id: number, threat: boolean): FootHud["said"] {
-    const resident = this.traffic?.occupantAt(id, SEAT_DRIVER) ?? -1;
+    const resident = this.people.occupantAt(id, SEAT_DRIVER);
     if (this.crowd === null || resident < 0) return null;
     const nerve = nerveOf(this.crowd.state, resident, false, { aggression: 0, neuroticism: 0, thrill: 0, strength: 0 });
     return { name: residentFirstName(this.crowd.state, resident), line: COMPANY_LINE[companyOf(nerve, threat)]! };
@@ -825,7 +832,8 @@ export class OpenWorldDirector {
   /** Host: resident `resident` goes for whoever stands at (x, z), if she is on her feet within `reach` m of him. */
   goFor(resident: number, x: number, z: number, reach: number): void {
     const { crowd } = this;
-    if (crowd === null || resident < 0 || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
+    // The city can have been made again since she was hauled out: then her number is somebody else's.
+    if (crowd === null || resident < 0 || !isOutOfCar(crowd.state, resident, this.crowdTime()) || crowd.poses.shown[resident] === 0 || hypot2(crowd.poses.x[resident]! - x, crowd.poses.z[resident]! - z) > reach) return;
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
@@ -979,7 +987,10 @@ export class OpenWorldDirector {
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
-      this.openers.walker = this.ports.foot(this.foot) ? this.foot : null;
+      const afoot = this.ports.foot(this.foot);
+      const up = afoot ? (this.foot.y ?? 0) : 0;
+      this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
+      this.openers.walker = afoot && !(this.openers.high && this.map.roofs !== undefined && onARoof(this.map.roofs, this.foot.x, up, this.foot.z)) ? this.foot : null;
       this.pinned.count = this.bodies?.hookedSpots(this.pinned.x, this.pinned.z) ?? 0;
       this.interiors.update(this.ray.eyeX, this.ray.eyeZ, wallDt, this.sight, this.openers);
     }
@@ -1490,7 +1501,7 @@ export class OpenWorldDirector {
   /** What the driver of car `car` does when he is shot at (`TEMPER`): one on duty stays, an anxious one ducks, the others make off. */
   private temperOf(car: number): number {
     if (this.traffic!.isOnDuty(car)) return TEMPER.stays;
-    const driver = this.traffic!.occupantAt(car, SEAT_DRIVER);
+    const driver = this.people.occupantAt(car, SEAT_DRIVER);
     return driver >= 0 && traitOf(this.crowd!.state, driver, TRAIT.neuroticism) > ANXIOUS ? TEMPER.ducks : TEMPER.bolts;
   }
 
@@ -1793,6 +1804,7 @@ export class OpenWorldDirector {
       seats: () => this.ports.seats(),
       animalAt: (civilian, out) => this.animalAt(civilian, out),
       counterAt: (place) => map.places[place]?.counter,
+      ways: () => this.ways,
       crowdSeconds: () => crowd.crowdSeconds,
       slotOf: (car) => this.playerSlot(car),
       host: this.ports.bodies ?? null,

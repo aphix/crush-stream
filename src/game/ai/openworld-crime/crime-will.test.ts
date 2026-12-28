@@ -11,6 +11,8 @@ import { WILL } from "./suspect-will.ts";
 const SUSPECT = 1;
 const SUSPECT_WALKER = FOOT_COP_COUNT;
 const SLOT = 0;
+/** Farther (m) from the nearest corner than a cop leaves his path for. */
+const OFF_CORNER = 9;
 /** So many seconds of chase bring a second cop. */
 const BACKUP_AFTER = 15;
 
@@ -143,6 +145,17 @@ describe("given a runner whose own door is thirty metres on", () => {
     const run = homeward({});
     runUntil(run, 20, () => footX(run, SUSPECT_WALKER) > HOME_X + 15);
     expect(footX(run, SUSPECT_WALKER), "past her own door").toBeGreaterThan(HOME_X + 15);
+  });
+});
+
+describe("given somebody who gives up where no corner is near, in the middle of a wide crossing", () => {
+  // mutation: sed -i 's/ || this.noCornerNearer(cop, aimX, aimZ, gap))/)/' src/game/ai/openworld-crime/foot-cops.ts
+  it("when the cop has come to the kerb, then he walks straight up to her and takes her: he stood there for days, hands up before him, and the city ran out of police", () => {
+    const run = wanted(WILL.givesUp, 60, 45);
+    runUntil(run, 10, () => modeOf(run) === SUBJECT_MODE.surrendered);
+    run.scene.foot.walkers.place(SUSPECT_WALKER, 60, OFF_CORNER);
+    runUntil(run, 20, () => run.busts.length > 0);
+    expect(bustedResidents(run)).toBe(String(SUSPECT));
   });
 });
 

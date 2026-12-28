@@ -8,6 +8,7 @@ import { PARTS } from "../present/ragdoll-body.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { HELD, heldItem, isTasted, isWeapon } from "../world/openworld/held-items.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { type CarryHost, OnFootCarry, setDownSpot } from "./engine-onfoot-carry.ts";
 import type { PeopleHere } from "./engine-onfoot-talk.ts";
 import { besideDoor } from "./onfoot-doors.ts";
@@ -53,10 +54,14 @@ const _spot = { x: 0, z: 0 };
 const _beside = new THREE.Vector3();
 const _aim = new LookRay();
 
-/** The height (m) of the ground under `torso`. */
+/** Feet this far (m) or more over the ground stand on something it does not know: a roof, a landing, a room's upper floor. */
+const OFF_THE_GROUND = 1.5;
+
+/** The height (m) `torso`'s feet are at: the ground's under it, or their own where that is far below. */
 export function feetUnder(torso: THREE.Vector3): number {
-  const ground = activeGround().heightAt(torso.x, torso.z, torso.y);
-  return ground === NO_FLOOR ? 0 : ground;
+  const ground = Math.max(0, activeGround().heightAt(torso.x, torso.z, torso.y));
+  const own = torso.y - TORSO_ABOVE_FEET;
+  return own - ground < OFF_THE_GROUND ? ground : own;
 }
 
 /** What is in his hands, and the only thing that says so: a weapon, or something that is none in one hand, or a bin or a news box in both (`load`). Everything that is no weapon is used, thrown, set down and let fall the same way (`HELD_ITEMS`). */

@@ -77,6 +77,8 @@ export const PREFAB = {
   invisibleWall: "invisible-wall",
   // A building drawn exactly like `building` with nothing solid: the open world's enterable lots, whose walls are invisible-wall pieces with the doorways left open.
   buildingShell: "building-shell",
+  // The roof of a building inside the open world's walls, as the solid under the drawn one: only what stands on a roof meets it.
+  roofSlab: "roof-slab",
   // The open world's street kit (`STREET_KIT` in street-kit.ts): drawn only, each in a few boxes and cylinders.
   bench: "park-bench",
   bikeRack: "bike-rack",

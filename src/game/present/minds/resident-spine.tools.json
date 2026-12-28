@@ -176,6 +176,22 @@
     }
   },
   {
+    "name": "activity_climb",
+    "description": "going up or down a ladder. Read by engine/onfoot-figure.ts#hang.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_cuffed",
     "description": "in handcuffs. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
     "parameters": {
