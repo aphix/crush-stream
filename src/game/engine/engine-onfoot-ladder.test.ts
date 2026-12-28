@@ -12,6 +12,8 @@ import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 const LINK = "#scene=openworld&seed=beef";
 /** His feet are on a floor within this much (m) of it, his torso swaying as he stands. */
 const ON_FLOOR = 0.2;
+/** He walks this far (m) in from where a ladder lets him off. */
+const INWARD_M = 1.5;
 /** Longer (s) than the highest ladder takes. */
 const CLIMB_S = 20;
 const lots = layOutLots();
@@ -66,11 +68,9 @@ describe("given the real engine in the open world, its player on foot at the lad
       climb("KeyW");
       expect(rig.walker().state, `${name}: on his feet`).toBe("stand");
       expect(Math.abs(feet() - way.top), `${name}: his feet on its roof`).toBeLessThan(ON_FLOOR);
-      // The view looks in over the roof, so W takes him away from its edge.
-      rig.engine["view"].orbitAngle = detAtan2(way.outX, way.outZ);
-      rig.hold("KeyW", 0.4);
-      rig.run(0.5);
-      expect(Math.abs(feet() - way.top), `${name}: still on it a step on`).toBeLessThan(ON_FLOOR);
+      rig.walkTo(new THREE.Vector3(way.topX - way.outX * INWARD_M, 0, way.topZ - way.outZ * INWARD_M), 0.4, 6);
+      rig.run(0.3);
+      expect(Math.abs(feet() - way.top), `${name}: still on it farther in`).toBeLessThan(ON_FLOOR);
       standAt(way.topX, way.top, way.topZ, detAtan2(way.outX, way.outZ));
       climb("KeyS");
       expect(rig.walker().state, `${name}: on his feet below`).toBe("stand");
