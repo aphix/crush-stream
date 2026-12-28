@@ -103,7 +103,7 @@ function into(name: string): void {
   if (now.afoot !== (rig.phase() === "onFoot")) {
     for (const back of undo.splice(0)) back();
     if (now.afoot) rig.getOut();
-    else rig.sit(0);
+    else rig.freshAtWheel();
     rig.run(0.2);
     recordJobs();
   }
