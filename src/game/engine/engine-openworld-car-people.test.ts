@@ -106,11 +106,11 @@ describe("given cars that set out about town at five in the morning, when nobody
   });
 
   // mutation: sed -i 's/(asksAgain \&\& this.about(car) === NOBODY \&\& traffic/(asksAgain \&\& this.drivers[car] === NAMELESS \&\& traffic/' src/game/engine/engine-openworld-car-people.ts
-  it("when a driver is called away while her car is still out, then a car nobody looks at has another driver within ten seconds, and one that is watched has a figure with no name", () => {
+  it("when a driver is called away while her car is still out, then a car nobody looks at has another driver within ten seconds, and one that is watched is given nobody else: it has a figure with no name until she herself is in again", () => {
     const { crowd, people } = machine();
     const { traffic, watched } = trafficOf(crowd);
     const wheel = (car: number): number => people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
-    /** By car, its first driver, the second she was gone, and the second another had the wheel. */
+    /** By car, its first driver, the second she was gone, and the second somebody else had the wheel. */
     const first = Array.from({ length: ABOUT }, () => ({ name: -1, gone: -1, next: -1 }));
     for (let seconds = STEP; seconds <= 900; seconds += STEP) {
       crowd.step(seconds, [], true);
@@ -119,7 +119,7 @@ describe("given cars that set out about town at five in the morning, when nobody
       for (const [car, driver] of first.entries()) {
         if (driver.name < 0) driver.name = wheel(car);
         else if (driver.gone < 0 && wheel(car) !== driver.name) driver.gone = seconds;
-        if (driver.gone >= 0 && driver.next < 0 && wheel(car) >= 0) driver.next = seconds;
+        if (driver.gone >= 0 && driver.next < 0 && wheel(car) >= 0 && wheel(car) !== driver.name) driver.next = seconds;
       }
       if (first[0]!.name >= 0) watched.add(FIRST_POOL);
     }
