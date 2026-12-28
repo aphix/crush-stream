@@ -120,7 +120,7 @@ describe("given each building style's material on the WebGPU path", () => {
       if (inDoorway !== null) expect(Number(inDoorway[1]), `${style}: doors asked`).toBe(FACADE_BACK_MAX);
       return inDoorway !== null;
     });
-    expect(shrinking.toSorted()).toEqual(["rowbrick", "rowpainted"]);
+    expect(shrinking.sort()).toEqual(["rowbrick", "rowpainted"]);
   });
 
   it("when each style's fragment stage is written, then every layered strip is read at the implicit or gradient level, none at a fixed one, and none inside a branch where a quad's lanes could diverge", () => {

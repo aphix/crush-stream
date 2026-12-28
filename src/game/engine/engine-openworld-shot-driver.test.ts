@@ -9,6 +9,7 @@ import { JOINTS } from "../present/ragdoll-body.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
 import { HEAD } from "../vehicle/interior.ts";
+import { glRendererOfEngine } from "./engine-headless.test-util.ts";
 import { WEAPONS } from "./engine-onfoot-arms.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
@@ -51,7 +52,7 @@ function drivenCar(): { id: number; driver: number } {
 function drawnHead(id: number): THREE.Vector3 {
   const { scene, seated } = { scene: rig.engine["scene"], seated: rig.engine["seated"] };
   scene.updateMatrixWorld(true);
-  scene.onBeforeRender(rig.engine["renderer"], scene, rig.engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
+  scene.onBeforeRender(glRendererOfEngine(rig.engine), scene, rig.engine["camera"], new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), new THREE.Group());
   const slot = seated["keyOf"].indexOf(id);
   expect(slot, "control: he is drawn at the wheel").toBeGreaterThanOrEqual(0);
   const head = new THREE.Vector3();

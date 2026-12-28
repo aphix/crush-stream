@@ -14,6 +14,9 @@ import { BUILD, FACE_AT, FLAGS_AT, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "
 
 type Num = Scalar | number;
 
+/** `length` millimetres in m: for the lengths that written in metres read as a frame's time. */
+const mm = (length: number): number => length / 1000;
+
 /** A bell of height 1 at 0. */
 const bell = (x: Scalar): Scalar => exp(squared(x).negate());
 /** `faceSpot`: a soft spot of half widths `r` at `at`. */
@@ -151,10 +154,10 @@ function shadeOf({ q, t, hers, wide }: FacePoint): Scalar {
   const terms: Scalar[] = [
     less(float(0.2).sub(hers.mul(0.08)), spot(q, [0.031, 0.007], [0.021, 0.0095])),
     less(0.17, spot(q, [0.0145, 0.004], [0.0065, 0.015])),
-    less(0.15, bell(q.x.sub(wide.mul(0.0125)).div(0.0048)).mul(band(q.y, -0.04, -0.004, 0.008))),
+    less(0.15, bell(q.x.sub(wide.mul(mm(12.5))).div(0.0048)).mul(band(q.y, -0.04, -0.004, 0.008))),
     less(-0.07, bell(q.x.div(0.0042)).mul(band(q.y, -0.042, 0.004, 0.008))),
     less(-0.1, spot(q, [0, -0.0375], [0.0055, 0.0045])),
-    less(0.3, spot(q, [0, -0.0505], [wide.mul(0.0125), 0.0036])),
+    less(0.3, spot(q, [0, -0.0505], [wide.mul(mm(12.5)), 0.0036])),
     less(0.09, bell(q.x.div(0.0024)).mul(band(q.y, -0.068, -0.055, 0.002))),
     less(0.2, spot(q, [0, mouthY - 0.0175], [0.015, 0.0042])),
     less(-0.05, spot(q, [0, mouthY - 0.03], [0.012, 0.008])),
@@ -179,7 +182,7 @@ function yearsOf({ p, q, t, old, child, drunk, heavy, wide }: FacePoint): Scalar
     old.mul(0.24).add(0.05).mul(line(q.x.sub(0.0062).sub(q.y.sub(0.018).mul(0.09)), 0.0009, t)).mul(band(q.y, 0.011, 0.025, 0.003)),
     old.mul(0.15).add(0.05).add(heavy.mul(0.2)).mul(float(1).sub(child)).mul(folds).mul(band(q.y, -0.07, -0.047, 0.007)),
     old.mul(0.11).mul(line(q.x.sub(0.029).sub(float(mouthY).sub(q.y).mul(0.12)), 0.0022, t)).mul(band(q.y, mouthY - 0.02, mouthY - 0.006, 0.006)),
-    old.mul(0.24).add(0.05).add(drunk.mul(0.12)).mul(line(q.y.add(0.0125).sub(squared(q.x.sub(0.036)).mul(7)), 0.0011, t)).mul(band(q.x, 0.024, 0.048, 0.004)),
+    old.mul(0.24).add(0.05).add(drunk.mul(0.12)).mul(line(q.y.add(mm(12.5)).sub(squared(q.x.sub(0.036)).mul(7)), 0.0011, t)).mul(band(q.x, 0.024, 0.048, 0.004)),
   ];
   return terms.reduce((lines, term) => lines.add(term));
 }
@@ -232,7 +235,7 @@ function eyeOf({ q, t, hers, child, old, drunk, struck }: FacePoint): Eye {
   const open = hers.mul(0.18).add(child.mul(0.24)).sub(old.mul(0.12)).sub(drunk.mul(0.34)).add(0.9).mul(less(0.55, struck));
   const reach = rest(squared(e.x.div(0.0152)));
   const upper = open.mul(reach).mul(0.006).mul(less(9, e.x));
-  const lower = open.mul(reach).mul(-0.0037);
+  const lower = open.mul(reach).mul(mm(-3.7));
   return { e, upper, lower, reach, opening: within(upper.sub(e.y), t).mul(within(e.y.sub(lower), t)).mul(step(abs(e.x), 0.0152)) };
 }
 
@@ -285,7 +288,7 @@ function mouthPainted({ p, q, t, lips, hers }: FacePoint, { corner, m, under, mo
 }
 
 /** `paintFace` at `p` of slot `slot`'s face: its colour over bare skin, how much of it is wet (eyes, lips), and the relief its features add (m). */
-export type FacePaint = { colourOver: (skin: Rgb) => Rgb; wet: Scalar; relief: Scalar };
+type FacePaint = { colourOver: (skin: Rgb) => Rgb; wet: Scalar; relief: Scalar };
 
 export function paintedFace(row: RowReader, slot: Int, word: Int, p: Vec2, t: Scalar): FacePaint {
   const face = facePoint(row, slot, word, p, t);
@@ -295,7 +298,7 @@ export function paintedFace(row: RowReader, slot: Int, word: Int, p: Vec2, t: Sc
   return {
     colourOver: (skin) => mouthPainted(face, mouth, shade, skin, eyePainted(face, eye, skin, hairPainted(face, skinPainted(face, shade, skin, word)))),
     wet: max(eye.opening, face.lips.w.mul(0.35).add(0.35).mul(mouth.mouth)),
-    relief: spot(eye.e, [0, 0], [0.0125, 0.007]).mul(0.0012).add(topLip.add(underLip.mul(1.2)).mul(0.0014)),
+    relief: spot(eye.e, [0, 0], [mm(12.5), 0.007]).mul(0.0012).add(topLip.add(underLip.mul(1.2)).mul(0.0014)),
   };
 }
 
