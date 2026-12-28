@@ -22,7 +22,7 @@ import { isSpokenFor } from "./society-school.ts";
 import { DRINKING_AGE } from "./society-table.ts";
 
 /** Friends ask each other out between these hours (their walks take game hours), on this share of evenings for someone average: more the sociable, twice as many before a day off, half as many the evening after, and three times as many to cheer up a friend who is low. */
-const ASK = { from: 14, to: 20, evenings: 0.2, weekend: 2, dayAfter: 0.5, cheerUp: 3 } as const;
+const ASK = { from: 14, to: 20, evenings: 0.4, weekend: 2, dayAfter: 0.5, cheerUp: 3 } as const;
 /** Fridays and Saturdays, as days from Monday. */
 const BEFORE_A_DAY_OFF = [4, 5] as const;
 const DAYS_A_WEEK = 7;
