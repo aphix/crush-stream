@@ -16,6 +16,10 @@ const MENUS: Partial<Record<InteriorKind, readonly number[]>> = {
   coffee: [HELD.cup, HELD.bagel, HELD.sandwich],
   bar: [HELD.glass, HELD.burger, HELD.tumbler, HELD.fries, HELD.bottle, HELD.shot, HELD.cocktail],
   store: [HELD.sandwich, HELD.soda, HELD.slice, HELD.hotDog, HELD.groceries, HELD.fries, HELD.can],
+  market: [HELD.groceries, HELD.soda, HELD.sandwich, HELD.can],
+  pizza: [HELD.slice, HELD.soda, HELD.fries, HELD.can],
+  club: [HELD.bottle, HELD.cocktail, HELD.glass, HELD.shot, HELD.tumbler],
+  parlor: [HELD.tumbler, HELD.cocktail, HELD.bottle],
 };
 const COUNTER_STEP = 0.4;
 /** Everything there is to buy, once each. */
