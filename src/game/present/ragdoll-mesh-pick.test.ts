@@ -8,9 +8,9 @@ import { DummyMesh } from "./ragdoll-mesh.ts";
 /** A press picks a dummy where he is drawn: the triangles his slot draws, skinned from his part poses, not his rest shape carried by his torso. */
 
 const FOREARM = 5;
-/** The right forearm's elbow (the joint the raised arm turns about) and the end of the forearm where the hand hangs, standing. */
+/** The right forearm's elbow (the joint the raised arm turns about) and the middle of the hand, standing. */
 const ELBOW = new THREE.Vector3(0.24, 1.07, 0);
-const HAND_STANDING = new THREE.Vector3(0.24, 0.8, 0.03);
+const HAND_STANDING = new THREE.Vector3(0.24, 0.72, 0);
 const QUARTER = Math.PI / 2;
 
 /** Slot 0 standing at rest, the forearm `raise` rad forward about the elbow. */

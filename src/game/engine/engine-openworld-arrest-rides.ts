@@ -54,16 +54,17 @@ export class ArrestRides {
 
   finishRide(): void {}
 
-  /** Once a frame on a client, with the law's own crowd second `seconds`: the host's words of the cars that come, are boarded and left that it has reached and not yet handled. A car this peer lacks, or an arrest its law is not leading (a player's by `playerSubject` included), moves nobody. */
+  /** Once a frame on a client, with the law's own crowd second `seconds`: the host's words of the cars that come, are boarded, crash and are left, by the door or in a break, that it has reached and not yet handled. A car this peer lacks, or an arrest its law is not leading (a player's by `playerSubject` included), moves nobody. */
   hear(log: Float64Array, arrests: Arrests, seconds: number): void {
     let sameSecond = 0;
-    for (let at = 0; at + 2 * EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
+    for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       const kind = log[at]!;
       const when = log[at + 2]!;
-      if ((kind !== EVENT_KIND.arrestCar && kind !== EVENT_KIND.arrestRide && kind !== EVENT_KIND.arrestAlight) || log[at + EVENT_TRIPLE] !== kind || log[at + EVENT_TRIPLE + 2] !== when) continue;
+      const namesCar = kind === EVENT_KIND.arrestCar || kind === EVENT_KIND.arrestRide || kind === EVENT_KIND.arrestAlight || kind === EVENT_KIND.arrestWreck;
+      if (kind !== EVENT_KIND.brokeOut && (!namesCar || log[at + EVENT_TRIPLE] !== kind || log[at + EVENT_TRIPLE + 2] !== when)) continue;
       const resident = log[at + 1]!;
-      const car = log[at + EVENT_TRIPLE + 1]!;
-      at += EVENT_TRIPLE;
+      const car = namesCar ? log[at + EVENT_TRIPLE + 1]! : -1;
+      if (namesCar) at += EVENT_TRIPLE;
       if (when < this.newestSeconds) continue;
       if (when > seconds) return;
       if (when > this.newestSeconds) {
@@ -76,6 +77,8 @@ export class ArrestRides {
       this.handledAtNewest = sameSecond;
       if (kind === EVENT_KIND.arrestCar) arrests.carHeard(resident, car, when, seconds);
       else if (kind === EVENT_KIND.arrestRide) arrests.rideHeard(resident, car, when, seconds);
+      else if (kind === EVENT_KIND.arrestWreck) arrests.wreckHeard(resident, when);
+      else if (kind === EVENT_KIND.brokeOut) arrests.breakHeard(resident, when);
       else arrests.alight(car, when);
     }
   }

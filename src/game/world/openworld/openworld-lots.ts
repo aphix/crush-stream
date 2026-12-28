@@ -2,7 +2,7 @@ import { PREFAB, SURFACE } from "../constants.ts";
 import { OPEN_SIDE } from "./facade-windows.ts";
 import { buildingHeight, MAX_STOREYS, MIN_STOREYS, type InteriorPlan } from "./interior-kinds.ts";
 import { GRAVE_PATH_HALF } from "./graveyard.ts";
-import { interiorDoor, interiorSpots, planInterior, planKey } from "./interior-plan.ts";
+import { flatBeds, interiorDoor, interiorSpots, placeCells, planInterior, planKey } from "./interior-plan.ts";
 import { planBlocks } from "./openworld-blocks.ts";
 import { LAYOUT } from "./openworld-constants.ts";
 import { openWorldGeometry, type Area, type BlockPlan, type Building, type Dressing, type Geometry, type Link, type Lots, type LotPlan, type PathPlan, type Rect } from "./openworld-layout.ts";
@@ -24,11 +24,14 @@ import {
   PLACE_NAMES,
   SIDE_PLACES,
   STREETS_Z,
+  UNITS,
   VENUE_SPOTS,
   type Face,
   type Spot,
+  type Unit,
   type Venue,
 } from "./openworld-programme.ts";
+import { detCos, detSin } from "../../kernel/physics-core.js";
 import { homeDoorPoint } from "./openworld-facade-solids.ts";
 import { storeysOfFace } from "./openworld-storeys.ts";
 import { ROOF_KIT, roofsOf } from "./openworld-roofs.ts";
@@ -86,7 +89,8 @@ function furnished(layout: Layout, place: Place): Place {
     layout.plans.set(key, plan);
   }
   const { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom } = interiorSpots(standing, plan);
-  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}) };
+  const cells = placeCells(standing, plan);
+  return { ...standing, ...(seats.length > 0 ? { seats } : {}), ...(stoopSeats > 0 ? { stoopSeats } : {}), ...(beds !== null ? { beds } : {}), ...(counter !== null && standSpots !== null ? { counter, standSpots } : {}), ...(aisle !== null && standRoom !== null ? { aisle, standRoom } : {}), ...(cells === null ? {} : { cells }) };
 }
 
 /** `Place.openSides` when a side is open, else nothing (the field is absent on a building with neighbours on both sides). */
@@ -108,12 +112,14 @@ function layHome(layout: Layout, plan: BlockPlan, blockIndex: number, lot: LotPl
   const style = homeStyleOf(plan, lot);
   const centreZ = (lot.house.z0 + lot.house.z1) / 2;
   const named = NAMED_HOMES.find((home) => isBlock(home, plan) && home.face === lot.face && home.at === lot.index);
+  // The ell stands against the middle of the back wall, where the back door is: a house has the one or the other.
+  const ell = hasEll(plan, lot);
   layout.buildings.push({ x: lot.x, z: centreZ, yaw: lot.yaw, depth: geometry.houseDepth, width: lot.width, height: buildingHeight(storeys, false), style, enterable: true });
   layout.links.push({ place: layout.places.length, block: blockIndex, side: lot.face });
   layout.places.push(
-    furnished(layout, { kind: PLACE_KIND.home, name: named?.name ?? addressOf(plan, lot), doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)) }),
+    furnished(layout, { kind: PLACE_KIND.home, name: named?.name ?? addressOf(plan, lot), doorNode: -1, doorX: lot.x, doorZ: lot.frontZ, yaw: lot.yaw, x: lot.x, z: centreZ, width: lot.width, depth: geometry.houseDepth, storeys, style, sector: SECTOR.residential, interior: "rowhome", ...openSidesField(openSidesOf([lot], open)), ...(ell ? {} : { backDoor: true }) }),
   );
-  layEll(layout, plan, lot, storeys, style);
+  if (ell) layEll(layout, plan, lot, storeys, style);
 }
 
 /** Whether a lot is given a rear ell: a seeded share of the houses, none where a yard place (a named yard, the garden) stands behind it. */
@@ -125,7 +131,6 @@ function hasEll(plan: BlockPlan, lot: LotPlan): boolean {
 
 /** The rear ell of a house: a wing one storey lower (two at least), against its back wall on the side the seed picks, in the house's own style; a solid building with no place. */
 function layEll(layout: Layout, plan: BlockPlan, lot: LotPlan, storeys: number, style: string): void {
-  if (!hasEll(plan, lot)) return;
   const side = (plan.column * ELL_MIX.column + plan.row * ELL_MIX.row + lot.index * ELL_MIX.lot) % 2 === 0 ? 1 : -1;
   const backZ = lot.inward === 1 ? lot.house.z1 : lot.house.z0;
   layout.buildings.push({
@@ -288,6 +293,27 @@ function layBusStop(layout: Layout, plans: readonly BlockPlan[], geometry: Geome
   layout.places.push({ kind: PLACE_KIND.transit, name: BUS_STOP.name, doorNode: -1, doorX: lot.x, doorZ, yaw: lot.yaw, x: lot.x, z: doorZ, width: lot.width, depth: geometry.sidewalkFurniture, storeys: 0, style: NO_STYLE, sector: SECTOR.transit });
 }
 
+/** The flats, cellars and back rooms of the buildings laid so far, each a place with a street door of its own at the end of its building's front. */
+function layUnits(layout: Layout, plans: readonly BlockPlan[]): void {
+  for (const unit of UNITS) {
+    const spot = VENUE_SPOTS.find((candidate) => candidate.venue.name === unit.in)!;
+    const blockIndex = plans.findIndex((plan) => isBlock(spot, plan));
+    const lot = plans[blockIndex]!.lots.find((candidate) => candidate.face === spot.face && candidate.index === spot.at)!;
+    const host = layout.places.findIndex((place) => place.name === unit.in);
+    layout.links.push({ place: layout.places.length, block: blockIndex, side: spot.face });
+    layout.places.push(unitPlace(unit, layout.places[host]!, host, lot.frontZ, `${addressOf(plans[blockIndex]!, lot)} #${unit.level + 1}`));
+  }
+}
+
+function unitPlace(unit: Unit, building: Place, host: number, doorZ: number, address: string): Place {
+  const across = unit.door < 0 ? building.width / 2 + unit.door : unit.door - building.width / 2;
+  const { kind, level, sector, hours, name = address } = unit;
+  const { x, z, yaw, width, depth } = building;
+  const beds = kind === PLACE_KIND.home && building.interior !== undefined ? { beds: flatBeds(building, level) } : {};
+  // The fronts of a face stand on one line, and a building's yaw is a quarter turn: only the way along it moves the door.
+  return { kind, name, doorNode: -1, doorX: x + detSin(yaw) * across, doorZ: doorZ + detCos(yaw) * across, yaw, x, z, width, depth, storeys: 1, style: NO_STYLE, sector, host, level, ...beds, ...(hours === undefined ? {} : { hours }) };
+}
+
 /** The drawn-only city beyond the walls: a home on every lot, a corner market on every other block's north face. */
 function layBackdrop(layout: Layout, plan: BlockPlan, geometry: Geometry): void {
   const market = (plan.column + plan.row) % 2 === 0;
@@ -333,6 +359,7 @@ export function layOutLots(): Lots {
     layYards(layout, plan);
   }
   layBusStop(layout, plans.playable, geometry);
+  layUnits(layout, plans.playable);
   const backdropStart = layout.places.length;
   for (const plan of plans.backdrop) layBackdrop(layout, plan, geometry);
   const { plans: _plans, ...laid } = layout;

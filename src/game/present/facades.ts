@@ -52,8 +52,9 @@ export const FACADE = {
   warehouse: { roughness: 0.9, metalness: 0.1, tints: [0xffffff, 0xe8d8d0, 0xd8c8c0, 0xf0e0d0, 0xc8c0b8], mix: { city: 0, park: 0, desert: 0, dirt: 4, circuit: 2, none: 0 }, home: null, roofs: [1, 0, 0, 0, 4] },
   farm: { roughness: 0.92, metalness: 0.02, tints: [0xffffff, 0xf0d8d0, 0xe0c0a8, 0xd0b8a0, 0xb8c0c8], mix: { city: 0, park: 3, desert: 0, dirt: 2, circuit: 0, none: 0 }, home: null, roofs: [0, 1, 0, 0, 3] },
   rowhouse: { roughness: 0.8, metalness: 0.03, tints: PASTELS, mix: { city: 3, park: 1, desert: 0, dirt: 0, circuit: 0, none: 3 }, home: null, roofs: [2, 3, 3, 0, 0] },
-  rowbrick: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf3dccd, 0xe2c2ae, 0xf0d0b8, 0xd9b8a8], mix: NAMED_ONLY, home: null, roofs: [2, 1, 3, 0, 0] },
-  rowpainted: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf0f4ea, 0xe8ecf0, 0xf4e8e0], mix: NAMED_ONLY, home: null, roofs: [2, 1, 3, 0, 0] },
+  // One walks on these flat roofs: tar and slate, no tile.
+  rowbrick: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf3dccd, 0xe2c2ae, 0xf0d0b8, 0xd9b8a8], mix: NAMED_ONLY, home: null, roofs: [3, 0, 3, 0, 0] },
+  rowpainted: { roughness: 0.88, metalness: 0.02, tints: [0xffffff, 0xf0f4ea, 0xe8ecf0, 0xf4e8e0], mix: NAMED_ONLY, home: null, roofs: [3, 0, 3, 0, 0] },
   coffee: { roughness: 0.8, metalness: 0.05, tints: [0xffffff, 0xf6f2ea, 0xeef2f0], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
   bar: { roughness: 0.85, metalness: 0.05, tints: [0xffffff, 0xeeeeee, 0xf4eeee], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
   office: { roughness: 0.4, metalness: 0.2, tints: [0xffffff, 0xe6eef4, 0xf0f4f4], mix: NAMED_ONLY, home: null, roofs: [3, 0, 0, 0, 1] },
@@ -77,6 +78,8 @@ export const FACADE_LAYERS = layerData as Record<FacadeStyle, LayerSpec>;
 /** The layer of each region in a style's strips (the corner stones' layer exists only where the style has them), and the roof's marker. */
 export const LAYER = { cornice: 0, floor: 1, ground: 2, quoin: 3 } as const;
 export const ROOF_LAYER = -1;
+/** A region's `metres` of the piece of a rowhome's back wall that stands in the back door's way: drawn as any wall, but not on a house whose back door is open (`FACADE_BACK_AT`). */
+export const BACK_DOORWAY = -1;
 
 /** World metres one roof tile spans on a roof slab (`facade-mesh.ts` lays the slab's top in them). */
 export const ROOF_TILE_M = 2.4;
@@ -115,14 +118,24 @@ export const FACADE_DARK_MAX = 16;
 const DARK_SLOT_FLOATS = 2;
 export const FACADE_DARK_AT = { value: new Float32Array(DARK_SLOT_FLOATS * FACADE_DARK_MAX).fill(OPEN_AT_NOWHERE) };
 
+/** The houses whose back door stands open: their piece of wall in that doorway (`BACK_DOORWAY`) is not drawn. Up to `FACADE_BACK_MAX` positions (x, z, as the open list's), the unused ones far away; one array both home styles' materials share. */
+export const FACADE_BACK_MAX = 8;
+export const FACADE_BACK_AT = { value: new Float32Array(DARK_SLOT_FLOATS * FACADE_BACK_MAX).fill(OPEN_AT_NOWHERE) };
+
+/** `slots`, a list of x, z pairs, holds the first `count` of `at` (as many as it has room for), the rest far away. */
+function listPositions(slots: Float32Array, at: ArrayLike<number>, count: number): void {
+  const used = DARK_SLOT_FLOATS * count;
+  for (let float = 0; float < slots.length; float++) slots[float] = float < used ? at[float]! : OPEN_AT_NOWHERE;
+}
+
 /** The shops at `at` (x, z pairs; at most `FACADE_DARK_MAX` of them) are shut: their ground band's windows do not light. */
 export function setDarkFacades(at: ArrayLike<number>, count: number): void {
-  const slots = FACADE_DARK_AT.value;
-  const used = Math.min(count, FACADE_DARK_MAX);
-  for (let slot = 0; slot < FACADE_DARK_MAX; slot++) {
-    slots[DARK_SLOT_FLOATS * slot] = slot < used ? at[DARK_SLOT_FLOATS * slot]! : OPEN_AT_NOWHERE;
-    slots[DARK_SLOT_FLOATS * slot + 1] = slot < used ? at[DARK_SLOT_FLOATS * slot + 1]! : OPEN_AT_NOWHERE;
-  }
+  listPositions(FACADE_DARK_AT.value, at, count);
+}
+
+/** The back doors of the houses at `at` (x, z pairs; at most `FACADE_BACK_MAX` of them) stand open. */
+export function setOpenBackDoors(at: ArrayLike<number>, count: number): void {
+  listPositions(FACADE_BACK_AT.value, at, count);
 }
 
 /** The windows of the buildings at `at` (x, z, openness triples; at most `FACADE_OPEN_MAX` of them) are seen through that far; every other building's stay painted. */
@@ -355,6 +368,15 @@ vFacadeOpen = 0.0;
 #ifdef USE_INSTANCING
 ${facadeOpenLoop("vFacadeOpen", "instanceMatrix[3].xz")}
 #endif`;
+/** A home style's piece of wall in the back doorway shrinks to a point on an instance whose back door is open: no pixel of it is left, and no other wall is touched. */
+const FACADE_BACK_VERTEX = /* glsl */ `
+uniform vec2 facadeBackAt[${FACADE_BACK_MAX}];`;
+const FACADE_BACK_SEED = /* glsl */ `
+#ifdef USE_INSTANCING
+if (${SURFACE_REGION_ATTRIBUTE}.z < -0.5) {
+  for (int i = 0; i < ${FACADE_BACK_MAX}; i++) if (distance(instanceMatrix[3].xz, facadeBackAt[i]) < ${OPEN_AT_RADIUS}) transformed = vec3(0.0);
+}
+#endif`;
 /** A style whose shops may be shut: the instance is told whether its building is on the list of shut shops, and which share of its windows its household lights (`facade-homes.ts`). */
 const FACADE_DARK_VERTEX = /* glsl */ `
 uniform vec2 facadeDarkAt[${FACADE_DARK_MAX}];
@@ -546,14 +568,15 @@ function patchFacade(shader: THREE.WebGLProgramParametersWithUniforms, own: Styl
     shader.uniforms.facadeRoughnessMix = own.roughnessMix;
   }
   if (extras.open) shader.uniforms.facadeOpenAt = FACADE_OPEN_AT;
+  if (extras.roomsAbove) shader.uniforms.facadeBackAt = FACADE_BACK_AT;
   if (extras.dark) {
     shader.uniforms.facadeDarkAt = FACADE_DARK_AT;
     shader.uniforms.facadeHomes = FACADE_HOMES;
     shader.uniforms.facadeHomesFrame = FACADE_HOMES_FRAME;
   }
   shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", `#include <common>${FACADE_VERTEX}${extras.open ? FACADE_OPEN_VERTEX : ""}${extras.dark ? FACADE_DARK_VERTEX : ""}`)
-    .replace("#include <begin_vertex>", `#include <begin_vertex>${FACADE_SEED}${extras.open ? FACADE_OPEN_SEED : ""}${extras.dark ? FACADE_DARK_SEED : ""}`);
+    .replace("#include <common>", `#include <common>${FACADE_VERTEX}${extras.open ? FACADE_OPEN_VERTEX : ""}${extras.roomsAbove ? FACADE_BACK_VERTEX : ""}${extras.dark ? FACADE_DARK_VERTEX : ""}`)
+    .replace("#include <begin_vertex>", `#include <begin_vertex>${FACADE_SEED}${extras.open ? FACADE_OPEN_SEED : ""}${extras.roomsAbove ? FACADE_BACK_SEED : ""}${extras.dark ? FACADE_DARK_SEED : ""}`);
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `#include <common>${FACADE_FRAGMENT}${facadeExtraUniforms(extras)}`)
     .replace("#include <normalmap_pars_fragment>", `#include <normalmap_pars_fragment>${facadeNormalPars(extras)}`)

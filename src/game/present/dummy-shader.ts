@@ -391,6 +391,17 @@ if (vPrint.w > 0.0) {
   } else diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a * vPrint.w);
 }`;
 
+/** Splashes of paint on an artist's clothes: a grid of 6 cm cells over the resting body, a blot of its own colour and place in about half of them. */
+const PAINT_FRAGMENT = /* glsl */ `
+if ((vDollWord & ${MARK.paint}) != 0 && dollSkin < 0.5 && dollP.y < 1.4) {
+  vec2 paintAt = vec2(dollP.x + 0.4 * dollP.z, dollP.y) * 16.0;
+  vec2 paintCell = floor(paintAt);
+  vec3 paintDraw = fract(sin(vec3(dot(paintCell, vec2(127.1, 311.7)), dot(paintCell, vec2(269.5, 183.3)), dot(paintCell, vec2(419.2, 371.9)))) * 43758.5453);
+  float paintBlot = 1.0 - smoothstep(0.3 * paintDraw.z, 0.3 * paintDraw.z + 0.06, distance(fract(paintAt), 0.3 + 0.4 * paintDraw.xy));
+  vec3 paintColour = 0.5 + 0.5 * cos(6.2832 * (paintDraw.x + vec3(0.0, 0.33, 0.67)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, paintColour * paintColour, paintBlot * step(0.45, paintDraw.z));
+}`;
+
 /** 1 on the tiers that draw the skin's subsurface look (high, ultra), 0 elsewhere: the one switch every dummy material shares (a uniform, so no program changes). */
 export const SKIN_SSS = { value: 0 };
 
@@ -530,7 +541,7 @@ transformed = dollP;`,
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${MATERIAL_STRENGTH_GLSL}\n${DOLL_FRAGMENT_COMMON}`)
         .replace("#include <clipping_planes_fragment>", "if (vDollSlot == uViewHidden && vDollHidden > 0.5) discard;\n#include <clipping_planes_fragment>")
-        .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PRINT_FRAGMENT}\n${HAIRLINE_FRAGMENT}\nif (dollPick == ${PICK.BARE}) {${WRAP_FRAGMENT}}\n${SKIN_FRAGMENT}`)
+        .replace("#include <map_fragment>", `#include <map_fragment>\n${CLOTH_FRAGMENT}\n${PAINT_FRAGMENT}\n${PRINT_FRAGMENT}\n${HAIRLINE_FRAGMENT}\nif (dollPick == ${PICK.BARE}) {${WRAP_FRAGMENT}}\n${SKIN_FRAGMENT}`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = dollRoughness;")
         .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = dollMetalness;")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = dollBump(-vViewPosition, normal, vec2(dFdx(dollHeight), dFdy(dollHeight)), faceDirection);")

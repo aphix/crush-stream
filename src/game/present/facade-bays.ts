@@ -31,8 +31,9 @@ export const HOUSE_ACCENTS: readonly HouseAccent[] = [
   { name: "tan", panel: 0xb08a5c, cornice: 0x4b4b50 },
 ];
 
-/** The steps' tints (sRGB) over the marble cell: marble in slightly different whites from house to house, and a sandstone and a brownstone for the houses that have them. */
+/** The steps' tints (sRGB) over the marble cell: marble in slightly different whites from house to house, and a sandstone and a brownstone for the houses that have them; the back door's are poured concrete. */
 const MARBLE_TINTS = [0xffffff, 0xeeeae0, 0xdcd9d2, 0xc9b49c, 0xa98f7a] as const;
+const BACK_STEPS_TINT = 0xa5a39c;
 
 /** The facade styles whose door has an arched fanlight in white surround (the Federal house); any other has a flat surround. */
 const ARCHED_DOOR_STYLES: readonly string[] = [BRICK_STYLE];
@@ -122,8 +123,8 @@ function makeRailMaterial(textures: KitTextures): THREE.MeshStandardMaterial {
 /** Where one instance of a kit mesh stands against a house: across the lot (u), up from the ground (or the roof, for a roof piece), and its scale (1: the geometry as built). */
 type Placement = { across: number; up: number; width: number; height: number; depth: number };
 
-/** One instanced mesh of the kit: its geometry and material, the placements each house gives it (none: the house has none) and its per-instance colour (none: the mesh has no colours). */
-type KitKind = { name: string; geometry: THREE.BufferGeometry; material: THREE.Material; placements: (frontage: Frontage) => readonly Placement[]; colourOf: ((frontage: Frontage) => number) | null };
+/** One instanced mesh of the kit: its geometry and material, the placements each house gives it (none: the house has none), its per-instance colour (none: the mesh has no colours) and the colour of the one that stands at each back door (absent: none does). */
+type KitKind = { name: string; geometry: THREE.BufferGeometry; material: THREE.Material; placements: (frontage: Frontage) => readonly Placement[]; colourOf: ((frontage: Frontage) => number) | null; atBackDoors?: number };
 
 /** The share (of 100) of houses with an air-conditioning unit, from its own bits of the house's variant. */
 const AIRCON_SHARE = 40;
@@ -194,7 +195,7 @@ function kitKinds(textures: { kit: THREE.Material; rail: THREE.Material }): read
   };
   return [
     ...bayKinds(textures.kit),
-    { name: "stoop", geometry: buildStoopGeometry(), material: textures.kit, placements: everyHouse, colourOf: (frontage) => MARBLE_TINTS[frontage.variant % MARBLE_TINTS.length]! },
+    { name: "stoop", geometry: buildStoopGeometry(), material: textures.kit, placements: everyHouse, colourOf: (frontage) => MARBLE_TINTS[frontage.variant % MARBLE_TINTS.length]!, atBackDoors: BACK_STEPS_TINT },
     { name: "railing", geometry: buildRailingGeometry(), material: textures.rail, placements: everyHouse, colourOf: null },
     { name: "surround", geometry: buildSurroundGeometry(), material: textures.kit, placements: (frontage) => (ARCHED_DOOR_STYLES.includes(frontage.style) ? [] : [IN_PLACE]), colourOf: () => WHITE },
     { name: "fanlight", geometry: buildFanlightGeometry(), material: textures.kit, placements: (frontage) => (ARCHED_DOOR_STYLES.includes(frontage.style) ? [IN_PLACE] : []), colourOf: () => WHITE },
@@ -238,24 +239,26 @@ export class FacadeBays {
   private readonly kitMaterial = makeKitMaterial(this.textures);
   private readonly railMaterial = makeRailMaterial(this.textures);
 
-  constructor(frontages: readonly Frontage[]) {
+  /** `backs`: the back doors (`backFrontages`), which have the stoop's steps too. */
+  constructor(frontages: readonly Frontage[], backs: readonly Frontage[] = []) {
     const matrix = new THREE.Matrix4();
     const local = new THREE.Matrix4();
     const scale = new THREE.Vector3();
     const position = new THREE.Vector3();
     const colour = new THREE.Color();
     let triangles = 0;
-    for (const { name, geometry, material, placements, colourOf } of kitKinds({ kit: this.kitMaterial, rail: this.railMaterial })) {
-      const stood = frontages.flatMap((frontage) => placements(frontage).map((placement) => ({ frontage, placement })));
+    for (const { name, geometry, material, placements, colourOf, atBackDoors } of kitKinds({ kit: this.kitMaterial, rail: this.railMaterial })) {
+      const stood = frontages.flatMap((frontage) => placements(frontage).map((placement) => ({ frontage, placement, tint: colourOf?.(frontage) })));
+      if (atBackDoors !== undefined) stood.push(...backs.map((frontage) => ({ frontage, placement: IN_PLACE, tint: atBackDoors })));
       const mesh = new THREE.InstancedMesh(geometry, material, stood.length);
       mesh.name = `facade-${name}`;
       mesh.receiveShadow = true;
-      for (const [at, { frontage, placement }] of stood.entries()) {
+      for (const [at, { frontage, placement, tint }] of stood.entries()) {
         // The kit's x is the lot's u negated, and its z is out of the facade.
         local.compose(position.set(-placement.across, placement.up, 0), IDENTITY_TURN, scale.set(placement.width, placement.height, placement.depth));
         matrix.makeRotationY(frontage.yaw + Math.PI / 2).setPosition(frontage.x, 0, frontage.z).multiply(local);
         mesh.setMatrixAt(at, matrix);
-        if (colourOf !== null) mesh.setColorAt(at, colour.setHex(colourOf(frontage)));
+        if (tint !== undefined) mesh.setColorAt(at, colour.setHex(tint));
       }
       mesh.computeBoundingSphere();
       this.group.add(mesh);

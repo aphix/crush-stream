@@ -3,6 +3,7 @@ import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import {
   FLAG,
+  JAIL_TICKS,
   NEED,
   HOURS_PER_GAME_DAY,
   NEED_COUNT,
@@ -128,14 +129,19 @@ function stayOf(state: CityState, resident: number): Hour {
 }
 
 function isDrinkingStay(purpose: number): boolean {
-  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut;
+  return purpose === PURPOSE.drink || purpose === PURPOSE.partyGuest || purpose === PURPOSE.okaforParty || purpose === PURPOSE.nightOut || purpose === PURPOSE.clubNight;
 }
+
+/** Whoever has been in custody for `JAIL_TICKS` has slept and eaten there: her needs are at most these. */
+const CELL_NEEDS = [0.3, 0.35, 0.5, 0.7, 0.6, 0.4] as const;
 
 /** Her needs at `tick` into `out`: her stay eases them as its kind of place does, and as an eatery does when she is there for a meal, at home or in a bar. */
 export function workOutNeeds(state: CityState, resident: number, tick: number, out = state.scratchNeeds): void {
   const purpose = intAt(state, resident, RESIDENT_INT.legPurpose);
-  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
+  const kind = purpose === NEED.food || purpose === PURPOSE.mealOut ? PLACE_KIND.food : purpose === PURPOSE.sleepRough ? PLACE_KIND.home : state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
   evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, out);
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) === 0 || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < JAIL_TICKS) return;
+  for (let need = 0; need < NEED_COUNT; need++) out[need] = Math.min(out[need]!, CELL_NEEDS[need]!);
 }
 
 /** The needs last worked out into `state.scratchNeeds` are `resident`'s from the leg or stay being written on. */
@@ -197,12 +203,12 @@ function petIsBy(state: CityState, resident: number, tick: number): boolean {
   return false;
 }
 
-/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. */
+/** How much an hour of the need that presses hardest and of an empty purse wear on her at `tick`; work is no need to those without any, and wears on the others while they are at it. In custody no need wears: she is fed and sleeps. */
 function wearPerHour(state: CityState, resident: number, tick: number): number {
   workOutNeeds(state, resident, tick, needsNow);
   needsNow[NEED.work] = 0;
   const pressing = topNeed(needsNow, NEED_WEARS_FROM);
-  const worry = pressing < 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
+  const worry = pressing < 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 ? 0 : (NEED_WEAR_PER_HOUR * (needsNow[pressing]! - NEED_WEARS_FROM)) / (1 - NEED_WEARS_FROM);
   return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.broke) === 0 ? worry : worry + BROKE_WEAR_PER_HOUR;
 }
 
@@ -274,6 +280,8 @@ export function settleBody(state: CityState, resident: number, tick: number): vo
   state.floats[floatBase + RESIDENT_FLOAT.drunk] = drunk;
   state.floats[floatBase + RESIDENT_FLOAT.stress] = stress;
   state.ints[base + RESIDENT_INT.bodyTick] = tick;
+  // Also when nothing comes of what she was worked out for: she finds no way there, say.
+  markDirty(state, resident);
 }
 
 /** What drink takes off the rest of the stay `resident`, `age` years old, is at by the row just written, when it is at home. */

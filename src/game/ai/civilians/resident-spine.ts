@@ -47,6 +47,8 @@ export const CRIME_KINDS = {
   theft: { about: "lifting from a shop" },
   mugging: { about: "robbing someone in the street" },
   breakIn: { about: "breaking into a parked car" },
+  // Tenants
+  gambling: { about: "playing cards for money when the police come" },
 } as const satisfies Readonly<Record<string, Row>>;
 
 const C = codesOf(CRIME_KINDS);
@@ -63,6 +65,7 @@ const CANDIDATE: Launch = ["ai/civilians/civilian-plan.ts#candidateFor"];
 const TABLE: Launch = ["ai/civilians/society-table.ts#considerInteractions"];
 const DUTY = "ai/civilians/society-duties.ts#";
 const OUTINGS = "ai/civilians/society-outings.ts#";
+const TENANTS = "ai/civilians/society-tenants.ts#";
 
 /** The needs: purposes 0-5, chosen by utility from the need levels; `urge` is the mood code while the need is pressing. */
 export const NEEDS = {
@@ -122,6 +125,22 @@ export const PURPOSES = {
   // IdleLife
   walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#takeOut"] },
   seekStray: { about: "goes to feed the stray dog that is getting to know her", label: "looking for a stray dog", log: "went to feed a stray dog by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#goToStray"] },
+  // Tenants
+  clubQueue: { about: "waits at the club's door to be let in", label: "the club", log: "queued at the door of", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  clubNight: { about: "dances the night away at the club", label: "a night at the club", log: "went in to dance at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${TENANTS}goInside`] },
+  knock: { about: "knocks at the card room's door", label: "a knock at a door", log: "knocked at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  cards: { about: "plays cards for money", label: "a card game", log: "went in to play cards at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: [`${TENANTS}goInside`] },
+  redLamp: { about: "goes in at the red lamp door", label: "a private visit", log: "went in at", mood: NO_MOOD, outdoor: false, drive: false, crime: C.none, launch: TABLE },
+  keepDoor: { about: "keeps the door of a place at night, a job", label: "keeping the door", log: "kept the door of", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: [`${TENANTS}tendDoors`] },
+  artShow: { about: "looks at an artist's show", label: "an artist's show", log: "went to see the show at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: TABLE },
+  gamerNight: { about: "plays games at a friend's half the night", label: "a night of games", log: "went to play games at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${OUTINGS}setOut`] },
+  sleepRough: { about: "someone with no home sleeps in a doorway", label: "a place to sleep", log: "slept rough outside", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  bottles: { about: "someone with no home collects cans and bottles", label: "looking for bottles", log: "looked for bottles by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  askChange: { about: "someone with no home asks passers-by for change", label: "asking for change", log: "asked for change outside", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  // CityServices
+  leftovers: { about: "someone with no home waits for what a kitchen has left", label: "something to eat", log: "waited for the leftovers at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  binFood: { about: "someone with no home looks for food in a bin", label: "looking in a bin for food", log: "looked in the bin by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  sentAway: { about: "put on the bus to the regional jail", label: "the bus to the regional jail", log: "was taken to the bus at", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#decideResident"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -251,6 +270,9 @@ export const EVENT_KINDS = {
   chaseStep: { about: "how far the police go after a player now", remark: null, brain: [] },
   // IdleLife
   handFed: { about: "a stray eats out of a player's hand", remark: null, brain: ["ai/civilians/society-dogs.ts#eatFromPlayer"] },
+  // Hands
+  arrestWreck: { about: "the patrol car with an arrested resident in it has crashed and stands", remark: null, brain: [] },
+  brokeOut: { about: "someone arrested climbed out of a crashed patrol car and ran", remark: "the break from the police car", brain: [`${CHASE}applyBrokeOut`] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -352,10 +374,34 @@ export const LOG_EVENTS = {
   fedStray: { about: "fed a stray dog", mood: M.happy, stress: -0.05 },
   tookInDog: { about: "took a stray dog home for good", mood: M.happy, stress: -0.2 },
   tookOverDog: { about: "looks after the dog somebody of the household left behind", mood: M.busy },
+  // Tenants
+  turnedAway: { about: "was not let in at a door", mood: M.annoyed, stress: 0.03 },
+  wonCards: { about: "won money at cards", mood: M.proud, stress: -0.1 },
+  lostCards: { about: "lost money at cards", mood: M.sad, stress: 0.1 },
+  raided: { about: "ran when the police came to a card game", mood: M.afraid, stress: 0.2 },
+  lostHome: { about: "lost the home for want of rent", mood: M.sad, stress: 0.3 },
+  foundHome: { about: "has a home again", mood: M.proud, stress: -0.4 },
+  gotChange: { about: "was given some change", mood: M.happy, stress: -0.03 },
+  gaveChange: { about: "gave someone in the street some change", mood: M.happy, stress: -0.03 },
+  upAllNight: { about: "played games half the night", mood: M.exhausted, stress: -0.05 },
+  // CityServices
+  backWithParent: { about: "a child whose parent was let out is home again", mood: M.happy, stress: -0.3 },
+  sackedAway: { about: "lost the job for not turning up while held", mood: M.sad, stress: 0.3 },
+  keptJob: { about: "still has the job after days in a cell", mood: M.happy, stress: -0.15 },
+  letGo: { about: "had to let somebody go who did not turn up", mood: M.busy, stress: 0.03 },
+  rentWarning: { about: "had no rent and got a warning", mood: M.worried, stress: 0.15 },
+  tookIn: { about: "took somebody in who had lost her home", mood: M.proud },
+  gotLeftovers: { about: "was given what a kitchen had left", mood: M.happy, stress: -0.1 },
+  gaveLeftovers: { about: "gave somebody what the kitchen had left", mood: M.happy, stress: -0.03 },
+  ateFromBin: { about: "ate out of a bin", mood: M.sad, stress: 0.05 },
+  sentAway: { about: "was sent to the regional jail", mood: M.sad, stress: 0.2 },
+  cameBack: { about: "came back from the regional jail", mood: M.happy, stress: -0.2 },
+  // Hands
+  brokeOut: { about: "climbed out of a crashed police car and ran", mood: M.worried, stress: 0.3 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
-/** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen. */
-type VenueRow = Row & { readonly hours: readonly [number, number] | null; readonly seated: boolean; readonly counter: boolean; readonly meals?: readonly [number, number] };
+/** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */
+type VenueRow = Row & { readonly hours: readonly [number, number] | null; readonly seated: boolean; readonly counter: boolean; readonly meals?: readonly [number, number]; readonly adults?: true };
 
 export const VENUES = {
   other: { about: "anywhere else", hours: null, seated: false, counter: false },
@@ -371,6 +417,11 @@ export const VENUES = {
   // LifeCycle
   school: { about: "the school, its pupils at their desks", hours: [9, 15], seated: true, counter: false },
   graveyard: { about: "the graveyard", hours: null, seated: false, counter: false },
+  // Tenants
+  studio: { about: "an artist's studio", hours: [11, 23], seated: false, counter: false },
+  club: { about: "a club in a cellar", hours: [21, 4], seated: false, counter: false, adults: true },
+  cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: false, counter: false, adults: true },
+  redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: false, counter: false, adults: true },
 } as const satisfies Readonly<Record<string, VenueRow>>;
 
 /** Where on a place a feed sign stands; a spot holds one sign, the newest. */
@@ -388,6 +439,9 @@ export const SIGN_SPOTS = {
   yard: { about: "the bed at the foot of the front" },
   front: { about: "on the sidewalk against the front" },
   kerb: { about: "at the kerb" },
+  // Tenants
+  upper: { about: "in the middle window of the place's own floor" },
+  entrance: { about: "the street door itself, of a place in another's building" },
 } as const satisfies Readonly<Record<string, Row>>;
 
 export const SIGN_SPOT = codesOf(SIGN_SPOTS);
@@ -448,4 +502,20 @@ export const SIGNS = {
   toolbox: { about: "a car being mended in the street", words: "a toolbox and tyres at the kerb", spot: SIGN_SPOT.kerb, hours: 5, by: null, call: SIGN_CALL.none },
   blinds: { about: "somebody inside who does not want to be seen", words: "the blinds are down", spot: SIGN_SPOT.window, hours: 6, by: null, call: SIGN_CALL.none },
   tippedBin: { about: "what the cats and the dog left of a bin", words: "a bin knocked over", spot: SIGN_SPOT.kerb, hours: 6, by: null, call: SIGN_CALL.none },
+  // Tenants
+  flatDoor: { about: "the street door of the flats over a shop", words: "a street door with bells", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
+  steelDoor: { about: "a door that says nothing", words: "a steel door with a peephole", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
+  clubSign: { about: "the club's neon while it is open", words: "neon over a stair down, and a thud of bass", spot: SIGN_SPOT.line, hours: 0, by: [21, 4], call: SIGN_CALL.none },
+  rope: { about: "the rope the club's queue stands along", words: "a rope for the queue", spot: SIGN_SPOT.front, hours: 0, by: [21, 4], call: SIGN_CALL.none },
+  redLamp: { about: "a red lamp over a door", words: "a red lamp over the door", spot: SIGN_SPOT.line, hours: 0, by: [19, 3], call: SIGN_CALL.none },
+  shelterBoard: { about: "the shelter's board", words: "a board: A BED AND SOUP", spot: SIGN_SPOT.wall, hours: 0, by: null, call: SIGN_CALL.none },
+  studioDark: { about: "the studio's big window with nobody in", words: "a big studio window", spot: SIGN_SPOT.upper, hours: 0, by: null, call: SIGN_CALL.none },
+  studioLit: { about: "the studio's big window, somebody at work", words: "the big studio window is lit", spot: SIGN_SPOT.upper, hours: 0, by: null, call: SIGN_CALL.none },
+  openStudio: { about: "an artist's show tonight", words: "a board outside: OPEN STUDIO TONIGHT", spot: SIGN_SPOT.front, hours: 6, by: null, call: SIGN_CALL.none },
+  blueFlicker: { about: "a night of games", words: "a blue flicker in the window", spot: SIGN_SPOT.upper, hours: 14, by: [17, 7], call: SIGN_CALL.none },
+  pizzaBoxes: { about: "what a night of games ate", words: "pizza boxes by the door", spot: SIGN_SPOT.steps, hours: 14, by: null, call: SIGN_CALL.none },
+  bedroll: { about: "somebody sleeps in the doorway", words: "cardboard and a blanket in the doorway", spot: SIGN_SPOT.front, hours: 8, by: null, call: SIGN_CALL.none },
+  crate: { about: "somebody asks passers-by for change", words: "a crate, a blanket and a paper cup", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },
+  // CityServices
+  rentDue: { about: "a household behind with the rent", words: "a notice on the door: THE RENT IS LATE", spot: SIGN_SPOT.door, hours: 168, by: null, call: SIGN_CALL.none },
 } as const satisfies Readonly<Record<string, SignRow>>;

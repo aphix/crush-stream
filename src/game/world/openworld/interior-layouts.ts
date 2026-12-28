@@ -1,4 +1,5 @@
 import { flightHead, type Draft } from "./interior-draft.ts";
+import { CELL_ROW, cellWidth, cotAcross, cotDeep } from "./openworld-cells.ts";
 import { FURNISHING, OPENING, PARTITION, TURN, type Opening, type Rect, type Stairs } from "./interior-kinds.ts";
 import { LADDER, ROOF_KIT } from "./openworld-roofs.ts";
 
@@ -292,12 +293,14 @@ const MEETING_SEAT_TO_TABLE = 0.85;
 /** The office's desks by row: the back row keeps right of the service stair's strip along the left wall. */
 const OFFICE_FRONT_DESKS = [-4.2, -1.4, 1.4, 4.2] as const;
 const OFFICE_BACK_DESKS = [-3.2, -0.8, 1.6, 4] as const;
+/** The police station's back row leaves its left end free: the way from the street door to the cells passes the stair there. */
+const STATION_BACK_DESKS = [-1.4, 1.4, 4.2] as const;
 
 /** The office's ceiling lamps over its open floor: this many rows by this many columns. */
 const OFFICE_LAMP_GRID = 3;
 
-/** Lobby with a reception desk and waiting seats, an open plan of eight desks, a glazed-in meeting room and a pantry. */
-export function layoutOffice(d: Draft): void {
+/** The reception, the lamps, the service stairs and two rows of desks: the front of an office and of the police station. */
+function layoutDeskRoom(d: Draft, backDeep: number, backDesks: readonly number[]): ServiceStair {
   d.put("counter", 0, 3.4, 0, toStreet, { width: 3.6, serves: true });
   d.put("deskChair", 0, 4.4, 0, toStreet);
   d.put("screen", 0, 3.4, 0, toStreet, { lift: 1.1 });
@@ -308,14 +311,48 @@ export function layoutOffice(d: Draft): void {
   for (let row = 0; row < OFFICE_LAMP_GRID; row++) {
     for (let column = 0; column < OFFICE_LAMP_GRID; column++) d.lamp(0, d.front + ((row + 0.5) * (12.1 - d.front)) / OFFICE_LAMP_GRID, -d.half + ((column + 0.5) * 2 * d.half) / OFFICE_LAMP_GRID);
   }
-  for (const across of [-2.7, 3.4]) d.lamp(0, (12.1 + d.back) / 2, across);
   const stair = serviceStair(d, -1);
-  for (const [row, deep] of [7.4, 10].entries()) {
-    for (const across of row === 0 ? OFFICE_FRONT_DESKS : OFFICE_BACK_DESKS) {
+  for (const [row, deep] of [7.4, backDeep].entries()) {
+    for (const across of row === 0 ? OFFICE_FRONT_DESKS : backDesks) {
       d.put("desk", 0, deep, across, toBack);
       d.put("deskChair", 0, deep - 0.75, across, toBack);
     }
   }
+  return stair;
+}
+
+/** The police station: the desks stand in two rows with a way between them to the holding cells along the back, and the officers' flats are over it. */
+export function layoutStation(d: Draft): void {
+  const stair = layoutDeskRoom(d, 9.4, STATION_BACK_DESKS);
+  layoutCells(d);
+  layoutFlats(d, stair);
+}
+
+/** The holding cells: a wall on either side, bars to the room with a doorway in their middle, a cot along each wall, a toilet between their heads and a lamp. */
+function layoutCells(d: Draft): void {
+  const { count, front, from, doorWidth, doorTop } = CELL_ROW;
+  const width = cellWidth(d.half);
+  const ceiling = d.ceilingOf(0) - d.floors[0]!;
+  const side = (width - doorWidth) / 2;
+  for (let cell = 0; cell < count; cell++) {
+    const middle = from + (cell + 0.5) * width;
+    d.spineWall(0, middle - width / 2, front, d.back);
+    d.put("bars", 0, front, middle, toStreet, { width: doorWidth, height: ceiling - doorTop, lift: doorTop });
+    for (const end of [-1, 1] as const) {
+      // The bars end at the face of the wall they meet: half its thickness short, but for the last cell's far one, which is the room's own.
+      const run = end === 1 && cell === count - 1 ? side : side - PARTITION / 2;
+      d.put("bars", 0, front, middle + (end * (doorWidth + run)) / 2, toStreet, { width: run, height: ceiling });
+      d.put("cot", 0, cotDeep(d.back), middle + end * cotAcross(d.half), end === 1 ? toLeft : toRight);
+    }
+    d.put("toilet", 0, d.back - FURNISHING.toilet.depth / 2, middle, toStreet);
+    d.lamp(0, (front + d.back) / 2, middle);
+  }
+}
+
+/** Lobby with a reception desk and waiting seats, an open plan of eight desks, a glazed-in meeting room and a pantry. */
+export function layoutOffice(d: Draft): void {
+  const stair = layoutDeskRoom(d, 10, OFFICE_BACK_DESKS);
+  for (const across of [-2.7, 3.4]) d.lamp(0, (12.1 + d.back) / 2, across);
   d.crossWall(0, 12.1, stair.innerEdge, -1.2, [doorway(-1.8)]);
   d.spineWall(0, -1.2, 12.1, d.back);
   const farChairs = d.back - FURNISHING.chair.depth / 2 - MEETING_GAP;

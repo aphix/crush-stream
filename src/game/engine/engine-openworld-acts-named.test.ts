@@ -41,6 +41,7 @@ function rig() {
       hookFire: (_actor, ray, sawPerson) => void hooks.push({ ray: Object.assign(new LookRay(), ray), sawPerson }),
       hookCut: () => {},
       hookReel: () => {},
+      breakOut: () => {},
     },
     {
       punch: () => {},
@@ -270,6 +271,7 @@ function cornerRig(guest: boolean, wallX: number | null, clearFromMuzzle: number
       hookFire: (_actor, ray) => void hooks.push(Object.assign(new LookRay(), ray)),
       hookCut: () => {},
       hookReel: () => {},
+      breakOut: () => {},
     },
     {
       punch: () => {},

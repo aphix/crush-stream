@@ -36,6 +36,11 @@ export const PLACE_NAMES = {
   policeStation: "Moore St Police Station",
   school: "Moore St School",
   graveyard: "St. Brendan's Graveyard",
+  studio: "Top Light Studio",
+  club: "The Pit",
+  cardRoom: "the laundry's back room",
+  redLamp: "the red lamp door",
+  shelter: "St. Brendan's Shelter",
 } as const;
 
 export const PARK_NAME = "Moore Park";
@@ -73,7 +78,7 @@ const COFFEE_BEAN: Venue = { ...NARROW_SHOP, name: "Bean There Cafe", style: "co
 const INSURANCE: Venue = { ...SHOP, name: "Pennworth Insurance & Realty", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };
 const LAW_OFFICE: Venue = { ...SHOP, name: "Lowell & Pratt Law Offices", style: "office", kind: PLACE_KIND.work, sector: SECTOR.office, hours: [8, 18], interior: "office" };
 /** The police station: two lots of a Moore St face, an office's kit, open all hours; private (no one works or visits there but the arrested), and where the law takes them. */
-const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style: "office", kind: PLACE_KIND.work, sector: SECTOR.police, interior: "office" };
+const POLICE_STATION: Venue = { ...SHOP, name: PLACE_NAMES.policeStation, style: "office", kind: PLACE_KIND.work, sector: SECTOR.police, interior: "station" };
 
 /**
  * Two landmarks from the owner's Philadelphia photographs (`refs/philly/02`): a rough-stone church three lots wide, and a modern four-storey infill two lots wide, white and grey with tall vertical
@@ -144,6 +149,36 @@ export const SIDE_PLACES: readonly SidePlace[] = [
 
 /** Which block carries the bus stop and on which lot's frontage: Moore St at 10th, on C1's north face. */
 export const BUS_STOP = { row: ROW.C, column: 0, at: 1, name: PLACE_NAMES.busStop } as const;
+
+/** A home or trade inside another place's building; `door` is how far (m) its street door stands in from one end of the front, under 0 from the other. */
+export type Unit = { in: string; kind: PlaceKind; sector: string; level: number; door: number; name?: string; hours?: Hours };
+
+/** A door of its own stands this far (m) in from the end of the front. */
+const SIDE_DOOR = 0.75;
+const flatsOver = (building: string, levels: readonly number[], door = SIDE_DOOR): Unit[] => levels.map((level) => ({ in: building, kind: PLACE_KIND.home, sector: SECTOR.residential, level, door }));
+
+/** Upper floors, cellars and back rooms: a flat on every floor over a shop that nothing else has taken. */
+export const UNITS: readonly Unit[] = [
+  ...flatsOver(COFFEE_GRIND.name, [1, 2, 3]),
+  ...flatsOver(COFFEE_BEAN.name, [1, 2, 3]),
+  ...flatsOver(BODEGA.name, [1, 2, 3]),
+  ...flatsOver(RUIZ.name, [1, 2]),
+  ...flatsOver(MARTINEZ.name, [1, 2, 3]),
+  ...flatsOver(TAP_ROOM.name, [1, 2, 3]),
+  ...flatsOver(BAR.name, [1, 2, 3]),
+  ...flatsOver(INSURANCE.name, [1, 2, 3]),
+  ...flatsOver(LAW_OFFICE.name, [1, 2, 3]),
+  ...flatsOver(PIZZA.name, [1, 2]),
+  ...flatsOver(LAUNDROMAT.name, [1, 2]),
+  ...flatsOver(BARBER.name, [2]),
+  ...flatsOver(GARAGE.name, [1, 2]),
+  ...flatsOver(INFILL.name, [0, 1, 2]),
+  { in: INFILL.name, kind: PLACE_KIND.work, sector: SECTOR.art, level: 3, door: -SIDE_DOOR, name: PLACE_NAMES.studio, hours: [11, 23] },
+  { in: GARAGE.name, kind: PLACE_KIND.hangout, sector: SECTOR.club, level: -1, door: -SIDE_DOOR, name: PLACE_NAMES.club, hours: [21, 4] },
+  { in: LAUNDROMAT.name, kind: PLACE_KIND.hangout, sector: SECTOR.cards, level: 0, door: -SIDE_DOOR, name: PLACE_NAMES.cardRoom, hours: [20, 4] },
+  { in: BARBER.name, kind: PLACE_KIND.hangout, sector: SECTOR.redLamp, level: 1, door: -SIDE_DOOR, name: PLACE_NAMES.redLamp, hours: [19, 3] },
+  { in: CHURCH.name, kind: PLACE_KIND.home, sector: SECTOR.shelter, level: 0, door: SIDE_DOOR, name: PLACE_NAMES.shelter },
+];
 
 /** Every house is its own building prop, one lot wide: its own brick tint and, in time, its own bay. Brick is the street's majority, painted brick the minority. */
 /** The brick rowhome's facade style, and the painted one. */

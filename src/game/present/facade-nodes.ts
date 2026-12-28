@@ -57,7 +57,7 @@ import { TINT_ATTRIBUTE } from "./facade-bay-parts.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, HOME_CELL_METRES, texelOfShare } from "./facade-homes.ts";
 import { GLASS_ALPHA_BELOW } from "./facade-kit-atlas.ts";
 import { provideSignNodes } from "./feed-signs/feed-sign-nodes.ts";
-import { FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
+import { FACADE_BACK_AT, FACADE_BACK_MAX, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_DEPTH_NODE_PATCH, FACADE_LOOK, FACADE_NODE_PATCH, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, FACADE_SOURCES, LAYER, type FacadeSource } from "./facades.ts";
 import { provideInteriorNodes } from "./interiors/interior-nodes.ts";
 import { carryToPrevious } from "./velocity-nodes.ts";
 import { provideSceneryAssetNodes } from "./scenery-asset-nodes.ts";
@@ -82,21 +82,24 @@ const NO_SHARE = 0.0001;
 
 const openRows = Array.from({ length: FACADE_OPEN_MAX }, () => new THREE.Vector3());
 const darkRows = Array.from({ length: FACADE_DARK_MAX }, () => new THREE.Vector2());
-/** The listed buildings' rooms-built list and the shut shops' list: each its own uniform buffer, copied from the arrays the world fills. */
+const backRows = Array.from({ length: FACADE_BACK_MAX }, () => new THREE.Vector2());
+/** The listed buildings' rooms-built list, the shut shops' and the open back doors': each its own uniform buffer, copied from the arrays the world fills. */
 const openAt = uniformArray<"vec3">(openRows, "vec3");
 const darkAt = uniformArray<"vec2">(darkRows, "vec2");
+const backAt = uniformArray<"vec2">(backRows, "vec2");
 
 function copyOpenSlots(rows: THREE.Vector3[], slots: Float32Array): void {
   for (let at = 0; at < rows.length; at++) rows[at]!.set(slots[at * FACADE_OPEN_SLOT_FLOATS]!, slots[at * FACADE_OPEN_SLOT_FLOATS + 1]!, slots[at * FACADE_OPEN_SLOT_FLOATS + 2]!);
 }
 
-function copyDarkSlots(rows: THREE.Vector2[], slots: Float32Array): void {
+function copyPositions(rows: THREE.Vector2[], slots: Float32Array): void {
   const stride = slots.length / rows.length;
   for (let at = 0; at < rows.length; at++) rows[at]!.set(slots[at * stride]!, slots[at * stride + 1]!);
 }
 
 openAt.onFrameUpdate(() => copyOpenSlots(openRows, FACADE_OPEN_AT.value));
-darkAt.onFrameUpdate(() => copyDarkSlots(darkRows, FACADE_DARK_AT.value));
+darkAt.onFrameUpdate(() => copyPositions(darkRows, FACADE_DARK_AT.value));
+backAt.onFrameUpdate(() => copyPositions(backRows, FACADE_BACK_AT.value));
 
 const homeMap = texture(FACADE_HOMES.value);
 const homeFrame = followFrame(uniform(new THREE.Vector4()), () => FACADE_HOMES_FRAME.value);
@@ -125,6 +128,22 @@ const roofLift = Fn((builder) => {
 const liftedPosition = Fn((builder) => {
   carryToPrevious(builder, roofLift);
   return positionLocal.add(roofLift);
+})();
+
+/** A home style's position: its piece of wall in the back doorway (`BACK_DOORWAY`) shrinks to a point on an instance whose back door is open. The sun's shadow keeps that piece, as WebGL's does. */
+const openedPosition = Fn((builder) => {
+  const position = liftedPosition.toVar();
+  if (isInstanced(builder) && builder.geometry.hasAttribute(SURFACE_REGION_ATTRIBUTE)) {
+    const origin = instanceMatrix().mul(vec4(0, 0, 0, 1)).xyz.toVar();
+    If(attribute(SURFACE_REGION_ATTRIBUTE, "vec3").z.lessThan(-0.5), () => {
+      Loop(FACADE_BACK_MAX, ({ i }) => {
+        If(distance(origin.xz, asNode(backAt.element(i), "vec2")).lessThan(FACADE_LOOK.openRadius), () => {
+          position.assign(origin);
+        });
+      });
+    });
+  }
+  return position;
 })();
 
 /** What a face reads of its building, in two varyings (the interstage limit is 16 locations): `flat` is the face's layer and relief share, how open the building is and whether it is a shut shop; `smooth` is the roof seed and the home texel. */
@@ -313,7 +332,7 @@ function facadeNodes(node: NodeMaterial, source: THREE.Material): void {
   const kind = roofKind(numbers.edges, rows.smooth.x);
   node.map = null;
   node.emissiveMap = null;
-  node.positionNode = liftedPosition;
+  node.positionNode = extras.roomsAbove ? openedPosition : liftedPosition;
   fitShadowLift(source);
   if (source instanceof THREE.MeshStandardMaterial && source.normalMap !== null) {
     node.normalMap = null;

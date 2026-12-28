@@ -1,6 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
 import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -10,7 +10,8 @@ import { drunkOf, fitnessOf, strengthOf, weightOf } from "../civilians/civilian-
 import { hourOfDay, tickAt } from "../civilians/civilian-clock.ts";
 import { isOpenAt } from "../civilians/society-table.ts";
 import { TRAIT, traitOf } from "../civilians/civilian-traits.ts";
-import { willOf } from "./suspect-will.ts";
+import { wantsCell } from "../civilians/society-hunger.ts";
+import { WILL, willOf } from "./suspect-will.ts";
 
 /** The crowd's owner: its society rows and its drawn poses. */
 type CrowdView = { readonly state: CityState; readonly poses: CrowdPoses };
@@ -103,8 +104,8 @@ export class StateOffenceSource {
     out.drunk = drunkOf(state, resident, tickAt(seconds));
   }
 
-  willOf(_resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {
-    return willOf(kind, nerve, cops, unit);
+  willOf(resident: number, kind: number, nerve: Nerve, cops: number, unit: number): number {
+    return wantsCell(this.crowd.state, resident, unit) ? WILL.givesUp : willOf(kind, nerve, cops, unit);
   }
 
   homeNode(resident: number): number {
@@ -135,6 +136,10 @@ export class StateOffenceSource {
 
   legDepartSeconds(resident: number): number {
     return this.int(resident, RESIDENT_INT.departTick) / DECISION_HZ;
+  }
+
+  held(resident: number): boolean {
+    return (this.int(resident, RESIDENT_INT.flags) & FLAG.custody) !== 0;
   }
 
   private int(resident: number, field: number): number {

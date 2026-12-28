@@ -5,7 +5,7 @@ import { makePrefabMaterials, prefabParts, raceTextures } from "../../present/pr
 import type { PrefabMaterials } from "../../present/prefab-pieces.ts";
 import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
-import { BAY_WIDTH, SHOPFRONT } from "./interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH, SHOPFRONT } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
@@ -15,7 +15,7 @@ import { roofsOf } from "./openworld-roofs.ts";
 const lots = layOutLots();
 const props = openWorldCourse(lots).props!;
 const envelope = interiorEnvelopeProps(lots);
-/** The street wall on each side of a doorway, its own party walls and the back wall: neighbours of another height share none. */
+/** The street wall on each side of a doorway, its own party walls and the back wall (in two where it has a door): neighbours of another height share none. */
 const PIECES_PER_PLACE = 6;
 const furnished = lots.places.slice(0, lots.backdropStart).filter((place) => place.interior !== undefined);
 
@@ -76,14 +76,17 @@ describe("given the open world's course on the real programme", () => {
     }
   });
 
-  it("when the back and the sides of each interior are probed, then a car meets a wall, and every envelope piece reaches into the slab of the roof it stands under and not through it", () => {
+  it("when the back of each interior is probed, then it is walled at the middle but where a house has its back door, and beside that door; and every envelope piece reaches into the slab of the roof it stands under and not through it", () => {
     const tops = roofsOf(lots).map((roof) => roof.top);
     const loose = envelope.filter((prop) => !tops.some((top) => prop.size![1] < top && prop.size![1] > PREFABS[PREFAB.roofSlab].collider[0]!.y0! * top));
     expect(loose.length, "envelope pieces that end in no roof").toBe(0);
     expect(PREFABS[PREFAB.invisibleWall].body, "what a car meets").toBe("solid");
     for (const place of furnished) {
-      const back = inside(place, 0, 2 * drawnHalf(place.depth) - 0.17);
-      expect(walled(back.x, back.z), `${place.name} back wall`).toBe(true);
+      const deep = 2 * drawnHalf(place.depth) - 0.17;
+      const back = inside(place, BACK_DOOR.centre, deep);
+      expect(walled(back.x, back.z), `${place.name} back wall`).toBe(place.backDoor !== true);
+      const beside = inside(place, BACK_DOOR.centre + BACK_DOOR.width / 2 + 0.1, deep);
+      expect(walled(beside.x, beside.z), `${place.name} back wall beside its door`).toBe(true);
     }
   });
 

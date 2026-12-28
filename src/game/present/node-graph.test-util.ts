@@ -70,6 +70,7 @@ const VECTOR_METHODS: Readonly<Record<string, (a: readonly number[], b: readonly
   length: (a) => Math.hypot(...a),
   normalize: (a) => a.map((lane) => lane / Math.hypot(...a)),
   dot: dotOf,
+  distance: (a, b) => Math.hypot(...a.map((lane, at) => lane - b[at]!)),
   cross: ([ax, ay, az], [bx, by, bz]) => [ay! * bz! - az! * by!, az! * bx! - ax! * bz!, ax! * by! - ay! * bx!],
 };
 

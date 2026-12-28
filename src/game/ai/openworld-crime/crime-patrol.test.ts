@@ -35,7 +35,7 @@ const PATROL_CAR_INDEX = 1;
 const SHARE_BAND = 0.1;
 /** The race brake's latch lets a car run this far (m/s) over the speed it wants before it bites (`BRAKE_ON` in race-ai.ts). */
 const BRAKE_LATCH = 1.5;
-const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {}, hunt: () => idleDrive(), yields: () => true };
+const NO_HOOKS = { arrived: () => {}, busted: () => {}, delivered: () => {}, crashed: () => {}, hunt: () => idleDrive(), yields: () => true };
 /** The first run of a seed is a careful one under this seed, a hothead's under the other. */
 const CAREFUL_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, false);
 const HOTHEAD_SEED = seedWhere((seed) => crimeDraw(seed, CRIME_STREAM.hothead, 0, 0), HOTHEAD_RUN_SHARE, true);
@@ -339,7 +339,7 @@ describe("given a foot cop's own car that the pack took along and that stands wh
     const own = street.sirens.length - 1;
     patrol.setHunted(slot, left);
     run(1);
-    expect(patrol.stepOut(left, 0, time), "control: he gets out").toBeGreaterThanOrEqual(0);
+    expect(patrol.stepOut(left, 0, time), "control: he gets out").toBe(true);
     expect([slot, street.sirens[own]].join(), "control: the cops' first own car, its siren on").toBe([MAX_PATROL_CARS, true].join());
     patrol.finishCase(0, time);
     run(5 * CAR_LINGER_SECONDS);

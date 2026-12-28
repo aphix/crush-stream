@@ -33,7 +33,7 @@ describe("given someone run down and an ambulance called for them", () => {
     const poses = createCrowdPoses(MEDICS.count);
     for (const state of [AMBULANCE.idle, AMBULANCE.coming, AMBULANCE.leaving]) {
       placeMedics(poses, DOWN.x, DOWN.z, state, FRAME_DT);
-      expect(Array.from(poses.shown), `state ${state}`).toEqual([0, 0, 0]);
+      expect(Array.from(poses.shown), `state ${state}`).toEqual([0, 0, 0, 0]);
     }
   });
 
@@ -79,6 +79,19 @@ describe("given a full room on foot, every foot cop out and both medics kneeling
   });
 });
 
+describe("given somebody down on a roof 9 m up and an ambulance loading for them", () => {
+  // mutation: sed -i 's/^    this.sceneY = y;/    this.sceneY = 0;/' src/game/engine/engine-openworld-medics.ts
+  it("when the crew kneels, then it kneels up there with them, and stops nobody in the street below", () => {
+    const medics = new OpenWorldMedics({ update() {}, dispose() {} });
+    const onFoot = new CrowdWalkers();
+    medics.setScene(DOWN.x, DOWN.z, 9);
+    medics.frame(AMBULANCE.loading, 0, 0, {} as Parameters<OpenWorldMedics["frame"]>[3], FRAME_DT);
+    medics.feed(onFoot);
+    for (let medic = 0; medic < KNEELING; medic++) expect(medics.poses.feetY[medic], `medic ${medic}'s feet (m)`).toBe(9);
+    expect(onFoot.count, "bodies in the street").toBe(0);
+  });
+});
+
 describe("given the hook has taken one of the two medics kneeling at a scene", () => {
   const sight = {} as Parameters<OpenWorldMedics["frame"]>[3];
 
@@ -88,7 +101,7 @@ describe("given the hook has taken one of the two medics kneeling at a scene", (
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
     medics.take(1);
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
-    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 0, 0]);
+    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 0, 0, 0]);
   });
 
   it("when the ambulance has left and comes to another scene, then both medics kneel there again", () => {
@@ -98,7 +111,7 @@ describe("given the hook has taken one of the two medics kneeling at a scene", (
     medics.take(1);
     medics.frame(AMBULANCE.leaving, 0, 0, sight, FRAME_DT);
     medics.frame(AMBULANCE.loading, 0, 0, sight, FRAME_DT);
-    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 1, 0]);
+    expect(Array.from(medics.poses.shown), "medics drawn").toEqual([1, 1, 0, 0]);
   });
 });
 
@@ -113,7 +126,7 @@ describe("given the rubbish truck's man off his truck", () => {
     medics.crew = crew;
     medics.frame(AMBULANCE.idle, 0, 0, sight, FRAME_DT);
     medics.feed(onFoot);
-    expect(Array.from(medics.poses.shown), "drawn").toEqual([0, 0, 1]);
+    expect(Array.from(medics.poses.shown), "drawn").toEqual([0, 0, 1, 0]);
     expect([onFoot.count, onFoot.x[0], onFoot.z[0]], "the body on foot").toEqual([1, 20, 5]);
     onFoot.clear();
     medics.crew = null;

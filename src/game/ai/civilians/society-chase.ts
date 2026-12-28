@@ -26,6 +26,16 @@ export function applyRan(state: CityState, resident: number, seconds: number): v
   markDirty(state, resident);
 }
 
+/** She climbed out of a wrecked police car (the host's event): an offence of its own, wanted for it twice as long as for running. */
+export function applyBrokeOut(state: CityState, resident: number, seconds: number): void {
+  if (!isAtLarge(state, resident)) return;
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.flags] |= FLAG.wanted;
+  state.ints[base + RESIDENT_INT.wantedUntilTick] = Math.max(state.ints[base + RESIDENT_INT.wantedUntilTick]!, tickAt(seconds) + 2 * FIGHT_WANTED_TICKS);
+  note(state, resident, EVENT_CODE.brokeOut, seconds);
+  markDirty(state, resident);
+}
+
 /** The police lost her (the host's event). */
 export function applyGotAway(state: CityState, resident: number, seconds: number): void {
   if (isAtLarge(state, resident)) note(state, resident, EVENT_CODE.gotAway, seconds);

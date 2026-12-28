@@ -2,9 +2,11 @@ import type { SIGN_SPOTS } from "../../ai/civilians/resident-spine.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { DOOR, drawnHalf, homeFrontages, STOOP } from "../../world/openworld/openworld-facade-solids.ts";
 import { PREFABS } from "../../world/catalog.ts";
-import type { Place } from "../../world/openworld/walk-graph.ts";
+import { levelsOf } from "../../world/openworld/interior-kinds.ts";
+import { SECTOR, type InteriorKind, type Place } from "../../world/openworld/walk-graph.ts";
 import type { Placed } from "../../world/placements.ts";
 import { roofTopOf } from "../facade-bays.ts";
+import { isBusiness, SHOP_SIGN } from "../openworld-shop-signs.ts";
 import type { Vec } from "./feed-sign-pieces.ts";
 
 type Spot = keyof typeof SIGN_SPOTS;
@@ -36,6 +38,13 @@ const HOME_SPOTS: Spots = {
 /** A lot with no building (the park, an alley, the bus stop): its signs stand round its way in. */
 const BARE_SPOTS: Spots = { wall: [0, 2.4, 0], line: [0, 2.6, 0], door: [0, 1.6, 0], steps: [0, 0, 0.8], rail: [0, 0, 0.8], window: [0, 1.45, 0], paint: [0, 0.015, 1.2], yard: [0, 0, -0.6], front: [-1.1, 0, 0], kerb: [1.1, 0, 0] };
 
+/** What hangs on a building with a name board (`SHOP_SIGN`) hangs clear of it: a flat's banner and its line of lights or washing over it, a trade's sign under it and over its own door, a trade's board beside it. */
+function clearOfBoard(spots: Spots, door: number, flat: boolean): Spots {
+  const boardTop = SHOP_SIGN.bottom + SHOP_SIGN.height;
+  const side = door > 0 ? -1 : 1;
+  return flat ? { ...spots, wall: [door + side * 1.5, boardTop + 0.6, 0.2], line: [door, boardTop + 1, 0.3] } : { ...spots, wall: [door + side * 1.4, 3.4, 0.2], line: [door, SHOP_SIGN.bottom - 0.35, 0.3] };
+}
+
 /** A shop's, an office's or a block's spots, round its door `door` m along the front and towards the lot's middle. */
 function shopSpots(door: number): Spots {
   const side = door > 0 ? -1 : 1;
@@ -51,6 +60,12 @@ function shopSpots(door: number): Spots {
     front: [door + side * 1.5, 0, 0.8],
   };
 }
+
+/** A window's middle is this high (m) over its floor. */
+const WINDOW_MIDDLE = 1.4;
+
+/** How high the middle of the windows on floor `level` is in a building of `storeys` storeys. */
+const windowHeight = (kind: InteriorKind, storeys: number, level: number): number => levelsOf(kind, storeys).floors[level]! + WINDOW_MIDDLE;
 
 function kerbSpot(stand: SignStand, props: readonly Placed[]): Vec {
   const cos = detCos(stand.yaw);
@@ -82,7 +97,7 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     const [house] = homeFrontages([place]);
     if (house !== undefined) {
       const roof = roofTopOf(house);
-      const stand: SignStand = { x: house.x, z: house.z, yaw, bare, spots: { ...HOME_SPOTS, roof: [0, roof, 0], roofLamp: [0, roof, 0], roofEdge: [0, roof, 0.06] } };
+      const stand: SignStand = { x: house.x, z: house.z, yaw, bare, spots: { ...HOME_SPOTS, upper: [0.9, windowHeight("rowhome", place.storeys, 1), 0.86], roof: [0, roof, 0], roofLamp: [0, roof, 0], roofEdge: [0, roof, 0.06] } };
       stand.spots = { ...stand.spots, kerb: kerbSpot(stand, props) };
       houses.set(`${place.x},${place.z}`, stand);
       return stand;
@@ -91,6 +106,10 @@ export function signStands(places: readonly Place[], placed: readonly Placed[]):
     const door = -((place.doorX - place.x) * detSin(place.yaw) + (place.doorZ - place.z) * detCos(place.yaw));
     const stand: SignStand = { x: place.x + detCos(place.yaw) * face, z: place.z - detSin(place.yaw) * face, yaw, bare, spots: shopSpots(door) };
     stand.spots = { ...stand.spots, kerb: kerbSpot(stand, props) };
+    if (place.host !== undefined && isBusiness(places[place.host]!)) stand.spots = clearOfBoard(stand.spots, door, place.sector === SECTOR.residential);
+    // Its door is drawn as a sign too: a notice or a wreath hangs on the leaf, not in it.
+    if (place.host !== undefined) stand.spots = { ...stand.spots, entrance: [door, 1.9, 0.07], door: [door, 1.9, 0.17] };
+    if (place.host !== undefined && place.level! >= 0) stand.spots.upper = [0, windowHeight("store", places[place.host]!.storeys, place.level!), 0.1];
     return stand;
   });
   return made.map((stand, index) => (places[index]!.onRowhomeRoof === true ? (houses.get(`${places[index]!.x},${places[index]!.z}`) ?? null) : stand));

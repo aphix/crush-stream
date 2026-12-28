@@ -9,7 +9,9 @@ export const VENUE = codesOf(VENUES);
 const VENUE_ROWS = Object.values(VENUES);
 const VENUE_COUNT = VENUE_ROWS.length;
 
-const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school };
+const VENUE_OF_INTERIOR: Readonly<Record<InteriorKind, number>> = { rowhome: VENUE.home, coffee: VENUE.coffee, bar: VENUE.bar, office: VENUE.office, store: VENUE.shop, school: VENUE.school, station: VENUE.office };
+/** A trade in another's building, or a lot with none, by what it does. */
+const VENUE_OF_SECTOR: Readonly<Record<string, number | undefined>> = { [SECTOR.burial]: VENUE.graveyard, [SECTOR.art]: VENUE.studio, [SECTOR.club]: VENUE.club, [SECTOR.cards]: VENUE.cardRoom, [SECTOR.redLamp]: VENUE.redLamp };
 /** Exteriors with no interior name their venue by their facade style. */
 const VENUE_OF_STYLE: Readonly<Record<string, number>> = { cornerstore: VENUE.shop, supermarket: VENUE.supermarket };
 
@@ -17,9 +19,8 @@ const VENUE_OF_STYLE: Readonly<Record<string, number>> = { cornerstore: VENUE.sh
 function venueOf(place: Place): number {
   const byInterior = place.interior === undefined ? undefined : VENUE_OF_INTERIOR[place.interior];
   if (byInterior !== undefined) return byInterior;
-  if (place.sector === SECTOR.burial) return VENUE.graveyard;
-  const byStyle = VENUE_OF_STYLE[place.style];
-  if (byStyle !== undefined) return byStyle;
+  const byTrade = VENUE_OF_SECTOR[place.sector] ?? VENUE_OF_STYLE[place.style];
+  if (byTrade !== undefined) return byTrade;
   switch (place.kind) {
     case PLACE_KIND.home:
       return VENUE.home;
@@ -40,6 +41,13 @@ function venueOf(place: Place): number {
 
 const SEATED_BY_VENUE = flagsOf(VENUE_ROWS, (row) => row.seated);
 const COUNTER_BY_VENUE = flagsOf(VENUE_ROWS, (row) => row.counter);
+
+const ADULTS_BY_VENUE = flagsOf(VENUE_ROWS, (row) => "adults" in row);
+
+/** Venues nobody under age is let into (`admits`). */
+export function isForAdults(venue: number): boolean {
+  return ADULTS_BY_VENUE[venue] === 1;
+}
 
 /** Customers of these sit down when a seat is free. */
 export function isSeatedVenue(venue: number): boolean {

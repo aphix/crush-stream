@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { wrapPi } from "../../kernel/scalar.ts";
 import { LeashArt } from "../../present/leash-art.ts";
 import { DOOR, homeFrontages, hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
@@ -7,12 +8,14 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
-import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
+import { CENTIMETRES_PER_METRE, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SHIFT_FIT_HOURS, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { applyAnswer } from "./civilian-wire.ts";
 import { createCrowdPoses } from "./crowd-poses.ts";
@@ -20,8 +23,12 @@ import { CrowdWalkers } from "./crowd-walkers.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
-import { eatFromPlayer, handFedSubject } from "./society-dogs.ts";
+import { walkTicks } from "./civilian-plan.ts";
+import { tickOfHour } from "./civilian-run.test-util.ts";
+import { eatFromPlayer, handFedSubject, keepDogWalk } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
+import { shiftStartOf } from "./society-hours.ts";
+import { placeIn, stageResident } from "./society.test-util.ts";
 
 const PEOPLE = 150;
 /** Seeds whose first days have what the rows look for: a stray taken in on the first, a cat by a dog's way on the second. */
@@ -207,8 +214,87 @@ describe("given a dog whose owner is gone", () => {
   });
 });
 
+describe("given somebody whose dog has been in all night, beside the shop she works in, an hour's walk from home, in the four hours before her shift", () => {
+  // mutation: in civilian-plan.ts `dueTick`, `shiftLeaveTick(state, resident, place, there, there)`
+  it("when she is done where she is, then she goes home to the dog while there is time for both, and not when she would be home after her shift has begun", () => {
+    const SHIFT = 14;
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    computeTick(state, 0);
+    const { dogs } = state;
+    // No counter is empty without her there: no dog comes before one.
+    const work = placeIn(map, "Moore Fresh Market");
+    const walkOf = (at: number): number => walkTicks(state, dogs.get(at, DOG.owner), dogs.get(at, DOG.home), work, tickOfHour(state, 1, 12));
+    // The one nearest to an hour from the shop, and no nearer: from farther off there is no time for both in four hours.
+    const dog = Array.from({ length: dogs.capacity }, (_, at) => at)
+      .filter((at) => dogs.isDog(at) && dogs.get(at, DOG.owner) >= 0 && walkOf(at) > TICKS_PER_GAME_HOUR)
+      .reduce((one, other) => (walkOf(other) < walkOf(one) ? other : one));
+    const owner = dogs.get(dog, DOG.owner);
+    const home = dogs.get(dog, DOG.home);
+    const far = walkOf(dog);
+    const near = (place: number): number => hypot2(map.places[place]!.x - map.places[work]!.x, map.places[place]!.z - map.places[work]!.z);
+    const cafe = map.places.map((_, place) => place).filter((place) => state.index.doorNode[place]! >= 0 && place !== home && place !== work).reduce((one, other) => (near(other) < near(one) ? other : one));
+    expect(far, "control: ticks from home to work").toBeGreaterThan(TICKS_PER_GAME_HOUR);
+    stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick: tickOfHour(state, 1, SHIFT) });
+    expect(shiftStartOf(state, owner), "control: when her shift begins").toBe(SHIFT);
+    const starts = tickOfHour(state, 1, SHIFT);
+    const homeAt: number[] = [];
+    for (let tick = starts - 4 * TICKS_PER_GAME_HOUR; tick < starts; tick += TICKS_PER_GAME_HOUR / 12) {
+      stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick, nextDecision: tick });
+      dogs.set(dog, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
+      if (keepDogWalk(state, owner, tick, cafe)) homeAt.push(intAt(state, owner, RESIDENT_INT.arriveTick));
+    }
+    expect(homeAt.length, "with time for both she goes").toBeGreaterThan(0);
+    expect(Math.max(...homeAt), "home at the latest").toBeLessThan(starts - far);
+  });
+});
+
+describe("given a hungry stray and a friend of its who lives near by and is at home at nine", () => {
+  /** Whether she sets out to feed it in the quarter of an hour after nine, her shift beginning at `shiftStart`: at the market, or for one at nine in an office or a shop near her home. */
+  function goesToFeed(shiftStart: number): boolean {
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    const { dogs } = state;
+    const nine = tickOfHour(state, 1, 9);
+    for (let tick = 0; tick <= nine; tick++) computeTick(state, tick);
+    const stray = Array.from({ length: dogs.capacity }, (_, dog) => dog).find((dog) => dogs.isDog(dog) && dogs.get(dog, DOG.owner) === STREET)!;
+    const homeOf = (resident: number): number => intAt(state, resident, RESIDENT_INT.home);
+    /** Metres from her home to where the dog is. */
+    const away = (resident: number): number => {
+      const { x, z } = map.places[homeOf(resident)]!;
+      return hypot2(x - dogs.get(stray, DOG.toX) / CENTIMETRES_PER_METRE, z - dogs.get(stray, DOG.toZ) / CENTIMETRES_PER_METRE);
+    };
+    const { opensAt, openHours } = state.venues;
+    /** Where a shift can begin at nine: elsewhere the hours move it (`shiftStartOf`). */
+    const shops = map.places.flatMap((place, index) => (place.kind === PLACE_KIND.work && opensAt[index]! >= 0 && opensAt[index]! <= 9 && opensAt[index]! + openHours[index]! >= 9 + SHIFT_FIT_HOURS ? [index] : []));
+    /** A shop less than half an hour's walk from her home: a quarter past nine she is late there, not too late. */
+    const shopNear = (resident: number): number =>
+      shops.find((shop) => {
+        const walk = walkTicks(state, resident, homeOf(resident), shop, nine);
+        return walk >= 0 && walk < TICKS_PER_GAME_HOUR / 2;
+      }) ?? NO_PLACE;
+    const neighbours = Array.from({ length: PEOPLE }, (_, resident) => resident)
+      .filter((resident) => intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && ageOf(state, resident, 1) >= ADULT_AGE && homeOf(resident) !== NO_PLACE)
+      .sort((one, other) => away(one) - away(other));
+    const friend = neighbours.find((resident) => shopNear(resident) !== NO_PLACE)!;
+    const home = homeOf(friend);
+    dogs.set(stray, DOG.friend, friend);
+    dogs.set(stray, DOG.fedTick, nine - TICKS_PER_GAME_DAY);
+    const quarterPast = nine + TICKS_PER_GAME_HOUR / 4;
+    const work = shiftStart === 9 ? shopNear(friend) : placeIn(map, "Moore Fresh Market");
+    stageResident(state, friend, { place: home, home, work, shiftStart, tick: nine, nextDecision: quarterPast + TICKS_PER_GAME_HOUR });
+    expect(shiftStartOf(state, friend), "control: when her shift begins").toBe(shiftStart);
+    for (let tick = nine + 1; tick <= quarterPast; tick++) computeTick(state, tick);
+    return intAt(state, friend, RESIDENT_INT.legPurpose) === PURPOSE.seekStray;
+  }
+
+  // mutation: in society-dogs.ts `goToStray`, leave out the line with `shiftIsDue`
+  it("when her shift begins in the afternoon, then she goes out to feed it; when it has just begun without her, then she does not", () => {
+    expect(goesToFeed(14), "an afternoon shift").toBe(true);
+    expect(goesToFeed(9), "late for work").toBe(false);
+  });
+});
+
 describe("given a game day of the city as it is drawn", () => {
-  // mutation: sed -i '/^      if (this.sniffs\[dog\] === 1) yaw\[dog\] = /d' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/^      if (this.sniffs\[dog\] === 1) {/      if (false) {/' src/game/ai/civilians/dog-spot.ts
   it("when dogs come by a lamp post or a tree on the leash, then they stop there, stand still while they sniff and turn to it", () => {
     const crowd = newCrowd(map, PEOPLE, 1);
     const { poses, sniffs } = crowd.dogs;

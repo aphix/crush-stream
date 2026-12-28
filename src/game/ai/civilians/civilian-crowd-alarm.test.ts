@@ -1,11 +1,13 @@
+import { stageResident } from "./society.test-util.ts";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEED, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS, AMBULANCE_RETRIES, AMBULANCE_RETRY_SECONDS, CRASH_LOCKOUT_SECONDS, DANGER_CONFIRM_SECONDS, DANGER_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
-import { carAtWalker, FRAME_SECONDS, newCrowd, shownResident, stepUntilShown } from "./civilian-crowd.test-util.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import { carAtWalker, FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 
@@ -56,14 +58,28 @@ function passingCar(crowd: CivilianCrowd, resident: number, behind: number, besi
   return { car, place: (seconds) => car.group.position.set(startX + dirX * mps * seconds, car.group.position.y, startZ + dirZ * mps * seconds) };
 }
 
+/** Steps `crowd` until somebody is out and stands or sits still, so that how far a car misses her by stays what it was reckoned to: who she is, and the crowd second. */
+function stepUntilStill(crowd: CivilianCrowd): { resident: number; seconds: number } {
+  let seconds = stepUntilShown(crowd);
+  const { shown, speed, activity, count } = crowd.poses;
+  const { ints } = crowd.state;
+  while (seconds < 3600) {
+    for (let resident = 0; resident < count; resident++) {
+      if (shown[resident] === 1 && speed[resident] === 0 && activity[resident] !== ACTIVITY.door && ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.species] === SPECIES.person) return { resident, seconds };
+    }
+    seconds += FRAME_SECONDS;
+    crowd.step(seconds, [], true);
+  }
+  throw new Error("nobody stood still out in the street in an hour of crowd time");
+}
+
 /** A crowd with a civilian out, a car passing them at `mps` (`beside` m to the side, `behind` m back at first) for `WATCH_SECONDS`: the crowd, the civilian, and the time and place of the civilian when each new danger event came. */
 function watchPass(authority: boolean, mps: number, beside: number, brakeAfter = Infinity): { crowd: CivilianCrowd; resident: number; start: number; seen: { seconds: number; node: number }[] } {
   const crowd = newCrowd(map);
-  let seconds = stepUntilShown(crowd);
-  const resident = shownResident(crowd);
+  const { resident, seconds: first } = stepUntilStill(crowd);
+  let seconds = first;
   const { car, place } = passingCar(crowd, resident, BEHIND, beside, mps, 0);
   const seen: { seconds: number; node: number }[] = [];
-  const first = seconds;
   while (seconds - first < WATCH_SECONDS) {
     place(seconds - first + FRAME_SECONDS);
     if (seconds - first >= brakeAfter) car.velocity.set(0, 0, 0);
@@ -136,8 +152,9 @@ function runDown(): RunDown {
   const crowd = newCrowd(map);
   const calls: { x: number; z: number; seconds: number }[] = [];
   crowd.aftermath.onAmbulanceCall = (x, z, seconds) => calls.push({ x, z, seconds });
-  let seconds = stepUntilShown(crowd);
-  const resident = shownResident(crowd);
+  const still = stepUntilStill(crowd);
+  const { resident } = still;
+  let { seconds } = still;
   const { car, place } = carAtWalker(crowd, resident, CAR_RUN_UP, FAST);
   let travelled = 0;
   while (crowd.takeStrikes().length === 0 && travelled < WATCH_SECONDS) {
@@ -147,7 +164,22 @@ function runDown(): RunDown {
     crowd.step(seconds, [car], true);
     if (triplesOf(crowd, EVENT_KIND.knock).length > 0) break;
   }
+  for (let other = 0; other < crowd.state.capacity; other++) if (other !== resident) settle(crowd, other, crowd.state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!, NEED.rest);
   return { crowd, resident, hitSeconds: seconds, spotX: crowd.poses.x[resident]!, spotZ: crowd.poses.z[resident]!, calls };
+}
+
+/** `resident` is at `place` for `purpose` from now, for the rest of the test. */
+function settle(crowd: CivilianCrowd, resident: number, place: number, purpose: number): void {
+  const { ints } = crowd.state;
+  const base = resident * RESIDENT_INT_STRIDE;
+  const now = tickAt(crowd.crowdSeconds);
+  ints[base + RESIDENT_INT.place] = place;
+  ints[base + RESIDENT_INT.fromPlace] = place;
+  ints[base + RESIDENT_INT.departTick] = now;
+  ints[base + RESIDENT_INT.arriveTick] = now;
+  ints[base + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
+  ints[base + RESIDENT_INT.pathCount] = 0;
+  ints[base + RESIDENT_INT.legPurpose] = purpose;
 }
 
 /** Puts a living, free civilian (not the one down) out on the stoop at the door nearest the spot, from now, for the rest of the test: someone to phone. */
@@ -163,18 +195,11 @@ function putSomeoneOut(down: RunDown): number {
       nearest = place;
     }
   }
-  const now = tickAt(down.crowd.crowdSeconds);
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     const free = state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.species] === SPECIES.person && (state.ints[base + RESIDENT_INT.flags]! & (FLAG.cast | FLAG.hurt | FLAG.custody)) === 0;
     if (!free || resident === down.resident) continue;
-    state.ints[base + RESIDENT_INT.place] = nearest;
-    state.ints[base + RESIDENT_INT.fromPlace] = nearest;
-    state.ints[base + RESIDENT_INT.departTick] = now;
-    state.ints[base + RESIDENT_INT.arriveTick] = now;
-    state.ints[base + RESIDENT_INT.nextDecisionTick] = NEVER_TICK;
-    state.ints[base + RESIDENT_INT.pathCount] = 0;
-    state.ints[base + RESIDENT_INT.legPurpose] = PURPOSE.stoopSit;
+    settle(down.crowd, resident, nearest, PURPOSE.stoopSit);
     return resident;
   }
   throw new Error("no free civilian to put out");
@@ -200,9 +225,21 @@ describe("given a car driving straight at a civilian, who is run down, with some
   });
 });
 
+/** Everybody but the one down is at home from now, and stays in for the rest of the test. */
+function keepEverybodyIn(down: RunDown): void {
+  const { state } = down.crowd;
+  const tick = tickAt(down.hitSeconds);
+  for (let other = 0; other < state.capacity; other++) {
+    const home = state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+    if (other !== down.resident && state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1 && home >= 0) stageResident(state, other, { place: home, tick, nextDecision: tick + TICKS_PER_GAME_DAY });
+  }
+}
+
 describe("given a civilian run down with no one about to phone", () => {
   it("when the delay is up and for the minute after, then no ambulance is called and none is sent: nobody phoned", () => {
-    const { crowd, hitSeconds, calls } = runDown();
+    const down = runDown();
+    keepEverybodyIn(down);
+    const { crowd, hitSeconds, calls } = down;
     crowd.step(hitSeconds + AMBULANCE_DELAY_SECONDS, [], true);
     expect([triplesOf(crowd, EVENT_KIND.ambulance).length, calls.length].join("/"), "calls in the log and made when the delay is up").toBe("0/0");
     crowd.step(hitSeconds + AMBULANCE_DELAY_SECONDS + (AMBULANCE_RETRIES + 1) * AMBULANCE_RETRY_SECONDS, [], true);

@@ -16,6 +16,8 @@ const SAMPLE_EVERY = 4;
 /** A walker covers over a metre a second, but a path that turns back on itself at a corner nets almost none for a moment: stuck is moving less than this in two looks in a row on one leg (standing at a car to get in or out is the clip's own, and so is standing at a door between legs or in a fight that holds her walk: only a civilian on a leg can be stuck, and one is who does not walk on when the fight is over). */
 const STUCK_METRES = 0.2;
 const STUCK_LOOKS = 2;
+/** Whoever stands this near the node her car stands at is at it. */
+const AT_CAR_METRES = 3;
 const MIN_LEGS = 100;
 const MIN_ANIMAL_METRES = 50;
 
@@ -77,7 +79,11 @@ function runDay(): DayReport {
         const onLeg = state.ints[base + RESIDENT_INT.pathCount]! > 0 && seconds >= depart / DECISION_HZ && seconds < state.ints[base + RESIDENT_INT.arriveTick]! / DECISION_HZ;
         const atCar = poses.activity[resident] === ACTIVITY.carIn || poses.activity[resident] === ACTIVITY.carOut;
         const inFight = seconds <= state.ints[base + RESIDENT_INT.asideTick]! / DECISION_HZ;
-        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar && !inFight ? sampled.slow[resident]! + 1 : 0;
+        // Whoever rides along stands at the car until everybody is there.
+        const getsIn = state.ints[base + RESIDENT_INT.driveFirst]!;
+        const node = getsIn < 0 ? -1 : state.pathNodes[resident * MAX_PATH_NODES + getsIn]!;
+        const waitsAtCar = node >= 0 && seconds < state.ints[base + RESIDENT_INT.driveLeaveTick]! / DECISION_HZ && hypot2(probe.x - map.graph.nodeX[node]!, probe.z - map.graph.nodeZ[node]!) < AT_CAR_METRES;
+        sampled.slow[resident] = moved < STUCK_METRES && onLeg && !atCar && !inFight && !waitsAtCar ? sampled.slow[resident]! + 1 : 0;
         if (sampled.slow[resident] === STUCK_LOOKS) report.stuck.push(`resident ${resident} moved ${moved.toFixed(2)} m at ${step * STEP_SECONDS} s`);
         report.metres.set(species, (report.metres.get(species) ?? 0) + moved);
       }

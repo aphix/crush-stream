@@ -36,6 +36,8 @@ export interface OffenceSource {
   standing(resident: number, seconds: number, out: Spot): boolean;
   /** The crowd second the resident's current walk began. */
   legDepartSeconds(resident: number): number;
+  /** The society has heard that the resident is in custody: it says where they are from now on. */
+  held(resident: number): boolean;
   /** Where the resident is drawn on the street now and which way they face; false when they are not out on it. */
   onStreet(resident: number, out: Walk): boolean;
   /** Run down by a car and in hospital: nobody is arrested for anything while so. */
@@ -60,8 +62,10 @@ export interface FootArrestPorts {
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */
   taken(carIndex: number): void;
-  /** The law sets him down at (x, z) facing `yaw`: at the patrol car's door at the station, or where a cop run down let him go. */
-  delivered(x: number, z: number, yaw: number): void;
+  /** The law sets him down at (x, z) facing `yaw`: at the station's door, or (`letGo`) where he stood when his cop went down: that near the door too he is free. */
+  delivered(x: number, z: number, yaw: number, letGo?: boolean): void;
+  /** He climbed out of the wrecked patrol car and stands at (x, z) facing `yaw`, nobody's prisoner any more; his own car stays where it is. */
+  freed(x: number, z: number, yaw: number): void;
 }
 
 /** What the law does to the world: the host's events, called only with authority. */
@@ -81,6 +85,10 @@ export interface LawPorts {
   rode(resident: number, carIndex: number, seconds: number): void;
   /** The arrested `resident` and her cop start getting out of patrol car `carIndex` at crowd second `seconds`: it is at the station, or it found no way there; or they do not ride in it after all. */
   alighted(resident: number, carIndex: number, seconds: number): void;
+  /** Car `carIndex`, with the arrested `resident` (or a player, `playerSubject`) in it, has come to stand after a crash. */
+  wrecked(resident: number, carIndex: number, seconds: number): void;
+  /** The arrested `resident` (or a player, `playerSubject`) climbed out of the wrecked police car and is gone. */
+  brokeOut(resident: number, seconds: number): void;
   /** The cops were sent after player `actor` (a car index) on foot at crowd second `seconds`, foot cop `cop` first (-1: none free yet): the host's event, which every other peer's law opens the same chase from. */
   footChased(actor: number, cop: number, seconds: number): void;
   /** Foot cop `cop` has player `actor` on foot in custody at crowd second `seconds`: the host's event, which every other peer's law takes the same arrest from. */

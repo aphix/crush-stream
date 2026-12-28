@@ -201,6 +201,34 @@ describe("given a client whose own law waits with an arrested civilian for the h
   });
 });
 
+describe("given a client whose arrested civilian rides in the host's patrol car", () => {
+  /** The client's law with her in the car, and what it hears next. */
+  function aboard(): { guest: Harness; rides: ArrestRides } {
+    const { rode } = hostTold();
+    const { guest, rides } = guestArrest(carAtStation());
+    runUntilLawSecond(guest, rode.seconds);
+    hear(guest, rides, logOf(EVENT_KIND.arrestRide, rode));
+    runUntil(guest, STAGE_LIMIT_SECONDS, () => guest.scene.foot.table.mode[0] === SUBJECT_MODE.conveyed);
+    return { guest, rides };
+  }
+
+  // mutation: sed -i 's/^      else if (kind === EVENT_KIND.brokeOut) arrests.breakHeard(resident, when);/      else if (kind === EVENT_KIND.brokeOut) void when;/' src/game/engine/engine-openworld-arrest-rides.ts
+  it("when it hears that the car crashed, then she stays in it until the host says she broke out, and then she runs here too, once", () => {
+    const { guest, rides } = aboard();
+    const { table, arrests } = guest.scene.foot;
+    const log = [...logOf(EVENT_KIND.arrestWreck, { resident: CRIMINAL, car: CAR, seconds: guest.scene.foot.seconds })];
+    hear(guest, rides, Float64Array.from(log));
+    runFor(guest, 10);
+    expect(arrests.riderOf(CAR), "ten seconds after the crash she still sits in it").toBe(CRIMINAL);
+    log.push(EVENT_KIND.brokeOut, CRIMINAL, guest.scene.foot.seconds);
+    for (let frame = 0; frame < 3; frame++) hear(guest, rides, Float64Array.from(log));
+    expect(table.mode[0], "she runs").toBe(SUBJECT_MODE.fleeing);
+    expect(arrests.riderOf(CAR), "nobody is drawn in the car").toBe(-1);
+    expect(guest.scene.stats.breakouts, "breaks counted").toBe(1);
+    expect(guest.brokeOuts, "a client raises no event of its own").toHaveLength(0);
+  });
+});
+
 describe("given a client whose own law is walking an arrested civilian to the station on foot while the host drives her there", () => {
   it("when it reads the host's ride, then she and her cop get into that car at its door, one after the other, its door open, and are then off the street", () => {
     const { rode } = hostTold();

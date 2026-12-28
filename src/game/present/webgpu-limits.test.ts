@@ -17,6 +17,7 @@ import { buildingPieces } from "./facade-mesh.ts";
 import { FACADE_LAYERS, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { FeedSignArt, GLOW_DAY, GLOW_NIGHT } from "./feed-signs/feed-sign-art.ts";
 import { HeldArt } from "./held-art.ts";
+import { CellDoors } from "./interiors/cell-doors.ts";
 import { LeashArt } from "./leash-art.ts";
 import { LifeArt } from "./life-art.ts";
 import { LitterArt } from "./litter-art.ts";
@@ -97,7 +98,7 @@ function signsUp(): FeedSignArt {
   return art;
 }
 
-/** What people hold, lead, push, drop and are buried under, the roofs' furniture and the service cars' bodies, by name. */
+/** What people hold, lead, push, drop and are buried under, the roofs' furniture, the service cars' bodies and the cells' doors, by name. */
 function cityThings(): Record<string, readonly THREE.Mesh[]> {
   const map = buildOpenWorldMap(layOutLots());
   const state = createCityState(3, map, 60);
@@ -108,6 +109,8 @@ function cityThings(): Record<string, readonly THREE.Mesh[]> {
   held.add(HELD.litterBag, new THREE.Matrix4());
   held.end();
   life["graves"]!.update(state, 1e6);
+  const cells = map.places.find((place) => place.cells !== undefined)?.cells;
+  must(cells, "the police station has cells");
   return {
     "what hands hold": meshesOf(held.group),
     leashes: [new LeashArt(1).mesh],
@@ -115,6 +118,7 @@ function cityThings(): Record<string, readonly THREE.Mesh[]> {
     litter: [new LitterArt(state.litter, () => false).mesh],
     "roof furniture": [new RoofWorks(map, ROOF_WORKS_REACH.desktop).mesh],
     "service cars' bodies": shells["shells"],
+    "the cells' doors": [new CellDoors(cells).mesh],
   };
 }
 
@@ -136,7 +140,7 @@ describe("given the open world's buildings and the rowhome kit built as node mat
   }
 
   for (const [pass, makeRenderer] of PASSES) {
-    it(`when what people hold, lead, drop and are buried under, the roofs' furniture, the service cars and the signs are built for ${pass}, then each keeps to 16 interstage locations a stage and 16 vertex attributes`, () => {
+    it(`when what people hold, lead, drop and are buried under, the roofs' furniture, the service cars, the cells' doors and the signs are built for ${pass}, then each keeps to 16 interstage locations a stage and 16 vertex attributes`, () => {
       const built = passOf(makeRenderer);
       const things = Object.entries({ ...cityThings(), signs: [signsUp().mesh] });
       for (const [what, meshes] of things) {
@@ -146,10 +150,11 @@ describe("given the open world's buildings and the rowhome kit built as node mat
     });
   }
 
-  it("when the signs are built, then their map is read at the packed stream's place on the atlas, and they glow in their own colour, more by night", () => {
+  it("when the signs are built, then their map is read at the packed stream's place on the atlas, they glow in their own colour, more by night, and a screen's light flickers", () => {
     const { vertex, fragment } = builtIn(passOf(() => shaderRenderer(element())), signsUp().mesh);
     expect(vertex, "the map's place comes with the vertex").toMatch(/@location\( ?\d+ ?\) uv : /);
     expect(fragment, "the glow, day to night").toMatch(new RegExp(`mix\\( ${GLOW_DAY}, ${GLOW_NIGHT}, `));
+    expect(vertex, "the flicker, weighed by the stream's fourth number").toMatch(/light\.z \* mix\( 1\.0, \w+\.nodeUniform\d+, light\.w \)/);
   });
 
   it("when a front-sided building is built, then its fragment stage reads no front-facing input: a face seen from behind is never drawn", () => {

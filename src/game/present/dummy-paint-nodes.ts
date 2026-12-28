@@ -1,4 +1,4 @@
-import { abs, atan, clamp, dot, exp, float, floor, fract, int, length, log2, max, min, mix, pow, select, sin, smoothstep, sqrt, step, texture, vec2, vec3 } from "three/tsl";
+import { abs, atan, clamp, cos, dot, exp, float, floor, fract, int, length, log2, max, min, mix, pow, select, sin, smoothstep, sqrt, step, texture, vec2, vec3 } from "three/tsl";
 import { asNode, type Rgb, type Scalar } from "../vehicle/car-look-stack.ts";
 import { flag, type Int, marked, type RowReader, squared, struckSideOf, type Vec2, type Vec4 } from "./dummy-body-nodes.ts";
 import { FABRIC_MAP } from "./dummy-cloth.ts";
@@ -8,7 +8,7 @@ import { MARK, PERSON_LOOK } from "./dummy-person.ts";
 import { BUILD, FACE_AT, FLAGS_AT, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "./dummy-rig.ts";
 
 /**
- * The node graph of the paint on a face, of the painted hairline and of a wrapped forearm (`dummy-face-paint.ts`): the same shapes in metres, term for term, and `dummy-paint-nodes.test.ts` works both out side by side.
+ * The node graph of the paint on a face, of the painted hairline, of a wrapped forearm (`dummy-face-paint.ts`) and of an artist's clothes: the same shapes in metres, term for term, and `dummy-nodes.test.ts` works both out side by side.
  * Every texture read here names its mip level, so the paint may stand in a branch.
  */
 
@@ -49,11 +49,25 @@ function strandAt(at: Vec2, t: Scalar): Scalar {
   return [texel.r, texel.g, texel.b, texel.a][hairFabric & 3]!;
 }
 
+/** Three numbers (0 to 1) drawn for the grid cell `cell`. */
+const cellDraws = (cell: Vec2): Rgb => fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))).mul(43758.5453));
+
+/** `PAINT_FRAGMENT`: splashes of paint over an artist's clothes of `colour` at rest point `p`, of which `skin` is bare. */
+export function splashed(colour: Rgb, p: Rgb, skin: Scalar, word: Int): Rgb {
+  const at = vec2(p.x.add(p.z.mul(0.4)), p.y).mul(16);
+  const draw = cellDraws(asNode(floor(at), "vec2"));
+  const edge = draw.z.mul(0.3);
+  const blot = rest(smoothstep(edge, edge.add(0.06), length(fract(at).sub(0.3).sub(draw.xy.mul(0.4)))));
+  const hue = cos(vec3(0, 0.33, 0.67).add(draw.x).mul(6.2832)).mul(0.5).add(0.5);
+  const isClothes = marked(word, MARK.paint).and(skin.lessThan(0.5)).and(p.y.lessThan(1.4));
+  return asNode(select(isClothes, mix(colour, hue.mul(hue), blot.mul(step(0.45, draw.z))), colour), "vec3");
+}
+
 /** `faceSpots`: spots in this share of the cells of a slanted grid. */
 function spotsAt(p: Vec2, cell: number, share: number, t: Scalar): Scalar {
   const slanted = vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8))).div(cell);
   const k = floor(slanted);
-  const h = fract(sin(vec3(dot(k, vec2(127.1, 311.7)), dot(k, vec2(269.5, 183.3)), dot(k, vec2(419.2, 371.9)))).mul(43758.5453));
+  const h = cellDraws(asNode(k, "vec2"));
   const size = squared(h.z).mul(0.12).add(0.08);
   const soft = max(0.07, t.div(cell));
   return step(h.z, share).mul(rest(smoothstep(size.sub(soft), size.add(soft), length(slanted.sub(k).sub(0.2).sub(h.xy.mul(0.6))))));

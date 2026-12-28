@@ -19,14 +19,14 @@ const GATED_DECISIONS = 60;
 const GATED_SHARE: readonly [number, number] = [0.08, 0.55];
 
 function outcomesOf(scene: Scene, hour: number): Outcome[] {
-  const cast = newCast(hour);
+  const cast = newCast(hour, scene.map?.());
   const counts = scene.gated ? GATED_DECISIONS : DECISIONS;
   return Array.from({ length: counts }, (_, count) => decideScene(scene, cast, count));
 }
 
 function isAtItsPlace(scene: Scene, outcome: Outcome): boolean {
-  const entry = societyMap.places[outcome.place]!;
-  return scene.place === undefined ? entry.kind === scene.placeKind : entry.name === scene.place;
+  const entry = outcome.cast.state.map.places[outcome.place]!;
+  return scene.place === undefined ? scene.placeKind === undefined || entry.kind === scene.placeKind : entry.name === scene.place;
 }
 
 function expectScene(scene: Scene): void {
@@ -37,7 +37,7 @@ function expectScene(scene: Scene): void {
     expect(hits.length / outcomes.length, "share of decisions a crime row fires in").toBeLessThan(GATED_SHARE[1]);
   } else expect(hits.length, "decisions that chose the row").toBe(outcomes.length);
   for (const hit of hits) {
-    expect(isAtItsPlace(scene, hit), `place ${societyMap.places[hit.place]!.name}`).toBe(true);
+    expect(isAtItsPlace(scene, hit), `place ${hit.cast.state.map.places[hit.place]!.name}`).toBe(true);
     expect(hit.code, "activity after arriving").toBe(scene.activity);
     expect(hit.placed, "the brain gives the position").toBe(scene.activity !== ACTIVITY.none);
     if (scene.activity === ACTIVITY.talk) expect(hit.partner, "who they talk with").toBe(hit.cast.neighbour);
@@ -50,9 +50,12 @@ function expectNotOutsideItsHours(name: string, scene: Scene): void {
   expect(outside.filter((outcome) => outcome.purpose === scene.purpose).length, `decisions at hour ${row.hours[1] % 24} that chose a row for hours ${row.hours[0]}-${row.hours[1]}`).toBe(0);
 }
 
+/** The rows of those with no home need the city's shelter, which the scenes' small map has not: `society-hunger.test.ts` stages them. */
+const STAGED_ELSEWHERE = ["what a kitchen has left at closing", "a bin to eat out of", "food from a shop without paying"];
+
 describe("given the interaction table and a scene staged for each of its rows", () => {
   it("when the scenes and the rows are listed, then every row has one and no scene is for a row that is not there", () => {
-    expect(Object.keys(SCENES).sort().join(" | "), "scenes").toBe(INTERACTIONS.map((row) => row.name).sort().join(" | "));
+    expect([...Object.keys(SCENES), ...STAGED_ELSEWHERE].sort().join(" | "), "scenes").toBe(INTERACTIONS.map((row) => row.name).sort().join(" | "));
   });
 
   for (const [name, scene] of Object.entries(SCENES)) {
@@ -66,6 +69,32 @@ describe("given the interaction table and a scene staged for each of its rows", 
       expectNotOutsideItsHours(name, scene);
     });
   }
+});
+
+describe("given nine others on the books of the card room on an evening it is open", () => {
+  /** What the caller of the scene sets out for with nine others last seen at the table, living or dead. */
+  function purposeWithNine(alive: number): number {
+    const scene = SCENES["a game of cards for money"]!;
+    const cast = newCast(scene.hour, scene.map?.());
+    const { state } = cast;
+    scene.stage(cast);
+    const room = placeIn(state.map, scene.place!);
+    let there = 0;
+    for (let other = state.cast.length; there < 9; other++) {
+      if (other === cast.resident || intAt(state, other, RESIDENT_INT.alive) === 0) continue;
+      stageResident(state, other, { place: room, home: intAt(state, other, RESIDENT_INT.home), tick: cast.tick });
+      state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = alive;
+      there++;
+    }
+    decideAs(state, cast.resident, cast.tick, 0);
+    return intAt(state, cast.resident, RESIDENT_INT.legPurpose);
+  }
+
+  // mutation: sed -i 's/if (intAt(state, resident, RESIDENT_INT.alive) === 1 \&\& intAt(state, resident, RESIDENT_INT.place) === room) there++;/if (intAt(state, resident, RESIDENT_INT.place) === room) there++;/' src/game/ai/civilians/society-table.ts
+  it("when they are alive, then there is no place left for one more, and when they have died, there is", () => {
+    expect(purposeWithNine(1), "with nine at the table").not.toBe(PURPOSE.knock);
+    expect(purposeWithNine(0), "with nine dead").toBe(PURPOSE.knock);
+  });
 });
 
 /** A jobless coffee fan at home who also wants company, with the bar as their favourite hangout. */
@@ -193,6 +222,8 @@ describe("given a car owner at home whose shift is starting at a workplace far a
 
   function driverAt(hour: number, place: number, carPlace: number, needs: Readonly<Record<number, number>>, work: number): Cast {
     const cast = newCast(hour);
+    // Nobody else at home has a car she could take instead.
+    for (let other = 0; other < cast.state.capacity; other++) if (intAt(cast.state, other, RESIDENT_INT.home) === home) cast.state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! &= ~FLAG.hasCar;
     stageResident(cast.state, cast.resident, { place, home, work, shiftStart: hour, tick: cast.tick, flags: FLAG.hasCar, carPlace, needs: needsWith(needs) });
     decideAs(cast.state, cast.resident, cast.tick, 0);
     return cast;

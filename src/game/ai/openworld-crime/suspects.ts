@@ -124,7 +124,8 @@ export class Suspects {
     table.seenAt[slot] = seconds;
     table.ranAt[caseIndex] = seconds;
     table.fleeSpeed[slot] = runPaceOf(nerve);
-    this.hooks.ran(table.resident[slot]!);
+    // One out of a wrecked police car is told as that, not as running too: her feed would bury it.
+    if (table.brokeOut[slot] === 0) this.hooks.ran(table.resident[slot]!);
     this.flight.plan(caseIndex, slot, seconds);
   }
 
@@ -260,8 +261,10 @@ export class Suspects {
     walkers.advance(walker, table.fleeSpeed[slot]! * breathOf(nerve.fitness, seconds - table.since[slot]!) * CRIME_STEP_SECONDS, CRIME_STEP_SECONDS);
     if (seconds - table.since[slot]! < STARTLED_SECONDS) return;
     const cop = this.nearestCop(caseIndex, slot);
+    // One on her way home runs on till she is there, also with nobody after her any more.
+    const runsHome = table.brokeOut[slot] === 1 && table.hideNode[slot]! >= 0;
     if (cop >= 0 && cops.nearestGap <= BUST_REACH) this.grip(slot, cop);
-    else if (!this.hooks.chased(caseIndex, table.seenAt[slot] === seconds) || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
+    else if ((!this.hooks.chased(caseIndex, table.seenAt[slot] === seconds) && !runsHome) || seconds - table.since[slot]! > FLEE_GIVE_UP_SECONDS) this.getAway(slot);
   }
 
   /** Too drunk to run: over she goes (a figure the engine throws, the way she was running), and lies there. */

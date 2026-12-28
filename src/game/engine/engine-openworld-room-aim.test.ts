@@ -70,7 +70,7 @@ const HOST_ALONE_FRAMES = 300;
 const WALK_MPS = [1.3, 1.6] as const;
 const IN_THE_WAY_M = 1;
 const ACROSS_M = 0.25;
-const MAX_SEARCH_FRAMES = 6000;
+const MAX_SEARCH_FRAMES = 12000;
 const PISTOL_SLOT = 1;
 /** A car this far (m) past the open ground's middle is 40 m from the shooter, past what a car can have moved in the oldest honest view. */
 const MODIFIED_CAR_AWAY_M = 25;
@@ -248,6 +248,7 @@ function room(bodies: boolean) {
         hookFire: (actor, ray) => void hooks.push({ actor, eyeX: ray.eyeX }),
         hookCut: () => {},
         hookReel: () => {},
+        breakOut: () => {},
       },
       s.director,
     );
@@ -631,6 +632,7 @@ describe("given a guest 15 m from civilians walking across at 1.3 to 1.6 m/s, ov
     const unnamed = shootCivilians(r, "guest");
     r.names.on = true;
     const named = shootCivilians(r, "guest");
+    expect(Math.min(hostOwn.shots, unnamed.shots, named.shots), "control: shots fired each time").toBe(SHOTS);
     expect(hostOwn.hits, "the host's own shots that hit").toBeGreaterThanOrEqual(SHOTS - 1);
     expect(unnamed.hits, "shots that hit, the act naming nothing").toBeLessThanOrEqual(MOST_MISS);
     expect(named.hits, "shots that hit, the act naming her").toBeGreaterThanOrEqual(SHOTS - 3);

@@ -9,14 +9,16 @@ import { TIME_OF_DAY } from "../match/types.ts";
 import { MARBLE, PREFABS } from "../world/catalog.ts";
 import { PREFAB, ROOFLINE, TRACK_ID } from "../world/constants.ts";
 import { isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
-import { BLOCK_HEIGHT, buildingHeight, CORNICE_DEPTH, DEFAULT_STOREYS } from "../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, CORNICE_DEPTH, DEFAULT_STOREYS, MAX_STOREYS, MIN_STOREYS, ROWHOME_FLOOR_Y } from "../world/openworld/interior-kinds.ts";
+import { drawnHalf, LOT_WIDTH } from "../world/openworld/openworld-facade-solids.ts";
 import { placeCourse } from "../world/placements.ts";
 import { parseTrack } from "../world/track-schema.ts";
 import { Track } from "../world/track.ts";
 import { TRACKS } from "../world/tracks/index.ts";
 import { WorldStage } from "./engine-world.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME } from "./facade-homes.ts";
-import { FACADE, FACADE_CUT_GLSL, FACADE_GLOW, FACADE_LAYERS, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, facadeOpenLoop, setDarkFacades, setOpenFacades, facadeDepth, facadeMapUrl, facadeStyle, type FacadeStyle, LAYER, makeFacadeMaterials, placedFacadeStyle, ROOF_LAYER, SLAB_STYLE } from "./facades.ts";
+import { HALF } from "./facade-mesh.ts";
+import { BACK_DOORWAY, FACADE, FACADE_BACK_AT, FACADE_BACK_MAX, facadeSkin, setOpenBackDoors, FACADE_CUT_GLSL, FACADE_GLOW, FACADE_LAYERS, FACADE_DARK_AT, FACADE_DARK_MAX, FACADE_OPEN_AT, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, facadeOpenLoop, setDarkFacades, setOpenFacades, facadeDepth, facadeMapUrl, facadeStyle, type FacadeStyle, LAYER, makeFacadeMaterials, placedFacadeStyle, ROOF_LAYER, SLAB_STYLE } from "./facades.ts";
 import type { PrefabMaterials } from "./prefab-pieces.ts";
 import { disposePrefabMaterials, makePrefabMaterials, prefabParts, raceTextures } from "./prefabs.ts";
 import { setReliefDevice, setReliefTier } from "./surface-relief.ts";
@@ -86,7 +88,7 @@ describe("given the packed layers of every facade style", () => {
   });
 });
 
-/** The triangles a block may take: street face 6 quads, three walls of 5, the slab 12 (a 4-layer style; a 3-layer one has fewer). */
+/** The triangles a block may take: street face 6 quads, three walls of 5, the slab 12 (a 4-layer style; a 3-layer one has fewer, and an open world style, which has no strip below the ground, stays within it with a rowhome's cut round its back door). */
 const BUILDING_TRIANGLES = 56;
 
 describe("given a building built in each facade style", () => {
@@ -327,6 +329,72 @@ describe("given the roof coverings", () => {
     const adobe = { uniforms: {}, vertexShader, fragmentShader } as THREE.WebGLProgramParametersWithUniforms;
     made.adobe.onBeforeCompile(adobe, {} as THREE.WebGLRenderer);
     expect(adobe.uniforms.facadeRoofMix.value, "an adobe roof is all tar").toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe("given the back wall of a rowhome", () => {
+  const HOME_STYLES = ["rowbrick", "rowpainted"] as const;
+  type Corner = { across: number; up: number; u: number; isDoorway: boolean };
+
+  /** The corners, three a triangle, of a home's back face stretched to its lot and height (m), with their u and whether they are the doorway's piece's. */
+  function backFace(style: (typeof HOME_STYLES)[number], storeys: number): Corner[] {
+    const [part] = prefabParts(PREFAB.building, makePrefabMaterials(raceTextures()), facadeSkin(style, storeys));
+    const [position, region, uv] = ["position", "surfaceRegion", "uv"].map((name) => part!.geometry.getAttribute(name)) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
+    const wide = drawnHalf(LOT_WIDTH) / HALF;
+    const tall = buildingHeight(storeys, false) / BLOCK_HEIGHT;
+    const normal = part!.geometry.getAttribute("normal");
+    const corners = Array.from({ length: position.count }, (_, at) => at).filter((at) => normal.getX(at) < -0.5 && Math.abs(position.getX(at) + HALF) < 1e-6);
+    return corners.map((at): Corner => ({ across: position.getZ(at) * wide, up: position.getY(at) * tall, u: uv.getX(at), isDoorway: region.getZ(at) === BACK_DOORWAY }));
+  }
+  const areaOf = (corners: readonly Corner[]): number => {
+    let area = 0;
+    for (let at = 0; at < corners.length; at += 3) {
+      const [a, b, c] = corners.slice(at, at + 3) as [Corner, Corner, Corner];
+      area += Math.abs((b.across - a.across) * (c.up - a.up) - (c.across - a.across) * (b.up - a.up)) / 2;
+    }
+    return area;
+  };
+  const spread = (values: readonly number[]): [number, number] => [Math.min(...values), Math.max(...values)];
+
+  // mutation: sed -i 's/  return { x0: (BACK_DOOR.centre - BACK_DOOR.width \/ 2) \* across/  return { x0: (BACK_DOOR.centre - BACK_DOOR.width) * across/' src/game/present/facade-mesh.ts
+  it("when a house of each storey count is stretched to its lot, then its picture is whole, and one marked piece of it stands exactly in the back doorway the room is cut with, from the raised floor to the door's head", () => {
+    stubBrowser();
+    for (const style of HOME_STYLES) {
+      for (let storeys = MIN_STOREYS; storeys <= MAX_STOREYS; storeys++) {
+        const face = backFace(style, storeys);
+        const doorway = face.filter((corner) => corner.isDoorway);
+        const [left, right] = spread(doorway.map((corner) => corner.across));
+        const [foot, head] = spread(doorway.map((corner) => corner.up));
+        const label = `${style} of ${storeys}`;
+        expect(doorway.length, `${label}: corners in the doorway`).toBe(6);
+        expect(right - left, `${label}: the piece's width (m)`).toBeCloseTo(BACK_DOOR.width, 5);
+        expect((left + right) / 2, `${label}: its middle (m)`).toBeCloseTo(BACK_DOOR.centre, 5);
+        expect(foot, `${label}: its foot (m)`).toBeCloseTo(ROWHOME_FLOOR_Y, 5);
+        expect(head, `${label}: its head (m)`).toBeCloseTo(ROWHOME_FLOOR_Y + BACK_DOOR.top, 5);
+        const [low, high] = spread(face.map((corner) => corner.up));
+        expect(areaOf(face), `${label}: the whole face, no gap and nothing twice (m²)`).toBeCloseTo((high - low) * 2 * drawnHalf(LOT_WIDTH), 3);
+        for (const { across, u } of face) expect(u, `${label}: the picture runs on across the cut at ${across.toFixed(2)}`).toBeCloseTo((across / drawnHalf(LOT_WIDTH) + 1) / 2, 5);
+      }
+    }
+  });
+
+  // mutation: sed -i 's/transformed = vec3(0.0);/transformed = transformed;/' src/game/present/facades.ts
+  it("when each style is compiled, then a home's shrinks that piece away on a house listed with its back door open, and any other style knows nothing of the list", () => {
+    const made = makeFacadeMaterials();
+    for (const style of STYLES) {
+      const shader = compileFacade(made[style]);
+      const home = style === "rowbrick" || style === "rowpainted";
+      expect(shader.uniforms.facadeBackAt, `${style}: the list`).toBe(home ? FACADE_BACK_AT : undefined);
+      expect(shader.vertexShader.includes("if (distance(instanceMatrix[3].xz, facadeBackAt[i]) < 0.05) transformed = vec3(0.0);"), `${style}: the piece goes`).toBe(home);
+    }
+  });
+
+  it("when more houses are listed than the list holds, then it holds the first, and once emptied none", () => {
+    const at = Float32Array.from({ length: 2 * (FACADE_BACK_MAX + 2) }, (_, float) => float + 1);
+    setOpenBackDoors(at, FACADE_BACK_MAX + 2);
+    expect(FACADE_BACK_AT.value[2 * FACADE_BACK_MAX - 1], "the last slot").toBe(2 * FACADE_BACK_MAX);
+    setOpenBackDoors(at, 0);
+    expect(Math.min(...FACADE_BACK_AT.value), "emptied: all far away").toBeGreaterThan(1e5);
   });
 });
 

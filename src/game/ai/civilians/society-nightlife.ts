@@ -135,7 +135,10 @@ function getTalking(state: CityState, resident: number, place: number, tick: num
   noteMoment(state, other, EVENT_CODE.gotTalking, mine, tick);
 }
 
-/** `resident` falls out with somebody in the bar; by the temper of the two they take it outside, where it comes to blows. */
+/** Whoever came in less than this long ago (ticks) may still be on her way to her seat, and is not called out of it. */
+const SETTLED_TICKS = 60 * TICKS_PER_GAME_MINUTE;
+
+/** `resident` falls out with somebody in the bar; by the temper of the two they take it outside, once both are settled in, where it comes to blows. */
 function fallOut(state: CityState, resident: number, place: number, tick: number, unit: number): void {
   const other = findGuest(state, resident, place, true, tick);
   if (other < 0) return;
@@ -144,7 +147,7 @@ function fallOut(state: CityState, resident: number, place: number, tick: number
   noteMoment(state, resident, EVENT_CODE.quarrelled, residentName(state, other), tick);
   noteMoment(state, other, EVENT_CODE.quarrelled, residentName(state, resident), tick);
   const outside = unit < OUTSIDE_SHARE * Math.max(temperOf(state, resident, tick), temperOf(state, other, tick)) && isFighter(state, resident, tick) && isFighter(state, other, tick);
-  if (!outside) return;
+  if (!outside || [resident, other].some((guest) => tick - intAt(state, guest, RESIDENT_INT.arriveTick) < SETTLED_TICKS)) return;
   for (const [one, two] of [[resident, other], [other, resident]] as const) {
     standOutside(state, one, tick, PURPOSE.argue, SHOUT_MINUTES * TICKS_PER_GAME_MINUTE, place);
     state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.companion] = two;

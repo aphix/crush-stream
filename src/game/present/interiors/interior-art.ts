@@ -5,7 +5,7 @@ import { DOOR_FACE, interiorDoors, interiorSolids, planInterior, planKey, vestib
 import { NodePatch, patchMaterial } from "../../vehicle/material-seam.ts";
 import { drawnHalf } from "../../world/openworld/openworld-facade-solids.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
-import { FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenFacades } from "../facades.ts";
+import { FACADE_BACK_MAX, FACADE_DARK_MAX, FACADE_GLOW, FACADE_OPEN_MAX, FACADE_OPEN_SLOT_FLOATS, setDarkFacades, setOpenBackDoors, setOpenFacades } from "../facades.ts";
 import { FACE, type SightField } from "../openworld-sight.ts";
 import type { Piece } from "../prefab-pieces.ts";
 import { RoofFloors } from "../roof-floors.ts";
@@ -13,6 +13,7 @@ import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { CellDoors } from "./cell-doors.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
@@ -21,7 +22,7 @@ import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
 export const INTERIOR_SOLID_NODE_PATCH = new NodePatch("room-light");
 export const INTERIOR_GLOW_NODE_PATCH = new NodePatch("room-lamps");
 
-/** What of an interior the physics holds: nothing, the vestibules behind its street doors, or all of it. */
+/** What of an interior the physics holds: nothing, the vestibules behind its doors, or all of it. */
 const SOLIDS = { none: 0, vestibule: 1, full: 2 } as const;
 type Solids = (typeof SOLIDS)[keyof typeof SOLIDS];
 
@@ -77,7 +78,7 @@ type SolidsListener = (solids: readonly InteriorSolid[]) => void;
 /** What the interiors ask of the open world's sight field. */
 type InteriorSight = Pick<SightField, "claim" | "release" | "probe" | "seenThroughFace" | "recordSighting" | "unseenFor" | "playerInside" | "hideGrace">;
 
-/** An interior this frame: neither built anew nor dropped (`kept`), wanted (a player inside, a business's street front in view, or an open street door of it seen within range), or hidden (none of them, for the hide grace). */
+/** An interior this frame: neither built anew nor dropped (`kept`), wanted (a player inside, a business's street front in view, or an open door of it seen within range), or hidden (none of them, for the hide grace). */
 const VIEW = { kept: 0, wanted: 1, hidden: 2 } as const;
 type View = (typeof VIEW)[keyof typeof VIEW];
 const NO_IDS = -1;
@@ -111,8 +112,8 @@ function keepNearest(slots: Int32Array, count: number, index: number, distanceOf
 type InteriorStats = { shells: number; details: number; vertices: number; drawCalls: number };
 
 /**
- * The interiors of a map's places. Every door is a hinged leaf, shut until someone stands at it, with a small vestibule behind each street door; the rooms behind are built only while a player
- * is inside, or a street door of theirs is open and some eye within range sees that doorway, or (a business: shop, bar, cafe, office, store) some eye within `INTERIOR_NEAR` sees its street front,
+ * The interiors of a map's places. Every door is a hinged leaf, shut until someone stands at it, with a small vestibule behind each; the rooms behind are built only while a player
+ * is inside, or a door of theirs is open and some eye within range sees that doorway, or (a business: shop, bar, cafe, office, store) some eye within `INTERIOR_NEAR` sees its street front,
  * the nearest `SHOPFRONT_ROOMS` of them, so its windows show the lit room from the street with no door open; they are dropped once none has held for the sight field's hide grace (or the eye has been
  * past their far radius for `INTERIOR_LINGER`): the ground floor's envelope within `SHELL_NEAR`, the furnished rooms within `INTERIOR_NEAR`. A civilian swinging a door no player sees builds nothing.
  * The rooms are packed into four meshes (envelopes, lit furniture, unlit lamps and screens, glass), each a storage made once that a build writes into and a drop closes over (`PackedMesh`). The physics holds a built interior's solids within `SOLIDS_NEAR` of the eye, and a vestibule's while
@@ -145,6 +146,8 @@ export class InteriorSet {
   /** What stands on the roofs, for the physics. */
   private readonly roofs: RoofFloors;
   private readonly roofWorks: RoofWorks;
+  /** The barred doors of the police station's cells, on a map that has any. */
+  private readonly cellDoors: CellDoors | undefined;
   /** The x, z of every building whose room is built whole (its envelope and its rooms above), as the facade's shader takes them. */
   private readonly builtAt: Float32Array;
   /** The nearest businesses in view and the nearest built buildings the facade lists (entry indices, nearest first), filled each frame. */
@@ -153,6 +156,9 @@ export class InteriorSet {
   /** The nearest shut businesses (entry indices, nearest first) and their positions, as the facade's dark list takes them. */
   private readonly darkAt = new Int32Array(FACADE_DARK_MAX);
   private readonly darkPositions = new Float32Array(2 * FACADE_DARK_MAX);
+  /** The nearest houses whose back door stands open (entry indices, nearest first) and their positions, as the facade's list of them takes them. */
+  private readonly backAt = new Int32Array(FACADE_BACK_MAX);
+  private readonly backPositions = new Float32Array(2 * FACADE_BACK_MAX);
   /** The shops with no interior (a supermarket, a pizzeria), by map index and where they stand: they have no rooms to stream, but their windows go dark when they are shut. */
   private readonly plainShops: { index: number; x: number; z: number }[] = [];
   /** Per entry, in arrays and not in the entries (a double stored in an object may be a new box on every store): its door's distance from the eye this frame, and how long (s) its envelope and its furnishing have been past their far radius. */
@@ -169,6 +175,11 @@ export class InteriorSet {
     this.roofs = new RoofFloors(map.roofs ?? []);
     this.roofWorks = new RoofWorks(map, roofReach);
     this.group.add(this.roofWorks.mesh);
+    const cells = map.places.find((place) => place.cells !== undefined)?.cells;
+    if (cells !== undefined) {
+      this.cellDoors = new CellDoors(cells);
+      this.group.add(this.cellDoors.mesh);
+    }
     const roofTops = new Map((map.roofs ?? []).map(({ roof }) => [`${roof.x},${roof.z}`, roof.top]));
     this.builtAt = new Float32Array(FACADE_OPEN_SLOT_FLOATS * FACADE_OPEN_MAX);
     const plans = new Map<string, InteriorPlan>();
@@ -238,6 +249,7 @@ export class InteriorSet {
     this.walker = openers.walker;
     this.roofWorks.update(eyeX, eyeZ);
     let solidsChanged = this.roofs.update(eyeX, eyeZ, openers.high === true);
+    if (this.cellDoors?.update(eyeX, eyeZ, dt, openers.cells ?? null) === true && this.holdsStation()) solidsChanged = true;
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
       const view = this.viewOf(entry, at, sight);
@@ -259,6 +271,7 @@ export class InteriorSet {
       if (this.left >= (this.nextDetail ? PIECES_STEP_CORNERS : shellWork(next.plan))) this.advance(this.begin(next, this.nextDetail), false);
     }
     this.showBuiltThrough();
+    this.showOpenBacks();
     this.showShutDark(openers.closed);
     if (solidsChanged) this.solidsListener?.(this.heldSolids());
   }
@@ -296,7 +309,23 @@ export class InteriorSet {
     setOpenFacades(this.builtAt, count);
   }
 
-  /** Only an interior in range or built is looked at: a player inside it, a business's street front in view (`pickShopfronts`), or an open street door of it whose doorway an eye within range sees, keeps its clock fresh. */
+  /** The houses whose back door stands open are listed for the facade, the nearest `FACADE_BACK_MAX` of them: their back wall has no picture in the doorway. */
+  private showOpenBacks(): void {
+    let count = 0;
+    for (let at = 0; at < this.entries.length; at++) {
+      const entry = this.entries[at]!;
+      const last = entry.firstDoor + entry.doorCount - 1;
+      if (entry.place.backDoor === true && this.doors.isOpen(last)) count = keepNearest(this.backAt, count, at, this.distance);
+    }
+    for (let slot = 0; slot < count; slot++) {
+      const { place } = this.entries[this.backAt[slot]!]!;
+      this.backPositions[2 * slot] = place.x;
+      this.backPositions[2 * slot + 1] = place.z;
+    }
+    setOpenBackDoors(this.backPositions, count);
+  }
+
+  /** Only an interior in range or built is looked at: a player inside it, a business's street front in view (`pickShopfronts`), or an open door of it whose doorway an eye within range sees, keeps its clock fresh. */
   private viewOf(entry: Entry, at: number, sight: InteriorSight): View {
     const distance = this.distance[at]!;
     const id = this.sightBase + at;
@@ -310,14 +339,14 @@ export class InteriorSet {
     return sight.unseenFor(id) >= sight.hideGrace ? VIEW.hidden : VIEW.kept;
   }
 
-  /** Some street door of the interior is open and an eye sees into its doorway. */
+  /** Some door of the interior is open and an eye sees into its doorway. */
   private openDoorSeen(entry: Entry, sight: InteriorSight): boolean {
     for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) {
       const leaf = this.doors.leaves[door]!;
-      if (leaf.face !== DOOR_FACE.street || !this.doors.isOpen(door)) continue;
+      if (!this.doors.isOpen(door)) continue;
       aimAtFront(sight, entry, leaf.boxX, leaf.boxZ, leaf.floorY + leaf.height);
       sight.probe.halfWidth = leaf.width / 2;
-      if (sight.seenThroughFace(FACE.front)) return true;
+      if (sight.seenThroughFace(leaf.face === DOOR_FACE.street ? FACE.front : FACE.back)) return true;
     }
     return false;
   }
@@ -329,7 +358,7 @@ export class InteriorSet {
     if (walker === null) return SOLIDS.none;
     for (let door = entry.firstDoor; door < entry.firstDoor + entry.doorCount; door++) {
       const leaf = this.doors.leaves[door]!;
-      if (leaf.face === DOOR_FACE.street && hypot2(walker.x - leaf.x, walker.z - leaf.z) <= VESTIBULE_REACH) return SOLIDS.vestibule;
+      if (hypot2(walker.x - leaf.x, walker.z - leaf.z) <= VESTIBULE_REACH) return SOLIDS.vestibule;
     }
     return SOLIDS.none;
   }
@@ -532,16 +561,25 @@ export class InteriorSet {
     if (changed) this.solidsListener?.(this.heldSolids());
   }
 
+  /** Whether the room the holding cells are in is held whole: only then do their doors count for the physics. */
+  private holdsStation(): boolean {
+    for (let at = 0; at < this.entries.length; at++) if (this.entries[at]!.place.cells !== undefined) return this.entries[at]!.solids === SOLIDS.full;
+    return false;
+  }
+
   private heldSolids(): InteriorSolid[] {
     const rooms = this.entries.flatMap((entry) => (entry.solids === SOLIDS.full ? interiorSolids(entry.place, entry.plan) : entry.solids === SOLIDS.vestibule ? vestibuleSolids(entry.place, entry.plan) : []));
-    return [...rooms, ...this.roofs.boxes()];
+    const barred = this.holdsStation();
+    return [...rooms, ...(barred ? this.cellDoors!.solids() : []), ...this.roofs.boxes()];
   }
 
   dispose(): void {
     if (this.entries.some((entry) => entry.solids !== SOLIDS.none)) this.solidsListener?.([]);
     for (const packed of [this.shells, this.details, this.glows, this.glass]) packed.dispose();
     this.roofWorks.dispose();
+    this.cellDoors?.dispose();
     setOpenFacades(this.builtAt, 0);
+    setOpenBackDoors(this.backPositions, 0);
     setDarkFacades(this.darkPositions, 0);
     this.doors.dispose();
     this.solidMaterial.dispose();

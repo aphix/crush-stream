@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { OLDEST_DRAWN, YEARS_PER_DAY } from "./civilian-ages.ts";
+import { ADULT_AGE, OLDEST_DRAWN, YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
   EVENT_KIND,
@@ -30,7 +30,7 @@ import { DogTable } from "./dog-table.ts";
 import { raiseFeedSigns, SIGN_SPOT_COUNT } from "./feed-signs.ts";
 import { LitterTable } from "./litter-table.ts";
 import { OutOfCars } from "./out-of-car.ts";
-import { buildVenueIndex, type VenueIndex } from "./society-venues.ts";
+import { buildVenueIndex, isForAdults, type VenueIndex } from "./society-venues.ts";
 import { PathFinder } from "./walk-path.ts";
 
 /** A host event waiting for its ticks (`bearing`: the way to the player who shoved, `NO_BEARING` for none): whoever it names and everyone drawn into it change at `reactionTick` (`EVENT_LEAD_TICKS` after it, as late as a peer may hear it), the society at `societyTick`. */
@@ -283,6 +283,16 @@ export function ageOf(state: CityState, resident: number, day: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
   return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
+}
+
+/** Whether `resident` has no home but the shelter's roof. */
+export function isHomeless(state: CityState, resident: number): boolean {
+  return state.index.shelter !== NO_PLACE && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.home] === state.index.shelter;
+}
+
+/** Whether `resident` may be at `place` on game day `day`, as a guest, a worker or a child taken along: every way into a place asks this. */
+export function admits(state: CityState, resident: number, place: number, day: number): boolean {
+  return !isForAdults(state.venues.venueOf[place]!) || ageOf(state, resident, day) >= ADULT_AGE;
 }
 
 /** The age she is drawn at on a game day: `ageOf` within the years there is a size for. */

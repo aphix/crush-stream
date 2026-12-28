@@ -114,7 +114,7 @@ import { MINUTES_PER_GAME_DAY, PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/c
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
-import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
+import { backFrontages, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import type { ChaseHud, CrashHudState, LookAtHud } from "../hud/hud-store.ts";
 import type { CrowdLink } from "../net/net-ports.ts";
 import { TetherDirector } from "./engine-tether.ts";
@@ -499,6 +499,8 @@ export class CrashEngine extends EngineGarage {
       available: () => this.onFootOffered(),
       racing: () => this.race.active,
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
+      canBreakOut: () => this.openWorld.canBreakOut(),
+      breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
       openWorld: () => this.showOpenWorld,
@@ -684,6 +686,7 @@ export class CrashEngine extends EngineGarage {
         seatedCar: (actor) => this.desk.table.carOf(actor),
         getIn: (actor, car) => this.desk.getIn(actor, car),
         getOut: (actor, door) => this.desk.getOut(actor, door),
+        breakOut: (actor) => this.openWorld.breakOut(actor),
         hookFire: (actor, ray, sawPerson) => void this.tether.fireFor(actor, ray, sawPerson),
         hookCut: (actor, heldOnly) => (heldOnly ? void this.tether.letGoFor(actor) : this.tether.cutFor(actor)),
         hookReel: (actor, on) => this.tether.reelFor(actor, on),
@@ -858,7 +861,8 @@ export class CrashEngine extends EngineGarage {
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
       makeFacades: (map) => {
-        const kit = new FacadeBays(homeFrontages(map.places.filter((place) => place.doorNode >= 0)));
+        const places = map.places.filter((place) => place.doorNode >= 0);
+        const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
         this.scene.add(kit.group);
         this.queueWarm();
         return kit;
@@ -927,7 +931,8 @@ export class CrashEngine extends EngineGarage {
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
-          delivered: (x, z, yaw) => this.onFoot.deliver(x, z, yaw),
+          delivered: (x, z, yaw, letGo = false) => this.onFoot.deliver(x, z, yaw, letGo ? null : this.openWorld.heldAt(x, z)),
+          freed: (x, z, yaw) => this.onFoot.free(x, z, yaw),
         },
         sirens: (id, on) => {
           const car = this.cars[id];
@@ -1665,11 +1670,12 @@ export class CrashEngine extends EngineGarage {
 
   /** Once a frame: the gun laid in the player's right hand (part 5, the one the ARM_R / ELBOW_R motors drive) with its barrel at what his aim is on (or on the lay of his last shot while its flash shows), and the tip the tracers start from; hidden with no gun in hand. */
   private poseHandGun(dt: number): void {
-    const { arms, hands, interact } = this.onFoot;
+    const { arms, hands, interact, cell } = this.onFoot;
     this.openWorld.armsHeld(hands.held);
     const { walker } = this.ragdolls;
     const leaps = walker.state === "leap";
-    this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
+    if (cell.index >= 0) this.openWorld.ownDoes(DOING.cell, cell.index);
+    else this.openWorld.ownDoes(leaps ? DOING.leap : interact.does(), leaps ? walker.leap.word : interact.at);
     const held = this.onFoot.armed() && arms.heldOut() && interact.figure() === null;
     this.gunPosed = held;
     this.handGuns.model(arms.weapon).visible = held;

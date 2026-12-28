@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, FRIDAY, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { ADULT_AGE } from "./civilian-ages.ts";
 import { workOutNeeds } from "./civilian-body.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { queueEvents } from "./civilian-events.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { runTicks, stateDigest } from "./civilian-run.test-util.ts";
-import type { CityState } from "./civilian-state.ts";
+import { ageOf, type CityState } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
 import { computeTick } from "./civilian-tick.ts";
+import { SIGN } from "./feed-shown.ts";
+import { SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
+import { SIGN_SPOT } from "./resident-spine.ts";
 import { createCityState } from "./society.ts";
 import { GROUP, joinGroup, WAIT_TICKS } from "./society-groups.ts";
 import { eatOnNightOut } from "./society-meals.ts";
@@ -23,8 +29,12 @@ const TILL_THEY_MEET = 3 * TICKS_PER_GAME_HOUR;
 /** An evening out is over, with everybody home, this long after it began. */
 const OVER_BY = 18 * TICKS_PER_GAME_HOUR;
 
+/** A child who comes home between these hours comes home late. */
+const LATE_HOUR = 23;
+const EARLY_HOUR = 10;
+
 /** Three friends at their homes at four who have agreed to meet at the first one's at seven, everybody else staying in, so there is room in the bar; `late` leaves the third at home until the evening is over. */
-function threeFriends(late: number) {
+function threeFriends(late: number, kind: number = GROUP.friends) {
   const cast = newCast(EVENING);
   const { state, tick } = cast;
   const friends = [cast.resident, cast.neighbour, cast.victim];
@@ -32,7 +42,7 @@ function threeFriends(late: number) {
   for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
   for (const [at, friend] of friends.entries()) {
     stageResident(state, friend, { place: HOMES[at]!, tick, nextDecision: at === 2 ? tick + 1 + late : tick + 1, age: 30 + at });
-    joinGroup(state, friend, { lead: friends[0]!, kind: GROUP.friends, meet: HOME, place: NO_PLACE, tick: sets });
+    joinGroup(state, friend, { lead: friends[0]!, kind, meet: HOME, place: NO_PLACE, tick: sets });
   }
   state.nextTick = tick;
   return { state, friends, tick, sets };
@@ -80,13 +90,41 @@ describe("given three friends who have agreed to meet", () => {
   });
 });
 
+describe("given three friends who have agreed to play games at the home of one of them", () => {
+  /** What hangs in the window and stands on the steps of that home at `tick`. */
+  function seenAtHome(state: CityState, tick: number): number[] {
+    const hour = hourOfDay(tick, state.startHour);
+    return [SIGN_SPOT.upper, SIGN_SPOT.steps].map((spot) => signAt(state, HOME * SIGN_SPOT_COUNT + spot, tick, hour));
+  }
+
+  // mutation: sed -i 's/^const GAMES_END = \[24, 27\] as const;/const GAMES_END = [18, 19] as const;/' src/game/ai/civilians/society-outings.ts
+  it("when the evening is run, then they stay in with a blue flicker in the window until after midnight, and pizza boxes are on the steps when they have parted", () => {
+    const { state, friends, tick } = threeFriends(0, GROUP.gamers);
+    let last = -1;
+    let flickers = 0;
+    watch(state, tick + OVER_BY, (now) => {
+      if (!friends.every((friend) => isAt(state, friend, PURPOSE.gamerNight, now) && intAt(state, friend, RESIDENT_INT.place) === HOME)) return;
+      last = now;
+      if (seenAtHome(state, now)[0] === SIGN.blueFlicker) flickers++;
+    });
+    expect(flickers, "ticks they played by a flickering window").toBeGreaterThan(2 * TICKS_PER_GAME_HOUR);
+    expect(hourOfDay(last, state.startHour), "the hour they stopped").toBeLessThan(4);
+    const [window, steps] = seenAtHome(state, state.nextTick);
+    expect(window, "the window afterwards").toBe(SIGN.none);
+    expect(steps, "the steps afterwards").toBe(SIGN.pizzaBoxes);
+    for (const friend of friends) expect(intAt(state, friend, RESIDENT_INT.groupLead), `friend ${friend} afterwards`).toBe(NO_PLACE);
+  });
+});
+
 const ROWHOMES = societyMap.places.flatMap((place, at) => (place.name.startsWith("Rowhome") ? [at] : []));
 
-/** A couple and their boy of eight, hungry at home at ten, in the first of the fixture's homes whose family eats out that day; the tick they are all at one table, and where. */
+/** A couple and their boy of eight, hungry at home at ten, in the first of the fixture's homes, on the first day of a week, whose family eats out; the tick they are all at one table, and where. */
 function familyMeal() {
-  for (const home of ROWHOMES) {
+  for (let at = 0; at < 7 * ROWHOMES.length; at++) {
+    const home = ROWHOMES[at % ROWHOMES.length]!;
     const cast = newCast(10);
-    const { state, tick } = cast;
+    const { state } = cast;
+    const tick = cast.tick + Math.floor(at / ROWHOMES.length) * TICKS_PER_GAME_DAY;
     const family = [cast.resident, cast.neighbour, cast.victim];
     for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: HOME, tick, nextDecision: tick + OVER_BY });
     for (const [at, person] of family.entries()) stageResident(state, person, { place: home, tick, nextDecision: tick + 1 + at, age: [36, 34, 8][at]!, needs: needsWith({ [NEED.food]: 0.8 }) });
@@ -172,6 +210,37 @@ describe("given a city left to itself for a game week", () => {
     const [one, two] = [createCityState(3, societyMap, 60), createCityState(3, societyMap, 60)];
     expect(runTicks(one, 3 * TICKS_PER_GAME_DAY) === runTicks(two, 3 * TICKS_PER_GAME_DAY), "the ticks' answers are the same").toBe(true);
     expect(stateDigest(one), "the states at the end").toBe(stateDigest(two));
+  });
+});
+
+describe("given the school days of two cities", () => {
+  // mutation: sed -i 's/^const CHILDREN_HOME_HOUR = 22;/const CHILDREN_HOME_HOUR = 34;/' src/game/ai/civilians/society-invitations.ts
+  it("when households take their children out to eat, then every child is home again before eleven", () => {
+    let home = 0;
+    const late: string[] = [];
+    for (const seed of [1, 2]) {
+      const state = createCityState(seed, city, 150);
+      /** The children out for a meal, and whether they set out on a school day. */
+      const out = new Map<number, boolean>();
+      watch(state, 7 * TICKS_PER_GAME_DAY, (tick) => {
+        const day = dayOf(tick, state.startHour);
+        for (let child = state.cast.length; child < state.capacity; child++) {
+          if (intAt(state, child, RESIDENT_INT.alive) !== 1 || intAt(state, child, RESIDENT_INT.species) !== SPECIES.person || ageOf(state, child, day) >= ADULT_AGE) continue;
+          if (intAt(state, child, RESIDENT_INT.legPurpose) === PURPOSE.mealOut) {
+            if (!out.has(child)) out.set(child, weekdayOf(state, day) <= FRIDAY);
+          } else if (out.has(child) && intAt(state, child, RESIDENT_INT.place) === intAt(state, child, RESIDENT_INT.home) && intAt(state, child, RESIDENT_INT.arriveTick) <= tick) {
+            const wasSchoolDay = out.get(child);
+            out.delete(child);
+            if (wasSchoolDay !== true) continue;
+            home++;
+            const hour = hourOfDay(tick, state.startHour);
+            if (hour >= LATE_HOUR || hour < EARLY_HOUR) late.push(`seed ${seed}: ${child}, ${hour} o'clock`);
+          }
+        }
+      });
+    }
+    expect(home, "control: children home from a meal out").toBeGreaterThan(3);
+    expect(late.join("; "), "children home late").toBe("");
   });
 });
 

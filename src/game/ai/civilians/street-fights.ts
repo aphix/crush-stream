@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FIGHT_ANGRY_FACTOR, PLAYER_ACTORS, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FIGHT_ANGRY_FACTOR, PLAYER_ACTORS, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM } from "./civilian-constants.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
@@ -108,12 +108,12 @@ function isNamed(events: Float64Array, resident: number): boolean {
   return false;
 }
 
-/** Whether `resident` is a fighter who stays out at a door or waiting at a kerb until the fight begins: nobody walks off and turns back for a fight she was never pushed into. The kerb is asked at a whole second: V8 passes one unboxed. */
+/** Whether `resident` is a fighter who stays out at a door or waiting at a kerb until the fight begins: nobody walks off and turns back for a fight she was never pushed into. Nor from a grave: mourners stand along its row, a walk away from the gate they would fight at. The kerb is asked at a whole second: V8 passes one unboxed. */
 function staysToFight(crowd: CivilianCrowd, resident: number, tick: number): boolean {
   const { state, separation } = crowd;
   const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident)) return false;
+  if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident) || ints[base + RESIDENT_INT.legPurpose] === PURPOSE.funeral) return false;
   if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
   return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }

@@ -20,11 +20,12 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
+import { barsMet, type Cell } from "../world/openworld/openworld-cells.ts";
 import { underARoof, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
@@ -40,7 +41,7 @@ import { openWorldGeometry } from "../world/openworld/openworld-layout.ts";
 import { buildParkingSpots } from "../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { findWalkerStrike, WalkerStrike } from "../ai/civilians/society-activity.ts";
-import { hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
+import { backFrontages, hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
@@ -83,6 +84,7 @@ import { OpenWorldMinds } from "./engine-openworld-minds.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
+import { CellOfficer, type HeldIn, type StationCells, stationCells } from "./engine-openworld-cells.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
 import { CityAwaited } from "./engine-openworld-joining.ts";
@@ -213,9 +215,12 @@ type TrafficHostPorts = TrafficPorts & {
 };
 
 const NO_WAYS: readonly WayUp[] = [];
+const NO_CELLS: readonly Cell[] = [];
+/** A fist flies so high (m) over the feet of whoever strikes. */
+const FIST_HEIGHT = 1.3;
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; cells?: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -377,6 +382,8 @@ export class OpenWorldDirector {
   /** Where each resident was last run down (the strike's spot), for a client's medics to kneel at: the call names the resident, the host's alone knows where he lay. */
   private knockX = new Float32Array(0);
   private knockZ = new Float32Array(0);
+  /** The floor (m) she was knocked down on: a roof's, an upper storey's or the street's. */
+  private knockY = new Float32Array(0);
   private knockKnown = new Uint8Array(0);
   /** The driver's doors swung by the clips a client sees (the host's are the sim's: `doors`). */
   private readonly clientDoors = new OpenWorldClientDoors();
@@ -433,6 +440,10 @@ export class OpenWorldDirector {
   private lookReach = 0;
   /** The ray `wallBetween` casts. */
   private readonly wallRay = new LookRay();
+  /** The police station's holding cells, null on a map without any, and the officer who sees to a player held in one. */
+  private station: StationCells | null = null;
+  private readonly cellOfficer = new CellOfficer();
+  private readonly fistRay = new LookRay();
   private readonly sceneScratch = { x: 0, z: 0 };
   /** The civilians near this machine's eye as physical bodies (`OpenWorldBodies`), null where the engine gives no dummies' world. */
   private bodies: OpenWorldBodies | null = null;
@@ -554,6 +565,7 @@ export class OpenWorldDirector {
     this.stop();
     this.dropFacades();
     this.map = map;
+    this.station = stationCells(map);
   }
 
   /** The page API's reset (`CrashEngine.reset`: benches, captures), never the player's: the city is made again from its seed (clock, people and cars as on a fresh page), whatever the run did before. Solo only: a room's guests hold the host's clock, which a restart would send back. */
@@ -871,6 +883,16 @@ export class OpenWorldDirector {
     crowd.goFor(resident, x, z, this.crowdTime());
   }
 
+  /** Whether this machine's player can climb out of the crashed police car he sits in, arrested (`OpenWorldLaw.canBreakOut`). */
+  canBreakOut(): boolean {
+    return this.law?.canBreakOut() === true;
+  }
+
+  /** Host: player `actor` does so. */
+  breakOut(actor: number): void {
+    this.law?.breakOut(actor);
+  }
+
   /** Host: the law hears that player `actor` sat down in `seat` of car `car`, which was not his to take: it looks for the car he drives off in, or for him who sat down beside a cop. */
   carCrime(actor: number, car: number, seat: number): void {
     if (seat === SEAT_DRIVER) this.law?.carTaken(car, this.crowdTime(), actor);
@@ -1028,6 +1050,10 @@ export class OpenWorldDirector {
       const up = afoot ? (this.foot.y ?? 0) : 0;
       this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
       this.openers.walker = afoot && !this.isOverStreet(this.foot.x, up, this.foot.z) ? this.foot : null;
+      if (this.station !== null && this.crowd !== null) {
+        this.station.frame(this.crowd.state, this.crowd.crowdSeconds, afoot ? this.foot : null, this.players);
+        this.openers.cells = this.station.open;
+      }
       this.pinned.count = this.bodies?.hookedSpots(this.pinned.x, this.pinned.z) ?? 0;
       this.interiors.update(this.ray.eyeX, this.ray.eyeZ, wallDt, this.sight, this.openers);
     }
@@ -1090,12 +1116,15 @@ export class OpenWorldDirector {
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
     this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
-    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z);
+    if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
     this.serviceCars.hear(crowd.eventLog());
     this.seatsShotAt.hear(crowd.eventLog(), crowd.crowdSeconds);
     this.serviceCars.watchBus(crowd, this.ports.cars());
     this.serviceArt?.update(this.ports.cars(), this.serviceCars.carOf, this.ray.eyeX, this.ray.eyeZ);
-    if (this.medics !== null) this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
+    if (this.medics !== null) {
+      this.medics.crew = this.serviceCars.collector(crowd, this.ports.cars());
+      this.medics.officer = this.cellOfficer.step(this.station?.cells ?? NO_CELLS, this.station?.attended ?? -1, wallDt);
+    }
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
@@ -1239,6 +1268,13 @@ export class OpenWorldDirector {
   punch(actor: number, x: number, feet: number, z: number, dirX: number, dirZ: number): void {
     const crowd = this.crowd;
     if (crowd === null || this.ports.isClient()) return;
+    const fist = this.fistRay;
+    fist.eyeX = x;
+    fist.eyeY = feet + FIST_HEIGHT;
+    fist.eyeZ = z;
+    fist.dirX = dirX;
+    fist.dirZ = dirZ;
+    if (this.toBars(fist, PLAYER_PUNCH_REACH) < PLAYER_PUNCH_REACH) return;
     if (this.law?.punchCop(x, feet, z, dirX, dirZ, this.seconds, actor) === true) return;
     let c = this.bodies?.punch(x, feet, z, dirX, dirZ, PLAYER_PUNCH_SPEED) ?? -1;
     if (c < 0) c = crowd.punchTarget(x, feet, z, dirX, dirZ, this.bodies?.held ?? null);
@@ -1260,8 +1296,9 @@ export class OpenWorldDirector {
   }
 
   /** The drawn person with no body whose chest the hook's sight line passes nearest within `reach` m, into `out`: index below the crowd's size a civilian (a person the hook can stand a body for from the ray's eye: no cat or dog, and none while every body is roped, pinned or down), then the foot cops, then the medics. On a client (a guest's reticle) the mirror's poses are met and no body is asked for. `remote`: the ray is another actor's: a person behind the first building's footprint the ray enters is passed, one inside it is met (the host's rooms are built for the host's eyes, so windows cannot decide). */
-  hookMet(ray: LookRay, reach: number, out: Meeting, remote = false): Meeting {
+  hookMet(ray: LookRay, reachFree: number, out: Meeting, remote = false): Meeting {
     const crowd = this.crowd;
+    const reach = this.toBars(ray, reachFree);
     out.index = -1;
     out.along = reach;
     const client = this.ports.isClient();
@@ -1287,15 +1324,28 @@ export class OpenWorldDirector {
         out.along = other.along;
       }
     }
-    if (this.medics !== null && chestMet(this.medics.poses, MEDICS.count, null, ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
+    if (this.medics !== null && chestMet(this.medics.poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, out.along, other).index >= 0) {
       const { poses } = this.medics;
-      if (this.behindWall(poses.x[other.index]!, poses.z[other.index]!, other.along)) chestMet(poses, MEDICS.count, null, ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
+      if (this.behindWall(poses.x[other.index]!, poses.z[other.index]!, other.along)) chestMet(poses, MEDICS.officer, null, ray, SHOT_BODY_RADIUS, Math.min(out.along, wall.along), other);
       if (other.index >= 0) {
         out.index = people + FOOT_COP_COUNT + other.index;
         out.along = other.along;
       }
     }
     return out;
+  }
+
+  /** How far (m) along `ray`, at most `reach`, the bars of a cell let anything pass. */
+  private toBars(ray: LookRay, reach: number): number {
+    return barsMet(this.station?.cells ?? NO_CELLS, ray, reach);
+  }
+
+  /** The cell a player is held in whom the law sets down at (x, z), its room's floor held for him from now on; null: he is set down free where he stands. */
+  heldAt(x: number, z: number): HeldIn | null {
+    if (this.station === null || this.crowd === null) return null;
+    const held = this.station.admit(this.crowd.state, this.crowd.crowdSeconds, x, z);
+    if (held !== null) this.interiors?.holdFloorAt(held.x, held.z);
+    return held;
   }
 
   /** Whether a person at (x, z), `along` m down a remote ray, stands behind the first building's footprint the ray enters and not inside it (`wallMet`, set by `hookMet`). */
@@ -1451,6 +1501,7 @@ export class OpenWorldDirector {
   /** This machine's player does `doing` (`DOING`) at `target`: they carry it too. */
   ownDoes(doing: number, target: number): void {
     const own = this.ports.ownCarIndex();
+    if (this.station !== null) this.station.own = doing === DOING.cell ? target : -1;
     if (own >= 0) this.players?.says(own, doing, target);
   }
 
@@ -1563,7 +1614,7 @@ export class OpenWorldDirector {
     return body === undefined || body.stored ? -1 : hypot2(body.velocity.x, body.velocity.z);
   }
 
-  /** Whether a wall of a place stands between the points a and b (m): the ray from a to b meets a footprint's wall nearer than b is, from outside or from inside it (`placeMet` as a bullet asks); a street door's opening is no wall. */
+  /** Whether a wall of a place stands between the points a and b (m): the ray from a to b meets a footprint's wall nearer than b is, from outside or from inside it (`placeMet` as a bullet asks); a door's opening is no wall. */
   wallBetween(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
     if (this.map === null) return false;
     const length = hypot3(bx - ax, by - ay, bz - az);
@@ -1575,7 +1626,7 @@ export class OpenWorldDirector {
     ray.dirX = (bx - ax) / length;
     ray.dirY = (by - ay) / length;
     ray.dirZ = (bz - az) / length;
-    return placeMet(this.map, ray, length, this.wallMet, true).along < length;
+    return placeMet(this.map, ray, length, this.wallMet, true).along < length || this.toBars(ray, length) < length;
   }
 
   /** How far (m) along `ray`, within `range`, the nearest wall, the ground, a drawn person, a foot cop, a dummy, a car or a knockable prop is, or `range` when there is none (nothing is struck, so a player's aim can be looked along before he fires). */
@@ -1604,7 +1655,7 @@ export class OpenWorldDirector {
    */
   private lookAlong(actor: number, ray: LookRay, range: number): number {
     const crowd = this.crowd!;
-    let reach = Math.min(range, placeMet(this.map!, ray, range, this.wallMet, true).along);
+    let reach = this.toBars(ray, Math.min(range, placeMet(this.map!, ray, range, this.wallMet, true).along));
     if (ray.dirY < 0) reach = Math.min(reach, (activeGround().heightAt(ray.eyeX, ray.eyeZ) - ray.eyeY) / ray.dirY);
     this.lookReach = reach;
     this.ports.pickDoll(actor, ray, reach, this.pickedDoll);
@@ -1655,7 +1706,9 @@ export class OpenWorldDirector {
   /** Who is awake at each home now (the residents there, or the imagined household of a home with none) sets how many of its windows light at night (`HomeLights`); a skipped clock settles them at once, as the stage's light jumps. */
   private lightHomes(crowd: CivilianCrowd, settles = false): void {
     if (this.homeLights === null || this.households === null) {
-      const homes = this.map!.places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [{ place: index, x: place.x, z: place.z }] : []));
+      const { places } = this.map!;
+      const lived = new Set(places.flatMap((place, index) => (place.kind === PLACE_KIND.home ? [place.host ?? index] : [])));
+      const homes = Array.from(lived, (index) => ({ place: index, x: places[index]!.x, z: places[index]!.z }));
       this.homeLights = new HomeLights(homes);
       this.households = new ImaginedHouseholds(crowd.state);
       this.awake = new Uint8Array(crowd.state.index.placeCount);
@@ -1678,7 +1731,7 @@ export class OpenWorldDirector {
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
   }
 
-  /** How near a party's music is (0-1), for the background sound. */
+  /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
     return this.feedSigns?.music ?? 0;
   }
@@ -1822,6 +1875,7 @@ export class OpenWorldDirector {
     this.sceneHeard = false;
     this.knockX = new Float32Array(this.crowd.state.capacity);
     this.knockZ = new Float32Array(this.crowd.state.capacity);
+    this.knockY = new Float32Array(this.crowd.state.capacity);
     this.knockKnown = new Uint8Array(this.crowd.state.capacity);
     this.auto = this.makeAuto(this.crowd, key & CROWD_SEED_MASK);
     this.fights = new StreetFights(key & CROWD_SEED_MASK, (x, z) => this.onlookers(x, z));
@@ -1846,7 +1900,7 @@ export class OpenWorldDirector {
     this.startTraffic(map, client);
     this.doors = new OpenWorldCarDoors(crowd.state.capacity, crowd.state, () => this.traffic);
     const stooped = map.places.filter((place) => place.doorNode >= 0 && hasStoop(place));
-    crowd.stoops = new Stoops(homeFrontages(stooped), Array.from(stooped, (place) => place.doorNode));
+    crowd.stoops = new Stoops([...homeFrontages(stooped), ...backFrontages(stooped)], Array.from(stooped, (place) => place.doorNode));
     if (this.art !== null) this.art.stoops = crowd.stoops;
     if (this.animals !== null) this.animals.stoops = crowd.stoops;
     this.closedPlaces = new Uint8Array(crowd.state.index.placeCount);
@@ -1927,6 +1981,7 @@ export class OpenWorldDirector {
     this.traffic.setPeople(crowd.poses);
     this.traffic.setWalkers(crowd.walkers);
     this.traffic.setTempers((resident) => traitOf(crowd.state, resident, TRAIT.aggression));
+    this.traffic.setSpareTime(() => this.people.spareTime());
     this.traffic.onAmbulanceLoaded((victim) => this.removeVictim(victim));
     host.setFreeDrivers(this.traffic);
   }
@@ -1985,6 +2040,7 @@ export class OpenWorldDirector {
         this.law?.noteStrike(strike);
         continue;
       }
+      this.noteKnockSpot(strike);
       if (this.bodies?.knock(strike) === true) {
         this.law?.noteStrike(strike);
         continue;
@@ -1994,7 +2050,6 @@ export class OpenWorldDirector {
         dressOfRow(crowd.poses, strike.guard, look);
         this.shared?.threw(strike.guard, this.ports.throwFigure(strike, look, DOWNED_LIFE_SECONDS));
       }
-      this.noteKnockSpot(strike.guard, strike.x, strike.z);
       this.law?.noteStrike(strike);
     }
   }
@@ -2006,10 +2061,12 @@ export class OpenWorldDirector {
     this.shared.took(victim);
   }
 
-  private noteKnockSpot(resident: number, x: number, z: number): void {
+  private noteKnockSpot(strike: FigureStrike): void {
+    const resident = strike.guard;
     if (resident < 0 || resident >= this.knockKnown.length) return;
-    this.knockX[resident] = x;
-    this.knockZ[resident] = z;
+    this.knockX[resident] = strike.x;
+    this.knockY[resident] = strike.y;
+    this.knockZ[resident] = strike.z;
     this.knockKnown[resident] = 1;
   }
 
@@ -2025,7 +2082,7 @@ export class OpenWorldDirector {
     this.sceneHeard = true;
     const resident = newestCalled(log);
     if (resident >= 0 && resident < this.knockKnown.length && this.knockKnown[resident] === 1) {
-      this.medics?.call(this.knockX[resident]!, this.knockZ[resident]!, true);
+      this.medics?.call(this.knockX[resident]!, this.knockZ[resident]!, true, this.knockY[resident]!);
       return;
     }
     const car = this.ports.cars()[this.stages.car];

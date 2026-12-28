@@ -1,5 +1,5 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import { BAY_WIDTH, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
 import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, LOOK_RADIUS, LOOK_REACH, SEATED_CHEST_HEIGHT, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
@@ -89,16 +89,19 @@ function buildPlaceBlocks({ places, roofs }: OpenWorldMap): Float64Array {
 const FACE_SLACK = 0.01;
 
 /**
- * Whether the point `at` m along the ray (in the building's own frame: `_origin`, `_direction`) lies in a street doorway of `entry`: on the street face (local x = depth / 2), within a doorway's
+ * Whether the point `at` m along the ray (in the building's own frame: `_origin`, `_direction`) lies in a doorway of `entry`: in the back door's of a house that has one (`BACK_DOOR`), or on the street face (local x = depth / 2), within a doorway's
  * width of its centre across the face, and between its sill and its top. The doorways are the ones the facade and the room are cut with (`SHOPFRONT`: one set a frontage bay, by the kind of room;
  * a rowhome's sill is its stoop's landing). Only a building with rooms has any.
  */
 function inDoorway(entry: Place, at: number): boolean {
-  if (entry.interior === undefined || Math.abs(_origin[0]! + _direction[0]! * at - entry.depth / 2) > FACE_SLACK) return false;
+  if (entry.interior === undefined) return false;
+  const out = _origin[0]! + _direction[0]! * at;
   const sill = entry.interior === "rowhome" ? DOOR.sill : 0;
   const y = _origin[1]! + _direction[1]! * at - sill;
   if (y < 0) return false;
   const across = _origin[2]! + _direction[2]! * at;
+  if (entry.backDoor === true && Math.abs(out + entry.depth / 2) <= FACE_SLACK) return y <= BACK_DOOR.top && Math.abs(across - BACK_DOOR.centre) <= BACK_DOOR.width / 2;
+  if (Math.abs(out - entry.depth / 2) > FACE_SLACK) return false;
   const doorways = SHOPFRONT[entry.interior];
   const bays = Math.max(1, Math.round(entry.width / BAY_WIDTH));
   for (let bay = 0; bay < bays; bay++) {
@@ -114,7 +117,7 @@ function inDoorway(entry: Place, at: number): boolean {
 /**
  * The building (inside the walls) whose box the ray enters first within `reach`, into `out` (index -1, along Infinity: none): the slab test in the building's own frame (local x its depth, local z its width), ground to roof.
  * A look passes out of the building its eye is in (its windows). `shot`: a bullet's test, where walls are solid from both sides: a ray that starts inside a building meets the wall it leaves by, and a ray through a
- * street door's opening (`inDoorway`) passes: out into the street, or in to the wall it then leaves by. Allocates nothing.
+ * door's opening (`inDoorway`) passes: out into the street or the yard, or in to the wall it then leaves by. Allocates nothing.
  */
 export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Meeting, shot = false): Meeting {
   out.index = -1;
@@ -127,7 +130,7 @@ export function placeMet(map: OpenWorldMap, ray: LookRay, reach: number, out: Me
   const blocks = PLACE_BLOCKS.get(map.places) ?? buildPlaceBlocks(map);
   for (let place = 0; place < map.places.length; place++) {
     const entry = map.places[place]!;
-    if (entry.doorNode < 0) continue;
+    if (entry.doorNode < 0 || entry.host !== undefined) continue;
     const fromX = ray.eyeX - entry.x;
     const fromZ = ray.eyeZ - entry.z;
     // The ray's level path, within `reach`, never comes within half the building's depth and width of its middle: it cannot enter, so it skips the slab test.

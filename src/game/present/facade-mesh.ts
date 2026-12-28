@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { ROOFLINE } from "../world/constants.ts";
-import { faceBands, isOpenStyle } from "../world/openworld/facade-windows.ts";
-import { DEFAULT_STOREYS } from "../world/openworld/interior-kinds.ts";
-import { FACADE_LAYERS, type FacadeStyle, LAYER, ROOF_LAYER, ROOF_TILE_M } from "./facades.ts";
+import { FACADE_FACE, faceBands, isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
+import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, ROWHOME_FLOOR_Y } from "../world/openworld/interior-kinds.ts";
+import { drawnHalf, LOT_WIDTH } from "../world/openworld/openworld-facade-solids.ts";
+import { BACK_DOORWAY, FACADE_LAYERS, type FacadeStyle, LAYER, ROOF_LAYER, ROOF_TILE_M } from "./facades.ts";
 import { box, type Piece, type SurfaceRegion } from "./prefab-pieces.ts";
 
 /**
@@ -25,17 +26,19 @@ const SIDE_RELIEF = 0.5;
 /** The roof slab: its top (m) and its sides' colour (a concrete parapet). */
 const SLAB_TOP = 14;
 const PARAPET = 0xd8d4cc;
+/** Two heights of a face this close (block metres) are one. */
+const BAND_SLACK = 1e-6;
 /** The street face's index among the four faces a block is built from (turned a quarter each): +x. */
 const STREET_FACE = 1;
 
 /** A vertical band of a face: its height range (m), the layer it reads and the layer's v range over it. */
 type Band = { y0: number; y1: number; layer: number; v0: number; v1: number; relief: number };
 
-/** The bands of a face from the ground up: a strip below the ground, the shopfront (the street face), the storeys, the cornice. An open world style with an interior draws every face on the window table's bands, and its side faces in as many bays as they hold. */
+/** The bands of a face from the ground up: a strip below the ground, the shopfront (the street face), the storeys, the cornice. An open world style with an interior draws every face on the window table's bands, and its side faces in as many bays as they hold; its city stands on flat ground, so nothing of it is below. */
 function bands(style: FacadeStyle, street: boolean, table: ReturnType<typeof faceBands> | null): Band[] {
   const { cornice, floor, ground } = FACADE_LAYERS[style].metres;
   const relief = street ? 1 : SIDE_RELIEF;
-  if (table !== null) return [{ y0: -UNDER, y1: 0, layer: street ? LAYER.ground : LAYER.floor, v0: 0, v1: 0, relief }, ...table.bands.map((band): Band => ({ ...band, relief }))];
+  if (table !== null) return table.bands.map((band): Band => ({ ...band, relief }));
   const bottom = street ? ground : 0;
   const top = ROOFLINE - cornice;
   const storeys = Math.max(1, Math.round((top - bottom) / floor));
@@ -59,6 +62,31 @@ function quad(x0: number, x1: number, y0: number, y1: number, u: readonly [numbe
   return g;
 }
 
+/** A rectangle of a face in block metres. */
+type FaceRect = { x0: number; x1: number; y0: number; y1: number };
+
+/** Where a rowhome's back door is in its back face; null on any other face and style. */
+function backDoorway(style: FacadeStyle, index: number, storeys: number): FaceRect | null {
+  if (index !== FACADE_FACE.back || !isOpenStyle(style) || shopGroundOf(style)) return null;
+  const across = HALF / drawnHalf(LOT_WIDTH);
+  const up = BLOCK_HEIGHT / buildingHeight(storeys, false);
+  return { x0: (BACK_DOOR.centre - BACK_DOOR.width / 2) * across, x1: (BACK_DOOR.centre + BACK_DOOR.width / 2) * across, y0: ROWHOME_FLOOR_Y * up, y1: (ROWHOME_FLOOR_Y + BACK_DOOR.top) * up };
+}
+
+/** The quads of a band, `whole`, reading `u` and `v` over it: one, or, where the doorway `hole` stands on its bottom edge, the wall either side of the hole and over it and the piece in it, marked `BACK_DOORWAY`. */
+function bandQuads(whole: FaceRect, u: readonly [number, number], v: readonly [number, number], hole: FaceRect | null, metres: number): { geometry: THREE.BufferGeometry; metres: number }[] {
+  if (hole === null || whole.y0 > hole.y0 + BAND_SLACK || whole.y1 < hole.y1) return [{ geometry: quad(whole.x0, whole.x1, whole.y0, whole.y1, u, v), metres }];
+  const uAt = (x: number): number => u[0] + ((x - whole.x0) / (whole.x1 - whole.x0)) * (u[1] - u[0]);
+  const vAt = (y: number): number => v[0] + ((y - whole.y0) / (whole.y1 - whole.y0)) * (v[1] - v[0]);
+  const part = ({ x0, x1, y0, y1 }: FaceRect): THREE.BufferGeometry => quad(x0, x1, y0, y1, [uAt(x0), uAt(x1)], [vAt(y0), vAt(y1)]);
+  return [
+    { geometry: part({ ...whole, x1: hole.x0 }), metres },
+    { geometry: part({ ...whole, x0: hole.x1 }), metres },
+    { geometry: part({ ...whole, x0: hole.x0, x1: hole.x1, y0: hole.y1 }), metres },
+    { geometry: part({ ...whole, x0: hole.x0, x1: hole.x1, y1: hole.y1 }), metres: BACK_DOORWAY },
+  ];
+}
+
 /** The faces a building shares with its neighbours: the two sides, the plan's +across and -across. */
 const SIDE_FACES: readonly number[] = [0, 2];
 
@@ -73,6 +101,7 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
   const bay = inner / bays;
   const turn = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY((index * Math.PI) / 2);
   const region = (layer: number, relief: number): SurfaceRegion => [layer, relief, slab ? 1 : 0];
+  const doorway = table === null ? null : backDoorway(style, index, storeys);
   const out: Piece[] = [];
   for (const band of bands(style, street, table)) {
     const cornice = band.layer === LAYER.cornice;
@@ -83,7 +112,7 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
     const [plainU, plainV] = spec.plain as readonly [number, number];
     const across: [number, number] = bare ? [plainU, plainU] : [(x0 + inner / 2) / bay, (x1 + inner / 2) / bay];
     const up: [number, number] = bare ? [plainV, plainV] : [band.v0, band.v1];
-    out.push([turn(quad(x0, x1, band.y0, band.y1, across, up)), 0xffffff, wall, region(bare ? LAYER.floor : band.layer, band.relief)]);
+    for (const { geometry, metres } of bandQuads({ x0, x1, y0: band.y0, y1: band.y1 }, across, up, doorway, slab ? 1 : 0)) out.push([turn(geometry), 0xffffff, wall, [bare ? LAYER.floor : band.layer, band.relief, metres]]);
   }
   if (stones) {
     const top = ROOFLINE - FACADE_LAYERS[style].metres.cornice;

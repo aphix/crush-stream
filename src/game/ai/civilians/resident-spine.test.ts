@@ -39,13 +39,32 @@ const LIFE_VENUE = { school: 10, graveyard: 11 };
 const DOG_EVENT_CODE = { fedStray: 81, tookInDog: 82, tookOverDog: 83 };
 const DOG_EVENT_MOODS = [M.happy, M.happy, M.busy];
 const DOG_PURPOSE = { walkDog: 44, seekStray: 45 };
+// The rows of the upper floors, the night places and the people with no home, at the end of each table again.
+const TENANT_PURPOSE = { clubQueue: 46, clubNight: 47, knock: 48, cards: 49, redLamp: 50, keepDoor: 51, artShow: 52, gamerNight: 53, sleepRough: 54, bottles: 55, askChange: 56 };
+const TENANT_PURPOSE_LABELS = ["the club", "a night at the club", "a knock at a door", "a card game", "a private visit", "keeping the door", "an artist's show", "a night of games", "a place to sleep", "looking for bottles", "asking for change"];
+const TENANT_PURPOSE_LOG_TEXT = ["queued at the door of", "went in to dance at", "knocked at", "went in to play cards at", "went in at", "kept the door of", "went to see the show at", "went to play games at", "slept rough outside", "looked for bottles by", "asked for change outside"];
+const TENANT_PURPOSE_MOODS = [-1, M.happy, -1, -1, -1, -1, M.happy, M.happy, -1, -1, -1];
+const TENANT_EVENT_CODE = { turnedAway: 84, wonCards: 85, lostCards: 86, raided: 87, lostHome: 88, foundHome: 89, gotChange: 90, gaveChange: 91, upAllNight: 92 };
+const TENANT_EVENT_MOODS = [M.annoyed, M.proud, M.sad, M.afraid, M.sad, M.proud, M.happy, M.happy, M.exhausted];
+const TENANT_VENUE = { studio: 12, club: 13, cardRoom: 14, redLamp: 15 };
+const TENANT_HOURS = [[11, 23], [21, 4], [20, 4], [19, 3]];
+// Held, sacked, behind with the rent, fed out of kitchens and bins, sent away: after those.
+const STREET_PURPOSE = { leftovers: 57, binFood: 58, sentAway: 59 };
+const STREET_PURPOSE_LABELS = ["something to eat", "looking in a bin for food", "the bus to the regional jail"];
+const STREET_PURPOSE_LOG_TEXT = ["waited for the leftovers at", "looked in the bin by", "was taken to the bus at"];
+const STREET_PURPOSE_MOODS = [-1, -1, M.sad];
+const STREET_EVENT_CODE = { backWithParent: 93, sackedAway: 94, keptJob: 95, letGo: 96, rentWarning: 97, tookIn: 98, gotLeftovers: 99, gaveLeftovers: 100, ateFromBin: 101, sentAway: 102, cameBack: 103 };
+const STREET_EVENT_MOODS = [M.happy, M.sad, M.happy, M.busy, M.worried, M.proud, M.happy, M.happy, M.sad, M.sad, M.happy];
+// The break from a crashed police car, after those.
+const BREAK_EVENT_CODE = { brokeOut: 104 };
+const BREAK_EVENT_MOODS = [M.worried];
 const P = OLD_PURPOSE;
-const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray];
+const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink, 35, 36, 37, 38, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.lift];
 const OLD_DEFAULT_HOURS = [null, null, null, [6, 15], [16, 3], [7, 23], [7, 22], [8, 21], null, null];
 const V = OLD_VENUE;
 /** Codes past the last purpose, so a table read beyond its rows answers as the old one did. */
-const PROBE_CODES = 64;
+const PROBE_CODES = 72;
 
 /** An evening out's lines in the life log and the mood each leaves. */
 const NIGHT_LINES = [
@@ -64,13 +83,13 @@ function entriesOf(map: Readonly<Record<string, number>>): string[] {
 
 const codeCases = [
   { it: "when the need codes are derived, then they are the hand-kept ones", derived: "NEED", expected: OLD_NEED },
-  { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: { ...OLD_PURPOSE, stormOut: 32, partFight: 33, sweep: 34, meetUp: 35, nightOut: 36, mealOut: 37, homeward: 38, race: 39, ...LIFE_PURPOSE, ...DOG_PURPOSE } },
-  { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18, serviceCar: 19, serviceOut: 20, litterDown: 21, litterUp: 22, spotX: 23, spotZ: 24, sentHome: 25, antics: 26, idea: 27, outOfCar: 28, outWay: 29, shotInCar: 30, ran: 31, gotAway: 32, resisted: 33, arrestCar: 34, chaseStep: 35, handFed: 36 } },
-  { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: OLD_CRIME_KIND },
+  { it: "when the purpose codes are derived, then they are the hand-kept ones", derived: "PURPOSE", expected: { ...OLD_PURPOSE, stormOut: 32, partFight: 33, sweep: 34, meetUp: 35, nightOut: 36, mealOut: 37, homeward: 38, race: 39, ...LIFE_PURPOSE, ...DOG_PURPOSE, ...TENANT_PURPOSE, ...STREET_PURPOSE } },
+  { it: "when the event kinds are derived, then they are the wire's hand-kept ones", derived: "EVENT_KIND", expected: { ...OLD_EVENT_KIND, spared: 16, footChase: 17, footArrest: 18, serviceCar: 19, serviceOut: 20, litterDown: 21, litterUp: 22, spotX: 23, spotZ: 24, sentHome: 25, antics: 26, idea: 27, outOfCar: 28, outWay: 29, shotInCar: 30, ran: 31, gotAway: 32, resisted: 33, arrestCar: 34, chaseStep: 35, handFed: 36, arrestWreck: 37, brokeOut: 38 } },
+  { it: "when the crime kinds are derived, then they are the hand-kept ones", derived: "CRIME_KIND", expected: { ...OLD_CRIME_KIND, gambling: 4 } },
   { it: "when the activity codes are derived, then they are the hand-kept ones", derived: "ACTIVITY", expected: { ...OLD_ACTIVITY, carInLed: 22, carOutLed: 23, asleep: 24, mourn: 25, leadChild: 26, ledByHand: 27, pushPram: 28, pickUp: 29, tossLitter: 30, stagger: 31, dance: 32, cheers: 33, sweep: 34, sing: 35, howl: 36, hugPost: 37, wearBin: 38, handsUp: 39, climb: 40, feedDog: 41, leadDog: 42, handsInPockets: 43, stretch: 44, checkWatch: 45, shiver: 46, wipeSweat: 47, sway: 48 } },
   { it: "when the mood codes are derived, then they are the hand-kept ones", derived: "MOOD", expected: OLD_MOOD },
-  { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE } },
-  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ranFromPolice: 78, gotAway: 79, foughtPolice: 80, ...DOG_EVENT_CODE } },
+  { it: "when the venue codes are derived, then they are the hand-kept ones", derived: "VENUE", expected: { ...OLD_VENUE, ...LIFE_VENUE, ...TENANT_VENUE } },
+  { it: "when the life log codes are derived, then they are the hand-kept ones", derived: "EVENT_CODE", expected: { ...OLD_EVENT_CODE, walkedOut: 39, sawWalkout: 40, stayedAway: 41, hungover: 42, partedFight: 43, keptAwake: 44, ...NIGHT_CODES, ...LIFE_EVENT_CODE, ranFromPolice: 78, gotAway: 79, foughtPolice: 80, ...DOG_EVENT_CODE, ...TENANT_EVENT_CODE, ...STREET_EVENT_CODE, ...BREAK_EVENT_CODE } },
   { it: "when the activity clip lengths are derived, then they are the hand-kept ones", derived: "ACTIVITY_SECONDS", expected: { ...OLD_ACTIVITY_SECONDS, carInLed: 1.8, carOutLed: 1.6, asleep: 0, mourn: 0, leadChild: 0, ledByHand: 0, pushPram: 0, pickUp: 1.6, tossLitter: 1.3, stagger: 0, dance: 0, cheers: 2.8, sweep: 0, sing: 0, howl: 0, hugPost: 0, wearBin: 0, handsUp: 0, climb: 0, feedDog: 0, leadDog: 0, handsInPockets: 0, stretch: 4.5, checkWatch: 3.5, shiver: 0, wipeSweat: 4, sway: 0 } },
 ] as const;
 
@@ -84,9 +103,9 @@ describe("given the spine's rows, the code maps the brain reads", () => {
 
 describe("given the spine's rows, the words and moods the look-at panel and the life log show", () => {
   it("when a walk's purpose is named, then its label, log line and mood are the hand-kept ones", () => {
-    expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral", "a lift home for friends", "walking the dog", "looking for a stray dog"]), "purpose labels").toBeUndefined();
-    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a lift to", "walked the dog to", "went to feed a stray dog by"]), "purpose log lines").toBeUndefined();
-    expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1]), "purpose moods").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LABELS, [...OLD_PURPOSE_LABELS, "walking out of the job", "breaking up a fight", "sweeping the street", "meeting friends", "a night out with friends", "a meal out with the family", "the way home", "a race down the street", "school", "bringing a child to school", "a funeral", "a lift home for friends", "walking the dog", "looking for a stray dog", ...TENANT_PURPOSE_LABELS, ...STREET_PURPOSE_LABELS]), "purpose labels").toBeUndefined();
+    expect(firstMismatch(PURPOSE_LOG_TEXT, [...OLD_PURPOSE_LOG_TEXT, "walked out of the job at", "broke up a fight outside", "swept the street to", "went to meet friends at", "went out with friends to", "went out to eat with the family at", "set off home to", "raced the others to", "went to school at", "brought a child to", "stood at a grave in", "gave a friend a lift to", "walked the dog to", "went to feed a stray dog by", ...TENANT_PURPOSE_LOG_TEXT, ...STREET_PURPOSE_LOG_TEXT]), "purpose log lines").toBeUndefined();
+    expect(firstMismatch(PURPOSE_MOODS, [...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "purpose moods").toBeUndefined();
   });
 
   it("when a mood is worded or a pressing need colours it, then the words and need moods are the hand-kept ones", () => {
@@ -95,10 +114,10 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
   });
 
   it("when an event or a walk colours a mood, then each code leaves the hand-kept mood and walks start after the last event", () => {
-    expect(VISIT_BASE, "first walk code").toBe(84);
-    const moods = Array.from({ length: VISIT_BASE + OLD_PURPOSE_MOODS.length + 14 }, (_, code) => moodOfCode(code));
+    expect(VISIT_BASE, "first walk code").toBe(BREAK_EVENT_CODE.brokeOut + 1);
+    const moods = Array.from({ length: VISIT_BASE + LEG_PURPOSES.length }, (_, code) => moodOfCode(code));
     const nights = NIGHT_LINES.map(([, mood]) => mood);
-    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1]), "mood of each life log code").toBeUndefined();
+    expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...TENANT_EVENT_MOODS, ...STREET_EVENT_MOODS, ...BREAK_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "mood of each life log code").toBeUndefined();
   });
 
   it("when an activity is worded for the bubble, then each code reads the hand-kept words", () => {
@@ -121,10 +140,10 @@ describe("given the spine's rows, the purpose and venue rules the society applie
   });
 
   it("when a customer comes in, then she sits and buys at a counter where the hand-kept venue rules said, in their default hours", () => {
-    const venues = codes.slice(0, 12);
+    const venues = codes.slice(0, 16);
     expect(firstMismatch(venues.map((venue) => isSeatedVenue(venue)), venues.map((venue) => venue === V.coffee || venue === V.bar || venue === V.diner || venue === LIFE_VENUE.school)), "seated venues").toBeUndefined();
     expect(firstMismatch(venues.map((venue) => isCounterVenue(venue)), venues.map((venue) => [V.coffee, V.bar, V.diner, V.shop, V.supermarket].includes(venue))), "counter venues").toBeUndefined();
-    expect(firstMismatch(Object.values(VENUES).map((row) => (row.hours === null ? "always" : row.hours.join("-"))), [...OLD_DEFAULT_HOURS, [9, 15], null].map((hours) => (hours === null ? "always" : hours.join("-")))), "default hours by venue").toBeUndefined();
+    expect(firstMismatch(Object.values(VENUES).map((row) => (row.hours === null ? "always" : row.hours.join("-"))), [...OLD_DEFAULT_HOURS, [9, 15], null, ...TENANT_HOURS].map((hours) => (hours === null ? "always" : hours.join("-")))), "default hours by venue").toBeUndefined();
   });
 });
 

@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { dayOf } from "./civilian-clock.ts";
+import { CRIME_KIND, FLAG, FLAT_CAPACITY, NEED, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { EVENT_CODE } from "./civilian-names.ts";
+import { planLeg } from "./civilian-plan.ts";
+import { tickOfHour } from "./civilian-run.test-util.ts";
+import type { CityState } from "./civilian-state.ts";
+import { isAsleep } from "./society-awake.ts";
+import { DUTIES } from "./society-duties.ts";
+import { openCrime } from "./society-reactions.ts";
+import { keepNight, tendDoors } from "./society-tenants.ts";
+import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { createCityState, findWorkplace } from "./society.ts";
+
+const map = buildOpenWorldMap(layOutLots());
+const ADULT_PLACES = [PLACE_NAMES.club, PLACE_NAMES.cardRoom, PLACE_NAMES.redLamp].map((name) => placeIn(map, name));
+const HOME = placeIn(map, "740 Tasker St #2");
+const SEED = 4;
+
+function city(people = 60, seed = SEED): CityState {
+  return createCityState(seed, map, people);
+}
+
+/** The home of `state`'s city whose door is nearest to `place`'s. */
+function nearestHomeTo(state: CityState, place: number): number {
+  const { homes, placeX, placeZ } = state.index;
+  const away = (home: number): number => hypot2(placeX[home]! - placeX[place]!, placeZ[home]! - placeZ[place]!);
+  return homes.filter((home) => !state.castHomes.has(home)).reduce((best, home) => (away(home) < away(best) ? home : best));
+}
+
+/** The people of a `state` nobody has a story for, set down at `HOME` at `tick`. */
+function stageAtHome(state: CityState, count: number, tick: number, age: number): number[] {
+  const people = Array.from({ length: count }, (_, at) => state.cast.length + at);
+  for (const resident of people) stageResident(state, resident, { place: HOME, tick, age });
+  return people;
+}
+
+describe("given the club, the card room and the house with the red lamp", () => {
+  // mutation: sed -i '/^  if (!admits(state, resident, destination, dayOf(tick, state.startHour))) return false;/d' src/game/ai/civilians/civilian-plan.ts
+  it("when somebody sets out for one of them, then nobody under 18 gets a way there and stays where she is, and at 18 she does", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 22);
+    for (const place of ADULT_PLACES) {
+      for (const age of [4, 11, 15, 17]) {
+        const [resident] = stageAtHome(state, 1, tick, age);
+        expect(planLeg(state, resident!, tick, place, PURPOSE.nightOut, TICKS_PER_GAME_HOUR), `${age} years old to ${map.places[place]!.name}`).toBe(false);
+        expect(intAt(state, resident!, RESIDENT_INT.place), `${age} years old: where she is`).toBe(HOME);
+      }
+      const [grown] = stageAtHome(state, 1, tick, 18);
+      expect(planLeg(state, grown!, tick, place, PURPOSE.nightOut, TICKS_PER_GAME_HOUR), `18 years old to ${map.places[place]!.name}`).toBe(true);
+    }
+  });
+
+  // mutation: sed -i 's/ || !admits(state, resident, place, day)) continue;/) continue;/' src/game/ai/civilians/society.ts
+  it("when they are the only places with work, then somebody of 17 finds none and somebody of 18 finds it there", () => {
+    const state = city();
+    for (const place of state.index.workplaces) state.headcount[place] = ADULT_PLACES.includes(place) ? 0 : state.index.jobCapacity[place]!;
+    const [young] = stageAtHome(state, 1, 0, 17);
+    expect(findWorkplace(state, young!, 0, () => 0.5), "at 17").toBe(NO_PLACE);
+    stageAtHome(state, 1, 0, 18);
+    expect(ADULT_PLACES, "at 18").toContain(findWorkplace(state, young!, 0, () => 0.5));
+  });
+
+  // mutation: sed -i 's/ || isForAdults(state.venues.venueOf\[place\]!)//' src/game/ai/civilians/society-duties.ts
+  it("when a father alone with a small child goes to one of them by day, then the child does not come along, as she does to a shop", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 12);
+    const [father, child] = stageAtHome(state, 2, tick, 35);
+    stageResident(state, child!, { place: HOME, tick, age: 3 });
+    for (let other = 0; other < state.capacity; other++) if (other !== father && other !== child && intAt(state, other, RESIDENT_INT.home) === HOME) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+    expect(DUTIES.childToTake(state, father!, placeIn(map, PLACE_NAMES.bodega), PURPOSE.coffee, tick), "to the shop").toBe(child);
+    for (const place of ADULT_PLACES) expect(DUTIES.childToTake(state, father!, place, PURPOSE.nightOut, tick), `to ${map.places[place]!.name}`).toBe(NO_PLACE);
+  });
+});
+
+describe("given the flats over the shops of a city of 150", () => {
+  // mutation: sed -i 's/turn % HOUSE_EVERY !== 1/turn % HOUSE_EVERY === 1/' src/game/ai/civilians/civilian-map-index.ts
+  it("when it begins, then nine in ten of them are lived in, none by more than its bed takes, and there are no more people than asked for", () => {
+    for (const seed of [1, 2, 3]) {
+      const state = city(150, seed);
+      const flats = Array.from(state.index.homes).filter((home) => map.places[home]!.host !== undefined);
+      expect(flats.filter((home) => state.occupants[home]! > 0).length / flats.length, `seed ${seed}: share lived in`).toBeGreaterThanOrEqual(0.9);
+      expect(Math.max(...flats.map((home) => state.occupants[home]!)), `seed ${seed}: most in one`).toBeLessThanOrEqual(FLAT_CAPACITY);
+      expect(state.alive, `seed ${seed}: people`).toBe(150);
+    }
+  });
+});
+
+describe("given the card room at the hour the police may come", () => {
+  /** The first night from day 1 on, in a city of its own, on which `players` people at the table are run out of it; how many are wanted then, or -1 when they never are. */
+  function raidOn(players: number): number {
+    for (let day = 1; day < 40; day++) {
+      const state = city();
+      const tick = tickOfHour(state, day, 23);
+      const people = stageAtHome(state, players, tick, 30);
+      for (const resident of people) stageResident(state, resident, { place: ADULT_PLACES[1]!, home: HOME, tick, dwell: 100, nextDecision: tick + 400, purpose: PURPOSE.cards });
+      tendDoors(state, tick);
+      const wanted = people.filter((resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted) !== 0);
+      if (wanted.length === 0) continue;
+      for (const resident of wanted) expect(intAt(state, resident, RESIDENT_INT.legPurpose), "he runs").toBe(PURPOSE.flee);
+      return wanted.length;
+    }
+    return -1;
+  }
+
+  // mutation: sed -i 's/^const RAID_SHARE = 0.2;/const RAID_SHARE = 0;/' src/game/ai/civilians/society-tenants.ts
+  it("when four are at the table, then on some night all four run for it, wanted", () => {
+    expect(raidOn(4)).toBe(4);
+  });
+
+  // mutation: sed -i 's/^const RAID_LEAST = 3;/const RAID_LEAST = 1;/' src/game/ai/civilians/society-tenants.ts
+  it("when only two are, then nobody comes for them on any night", () => {
+    expect(raidOn(2)).toBe(-1);
+  });
+
+  /** The state after the first raid on four players who are all there is but for `more`, staged by the caller, who gets the players too. */
+  function raided(more: (state: CityState, tick: number, next: number, players: number[]) => void): CityState {
+    for (let day = 1; day < 40; day++) {
+      const state = city();
+      const tick = tickOfHour(state, day, 23);
+      for (let other = state.cast.length; other < state.capacity; other++) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+      const players = stageAtHome(state, 4, tick, 30);
+      for (const player of players) stageResident(state, player, { place: ADULT_PLACES[1]!, home: HOME, tick, dwell: 100, nextDecision: tick + 400, purpose: PURPOSE.cards });
+      more(state, tick, state.cast.length + 4, players);
+      tendDoors(state, tick);
+      if (players.some((player) => intAt(state, player, RESIDENT_INT.legPurpose) === PURPOSE.flee)) return state;
+    }
+    throw new Error("no raid in forty nights");
+  }
+
+  // mutation: sed -i 's/ || ageOf(state, resident, day) < ADULT_AGE) continue;/) continue;/' src/game/ai/civilians/society-tenants.ts
+  it("when the nearest at home are a child of three and her mother, then it is the mother who goes out and phones", () => {
+    let child = -1;
+    const state = raided((staged, tick, next) => {
+      child = next;
+      const near = nearestHomeTo(staged, ADULT_PLACES[1]!);
+      for (const [who, age] of [[child, 3], [child + 1, 33]] as const) stageResident(staged, who, { place: near, tick, age, dwell: 300, nextDecision: tick + 600, purpose: NEED.rest });
+    });
+    expect([child, child + 1].map((who) => intAt(state, who, RESIDENT_INT.legPurpose) === PURPOSE.report).join(), "the child, her mother at the phone").toBe("false,true");
+  });
+
+  // mutation: sed -i 's/    if (intAt(state, resident, RESIDENT_INT.crimeTick) === NEVER_TICK) openCrime(/    openCrime(/' src/game/ai/civilians/society-tenants.ts
+  it("when one of the players is wanted for a mugging, then he stays wanted for that, and runs like the others", () => {
+    let mugger = -1;
+    const state = raided((staged, tick, _next, players) => {
+      mugger = players[0]!;
+      openCrime(staged, mugger, CRIME_KIND.mugging, HOME, tick - 100);
+    });
+    expect(intAt(state, mugger, RESIDENT_INT.crimeKind), "what he is wanted for").toBe(CRIME_KIND.mugging);
+    expect(intAt(state, mugger, RESIDENT_INT.legPurpose), "he runs").toBe(PURPOSE.flee);
+  });
+});
+
+describe("given somebody at a door of the night", () => {
+  /** `purpose` at `place` is over at 23h for one person, `count` times on different nights; what `read` says of each after. */
+  function endStays(place: number, purpose: number, count: number, read: (state: CityState, resident: number, inside: boolean) => number): number[] {
+    const state = city();
+    const [resident] = stageAtHome(state, 1, 0, 30);
+    return Array.from({ length: count }, (_, night) => {
+      const tick = tickOfHour(state, 1, 23) + night * TICKS_PER_GAME_DAY;
+      stageResident(state, resident!, { place, home: HOME, tick, dwell: 20, purpose });
+      state.ints[resident! * RESIDENT_INT_STRIDE + RESIDENT_INT.purse] = 0;
+      return read(state, resident!, keepNight(state, resident!, tick));
+    });
+  }
+
+  // mutation: sed -i 's/^const REFUSED = 0.08;/const REFUSED = 1;/' src/game/ai/civilians/society-tenants.ts
+  it("when she has queued at the club, then nearly always she goes in to dance, and else she is turned away", () => {
+    const got = endStays(ADULT_PLACES[0]!, PURPOSE.clubQueue, 60, (state, resident, inside) => {
+      if (inside) expect(intAt(state, resident, RESIDENT_INT.legPurpose), "what she does inside").toBe(PURPOSE.clubNight);
+      else expect(intAt(state, resident, RESIDENT_INT.moodEvent), "turned away").toBe(EVENT_CODE.turnedAway);
+      return inside ? 1 : 0;
+    });
+    const let_in = got.reduce((sum, one) => sum + one, 0);
+    expect(let_in, "let in of 60").toBeGreaterThan(45);
+    expect(let_in, "let in of 60").toBeLessThan(60);
+  });
+
+  // mutation: sed -i 's/Math.max(-CARD_DEBT_MOST, purse - stake)/purse/' src/game/ai/civilians/society-tenants.ts
+  it("when he gets up from the card table, then he has won or lost, and loses the more often", () => {
+    const got = endStays(ADULT_PLACES[1]!, PURPOSE.cards, 200, (state, resident) => intAt(state, resident, RESIDENT_INT.purse));
+    expect(got.every((purse) => purse !== 0), "never neither").toBe(true);
+    const wins = got.filter((purse) => purse > 0).length;
+    expect(wins, "won of 200").toBeGreaterThan(50);
+    expect(wins, "won of 200").toBeLessThan(100);
+  });
+});
+
+describe("given one who works at the club and one who works at a shop, both at home at rest", () => {
+  // mutation: sed -i 's/^const NIGHT_SHIFT_HOURS = 7;/const NIGHT_SHIFT_HOURS = 0;/' src/game/ai/civilians/society-awake.ts
+  it("when it is one at night and when it is ten in the morning, then the shop's sleeps the night and the club's the morning", () => {
+    const state = city();
+    const asleepAt = (work: number, hour: number): boolean => {
+      const tick = tickOfHour(state, 1, hour);
+      const [resident] = stageAtHome(state, 1, tick, 30);
+      stageResident(state, resident!, { place: HOME, tick, work, purpose: NEED.rest });
+      return isAsleep(state, resident!, tick);
+    };
+    const shop = placeIn(map, PLACE_NAMES.bodega);
+    expect([asleepAt(shop, 1), asleepAt(shop, 10)], "the shop's").toEqual([true, false]);
+    expect([asleepAt(ADULT_PLACES[0]!, 1), asleepAt(ADULT_PLACES[0]!, 10)], "the club's").toEqual([false, true]);
+  });
+});
+
+describe("given the club open with its staff in", () => {
+  // mutation: sed -i 's/^  if (inside !== -1) standOutside/  if (inside < -1) standOutside/' src/game/ai/civilians/society-tenants.ts
+  it("when its door is seen to, then one of them keeps it and the others stay inside", () => {
+    const state = city();
+    const tick = tickOfHour(state, 1, 22);
+    const club = ADULT_PLACES[0]!;
+    const staff = stageAtHome(state, 3, tick, 30);
+    for (const resident of staff) stageResident(state, resident, { place: club, home: HOME, work: club, tick, dwell: 60, nextDecision: tick + 600, purpose: 2 });
+    tendDoors(state, tick);
+    tendDoors(state, tick + 20);
+    expect(staff.filter((resident) => intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.keepDoor).length, "at the door").toBe(1);
+    expect(dayOf(tick, state.startHour), "control: the day").toBe(1);
+  });
+});

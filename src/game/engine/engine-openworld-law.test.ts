@@ -236,6 +236,7 @@ describe("given the player on foot in the open world", () => {
       led: () => void heard.led++,
       taken: () => {},
       delivered: () => void heard.delivered++,
+      freed: () => {},
     });
     crowd.raiseEvent(EVENT_KIND.walker, 3);
     for (let frame = 0; frame < MAX_ARREST_FRAMES && heard.delivered === 0; frame++) director.step(FRAME_SECONDS);
@@ -270,7 +271,7 @@ describe("given the host's own player on foot beside a cop while the crowd is st
     const walker = { x: START_X, z: START_X };
     const heard = { busts: 0 };
     const { director } = directorWith({
-      law: { ...idleLawPorts(), footArrest: { busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {} } },
+      law: { ...idleLawPorts(), footArrest: { busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
       actorPlace: (actor, out) => {
         out.x = walker.x;
         out.z = walker.z;

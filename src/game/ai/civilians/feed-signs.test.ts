@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { hourOfDay } from "./civilian-clock.ts";
 import { GENDER, HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
@@ -15,6 +18,7 @@ import { keepNeighboursUp } from "./society-awake.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { decideAs, intAt, needsWith, placeIn, stageResident } from "./society.test-util.ts";
 
+const city = buildOpenWorldMap(layOutLots());
 const SEED = 5;
 const PEOPLE = 60;
 const HOME = placeIn(societyMap, "Rowhome A1-1");
@@ -47,9 +51,11 @@ describe("given everything a person's feed can say", () => {
     expect(unseen.join(", "), "entries nobody can see").toBe("");
   });
 
-  it("when the entries a sign stands for are counted, then no sign is drawn for nothing: each is raised by an entry, stands for good, or marks an empty home", () => {
+  it("when the entries a sign stands for are counted, then no sign is drawn for nothing: each is raised by an entry, stands for good, marks an empty home, or is seen to by the studio and a night of games", () => {
     const raised = new Set([...Object.values(LOG_SHOWN), ...Object.values(WALK_SHOWN)].flatMap((row: Shown) => (row.signs ?? []).map((raise) => raise.sign)));
-    const idle = Object.entries(SIGN).filter(([id, code]) => !raised.has(code) && !["none", "mast", "coop", "forRent"].includes(id));
+    const forGood = ["mast", "coop", "flatDoor", "steelDoor", "clubSign", "rope", "redLamp", "shelterBoard", "studioDark"];
+    const seenTo = ["forRent", "studioLit", "openStudio", "blueFlicker"];
+    const idle = Object.entries(SIGN).filter(([id, code]) => !raised.has(code) && !["none", ...forGood, ...seenTo].includes(id));
     expect(idle.map(([id]) => id).join(", ")).toBe("");
   });
 });
@@ -71,6 +77,26 @@ describe("given a daughter born to a family", () => {
     expect(placesWith(state, SIGN.boyBanner, tick), "no banner for a boy").toHaveLength(0);
     expect(placesWith(state, SIGN.girlBanner, last + 1), "two days on").toHaveLength(0);
     expect(signLines(state, HOME, tick, 12), "what the panel says of the house").toContain("a banner: IT'S A GIRL");
+  });
+});
+
+describe("given the doors and boards that stand for good in the shops' buildings", () => {
+  // mutation: sed -i 's/^  if (hours !== 0 \&\& state.signUntil\[slot\] === NEVER_TICK) return;$//' src/game/ai/civilians/feed-signs.ts
+  it("when somebody with no home is let out, and a flat's tenant is behind with the rent and in mourning, then the notice hangs at the flat, and the shelter's board and the flat's door are there days later", () => {
+    const state = createCityState(SEED, city, PEOPLE);
+    const tick = 2 * TICKS_PER_GAME_DAY;
+    const [homeless, tenant] = [state.cast.length, state.cast.length + 1];
+    const shelter = placeIn(city, PLACE_NAMES.shelter);
+    const flat = city.places.findIndex(({ host }, place) => host !== undefined && signLines(state, place, tick, 12).includes("a street door with bells") && place !== shelter);
+    stageResident(state, homeless, { place: shelter, tick });
+    stageResident(state, tenant, { place: flat, tick });
+    noteEvent(state, homeless, EVENT_CODE.released, shelter, tick);
+    noteEvent(state, tenant, EVENT_CODE.rentWarning, flat, tick);
+    expect(signLines(state, flat, tick + 1, 12).join(), "at the flat that evening").toContain("THE RENT IS LATE");
+    noteEvent(state, tenant, EVENT_CODE.lostSomeone, flat, tick + 1);
+    const later = tick + 9 * TICKS_PER_GAME_DAY;
+    expect(signLines(state, shelter, later, 12).join(), "at the shelter").toContain("A BED AND SOUP");
+    expect(signLines(state, flat, later, 12).join(), "at the flat").toContain("a street door with bells");
   });
 });
 

@@ -3,7 +3,7 @@ import { clamp01 } from "../../kernel/scalar.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { drunkOf, exert, noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, JOB_AGE, LOG_LINES, MINUTES_PER_GAME_HOUR, NEED, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, JOB_AGE, LOG_LINES, MINUTES_PER_GAME_HOUR, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
@@ -36,6 +36,9 @@ const ANTICS: readonly Antic[] = [
 
 /** Whoever is this far gone wants only to lie down: she passes by everything but a bench, and howls at her door when she came by none. */
 const NAP: Antic = { act: ACTIVITY.asleep, code: EVENT_CODE.sleptOnBench, near: NEAR.bench, seconds: 70, drunk: 0.35, loud: false, walks: false };
+
+/** Whoever sleeps out in the park lies down on a bench by her way for the night. */
+const NIGHT_OUT: Antic = { ...NAP, drunk: 0 };
 
 /** Nobody plays the fool sober and calm: this drunk (a drink and a half in her), or this much after a thrill, she may. */
 const MERRY = 0.15;
@@ -178,6 +181,11 @@ function wakeNeighbours(state: CityState, resident: number, x: number, z: number
   }
 }
 
+/** `resident`, on the way she has just been given to sleep out, looks for a bench. */
+export function cueBench(state: CityState, resident: number, tick: number): void {
+  if (intAt(state, resident, RESIDENT_INT.pathCount) > 0) setCue(state, resident, CUE.antic, tick + LOOK_AGAIN_TICKS);
+}
+
 /** The act `resident` at (x, z) does, with its `spot`: of those she is drunk enough for, the first from the one she has in mind on this walk whose bench, post, bin or car is in reach; one that needs nothing only when it is what she had in mind, or the `last` time she looks. Null: nothing here for her. */
 function anticAt(state: CityState, resident: number, x: number, z: number, tick: number, last: boolean): Antic | null {
   const drunk = drunkOf(state, resident, tick);
@@ -199,19 +207,26 @@ function anticAt(state: CityState, resident: number, x: number, z: number, tick:
 /** `resident`, whose walk had something silly in it at `tick`, does it, if she still has it in her: on the pavement, where what she needs for it is in reach; else she looks again a little further on. */
 export function runAntic(state: CityState, resident: number, tick: number): void {
   const { pose } = state;
-  if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || sillinessOf(state, resident, tick) === 0 || !legPose(state, resident, tick / DECISION_HZ, pose)) return;
+  const sleepsOut = intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.sleepRough;
+  if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || (!sleepsOut && sillinessOf(state, resident, tick) === 0) || !legPose(state, resident, tick / DECISION_HZ, pose)) return;
   const left = intAt(state, resident, RESIDENT_INT.arriveTick) - tick;
   const { x, z, yaw } = pose;
   spot.yaw = yaw;
   const onPavement = !pose.evading && !pose.waiting && pose.speed > 0 && !isCrossingBetween(state, pose.from, pose.to);
-  const antic = onPavement ? anticAt(state, resident, x, z, tick, left < LAST_CHANCE_TICKS) : null;
+  let antic: Antic | null = null;
+  if (onPavement && sleepsOut) antic = findSpot(state, NIGHT_OUT.near, x, z, tick) ? NIGHT_OUT : null;
+  else if (onPavement) antic = anticAt(state, resident, x, z, tick, left < LAST_CHANCE_TICKS);
   if (antic === null) {
     if (left > LOOK_AGAIN_TICKS) setCue(state, resident, CUE.antic, tick + LOOK_AGAIN_TICKS);
     return;
   }
   const there = antic.near === NEAR.car ? CLIMB_TICKS : Math.ceil((hypot2(spot.x - x, spot.z - z) / ANTIC_PACE) * DECISION_HZ);
-  const until = tick + 2 * there + Math.round(antic.seconds * DECISION_HZ);
+  const base = resident * RESIDENT_INT_STRIDE;
+  // Her whole stay, when she sleeps out.
+  const until = tick + 2 * there + (sleepsOut ? state.ints[base + RESIDENT_INT.nextDecisionTick]! - state.ints[base + RESIDENT_INT.arriveTick]! : Math.round(antic.seconds * DECISION_HZ));
   if (!antic.walks) holdWalk(state, resident, tick, 0, x, z, until);
+  // The night is spent on the bench, not at the end of the way too.
+  if (sleepsOut) state.ints[base + RESIDENT_INT.nextDecisionTick] = state.ints[base + RESIDENT_INT.arriveTick]! + 1;
   startAct(state, resident, antic.act, tick, until);
   if (antic.act === ACTIVITY.dance) exert(state, resident, antic.seconds / MINUTES_PER_GAME_HOUR, tick);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;

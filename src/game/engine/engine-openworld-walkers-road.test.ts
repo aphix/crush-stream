@@ -183,7 +183,7 @@ describe("given a car of the traffic under way on its lane and a player on foot 
     run(WAIT_S);
     const medics = director["medics"];
     must(medics, "the medics");
-    expect(Array.from(medics.poses.shown), "control: both medics kneel there").toEqual([1, 1, 0]);
+    expect(Array.from(medics.poses.shown), "control: both medics kneel there").toEqual([1, 1, 0, 0]);
     expect(body.speed, "it waits for the crew").toBeLessThan(0.3);
     expect(past(spot), "metres past the one run down: clear of the crew").toBeLessThan(-(PERSON_GAP - 1));
     ambulance.state = AMBULANCE.idle;

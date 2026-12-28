@@ -12,14 +12,14 @@ import { followDraw } from "./draw-nodes.ts";
 import { KIT_NODE_PATCH } from "./facade-bays.ts";
 import { buildingPieces } from "./facade-mesh.ts";
 import { provideNodePatches } from "./node-patches.ts";
-import { FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
+import { FACADE_BACK_MAX, FACADE_LAYERS, facadeDepth, makeFacadeMaterials, type FacadeStyle } from "./facades.ts";
 import { INTERIOR_GLOW_NODE_PATCH, INTERIOR_SOLID_NODE_PATCH } from "./interiors/interior-art.ts";
 import { plainMaterials } from "./prefab-materials.test-util.ts";
 import { painted } from "./prefab-pieces.ts";
 import { ASSET_FIT, ASSET_RECT, assetParts, makeAssetMaterials } from "./scenery-assets-art.ts";
 import { ATLAS } from "./scenery-atlas/index.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { branchedImplicitReads, buildShader, fixedLevelReads, litScene, shaderRenderer, textureReads, upscalerRenderer } from "./wgsl-build.test-util.ts";
+import { branchedImplicitReads, buildShader, fixedLevelReads, litScene, shaderRenderer, textureReads, uniformBuffers, upscalerRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 
@@ -103,6 +103,24 @@ describe("given each building style's material on the WebGPU path", () => {
     expect(vertex, "roof tiles").toMatch(/\( uv \* nodeConst\d+\.xz \)/);
     expect(vertex, "bays").toMatch(/uv\.x \* max\( 1\.0, \( floor\( \( \( nodeVar\d+ \* object\.nodeUniform\d+ \) \+ 0\.5 \) \) \/ object\.nodeUniform\d+ \) \)/);
     expect(vertex, "storeys").toMatch(/step\( 0\.5, uv\.y \) \* max\( 1\.0, floor\( \( \( uv\.y \* nodeConst\d+\.y \) \+ 0\.5 \) \) \)/);
+  });
+
+  it("when each style's vertex stage is written, then a home's alone shrinks its piece of wall in the back doorway to the building's own point where the list of open back doors names it, in at most 12 uniform buffers", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const scene = litScene(renderer);
+    const materials = makeFacadeMaterials();
+    const shrinking = styles.filter((style) => {
+      const mesh = new THREE.InstancedMesh(painted(buildingPieces(style, MAT.BUILDING_WALL, false, 3, false)), materials[style], 2);
+      const node = renderer.library.fromMaterial(mesh.material as THREE.Material);
+      must(node instanceof NodeMaterial, "a node material");
+      const { vertex } = buildShader(renderer, mesh, node, scene);
+      expect(uniformBuffers(vertex), `${style}: uniform buffers`).toBeLessThanOrEqual(12);
+      const inDoorway = /if \( \( surfaceRegion\.z < -0\.5 \) \) \{\s*for \( var i : i32 = 0; i < (\d+); i \+\+ \) \{/.exec(vertex);
+      if (inDoorway !== null) expect(Number(inDoorway[1]), `${style}: doors asked`).toBe(FACADE_BACK_MAX);
+      return inDoorway !== null;
+    });
+    expect(shrinking.toSorted()).toEqual(["rowbrick", "rowpainted"]);
   });
 
   it("when each style's fragment stage is written, then every layered strip is read at the implicit or gradient level, none at a fixed one, and none inside a branch where a quad's lanes could diverge", () => {

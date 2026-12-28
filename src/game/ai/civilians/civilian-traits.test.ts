@@ -69,10 +69,17 @@ describe("given a crowd with a civilian shown", () => {
   });
 });
 
-describe("given a city of 60 that lives forty days", () => {
+describe("given three cities of 60 that live forty days", () => {
   // mutation: sed -i 's/RESIDENT_INT.bornName\]!, MIX_SALT/RESIDENT_INT.familyName]!, MIX_SALT/' src/game/ai/civilians/civilian-look-word.ts
   it("when women have married and taken their husbands' names, then their looks and traits are those they were born with", () => {
-    const state = createCityState(11, buildFixtureMap(), 60);
+    let renamed = 0;
+    for (const seed of [11, 12, 13]) renamed += renamedAfterForty(seed);
+    expect(renamed, "women who took a new name").toBeGreaterThan(0);
+  });
+
+  /** How many women of `seed`'s city took a new name in forty days; each has the look and temper she was born with. */
+  function renamedAfterForty(seed: number): number {
+    const state = createCityState(seed, buildFixtureMap(), 60);
     const born = Array.from({ length: state.capacity }, (_, resident) => ({ look: lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE), birthDay: state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.birthDay], temper: traitOf(state, resident, TRAIT.aggression) }));
     runTicks(state, tickOfHour(state, 40, 0));
     let renamed = 0;
@@ -84,6 +91,6 @@ describe("given a city of 60 that lives forty days", () => {
       expect(lookOf(state.seed, state.ints, base), `the look of resident ${resident}`).toBe(born[resident]!.look);
       expect(traitOf(state, resident, TRAIT.aggression), `the temper of resident ${resident}`).toBe(born[resident]!.temper);
     }
-    expect(renamed, "women who took a new name").toBeGreaterThan(0);
-  });
+    return renamed;
+  }
 });

@@ -72,6 +72,7 @@ export class FixtureOffences {
   readonly x = new Float64Array(RESIDENTS);
   readonly present = new Uint8Array(RESIDENTS).fill(1);
   readonly departSeconds = new Float64Array(RESIDENTS);
+  readonly custody = new Uint8Array(RESIDENTS);
   /** The tick each resident's offence is reported by (a witness's call ends then): `NEVER_TICK` while nobody phones it in. */
   readonly reportedAt = new Int32Array(RESIDENTS).fill(NEVER_TICK);
   /** Which way along the street each resident faces (+1 east, -1 west), and whether a car has run them down. */
@@ -127,6 +128,10 @@ export class FixtureOffences {
     out.x = this.x[resident]!;
     out.z = 0;
     return this.present[resident] === 1;
+  }
+
+  held(resident: number): boolean {
+    return this.custody[resident] === 1;
   }
 
   legDepartSeconds(resident: number): number {
@@ -230,6 +235,9 @@ export type Harness = {
   carsCame: Ride[];
   rodes: Ride[];
   alighteds: Ride[];
+  /** The cars with an arrested one in them that crashed, and who climbed out of one, by the host's word. */
+  wreckeds: Ride[];
+  brokeOuts: Bust[];
   /** The host's word that the cops were sent after, and that a cop has in custody, a player on foot (actor, cop, crowd second). */
   chased: PlayerEvent[];
   arrested: PlayerEvent[];
@@ -239,7 +247,9 @@ export type Harness = {
   footBusts: number[];
   footLed: Spot[];
   footTaken: number[];
-  footDelivered: { x: number; z: number; yaw: number }[];
+  footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[];
+  /** Where he stood out of a crashed police car. */
+  footFreed: { x: number; z: number; yaw: number }[];
   cars: DeformableCar[];
   signals: FixtureSignals;
   playerBusts: number[];
@@ -274,10 +284,13 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const carsCame: Ride[] = [];
   const rodes: Ride[] = [];
   const alighteds: Ride[] = [];
+  const wreckeds: Ride[] = [];
+  const brokeOuts: Bust[] = [];
+  const footFreed: Harness["footFreed"] = [];
   const footBusts: number[] = [];
   const footLed: Spot[] = [];
   const footTaken: number[] = [];
-  const footDelivered: { x: number; z: number; yaw: number }[] = [];
+  const footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[] = [];
   const chased: PlayerEvent[] = [];
   const arrested: PlayerEvent[] = [];
   const placed: CarPlacing[] = [];
@@ -302,11 +315,14 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     carComes: (resident, car, seconds) => void carsCame.push({ resident, car, seconds }),
     rode: (resident, car, seconds) => void rodes.push({ resident, car, seconds }),
     alighted: (resident, car, seconds) => void alighteds.push({ resident, car, seconds }),
+    wrecked: (resident, car, seconds) => void wreckeds.push({ resident, car, seconds }),
+    brokeOut: (resident, seconds) => void brokeOuts.push({ resident, seconds }),
     footArrest: {
       busted: (seconds) => void footBusts.push(seconds),
       led: (x, z) => void footLed.push({ x, z }),
       taken: (carIndex) => void footTaken.push(carIndex),
-      delivered: (x, z, yaw) => void footDelivered.push({ x, z, yaw }),
+      delivered: (x, z, yaw, letGo = false) => void footDelivered.push({ x, z, yaw, letGo }),
+      freed: (x, z, yaw) => void footFreed.push({ x, z, yaw }),
     },
     footChased: (actor, cop, seconds) => void chased.push({ actor, cop, seconds }),
     footArrested: (actor, cop, seconds) => void arrested.push({ actor, cop, seconds }),
@@ -344,7 +360,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, footFreed, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */
@@ -367,7 +383,7 @@ export function kerbCar(parked: { x: number }): ArrestCars {
 }
 
 /** The player's arrest ports for a harness that does not look at them. */
-export const IDLE_FOOT_ARREST: FootArrestPorts = { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {} };
+export const IDLE_FOOT_ARREST: FootArrestPorts = { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} };
 
 /** Runs the harness `seconds` more: each step the crowd's poses are written where the society stands the residents (the crowd's own step), the street's cars drive, then the law steps. */
 export function runFor(harnessed: Harness, seconds: number): void {

@@ -35,6 +35,7 @@ import { NEEDS } from "../ai/civilians/resident-spine.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { carSeatOf } from "../ai/civilians/society-cars.ts";
 import { areChildrenAlone } from "../ai/civilians/society-children.ts";
+import { isDogWaiting } from "../ai/civilians/society-dogs.ts";
 import { shiftStartOf } from "../ai/civilians/society-hours.ts";
 import { isOnWhim, optionName, optionText } from "../ai/civilians/society-ideas.ts";
 import { INTERACTIONS } from "../ai/civilians/society-table.ts";
@@ -69,7 +70,7 @@ const NEED_WORDS: Readonly<Record<keyof typeof NEEDS, string>> = { rest: "Tired"
 // The cast holds: Object.keys lists exactly the table's keys.
 export const NEED_LABELS: readonly string[] = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).map((need) => NEED_WORDS[need]);
 
-const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby" };
+const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
 
 /** People this far (m) from her count as near. */
 const NEAR_M = 30;
@@ -262,6 +263,7 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
     const tick = lastDecisionTick(state, resident);
     if (isTooLateFor(state, resident, tick, from, best.place, best.purpose)) return `${optionName(best)} won, but it was too late for it: home before bedtime`;
     if (tick >= homeLeaveTick(state, resident, from, tick, tick)) return "Bedtime";
+    if (isDogWaiting(state, intAt(state, resident, RESIDENT_INT.home), tick)) return "The dog has been in for hours: home to it";
     // She would have stayed on where she was; only a place that shut or filled up sends her home from it.
     if (best.place === from) return `${optionName(best)} won, but ${state.map.places[best.place]!.name} had shut or was full: home`;
   }

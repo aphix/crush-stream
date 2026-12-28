@@ -3,8 +3,8 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
-import { buildingHeight, DEFAULT_STOREYS, MAX_STOREYS, MIN_STOREYS } from "../world/openworld/interior-kinds.ts";
-import { BAY, bayOutline, bayStackOf, DOOR, BLOCK_FACE_HALF, drawnHalf, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
+import { BACK_DOOR, buildingHeight, DEFAULT_STOREYS, MAX_STOREYS, MIN_STOREYS } from "../world/openworld/interior-kinds.ts";
+import { backFrontages, BAY, bayOutline, bayStackOf, DOOR, BLOCK_FACE_HALF, drawnHalf, homeFrontages, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { BRICK_STYLE } from "../world/openworld/openworld-programme.ts";
 import { PLACE_KIND } from "../world/openworld/walk-graph.ts";
@@ -225,6 +225,40 @@ describe("given every piece of the kit", () => {
       expect(range.max, `${name}'s greatest x (m)`).toBeLessThanOrEqual(LOT_HALF_WIDTH + EPSILON);
     }
     expect(bayRange.min - Math.max(stoopRange.max, surroundRange.max, fanlightRange.max), "clear gap from the door's surround to the bay (m)").toBeGreaterThanOrEqual(STOOP_BAY_GAP_MIN);
+  });
+});
+
+describe("given the kit made with the layout's back doors", () => {
+  const homes = lots.places.slice(0, lots.backdropStart).filter((place) => place.backDoor === true);
+  const backs = backFrontages(homes);
+  const kit = new FacadeBays(frontages, backs);
+  const plain = new FacadeBays(frontages);
+  const countOf = (from: FacadeBays, name: string): number => (from.group.getObjectByName(name) as THREE.InstancedMesh).count;
+  afterAll(() => {
+    kit.dispose();
+    plain.dispose();
+  });
+
+  // mutation: sed -i 's/, atBackDoors: BACK_STEPS_TINT }/ }/' src/game/present/facade-bays.ts
+  it("when it is drawn, then each back door has its steps, in the stoops' own draw, and nothing else of the kit is more, within a house's triangles", () => {
+    expect(backs.length, "back doors").toBeGreaterThan(100);
+    expect(kit.stats.draws, "draws").toBe(plain.stats.draws);
+    for (const { name } of kit.group.children) expect(countOf(kit, name) - countOf(plain, name), `${name}: instances more`).toBe(name === "facade-stoop" ? backs.length : 0);
+    expect(kit.stats.triangles / frontages.length, "triangles per house").toBeLessThanOrEqual(TRIANGLES_PER_HOME_MAX);
+  });
+
+  it("when the steps at the back doors are read, then the middle of each landing stands on its door's line, half its depth out of the back wall, at the sill's height", () => {
+    const stoops = kit.group.getObjectByName("facade-stoop") as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    const landing = new THREE.Vector3();
+    let worst = 0;
+    for (const [at, home] of homes.entries()) {
+      stoops.getMatrixAt(frontages.length + at, matrix);
+      landing.set(DOOR_HOLE_X, STOOP.sill, STOOP.landing / 2).applyMatrix4(matrix);
+      const back = drawnHalf(home.depth) + STOOP.landing / 2;
+      worst = Math.max(worst, Math.abs(landing.x - (home.x - back * detCos(home.yaw) + BACK_DOOR.centre * detSin(home.yaw))), Math.abs(landing.z - (home.z + back * detSin(home.yaw) + BACK_DOOR.centre * detCos(home.yaw))), Math.abs(landing.y - STOOP.sill));
+    }
+    expect(worst, "the farthest off (m)").toBeLessThan(1e-4);
   });
 });
 

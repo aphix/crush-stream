@@ -6,7 +6,7 @@ import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civil
 import { PathFinder } from "../civilians/walk-path.ts";
 import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
-import { WILL } from "./suspect-will.ts";
+import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
 import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
@@ -40,7 +40,7 @@ export class FootLaw {
   readonly walkers: FootWalkers;
   readonly cops: FootCops;
   readonly table: CaseTable;
-  readonly stats = { cases: 0, busts: 0, takedowns: 0, lost: 0, jaywalkers: 0 };
+  readonly stats = { cases: 0, busts: 0, takedowns: 0, lost: 0, jaywalkers: 0, wrecks: 0, breakouts: 0 };
   seconds = 0;
   /** Whether this peer raises the host's events. */
   authority = false;
@@ -95,10 +95,16 @@ export class FootLaw {
       alighted: (slot, carIndex) => {
         if (this.authority) this.ports.alighted(this.subjectOf(slot), carIndex, this.seconds);
       },
+      wrecked: (slot, carIndex) => {
+        this.stats.wrecks++;
+        if (this.authority) this.ports.wrecked(this.subjectOf(slot), carIndex, this.seconds);
+      },
+      breakOf: (slot, copHurt) => this.breakOf(slot, copHurt),
+      brokeOut: (slot) => this.brokeOut(slot),
     });
     this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
     this.suspects = new Suspects(
-      { table: this.table, walkers: this.walkers, cops: this.cops, graph: map.graph, source, flight: new Flight(map, this.walkers, finder, this.table, source), fights: this.fights, arrests: this.arrests },
+      { table: this.table, walkers: this.walkers, cops: this.cops, graph: map.graph, source, flight: new Flight(map, this.walkers, finder, this.table, source, this.cops), fights: this.fights, arrests: this.arrests },
       {
         seconds: () => this.seconds,
         stepIndex: () => this.stepIndex,
@@ -587,11 +593,36 @@ export class FootLaw {
     this.arrests.alight(carSlot, this.seconds);
   }
 
+  /** What the suspect of subject slot `slot` does in the wrecked police car (`BREAK`): a player decides for himself. */
+  private breakOf(slot: number, copHurt: boolean): number {
+    const { table } = this;
+    if (table.isPlayerSlot(slot)) return BREAK.stays;
+    const resident = table.resident[slot]!;
+    this.source.nerveOf(resident, this.seconds, this.nerve);
+    return breakOf(this.nerve, copHurt, crimeDraw(this.seed, CRIME_STREAM.breaksOut, resident, table.offenceTick[Math.floor(slot / SUBJECTS_PER_CASE)]!));
+  }
+
+  /** The suspect of subject slot `slot` climbed out of the wrecked police car: a new offence, and the police send another car after her. */
+  private brokeOut(slot: number): void {
+    const { table } = this;
+    const caseIndex = Math.floor(slot / SUBJECTS_PER_CASE);
+    this.stats.breakouts++;
+    if (this.authority) this.ports.brokeOut(this.subjectOf(slot), this.seconds);
+    table.carCalled[caseIndex] = 0;
+    if (table.isPlayerSlot(slot)) {
+      this.players[table.actorOfSlot(slot)]!.brokeOut(slot, this.seconds);
+      return;
+    }
+    table.brokeOut[slot] = 1;
+    this.ladder.open(RUNG.foot + caseIndex, CHASE_STEP.backup);
+    this.suspects.startFlee(caseIndex, slot);
+  }
+
   /** The suspect walks on: no arrest, nobody kept off the street. The player on foot is set down where his cop stood with him. */
   private letGo(slot: number): void {
     this.stats.lost++;
     this.arrests.breakOff(slot, this.seconds);
-    if (this.table.isPlayerSlot(slot)) this.players[this.table.actorOfSlot(slot)]!.deliver(slot);
+    if (this.table.isPlayerSlot(slot)) this.players[this.table.actorOfSlot(slot)]!.deliver(slot, true);
     this.table.free(slot);
   }
 
@@ -620,12 +651,12 @@ export class FootLaw {
     this.hooks.closed(caseIndex);
   }
 
-  /** A held resident is shown again once a walk begins that started after the hold. */
+  /** A held resident is shown again once the society has them in custody, or a walk begins that started after the hold. */
   private releaseHeld(): void {
     const { table, source } = this;
     for (let at = 0; at < table.heldResident.length; at++) {
       const resident = table.heldResident[at]!;
-      if (resident >= 0 && source.legDepartSeconds(resident) >= table.heldSince[at]!) table.heldResident[at] = -1;
+      if (resident >= 0 && (source.held(resident) || source.legDepartSeconds(resident) >= table.heldSince[at]!)) table.heldResident[at] = -1;
     }
   }
 }

@@ -61,6 +61,7 @@ const PEOPLE: Readonly<Record<string, DriverLook>> = {
   "a child": person(52, {}, { band: 1, weight: 4 }),
   "an old portly man with a black eye": person(67, { portly: true }, { band: 5, bits: MARK.blackEye }),
   "a woman who is expecting": person(74, { woman: true }, { bits: MARK.expecting }),
+  "a painter in splashed clothes": person(81, {}, { bits: MARK.paint }),
 };
 
 /** A texel of a texture that is only read: smooth, and other for each texture, layer and level. */
@@ -198,7 +199,7 @@ function compared(look: DriverLook) {
   let span = 0;
   const [glsl, graphs] = [glslOf(mesh, () => span), graphsOf(mesh)];
   const worst = { place: 0, normal: 0, colour: 0, finish: 0 };
-  const seen = { points: 0, armpits: 0, painted: 0, wetLips: 0, haired: 0, wrapped: 0 };
+  const seen = { points: 0, armpits: 0, painted: 0, wetLips: 0, haired: 0, wrapped: 0, splashed: 0 };
   for (const { held } of sampled(mesh)) {
     const vertex = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
     worst.place = Math.max(worst.place, apart(lanes(vertex("transformed")!), readAt(graphs.place, mesh, held, 0)));
@@ -216,6 +217,7 @@ function compared(look: DriverLook) {
       seen.wetLips += Number(isWetLip(drawn("face"), held[PRINT_ATTRIBUTE]!));
       seen.haired += Number(Number(drawn("hairOn") ?? 0) > 0.1);
       seen.wrapped += Number(Number(drawn("wrapOn") ?? 0) > 0.1);
+      seen.splashed += Number(Number(drawn("paintBlot") ?? 0) > 0.1 && lanes(drawn("paintDraw")!)[2]! > 0.45);
     }
   }
   return { worst, seen };
@@ -232,6 +234,7 @@ describe("given people of every kind the crowd draws, their dummies' GLSL run be
       expect(seen.wetLips, "control: points of the lips").toBeGreaterThan(0);
       expect(seen.haired, "control: points under painted hair").toBeGreaterThan(0);
       expect(seen.wrapped > 0, "control: a wrap is drawn on those who wear one").toBe((look.marks! & (MARK.bandage | MARK.plaster)) !== 0);
+      expect(seen.splashed > 0, "control: paint is on a painter's clothes").toBe((look.marks! & MARK.paint) !== 0);
       expect(worst.place, "the furthest a vertex is off (m)").toBeLessThan(OFF.place);
       expect(worst.normal, "the furthest a normal is off").toBeLessThan(OFF.shade);
       expect(worst.colour, "the furthest a colour is off").toBeLessThan(OFF.shade);

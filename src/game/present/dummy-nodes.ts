@@ -7,7 +7,7 @@ import { closedHand, flag, HeldValues, type Int, marked, personShaped, type RowR
 import { DECAL_FACE_AT, DECAL_FLAT, DECAL_H, DECAL_HALF_X, DECAL_HALF_Z, DECAL_NO_PAINT, DECAL_RAISE_STEP, DECAL_W, DECAL_Y, FABRIC, FABRIC_CONTRAST, FABRIC_ENV, FABRIC_MAP, FABRIC_RELIEF, FABRIC_ROUGHNESS, FABRIC_TILE } from "./dummy-cloth.ts";
 import { EYE_U } from "./dummy-head.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
-import { facedColour, faceNear, hairlineAt, paintedFace, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
+import { facedColour, faceNear, hairlineAt, paintedFace, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { MARK } from "./dummy-person.ts";
 import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
@@ -471,6 +471,7 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   const pixel = pixelOf(held, point);
   const print = printOf(held, row, v, pixel);
   const cover = coverOf(held, row, v, cut, point, pixel, weave.rise);
+  const bareSkin = held.hold(asNode(mix(isSkin(fabric), isSkin(farFabric), rib.over), "float"));
   /** A finish of the cloth and skin (`own`) where an eye or a lip is wet, under painted hair, then under a wrap. */
   const covered = (own: Scalar, wet: number, hair: number, wrap?: number): Scalar => {
     const haired = mix(mix(own, wet, print.wet), hair, cover.hairOn);
@@ -480,8 +481,9 @@ function dollShading(dolls: THREE.Texture, viewHidden: { value: number }, vertex
   const tint: { blood: Rgb } = { blood: vec3(0) };
   const shade = (colour: Rgb): Rgb => {
     held.run();
-    const haired = mix(print.colourOver(colour.mul(cloth)), cover.hair, cover.hairOn);
-    const skin = skinOver(mix(haired, cover.wrap, cover.wrapOn), covered(asNode(mix(isSkin(fabric), isSkin(farFabric), rib.over), "float"), 0, 0, 0));
+    const dressed = splashed(colour.mul(cloth), point, bareSkin, v.word).toVar();
+    const haired = mix(print.colourOver(dressed), cover.hair, cover.hairOn);
+    const skin = skinOver(mix(haired, cover.wrap, cover.wrapOn), covered(bareSkin, 0, 0, 0));
     tint.blood = skin.blood;
     return skin.colour;
   };
