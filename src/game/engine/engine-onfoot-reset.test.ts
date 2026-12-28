@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { pressTouchButton, releaseTouchButton } from "../hud/touch-scheme.ts";
-import { occluder, inside } from "../present/spectate-cam.ts";
+import { inside } from "../present/sight-scratch.test-util.ts";
+import { occluder } from "../present/spectate-cam.ts";
 import { PAD_BUTTON, PAD_BUTTON_COUNT } from "../vehicle/gamepad.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";

@@ -16,7 +16,8 @@ import { ChaseCamera, type CarPicker } from "./engine-camera.ts";
 import { PLATFORM_CAMERA } from "../vehicle/car-styles/platform.ts";
 import { ChaseSolids } from "./chase-solids.ts";
 import { EyeClear } from "./eye-clear.ts";
-import { carsBlock, CINE, inside, occluder, raceSight, solid, type Occluder, type Sight } from "./spectate-cam.ts";
+import { inside } from "./sight-scratch.test-util.ts";
+import { carsBlock, CINE, occluder, raceSight, solid, type Occluder, type Sight } from "./spectate-cam.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 

@@ -560,8 +560,8 @@ export class OpenWorldBodies {
     this.cap[body] = cap;
   }
 
-  /** The host's frame no longer has `person`: a civilian's body is this machine's own again and runs back to her spot, any other kind's goes. */
-  unfollow(person: number): void {
+  /** No record leads `person`'s body any more: a civilian's is this machine's own again and runs back to her spot, any other kind's goes, and so does one struck down whom a fresh frame has `gone` (the host's ragdoll went, with the ambulance or its time). */
+  unfollow(person: number, gone: boolean): void {
     const body = this.bodyOf[person]!;
     if (body === NOBODY) return;
     if (person >= this.held.length) return this.release(body);
@@ -570,6 +570,7 @@ export class OpenWorldBodies {
     this.recovering[body] = 1;
     this.wayCount[body] = 0;
     this.downFor[body] = 0;
+    if (gone && this.struckAt[body]! > -Infinity) this.remove(person);
   }
 
   /** Person `person`'s body, followed or this machine's own, is let go whole: its dummy-world slot is freed and she has none (the host's record has her past `KEEP_RADIUS`, drawn as a figure). */
