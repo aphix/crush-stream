@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_KIND, PLAYER_PUNCH_LAND } from "../ai/civilians/civilian-constants.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { EVENT_KIND, PLAYER_PUNCH_LAND, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
@@ -19,6 +21,7 @@ const LINK = "#scene=openworld&seed=beef";
 const SIP_S = 1.3;
 const SWING_S = PLAYER_PUNCH_LAND + 2 * FRAME;
 const REST_S = 1 + CITY_HEARS_S;
+const GROWN_UP = 18;
 /** He sets a thing down no farther (m) from him than this. */
 const IN_REACH = 1;
 
@@ -321,10 +324,11 @@ describe("given a man standing 3 m ahead of him", () => {
     expect(rig.engine["openWorld"].city!.poses.shown[resident], "he is on his feet, drawn").toBe(1);
   });
 
-  /** A resident no body stands for is drawn standing at (x, z): who. */
+  /** A grown-up whom nobody sees, so no body stands for him, is drawn standing at (x, z): who. A throw goes over a child's head. */
   function standSomebodyAt(x: number, z: number): number {
     const { poses } = rig.engine["openWorld"].city!;
-    const resident = poses.count - 1;
+    const resident = poses.age.findIndex((age, row) => row < poses.count && age >= GROWN_UP && poses.shown[row] === 0 && poses.look[row]! >>> LOOK.speciesShift === SPECIES.person);
+    expect(resident, "control: somebody to stand there").toBeGreaterThanOrEqual(0);
     placeAt(resident, x, z);
     return resident;
   }
@@ -332,6 +336,7 @@ describe("given a man standing 3 m ahead of him", () => {
   function placeAt(resident: number, x: number, z: number): void {
     const { poses } = rig.engine["openWorld"].city!;
     poses.shown[resident] = 1;
+    poses.activity[resident] = ACTIVITY.none;
     poses.x[resident] = x;
     poses.z[resident] = z;
     poses.feetY[resident] = groundUnder({ x, z });
