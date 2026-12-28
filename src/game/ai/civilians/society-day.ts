@@ -48,7 +48,7 @@ import { EVENT_CODE, FEMALE_NAMES, MALE_NAMES, jobTitlesOf } from "./civilian-na
 import { ageOf, CityState, markDirty, noteEvent, residentName, retractResident } from "./civilian-state.ts";
 import { dropCarLeg } from "./society-cars.ts";
 import { rollCrimeDay } from "./society-crime.ts";
-import { claimBed, foster, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
+import { claimBed, foster, isExpecting, isNeededAtHome, moveFamily, moveHome } from "./society-family.ts";
 import { holdFuneral, vacatedHome } from "./society-funerals.ts";
 import { releaseSeat } from "./society-seats.ts";
 import { createResident, drawFamilyName, drawGender, findWorkplace, setWork, startingTitle } from "./society.ts";
@@ -192,13 +192,33 @@ function marry(state: CityState, woman: number, man: number, day: number, tick: 
   noteEvent(state, man, EVENT_CODE.married, residentName(state, woman), tick);
 }
 
-/** The baby `mother` expects is born at her home, once the population is under its birth cap, a slot is free and the home has a bed for it; until then she waits another day. */
+/** Whether the city has room for one more baby, those on the way counted: asked as one is conceived, so that none has to wait to be born. */
+function hasRoomForBaby(state: CityState): boolean {
+  let people = state.alive;
+  for (let resident = state.cast.length; resident < state.capacity; resident++) if (isExpecting(state, resident) && isLivingPerson(state, resident)) people++;
+  return people < state.targetPopulation * (1 + BIRTH_CAP_SHARE);
+}
+
+/** `mother`'s home is full: she moves to the emptiest one with her children, and the partner she lives with comes too. */
+function makeRoomForBaby(state: CityState, mother: number, pick: number, day: number, tick: number): void {
+  const partner = intAt(state, mother, RESIDENT_INT.partner);
+  const together = partner !== NO_PLACE && intAt(state, partner, RESIDENT_INT.home) === intAt(state, mother, RESIDENT_INT.home) && !isNeededAtHome(state, partner, day);
+  const home = emptiestHome(state, pick);
+  if (home === NO_PLACE || !moveFamily(state, mother, home, day, tick)) return;
+  noteEvent(state, mother, EVENT_CODE.moved, home, tick);
+  if (!together || state.occupants[home]! >= HOME_CAPACITY - 1) return;
+  moveHome(state, partner, home, tick);
+  noteEvent(state, partner, EVENT_CODE.moved, home, tick);
+}
+
+/** The baby `mother` expects is born at her home the day after; while no slot is free, or no home has room for them, once there is one. */
 function bearChild(state: CityState, mother: number, day: number, tick: number): void {
   const father = intAt(state, mother, RESIDENT_INT.expecting);
   const slot = firstFreeSlot(state);
-  if (slot === -1 || state.alive >= state.targetPopulation * (1 + BIRTH_CAP_SHARE) || state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) return;
-  state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = NO_PLACE;
   const draw = residentDraws(state.seed, mother, STREAM.birth, day);
+  if (state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) makeRoomForBaby(state, mother, draw(), day, tick);
+  if (slot === -1 || state.occupants[intAt(state, mother, RESIDENT_INT.home)]! >= HOME_CAPACITY) return;
+  state.ints[mother * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = NO_PLACE;
   const gender = drawGender(draw);
   const spec = {
     species: SPECIES.person,
@@ -231,7 +251,7 @@ function rollCourtship(state: CityState, woman: number, age: number, rolls: { co
   const mate = partner !== NO_PLACE ? partner : findMate(state, woman, day, rolls.pick);
   if (mate !== NO_PLACE && age <= LAST_BIRTH_AGE && diff < BABY_DIFF_BASE - age / 2) {
     const room = state.occupants[intAt(state, woman, RESIDENT_INT.home)]! < HOME_CAPACITY;
-    if (!mayConceive || !room || intAt(state, woman, RESIDENT_INT.expecting) !== NO_PLACE) return;
+    if (!mayConceive || !room || isExpecting(state, woman) || !hasRoomForBaby(state)) return;
     state.ints[woman * RESIDENT_INT_STRIDE + RESIDENT_INT.expecting] = mate;
     noteEvent(state, woman, EVENT_CODE.expecting, residentName(state, mate), tick);
     if (partner === NO_PLACE && rolls.marry < MARRY_SHARE) marry(state, woman, mate, day, tick);
@@ -297,7 +317,7 @@ function rollDay(state: CityState, resident: number, mayConceive: boolean, day: 
     return;
   }
   growOlder(state, resident, age, day, tick);
-  if (intAt(state, resident, RESIDENT_INT.expecting) !== NO_PLACE) bearChild(state, resident, day, tick);
+  if (isExpecting(state, resident)) bearChild(state, resident, day, tick);
   rollWork(state, resident, age, rolls, tick);
   rollCrimeDay(state, resident, age, rolls.crime, tick);
   if (age >= JOB_AGE && intAt(state, resident, RESIDENT_INT.gender) === GENDER.female) rollCourtship(state, resident, age, rolls, mayConceive, day, tick);

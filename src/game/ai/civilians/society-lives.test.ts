@@ -6,7 +6,7 @@ import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ADULT_AGE, OLD_AGE, SCHOOL_AGE } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, FLAG, FRIDAY, GRAVE_FIELD, LAST_BIRTH_AGE, NEED, NO_PLACE, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { runTicks, stateDigest, tickOfHour } from "./civilian-run.test-util.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { weekdayOf } from "./civilian-story.ts";
@@ -15,6 +15,7 @@ import { applyAnswer, buildAnswer } from "./civilian-wire.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { keepsLateHours } from "./society-awake.ts";
 import { diesOfWounds, runGameDay } from "./society-day.ts";
+import { isExpecting } from "./society-family.ts";
 import { funeralEnd, graveRow, isFuneralDay } from "./society-funerals.ts";
 import { createCityState } from "./society.ts";
 import { intAt, placeIn, stageResident } from "./society.test-util.ts";
@@ -57,6 +58,7 @@ describe("given a city whose people are born, grow old and die for sixty game da
         buildAnswer(state, tickOfHour(state, day, 0));
         const people = peopleOf(state);
         const ages = people.map((resident) => ageOf(state, resident, day));
+        expect(people.filter((resident, at) => isExpecting(state, resident) && ages[at]! > LAST_BIRTH_AGE + 1), `day ${day}: women past the age for it who still wait for their baby`).toHaveLength(0);
         const share = (count: number): number => count / people.length;
         expect(state.alive / state.targetPopulation, `day ${day}: people for each the city was made for`).toBeGreaterThanOrEqual(0.98);
         expect(state.alive / state.targetPopulation, `day ${day}: people for each the city was made for`).toBeLessThanOrEqual(1.1);
@@ -99,6 +101,22 @@ describe("given a city on a school day", () => {
   });
 });
 
+/** Where `small` is walked to by the hand of `leader` until tick `until`, as she is drawn. */
+function walksLed(state: CityState, small: number, leader: number, until: number): string {
+  const walks: string[] = [];
+  const reading = new ActivityReading();
+  while (state.nextTick < until) {
+    const tick = state.nextTick;
+    computeTick(state, tick);
+    if (tick < intAt(state, small, RESIDENT_INT.departTick) || tick >= intAt(state, small, RESIDENT_INT.arriveTick)) continue;
+    readActivity(state, small, tick / DECISION_HZ, reading);
+    if (reading.code !== ACTIVITY.ledByHand || reading.partner !== leader) continue;
+    const walk = `to ${map.places[intAt(state, small, RESIDENT_INT.place)]!.name}`;
+    if (walks.at(-1) !== walk) walks.push(walk);
+  }
+  return walks.join(", ");
+}
+
 describe("given a child of seven and one of fourteen who live together and have no grown-up at home", () => {
   it("when a school day has passed, then the older one led the small one there by the hand and home again, and neither walked alone", () => {
     const state = createCityState(1, map, PEOPLE);
@@ -108,18 +126,20 @@ describe("given a child of seven and one of fourteen who live together and have 
     const home = state.index.homes.find((place) => state.occupants[place] === 0)!;
     const [older, small] = peopleOf(state).slice(-2) as [number, number];
     for (const [resident, age] of [[older, 14], [small, 7]] as const) stageResident(state, resident, { place: home, tick: dawn, age, dwell: 1 });
-    const walks: string[] = [];
-    const reading = new ActivityReading();
-    while (state.nextTick < tickOfHour(state, day, 21)) {
-      const tick = state.nextTick;
-      computeTick(state, tick);
-      if (tick < intAt(state, small, RESIDENT_INT.departTick) || tick >= intAt(state, small, RESIDENT_INT.arriveTick)) continue;
-      readActivity(state, small, tick / DECISION_HZ, reading);
-      if (reading.code !== ACTIVITY.ledByHand || reading.partner !== older) continue;
-      const walk = `to ${map.places[intAt(state, small, RESIDENT_INT.place)]!.name}`;
-      if (walks.at(-1) !== walk) walks.push(walk);
-    }
-    expect(walks.join(", "), "her walks by the older one's hand").toBe(`to ${PLACE_NAMES.school}, to ${map.places[home]!.name}`);
+    expect(walksLed(state, small, older, tickOfHour(state, day, 21)), "her walks by the older one's hand").toBe(`to ${PLACE_NAMES.school}, to ${map.places[home]!.name}`);
+  });
+});
+
+describe("given a child of seven whose only grown-up at home has no job", () => {
+  it("when a school day has passed, then that grown-up brought her there and fetched her home, by the hand both ways", () => {
+    const state = createCityState(1, map, PEOPLE);
+    const day = schoolDay(state, 1);
+    const dawn = tickOfHour(state, day, 4);
+    runTo(state, dawn);
+    const home = state.index.homes.find((place) => state.occupants[place] === 0)!;
+    const [grownUp, small] = peopleOf(state).slice(-2) as [number, number];
+    for (const [resident, age] of [[grownUp, 35], [small, 7]] as const) stageResident(state, resident, { place: home, tick: dawn, age, dwell: 1 });
+    expect(walksLed(state, small, grownUp, tickOfHour(state, day, 21)), "her walks by the grown-up's hand").toBe(`to ${PLACE_NAMES.school}, to ${map.places[home]!.name}`);
   });
 });
 

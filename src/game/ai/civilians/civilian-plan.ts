@@ -558,12 +558,18 @@ function isTooLateFor(state: CityState, resident: number, tick: number, current:
   return ticksOver(state, resident, tick, walkMetres(state, current, place) + walkMetres(state, place, home)) > left;
 }
 
-/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral she can still get to from here. */
-function missesFuneral(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
-  if (funeralLeaveTick(state, resident, current, tick) === NEVER_TICK) return false;
-  if (work) return isFuneralDay(state, resident, tick);
+/** Whether setting out for `place` (`work`: for a shift there) would cost `resident` a funeral, or a child of hers the way home from school with her, that she can still get to from here. */
+function missesDuty(state: CityState, resident: number, tick: number, current: number, place: number, work: boolean): boolean {
+  const mourns = funeralLeaveTick(state, resident, current, tick) !== NEVER_TICK;
+  if (work) return mourns && isFuneralDay(state, resident, tick);
+  const fetches = fetchLeaveTick(state, resident, current, tick) !== NEVER_TICK;
+  if (!mourns && !fetches) return false;
   const there = tick + ticksOver(state, resident, tick, walkMetres(state, current, place));
-  const leaveBy = funeralLeaveTick(state, resident, place, there);
+  return (mourns && isTooShort(there, funeralLeaveTick(state, resident, place, there))) || (fetches && isTooShort(there, fetchLeaveTick(state, resident, place, there)));
+}
+
+/** Whether a stay from tick `there` that has to end at `leaveBy` (`NEVER_TICK`: it is too late by then) is not worth setting out for. */
+function isTooShort(there: number, leaveBy: number): boolean {
   return leaveBy === NEVER_TICK || leaveBy < there + LEAST_OUTING_TICKS;
 }
 
@@ -710,7 +716,7 @@ export function decideResident(state: CityState, resident: number, tick: number,
     return;
   }
   if ((letOut && current !== state.ints[base + RESIDENT_INT.home]) || tooLate) chooseHome(state, resident);
-  else if (goesOut && missesFuneral(state, resident, tick, current, state.chosenPlace, toWork)) {
+  else if (goesOut && missesDuty(state, resident, tick, current, state.chosenPlace, toWork)) {
     // She waits where she is until it is time.
     state.chosenPlace = NO_PLACE;
     state.chosenRow = -1;

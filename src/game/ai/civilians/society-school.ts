@@ -94,14 +94,18 @@ function childToFetch(state: CityState, home: number, school: number, tick: numb
   return child;
 }
 
-/** The tick `grownUp` has to leave home at to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is not at home, has work to go to, or nobody is to be fetched. */
+/** The tick `grownUp` has to leave `from` at to be at the school's door as a small child of the household comes out; `NEVER_TICK` when she is at work or has a shift to go to, or nobody is to be fetched. */
 export function fetchLeaveTick(state: CityState, grownUp: number, from: number, tick: number): number {
   const school = state.venues.byVenue[VENUE.school]![0];
-  if (school === undefined || from !== intAt(state, grownUp, RESIDENT_INT.home) || ageOf(state, grownUp, dayOf(tick, state.startHour)) < ADULT_AGE) return NEVER_TICK;
-  const child = childToFetch(state, from, school, tick);
-  if (child === NO_PLACE || !hasTimeBeforeShift(state, grownUp, tick, SCHOOL_RUN_HOURS)) return NEVER_TICK;
+  if (school === undefined || from === school || from === intAt(state, grownUp, RESIDENT_INT.work)) return NEVER_TICK;
+  const day = dayOf(tick, state.startHour);
+  // Nobody is at school then: the household is not looked through.
+  const allOut = schoolStart(state, school, day) + state.venues.openHours[school]! * TICKS_PER_GAME_HOUR + LEAVING_SPREAD_TICKS;
+  if (tick >= allOut || weekdayOf(state, day) > FRIDAY || ageOf(state, grownUp, day) < ADULT_AGE || !hasTimeBeforeShift(state, grownUp, tick, SCHOOL_RUN_HOURS)) return NEVER_TICK;
+  const child = childToFetch(state, intAt(state, grownUp, RESIDENT_INT.home), school, tick);
+  if (child === NO_PLACE) return NEVER_TICK;
   const metres = walkMetres(state, from, school);
-  const walk = Math.ceil((metres / state.floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ);
+  const walk = Math.ceil((metres / state.floats[grownUp * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) + longestWalkOutTicks(state, grownUp, from);
   const out = intAt(state, child, RESIDENT_INT.nextDecisionTick);
   return metres < 0 || tick + walk > out ? NEVER_TICK : out - walk - FETCH_LEAD_TICKS;
 }

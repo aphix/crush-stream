@@ -276,15 +276,15 @@ is a year older each game day. A baby (under 3) is out only in a pram, a child i
 from 65 a person walks slower each year, and dies of age with a chance that grows with the cube of the years past 55 (one in ten a year at 80). `statureOf` gives the height a body or a far figure is drawn at, scaled about the feet, or
 about the seat or mattress (`DummyMesh.sizeAbout`). No car, fist, bullet or hook meets someone under 13 (`isSmall`).
 
-**Births and households** (`society-day.ts`, `society-family.ts`): a woman up to 45 with a partner expects a baby (`expecting`, a life-log line) if her home has room, and has it on a later game day; none is conceived while the under-age are
-over `CHILDREN_SHARE_MAX` of the city. Everyone has a bed of the home (`RESIDENT_INT.bed`, `claimBed`: beside the partner, else one of their own). Grown children move out from 20; nobody moves out who is the only grown-up children there have, and orphans
+**Births and households** (`society-day.ts`, `society-family.ts`): a woman up to 45 with a partner expects a baby (`expecting`, a life-log line) if her home has room, and has it the next game day (in a home of their own, if hers has filled up since: `makeRoomForBaby`); none is conceived while the under-age are
+over `CHILDREN_SHARE_MAX` of the city, or the city with those on the way is `BIRTH_CAP_SHARE` over its size. Everyone has a bed of the home (`RESIDENT_INT.bed`, `claimBed`: beside the partner, else one of their own). Grown children move out from 20; nobody moves out who is the only grown-up children there have, and orphans
 go to the nearest household with room. Newcomers of 18 to 45 fill what births do not, first into homes a death left empty.
 
 **Small children** (`society-children.ts`): a child under 10 decides nothing. She is at home, at school, or along with a grown-up (`guardian` and `charge` name each other): `bringAlong` copies the grown-up's leg to her row, walked at the child's pace, and the grown-up brings her
 home from there. A grown-up of the household takes one along on errands and meals by day, with a shift at least 6 hours off.
 
 **School** (`society-school.ts`, "Moore St School" on block C1, 9 to 15 o'clock, Monday to Friday): everyone from 5 to 17 who is well leaves home in time to be there and stays until it is out. One under 10 is brought by a grown-up who is free at home, else led by an older
-pupil of the household, else walks alone; a grown-up at home sets out to fetch her, or the older pupil leads her back. Teachers are its staff.
+pupil of the household, else walks alone; a grown-up of the household who is not at work leaves wherever she is in time to fetch her, or the older pupil leads her back. Teachers are its staff.
 
 **Death and funerals** (`society-funerals.ts`, "St. Brendan's Graveyard" on block A0, `world/openworld/graveyard.ts`): people die of age, of illness, and of being run down or beaten (`WOUND_DEATH_CHANCE` as their stay in hospital ends). `die` frees the home, the bed and the
 job and digs one grave (`CityState.graves`, sent to the mirror in `TickAnswer.graves`). The family mourns two game days (`isMourning`); the funeral is on the hour from the next day on, one at a time between 11 and 16 o'clock. Family, and up to four friends (from work, or the same
