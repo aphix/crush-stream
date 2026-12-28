@@ -123,7 +123,6 @@ afterAll(() => {
 });
 
 describe("given every key the game reads, in the open world", () => {
-  // mutation: sed -i 's/^    if (e.code === TETHER_KEYS.retract) return this.tether.cablesOut() > 0;/    if (e.code === TETHER_KEYS.retract) return false;/' src/game/engine/engine-input.ts
   for (const name of Object.keys(SITUATIONS)) {
     it(`when each is pressed ${name}, then none does two things`, () => {
       into(name);
@@ -132,6 +131,7 @@ describe("given every key the game reads, in the open world", () => {
     });
   }
 
+  // mutation: sed -i 's/^    if (e.code === TETHER_KEYS.retract) return this.tether.cablesOut() > 0;/    if (e.code === TETHER_KEYS.retract) return false;/' src/game/engine/engine-input.ts
   it("when the cable's and the let-go keys are pressed on foot and at the wheel, then each does the same in both", () => {
     into("on foot with a cable out");
     expect([key("KeyQ"), key("KeyX"), key("KeyG"), key("KeyE"), key("KeyV")]).toEqual([["reel"], ["cut"], ["let go"], ["use"], ["view"]]);
@@ -150,7 +150,6 @@ describe("given every key the game reads, in the open world", () => {
 });
 
 describe("given a pad, in the open world", () => {
-  // mutation: sed -i 's/^const INTERACT_BUTTON = 1 << PAD_BUTTON.west;/const INTERACT_BUTTON = 1 << PAD_BUTTON.east;/' src/game/engine/engine-onfoot.ts
   for (const name of Object.keys(SITUATIONS)) {
     it(`when each of its buttons goes down ${name}, then none does two things`, () => {
       into(name);
@@ -159,6 +158,7 @@ describe("given a pad, in the open world", () => {
     });
   }
 
+  // mutation: sed -i 's/^const INTERACT_BUTTON = 1 << PAD_BUTTON.west;/const INTERACT_BUTTON = 1 << PAD_BUTTON.east;/' src/game/engine/engine-onfoot.ts
   it("when he is out of the car, then X uses, B lets go, View is the camera, and D-pad right reels and does nothing else; at the wheel B is the camera", () => {
     into("on foot with a cable out");
     expect([pad(PAD_BUTTON.west), pad(PAD_BUTTON.east), pad(PAD_BUTTON.back), pad(PAD_BUTTON.right), pad(PAD_BUTTON.left)]).toEqual([["use"], ["let go"], ["view"], [], ["cut"]]);
