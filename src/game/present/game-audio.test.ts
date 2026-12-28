@@ -53,7 +53,7 @@ function unlocked(desktop = true) {
     music: player,
     motor,
     hits: { hit: (e: HitEvent, lx: number, ly: number, lz: number) => void heard.push({ e: { ...e }, at: [lx, ly, lz] }), scrape() {}, frame: (_dt: number, _x: number, _y: number, _z: number, rate: number) => void frames.hitRates.push(rate), dispose() {} },
-    ambient: { set: (_place: string, _hour: number, speed: number, _indoors: boolean, cabin: boolean) => void (frames.windSpeeds.push(speed), frames.cabins.push(cabin)), frame: (_dt: number, rate: number) => void frames.ambientRates.push(rate), dispose() {} },
+    ambient: { set: (_place: string, _hour: number, speed: number, _indoors: boolean, cabin: boolean) => void (frames.windSpeeds.push(speed), frames.cabins.push(cabin)), setRain() {}, frame: (_dt: number, rate: number) => void frames.ambientRates.push(rate), dispose() {} },
     ui: { play: (name: UiName) => void ui.push(name), dispose() {} },
     on: true,
   });

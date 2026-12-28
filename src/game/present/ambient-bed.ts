@@ -1,6 +1,6 @@
 import { nextDraw } from "./ambient-dsp.ts";
 import type { RenderJob } from "./ambient-jobs.ts";
-import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, emitterRate, LEVEL_COUNT, placeEmitters, placeLayers, rainLevels, SCHEDULE_SEED, SHOT_GAIN, SHOT_GAP_S, SHOT_PAN, type AmbientPlace } from "./ambient-levels.ts";
 import { LAYER, LAYER_RATE, LAYERS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE, SHOT_VARIANTS } from "./ambient-shots.ts";
 import { renderOffThread, type RenderHandle } from "./audio-render-remote.ts";
@@ -28,13 +28,14 @@ const SHOTS_LIVE = 8;
  * The continuous background of a place: seamless noise loops (one pair of ears per layer, unequal lengths so the pair does not repeat within minutes), a sparse seeded schedule
  * of one-shots, one low-pass for indoors and tunnels, and the wind opened by speed (m/s). Entering a place has a worker render its loops and one-shots (`renderOffThread`);
  * a layer starts when its two ears have arrived and stops when it has faded out, and only the current place's sound is kept.
- * graph: layer gain -> (wind low-pass) -> bed low-pass -> bed gain -> out
+ * graph: layer gain -> (wind or rain low-pass) -> bed low-pass -> bed gain -> out
  */
 export class AmbientBed {
   private readonly ctx: BaseAudioContext;
   private readonly bed: GainNode;
   private readonly bedFilter: BiquadFilterNode;
   private readonly windFilter: BiquadFilterNode;
+  private readonly rainFilter: BiquadFilterNode;
   private readonly layers: GainNode[] = [];
   /** The audio parameter each `bedLevels` output drives (layer gains, then the `LEVEL` entries). */
   private readonly params: AudioParam[] = [];
@@ -56,6 +57,8 @@ export class AmbientBed {
   private indoors = false;
   private cabin = false;
   private party = 0;
+  private rain = 0;
+  private isShut = false;
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
@@ -70,17 +73,19 @@ export class AmbientBed {
     this.bed = ctx.createGain();
     this.bedFilter = ctx.createBiquadFilter();
     this.windFilter = ctx.createBiquadFilter();
+    this.rainFilter = ctx.createBiquadFilter();
     // A BiquadFilterNode is born a low-pass.
     this.bedFilter.connect(this.bed).connect(out);
     this.windFilter.connect(this.bedFilter);
+    this.rainFilter.connect(this.bedFilter);
     for (let l = 0; l < LAYERS.length; l++) {
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      gain.connect(l === LAYER.wind ? this.windFilter : this.bedFilter);
+      gain.connect(l === LAYER.wind ? this.windFilter : l === LAYER.rain ? this.rainFilter : this.bedFilter);
       this.layers.push(gain);
       this.params.push(gain.gain);
     }
-    this.params.push(this.windFilter.frequency, this.bedFilter.frequency, this.bed.gain);
+    this.params.push(this.windFilter.frequency, this.rainFilter.frequency, this.bedFilter.frequency, this.bed.gain);
     this.ears.length = LAYERS.length * 2;
     this.ears.fill(null);
     this.sources.length = LAYERS.length * 2;
@@ -104,6 +109,12 @@ export class AmbientBed {
     this.party = party;
   }
 
+  /** How hard it rains (0 to 1), and whether the listener is `shut` in under a roof or in a car. */
+  setRain(rain: number, shut: boolean): void {
+    this.rain = rain;
+    this.isShut = shut;
+  }
+
   /** A crowd roars: `amount` (0..1) is added to the cheer, which swells the crowd layers and fades over a few seconds. */
   cheer(amount: number): void {
     this.cheerLevel = Math.min(1, this.cheerLevel + amount);
@@ -115,6 +126,7 @@ export class AmbientBed {
     const step = Math.min(dt, MAX_STEP_S);
     this.rate = slowRate(rate);
     bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin, this.party);
+    rainLevels(this.rain, this.isShut, this.target);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;
@@ -142,6 +154,7 @@ export class AmbientBed {
     this.bed.disconnect();
     this.bedFilter.disconnect();
     this.windFilter.disconnect();
+    this.rainFilter.disconnect();
     for (const gain of this.layers) gain.disconnect();
   }
 

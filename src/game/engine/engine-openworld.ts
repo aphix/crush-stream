@@ -314,7 +314,7 @@ export type OpenWorldPorts = {
   /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. */
   setDayHour(hour: number | null): void;
   /** The weather over the city moved to `now` (the same object each time), or went with the city (null); never called while it stands. Absent: none is drawn. */
-  drawWeather?(now: Weather | null): void;
+  drawWeather?(now: Weather | null, map: OpenWorldMap | null): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -490,7 +490,7 @@ export class OpenWorldDirector {
   mindsSetting: boolean | null = null;
   /** This player's own Weather pick, written by the engine each frame; a guest's counts for nothing. */
   weatherSetting: WeatherChoice = "auto";
-  private readonly weather = new OpenWorldWeather((now) => this.ports.drawWeather?.(now));
+  private readonly weather = new OpenWorldWeather((now) => this.ports.drawWeather?.(now, this.map));
   /** What Auto means for this crowd: off at its start, on from the first frame `OpenWorldPorts.mindsAuto` says so, for good. */
   private mindsAuto = false;
   /** The cars' doors, swung with the residents getting into and out of them (where they stand is `crowd.driverDoors`). */

@@ -472,8 +472,11 @@ export class WorldStage {
     return this.dayHour !== null ? this.grade.warm : 0;
   }
 
+  /** The colour of the air: the sky's at the horizon and the fog's (linear). */
+  readonly haze = new THREE.Color();
+
   /** How far the street lamps (and the windows, `windows`) are lit: all or nothing at a time of day, the hour's in the cycle. */
-  private get lamps(): number {
+  get lamps(): number {
     return this.dayHour !== null ? this.grade.lamps : this.night ? 1 : 0;
   }
 
@@ -669,6 +672,7 @@ export class WorldStage {
     if (!cycling && this.time === TIME_OF_DAY.night) sky.set(SKY_LOOKS[TIME_OF_DAY.night].horizon);
     else if (!cycling && this.time === null && this.skyDetail === "procedural") sky.set(SANDBOX_SKY[this.night ? "night" : "day"].horizon);
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
+    this.haze.copy(sky);
     this.scene.fog?.color.copy(sky);
     this.sky.setHaze(sky);
     this.sky.setNight(this.night);

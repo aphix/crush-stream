@@ -980,6 +980,8 @@ The weather is a function of the city's seed and its clock alone (`weatherAt`, `
 
 `OpenWorldWeather` (`engine/engine-openworld-weather.ts`) reads it once a game minute, eases what is drawn toward it, and tells the drawing only on frames in which it moved: under a clear sky that is once.
 
+**Rain** (`present/rain.ts`, on WebGPU `present/rain-nodes.ts`) is one draw: a block of streaks round the eye and their splashes on the ground, placed by the vertex shader alone. Drops go by the FX tier (5,000 on Ultra to 400 with effects off, half on a phone) and by how hard it rains. A streak is what a drop crosses of the view in a fortieth of a second, so it slants with the wind and runs at a driver. It is lit by the air's own colour, the street lamps near it and the watched car's headlamps. `RainCover` draws the city's roofs, bus shelters and the park pavilion once into a small picture seen from above, which the shader reads: no drop falls under a roof or in a cellar. In a car nothing falls nearer than 2.2 m. The sound is a loop of the background bed (`LAYER.rain`), low and dull under a roof and in a car.
+
 **The Weather setting** (HUD → Playback, in the open world; `weather=` in the link) holds clear, rain, storm or fog over the clock's own. In a room the host's pick is everybody's: it goes out as one event of the crowd's log (`EVENT_KIND.weather`, its subject the pick's place in `WEATHER_CHOICES`), the city keeps it (`CityState.weather`), and a late guest finds it in the city he is sent.
 
 ## Where it lives

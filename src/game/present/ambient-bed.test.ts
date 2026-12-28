@@ -4,7 +4,7 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { AmbientBed } from "./ambient-bed.ts";
 import { renderOffThread } from "./audio-render-remote.ts";
 import { fakeAudio } from "./ambient-fake-context.test-util.ts";
-import { bedLevels, LEVEL, LEVEL_COUNT, placeLayers, type AmbientPlace } from "./ambient-levels.ts";
+import { bedLevels, LEVEL, LEVEL_COUNT, placeLayers, rainLevels, type AmbientPlace } from "./ambient-levels.ts";
 import { Biquad, filtered, rngOf, seamlessLoop, whiteNoise } from "./ambient-dsp.ts";
 import { LAYER, LAYERS, LOOP_RMS } from "./ambient-loops.ts";
 import { EMITTERS, SHOT_RATE } from "./ambient-shots.ts";
@@ -149,6 +149,31 @@ describe("given a party in a house on the street at nine in the evening", () => 
   });
 });
 
+describe("given rain over the open world", () => {
+  const rained = (rain: number, shut: boolean): Float32Array => {
+    const out = levelsAt("openworld", 13);
+    rainLevels(rain, shut, out);
+    return out;
+  };
+
+  // mutation: sed -i 's/^  out\[LEVEL.rainHz\] = shut ? RAIN_SHUT_HZ : RAIN_OPEN_HZ;/  out[LEVEL.rainHz] = RAIN_OPEN_HZ;/' src/game/present/ambient-levels.ts
+  it("when the listener goes in from the street, or sits in a car, then the rain is quieter and its top is gone, and the rest of the bed stays as it was", () => {
+    const street = rained(1, false);
+    const inside = rained(1, true);
+    expect(inside[LAYER.rain]!, "the rain's level inside").toBeLessThan(street[LAYER.rain]!);
+    expect(inside[LAYER.rain]!, "still heard").toBeGreaterThan(0);
+    expect(inside[LEVEL.rainHz]!, "the rain's low-pass inside (Hz)").toBeLessThan(0.2 * street[LEVEL.rainHz]!);
+    expect(inside[LAYER.rumble], "the traffic").toBe(street[LAYER.rumble]);
+  });
+
+  // mutation: sed -i 's/^  out\[LAYER.rain\] = (RAIN_RMS \* rain \*/  out[LAYER.rain] = (RAIN_RMS */' src/game/present/ambient-levels.ts
+  it("when it is dry, then its layer is silent; the harder it rains the louder it is, and only the open world loads it", () => {
+    expect(rained(0, false)[LAYER.rain], "dry").toBe(0);
+    expect(rained(1, false)[LAYER.rain]!, "a storm's").toBeGreaterThan(1.5 * rained(0.5, false)[LAYER.rain]!);
+    expect(PLACES.filter((place) => placeLayers(place).includes(LAYER.rain)), "places that load it").toEqual(["openworld"]);
+  });
+});
+
 describe("given the places without a crowd or water", () => {
   const CROWD_LAYERS = [LAYER.murmur, LAYER.roar, LAYER.cheer];
 
@@ -228,7 +253,7 @@ describe("given an AmbientBed on a recording context", () => {
 
   it("when speed rises and then the listener goes indoors, then the wind layer's gain and low-pass follow, and the bed low-pass closes", async () => {
     const { fake, bed } = await loadedBed("track", 12);
-    const windGain = fake.nodes[3 + LAYER.wind]!;
+    const windGain = fake.nodes[4 + LAYER.wind]!;
     const windFilter = fake.nodes[2]!;
     const bedFilter = fake.nodes[1]!;
     const calm = windGain.gain.value;
@@ -245,7 +270,7 @@ describe("given an AmbientBed on a recording context", () => {
 
   it("when a cheer is added in the arena and left, then the cheer layer, loaded beforehand, opens at once and fades away", async () => {
     const { fake, bed } = await loadedBed("arena", 12);
-    const cheer = fake.nodes[3 + LAYER.cheer]!;
+    const cheer = fake.nodes[4 + LAYER.cheer]!;
     expect(cheer.gain.value, "quiet before").toBe(0);
     expect(bed.pending, "its ears were in before any cheer").toBe(0);
     bed.cheer(1);
@@ -363,7 +388,7 @@ describe("given what each place holds in memory", () => {
 
   it("when the place changes from the arena to dirt, then only dirt's sounds are asked for, and the arena's crowd fades out gradually before it stops", async () => {
     const { fake, bed } = await loadedBed("arena", 12);
-    const roar = fake.nodes[3 + LAYER.roar]!;
+    const roar = fake.nodes[4 + LAYER.roar]!;
     const roarEars = fake.nodes.filter((node) => node.loop && node.started > 0 && node.buffer!.sampleRate === 11025);
     const before = roar.gain.value;
     expect(before, "the roar was playing").toBeGreaterThan(0.05);

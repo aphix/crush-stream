@@ -1,16 +1,19 @@
 import { Biquad, filtered, rngOf, scaledToRms, seamlessLoop, whiteNoise } from "./ambient-dsp.ts";
 
 /** The ambient bed's looping layers, in the order `bedLevels` fills its output. */
-export const LAYER = { rumble: 0, hum: 1, wind: 2, murmur: 3, roar: 4, cheer: 5, insects: 6, party: 7 } as const;
+export const LAYER = { rumble: 0, hum: 1, wind: 2, murmur: 3, roar: 4, cheer: 5, insects: 6, party: 7, rain: 8 } as const;
 export type Layer = keyof typeof LAYER;
 export const LAYERS = Object.keys(LAYER) as Layer[];
 
 /** Each layer's own sample rate (Hz): enough for each layer's band; the loops are rendered in a worker. */
-export const LAYER_RATE: Record<Layer, number> = { rumble: 8000, hum: 8000, wind: 16000, murmur: 11025, roar: 11025, cheer: 11025, insects: 16000, party: 8000 };
+export const LAYER_RATE: Record<Layer, number> = { rumble: 8000, hum: 8000, wind: 16000, murmur: 11025, roar: 11025, cheer: 11025, insects: 16000, party: 8000, rain: 11025 };
 /** Loop lengths (s) of a layer's left and right copies: unequal, so the pair repeats only every 26 x 31 s. */
 const LOOP_SECONDS = [26, 31] as const;
 /** Every loop is scaled to this RMS, so the layer gains in `bedLevels` are comparable. */
 export const LOOP_RMS = 0.25;
+
+/** Drops near enough to be heard one by one, a second. */
+const RAIN_DROPS_HZ = 90;
 
 type Rng = () => number;
 type Crowd = { voices: number; noise: number; pitch: readonly [number, number]; mouth: readonly [number, number]; syllableHz: number; noiseBand: readonly [number, number] };
@@ -142,6 +145,16 @@ function party(rate: number, seconds: number, rng: Rng): Float32Array {
   return scaledToRms(addInto(scaledToRms(out, 1), scaledToRms(crowd("murmur", rate, seconds, rng), 0.3)), LOOP_RMS);
 }
 
+/** Rain on a street: the wash of all of it, and the nearest drops one by one. */
+function rain(rate: number, seconds: number, rng: Rng): Float32Array {
+  const loop = seamlessLoop((n) => {
+    const drops = new Float32Array(n);
+    for (let drop = 0; drop < (n / rate) * RAIN_DROPS_HZ; drop++) drops[Math.floor(rng() * n)] = (rng() * 2 - 1) * rng();
+    return addInto(shaped(n, rng, 1, Biquad.high(450, rate), Biquad.low(4800, rate)), scaledToRms(filtered(drops, Biquad.band(2600, 1.2, rate)), 0.5));
+  }, rate, seconds);
+  return swelled(loop, seconds, rate, rng, 0.12, [1, 6]);
+}
+
 const RENDER: Record<Layer, (rate: number, seconds: number, rng: Rng) => Float32Array> = {
   rumble,
   hum,
@@ -151,6 +164,7 @@ const RENDER: Record<Layer, (rate: number, seconds: number, rng: Rng) => Float32
   cheer: (rate, seconds, rng) => crowd("cheer", rate, seconds, rng),
   insects,
   party,
+  rain,
 };
 
 /** The loop of `layer` for one ear (0 left, 1 right): mono, seamless, `LOOP_RMS`, at `LAYER_RATE`. Each call renders anew; the caller keeps the result. */

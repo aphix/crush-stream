@@ -5,9 +5,9 @@ import { EMITTERS } from "./ambient-shots.ts";
 export type AmbientPlace = "city" | "track" | "dirt" | "arena" | "openworld";
 const PLACES: readonly AmbientPlace[] = ["city", "track", "dirt", "arena", "openworld"];
 
-/** What `bedLevels` writes: a gain per `LAYERS` entry (0..7), then the wind low-pass (Hz) and the whole bed's low-pass (Hz) and gain. */
-export const LEVEL = { windHz: 8, bedHz: 9, bedGain: 10 } as const;
-export const LEVEL_COUNT = 11;
+/** What `bedLevels` writes: a gain per `LAYERS` entry (0..8), then the wind and the rain low-pass (Hz) and the whole bed's low-pass (Hz) and gain. */
+export const LEVEL = { windHz: 9, rainHz: 10, bedHz: 11, bedGain: 12 } as const;
+export const LEVEL_COUNT = 13;
 
 /** A layer's contribution (RMS, against loops rendered at `LOOP_RMS`) by day and by night, per place. A place's trafficky rumble follows the hour's `activity` on top. */
 const MIX: Record<AmbientPlace, Partial<Record<Layer, readonly [number, number]>>> = {
@@ -24,8 +24,13 @@ const CHEER_RMS = 0.08;
 const CHEER_SWELL_RMS = 0.025;
 /** The music of a party at its door (RMS): the street at nine in the evening grows about 5 dB louder there. */
 const PARTY_RMS = 0.024;
-/** Where people give parties. */
+/** Where people give parties, and where it rains. */
 const PARTY_PLACE: AmbientPlace = "openworld";
+/** The heaviest rain (RMS), and its low-pass (Hz) in the open; under a roof or in a car this share of it is left, and only this low: drumming. */
+const RAIN_RMS = 0.085;
+const RAIN_OPEN_HZ = 9000;
+const RAIN_SHUT_SHARE = 0.6;
+const RAIN_SHUT_HZ = 800;
 /** Wind: the speed (m/s) of a full rush, the RMS a full rush adds, and the low-pass (Hz) at a stand and at a rush; a level falls this many dB per m/s below a rush (a car's wind noise: about 4 dB per 20 km/h). */
 const RUSH_SPEED = 49;
 const RUSH_RMS = 0.07;
@@ -70,7 +75,7 @@ for (let p = 0; p < PLACES.length; p++) {
 export function placeLayers(place: AmbientPlace): number[] {
   const p = PLACES.indexOf(place);
   const crowd = MIX[place].murmur !== undefined || MIX[place].roar !== undefined;
-  return LAYERS.map((_, l) => l).filter((l) => mixOf[(p * LAYERS.length + l) * 2]! + mixOf[(p * LAYERS.length + l) * 2 + 1]! > 0 || (crowd && l === LAYER.cheer) || (place === PARTY_PLACE && l === LAYER.party));
+  return LAYERS.map((_, l) => l).filter((l) => mixOf[(p * LAYERS.length + l) * 2]! + mixOf[(p * LAYERS.length + l) * 2 + 1]! > 0 || (crowd && l === LAYER.cheer) || (place === PARTY_PLACE && (l === LAYER.party || l === LAYER.rain)));
 }
 
 /** The one-shots a place can ever fire (an `EMITTERS` index each): loaded when the place is entered. */
@@ -116,9 +121,16 @@ export function bedLevels(place: AmbientPlace, hour: number, speed: number, indo
   out[LAYER.roar] = out[LAYER.roar]! + (CHEER_SWELL_RMS * cheer) / LOOP_RMS;
   out[LAYER.cheer] = (CHEER_RMS * cheer) / LOOP_RMS;
   out[LAYER.party] = (PARTY_RMS * party) / LOOP_RMS;
+  out[LAYER.rain] = 0;
   out[LEVEL.windHz] = WIND_CALM_HZ + ((cabin ? CABIN_RUSH_HZ : WIND_RUSH_HZ) - WIND_CALM_HZ) * rush ** 0.8;
   out[LEVEL.bedHz] = indoors ? INDOORS_HZ : OUTDOORS_HZ;
   out[LEVEL.bedGain] = indoors ? INDOORS_GAIN : 1;
+}
+
+/** The rain's own targets into `out`, over `bedLevels`': `rain` how hard it falls (0 to 1), `shut` the listener under a roof or in a car. */
+export function rainLevels(rain: number, shut: boolean, out: Float32Array): void {
+  out[LAYER.rain] = (RAIN_RMS * rain * (shut ? RAIN_SHUT_SHARE : 1)) / LOOP_RMS;
+  out[LEVEL.rainHz] = shut ? RAIN_SHUT_HZ : RAIN_OPEN_HZ;
 }
 
 /** Events per minute of emitter `kind` (an `EMITTERS` index) in `place` at `hour`. */
