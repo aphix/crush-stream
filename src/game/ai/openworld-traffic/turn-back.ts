@@ -2,7 +2,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { clamp, wrapPi } from "../../kernel/scalar.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import { DRIVE, type DriveInput } from "../../vehicle/car-drive.ts";
-import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, laneLength, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { HALF_LONG, HALF_WIDE } from "../contact-guard.ts";
 import type { AiCar } from "../derby-ai.ts";
 import type { ShutStreets } from "./shut-streets.ts";
@@ -199,7 +199,7 @@ export class TurnBack {
     let gear = 1;
     let isStuck = false;
     for (let stretch = 0; stretch < TURN_STRETCHES; stretch++) {
-      if (hasTurnedFrom(heading, thought.yaw)) return true;
+      if (this.facesOut(self.id, heading, thought)) return true;
       if (this.lockThatFits(self.id, thought, heading, gear, others, THOUGHT_ROOM) === NO_WAY) {
         if (isStuck) return false;
         isStuck = true;
@@ -214,11 +214,22 @@ export class TurnBack {
     return false;
   }
 
+  /** Whether car `id` at `pose` faces a way out: back down the street of heading `heading` or, in the crossing it came from where no street goes on there, into the one on its left. */
+  private facesOut(id: number, heading: number, pose: Pose): boolean {
+    if (faces((heading + 2) % HEADING_COUNT, pose.yaw)) return true;
+    const { network } = this;
+    const crossing = this.lane[id]! - heading;
+    const left = (heading + HEADING_COUNT - 1) % HEADING_COUNT;
+    if (!faces(left, pose.yaw) || network.neighbour[crossing + ((heading + 2) % HEADING_COUNT)]! >= 0 || network.neighbour[crossing + left]! < 0) return false;
+    const junction = crossing / HEADING_COUNT;
+    return (pose.x - network.junctionX[junction]!) * HEADING_DX[heading]! + (pose.z - network.junctionZ[junction]!) * HEADING_DZ[heading]! < network.boxHalf;
+  }
+
   /** To the left, forward until something is in the way, then back, and on: the wheel turns the nose the same way whichever way the car rolls. */
   private turnRound(self: AiCar, heading: number, others: readonly AiCar[], seconds: number, out: DriveInput): void {
     const id = self.id;
     out.brake = 1;
-    if (hasTurnedFrom(heading, self.yaw)) {
+    if (this.facesOut(id, heading, self)) {
       this.phase[id] = PHASE.turned;
       return;
     }
@@ -290,8 +301,15 @@ export class TurnBack {
     next.x = from.x + gear * TURN_LOOK * detSin(from.yaw + bend / 2);
     next.z = from.z + gear * TURN_LOOK * detCos(from.yaw + bend / 2);
     const junction = Math.floor(this.lane[id]! / HEADING_COUNT);
-    const over = overKerb(network, next, junction, heading);
-    if (over > -KERB_ROOM && over >= overKerb(network, from, junction, heading)) return false;
+    const right = (next.x - network.junctionX[junction]!) * rightX(heading) + (next.z - network.junctionZ[junction]!) * rightZ(heading);
+    const noseAcross = Math.abs(detSin(next.yaw) * rightX(heading) + detCos(next.yaw) * rightZ(heading));
+    const sideAcross = Math.sqrt(Math.max(0, 1 - noseAcross * noseAcross));
+    const reach = Math.abs(right) + HALF_LONG * noseAcross + HALF_WIDE * sideAcross;
+    if (reach > network.boxHalf - KERB_ROOM && Math.abs(right) >= Math.abs((from.x - network.junctionX[junction]!) * rightX(heading) + (from.z - network.junctionZ[junction]!) * rightZ(heading))) return false;
+    // Where no street goes on behind the crossing it came from, the road ends with that.
+    const back = HALF_LONG * sideAcross + HALF_WIDE * noseAcross - (next.x - network.junctionX[junction]!) * HEADING_DX[heading]! - (next.z - network.junctionZ[junction]!) * HEADING_DZ[heading]!;
+    const goesBack = (next.x - from.x) * HEADING_DX[heading]! + (next.z - from.z) * HEADING_DZ[heading]! <= 0;
+    if (goesBack && back > network.boxHalf - KERB_ROOM && network.neighbour[junction * HEADING_COUNT + ((heading + 2) % HEADING_COUNT)]! < 0) return false;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
       if (other.id === id || hypot2(other.x - next.x, other.z - next.z) > 2 * HALF_LONG + 2) continue;
@@ -309,35 +327,9 @@ export class TurnBack {
   }
 }
 
-/** Whether a car that turns back in a lane of heading `heading` faces the other way at `yaw`. */
-function hasTurnedFrom(heading: number, yaw: number): boolean {
-  return Math.abs(wrapPi(HEADING_YAW[(heading + 2) % HEADING_COUNT]! - yaw)) < TURNED;
-}
-
-/** How far (m) `car` reaches over the kerb of the street of heading `heading` that begins at `junction`; the streets that cross it at its two ends are road too. Under 0: all of it is on the road. */
-function overKerb(network: RoadNetwork, car: Pose, junction: number, heading: number): number {
-  const sin = detSin(car.yaw);
-  const cos = detCos(car.yaw);
-  const far = network.neighbour[junction * HEADING_COUNT + heading]!;
-  const length = laneLength(network, heading);
-  // Where no street goes on past an end, the road ends with that crossing.
-  const endsBehind = network.neighbour[junction * HEADING_COUNT + ((heading + 2) % HEADING_COUNT)]! < 0;
-  const endsAhead = far >= 0 && network.neighbour[far * HEADING_COUNT + heading]! < 0;
-  let over = -Infinity;
-  for (let corner = 0; corner < 4; corner++) {
-    const long = corner < 2 ? HALF_LONG : -HALF_LONG;
-    const wide = (corner & 1) === 0 ? HALF_WIDE : -HALF_WIDE;
-    const dx = car.x + long * sin + wide * cos - network.junctionX[junction]!;
-    const dz = car.z + long * cos - wide * sin - network.junctionZ[junction]!;
-    const along = dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!;
-    const right = dx * rightX(heading) + dz * rightZ(heading);
-    const crossing = (heading + (right > 0 ? 1 : HEADING_COUNT - 1)) % HEADING_COUNT;
-    let off = Math.max(Math.abs(right), endsBehind ? -along : 0, endsAhead ? along - length : 0);
-    if (network.neighbour[junction * HEADING_COUNT + crossing]! >= 0) off = Math.min(off, Math.abs(along));
-    if (far >= 0 && network.neighbour[far * HEADING_COUNT + crossing]! >= 0) off = Math.min(off, Math.abs(along - length));
-    over = Math.max(over, off - network.boxHalf);
-  }
-  return over;
+/** Whether a car at `yaw` faces along streets of heading `heading`. */
+function faces(heading: number, yaw: number): boolean {
+  return Math.abs(wrapPi(HEADING_YAW[heading]! - yaw)) < TURNED;
 }
 
 /** How far (m) the point (x, z) is outside the body of `car`; 0 and under in it. */

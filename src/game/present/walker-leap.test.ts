@@ -37,6 +37,37 @@ describe("given a man who is stood up with his toes at a bench or a wall", () =>
     });
 });
 
+describe("given a man who is stood up where something stands already", () => {
+  // mutation: sed -i 's/doll: Doll, yaw: number, under = FALL_HEIGHT)/doll: Doll, yaw: number, under = HIPS)/' src/game/present/ragdoll-walker.ts
+  it("when it is a bench's seat, then he is on his feet all along and out beside it a second later", async () => {
+    const c = await onCourse([across(-0.25, 0.5, 0.48)]);
+    c.restand();
+    let falls = false;
+    c.run(1, () => {
+      falls ||= c.walker.state !== "stand";
+    });
+    expect(falls, "he falls").toBe(false);
+    expect(c.walker.floor.level, "his floor (m)").toBeCloseTo(0, 2);
+    expect(Math.abs(c.part(0).z), "his middle off the bench's (m)").toBeGreaterThan(0.25);
+  });
+
+  // mutation: sed -i 's/doll: Doll, yaw: number, under = FALL_HEIGHT)/doll: Doll, yaw: number, under = HIPS)/' src/game/present/ragdoll-walker.ts
+  it("when it is a car's bonnet, then he does not take it for his floor and fall off it", async () => {
+    const c = await onCourse([]);
+    const car = makeCar();
+    launch(car, 0, 2, Math.PI, 0, 0);
+    c.cars.push(car);
+    // The car's body is in the dummies' world while somebody is near it.
+    c.run(0.5);
+    c.restand();
+    let falls = false;
+    c.run(2, () => {
+      falls ||= c.walker.state !== "stand";
+    });
+    expect(falls, "he falls").toBe(false);
+  });
+});
+
 describe("given a walker with nothing before him", () => {
   // mutation: sed -i 's/^export const JUMP = 3.1;/export const JUMP = 6;/' src/game/present/walker-leap-moves.ts
   it("when he jumps standing, then his feet go half a metre up and he is back where he stood inside 1.2 s", async () => {

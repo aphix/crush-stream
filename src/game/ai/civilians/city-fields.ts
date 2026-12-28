@@ -4,6 +4,7 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import {
   ALARM_DELAY_STEPS,
   CRIME_KIND,
+  FIGHT_PLAYER,
   FLAG,
   GENDER,
   GRAVE_FIELD,
@@ -123,7 +124,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   crimeVictim: SOMEBODY,
   crimeNotBefore: TICK,
   fightTick: TICK,
-  fightPartner: SOMEBODY,
+  fightPartner: { ...SOMEBODY, least: FIGHT_PLAYER },
   fightX: EITHER_WAY,
   fightZ: EITHER_WAY,
   fightBearing: BEARING,
