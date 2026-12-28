@@ -90,8 +90,8 @@ function countersServed(seed: number, days: number): { all: number; early: numbe
 }
 
 describe("given the neighbourhood's shops, cafes, bars and offices and its people living four game days", () => {
-  // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
-  // mutation: sed -i 's/^  else cutDwellForShift(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/ \&\& shiftIsDue(state, resident, current, tick)) {/ \&\& false) {/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^  cutDwellForShift(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
   it("when their counters are looked at every open quarter hour, then most have a clerk at them, in the first hours after opening too", () => {
     // One city's share is anywhere from 0.80 to 0.94, so it takes a dozen for a mean that says something.
     const seen = Array.from({ length: 12 }, (_, seed) => countersServed(seed + 1, 4));
@@ -102,7 +102,7 @@ describe("given the neighbourhood's shops, cafes, bars and offices and its peopl
 });
 
 describe("given five new cities of a desktop's residents", () => {
-  // mutation: sed -i 's/(fewest === NO_PLACE || headcount\[place\]! < headcount\[fewest\]!)/fewest === NO_PLACE/' src/game/ai/civilians/society.ts
+  // mutation: sed -i 's/if (staff >= fewest || isFull/if (fewest !== Infinity || isFull/' src/game/ai/civilians/society.ts
   it("when the staff of each place with a counter and opening hours are counted, then none has fewer than three", () => {
     for (const seed of [5, 7, 11, 17, 29]) {
       const state = createCityState(seed, map, RESIDENTS);
@@ -142,7 +142,7 @@ function clerksAt(hour: number, count: number): Cast {
 }
 
 describe("given someone who works at a coffee shop, whose customers stay under an hour", () => {
-  // mutation: sed -i 's/dwellTicksOf(purpose === NEED.work ? PLACE_KIND.work : kind, draw())/dwellTicksOf(kind, draw())/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/NEED.work, dwellTicksOf(PLACE_KIND.work, draw())/NEED.work, dwellTicksOf(PLACE_KIND.food, draw())/; s/dwellTicksOf(purpose === NEED.work ? PLACE_KIND.work : /dwellTicksOf(/' src/game/ai/civilians/civilian-plan.ts
   it("when she sets out for her shift, then she is to stay for hours, not for a customer's stay", () => {
     const { state, tick, resident } = newCast(7);
     withoutOtherCars(state, HOME, []);
@@ -172,7 +172,7 @@ function metresToCoffee(place: number): number {
 }
 
 describe("given someone at home near the coffee shop she works at, as tired as can be, and setting out now she would be there as her shift starts at 6", () => {
-  // mutation: sed -i 's/shiftIsDue(state, resident, current, tick) \&\& planLeg/false \&\& planLeg/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/ \&\& shiftIsDue(state, resident, current, tick)) {/ \&\& false) {/' src/game/ai/civilians/civilian-plan.ts
   it("when she decides what to do, then she sets out for work; hours before it, or laid off, she sleeps on", () => {
     const cases = [
       { hour: 5, laidOff: false, goes: COFFEE },
@@ -196,7 +196,7 @@ const FAR_HOME = [...societyMap.places.keys()]
   .reduce((far, place) => (metresToCoffee(place) > metresToCoffee(far) ? place : far));
 
 describe("given someone with a car at home far from the coffee shop she works at, whose shift starts as it opens at 6", () => {
-  // mutation: sed -i 's/^  if (owner === NO_PLACE) return tick + ticksOf(metres \/ pace);$/  return tick + ticksOf(metres \/ pace);/' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^  return tick + (owner === NO_PLACE ? .*$/  return tick + ticksOf(metres \/ pace);/' src/game/ai/civilians/civilian-plan.ts
   it("when she decides what to do at each hour from 1 to 6, then each time she sets out for work she drives and is let in, and she does set out", () => {
     let trips = 0;
     for (let hour = 1; hour <= 6; hour++) {

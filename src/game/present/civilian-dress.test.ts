@@ -104,7 +104,7 @@ describe("given people born with a skin and natural hair of their own", () => {
     }
   });
 
-  // mutation: sed -i 's/ : age < ADULT_AGE || !DYED_HAIRS.includes(out.hair)) out.hair/ : !DYED_HAIRS.includes(out.hair)) out.hair/' src/game/present/civilian-dress.ts
+  // mutation: sed -i 's/ : young || !DYED_HAIRS.includes(out.hair)) out.hair/ : !DYED_HAIRS.includes(out.hair)) out.hair/' src/game/present/civilian-dress.ts
   it("when their hair is black by birth, then every child's is, a few grown-ups have dyed theirs, and only the old are grey", () => {
     const others = (age: number): number[] => looks.map((look) => born(look, 3, BLACK_HAIR, age).hair).filter((hair) => hair !== HAIRS[BLACK_HAIR]);
     expect(others(10), "children whose hair is not black").toHaveLength(0);

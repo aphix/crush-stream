@@ -130,7 +130,8 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(rig.engine["onFoot"].prompt(), "the prompt").toBe("F or Y: climb out and run");
       rig.press("KeyF");
       expect(asked, "after it").toHaveBeenCalledTimes(1);
-      const out = patrol().group.position;
+      // Where it is now: with nobody holding it, it may still roll.
+      const out = patrol().group.position.clone();
       law().freed(out.x - 2, out.z, 0);
       rig.run(0.5);
       expect(rig.phase(), "on foot").toBe("onFoot");

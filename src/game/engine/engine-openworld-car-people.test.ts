@@ -346,7 +346,7 @@ describe("given the hours in which households sit down to dinner", () => {
 });
 
 describe("given the people of a city and how they are dressed in a car", () => {
-  // mutation: sed -i '/^    dress.age = age;/d' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/ marks, age, dress);/ marks, 40, dress);/' src/game/engine/engine-openworld-car-people.ts
   it("when a child and a grown-up are asked about, then each look carries her age by her row, so she sits as tall as she walks", () => {
     const { crowd, people } = machine();
     const { state } = crowd;

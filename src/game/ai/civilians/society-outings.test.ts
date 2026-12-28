@@ -165,7 +165,7 @@ describe("given somebody out for the evening who came hungry", () => {
     return state.scratchNeeds[NEED.food]!;
   }
 
-  // mutation: sed -i 's/  if (!servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) return;//' src/game/ai/civilians/society-meals.ts
+  // mutation: sed -i 's/  if (servesMeals(state, place, intAt(state, resident, RESIDENT_INT.arriveTick))) eatThere/  eatThere/' src/game/ai/civilians/society-meals.ts
   it("when the kitchen was open, then she has eaten; when it had closed, then she is as hungry as before", () => {
     expect(hungerAfterRound(18), "at six in the evening").toBeLessThan(0.05);
     expect(hungerAfterRound(23), "at eleven at night").toBeGreaterThan(0.7);
