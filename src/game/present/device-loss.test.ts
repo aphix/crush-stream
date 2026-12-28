@@ -33,7 +33,11 @@ describe("given the game's own boot on a device it asked for", () => {
       destroyedAtFree = device.destroyed;
       await free();
     });
+    const heard = vi.fn();
+    boot.onLost(heard);
     await Promise.all([boot.dispose(), boot.dispose()]);
+    boot.renderer.onDeviceLost(lost("destroyed", "destroyed"));
+    expect(heard, "the page, told of a renderer it has let go").not.toHaveBeenCalled();
     expect([destroyedAtFree, device.destroyed], "destroyed as three frees, and after").toEqual([0, 1]);
     expect(Reflect.has(window, "__crushGpuCost"), "the reader").toBe(false);
     warned.mockRestore();

@@ -200,6 +200,28 @@ export function watchDeviceLoss(renderer: WebGPURenderer): (listener: (loss: Dev
   };
 }
 
+/**
+ * three's compile walks its list of draws for seconds, a shader at a time, and cannot be told to stop. Returns what ends every compile of `renderer`, one under way and any to come: its list is emptied, so it
+ * ends as it does at the list's end, with the pipelines it has asked the GPU for. Freed while one walked on, the renderer built pipelines without targets and counted uses of programs it had let go.
+ */
+export function endableCompiles(renderer: WebGPURenderer): () => void {
+  const list: unknown = Reflect.get(renderer, "_createObjectPipeline");
+  if (typeof list !== "function") throw new Error("three's renderer no longer lists a compile's draws in _createObjectPipeline");
+  let ended = false;
+  let listed: unknown[] = [];
+  Reflect.set(renderer, "_createObjectPipeline", (...draw: unknown[]) => {
+    Reflect.apply(list, renderer, draw);
+    const under: unknown = Reflect.get(renderer, "_compilationPromises");
+    if (!Array.isArray(under)) return;
+    listed = under;
+    if (ended) listed.length = 0;
+  });
+  return () => {
+    ended = true;
+    listed.length = 0;
+  };
+}
+
 /** Where a page drawn by WebGPU keeps its cost table's reader (`measureGpuCost`). */
 const COST_READER = "__crushGpuCost";
 
@@ -225,6 +247,7 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   budgetVelocityAttributes(renderer);
   sendAttributesOnChange(renderer);
   sendUniformsOnChange(renderer);
+  const endCompiles = endableCompiles(renderer);
   const turn = inTurn();
   const effects = effectsAsked(window.location.search);
   const drawing = { renderer, looks: new LookChains(renderer), environment: new SceneEnvironment(), mirror: new StreetMirror(turn), turn, effects };
@@ -234,8 +257,13 @@ export async function bootWebGpu(canvas: HTMLCanvasElement, gpu: GpuDevice): Pro
   Reflect.set(window, COST_READER, readCost);
   const dispose = once(async () => {
     if (Reflect.get(window, COST_READER) === readCost) Reflect.deleteProperty(window, COST_READER);
+    endCompiles();
+    await frame.end();
+    await drawing.mirror.settled();
     frame.dispose();
     await renderer.dispose();
+    // three keeps this renderer until another's takes its place, and the page that listens knows the engine.
+    renderer.onDeviceLost = () => {};
     // three destroys only a device it asked for itself.
     gpu.device.destroy();
   });

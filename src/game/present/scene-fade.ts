@@ -23,6 +23,7 @@ export class SceneFade<T> {
   private phase: "idle" | "out" | "cut" | "hold" | "in" = "idle";
   private holdLeft = 0;
   private waited = 0;
+  private waitMax: number = FADE.waitMax;
 
   /**
    * True from the switch frame until the fade-in starts: the new scene is built but hidden behind black, so the
@@ -35,6 +36,19 @@ export class SceneFade<T> {
   request(target: T): void {
     this.pending = target;
     this.phase = "out";
+  }
+
+  /** Black at once and holding, for a scene that opens with none before it; it lifts as a switch's black does, after at most `waitMax` seconds of waiting. */
+  cover(waitMax: number): void {
+    this.black = 1;
+    this.hold(waitMax);
+  }
+
+  private hold(waitMax: number): void {
+    this.phase = "hold";
+    this.holdLeft = FADE.hold;
+    this.waited = 0;
+    this.waitMax = waitMax;
   }
 
   /** Advance by `dt` wall seconds; returns the target on the frame after the screen first is black, else null. */
@@ -54,15 +68,13 @@ export class SceneFade<T> {
         // A black frame has been drawn: the switch's hitch holds that frame on screen.
         const target = this.pending;
         this.pending = null;
-        this.phase = "hold";
-        this.holdLeft = FADE.hold;
-        this.waited = 0;
+        this.hold(FADE.waitMax);
         return target;
       }
       case "hold":
         // Black stays up while the new scene's first-use warm-up runs (its link stall and its one stray draw onto the
         // canvas), up to `waitMax`, then for `hold` more so the stray frame is overdrawn black.
-        if (wait && (this.waited += dt) < FADE.waitMax) this.holdLeft = FADE.hold;
+        if (wait && (this.waited += dt) < this.waitMax) this.holdLeft = FADE.hold;
         else this.holdLeft -= dt;
         if (this.holdLeft <= 0) this.phase = "in";
         return null;

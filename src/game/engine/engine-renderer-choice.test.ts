@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
@@ -35,6 +36,20 @@ function openPage(hash: string): void {
 
 /** An engine, its HUD, and what its page was told: the renderers to build on with the bar at that moment, and the refusals. */
 type Page = { hud: HudStore; engine: CrashEngine; built: { kind: RendererKind; bar: string }[]; refusals: string[] };
+
+describe("given an address changed to name WebGPU while the page still makes the engine on WebGL, with nobody listening yet", () => {
+  it("when the engine stands, then the page is asked to build it on WebGPU, with the bar naming it", async () => {
+    browser.hasAdapter = true;
+    openPage("#scene=doors&gpu=webgpu");
+    const page = await bootPage(RENDERER.webgl);
+    await delay(1);
+    expect(page.built.map(({ kind }) => kind).join(), "builds").toBe(RENDERER.webgpu);
+    expect(new URLSearchParams(page.built[0]!.bar.slice(1)).get("gpu"), "the bar as it is built").toBe("webgpu");
+    page.engine.dispose();
+    setGround(null);
+    vi.unstubAllGlobals();
+  });
+});
 
 /** The engine built as the page builds it, drawing nothing. */
 async function bootPage(asked: RendererKind): Promise<Page> {
@@ -123,6 +138,21 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
     }
   });
 
+  it("when the HUD publishes after he pasted an address and before the browser has told of it, then the bar keeps his address, and it is taken: once, though the browser tells of it later", async () => {
+    page.built.length = 0;
+    const typed = "#scene=doors&gpu=webgpu";
+    Object.assign(globalThis.history, { state: null });
+    globalThis.location.hash = typed;
+    page.engine["emitHud"]();
+    expect(globalThis.location.hash, "the bar after the publish").toBe(typed);
+    await delay(1);
+    page.engine["onShareHash"]();
+    expect(page.built.map(({ kind, bar }) => `${kind} ${bar}`).join("; "), "builds").toBe(`${RENDERER.webgpu} ${typed}`);
+    page.engine["rendererPick"] = RENDERER.webgl;
+    page.engine["emitHud"]();
+    page.built.length = 0;
+  });
+
   for (const { picked, entry, bar } of [
     { picked: RENDERER.webgpu, entry: "#scene=doors", bar: "doors webgpu" },
     { picked: RENDERER.webgl, entry: "#scene=press&gpu=webgpu", bar: "press null" },
@@ -182,6 +212,8 @@ describe("given a page drawn by WebGL and a room's link", () => {
   it("when he opens one that names WebGPU, in no room or in another, then the page builds the engine on it with the link as typed, and this engine joins nothing", () => {
     for (const from of ["", "AAAA2222"]) {
       page.engine["rendererPick"] = RENDERER.webgl;
+      // Another engine's page each time: the bar this one knows is not yet the link.
+      page.engine["barKnown"] = "";
       seatIn(from);
       open("#room=BBBB3333&gpu=webgpu");
       expect(page.built.at(-1)?.kind, `built on, from room "${from}"`).toBe(RENDERER.webgpu);

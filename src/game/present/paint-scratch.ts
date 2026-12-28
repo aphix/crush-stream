@@ -12,6 +12,7 @@ import { hypot2 } from "../kernel/physics-core.js";
 import { SPATTER_ROUGHNESS } from "../vehicle/bare-metal.ts";
 import { SURFACE_IDS, SURFACES } from "../world/catalog.ts";
 import type { SkidMarks } from "./engine-marks.ts";
+import { onDisposed } from "./let-go.ts";
 import { clearDents, clearRect, DENT_FLOOR, DentPicture, type DentShell, dentShells, FACES, noRects, SIDE, TEXEL } from "./paint-dents.ts";
 import { declareSprayFace, sprayFaceUniforms } from "./spray.ts";
 
@@ -306,7 +307,7 @@ export function applyScratch(car: DeformableCar): void {
     };
     wears.set(car, (wear = own));
     // A discarded car (every path frees its body paint) hands its mask back and frees its bumpers' own trims.
-    m.bodyPaint.addEventListener("dispose", () => {
+    onDisposed(m.bodyPaint, () => {
       own.owner?.release(own);
       for (const trim of own.bumperOwn) trim?.dispose();
     });

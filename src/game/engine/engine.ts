@@ -146,6 +146,7 @@ import { SKINS_A_FRAME } from "../net/net-view.ts";
 import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
+import { takeApart } from "../present/let-go.ts";
 import { PUDDLES } from "../present/puddles.ts";
 import { TrackArt } from "../present/track-art.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
@@ -187,6 +188,12 @@ const THING_HIGH = 1.35;
 /** The car a thing came to rest on is felt for from this far (m) over it, and this far (m) down. */
 const OVER_CAR = 0.1;
 const DOWN_TO_CAR = 0.5;
+/** WebGPU: the longest (s) the scene opens behind black while its last shaders build. */
+const OPENING_WAIT_S = 15;
+
+function ragdollsFailed(err: unknown): void {
+  console.error("Crush Stream ragdoll load failed", err);
+}
 const _heldAt = new THREE.Matrix4();
 const _holder: Holder = { yaw: 0, use: 0 };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
@@ -752,15 +759,41 @@ export class CrashEngine extends EngineGarage {
     this.emitHud();
     this.ready = this.warmPrograms(env)
       .catch((err: unknown) => console.error("Crush Stream program warm-up failed", err))
-      .then(() => {
+      .then(async () => {
         // Another renderer picked during the warm-up: a worker opened now would have nobody to stop it.
         if (this.disposed) return;
         this.warming = false;
         if (fxParam === "ultra") this.setFxTier("ultra");
         // Only a throw needs Rapier, so boot never waits for it: it loads in the background from here, and a car disabled before
         // it is in simply throws nobody (`EjectionWatch` only judges edges it saw). Its purse pool joins the scene then: warm it.
-        this.ragdolls.preload().then(() => this.queueWarm(), (err: unknown) => console.error("Crush Stream ragdoll load failed", err));
+        if (this.webgpu === null) this.ragdolls.preload().then(() => this.queueWarm(), ragdollsFailed);
+        else await this.openBehindBlack();
       });
+  }
+
+  protected override async layOut(): Promise<void> {
+    try {
+      await this.ragdolls.preload();
+    } catch (err) {
+      ragdollsFailed(err);
+    }
+    if (this.disposed) return;
+    this.sceneFade.cover(OPENING_WAIT_S);
+    this.layingOut = this.skipDraw = true;
+    try {
+      // No time passes in it.
+      this.frame(this.last);
+    } finally {
+      this.layingOut = this.skipDraw = false;
+    }
+    this.aimMirror();
+  }
+
+  /** WebGPU: the street for the watched car's paint, chrome and glass, where the tier mirrors it. A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's. */
+  private aimMirror(): void {
+    const { tier } = this.cine;
+    const shown = tier === "ultra" || (tier === "high" && !this.stage.phone);
+    this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null, shown);
   }
 
   /** The open world's dummies' world as the bodies see it, shared by the bodies and the walker's host drag. */
@@ -1327,7 +1360,8 @@ export class CrashEngine extends EngineGarage {
       o.geometry.dispose();
       for (const m of [o.material].flat() as THREE.Material[]) m.dispose();
     });
-    this.scene.clear();
+    if (this.webgpu === null) this.scene.clear();
+    else for (const root of [this.scene, ...this.cars.map((car) => car.group)]) takeApart(root);
     const g = window as unknown as { __crush?: CrashEngine };
     if (g.__crush === this) delete g.__crush;
     const gl = glRendererOf(this.renderer)?.getContext();
@@ -1772,6 +1806,9 @@ export class CrashEngine extends EngineGarage {
     this.queueWarm();
   };
 
+  /** The frame under way is the boot's own (`layOut`): it makes the scene's things and draws nothing. */
+  private layingOut = false;
+
   private tick = (now: number): void => {
     if (this.disposed) return;
     try {
@@ -1797,7 +1834,7 @@ export class CrashEngine extends EngineGarage {
     }
     this.pollInput(wallDt);
     lapPart(PART.input);
-    if (this.warming) return;
+    if (this.warming && !this.layingOut) return;
     this.stepSceneFade(wallDt);
     this.fxFrame(wallDt, this.pace.lost);
     // The rivals' sprays are drawn as fine as the FX tier allows (`RIVAL_SPRAY_SCALE`): a tier change, the player's pick or the auto tier's, dresses the cars again.
@@ -2010,12 +2047,8 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
-      const { tier } = this.cine;
-      const ultra = tier === "ultra";
-      PUDDLES.value = ultra && this.puddles ? 1 : 0;
-      // A phone's High keeps the sky alone: the mirror's quarter of a millisecond is a desktop's.
-      const mirrors = ultra || (tier === "high" && !this.stage.phone);
-      this.webgpu?.mirror.aim(this.reflections ? this.race.courseGroup : null, this.watchedCar()?.group.position ?? null, mirrors);
+      PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
+      this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
       this.frameDrawn();
     }

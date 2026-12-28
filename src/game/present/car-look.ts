@@ -8,6 +8,7 @@ import { drawnStyle } from "../vehicle/car-variants.ts";
 import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { carPickText, NO_CAR_PICK, type CarPart, type CarPick } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
+import { onDisposed } from "./let-go.ts";
 import { applySpray, BARE_SPRAY, sprayUniforms, type SprayBitmap } from "./spray.ts";
 import { BARE_SPRAY_DEPTH, CAR_SPRAY_DEPTH_BAND, carSprayDepthTexture, type RestTriangles, type SprayCover } from "./spray-depth.ts";
 import { applyScratch } from "./paint-scratch.ts";
@@ -152,7 +153,7 @@ function firstWear(car: DeformableCar): Worn {
   }
   const panels = [w.hood, w.trunk, w.doors];
   // A panel in the body's paint leaves its own on no mesh, where the car's dispose does not find it.
-  m.bodyPaint.addEventListener("dispose", () => {
+  onDisposed(m.bodyPaint, () => {
     for (const own of panels) own.dispose();
   });
   car.adoptPaints(panels);

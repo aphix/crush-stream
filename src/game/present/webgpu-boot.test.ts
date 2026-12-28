@@ -9,7 +9,7 @@ import { PostDrive, type PostKind } from "./gpu-frame.ts";
 import { LookChains } from "./look-chains.ts";
 import { SceneEnvironment } from "./scene-environment.ts";
 import { StreetMirror } from "./street-mirror.ts";
-import { makeFramePipeline } from "./webgpu-boot.ts";
+import { endableCompiles, makeFramePipeline } from "./webgpu-boot.ts";
 
 stubBrowser();
 
@@ -56,6 +56,24 @@ describe("given a scene compiled again and again, as each warm-up does", () => {
     const before = depthOf();
     for (let warm = 0; warm < 3; warm++) await frame.compile();
     expect(depthOf()).toBe(before);
+  });
+
+  it("when its compiles are ended as the second of eight shaders is asked for, then that one still comes and no more are built, nor any by a later compile", async () => {
+    const { renderer, gpu } = await standInRenderer();
+    const end = endableCompiles(renderer);
+    const make = gpu.createRenderPipelineAsync.bind(gpu);
+    let made = 0;
+    vi.spyOn(gpu, "createRenderPipelineAsync").mockImplementation(() => {
+      if (++made === 2) end();
+      return make();
+    });
+    const scene = hazyScene(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()));
+    // Eight shaders: each wall tests its alpha by another number of cut planes and faces.
+    for (const side of [THREE.BackSide, THREE.DoubleSide]) for (const wireframe of [false, true]) for (const alphaTest of [0, 0.5]) scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ side, wireframe, alphaTest })));
+    const frame = nativePipeline(renderer, scene);
+    await frame.compile();
+    await frame.compile();
+    expect(made, "pipelines asked for").toBe(2);
   });
 });
 

@@ -30,6 +30,8 @@ const ULTRA_STEP_FRAMES = 2;
  * the bench sat in its warm-up with the race never started (the strip's lights dark, 0:00.000).
  */
 const ULTRA_PASSES = 2;
+/** WebGPU: the frames drawn behind black before the player sees the scene, enough for each to have asked for what it still lacks. */
+const OPENING_FRAMES = 3;
 /** The fewest vertices any primitive draws (a triangle's): what an idle particle system's geometry draws in the warm-up. */
 const EMPTY_DRAW_VERTICES = 3;
 
@@ -100,6 +102,10 @@ export abstract class EngineWarm extends EngineCore {
         );
     await env;
     if (this.disposed) return;
+    if (this.webgpu !== null) {
+      await this.layOut();
+      if (this.disposed) return;
+    }
     const glass = makeGlassMaterial();
     glass.map = getCrackMap();
     // WebGPU keys a shader by its geometry's attributes too: some panes have a tone, some none.
@@ -159,6 +165,8 @@ export abstract class EngineWarm extends EngineCore {
       this.notePaint(finishMeshes(this.scene));
       const { ultra } = this.cine;
       await this.webgpu.frame.compileLooks(this.otherLook(ultra?.isWorn === true ? ultra : null), this.lookStep(() => !this.disposed));
+      // The street it mirrors builds beside the scene: under black, or in the frames between its shaders.
+      await this.webgpu.mirror.settled();
       return;
     }
     const before = new Set(this.glRenderer.info.programs ?? []);
@@ -208,6 +216,18 @@ export abstract class EngineWarm extends EngineCore {
     if (gained.size === 0) return;
     this.scene.unparkAll();
     this.drawWarm(gained);
+  }
+
+  /**
+   * WebGPU: puts into the scene what its first frame adds to it (the open world's people, signs, rooms and litter; the street the paint mirrors; the dummies' world), so the boot's compile has it in its list
+   * of draws. Built in the frames that first drew it, that was ten seconds of play at nine frames a second.
+   */
+  protected abstract layOut(): Promise<void>;
+
+  /** WebGPU: the first frames are drawn behind the scene fade's black, its sim held, until they ask for nothing more: a first draw still sends what no compile does (a picture's mips, a pool's buffers). */
+  protected async openBehindBlack(): Promise<void> {
+    await this.framesPass(OPENING_FRAMES);
+    await this.warmsIdle();
   }
 
   /** WebGPU: the look a switch of FX tier would give a material: a car paint's finish on or off and, with `ultra`, a surface's photographs on or off. */

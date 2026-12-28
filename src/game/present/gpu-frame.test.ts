@@ -177,6 +177,21 @@ describe("given the WebGPU frame compiled for the scene before it draws", () => 
     expect(most, "compiles running together").toBe(1);
   });
 
+  it("when it is ended while its first pipeline compiles, then the end waits for that compile, and neither the other pipeline nor any asked for later is compiled", async () => {
+    const hold = gate();
+    const { built, maker } = countingMaker(() => hold.closed);
+    const frame = new GpuFrame(maker);
+    const compiling = frame.compile(scene, camera);
+    await settle();
+    let over = false;
+    const ending = frame.end().then(() => void (over = true));
+    await settle();
+    expect(over, "ended with the compile under way").toBe(false);
+    hold.open();
+    await Promise.all([compiling, ending, frame.compile(scene, camera)]);
+    expect(built.map((b) => b.compiles).join(), "compiles, by pipeline").toBe("1,0");
+  });
+
   it("when one pipeline's compile fails, then the failure is logged and the other is still compiled", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const { built, maker } = countingMaker((record) => (record.upscaled ? Promise.resolve() : Promise.reject(new Error("compile failed"))));

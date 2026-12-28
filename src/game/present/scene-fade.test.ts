@@ -124,6 +124,19 @@ describe("given a scene fade (the dip to black with a cel-shaded pulse the scree
     expect(g.black).toBeLessThan(1);
   });
 
+  it("when a scene opens covered, then the screen is black and its sim held at once with no switch, for as long as it waits up to the limit it was given, and the black then lifts", () => {
+    const LIMIT_S = 15;
+    for (const { waits, lifts } of [{ waits: 8, lifts: 8 }, { waits: 60, lifts: LIMIT_S }]) {
+      const f = new SceneFade<string>();
+      f.cover(LIMIT_S);
+      expect(f.black === 1 && f.holding && f.pending === null, "black and held").toBe(true);
+      let held = 0;
+      while (f.holding && held < 100 * FRAME_HZ) expect(f.frame(DT, false, held++ * DT < waits), "a switch").toBe(null);
+      expect(held * DT, `held (s) when it waits ${waits} s`).toBeCloseTo(lifts + FADE.hold, 0);
+      expect(settle(f, false) * DT, "fades up (s)").toBeLessThan(1);
+    }
+  });
+
   it("when a single long frame (the 0.1 s frame-time cap) arrives, then the screen still lands on black before the scene switches", () => {
     const f = new SceneFade<string>();
     f.request("race");

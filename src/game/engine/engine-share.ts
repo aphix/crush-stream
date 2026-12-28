@@ -29,6 +29,10 @@ export abstract class EngineShare extends EngineReel {
   private shareOn = false;
   /** True while `applyShare` runs: its setters publish half-applied states the URL must not show. */
   private sharing = false;
+  /** The bar's `#` as this engine last read or wrote it. */
+  private barKnown = "";
+  /** The renderer an address named that came while this engine was being made, when nobody listened; null: none did. */
+  private askedLate: RendererKind | null = null;
   /** Off on a bench page (`attachShare`): its bench drives the player's setters to measure, and the address bar stays the bench's own. */
   private followUrl = true;
 
@@ -130,6 +134,11 @@ export abstract class EngineShare extends EngineReel {
   protected syncShareUrl(): void {
     if (!this.shareOn || this.sharing || !this.followUrl) return;
     const { pathname, search, hash } = window.location;
+    if (hash !== this.barKnown) {
+      // He has just changed it and `hashchange` is still to come: written over now, the address he pasted would be lost. Read here too, should a script have written it, which fires no event.
+      setTimeout(this.onShareHash);
+      return;
+    }
     const bar = hash.replace(/^#/, "");
     const frag = followShare(this.shareState(), this.net.client, bar);
     if (frag === bar) return;
@@ -138,6 +147,7 @@ export abstract class EngineShare extends EngineReel {
     // No reload either way (and the router's history.state stays; a pushed entry takes the next index of its stack, which is how the router tells Back from Forward).
     if (decodeShare(frag).scene === decodeShare(bar).scene) window.history.replaceState(state, "", url);
     else window.history.pushState({ ...state, [ROUTER_INDEX]: (typeof state?.[ROUTER_INDEX] === "number" ? state[ROUTER_INDEX] : 0) + 1 }, "", url);
+    this.barKnown = window.location.hash;
   }
 
   /** Every frame the showcase's free eye flies: once it has stood still a moment at a new pose, that pose goes into the URL (`cam=`), never per frame. */
@@ -278,6 +288,9 @@ export abstract class EngineShare extends EngineReel {
     this.shareOn = true;
     const hash = shareHashOf(window.location.search, window.location.hash);
     this.followUrl = hash !== null;
+    this.barKnown = window.location.hash;
+    const named = hash === null || this.webgpuRefused !== null ? null : rendererOfAddress(window.location.search, hash);
+    if (named !== this.rendererPick) this.askedLate = named;
     const t = decodeShare(hash ?? "");
     // The stored car pick arrives after this (crash-lab's effect): a `#` that names a car keeps it (`driverCarApplies`).
     this.linkNamedCar = t.car !== decodeShare("").car;
@@ -285,6 +298,12 @@ export abstract class EngineShare extends EngineReel {
     // `?stats=1` is the panel up on FPS, for a bench page (no `#`) and a link without `stats=` alike.
     if (new URLSearchParams(window.location.search).get("stats") === "1" && this.stats === null) this.toggleStats();
     if (hash !== null) window.addEventListener("hashchange", this.onShareHash);
+  }
+
+  override onRendererPick(page: RendererPage): void {
+    super.onRendererPick(page);
+    if (this.askedLate !== null) void this.setRenderer(this.askedLate);
+    this.askedLate = null;
   }
 
   protected detachShare(): void {
@@ -305,6 +324,8 @@ export abstract class EngineShare extends EngineReel {
   /** The `#` was edited or pasted, or Back or Forward landed on another entry (our own `replaceState` fires no event). */
   private onShareHash = (): void => {
     const { pathname, search, hash } = window.location;
+    if (!this.shareOn || hash === this.barKnown) return;
+    this.barKnown = hash;
     const state = window.history.state as Record<string, unknown> | null;
     // The router's entries and ours carry their place in the stack, one he typed or pasted none. It gets the one the router takes it for, so coming back to it later is a step too.
     const stepped = typeof state?.[ROUTER_INDEX] === "number";

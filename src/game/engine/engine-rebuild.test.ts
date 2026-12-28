@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { GpuFrame } from "../present/gpu-frame.ts";
@@ -40,6 +41,15 @@ describe("given an engine on WebGPU that is disposed in its warm-up, its scene f
 
   it("when it is gone, then its renderer is freed with its device, by the boot that made both", () => {
     expect(freed.boots).toBe(1);
+  });
+
+  it("when it is gone, then its scene and cars are in pieces, and a draw of the scene asks nothing of it: three may hold the last mesh it drew", () => {
+    const asked = vi.spyOn(engine["wheels"], "sync");
+    const { scene, camera } = { scene: engine["scene"], camera: engine["camera"] };
+    scene.onBeforeRender(engine["renderer"] as THREE.WebGLRenderer, scene, camera, null as never, null as never, null as never);
+    expect(asked).not.toHaveBeenCalled();
+    expect(engine["cars"].length, "control: it had cars").toBeGreaterThan(0);
+    expect([scene, ...engine["cars"].map((car) => car.group)].every(({ children }) => children.length === 0), "in pieces").toBe(true);
   });
 
   it("when its warm-up's compile has then ended, then nothing more is drawn or built on its dead renderer, and no ragdoll worker is started for it", () => {

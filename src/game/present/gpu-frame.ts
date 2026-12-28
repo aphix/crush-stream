@@ -124,6 +124,7 @@ export class GpuFrame {
   private fraction = 1;
   private kind: PostKind = "none";
   private compiling: Promise<void> = Promise.resolve();
+  private ended = false;
 
   constructor(makePipeline: PipelineMaker, alwaysMoves = false) {
     this.makePipeline = makePipeline;
@@ -185,6 +186,12 @@ export class GpuFrame {
     await this.inTurn((pipeline) => pipeline.compileLooks(other, step));
   }
 
+  /** No pipeline is compiled from here on; resolves when none is under way. */
+  async end(): Promise<void> {
+    this.ended = true;
+    await this.compiling;
+  }
+
   dispose(): void {
     for (const { pipeline } of this.kept) pipeline.dispose();
     this.kept = [];
@@ -201,6 +208,7 @@ export class GpuFrame {
   private async workOnAll(turn: Promise<void>, work: (pipeline: FramePipeline) => Promise<void>): Promise<void> {
     await turn;
     for (const { pipeline } of this.kept) {
+      if (this.ended) return;
       try {
         await work(pipeline);
       } catch (err) {

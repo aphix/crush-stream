@@ -70,11 +70,16 @@ describe("given a page drawing the open world with WebGPU, whose first course's 
   });
 });
 
-describe("given a page booting with WebGPU, whose spark, glass, fountain and streak pools hide themselves while empty", () => {
-  it("when the boot warm-up compiles the scene, then those pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
+describe("given a page booting with WebGPU into the open world, whose first frame makes its people, signs, rooms and litter, and whose empty pools hide themselves", () => {
+  /** What the city's first frame puts into the scene. */
+  const CITY = ["feed-signs", "openworld-dogs", "city-litter", "interior-shells", "door-leaves", "cell-doors", "openworld-shop-signs"] as const;
+
+  it("when the boot warm-up compiles the scene, then all of it stands there behind a black page with no time gone, the pools are shown to the compile with something to draw, and hidden again when the post chains draw and after it", async () => {
     globalThis.location.hash = "#scene=openworld&seed=beef";
     provideFountainNodes();
     providePointQuads();
+    const veil = element();
+    let opening: { missing: string[]; veil: string; seconds: number } | null = null;
     /** The pools that hide themselves while empty: the quads of the sparks, the glass dots and the fountains, and the sparks' streaks. */
     const pools = (e: CrashEngine): (THREE.LineSegments | THREE.Mesh)[] => [e["sparks"]["quads"]!, e["glassDots"]["quads"]!, e["fountains"].jets["quads"]!, e["sparks"]["streaks"]];
     const drawsSome = ({ visible, geometry }: THREE.LineSegments | THREE.Mesh): boolean => visible && (geometry instanceof THREE.InstancedBufferGeometry ? geometry.instanceCount : geometry.drawRange.count) > 0;
@@ -97,13 +102,17 @@ describe("given a page booting with WebGPU, whose spark, glass, fountain and str
           // As three's compile asks the scene before it lists it.
           engine["scene"].onBeforeRender(engine["renderer"] as THREE.WebGLRenderer, engine["scene"], engine["camera"], null as never, null as never, null as never);
           atCompile = pools(engine).map(drawsSome);
+          opening = { missing: CITY.filter((name) => engine!["scene"].getObjectByName(name) === undefined), veil: veil.style.opacity, seconds: engine["elapsedWall"] };
         });
         return Promise.resolve();
       },
     };
-    engine = new CrashEngine(element(), new HudStore(), element(), { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
+    engine = new CrashEngine(element(), new HudStore(), veil, { renderer: silentRenderer(), frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect, dispose: async () => {} });
     try {
       await engine.ready;
+      expect(JSON.stringify(opening), "the city at the compile").toBe(JSON.stringify({ missing: [], veil: "1", seconds: 0 }));
+      runSeconds(engine, 1);
+      expect(veil.style.opacity, "the veil a second after").toBe("");
       expect(atCompile.length, "control: the pools were read at the boot compile").toBe(4);
       expect(atCompile.every(Boolean), "each pool shown to the compile").toBe(true);
       expect(atPrime.length, "control: the pools were read as both pipelines' post chains drew").toBe(8);
