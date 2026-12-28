@@ -325,8 +325,9 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
   for (let resident = 0; resident < guestCrowd.poses.count; resident++) {
     if (guestCrowd.poses.shown[resident] === 0) continue;
     shown++;
-    // Who stands (a dog at its lamp post) is on no leg: there the host's own place for her counts, which stays the same.
+    // Who stands (a dog at its lamp post) is on no leg: there the host's own place for her counts, which stays the same. One the host does not show has none.
     if (!legPositionAt(hostCrowd.state, resident, at, pose)) {
+      if (hostCrowd.poses.shown[resident] === 0) gap = Infinity;
       pose.x = hostCrowd.separation.brainX[resident]!;
       pose.z = hostCrowd.separation.brainZ[resident]!;
     }
