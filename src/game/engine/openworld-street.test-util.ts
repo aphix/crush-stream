@@ -10,6 +10,8 @@ const SETTLE_S = 3;
 /** How far (m) from the player's own car a staged trip goes. */
 const TRIP_M = 80;
 const GROWN_UP = 18;
+/** The hour a car sets out about town at: before six nobody has time for the round, and its driver would have no name. */
+const ABOUT_HOUR = 7;
 
 /**
  * A row's start: the player at the wheel of his own car, in a city made again from its seed. The rows of a file share one engine, and what one leaves behind is in the next one's way: a car whose driver got out stands there, out of the traffic's
@@ -68,6 +70,8 @@ export function tripCar(rig: OnFootRig, inside: readonly number[], aheadM: numbe
 
 /** A car that only goes about town, `aheadM` m ahead of the player's own: the trip is handed back to the traffic, and one of the city's who is at home drives it. The car's number. */
 export function aboutCar(rig: OnFootRig, aheadM: number): number {
+  if (!rig.engine["openWorld"].setHour(ABOUT_HOUR)) throw new Error("the clock was not set");
+  rig.run(SETTLE_S);
   const traffic = rig.engine["openWorld"]["traffic"]!;
   const trip = driven(rig, -1, aheadM);
   traffic.despawn(trip);
