@@ -211,6 +211,15 @@ function neighbourDoor(state: CityState, resident: number, current: number, tick
 /** The share of nights out that are spent on a bench in the park (`cueBench`), the others in a shop's doorway. */
 const BENCH_SHARE = 0.4;
 
+/** A bench in the park is worth the walk for the night from this near (m); from farther off a doorway has to do. */
+const BENCH_METRES = 45;
+
+function isParkNear(state: CityState, current: number): boolean {
+  const parks = state.venues.byVenue[VENUE.park]!;
+  for (let at = 0; at < parks.length; at++) if (distanceBetween(state, current, parks[at]!) < BENCH_METRES) return true;
+  return false;
+}
+
 /** The nearest eatery or shop that is open (or shut for the night) at `tick` with nobody by its door yet. */
 function doorstep(state: CityState, resident: number, current: number, tick: number, hour: number, open: boolean): number {
   let best = NO_PLACE;
@@ -315,7 +324,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.openStudio:
       return openStudio(state, current, tick, hour);
     case TARGET.doorway:
-      return draw() < BENCH_SHARE ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
+      return draw() < BENCH_SHARE && isParkNear(state, current) ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
     case TARGET.pitch:
       return doorstep(state, resident, current, tick, hour, true);
     case TARGET.bottle:

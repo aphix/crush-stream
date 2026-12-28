@@ -282,8 +282,8 @@ export const SCENES: Readonly<Record<string, Scene>> = {
   "a doorway for the night": {
     hour: 21,
     map: cityMap,
-    // A bench in the park or the nearest shop's doorway: either will do.
-    stage: (cast) => stageHomeless(cast, PLACE_NAMES.shelter),
+    // A bench in the park or the nearest shop's doorway: either will do, and both are near the club.
+    stage: (cast) => stageHomeless(cast, PLACE_NAMES.club),
     purpose: PURPOSE.sleepRough,
     activity: ACTIVITY.asleep,
     readAfter: 2,

@@ -1,10 +1,12 @@
 import type * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { OnFootRest } from "./engine-onfoot-rest.ts";
 
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 
 /** A walker on flat ground and whether it is drawn; `run` steps the figure over it. */
 function stander() {
@@ -44,7 +46,7 @@ describe("given the player's walker standing with nothing asked of him", () => {
     expect([rest.drawn, body.shown], "then the figure is drawn and the walker is not").toEqual([true, false]);
     expect([rest.pose.x, rest.pose.z, rest.pose.yaw], "where the walker stands").toEqual([3, -2, 0.7]);
     expect(rest.pose.feetY, "on the ground").toBeCloseTo(0, 6);
-    expect(seen.slice(0, 3), "what he does with the time").toEqual([ACTIVITY.idle, ACTIVITY.handsInPockets, ACTIVITY.checkWatch]);
+    expect(firstMismatch(seen.slice(0, 3), [ACTIVITY.idle, ACTIVITY.handsInPockets, ACTIVITY.checkWatch]), "what he does with the time").toBeUndefined();
   });
 
   // mutation: sed -i 's/^const BACK_S = 0.3;/const BACK_S = 30;/' src/game/engine/engine-onfoot-rest.ts

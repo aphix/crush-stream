@@ -59,13 +59,23 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** A unit draw of `resident`'s own for `index`: a hash, since a stream made for every person every time is garbage. */
-export function drawnFor(state: CityState, resident: number, index: number): number {
+/** The bits of a draw of `resident`'s own for `index`, a whole number, which V8 returns unboxed: a hash, since a stream made for every person every time is garbage. */
+function drawnBits(state: CityState, resident: number, index: number): number {
   let hash = Math.imul(state.seed ^ MIX_SALT, MIX_RESIDENT);
   hash = Math.imul(hash ^ (resident + 1), MIX_SALT);
   hash = Math.imul(hash ^ (hash >>> 15) ^ (index + 1), MIX_INDEX);
   hash = Math.imul(hash ^ (hash >>> 13), MIX_RESIDENT);
-  return ((hash ^ (hash >>> 16)) >>> 0) / HASH_RANGE;
+  return hash ^ (hash >>> 16);
+}
+
+/** A unit draw of `resident`'s own for `index`. */
+export function drawnFor(state: CityState, resident: number, index: number): number {
+  return (drawnBits(state, resident, index) >>> 0) / HASH_RANGE;
+}
+
+/** Whether that draw is under `share`: for who asks every frame, since a fraction returned from a call that is not inlined is boxed. */
+export function isDrawnUnder(state: CityState, resident: number, index: number, share: number): boolean {
+  return (drawnBits(state, resident, index) >>> 0) / HASH_RANGE < share;
 }
 
 /** The time `resident` spends where she is at `tick`, a stay or the wait for her bus, or on foot between two doors, into `stay`; false when she rides. */
@@ -141,10 +151,10 @@ export function pastimeOf(state: CityState, resident: number, tick: number): num
   if (tick < first) return PASTIME.none;
   const every = ROUND_TICKS + ((resident >> 1) % OWN_TICKS);
   const begins = first + Math.floor((tick - first) / every) * every;
-  if (isAsleep(state, resident, begins)) return PASTIME.none;
   if (state.pastimeRound[resident] !== begins) {
     state.pastimeRound[resident] = begins;
-    state.pastimeDrawn[resident] = drawPastime(state, resident, begins);
+    // Asked once a round: `isAsleep` keeps how late it is for one tick, and everybody's round begins at another.
+    state.pastimeDrawn[resident] = isAsleep(state, resident, begins) ? PASTIME.none : drawPastime(state, resident, begins);
   }
   const drawn = state.pastimeDrawn[resident]!;
   pastime.from = begins;

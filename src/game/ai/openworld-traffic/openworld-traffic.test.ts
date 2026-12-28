@@ -299,6 +299,7 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(trip.lost, "control: his car is still out there").toBe(false);
     expect(residentSpotIndex(traffic, RESIDENT), "a space claimed for a second one").toBe(-1);
   });
+
   // mutation: sed -i 's/^    this.leftEmpty\[slot\] = 1;/    this.leftEmpty[slot] = 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when his driver is out of his car on the road, then it stands there empty, in view, for longer than a wreck does, and is no more his once a player takes it", () => {
     const field = new FakeField();
@@ -335,6 +336,36 @@ describe("given a resident whose car stands at the kerb near a player and then d
     expect(traffic.occupantAt(kerbId, SEAT_DRIVER + 1), "beside her").toBe(-1);
     const car = traffic.spawnDrivenCar(RESIDENT, spot, traffic.nearestSpot(WORK.x, WORK.z))!;
     expect(traffic.occupantAt(car.index, SEAT_DRIVER), "on the road").toBe(HOUSEMATE);
+  });
+
+  // mutation: sed -i '/^    this.context.ports.carBecomes(kerbCar, mover);/d' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when she drives off from the kerb with a player beside her, then he goes along in the car that drives; when no car is free for the trip, hers stays there with him in it", () => {
+    for (const movers of [1, 2]) {
+      const field = new FakeField();
+      const feed = emptyFeed(8);
+      const traffic = makeTraffic(field, { movers, kerb: 4 }, feed, [homeAt(HOME.x, HOME.z)]);
+      field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
+      feed.parked.count = 1;
+      feed.parked.resident[0] = RESIDENT;
+      feed.parked.place[0] = 0;
+      runSeconds(field, traffic, new Clock(), 3);
+      const spot = residentSpotIndex(traffic, RESIDENT);
+      const kerbId = carAt(field, traffic, spot);
+      field.ridden.add(kerbId);
+      const away = traffic.nearestSpot(WORK.x, WORK.z);
+      // Somebody else is out with one of the pool's cars.
+      expect(traffic.spawnDrivenCar(RESIDENT + 1, away, traffic.nearestSpot(-WORK.x, -WORK.z)), "control: a trip of another's").not.toBeNull();
+      const trip = traffic.spawnDrivenCar(RESIDENT, spot, traffic.nearestSpot(-WORK.x, -WORK.z));
+      if (movers === 1) {
+        expect(trip, "control: no car for her trip").toBeNull();
+        expect(field.cars[kerbId]!.group.visible, "her car at the kerb").toBe(true);
+        expect(field.ridden.has(kerbId), "he sits in it").toBe(true);
+      } else {
+        expect(field.became.join(), "what drives on as what").toBe(`${kerbId} as ${trip!.index}`);
+        expect(field.cars[kerbId]!.stored, "the one at the kerb is put away").toBe(true);
+        expect(field.ridden.has(trip!.index), "he sits in the one that drives").toBe(true);
+      }
+    }
   });
 
   it("when the kerb car that stands for him wears another body, then the car that drives off wears that one, though a car of his own body is free too", () => {

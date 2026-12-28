@@ -720,6 +720,12 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && this.state[slot] === MOVER.driving && this.role[slot] === ROLE.ambient && this.kindOf(slot) === LEASE.ambient && !this.isLeft(id);
   }
 
+  /** The car parked in space `spot`; -1 for none. */
+  parkedIn(spot: number): number {
+    for (let slot = 0; slot < this.size; slot++) if (this.state[slot] === MOVER.parked && this.spot[slot] === spot) return this.first + slot;
+    return -1;
+  }
+
   /** The space pool car `id` stands in or drives to, -1 when it is none of this fleet's or is free. */
   spotOf(id: number): number {
     const slot = id - this.first;

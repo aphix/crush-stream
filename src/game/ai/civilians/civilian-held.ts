@@ -36,13 +36,14 @@ function servedTo(state: CityState, resident: number, tick: number): number {
   return HELD.none;
 }
 
-/** How far through a sip or a bite of `held`, or a stroke of the thumb over a screen, he is at crowd second `seconds` (`CrowdPoses.use`); 0 between them. */
-export function tastingOf(held: number, resident: number, seconds: number): number {
-  if (held === HELD.screen) return (seconds * SCROLL_HZ + resident * SPREAD_STEP) % 1;
-  if (!isTasted(held)) return 0;
+/** How far through a sip or a bite of `held`, or a stroke of the thumb over a screen, he is at crowd second `seconds`, into his row of `use` (`CrowdPoses.use`); 0 between them. */
+export function writeTasting(held: number, resident: number, seconds: number, use: Float32Array): void {
+  use[resident] = 0;
+  if (held === HELD.screen) use[resident] = (seconds * SCROLL_HZ + resident * SPREAD_STEP) % 1;
+  if (!isTasted(held)) return;
   const { useSeconds } = heldItem(held);
   const share = (resident * SPREAD_STEP) % 1;
   const every = USE_EVERY_S + USE_SPREAD_S * share;
   const into = (seconds + share * every) % every;
-  return into < useSeconds ? into / useSeconds : 0;
+  if (into < useSeconds) use[resident] = into / useSeconds;
 }

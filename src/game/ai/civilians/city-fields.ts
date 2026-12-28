@@ -34,7 +34,7 @@ import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
 import { SIGN } from "./feed-shown.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { OUT_HOW, type OutOfCars } from "./out-of-car.ts";
-import { LEFT_DOOR } from "./society-aisle.ts";
+import { LEFT_ROOF } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
@@ -141,7 +141,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   waitTicks0: TICK,
   waitTicks1: TICK,
   waitTicks2: TICK,
-  leftSpot: spotFrom(LEFT_DOOR),
+  leftSpot: spotFrom(LEFT_ROOF),
   fightBack: TICK,
   asideX: EITHER_WAY,
   asideZ: EITHER_WAY,

@@ -5,7 +5,7 @@ import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
 import { marksDrunk } from "./civilian-marks.ts";
-import { TRAIT, traitOfLook } from "./civilian-traits.ts";
+import { DRAWS_MOST, TRAIT, traitDraws } from "./civilian-traits.ts";
 import { isAngry } from "./society-crime.ts";
 import { isDwelling, isFighter } from "./society-reactions.ts";
 import { isOutdoorPurpose } from "./society-venues.ts";
@@ -65,7 +65,9 @@ export class StreetFights {
     const { poses, separation } = crowd;
     const { pairFirst, pairSecond, fixed, capacity } = separation;
     const { x, z, shown } = poses;
-    const tick = tickAt(crowd.crowdSeconds);
+    const seconds = crowd.crowdSeconds;
+    const tick = tickAt(seconds);
+    namedSince[0] = seconds - EVENT_LEAD_TICKS / DECISION_HZ;
     let best = -1;
     let worst = -1;
     for (let pair = 0; pair < separation.pairCount; pair++) {
@@ -92,12 +94,15 @@ export class StreetFights {
 /** The temper (in thousandths, whole: V8 returns those unboxed) of someone in the street, from what shows on her: her nature, how drunk she is (up to twice as bad) and whether she is angry. Read off her look and marks, which the crowd has ready: working it out from her row (`temperOf`) allocates. */
 function temperShown(crowd: CivilianCrowd, resident: number, tick: number): number {
   const { poses, state } = crowd;
-  return Math.round(1000 * traitOfLook(poses.look[resident]!, TRAIT.aggression) * (1 + marksDrunk(poses.marks[resident]!)) * (isAngry(state, resident, tick) ? FIGHT_ANGRY_FACTOR : 1));
+  return Math.round(1000 * (traitDraws(poses.look[resident]!, TRAIT.aggression) / DRAWS_MOST) * (1 + marksDrunk(poses.marks[resident]!)) * (isAngry(state, resident, tick) ? FIGHT_ANGRY_FACTOR : 1));
 }
 
-/** Whether an event the brain has yet to come to names `resident`: pushed a moment ago, she may be in a fight with whoever pushed her by the time this one would begin. */
-function isNamed(events: Float64Array, resident: number, seconds: number): boolean {
-  for (let at = events.length - EVENT_TRIPLE; at >= 0 && events[at + 2]! >= seconds - EVENT_LEAD_TICKS / DECISION_HZ; at -= EVENT_TRIPLE) {
+/** The crowd second since which an event is one the brain has yet to come to, for the look under way: a fraction handed to each call would be boxed. */
+const namedSince = new Float64Array(1);
+
+/** Whether such an event names `resident`: pushed a moment ago, she may be in a fight with whoever pushed her by the time this one would begin. */
+function isNamed(events: Float64Array, resident: number): boolean {
+  for (let at = events.length - EVENT_TRIPLE; at >= 0 && events[at + 2]! >= namedSince[0]!; at -= EVENT_TRIPLE) {
     if (events[at + 1] === resident) return true;
   }
   return false;
@@ -108,7 +113,7 @@ function staysToFight(crowd: CivilianCrowd, resident: number, tick: number): boo
   const { state, separation } = crowd;
   const { ints, pose } = state;
   const base = resident * RESIDENT_INT_STRIDE;
-  if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident, crowd.crowdSeconds)) return false;
+  if (!isFighter(state, resident, tick) || isNamed(crowd.eventLog(), resident)) return false;
   if (isDwelling(state, resident, tick)) return isOutdoorPurpose(ints[base + RESIDENT_INT.legPurpose]!) && ints[base + RESIDENT_INT.nextDecisionTick]! > tick + EVENT_LEAD_TICKS;
   return legPose(state, resident, Math.ceil((tick + EVENT_LEAD_TICKS) / DECISION_HZ), pose) && pose.waiting && Math.fround(pose.x) === separation.brainX[resident] && Math.fround(pose.z) === separation.brainZ[resident];
 }

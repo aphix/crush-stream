@@ -108,12 +108,13 @@ function gatherPresent(state: CityState, count: number, lead: number, place: num
 
 /**
  * Where `count` people led by `lead` go from `from` at `tick`: a place with room for them that stays open long enough once they are there, the nearest but for a seeded draw. For a `meal` one whose kitchen is open and that has a
- * seat for each; with small children, who walk at `childPace` m/s (0: none), no bar they would reach after `NO_CHILDREN_HOUR`. None they would not be back from by tick `homeBy`. `NO_PLACE`: nowhere.
+ * seat for each; with small children, who walk at `childPace` m/s (0: none), no bar they would reach after `NO_CHILDREN_HOUR`. None from which they would not be home by tick `homeBy` at `pace` m/s. `NO_PLACE`: nowhere.
  */
-export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number, childPace = 0, homeBy = Infinity): number {
+export function pickPlace(state: CityState, lead: number, from: number, count: number, tick: number, meal: boolean, draw: () => number, childPace = 0, homeBy = Infinity, pace = childPace): number {
   const { placeX, placeZ } = state.index;
   const { seatCount, byVenue } = state.venues;
   const ticks = (meal ? MEAL[0] : ROUND[0]) * TICKS_PER_GAME_MINUTE;
+  const home = intAt(state, lead, RESIDENT_INT.home);
   let best = NO_PLACE;
   let bestScore = 0;
   for (const venue of meal ? [VENUE.bar!, VENUE.coffee!, VENUE.diner!] : [VENUE.bar!, VENUE.club!]) {
@@ -126,8 +127,8 @@ export function pickPlace(state: CityState, lead: number, from: number, count: n
       const arrive = tick + Math.ceil((metres / paceOf(state, lead)) * DECISION_HZ);
       if (stayOnArrival(state, lead, place, arrive, ticks, true) < ticks / 2 || (meal && !servesMeals(state, place, arrive))) continue;
       if (seatCount[place]! > 0 && freeSeats(state, place) + (meal ? 0 : freeStands(state, place)) < count) continue;
-      const way = childPace > 0 || homeBy < Infinity ? Math.ceil((walkMetres(state, from, place) / (childPace > 0 ? childPace : paceOf(state, lead))) * DECISION_HZ) : 0;
-      if (tick + 2 * way + ticks > homeBy || (childPace > 0 && venue === VENUE.bar && hourOfDay(tick + way, state.startHour) >= NO_CHILDREN_HOUR)) continue;
+      if (childPace > 0 && venue === VENUE.bar && hourOfDay(tick + Math.ceil((walkMetres(state, from, place) / childPace) * DECISION_HZ), state.startHour) >= NO_CHILDREN_HOUR) continue;
+      if (homeBy < Infinity && tick + ticks + Math.ceil(((walkMetres(state, from, place) + walkMetres(state, place, home)) / pace) * DECISION_HZ) > homeBy) continue;
       best = place;
       bestScore = score;
     }

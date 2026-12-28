@@ -203,7 +203,10 @@ export class CrowdPlacing {
 export function liftWalkers(stoops: Stoops | null, poses: CrowdPoses, separation: CrowdSeparation): void {
   if (stoops === null) return;
   const { x, z, feetY, shown, onSpur, activity } = poses;
-  for (let resident = 0; resident < separation.capacity; resident++) if (shown[resident] === 1 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  for (let resident = 0; resident < separation.capacity; resident++) {
+    // Whoever is up somewhere already (in a chair on a roof) stands where her reading has her: no stoop is under her.
+    if (shown[resident] === 1 && feetY[resident] === 0 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  }
 }
 
 /** The residents the overlay moved off the spot `separate` drew (the law's suspects, running or led) are kept out of the stoops like the lane's walkers, unless the overlay marked them `onSpur` (the law's walkers, on the graph: lifted, not moved): the rest still stand where `separate` left them and are not touched. */

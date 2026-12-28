@@ -1,16 +1,16 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { noteMoment } from "./civilian-body.ts";
-import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { FLAG, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
+import { FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
 import { stayPut, walkTicks } from "./civilian-plan.ts";
 import { ageOf, isHomeless, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { weekdayOf } from "./civilian-story.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { walkInTicks } from "./society-aisle.ts";
-import { homeByTick } from "./society-awake.ts";
 import { mindsChildren, paceWith } from "./society-children.ts";
 import { isMourning } from "./society-family.ts";
 import { bondAt, FRIEND_BOND, FRIEND_SLOTS, friendAt } from "./society-friends.ts";
@@ -199,8 +199,16 @@ export function callFriendsOut(state: CityState, resident: number, current: numb
   return true;
 }
 
+/** On a school day a household with anybody under age is back from its meal by this hour. */
+const CHILDREN_HOME_HOUR = 22;
+
+function childrenHomeBy(state: CityState, tick: number): number {
+  if (weekdayOf(state, dayOf(tick, state.startHour)) > FRIDAY) return Infinity;
+  return tick - ticksIntoHour(tick, state.startHour) + (CHILDREN_HOME_HOUR - hourOfDay(tick, state.startHour)) * TICKS_PER_GAME_HOUR;
+}
+
 /** The household of `home` into `party` after `resident`, who asks them from `here`: those with her first, the ones elsewhere from the end, and how many of either are free to come. Who is ill or in trouble is `missed`; `small`: the small children with her. */
-const gathered = { withHer: 0, elsewhere: 0, missed: -1, small: 0, childPace: 0, homeBy: Infinity };
+const gathered = { withHer: 0, elsewhere: 0, missed: -1, small: 0, childPace: 0, homeBy: Infinity, pace: 0 };
 
 /** False: a small child who is with her cannot come, for want of a hand or a chair, or being ill: then nobody goes. */
 function gatherHousehold(state: CityState, resident: number, home: number, here: number, tick: number): boolean {
@@ -209,6 +217,7 @@ function gatherHousehold(state: CityState, resident: number, home: number, here:
   gathered.missed = -1;
   gathered.small = 0;
   gathered.homeBy = Infinity;
+  gathered.pace = paceOf(state, resident);
   party[0] = resident;
   const day = dayOf(tick, state.startHour);
   for (let other = 0; other < state.capacity && gathered.withHer + gathered.elsewhere < GROUP_MOST; other++) {
@@ -217,14 +226,16 @@ function gatherHousehold(state: CityState, resident: number, home: number, here:
     else if (!canBeCalled(state, other, tick)) continue;
     else if (intAt(state, other, RESIDENT_INT.place) === here && intAt(state, other, RESIDENT_INT.arriveTick) <= tick) party[gathered.withHer++] = other;
     else if (!mindsChildren(state, other, tick)) party[GROUP_MOST - ++gathered.elsewhere] = other;
-    if (ageOf(state, other, day) < ADULT_AGE) gathered.homeBy = Math.min(gathered.homeBy, homeByTick(state, other, tick, false));
+    gathered.pace = Math.min(gathered.pace, paceOf(state, other));
+    if (ageOf(state, other, day) < ADULT_AGE) gathered.homeBy = childrenHomeBy(state, tick);
   }
   const hands = gathered.withHer;
   for (let child = state.cast.length; child < state.capacity; child++) {
     if (intAt(state, child, RESIDENT_INT.home) !== home || intAt(state, child, RESIDENT_INT.alive) === 0 || intAt(state, child, RESIDENT_INT.place) !== here || !isSmallChild(state, child, day)) continue;
     if (gathered.small === hands || gathered.withHer + gathered.elsewhere >= GROUP_MOST || !hasTime(state, child, tick, MEAL_CLEAR_HOURS)) return false;
     gathered.childPace = paceWith(state, child, tick, gathered.small === 0 ? paceOf(state, resident) : gathered.childPace);
-    gathered.homeBy = Math.min(gathered.homeBy, homeByTick(state, child, tick, false));
+    gathered.homeBy = childrenHomeBy(state, tick);
+    gathered.pace = Math.min(gathered.pace, gathered.childPace);
     gathered.small++;
     party[gathered.withHer++] = child;
   }
@@ -265,7 +276,7 @@ export function takeHouseholdOut(state: CityState, resident: number, current: nu
   if (!gatherHousehold(state, resident, home, current, tick)) return false;
   const { withHer, elsewhere, missed, small } = gathered;
   if (withHer + elsewhere < 2 || payerOf(state, party, withHer, tick) < 0) return false;
-  const place = pickPlace(state, resident, current, withHer + elsewhere, tick, true, draw, small > 0 ? gathered.childPace : 0, gathered.homeBy);
+  const place = pickPlace(state, resident, current, withHer + elsewhere, tick, true, draw, small > 0 ? gathered.childPace : 0, gathered.homeBy, gathered.pace);
   if (place === NO_PLACE) return false;
   group.lead = resident;
   group.kind = GROUP.family;
