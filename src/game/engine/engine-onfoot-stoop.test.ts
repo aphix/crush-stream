@@ -18,8 +18,8 @@ const WALK_S = 14;
 const SETTLE_S = 1;
 /** A standing torso's centre is at least this high (m) over the floor. */
 const STANDING_MIN_M = 0.95;
-/** The door's landing is this deep (m) at the wall: he ends within it, and not past the facade. */
-const WALL_SLACK_M = 0.2;
+/** How often (s) he is looked at on his way: at the pace over steps he is 5 cm further. */
+const LOOK_S = 0.1;
 
 let engine: CrashEngine;
 
@@ -52,18 +52,19 @@ describe("given a rowhome of the open world's course on the real engine", () => 
     runSeconds(engine, 1);
     ragdolls.walker.heading = toward;
     const here = new THREE.Vector3();
-    for (let t = 0; t < WALK_S; t += 0.5) {
+    for (let t = 0; t < WALK_S; t += LOOK_S) {
       ragdolls.walkerTorso(here);
-      // The door opens to whoever stands at it, and a walker who goes on is in its doorway: he is stopped as he reaches the landing, which is what the row is about.
-      ragdolls.walker.command = outOf(here.x, here.z) < STOOP.landing + WALL_SLACK_M ? 0 : WALK_SPEED;
+      // The door opens to whoever stands at it, and a walker who goes on is in its doorway: he is stopped once he is over the landing, which is what the row is about.
+      // Stopped before its edge he stands on the top tread or on the landing by a few centimetres.
+      ragdolls.walker.command = outOf(here.x, here.z) < STOOP.landing ? 0 : WALK_SPEED;
       ragdolls.walker.ask();
-      runSeconds(engine, 0.5);
+      runSeconds(engine, LOOK_S);
     }
     runSeconds(engine, SETTLE_S);
     const end = new THREE.Vector3();
     expect(ragdolls.walkerTorso(end), "he is still out").toBe(true);
     expect(ragdolls.walker.state, "on his feet").toBe("stand");
-    expect(outOf(end.x, end.z), `on the landing, out ${outOf(end.x, end.z).toFixed(2)} m from the facade`).toBeLessThan(STOOP.landing + WALL_SLACK_M);
+    expect(outOf(end.x, end.z), `on the landing, out ${outOf(end.x, end.z).toFixed(2)} m from the facade`).toBeLessThan(STOOP.landing);
     expect(end.y - start.y - STOOP.sill, `standing over the sill: ${(end.y - start.y - STOOP.sill).toFixed(2)} m`).toBeGreaterThan(STANDING_MIN_M);
   });
 });
