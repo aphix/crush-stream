@@ -516,9 +516,11 @@ Thirty game days in plain Node, three seeds each, with **everybody arrested who 
 
 | People | Held at noon, mean (most) | Longest hold | Sacked for it | Evicted | Taken in | Sent away | No home, first day | No home, day 30 |
 |---|---|---|---|---|---|---|---|---|
-| 60 | 0 to 0.3 (1) | 2.2 days | 0 to 1 | 0 to 1 | 1 to 3 | 0 | 1 | 0 to 1 (1.6 %) |
-| 150 | 0.4 to 0.9 (3) | 3.4 days | 1 to 3 | 1 to 3 | 3 to 5 | 0 to 1 | 3 | 0 to 1 (0.7 %) |
-| 300 | 1.5 to 1.7 (5) | 3.4 days | 4 to 7 | 1 to 3 | 4 to 11 | 0 | 6 | 0 to 1 (0.3 %) |
+| 60 | 0 to 0.4 (1) | 3.4 days | 0 | 0 | 1 to 3 | 0 | 1 | 0 |
+| 150 | 0.5 to 1.2 (4) | 6.4 days | 1 to 2 | 2 to 4 | 3 to 6 | 0 to 1 | 3 | 0 to 1 (0.7 %) |
+| 300 | 1.6 to 2.1 (6) | 6.3 days | 5 to 11 | 1 to 3 | 7 to 8 | 0 | 6 | 1 to 3 (1.0 %) |
+
+The aim for the second pass: at 150 people somebody loses the flat about once in a game week; it is once in about eleven days now. The knob for it is `WAGE`.
 
 ## What a client sees of the host's scenes
 
