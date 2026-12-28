@@ -89,7 +89,8 @@ const HOP_ON = 0.5;
 const FEET = [10, 11] as const;
 const FOOT_HALF = PARTS[10].h;
 
-type WalkState = "stand" | "down" | "getUp";
+/** On his feet; in a leap (`Leap`: off the ground, over something or up onto it); a ragdoll; getting up. */
+type WalkState = "stand" | "leap" | "down" | "getUp";
 
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _spin = { x: 0, y: 0, z: 0 };
@@ -181,14 +182,19 @@ export class Walker {
     return this.doll !== null;
   }
 
+  /** He carries himself, on his feet or in a move of his own: no ragdoll, and not getting up. */
+  get up(): boolean {
+    return this.state === "stand" || this.state === "leap";
+  }
+
   /** The way he faces (rad about the vertical, 0 along +z). */
   get facing(): number {
-    return this.state === "stand" ? this.loco.yaw : this.yaw;
+    return this.up ? this.loco.yaw : this.yaw;
   }
 
   /** `facing` into `out`, for who asks every frame: handed back by a call it is boxed. */
   facesInto(out: { yaw: number }): void {
-    if (this.state === "stand") out.yaw = this.loco.yaw;
+    if (this.up) out.yaw = this.loco.yaw;
     else out.yaw = this.yaw;
   }
 

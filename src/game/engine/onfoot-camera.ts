@@ -132,7 +132,7 @@ export class OnFootCamera {
     if (!this.framed) this.begin(torso);
     this.follow.follow(wallDt, torso.x, torso.y, torso.z, walker.loco.speed);
     this.keepZoom();
-    const first = this.mode === "first" && walker.state === "stand";
+    const first = this.mode === "first" && walker.up;
     const range = first ? FIRST_PITCH : THIRD_PITCH;
     view.pitchLow = range.low;
     view.pitchHigh = range.high;

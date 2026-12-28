@@ -240,7 +240,7 @@ export class OnFootInteract {
     this.talk.frame(dt);
     this.hands.frame(dt);
     if (this.host.guest()) this.followHost();
-    if (this.host.ragdolls.walker.state !== "stand") this.hands.drop();
+    if (!this.host.ragdolls.walker.up) this.hands.drop();
     if (this.hands.load.index >= 0) return false;
     if (this.doing === "free") {
       this.sinceLook += dt;

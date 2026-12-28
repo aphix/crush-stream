@@ -603,7 +603,7 @@ export class OnFootDirector {
     if (this.host.openWorld() && this.host.guest()) return;
     const { ragdolls } = this.host;
     const walker = ragdolls.walker;
-    if (walker.state !== "stand" || walker.sinceStruck < STRIKE_COOLDOWN || !ragdolls.walkerTorso(_torso)) return;
+    if (!walker.up || walker.sinceStruck < STRIKE_COOLDOWN || !ragdolls.walkerTorso(_torso)) return;
     const ground = activeGround().heightAt(_torso.x, _torso.z, _torso.y);
     if (ground === NO_FLOOR) return;
     const cars = this.host.cars();

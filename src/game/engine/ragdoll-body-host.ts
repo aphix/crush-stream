@@ -67,12 +67,12 @@ export class RagdollBodyHost {
   }
 
   standing(slot: number): boolean {
-    return this.ragdolls().walkers[slot]!.state === "stand";
+    return this.ragdolls().walkers[slot]!.up;
   }
 
   steady(slot: number): boolean {
     const walker = this.ragdolls().walkers[slot]!;
-    return walker.state === "stand" && walker.strength >= 1;
+    return walker.up && walker.strength >= 1;
   }
 
   roped(slot: number): boolean {
@@ -103,7 +103,7 @@ export class RagdollBodyHost {
     if (!ragdolls.dollMotion(slot, out)) return false;
     const walker = ragdolls.walkers[slot]!;
     out.heading = walker.active ? walker.facing : 0;
-    out.posture = walker.active && walker.state === "stand" ? BODY_POSTURE.stand : walker.active && walker.state === "getUp" ? BODY_POSTURE.getUp : BODY_POSTURE.down;
+    out.posture = walker.active && walker.up ? BODY_POSTURE.stand : walker.active && walker.state === "getUp" ? BODY_POSTURE.getUp : BODY_POSTURE.down;
     return true;
   }
 
