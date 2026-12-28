@@ -16,6 +16,9 @@ export type Bodies = {
 
 /** The other hand's part (`PARTS`). */
 const OTHER = 3;
+/** The hips' middle is this high (m) in the trunk's part at rest. */
+const TRUNK = 0;
+const HIPS_UP = 0.84;
 /** Somebody nothing draws has his hand this far (m) ahead of him. Tuned by feel. */
 const UNSEEN_AHEAD = 0.3;
 /** A broom leans this far (rad) from who holds it, its head before his feet. */
@@ -52,6 +55,11 @@ export function palmOf(bodies: Bodies, body: number, id: number, yaw: number, ou
   out.y += grip[1];
   out.z += grip[2] * detCos(yaw);
   return true;
+}
+
+/** The palm of the hand that holds nothing, which has the leash, and the hips' middle of body `body` as posed now, into `palm` and `hips`; false while nothing draws it. */
+export function leashHandOf(bodies: Bodies, body: number, palm: THREE.Vector3, hips: THREE.Vector3): boolean {
+  return bodies.partPoint(body, OTHER, _rest.set(-PALM_OUT, PALM_UP, 0), palm) !== false && bodies.partPoint(body, TRUNK, _rest.set(0, HIPS_UP, 0), hips) !== false;
 }
 
 /** The unit way the arm that holds things points in body `body`, elbow to hand, into `out`; false while nothing draws it. */

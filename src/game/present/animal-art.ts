@@ -114,7 +114,7 @@ type Kind = { species: number; figures: AnimalFigures; coats: Float32Array; coat
 export class AnimalArt {
   readonly group = new THREE.Group();
   private readonly kinds: readonly Kind[];
-  private readonly leashes: LeashArt;
+  readonly leashes: LeashArt;
   private readonly unseenSeconds: Float32Array;
   private readonly sit: Float32Array;
   private readonly lie: Float32Array;
@@ -235,7 +235,7 @@ export class AnimalArt {
       this.sniffs = dogs.sniffs;
       this.drawRows(dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), sight);
       this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
-      this.leashes.update(poses, dogs);
+      this.leashes.update(poses, dogs, wallDt);
     }
     this.drawDowned();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);

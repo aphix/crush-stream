@@ -117,7 +117,7 @@ export class CivilianCrowd {
     const { capacity } = remote.state;
     this.poses = createCrowdPoses(capacity);
     this.separation = new CrowdSeparation(capacity);
-    this.dogs = new DogPlacing(remote.state.dogs.capacity);
+    this.dogs = new DogPlacing(remote.state.dogs.capacity, remote.state.map.places);
     this.log = new CrowdEventLog(capacity, remote);
     this.placing = new CrowdPlacing(capacity);
     this.aftermath = new CrowdAftermath(capacity);
