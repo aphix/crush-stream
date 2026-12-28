@@ -643,12 +643,13 @@ export function homeLeaveTick(state: CityState, resident: number, from: number, 
 }
 
 /** The tick `resident`, at `place` from tick `there` on, has to leave it at for whatever waits for her next: her shift, a funeral, school, a child to fetch from it, or home before the night (at home: to be in, and to bed); `NEVER_TICK` when nothing does. */
-export function dueTick(state: CityState, resident: number, place: number, there: number): number {
+export function dueTick(state: CityState, resident: number, place: number, there: number, tick = there): number {
   const isAtHome = place === intAt(state, resident, RESIDENT_INT.home);
   let night = NEVER_TICK;
   if (!isAtHome) night = homeLeaveTick(state, resident, place, there, there + LEAST_OUTING_TICKS);
   else if (!keepsLateHours(state, resident, there)) night = Math.min(bedTickOf(state, resident, there), homeByTick(state, resident, there, false));
-  return Math.min(night, shiftLeaveTick(state, resident, place, there, there), funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
+  // The next shift from `tick` on: one that begins while she is on her way there is not tomorrow's.
+  return Math.min(night, shiftLeaveTick(state, resident, place, there, tick), funeralLeaveTick(state, resident, place, there), schoolLeaveTick(state, resident, place, there), fetchLeaveTick(state, resident, place, there));
 }
 
 /** What people walk to in their own time: nobody waits for them there. */
@@ -659,7 +660,7 @@ function mayDawdle(state: CityState, resident: number, tick: number, place: numb
   if (!OWN_TIME.has(purpose) || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;
   if (isNight(hourOfDay(tick, state.startHour)) && keepsLateHours(state, resident, tick)) return false;
   const until = late + LEAST_OUTING_TICKS;
-  return (place === intAt(state, resident, RESIDENT_INT.home) || isOpen(state, place, until)) && until <= dueTick(state, resident, place, late);
+  return (place === intAt(state, resident, RESIDENT_INT.home) || isOpen(state, place, until)) && until <= dueTick(state, resident, place, late, tick);
 }
 
 /** Bedtime, or the time to set out home for it: she goes home and stays in bed until she gets up. */

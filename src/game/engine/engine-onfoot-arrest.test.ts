@@ -162,6 +162,17 @@ describe("given the real engine on the open world, the player on foot on the par
     expect(rig.phase(), "after the get-in control at his car's door").toBe("inCar");
   });
 
+  // mutation: in engine-onfoot.ts `standFree`, leave out `if (!this.ride.waiting) this.giveUpSeat();`
+  it("when the cop who had him out of a rolling car goes down before he has led him a step, then he stands in the street and that car's seat is free", () => {
+    const { table } = rig.engine["desk"];
+    car().spawnFacing(lawnMiddle.x, lawnMiddle.z, 0, STILL_ROLLS_MPS);
+    law().busted(0);
+    expect(table.carOf(0), "control: he still has the seat").toBe(0);
+    law().delivered(lawnMiddle.x + BESIDE_M, lawnMiddle.z, 0);
+    expect(rig.engine["ragdolls"].walker.active, "he stands in the street").toBe(true);
+    expect(table.carOf(0), "the car whose seat he has").toBe(-1);
+  });
+
   it("when his cop leads him five metres from his car, then his walker walks there on its own", () => {
     busted();
     const target = rig.beside(car(), LED_M, 0);

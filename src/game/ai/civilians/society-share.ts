@@ -34,6 +34,7 @@ import { hasTimeBeforeShift, mindsChildren, NOT_FREE } from "./society-children.
 import { goesByBus } from "./society-bus.ts";
 import { clearWaits } from "./society-crossing.ts";
 import { GROUP } from "./society-groups.ts";
+import { noteReading } from "./society-phone.ts";
 import { shiftStartOf, staffTicksLeft } from "./society-hours.ts";
 import { isSweeping } from "./society-litter.ts";
 import { isDwelling } from "./society-reactions.ts";
@@ -191,6 +192,7 @@ function getInBeside(state: CityState, resident: number, driver: number, tick: n
   const stay = ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!;
   rideAlong(state, resident, driver, SEAT_DRIVER + 1);
   clearWaits(state, resident);
+  noteReading(state, resident, tick, false);
   ints[base + RESIDENT_INT.departTick] = intAt(state, driver, RESIDENT_INT.departTick);
   ints[base + RESIDENT_INT.arriveTick] = intAt(state, driver, RESIDENT_INT.arriveTick);
   ints[base + RESIDENT_INT.nextDecisionTick] = ints[base + RESIDENT_INT.arriveTick]! + stay;

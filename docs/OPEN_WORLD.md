@@ -213,6 +213,8 @@ new city and the taking a guest 7 to 25 ms.
 - **The bytes are a peer's.** Lengths, ranges, finite numbers, that no two people hold one seat and that whoever is alive is at a place with a door are looked at before the first number is written; one fault drops all of it.
 - **From then on** the guest hears the log as everybody does. `CrowdEventLog.firstNew` finds where it goes on by laying the two logs over each other, so an event that was in the city is not taken again, a twin of one is not missed, and a log older than the city adds nothing.
 - **On the screen** (`engine-openworld-joining.ts`): from the frame he hears of the host's city his own is gone and he sees nobody until the host's is there, usually a few frames; after 4 s he works it out from the log, as before. A city that comes later than that is still taken.
+- **How far behind he may be** is bounded by what a frame may cost, not by an age: `CivilianCrowd.catchUp` takes at most 120 ticks (a crowd minute) of the way a frame, and nobody is placed until he is there. A host who has been up for days is reached all the same, a day in 24 frames; one whose clock
+  names a second nobody lives to costs his guest that part a frame (about 3, 6 and 10 ms for 60, 150 and 300 people on a desktop) and an empty street, and never freezes him.
 
 ## Look-at
 

@@ -52,7 +52,7 @@ import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
 
 const NO_STRIKES: readonly FigureStrike[] = [];
-/** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, 5 to 10 ms with 300 people on a desktop. */
+/** A guest whose crowd is behind the host's clock steps at most this many ticks in a frame: a crowd minute, about 10 ms with 300 people on a desktop. */
 const CATCH_UP_TICKS = 120;
 
 /**

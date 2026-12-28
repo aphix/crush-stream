@@ -574,6 +574,8 @@ describe("given him running with the rifle and its fire held, the centre dot 45 
   function runTwoSeconds(fire: boolean, runAngle: number): { covered: number; angle: number } {
     backInCar();
     const { torso } = hostOnFoot();
+    // The shots of earlier rows have brought the police: no car of theirs is in his way.
+    for (const [id, car] of rig.cars().entries()) if (id > 1 && !car.stored) rig.place(id, torso.x - 60 - 8 * id, torso.z - 60);
     rig.press("Digit4");
     const dot = new THREE.Vector3(torso.x + Math.sin(runAngle + Math.PI / 4) * 15, torso.y + 0.3, torso.z + Math.cos(runAngle + Math.PI / 4) * 15);
     aimThrough(rayFromTo(new THREE.Vector3(torso.x - Math.sin(runAngle) * 1.6, torso.y + 0.9, torso.z - Math.cos(runAngle) * 1.6), dot));

@@ -481,7 +481,7 @@
   },
   {
     "name": "activity_phoneCall",
-    "description": "phoning for an ambulance. Read by ai/civilians/society-activity.ts#readWatcher.",
+    "description": "phoning for an ambulance. Read by ai/civilians/society-activity.ts#readWatcher, ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
       "type": "object",
       "properties": {

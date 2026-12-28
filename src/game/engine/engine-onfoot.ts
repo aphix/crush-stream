@@ -290,11 +290,12 @@ export class OnFootDirector {
 
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
-    if (!this.flow.active && !this.outOfTheCar()) return;
+    const wasOnFoot = this.flow.active;
+    if (!wasOnFoot && !this.outOfTheCar()) return;
     this.cell.end();
     if (this.hands.full) this.hands.drop();
-    // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
-    if (!this.ride.waiting) this.giveUpSeat();
+    // A guest still waiting for a seat gives it up once the host's answer is in (`settle`); one pulled out of his car once he stands on the street (`lead`).
+    if (wasOnFoot && !this.ride.waiting) this.giveUpSeat();
     this.flow.arrest();
     this.ride.gotOut();
     this.refusal = null;
@@ -367,6 +368,8 @@ export class OnFootDirector {
     this.flow.car = car;
     this.ride.rode = false;
     if (held === null ? this.standOut(x, z, yaw, car) : this.standOut(held.x, held.z, held.yaw, car, held.y)) {
+      // Let go before his cop ever led him, he still has the seat he was pulled out of.
+      if (!this.ride.waiting) this.giveUpSeat();
       if (held === null) this.flow.released();
       else this.cell.enter(held);
       return;
