@@ -1,13 +1,11 @@
-import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
-import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, CUP_SLOT, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
+import { addBodyRecord, BODY_KIND, BODY_POSTURE, clearBodyFrame, DOING, makeBodyFrame, packArms } from "../net/body-codec.ts";
+import { HELD } from "../world/openworld/held-items.ts";
 import { raisedAt } from "../present/hand-grips.ts";
-import { Cups } from "../present/hand-items.ts";
-import { RemoteCups } from "./engine-remote-cups.ts";
 import { likesHand, OpenWorldDoings, PET_S } from "./openworld-doings.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
 
@@ -21,7 +19,6 @@ const BODY_SLOT = 5;
 const STANDS = { x: 0, z: 0.8 };
 const SEATS = Float64Array.of(0, 0, 0, 0.48, 0, 0.3, 0, 0.8, -1);
 const COUNTER = [0, 1.5, 0, 1.1];
-const HAND = new THREE.Vector3(0.2, 1.1, 1.1);
 
 type Says = { doing?: number; target?: number; slot?: number; shots?: number };
 
@@ -42,7 +39,7 @@ function watched() {
     counterAt: (place) => (place === SHOP ? COUNTER : undefined),
     crowdSeconds: () => 0,
     slotOf: () => body.slot,
-    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), holdCup: () => {} },
+    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
   });
   /** A frame in which his record says `says` (null: he is in a car). */
@@ -166,46 +163,22 @@ describe("given another player who pets a dog", () => {
 });
 
 describe("given another player with a coffee cup", () => {
-  /** His cup drawn at `HAND`, frame by frame. */
-  function drinking() {
-    const w = watched();
-    const cups = new Cups();
-    const remote = new RemoteCups(cups, (_car, out) => out.copy(HAND) === out);
-    const run = (seconds: number, says: Says | null): void => {
-      for (let f = 0; f < Math.round(seconds / FRAME); f++) {
-        w.draw(says);
-        remote.frame(w.doings);
-      }
-    };
-    run(1, { slot: CUP_SLOT, shots: 4 });
-    return { w, cups, run };
-  }
-
   it("when his sip counter steps, then the cup goes to his mouth once and comes down again", () => {
-    const { w, cups, run } = drinking();
-    expect(cups.carried.count, "cups in the others' hands").toBe(1);
-    expect(w.seen().held, "in his hand").toBe(CUP_SLOT);
-    expect(w.seen().raised, "held, not raised").toBe(0);
-    run(0.6, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().raised, "at his mouth").toBeGreaterThan(0.9);
-    run(1.5, { slot: CUP_SLOT, shots: 5 });
-    expect(w.seen().raised, "down again").toBe(0);
-  });
-
-  it("when he lets go of it on foot, then it falls from his hand; when he gets into a car with it, it does not", () => {
-    const { cups, run } = drinking();
-    run(FRAME, null);
-    expect([cups.carried.count, cups.dropped.count], "in the car: carried and dropped").toEqual([0, 0]);
-    run(FRAME, { slot: CUP_SLOT, shots: 4 });
-    run(FRAME, {});
-    expect([cups.carried.count, cups.dropped.count], "let go: carried and dropped").toEqual([0, 1]);
+    const { run, seen } = watched();
+    run(1, { slot: HELD.cup, shots: 4 });
+    expect(seen().held, "in his hand").toBe(HELD.cup);
+    expect(seen().raised, "held, not raised").toBe(0);
+    run(0.6, { slot: HELD.cup, shots: 5 });
+    expect(seen().raised, "at his mouth").toBeGreaterThan(0.9);
+    run(1.5, { slot: HELD.cup, shots: 5 });
+    expect(seen().raised, "down again").toBe(0);
   });
 });
 
 describe("given another player seated with a cup", () => {
   it("when 600 frames are drawn, then they allocate under 8 KB", () => {
     const w = watched();
-    const says = { ...SITS, slot: CUP_SLOT };
+    const says = { ...SITS, slot: HELD.cup };
     w.run(2, says);
     const frames = (): void => {
       for (let f = 0; f < 600; f++) w.doings.frame(FRAME);

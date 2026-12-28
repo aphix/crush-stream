@@ -11,6 +11,7 @@ import { buildRoadNetwork, type RoadNetwork } from "../../world/openworld/openwo
 import type { Place } from "../../world/openworld/walk-graph.ts";
 import { blankAiCar, type AiCar } from "../derby-ai.ts";
 import { AMBULANCE, AmbulanceService } from "./ambulance.ts";
+import { CityServices, type ServiceDesk } from "./city-services.ts";
 import { KerbCars } from "./kerb-cars.ts";
 import { LEASE, MoverFleet, type DrivenCar } from "./mover-fleet.ts";
 import { carPoseAtSpot, residentBody, type ResidentCarPose } from "./traffic-look.ts";
@@ -20,7 +21,7 @@ import { EVERYDAY_BODIES, FEED_SECONDS } from "./traffic-constants.ts";
 import { TrafficDriver } from "./traffic-driver.ts";
 import { lightPhase } from "./traffic-lights.ts";
 import { CARLESS, heldByHuman, RESIDENT_CAPACITY, spotBlocked, STANDING, type TrafficCar, type TrafficContext, type TrafficPorts } from "./traffic-ports.ts";
-import type { CommuterFeed, PeopleField, TrafficSight, WalkerField } from "./traffic-sight.ts";
+import { clearAhead, type CommuterFeed, type PeopleField, type TrafficSight, type WalkerField } from "./traffic-sight.ts";
 
 export type { DrivenCar } from "./mover-fleet.ts";
 
@@ -35,8 +36,10 @@ export type FreeDrivers = {
 /** Called (host and solo only) when car `carIndex` at (x, z) crosses a stop bar against its signal at crowd time `seconds`. */
 type RedLightListener = (carIndex: number, x: number, z: number, seconds: number) => void;
 
-/** How many cars of each kind the open world has (`MOVER_CARS`, `KERB_CARS`, `PATROL_CARS`, `AMBULANCE_CARS` by device); the patrol cars are the last of the movers, the ambulances just before them. */
-type TrafficSize = { movers: number; kerb: number; patrol: number; ambulance: number };
+/** How many cars of each kind the open world has (`MOVER_CARS`, `KERB_CARS`, `PATROL_CARS`, `AMBULANCE_CARS`, `SERVICE_CARS` by device); the patrol cars are the last of the movers, the ambulances just before them, the services' before those. */
+type TrafficSize = { movers: number; kerb: number; patrol: number; ambulance: number; service: number };
+/** The body under the bus's and the rubbish truck's own. */
+const SERVICE_BODY: CarStyleId = "pickup";
 
 /** Crowd seconds a clip holds the kerb car brought for it: the clip's 2.5 s and the walk off. */
 const CLIP_HOLD_SECONDS = 4;
@@ -57,6 +60,8 @@ export class OpenWorldTraffic {
   private readonly watch: RedLightWatch;
   private readonly driver: TrafficDriver;
   private readonly ambulance: AmbulanceService;
+  /** The bus and the rubbish truck; null where nobody runs any. */
+  readonly services: CityServices | null;
   private readonly listeners: RedLightListener[] = [];
   private readonly legKey = new Float64Array(RESIDENT_CAPACITY).fill(-1);
   private readonly candidates = new Int32Array(KERB_CANDIDATES);
@@ -66,6 +71,8 @@ export class OpenWorldTraffic {
   private readonly total: number;
   /** The ids of the patrol cruisers, `patrolFrom` up to `patrolEnd`. */
   private readonly patrolFrom: number;
+  /** The ids of the city's service cars, `serviceFrom` up to `patrolFrom`. */
+  private readonly serviceFrom: number;
   private readonly patrolEnd: number;
   /** How many of them, the last ones, are the law's; the ambulances stand before them. */
   private readonly patrolCount: number;
@@ -73,7 +80,7 @@ export class OpenWorldTraffic {
   /** How many spaces no car stands in because a start seat's doors or car are beside them (`maskSeatSpaces`). */
   readonly maskedSpaces: number;
 
-  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null) {
+  constructor(places: readonly Place[], ports: TrafficPorts, sight: TrafficSight, size: TrafficSize, feed: CommuterFeed | null, desk: ServiceDesk | null = null) {
     const network = buildRoadNetwork(openWorldGeometry(LAYOUT));
     const spots = buildParkingSpots(network);
     this.network = network;
@@ -86,10 +93,12 @@ export class OpenWorldTraffic {
     const kerb = Math.min(size.kerb, MAX_CARS - first - movers);
     const patrol = Math.min(size.patrol, movers);
     const ambulance = Math.min(size.ambulance, movers - patrol);
+    const service = Math.min(size.service, movers - patrol - ambulance);
     this.patrolCount = patrol;
     this.first = first;
     this.total = movers + kerb;
     this.patrolFrom = first + movers - patrol - ambulance;
+    this.serviceFrom = this.patrolFrom - service;
     this.patrolEnd = first + movers;
     // New pool cars are built as their slot's everyday body at once: built from the fleet's mix and then worn, about half were built twice.
     ports.ensureCars(first + this.total, this.bodyOf);
@@ -118,8 +127,10 @@ export class OpenWorldTraffic {
     this.refreshSnaps(ports.cars());
     this.watch = new RedLightWatch(network);
     this.driver = new TrafficDriver(network);
-    this.movers = new MoverFleet(this.context, first, movers, patrol, ambulance, this.driver);
+    this.movers = new MoverFleet(this.context, first, movers, patrol, ambulance, service, this.driver);
     this.ambulance = new AmbulanceService(this.context, this.movers);
+    const transit = desk?.city.transit ?? null;
+    this.services = desk === null || transit === null ? null : new CityServices(this.context, this.movers, desk, transit);
     this.kerb = new KerbCars(this.context, first + movers, kerb);
   }
 
@@ -132,6 +143,12 @@ export class OpenWorldTraffic {
   setWalkers(walkers: WalkerField | null): void {
     this.driver.walkers = walkers;
     this.context.walkers = walkers;
+  }
+
+  /** How far (m) ahead of (x, z) along `yaw` the way is clear of people within `side` m of that line, `look` at most. */
+  clearOfPeople(x: number, z: number, yaw: number, look: number, side: number): number {
+    const { people, walkers } = this.driver;
+    return clearAhead(walkers, null, x, z, yaw, clearAhead(people, people?.shown ?? null, x, z, yaw, look, side), side);
   }
 
   /** The phase and stage junction `junction` shows at crowd time `seconds` (`lightPhase`). */
@@ -293,11 +310,13 @@ export class OpenWorldTraffic {
     this.claimPlace[holder] = this.claimPlace[resident]!;
   }
 
-  /** The engine id of the pool car standing in resident `resident`'s space (a kerb car, else the mover parked for him), -1 when none does. */
+  /** The engine id of the pool car standing in resident `resident`'s space (a kerb car, else the mover parked for him), -1 when none does or the hook has it. */
   private carIdOf(resident: number): number {
     const spot = resident >= 0 && resident < RESIDENT_CAPACITY ? this.context.residentSpot[resident]! : -1;
     if (spot < 0) return -1;
-    return this.kerb.carAt(spot) >= 0 ? this.kerb.carAt(spot) : this.movers.carOf(resident);
+    const kerb = this.kerb.carAt(spot);
+    if (kerb < 0) return this.movers.carOf(resident);
+    return this.kerb.dragged(spot) ? -1 : kerb;
   }
 
   /** Where resident `resident` gets out of (and in to) the car he parked, into `out`: its driver's door. False when his car is not at a space. */
@@ -340,6 +359,7 @@ export class OpenWorldTraffic {
   spawnDrivenCar(resident: number, fromSpot: number, toSpot: number, options?: { urgent?: boolean; ambulance?: boolean; dueSeconds?: number }): DrivenCar | null {
     const count = this.parkingSpots.count;
     if (fromSpot < 0 || fromSpot >= count || toSpot < 0 || toSpot >= count || fromSpot === toSpot) return null;
+    if (this.kerb.dragged(fromSpot)) return null;
     const kerbCar = this.kerb.carAt(fromSpot);
     const stood = kerbCar < 0 ? null : this.context.ports.cars()[kerbCar]!.style.id;
     if (kerbCar >= 0) this.kerb.clearSpot(fromSpot);
@@ -407,13 +427,13 @@ export class OpenWorldTraffic {
     const car = this.context.ports.cars()[id];
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
-    return this.movers.isParked(id) || this.kerb.holds(id);
+    return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true) || this.kerb.holds(id);
   }
 
-  /** How many pool cars the law may lease: its cruisers but the ones a player took. */
+  /** How many pool cars the law may lease: its cruisers but the ones a player took or the hook left standing. */
   get patrolPool(): number {
     let left = 0;
-    for (let id = this.patrolEnd - this.patrolCount; id < this.patrolEnd; id++) if (!heldByHuman(this.context, id)) left++;
+    for (let id = this.patrolEnd - this.patrolCount; id < this.patrolEnd; id++) if (!heldByHuman(this.context, id) && !this.movers.isLeft(id)) left++;
     return left;
   }
 
@@ -467,6 +487,7 @@ export class OpenWorldTraffic {
     }
     this.movers.step(seconds, dt);
     this.ambulance.step(seconds);
+    this.services?.step(seconds);
     this.kerb.step(seconds, dt, this.feed === null ? null : this.feed.parked);
     this.sinceFeed += dt;
     if (this.feed !== null && this.sinceFeed >= FEED_SECONDS) {
@@ -485,12 +506,12 @@ export class OpenWorldTraffic {
   }
 
   /**
-   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's; null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
+   * Pool car `id`'s everyday body, `EVERYDAY_BODIES` dealt in turn, so four cars in a row have every resident's (`SERVICE_BODY` for the city's own); null for a patrol cruiser or a car outside the pool. By the id alone: a guest who takes the city over starts
    * the traffic again past more seats, and the cars he already has keep their bodies.
    */
   private everydayBody(id: number): CarStyleId | null {
     if (id < this.first || id >= this.first + this.total || (id >= this.patrolFrom && id < this.patrolEnd)) return null;
-    return EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
+    return id >= this.serviceFrom && id < this.patrolFrom ? SERVICE_BODY : EVERYDAY_BODIES[id % EVERYDAY_BODIES.length]!;
   }
 
   /** `everydayBody` as the `ensureCars` pick, made once: `step` makes no closure. */

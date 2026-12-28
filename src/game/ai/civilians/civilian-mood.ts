@@ -1,5 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
-import { dayOf } from "./civilian-clock.ts";
+import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import {
   AFRAID_FEAR,
   CAST_NAME_BASE,
@@ -15,7 +15,9 @@ import {
   SPECIES,
 } from "./civilian-constants.ts";
 import { CAST } from "./civilian-cast.ts";
+import { goesByBus } from "./society-bus.ts";
 import {
+  BUS_WORD,
   DRIVING_WORD,
   EVENT_CODE,
   KIND_WORDS,
@@ -34,6 +36,7 @@ import {
 } from "./civilian-names.ts";
 import { purposeNow } from "./civilian-leg.ts";
 import { isRunDown, type CityState } from "./civilian-state.ts";
+import { signLines } from "./feed-signs.ts";
 import { ageOf } from "./society-day.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
@@ -85,7 +88,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
-  const purpose = inCar ? `${DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
+  const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : DRIVING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
   const group = groupOf(state, resident);
   const idea = group === null || group.lead === resident || group.kind !== GROUP.friends ? "" : `, ${residentFirstName(state, group.lead)}'s idea`;
   // A fight holds the walk she was on: its place is not where she fights.
@@ -98,7 +101,7 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   return `${name}, ${age}${job} - ${purpose}${idea}${destination}, feeling ${mood}`;
 }
 
-function historyText(state: CityState, code: number, subject: number): string {
+export function historyText(state: CityState, code: number, subject: number): string {
   const place = () => placeName(state, subject);
   if (code >= VISIT_BASE) return `${PURPOSE_LOG_TEXT[code - VISIT_BASE]!} ${place()}`;
   switch (code) {
@@ -145,6 +148,7 @@ function historyText(state: CityState, code: number, subject: number): string {
     case EVENT_CODE.stayedAway: return `stayed away from work at ${place()}`;
     case EVENT_CODE.hungover: return "woke with a hangover";
     case EVENT_CODE.partedFight: return `broke up a fight outside ${place()}`;
+    case EVENT_CODE.keptAwake: return `was kept up by the party at ${place()}`;
     case EVENT_CODE.newFriend: return `made friends with ${packedNameText(subject)}`;
     case EVENT_CODE.stoodUp: return `waited at ${place()} for friends who never came`;
     case EVENT_CODE.wentWithout: return `gave up waiting for ${packedNameText(subject)}`;
@@ -214,6 +218,7 @@ export function buildingLines(state: CityState, place: number, tick: number): { 
   const lines: string[] = [KIND_WORDS[entry.kind]!];
   if (here.length > 0) lines.push(`${entry.kind === PLACE_KIND.home ? "lives here" : "works here"}: ${namesOf(state, here)}`);
   if (!(state.closedUntilTick[place]! <= tick)) lines.push("closed after a wreck");
+  lines.push(...signLines(state, place, tick, hourOfDay(tick, state.startHour)));
   visits.sort((first, second) => second.tick - first.tick);
   for (const visit of visits.slice(0, LISTED_VISITS)) lines.push(visit.text);
   return { title: entry.name, lines };

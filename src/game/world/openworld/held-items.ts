@@ -1,13 +1,17 @@
 /** What a hand holds, for a player and a resident alike: numbers only. A row's code is its place in `HELD_ITEMS`, which the wire carries: a new thing is one new row at the end. */
 
+/** The middle of a palm's skin as a body stands at rest (m): out from the middle line, and up: past the forearm's box, half way down the drawn hand. */
+export const PALM_OUT = 0.24;
+export const PALM_UP = 0.715;
+
 /** How a thing is carried: laid along the aim; standing upright in one hand; before the chest between both hands; hanging from the hand; at the ear; its shaft through the hand, down to the ground. */
 export type Carry = "aimed" | "upright" | "front" | "hanging" | "ear" | "pole";
 /** What using it does. */
-export type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
+type Use = "punch" | "fire" | "hook" | "sip" | "eat" | "call" | "sweep" | "none";
 /** The litter it is once nobody wants it. */
 export type LitterName = "cup" | "can" | "bottle" | "takeaway" | "paper";
 
-export type HeldItem = {
+type HeldItem = {
   /** What the HUD calls it. */
   readonly name: string;
   readonly hands: 1 | 2;
@@ -17,6 +21,8 @@ export type HeldItem = {
    * from the middle of the two palms.
    */
   readonly grip: readonly [out: number, up: number, ahead: number];
+  /** The radius (m) the hand is closed round where it holds it; 0: the hand stays as loose as an empty one. */
+  readonly round: number;
   /** Its own up axis in the hand's frame (unit), for what turns with the hand; what stands upright, hangs or is aimed is turned by the world. */
   readonly up: readonly [out: number, up: number, ahead: number];
   readonly use: Use;
@@ -32,27 +38,30 @@ export type HeldItem = {
 
 const TO_THUMB = [0, 0, 1] as const;
 const DOWN_THE_ARM = [0, -1, 0] as const;
+const UP_THE_ARM = [0, 1, 0] as const;
 /** What a weapon shares: its grip is at the wrist end of the palm, its barrel down the arm. */
-const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
+const WEAPON = { hands: 1, carry: "aimed", grip: [0, 0.075, 0], round: 0, up: DOWN_THE_ARM, uses: 0, useSeconds: 0, throwSpeed: 0, setDown: false, litter: null } as const;
 /** What a drink shares: it stands in the hand, thumb up. A sip is 0.3 s up, 0.5 s at the mouth and 0.4 s down (`raisedAt`). Tuned by feel. */
 const DRINK = { hands: 1, carry: "upright", up: TO_THUMB, use: "sip", useSeconds: 1.2, setDown: true } as const;
+/** A thing `round` m in radius lies against the palm, its middle that far out of it and a little toward the thumb, which then has it to lie on. */
+const against = (round: number) => ({ grip: [round, 0, 0.015], round }) as const;
 /** What fills both hands. */
-const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
+const LOAD = { hands: 2, carry: "front", grip: [0, -0.08, 0.02], round: 0, up: TO_THUMB, use: "none", uses: 0, useSeconds: 0, setDown: true, litter: null } as const;
 
-export const HELD_ITEMS = {
+const HELD_ITEMS = {
   none: { ...WEAPON, name: "Fists", use: "punch" },
   pistol: { ...WEAPON, name: "Pistol", use: "fire" },
   shotgun: { ...WEAPON, name: "Shotgun", use: "fire" },
   rifle: { ...WEAPON, name: "Rifle", use: "fire" },
   hook: { ...WEAPON, name: "Hook", use: "hook" },
-  cup: { ...DRINK, name: "Coffee", grip: [0.055, 0, 0], uses: 5, throwSpeed: 9, litter: "cup" },
-  can: { ...DRINK, name: "Can", grip: [0.052, 0, 0], uses: 5, throwSpeed: 11, litter: "can" },
-  bottle: { ...DRINK, name: "Bottle", grip: [0.05, 0, 0], uses: 6, throwSpeed: 12, litter: "bottle" },
-  glass: { ...DRINK, name: "Glass", grip: [0.055, 0, 0], uses: 5, throwSpeed: 10, litter: null },
-  takeaway: { ...DRINK, name: "Takeaway", grip: [0.06, 0, 0], use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
-  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.024, 0, 0], use: "call", throwSpeed: 11, setDown: true },
-  broom: { ...WEAPON, name: "Broom", carry: "pole", grip: [0.034, 0, 0], use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
-  litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", grip: [0.02, 0, 0], use: "none", throwSpeed: 6, setDown: true },
+  cup: { ...DRINK, name: "Cup", ...against(0.039), uses: 5, throwSpeed: 9, litter: "cup" },
+  can: { ...DRINK, name: "Can", ...against(0.034), uses: 5, throwSpeed: 11, litter: "can" },
+  bottle: { ...DRINK, name: "Bottle", ...against(0.031), uses: 6, throwSpeed: 12, litter: "bottle" },
+  glass: { ...DRINK, name: "Glass", ...against(0.038), uses: 5, throwSpeed: 10, litter: null },
+  takeaway: { ...DRINK, name: "Takeaway", ...against(0.046), use: "eat", uses: 6, throwSpeed: 8, litter: "takeaway" },
+  phone: { ...WEAPON, name: "Phone", carry: "ear", grip: [0.037, -0.01, 0], use: "call", throwSpeed: 11, setDown: true },
+  broom: { ...WEAPON, name: "Broom", carry: "pole", ...against(0.0175), up: TO_THUMB, use: "sweep", useSeconds: 1.2, throwSpeed: 7, setDown: true },
+  litterBag: { ...WEAPON, name: "Rubbish bag", carry: "hanging", ...against(0.0175), up: UP_THE_ARM, use: "none", throwSpeed: 6, setDown: true },
   litterBin: { ...LOAD, name: "Bin", throwSpeed: 8 },
   newsBox: { ...LOAD, name: "News box", throwSpeed: 5.5 },
 } as const satisfies Readonly<Record<string, HeldItem>>;
@@ -75,4 +84,15 @@ export function heldItem(id: number): HeldItem {
 /** Whether `id` is a weapon, bare fists too: what the weapon keys choose from. */
 export function isWeapon(id: number): boolean {
   return id <= HELD.hook;
+}
+
+/** Whether `id` is a thing that is taken to the mouth. */
+export function isTasted(id: number): boolean {
+  const { use } = heldItem(id);
+  return use === "sip" || use === "eat";
+}
+
+/** The thing a piece of litter `kind` is in the hand of whoever picks it up; `HELD.none` for one nobody picks up. */
+export function itemOfLitter(kind: LitterName): number {
+  return Math.max(HELD.none, ROWS.findIndex((item) => item.litter === kind));
 }

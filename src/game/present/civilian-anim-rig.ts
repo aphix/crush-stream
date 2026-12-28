@@ -9,6 +9,8 @@ export type PoseSink = {
   /** The seat tables (`dummy-seat.ts`) and where slot `slot`'s starts: a sink without them seats a stoop sitter as any other. */
   seatTables?: Float32Array;
   seatAt?(slot: number): number;
+  /** How much shorter (m) slot `slot`'s arms are than the rig's (`DummyMesh.armShort`). */
+  armShort?(slot: number): number;
 };
 
 const TORSO_PART = 0;
@@ -39,6 +41,8 @@ export const FOREARM_LENGTH = ELBOW_JOINT[3] - (FOREARM_PART.c[1] - FOREARM_PART
 
 /** The +x arm with a cup's rim at the lips (rad, an arm's channels) and how far the cup is tipped there, worked out from the body's own lengths: the cup against the palm, the hand below and beside the mouth, the fingers under the eyes. */
 export const SIP = { sweep: -0.212, swing: -0.808, twist: -0.484, elbow: -2.069, tilt: 0.6 } as const;
+/** What an arm shorter than the rig's turns further for the same rim at the same lips: rad for each metre it is shorter, solved for a woman's and a heavy man's (`DummyMesh.armShort`). */
+export const SIP_SHORT = { sweep: -1.3, swing: -4.1, twist: 0.9, elbow: 2.5 } as const;
 
 /** One limb standing: where its joints and its parts' centres are (m, as `People` poses them). */
 type LimbGeometry = {
@@ -190,7 +194,7 @@ function renderLeg(sink: PoseSink, slot: number, channels: Float64Array, side: n
   // A planted sole stays flat under a knee turned out.
   computed[0] = unplanted * channels[first + LEG.out]!;
   setAboutZ(footRotation, computed, 0);
-  computed[0] = channels[first + LEG.turnedOver]! + unplanted * POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!);
+  computed[0] = channels[first + LEG.turnedOver]! + unplanted * (channels[first + LEG.rolled]! + POSE_FOOT_FOLLOW * (channels[first + LEG.swing]! + channels[first + LEG.knee]!));
   setAboutX(step, computed, 0);
   footRotation.multiply(step);
   centre.copy(limb.footFromAnkle).applyQuaternion(footRotation).add(ankle);

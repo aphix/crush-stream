@@ -43,6 +43,7 @@ import { SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, StandSpot, standSpotAt } from "./society-seats.ts";
 import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
+import { goesByBus, readBusStop } from "./society-bus.ts";
 import { VENUE, isCounterVenue, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
@@ -582,16 +583,18 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   if (leaveTick !== NEVER_TICK) {
     const leaveSeconds = leaveTick / DECISION_HZ;
     const parkSeconds = intAt(state, resident, RESIDENT_INT.driveParkTick) / DECISION_HZ;
+    const byBus = goesByBus(state, resident);
+    if (byBus && readBusStop(state, resident, seconds, leaveSeconds, parkSeconds, out)) return;
     const gotInSeconds = leaveSeconds - ACTIVITY_SECONDS.carIn;
     const gotOutSeconds = parkSeconds + ACTIVITY_SECONDS.carOut;
-    if (seconds >= gotInSeconds && seconds < leaveSeconds) {
+    if (!byBus && seconds >= gotInSeconds && seconds < leaveSeconds) {
       out.code = ACTIVITY.carIn;
       out.sinceSeconds = seconds - gotInSeconds;
       out.leftSeconds = leaveSeconds - seconds;
       return;
     }
     if (seconds >= leaveSeconds && seconds < parkSeconds) return;
-    if (seconds >= parkSeconds && seconds < gotOutSeconds) {
+    if (!byBus && seconds >= parkSeconds && seconds < gotOutSeconds) {
       out.code = ACTIVITY.carOut;
       out.sinceSeconds = seconds - parkSeconds;
       out.leftSeconds = gotOutSeconds - seconds;

@@ -150,7 +150,7 @@ const IN_PLACE: Placement = { across: 0, up: 0, width: 1, height: 1, depth: 1 };
 const homeHeightOf = (frontage: Frontage): number => buildingHeight(frontage.storeys, false);
 
 /** How high (m) a house's roof stands: the 14 m block's top and the per-building parapet lift the facade shader gives it, at the house's height. */
-function roofTopOf(frontage: Frontage): number {
+export function roofTopOf(frontage: Frontage): number {
   const face = drawnHalf(frontage.depth);
   const block = PREFABS[PREFAB.building].size[1];
   return ((block + roofLiftAt(frontage.x - detCos(frontage.yaw) * face, frontage.z + detSin(frontage.yaw) * face)) * homeHeightOf(frontage)) / block;

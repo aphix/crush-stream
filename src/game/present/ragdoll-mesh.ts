@@ -6,6 +6,8 @@ import { PERSON_SPRAY } from "../match/look-data.ts";
 import { BODY_REACH_M, BARE, blendsTorsoAndArm, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, ORBS_AT, PALETTE_AT, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHADES, SHAPE_WOMAN_ATTRIBUTE, skinPoint, WHISKERS } from "./dummy-rig.ts";
 import { dressRow } from "./dummy-dress.ts";
 import { BustSprings } from "./dummy-jiggle.ts";
+import { armShort, CLOSED_AT, closeHand, HOLDING, LEAN_OUT_AT, LEAN_UP_AT, palmRest } from "./hand-close.ts";
+import { heldItem } from "../world/openworld/held-items.ts";
 import { applyDolls } from "./dummy-shader.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { SEAT_TABLE_SIZE, seatTableOf } from "./dummy-seat.ts";
@@ -21,6 +23,8 @@ const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const MAX_ATLAS_SIDE = 2048;
 /** Floats per vertex in the kinds and bones attributes (`dummySkin`'s vec4s), and in a body shape other than the man's (`position`: 3). */
 const VEC4 = 4;
+/** A thing's axis leans in a hand no farther from the thumb's way than this share of it goes there (60 degrees). */
+const LEAST_TO_THUMB = 0.5;
 
 /** A pick's hit: the slot (-1: none), the world point and its distance along the ray (m). */
 type MeshHit = { slot: number; x: number; y: number; z: number; along: number };
@@ -316,6 +320,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     this.rows[at] = p.x - _o.x;
     this.rows[at + 1] = p.y - _o.y;
     this.rows[at + 2] = p.z - _o.z;
+    // A hand posed anew is open (`closeHand`).
+    this.rows[at + 3] = 0;
     this.rows[at + 4] = q.x;
     this.rows[at + 5] = q.y;
     this.rows[at + 6] = q.z;
@@ -356,6 +362,30 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     return out.copy(rest).applyQuaternion(_q.fromArray(this.rows, at + 4)).add(_o.fromArray(this.rows, at)).applyMatrix4(this.matrixWorld);
   }
 
+  /** The middle of the holding palm's skin of slot `s` as it stands at rest, into `out`; and how much shorter (m) that arm is than the rig's. */
+  palmRest(s: number, out: THREE.Vector3): void {
+    palmRest(this.flagsOf(s), out);
+  }
+
+  armShort(s: number): number {
+    return armShort(this.flagsOf(s));
+  }
+
+  /** The hand that holds things of slot `s`, as posed now, is closed round thing `id` (`HeldItem.round`), whose axis is the unit `axis` in the world, until it is posed again. */
+  closeHand(s: number, id: number, axis: THREE.Vector3): void {
+    const row = s * ROW_TEXELS;
+    _o.copy(axis).applyQuaternion(_q.fromArray(this.rows, (row + CLOSED_AT + 1) * 4).conjugate());
+    // An axis along the hand's own length or thickness has no lean: the hand closes round one it can close round.
+    const toThumb = Math.max(LEAST_TO_THUMB, Math.abs(_o.z)) * (_o.z < 0 ? -1 : 1);
+    const leanOut = _o.x / toThumb;
+    const leanUp = _o.y / toThumb;
+    // What a hand's breadth sees of a leaning round thing is an oval, this much longer than its radius.
+    this.rows[(row + CLOSED_AT) * 4 + 3] = heldItem(id).round * Math.sqrt(1 + leanOut * leanOut + leanUp * leanUp);
+    this.rows[(row + LEAN_OUT_AT) * 4 + 3] = leanOut;
+    this.rows[(row + LEAN_UP_AT) * 4 + 3] = leanUp;
+    this.dolls.needsUpdate = true;
+  }
+
   /** Vertex `i` of slot `s` as posed now (her bust's lag too) into `out`; false when the slot's build does not draw it. */
   posed(s: number, i: number, out: THREE.Vector3): boolean {
     const flags = this.flagsOf(s);
@@ -368,6 +398,8 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
     if (!isDrawn(kinds[i * VEC4 + 1]!, flags)) return false;
     const lag = (s * ROW_TEXELS + ORBS_AT) * 4;
     _o.set(shape[i * size]!, shape[i * size + 1]!, shape[i * size + 2]!);
+    const closed = this.rows[(s * ROW_TEXELS + CLOSED_AT) * 4 + 3]!;
+    if (closed > 0 && (bones[i * VEC4 + 2]! < 0.5 ? bones[i * VEC4]! : bones[i * VEC4 + 1]!) === HOLDING) closeHand(_o, flags, closed, this.rows[(s * ROW_TEXELS + LEAN_OUT_AT) * 4 + 3]!, this.rows[(s * ROW_TEXELS + LEAN_UP_AT) * 4 + 3]!);
     _o.addScaledVector(_lag.fromArray(this.rows, lag), kinds[i * VEC4 + 2]!).addScaledVector(_lag.fromArray(this.rows, lag + 4), kinds[i * VEC4 + 3]!);
     skinPoint(this.rows, s, bones[i * VEC4]!, bones[i * VEC4 + 1]!, bones[i * VEC4 + 2]!, _o, out);
     return true;

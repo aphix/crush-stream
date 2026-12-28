@@ -1,6 +1,7 @@
-import { RUN_STRIDES_PER_SECOND, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import { CHANNELS } from "./civilian-anim-channels.ts";
+import { readManner } from "./civilian-anim-manner.ts";
+import { readStride, STRIDE_LENGTH, STRIDE_PACE, strideQuery } from "./civilian-anim-walk.ts";
 import type { ActivityPose } from "./civilian-anim.ts";
 
 /** A snap in her pose (a clip begun or cut off, a stop or a start) is paid back over this long: the share of it left falls by 1/e every `SNAP_SECONDS`. */
@@ -20,12 +21,14 @@ export const TELEPORT = 2;
 export const MAX_TURN_RATE = 10;
 /** A whole turn (rad): the angle gap is wrapped inline (`wrapPi`'s floor form), as a double returned from a call that is not inlined is boxed on the heap. */
 const TWO_PI = Math.PI * 2;
-/** A runner's stride phase gains this much a second (rad) at most. */
-const RUN_RADIANS_PER_SECOND = 2 * Math.PI * RUN_STRIDES_PER_SECOND;
 /** She backs away, and her legs step backward, when she moves this near (as a cosine) to straight against her facing: over 120 degrees off it. A sidestep or a turn as she sets off walks forward. */
 const BACKING = -0.5;
-/** Added to a divisor that may be 0 (the pace, a gap): no branch on a double is wanted here, as a ternary that picks a double boxes it on the heap every call. */
+/** Added to a divisor that may be 0 (a gap): no branch on a double is wanted here, as a ternary that picks a double boxes it on the heap every call. */
 const STILL_SPEED = 1e-9;
+/** Past the edge of a step the tread under a foot falls away no faster than this (m/s): a leg comes down onto the next one, it does not drop. */
+const STEP_DOWN_RATE = 1.5;
+/** As she sits down on a step the tread comes up under a foot no faster than this (m/s): she may stop with one already reaching for the step below, and it comes back up onto hers. */
+const STEP_BACK_RATE = 2;
 /** The frame a civilian is taken to have last been posed in before she was ever: no frame is one before the next. */
 const NEVER_POSED = -(2 ** 30);
 
@@ -41,6 +44,8 @@ export class PoseSmoothing {
   private readonly lastMoving: Uint8Array;
   private readonly lastHeld: Uint8Array;
   private readonly lastStamp: Int32Array;
+  /** Per civilian the tread (m) her -x and +x foot last stood on. */
+  private readonly lastTreads: Float64Array;
   /** Each civilian's jumpiness (`TRAIT.neuroticism` of the look word she was last read with), kept so the hash is made again only when her look changes. */
   readonly nerve: Float64Array;
   private readonly nerveLook: Uint32Array;
@@ -68,6 +73,7 @@ export class PoseSmoothing {
     this.lastMoving = new Uint8Array(capacity);
     this.lastHeld = new Uint8Array(capacity);
     this.lastStamp = new Int32Array(capacity).fill(NEVER_POSED);
+    this.lastTreads = new Float64Array(capacity * 2);
     this.nerve = new Float64Array(capacity);
     this.nerveLook = new Uint32Array(capacity);
     this.brainX = new Float64Array(capacity);
@@ -100,7 +106,7 @@ export class PoseSmoothing {
 
   /**
    * Civilian `civilian`'s brain pose (`pose`'s x, z, yaw, speed and stride) becomes what is drawn: her spot a low-pass of the brain's (never over `MAX_LAG` behind, but for a jump it made), her speed the metres that
-   * drawn spot moved a second, her stride phase on by those metres (at the stride length that pace takes, as the foot cops'; back by them when she backs away), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
+   * drawn spot moved a second, her stride phase on by those metres (at the stride length she takes at that pace, `readStride`; back by them when she backs away), her facing turned at a limited rate, `pose.turnLeft` what is left of the turn. The first drawn frame, or a jump past `TELEPORT`, copies the brain's.
    * On a stoop's steps she sets off only as she comes to face her way: gliding backwards up them as she turns round took her feet through the next riser. Not on the flat, where the law's suspects are marked `onSpur` too.
    */
   walk(civilian: number, pose: ActivityPose): void {
@@ -138,7 +144,10 @@ export class PoseSmoothing {
     const speed = this.drawnSpeed[civilian]!;
     const faces = this.drawnYaw[civilian]!;
     const way = stepX * Math.sin(faces) + stepZ * Math.cos(faces) < BACKING * metres ? -1 : 1;
-    this.drawnPhase[civilian]! += way * metres * Math.min(STRIDE_RADIANS_PER_METRE, RUN_RADIANS_PER_SECOND / (speed + STILL_SPEED));
+    strideQuery[STRIDE_PACE] = speed;
+    readManner(pose);
+    readStride();
+    this.drawnPhase[civilian]! += (way * metres * TWO_PI) / strideQuery[STRIDE_LENGTH]!;
     const reach = MAX_TURN_RATE * this.frameSeconds;
     const away = off - TWO_PI * Math.floor((off + Math.PI) / TWO_PI);
     const turned = Math.max(-reach, Math.min(reach, away * this.yawShare));
@@ -149,6 +158,21 @@ export class PoseSmoothing {
     pose.yaw = this.drawnYaw[civilian]!;
     pose.speed = speed;
     pose.stride = this.drawnPhase[civilian]!;
+  }
+
+  /** The lowest tread (m) each foot of civilian `civilian` can be on this frame, into `treads`, and after them the highest, for one who sits down; `keepTreads` hands back what they stood on. */
+  limitTreads(civilian: number, sitsDown: boolean, treads: Float64Array): void {
+    if (((this.stamp - this.lastStamp[civilian]!) | 0) !== 1) return;
+    for (let side = 0; side < 2; side++) {
+      const last = this.lastTreads[civilian * 2 + side]!;
+      treads[side] = Math.max(0, last - STEP_DOWN_RATE * this.frameSeconds);
+      if (sitsDown) treads[side + 2] = last + STEP_BACK_RATE * this.frameSeconds;
+    }
+  }
+
+  keepTreads(civilian: number, treads: Float64Array): void {
+    this.lastTreads[civilian * 2] = treads[0]!;
+    this.lastTreads[civilian * 2 + 1] = treads[1]!;
   }
 
   /** Civilian `civilian`'s channels (target pose, in place) become what is drawn: the target plus what is left of the last snap. `moving`: 1 when she walks; `held`: what is in her hand. */

@@ -117,6 +117,8 @@ export type Fit = {
   neckWeight: Float32Array;
   /** The lowest y (m) of the rest arm: its fingertip, from which the wrist is `HAND_LENGTH` up. */
   fingertipY: number;
+  /** Where the +x hand's fingers begin to bend (m): how far out their middle line is, and how high. */
+  knuckle: readonly [out: number, up: number];
 };
 
 /**

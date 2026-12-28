@@ -27,8 +27,9 @@ export const SEAT_KEYS = {
   flyDown: "PageDown",
 };
 
-/** The hook's keys (`KeyboardEvent.code`s): retract (held) and cut every cable; fire is the weapon's fire. No scene key may be one of them (`engine-keys.test.ts`). */
+/** The hook's keys (`KeyboardEvent.code`s): call off the first end he holds, retract (held) and cut every cable; fire is the weapon's fire. No scene key may be one of them (`engine-keys.test.ts`). */
 export const TETHER_KEYS = {
+  letGo: "KeyG",
   retract: "BracketRight",
   cut: "Delete",
 };

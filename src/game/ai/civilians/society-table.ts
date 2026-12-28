@@ -32,6 +32,8 @@ import { moodOf } from "./civilian-mood.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { MOOD } from "./civilian-names.ts";
 import type { CityState } from "./civilian-state.ts";
+import { placeCalls } from "./feed-signs.ts";
+import { SIGN_CALL } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
 import { ageOf } from "./society-day.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
@@ -173,8 +175,11 @@ function nearestDweller(state: CityState, resident: number, current: number, tic
   return best;
 }
 
-function neighbourDoor(state: CityState, resident: number, current: number, tick: number): number {
-  const neighbour = nearestDweller(state, resident, current, tick, (_, place) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH);
+/** The door of the nearest neighbour at home: one whose sign draws `call` before the others (a baby's banner a chat, a party a row). */
+function neighbourDoor(state: CityState, resident: number, current: number, tick: number, call: number): number {
+  const isNear = (_: number, place: number) => state.index.kindOf[place] === PLACE_KIND.home && place !== current && distanceBetween(state, current, place) <= NEIGHBOUR_REACH;
+  const called = nearestDweller(state, resident, current, tick, (other, place) => isNear(other, place) && placeCalls(state, place, call, tick));
+  const neighbour = called !== -1 ? called : nearestDweller(state, resident, current, tick, isNear);
   state.scratchPartner = neighbour;
   return neighbour === -1 ? NO_PLACE : intAt(state, neighbour, RESIDENT_INT.place);
 }
@@ -228,7 +233,7 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
     case TARGET.ownDoor:
       return intAt(state, resident, RESIDENT_INT.home);
     case TARGET.neighbour:
-      return neighbourDoor(state, resident, current, tick);
+      return neighbourDoor(state, resident, current, tick, row.purpose === PURPOSE.argue ? SIGN_CALL.anger : SIGN_CALL.visit);
     case TARGET.shopDoor: {
       const shop = nearestOpenVenue(state, VENUE.shop, current, tick, hour);
       return shop !== NO_PLACE ? shop : nearestOpenVenue(state, VENUE.supermarket, current, tick, hour);
@@ -252,7 +257,7 @@ function applies(state: CityState, resident: number, row: InteractionRow, jobs: 
   if (row.moods === ANY_MOOD ? mood === MOOD.afraid : ((row.moods >> mood) & 1) === 0) return false;
   if (!isHourIn(hour, row.hours[0], row.hours[1])) return false;
   if (row.from === FROM.home && current !== intAt(state, resident, RESIDENT_INT.home)) return false;
-  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || tick - intAt(state, resident, RESIDENT_INT.arriveTick) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
+  if (row.from === FROM.work && (current !== intAt(state, resident, RESIDENT_INT.work) || (state.weighing?.dwelt ?? tick - intAt(state, resident, RESIDENT_INT.arriveTick)) < SHIFT_DWELL_MINUTES * TICKS_PER_GAME_MINUTE)) return false;
   return row.need === -1 || state.scratchNeeds[row.need]! >= row.needLevel;
 }
 
@@ -273,6 +278,7 @@ export function considerInteractions(state: CityState, resident: number, current
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     const hours = state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
     const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
+    state.weighing?.options.push({ purpose: row.purpose, place, row: at, score: utility });
     if (utility <= best) continue;
     best = utility;
     state.chosenRow = at;

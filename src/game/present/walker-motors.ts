@@ -1,3 +1,4 @@
+import type { ImpulseJoint, World } from "@dimforge/rapier3d-simd";
 import { GAIT } from "./walker-gait.ts";
 
 /** `RawJointAxis` of the angular axes. */
@@ -15,16 +16,16 @@ const SHOULDER_R = 3;
 const ELBOW_R = 4;
 export const HIP_L = 5;
 const KNEE_L = 6;
-export const HIP_R = 7;
+const HIP_R = 7;
 const KNEE_R = 8;
 const ANKLE_L = 9;
 const ANKLE_R = 10;
 
 /** The hips must swing far past the thrown dummy's limits to walk and to kneel: thigh swing (rad) forward and back, and the thigh roll's inward and outward range. */
-export const HIP_FORWARD = -1.75;
-export const HIP_BACK = 0.8;
-export const ROLL_IN = 0.2;
-export const ROLL_OUT = 0.5;
+const HIP_FORWARD = -1.75;
+const HIP_BACK = 0.8;
+const ROLL_IN = 0.2;
+const ROLL_OUT = 0.5;
 
 /** Motors may never be set to zero stiffness and zero damping (the solver locks the axis): the weakest setting. */
 export const MOTOR_FLOOR = 1;
@@ -105,3 +106,12 @@ export const MOTORS: readonly MotorRow[] = [
   neck(ANG[1], GAIT.NECK_TURN),
   neck(ANG[2], -1),
 ];
+
+/** A dummy's `joints` as a person's on his feet: hips wide enough for a stride and a crouch, every limb motor of `MOTORS` by force. Lasts till the joints are built afresh (`joinUp`). */
+export function limber(world: World, joints: readonly ImpulseJoint[]): void {
+  const raw = world.impulseJoints.raw;
+  for (const hip of [HIP_L, HIP_R]) raw.jointSetLimits(joints[hip]!.handle, ANG[0], HIP_FORWARD, HIP_BACK);
+  raw.jointSetLimits(joints[HIP_L]!.handle, ANG[2], -ROLL_OUT, ROLL_IN);
+  raw.jointSetLimits(joints[HIP_R]!.handle, ANG[2], -ROLL_IN, ROLL_OUT);
+  for (const row of MOTORS) raw.jointConfigureMotorModel(joints[row.joint]!.handle, row.axis, FORCE_BASED);
+}

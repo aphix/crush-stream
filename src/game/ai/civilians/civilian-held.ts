@@ -1,4 +1,4 @@
-import { HELD, heldItem } from "../../world/openworld/held-items.ts";
+import { HELD, heldItem, isTasted } from "../../world/openworld/held-items.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { NEED, NO_SEAT, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -28,9 +28,9 @@ export function heldOf(state: CityState, resident: number, tick: number): number
 }
 
 /** How far through a sip or a bite of `held` he is at crowd second `seconds` (`CrowdPoses.use`); 0 between them. */
-export function useOf(held: number, resident: number, seconds: number): number {
-  const { use, useSeconds } = heldItem(held);
-  if (use !== "sip" && use !== "eat") return 0;
+export function tastingOf(held: number, resident: number, seconds: number): number {
+  if (!isTasted(held)) return 0;
+  const { useSeconds } = heldItem(held);
   const share = (resident * SPREAD_STEP) % 1;
   const every = USE_EVERY_S + USE_SPREAD_S * share;
   const into = (seconds + share * every) % every;

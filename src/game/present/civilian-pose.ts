@@ -22,6 +22,7 @@ const pose: ActivityPose = {
   hasPartner: false,
   bearing: 0,
   variant: 0,
+  marks: 0,
   nerve: 0,
   onSpur: false,
   stoops: null,
@@ -57,6 +58,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.stride = poses.stride[civilian]!;
   pose.speed = poses.speed[civilian]!;
   pose.onSpur = poses.onSpur[civilian] === 1;
+  pose.variant = poses.look[civilian]!;
+  pose.marks = poses.marks[civilian]!;
   smoothing.walk(civilian, pose);
   pose.stoops = stoops;
   pose.activity = poses.activity[civilian]!;
@@ -67,7 +70,6 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.floor = poses.floorY[civilian]! - pose.y;
   pose.held = poses.held[civilian]!;
   pose.use = poses.use[civilian]!;
-  pose.variant = poses.look[civilian]!;
   smoothing.refreshNerve(poses.look, civilian);
   pose.nerve = smoothing.nerve[civilian]!;
   pose.gazed = gaze !== null;

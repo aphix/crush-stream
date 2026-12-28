@@ -1,9 +1,10 @@
 import { FACE_HEIGHT_M, HASH16, KIND_LIFE, PULSE_CAPACITY, hash16 } from "../civilian-gaze-constants.ts";
 import { STIMULUS } from "../civilian-gaze.ts";
+import { AskLog, type ThoughtNow } from "./ask-log.ts";
 import { NEEDLE_WEIGHTS, type FromNeedle, type ToNeedle } from "./minds-protocol.ts";
 import { MindsWorld, hourKey, readGroup, readResident } from "./minds-read.ts";
-import { Situation, fitsSituation, pickFallback, situationQuery, situationTools } from "./thought-situation.ts";
-import { THOUGHT, Thought, VERDICT, readCall, thoughtAloud, thoughtLine } from "./thought-tools.ts";
+import { Situation, fitsSituation, pickFallback, situationChoices, situationQuery, situationTools } from "./thought-situation.ts";
+import { THOUGHT, Thought, VERDICT, VERDICT_WORDS, readCall, thoughtAloud, thoughtLine } from "./thought-tools.ts";
 
 /** The Needle worker as the Minds talk to it (a `Worker`; a test hands in a stand-in that counts). Its maker returns null where none can start. */
 export type NeedleWorker = {
@@ -66,13 +67,18 @@ export class CrowdMinds {
   readonly thoughtPurpose: Int16Array;
   /** What became of the model's answers, by `VERDICT`. */
   readonly verdicts = new Int32Array(Object.keys(VERDICT).length);
+  /** Each ask once it is settled, for the debug view. */
+  readonly log = new AskLog();
+  /** Per resident, 1 when her thought is the model's own. */
+  private readonly thoughtOwn: Uint8Array;
   /** Per resident, bumped by every thought she is given: an answer asked over an older thought is not taken. */
   private readonly thoughtStamp: Uint32Array;
   private readonly createWorker: () => NeedleWorker | null;
   private on = false;
   private worker: NeedleWorker | null = null;
   private ready = false;
-  private broken = false;
+  /** Why the model is off for the session; null while it is not. */
+  private failure: string | null = null;
   private seconds = 0;
   private backoffUntil = 0;
   private scanAcc = 0;
@@ -81,6 +87,7 @@ export class CrowdMinds {
   private readonly queued = new Ask();
   private readonly sit = new Situation();
   private readonly pick = new Thought();
+  private readonly rulesPick = new Thought();
   private readonly world: MindsWorld;
   /** Looks scheduled for a group: when each turns (s on the Minds' clock, `NOT_SCHEDULED` none) and at what. */
   private readonly attendAt: Float64Array;
@@ -102,6 +109,7 @@ export class CrowdMinds {
     this.thoughtTool = new Uint8Array(capacity);
     this.thoughtArg = new Uint8Array(capacity);
     this.thoughtPurpose = new Int16Array(capacity);
+    this.thoughtOwn = new Uint8Array(capacity);
     this.attendAt = new Float64Array(capacity).fill(NOT_SCHEDULED);
     this.attendPoint = new Float32Array(capacity * 3);
     this.thoughtStamp = new Uint32Array(capacity);
@@ -124,7 +132,7 @@ export class CrowdMinds {
     if (this.thoughtHour[resident] !== hour) {
       readResident(this.sit, this.world, state, poses, resident);
       pickFallback(this.sit, this.pick);
-      this.keep(resident, hour, this.pick, this.sit.purpose);
+      this.keep(resident, hour, this.pick, this.sit.purpose, 0);
       this.attendFor(resident, this.pick, this.sit);
       if (this.on) this.ask(hour);
     }
@@ -134,6 +142,30 @@ export class CrowdMinds {
   /** Resident `resident`'s thought this hour (`lookAt`) as she says it to somebody, null when it is not one she would say. */
   aloud(resident: number): string | null {
     return this.lookAt(resident) === null ? null : thoughtAloud(this.thoughtTool[resident]!, this.thoughtArg[resident]!);
+  }
+
+  /** Asks sent to the model so far. */
+  get asked(): number {
+    return this.nextId - 1;
+  }
+
+  /** Resident `resident`'s thought this hour and whose it is; null when she has had none, which this does not change (`lookAt` does). */
+  thoughtNow(resident: number): ThoughtNow | null {
+    if (this.thoughtHour[resident] !== hourKey(this.world.tick)) return null;
+    const text = thoughtLine(this.thoughtTool[resident]!, this.thoughtArg[resident]!, this.thoughtPurpose[resident]!);
+    const inFlight = this.flight.hour !== NO_HOUR && this.flight.sit.resident === resident;
+    const waiting = this.worker !== null && this.queued.hour !== NO_HOUR && this.queued.sit.resident === resident;
+    return { text, by: this.thoughtOwn[resident] === 1 ? "needle" : inFlight || waiting ? "thinking" : "rules" };
+  }
+
+  /** Whether the model can answer, and if not why, in the debug view's words; null while the setting is off. */
+  status(): string | null {
+    if (!this.on) return null;
+    if (this.failure !== null) return `failed: ${this.failure}`;
+    if (this.seconds < this.backoffUntil) return `resting ${Math.ceil(this.backoffUntil - this.seconds)} s: an answer took over ${ASK_BUDGET_S} s`;
+    if (this.worker === null) return "on, loads at its first question";
+    if (!this.ready) return "loading the model";
+    return this.flight.hour === NO_HOUR ? "ready" : "ready, thinking";
   }
 
   /** One frame: the scheduled looks whose time has come turn, a call over its budget ends the worker, and the gaze's table is read for new pulses at `SCAN_HZ`. Allocates nothing unless a pulse is new. */
@@ -147,11 +179,13 @@ export class CrowdMinds {
     this.scanPulses();
   }
 
-  private keep(resident: number, hour: number, thought: Thought, purpose: number): void {
+  /** `own`: 1 for a thought of the model's, 0 for the rules'. */
+  private keep(resident: number, hour: number, thought: Thought, purpose: number, own: number): void {
     this.thoughtHour[resident] = hour;
     this.thoughtTool[resident] = thought.tool;
     this.thoughtArg[resident] = thought.arg;
     this.thoughtPurpose[resident] = purpose;
+    this.thoughtOwn[resident] = own;
     this.thoughtStamp[resident]!++;
   }
 
@@ -170,7 +204,7 @@ export class CrowdMinds {
   }
 
   private send(): void {
-    if (this.broken || this.queued.hour === NO_HOUR || this.flight.hour !== NO_HOUR || this.seconds < this.backoffUntil) return;
+    if (this.failure !== null || this.queued.hour === NO_HOUR || this.flight.hour !== NO_HOUR || this.seconds < this.backoffUntil) return;
     if (this.worker === null) this.startWorker();
     if (!this.ready || this.worker === null) return;
     this.flight.copyFrom(this.queued);
@@ -203,12 +237,13 @@ export class CrowdMinds {
   /** The worker could not load or run the model: the fallback answers for the rest of the session, said once in the console. */
   private fail(message: string): void {
     console.error("Crush Stream Minds: Needle is off for this session", message);
-    this.broken = true;
+    // A worker whose script did not load says so with no message at all.
+    this.failure = message ? message.split("\n", 1)[0]! : "its worker did not start";
     this.endWorker();
   }
 
   private timeOut(): void {
-    this.verdicts[VERDICT.late]!++;
+    this.settle(null, VERDICT.late);
     this.endWorker();
     this.backoffUntil = this.seconds + SLOW_BACKOFF_S;
   }
@@ -235,13 +270,36 @@ export class CrowdMinds {
   /** The model's answer for the ask in flight: kept when it names a thought tool with a closed argument that fits the moment asked about, and her thought is still the one it was asked over (a group's may have replaced it since); else the fallback stands. */
   private take(text: string): void {
     const ask = this.flight;
+    const resident = ask.sit.resident;
     let verdict = readCall(text, this.pick);
     if (verdict === VERDICT.taken && !fitsSituation(ask.sit, this.pick)) verdict = VERDICT.absent;
-    this.verdicts[verdict]!++;
-    const resident = ask.sit.resident;
-    if (verdict !== VERDICT.taken || this.thoughtStamp[resident] !== ask.stamp) return;
-    this.keep(resident, ask.hour, this.pick, ask.sit.purpose);
+    if (verdict === VERDICT.taken && this.thoughtStamp[resident] !== ask.stamp) verdict = VERDICT.overtaken;
+    this.settle(text, verdict);
+    if (verdict !== VERDICT.taken) return;
+    this.keep(resident, ask.hour, this.pick, ask.sit.purpose, 1);
     this.attendFor(resident, this.pick, ask.sit);
+  }
+
+  /** Counts and files the ask in flight: `answer` is the model's words (null: none in time), its pick in `pick` where the verdict says one was read. The rest is worked out again from the situation the ask kept. */
+  private settle(answer: string | null, verdict: number): void {
+    this.verdicts[verdict]!++;
+    const { sit, started } = this.flight;
+    const { pick, rulesPick } = this;
+    pickFallback(sit, rulesPick);
+    const isRead = verdict === VERDICT.taken || verdict === VERDICT.absent || verdict === VERDICT.overtaken;
+    this.log.add({
+      kind: "thought",
+      resident: sit.resident,
+      who: sit.who,
+      query: situationQuery(sit),
+      choices: situationChoices(sit),
+      answer,
+      pick: isRead ? thoughtLine(pick.tool, pick.arg, sit.purpose) : null,
+      rules: thoughtLine(rulesPick.tool, rulesPick.arg, sit.purpose),
+      became: VERDICT_WORDS[verdict]!,
+      differs: verdict === VERDICT.taken && (pick.tool !== rulesPick.tool || pick.arg !== rulesPick.arg),
+      seconds: this.seconds - started,
+    });
   }
 
   /** A group's thought: each member keeps it for the hour and turns in her own time, to the pulse for a look, to the next of them for a remark. */
@@ -249,7 +307,7 @@ export class CrowdMinds {
     const members = this.members;
     for (let rank = 0; rank < count; rank++) {
       const resident = members[rank]!;
-      this.keep(resident, hour, thought, -1);
+      this.keep(resident, hour, thought, -1, 0);
       if (thought.tool === THOUGHT.ignore) continue;
       const toward = thought.tool === THOUGHT.look_at ? -1 : members[(rank + 1) % count]!;
       this.schedule(resident, rank, toward, sit);

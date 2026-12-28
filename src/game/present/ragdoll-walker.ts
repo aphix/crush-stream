@@ -3,6 +3,9 @@ import type { Rapier } from "../kernel/rapier.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 import { GRAVITY } from "../kernel/constants.ts";
 import { NO_FLOOR } from "../world/ground.ts";
+import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
+import { SIP_SHORT } from "./civilian-anim-rig.ts";
+import { raisedAt } from "./hand-grips.ts";
 import { type Doll, PARTS, TOTAL_MASS } from "./ragdoll-body.ts";
 import { joinUp } from "./ragdoll-joints.ts";
 import { chooseRoute, GETUP_ROUTES, type GetUpRoute, smooth, STAGE, stageAt, standingBearing } from "./walker-getup.ts";
@@ -10,7 +13,7 @@ import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { WalkFloor } from "./walker-floor.ts";
 import { Locomotion, WALK_SPEED } from "./walker-locomotion.ts";
-import { ANG, FORCE_BASED, GETUP_GIMBAL, HIP_BACK, HIP_FORWARD, HIP_L, HIP_R, HOLD, LIN, MOTOR_FLOOR, MOTORS, ROLL_IN, ROLL_OUT, STAND_GIMBAL } from "./walker-motors.ts";
+import { ANG, FORCE_BASED, GETUP_GIMBAL, HOLD, limber, LIN, MOTOR_FLOOR, MOTORS, STAND_GIMBAL } from "./walker-motors.ts";
 import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } from "./walker-math.ts";
 
 /**
@@ -24,7 +27,7 @@ import { leanedQuaternion, nlerp, pitchedQuaternion, spinBetween, uprightness } 
  * he stands and he walks on.
  */
 
-/** A limp limb keeps this share of its stiffness, so a fallen body is not a puddle. */
+/** At no strength a limb keeps this share of its stiffness: a stumble weakens him, it does not unstring him. */
 const LIMP_LIMB_SHARE = 0.08;
 
 /** A frame's change in his speed (m/s) beyond what walking and gravity make is a hit; the strength it costs grows over this span. */
@@ -36,20 +39,14 @@ const RECOVER_SECONDS = 0.6;
 /** A punch's length (s), and how much stronger (times) his two punching arm motors are for it. */
 const PUNCH_SECONDS = 0.45;
 const PUNCH_STRENGTH = 4;
-/** A gun held out toward its target: his right shoulder and elbow targets (rad) are the thrown punch's, held. A better arm pose replaces `heldArm` and these. */
-const HELD_ARM = -1.45;
-const HELD_ELBOW = -0.1;
-/** A cup held level ahead of him (rad): the same arm's targets. Tuned by eye. */
-const CUP_ARM = -0.25;
-const CUP_ELBOW = -1.4;
-/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, by twice the arcsine of each part of their turn, and aimed past it by the arm's own weight on its motors and by what they are still behind when a sip ends. */
-const SIP_ARM = -0.93;
-const SIP_TURN = -0.73;
-const SIP_ROLL = 0.11;
-const SIP_ELBOW = -2.18;
-/** A bin or news box gripped before his chest in both hands (rad): both arms' targets, spread by as much as takes the palms to its sides. Tuned by eye. */
-const LOAD_ARM = -0.5;
-const LOAD_ELBOW = -1;
+/** How his right arm holds what is in that hand, by how it is carried (`Carry`): its shoulder's and elbow's targets (rad): a gun held out toward its target (the thrown punch's, held), a cup level ahead of him, a phone at his ear, a broom's shaft before him; a bin's are both arms', which grip it before his chest. What hangs from the hand leaves the arm to the gait. Tuned by eye. */
+const HOLD_ARM = { aimed: [-1.45, -0.1], upright: [-0.25, -1.4], front: [-0.5, -1], ear: [-0.75, -2.35], pole: [-0.45, -0.95], hanging: null } as const satisfies Record<Carry, readonly [number, number] | null>;
+/** Its rim at his lips: `SIP` (`civilian-anim-rig.ts`) as this body's joints are driven, aimed past it by the arm's own weight on its motors: solved on the standing body, the elbow clear of its limit. */
+const SIP_ARM = -1.1;
+const SIP_TURN = -0.88;
+const SIP_ROLL = 0.31;
+const SIP_ELBOW = -1.98;
+/** Both arms spread by this much (rad) to take the palms to a load's sides. Tuned by eye. */
 const LOAD_SPREAD = 0.12;
 /** The balance fades as he tips: full up to this tilt cosine (18°) and gone at the other (50°). */
 const BALANCE_FULL = 0.95;
@@ -150,12 +147,11 @@ export class Walker {
   private framesOnFoot = 0;
   /** Seconds since his punch began; at or past `PUNCH_SECONDS` he is not punching. */
   private punchFor = PUNCH_SECONDS;
-  /** A gun is in his hand: his right arm is held out (`heldArm`). Set each frame by whoever decides his weapon. */
-  private gunHeld = false;
-  /** How he holds a cup (`OnFootCoffee.grip`): 0 none, 1 in his hand, 2 at his lips. Set each frame. */
-  private cup = 0;
-  /** Both his hands are on a load. Set each frame. */
-  private loaded = false;
+  /** How much shorter (m) his arms are than the rig's (`DummyMesh.armShort`): the pool says so when he is stood up. */
+  armShort = 0;
+  /** What is in his hands (`HELD`), and how near his mouth it is (0 to 1). Set each frame by whoever decides it (`holds`). */
+  private held: number = HELD.none;
+  private raised = 0;
   private forcing = false;
   private readonly reference = new Float64Array(4);
   private readonly next = new Float64Array(4);
@@ -190,6 +186,12 @@ export class Walker {
     return this.state === "stand" ? this.loco.yaw : this.yaw;
   }
 
+  /** `facing` into `out`, for who asks every frame: handed back by a call it is boxed. */
+  facesInto(out: { yaw: number }): void {
+    if (this.state === "stand") out.yaw = this.loco.yaw;
+    else out.yaw = this.yaw;
+  }
+
   /** Take over `doll` (standing, facing `yaw`) in `world`: hang its torso off a frame, widen its hips for a stride and set every motor. */
   attach(rapier: Rapier, world: World, doll: Doll, yaw: number): void {
     this.rapier = rapier;
@@ -197,24 +199,21 @@ export class Walker {
     this.doll = doll;
     doll.driven = true;
     const raw = world.impulseJoints.raw;
-    for (const hip of [HIP_L, HIP_R]) raw.jointSetLimits(doll.joints[hip]!.handle, ANG[0], HIP_FORWARD, HIP_BACK);
-    raw.jointSetLimits(doll.joints[HIP_L]!.handle, ANG[2], -ROLL_OUT, ROLL_IN);
-    raw.jointSetLimits(doll.joints[HIP_R]!.handle, ANG[2], -ROLL_IN, ROLL_OUT);
+    doll.fall.end();
+    limber(world, doll.joints);
     this.anchor = world.createRigidBody(rapier.RigidBodyDesc.kinematicVelocityBased());
     this.gimbal = world.createImpulseJoint(rapier.JointData.generic(ZERO, ZERO, GIMBAL_AXIS, NO_LOCKED_AXES), this.anchor, doll.bodies[0]!, true);
     for (const axis of [...ANG, ...LIN]) raw.jointConfigureMotorModel(this.gimbal.handle, axis, FORCE_BASED);
     this.feet.attach(rapier, world, doll.bodies);
     this.ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
-    for (const row of MOTORS) raw.jointConfigureMotorModel(doll.joints[row.joint]!.handle, row.axis, FORCE_BASED);
     this.heading = yaw;
     pitchedQuaternion(this.reference, yaw, 0);
     this.setAnchor(this.reference);
     this.enterStand(doll, yaw);
     this.strength = 1;
     this.punchFor = PUNCH_SECONDS;
-    this.gunHeld = false;
-    this.cup = 0;
-    this.loaded = false;
+    this.held = HELD.none;
+    this.raised = 0;
     this.downFor = this.getUpFor = this.stageFor = this.asking = 0;
     this.sinceStruck = Infinity;
   }
@@ -230,6 +229,7 @@ export class Walker {
     doll.joints = joinUp(this.rapier!, this.world!, doll.bodies);
     doll.driven = false;
     doll.loose = false;
+    doll.fall.end();
     this.forcing = false;
     this.doll = this.world = this.rapier = this.anchor = this.gimbal = null;
   }
@@ -239,8 +239,9 @@ export class Walker {
     this.asking = ASK_HOLD;
   }
 
-  /** Go limp, a ragdoll: a fall, or a blow. */
-  drop(): void {
+  /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
+  drop(cold = false): void {
+    if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
     this.strength = 0;
     this.downFor = 0;
@@ -255,24 +256,20 @@ export class Walker {
     return true;
   }
 
-  /** Whether a gun is in his hand this frame: his right arm is held out toward the target. */
-  holdGun(held: boolean): void {
-    this.gunHeld = held;
+  /** What is in his hands this frame (`HELD`), and how far through a use of it he is (`CrowdPoses.use`): his arms hold it. */
+  holds(id: number, use: number): void {
+    this.held = id;
+    this.raised = isTasted(id) ? raisedAt(use) : 0;
   }
 
-  /** Whether both his hands are on a load this frame. */
-  holdLoad(held: boolean): void {
-    this.loaded = held;
+  /** His arms' targets for what he holds, null while they are the gait's. */
+  private get hold(): readonly [number, number] | null {
+    return this.held === HELD.none ? null : HOLD_ARM[heldItem(this.held).carry];
   }
 
-  /** How he holds a cup this frame (`cup`). */
-  holdCup(grip: number): void {
-    this.cup = grip;
-  }
-
-  /** A car struck him (`RagdollSystem.knockWalker` has launched the bodies): he goes limp, and is not struck again for a moment. */
-  struck(): void {
-    this.drop();
+  /** A car struck him (`RagdollSystem.knockWalker` has launched the bodies), or a blow landed (on his head: `cold`): he goes limp, and is not struck again for a moment. */
+  struck(cold = false): void {
+    this.drop(cold);
     this.sinceStruck = 0;
   }
 
@@ -370,6 +367,7 @@ export class Walker {
 
   /** Funnel into a route by how he lies, facing the way his head points: the frame starts from his torso as it is. */
   private beginGetUp(doll: Doll): void {
+    doll.fall.end();
     this.state = "getUp";
     this.route = chooseRoute(doll.cur, 3);
     this.stage = 0;
@@ -445,27 +443,23 @@ export class Walker {
     this.gait.rates[GAIT.ELBOW_R] = 0;
   }
 
-  /** The arms' targets over the gait's (the right arm's turn and both arms' roll are not the gait's: 0 empty-handed) while a load, a gun or a cup is held (a gun: the punch's thrown pose); a punch in flight takes them over (`punchArm`). Their rates are zeroed so the motors do not lead a target that jumps. */
+  /** The arms' targets over the gait's (the right arm's turn and both arms' roll are not the gait's: 0 empty-handed) while something is held; a punch in flight takes them over (`punchArm`). Their rates are zeroed so the motors do not lead a target that jumps. */
   private heldArm(): void {
     const targets = this.gait.targets;
     targets[GAIT.ARM_TURN_R] = targets[GAIT.ARM_ROLL_L] = targets[GAIT.ARM_ROLL_R] = 0;
-    if (!this.gunHeld && this.cup === 0 && !this.loaded) return;
-    if (this.loaded) {
+    const { hold, raised } = this;
+    if (hold === null) return;
+    targets[GAIT.ARM_R] = hold[0] + raised * (SIP_ARM + this.armShort * SIP_SHORT.swing - hold[0]);
+    targets[GAIT.ELBOW_R] = hold[1] + raised * (SIP_ELBOW + this.armShort * SIP_SHORT.elbow - hold[1]);
+    targets[GAIT.ARM_TURN_R] = raised * (SIP_TURN + this.armShort * SIP_SHORT.sweep);
+    targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
+    if (heldItem(this.held).hands === 2) {
       targets[GAIT.ARM_ROLL_L] = -LOAD_SPREAD;
       targets[GAIT.ARM_ROLL_R] = LOAD_SPREAD;
-      targets[GAIT.ARM_L] = targets[GAIT.ARM_R] = LOAD_ARM;
-      targets[GAIT.ELBOW_L] = targets[GAIT.ELBOW_R] = LOAD_ELBOW;
+      targets[GAIT.ARM_L] = hold[0];
+      targets[GAIT.ELBOW_L] = hold[1];
       this.gait.rates[GAIT.ARM_L] = 0;
       this.gait.rates[GAIT.ELBOW_L] = 0;
-    } else if (this.gunHeld) {
-      targets[GAIT.ARM_R] = HELD_ARM;
-      targets[GAIT.ELBOW_R] = HELD_ELBOW;
-    } else {
-      const raised = Math.max(0, this.cup - 1);
-      targets[GAIT.ARM_R] = CUP_ARM + raised * (SIP_ARM - CUP_ARM);
-      targets[GAIT.ELBOW_R] = CUP_ELBOW + raised * (SIP_ELBOW - CUP_ELBOW);
-      targets[GAIT.ARM_TURN_R] = raised * SIP_TURN;
-      targets[GAIT.ARM_ROLL_R] = raised * SIP_ROLL;
     }
     this.gait.rates[GAIT.ARM_R] = 0;
     this.gait.rates[GAIT.ELBOW_R] = 0;
@@ -650,21 +644,30 @@ export class Walker {
     for (let i = 0; i < LIN.length; i++) raw.jointConfigureMotorPosition(handle, LIN[i]!, 0, Math.max(MOTOR_FLOOR, HOLD.stiffness * hold), Math.max(MOTOR_FLOOR, HOLD.damping * hold));
   }
 
-  /** Every limb motor: the gait's targets on his feet, the stage's pose in the get-up, each at the strength he has. */
+  /** Every limb motor: the gait's targets on his feet, the stage's pose in the get-up, each at the strength he has; going down, `Fall`'s. */
   private driveMotors(dt: number): void {
+    const doll = this.doll!;
+    if (this.state === "down") {
+      if (!doll.fall.active) return;
+      const under = this.floor.under(doll.cur[0]!, doll.cur[2]!);
+      doll.fall.drive(this.world!, doll, dt, doll.cur[1]! - (under === NO_FLOOR ? this.floor.level : under));
+      return;
+    }
     const raw = this.world!.impulseJoints.raw;
-    const joints = this.doll!.joints;
+    const joints = doll.joints;
     const walking = this.state === "stand";
     if (this.state === "getUp") this.poseFromStage();
     const targets = this.state === "getUp" ? this.stagePose : this.gait.targets;
-    const limb = this.state === "down" ? LIMP_LIMB_SHARE : LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
+    const limb = LIMP_LIMB_SHARE + (1 - LIMP_LIMB_SHARE) * this.strength;
     const grip = this.state === "getUp" ? this.stageValues[STAGE.GRIP]! : 1;
+    const holding = this.hold !== null;
+    const { carry, hands } = heldItem(this.held);
     for (let i = 0; i < MOTORS.length; i++) {
       const row = MOTORS[i]!;
       const target = row.target < 0 ? 0 : targets[row.target]!;
-      const rightDriven = (this.punchFor < PUNCH_SECONDS || this.gunHeld || this.cup > 0 || this.loaded) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
-      const bothDriven = (this.cup > 0 || this.loaded) && row.target >= GAIT.ARM_TURN_R;
-      const armDriven = walking && (rightDriven || bothDriven || (this.loaded && (row.target === GAIT.ARM_L || row.target === GAIT.ELBOW_L)));
+      const rightDriven = (this.punchFor < PUNCH_SECONDS || holding) && (row.target === GAIT.ARM_R || row.target === GAIT.ELBOW_R);
+      const bothDriven = holding && carry !== "aimed" && row.target >= GAIT.ARM_TURN_R;
+      const armDriven = walking && (rightDriven || bothDriven || (hands === 2 && (row.target === GAIT.ARM_L || row.target === GAIT.ELBOW_L)));
       const share = (row.arm ? limb * grip : limb) * (armDriven ? PUNCH_STRENGTH : 1);
       const stiffness = walking ? row.walkStiffness : row.stiffness;
       const damping = walking ? row.walkDamping : row.damping;

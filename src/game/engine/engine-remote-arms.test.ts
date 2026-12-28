@@ -6,7 +6,7 @@ import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { activeGround } from "../world/ground.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { OpenWorldPlayers } from "./openworld-players.ts";
-import { BODY_KIND, makeBodyFrame, SHOT_COUNT_MASK, shotsOfArms, weaponOfArms } from "../net/body-codec.ts";
+import { BODY_KIND, makeBodyFrame, SHOT_COUNT_MASK, heldOfArms, shotsOfArms } from "../net/body-codec.ts";
 
 const LINK = "#scene=openworld&seed=beef";
 const SETTLE_S = 3;
@@ -142,7 +142,7 @@ describe("given the host on foot in the real engine, the frame he writes for his
     const own = rig.engine["ownCar"]();
     for (let at = 0; at < frame.count; at++) {
       if (frame.kind[at] !== BODY_KIND.player || frame.id[at] !== own) continue;
-      return { weapon: weaponOfArms(frame.arms[at]!), shots: shotsOfArms(frame.arms[at]!), far: new THREE.Vector3().fromArray(frame.armsFar, 3 * at) };
+      return { weapon: heldOfArms(frame.arms[at]!), shots: shotsOfArms(frame.arms[at]!), far: new THREE.Vector3().fromArray(frame.armsFar, 3 * at) };
     }
     throw new Error("the host's own record is not in the frame he writes");
   }
@@ -168,7 +168,7 @@ describe("given the host on foot in the real engine, the frame he writes for his
     otherHolds(PISTOL_SLOT);
     rig.run(ARM_SETTLE_S);
     const hand = new THREE.Vector3();
-    expect(rig.engine["bodyHand"](OTHER_CAR, hand, new THREE.Vector3()), "control: a body carries him").toBe(true);
+    expect(rig.engine["bodyHand"](OTHER_CAR, PISTOL_SLOT, hand, new THREE.Vector3()), "control: a body carries him").toBe(true);
     const mesh = rig.engine["remoteGuns"]["meshes"][OTHER_CAR];
     expect(mesh?.visible, "his gun is drawn").toBe(true);
     const e = mesh!.matrix.elements;

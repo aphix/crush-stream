@@ -7,6 +7,7 @@ import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, JOB_
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
+import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -15,7 +16,7 @@ import { isCrossingBetween } from "./society-crossing.ts";
 import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, ticksToSpot } from "./society-cues.ts";
 import { ageOf, befriend, noteMoment } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
-import { holdWalk, isDwelling, isFreePerson, isInFight, letGo, nearestPlaceTo } from "./society-reactions.ts";
+import { holdWalk, isDwelling, isFreePerson, isInFight, letGo } from "./society-reactions.ts";
 import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What a silly act needs within reach: nothing, or one of the street's things. */
@@ -30,7 +31,7 @@ const ANTICS: readonly Antic[] = [
   { act: ACTIVITY.dance, code: EVENT_CODE.climbedCar, near: NEAR.car, seconds: 10, drunk: 0, loud: true, walks: false },
   { act: ACTIVITY.hugPost, code: EVENT_CODE.huggedPost, near: NEAR.post, seconds: 9, drunk: 0.3, loud: false, walks: false },
   { act: ACTIVITY.wearBin, code: EVENT_CODE.woreBin, near: NEAR.bin, seconds: 10, drunk: 0, loud: false, walks: false },
-  { act: ACTIVITY.asleep, code: EVENT_CODE.sleptOnBench, near: NEAR.bench, seconds: 70, drunk: 0.5, loud: false, walks: false },
+  { act: ACTIVITY.asleep, code: EVENT_CODE.sleptOnBench, near: NEAR.bench, seconds: 70, drunk: 0.35, loud: false, walks: false },
   { act: ACTIVITY.howl, code: EVENT_CODE.howled, near: NEAR.nothing, seconds: 7, drunk: 0, loud: true, walks: false },
 ];
 
@@ -208,7 +209,7 @@ export function runAntic(state: CityState, resident: number, tick: number): void
   startAct(state, resident, antic.act, tick, until);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;
   writeSpot(state, resident);
-  noteMoment(state, resident, antic.code, nearestPlaceTo(state, x, z, NO_PLACE), tick);
+  noteMoment(state, resident, antic.code, nearestPlaceTo(state.index, x, z, NO_PLACE), tick);
   showFriends(state, resident, x, z, tick);
   if (antic.loud) wakeNeighbours(state, resident, x, z, tick);
 }

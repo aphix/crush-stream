@@ -111,9 +111,9 @@ function shotsOf(place: AmbientPlace, hour: number, seconds: number): { mix: Ste
 }
 
 /** The bed at steady state for `seconds`: loops, wind low-pass, one-shots, then the indoors low-pass and gain; `fired` is how many one-shots the schedule started. */
-export function renderBed(place: AmbientPlace, hour: number, speed: number, indoors: boolean, seconds: number, cheer = 0): Stereo & { fired: number } {
+export function renderBed(place: AmbientPlace, hour: number, speed: number, indoors: boolean, seconds: number, cheer = 0, party = 0): Stereo & { fired: number } {
   const levels = new Float32Array(LEVEL_COUNT);
-  bedLevels(place, hour, speed, indoors, cheer, levels);
+  bedLevels(place, hour, speed, indoors, cheer, levels, false, party);
   const mix = layersOf(levels, seconds);
   const shots = shotsOf(place, hour, seconds);
   addInto(mix, shots.mix);

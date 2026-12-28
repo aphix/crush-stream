@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Zap } from "lucide-react";
+import { Car, ChevronsUp, CircleParking, DoorOpen, Footprints, Hand, OctagonX, Repeat, Target, Undo2, Zap } from "lucide-react";
 import type { HudProps } from "@/components/hud";
 import { Button } from "@/components/ui/button";
 import { PedalStrip } from "@/components/touch-strip";
@@ -121,11 +121,14 @@ function BoostHold({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolean 
 function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; tether?: ReactNode }) {
   if (foot === null) return null;
   const label = foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
+  const { arms, thing } = foot;
+  const fire = thing?.use ?? "Fire";
+  const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
   return (
     <div className="flex flex-col items-center gap-2">
       {foot.arms !== null ? (
         <div className="relative">
-          <PadButton engine={engine} button={PAD_BUTTON.rt} name="fire" label="Fire (hold)" caption="Fire" showCaption className={className}>
+          <PadButton engine={engine} button={PAD_BUTTON.rt} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
             <Target />
           </PadButton>
           {/* Out of the column's flow: it comes and goes, and no other button may move under a thumb. */}
@@ -143,11 +146,18 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
           <PadButton engine={engine} button={PAD_BUTTON.rb} name="weapon" label="Next weapon" caption="Weapon" showCaption className={className}>
             <Repeat />
           </PadButton>
-          {tether}
+          <div className={beside}>
+            {thing !== null || (arms !== null && arms.slot > 0) ? (
+              <PadButton engine={engine} button={PAD_BUTTON.lt} name="let-go" label={thing === null ? "Let go (tap)" : `Set down the ${thing.name.toLowerCase()} (tap)`} caption="Let go" showCaption className={className}>
+                <Undo2 />
+              </PadButton>
+            ) : null}
+            {tether}
+          </div>
         </div>
       ) : null}
       <div className="relative">
-        {foot.arms === null ? tether : null}
+        {arms === null ? <div className={beside}>{tether}</div> : null}
         <Button
           variant="ghost"
           aria-label={label}

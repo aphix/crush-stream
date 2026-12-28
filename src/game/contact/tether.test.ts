@@ -85,6 +85,34 @@ function stateOf(cars: readonly DeformableCar[]): number[] {
   return cars.flatMap((c) => [...c.group.position.toArray(), ...c.group.quaternion.toArray(), ...c.velocity.toArray(), ...c.angular.toArray()]);
 }
 
+describe("given two cars with a cable between them that has never been tight", () => {
+  it("when the first drives off, then the second counts as towed only once the cable has pulled, and still does with it slack again (a city car on a slack cable rolled through its red light)", () => {
+    const s = stage([[0, 0, EAST, 0, 0], [8, 0, EAST, 0, 0]]);
+    const slot = tieCars(s, 0, 1);
+    const towed = (car: number): boolean => s.set.pullsCar(car);
+    const lead = new THREE.Vector3();
+    run(s, 1);
+    expect(towed(0), "both at rest").toBe(false);
+    s.cars[1]!.velocity.set(-3, 0, 0);
+    run(s, 0.5);
+    expect(towed(0), "coming closer, the cable slack").toBe(false);
+    s.cars[1]!.velocity.set(6, 0, 0);
+    run(s, 1);
+    expect(towed(0), "the cable has pulled").toBe(true);
+    expect(s.set.leadsCar(0, s.cars, lead), "the one behind is led from the front").toBe(true);
+    expect(lead.distanceTo(s.cars[1]!.group.position), "by the other's end of the cable (m from its middle)").toBeLessThan(1.5);
+    expect(s.set.leadsCar(1, s.cars, lead), "the one ahead has its load behind it").toBe(false);
+    s.cars[1]!.velocity.set(0, 0, 0);
+    s.cars[0]!.velocity.set(2, 0, 0);
+    run(s, 1);
+    expect(span(s, slot), "control: slack again (m)").toBeLessThan(8);
+    expect(towed(0), "slack again").toBe(true);
+    s.set.release(slot);
+    tieCars(s, 0, 1);
+    expect(towed(0), "a new cable in its slot").toBe(false);
+  });
+});
+
 describe("given a car running away from a world anchor 10 m behind it at 12 m/s", () => {
   const stretchOf = (tethered: boolean, speed = 12): { worst: number; reach: number } => {
     const s = stage([[10, 0, EAST, speed, 0]]);

@@ -55,6 +55,7 @@ export class AmbientBed {
   private speed = 0;
   private indoors = false;
   private cabin = false;
+  private party = 0;
   /** The slow-time rate the sources play at (`slowRate`), and the one last sent to them. */
   private rate = 1;
   private sentRate = 1;
@@ -93,13 +94,14 @@ export class AmbientBed {
     return this.waiting;
   }
 
-  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s, the listener's own through the air) opens the wind, `indoors` (a room or a tunnel) muffles it all, `cabin` (inside a car) dulls the wind. */
-  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cabin = false): void {
+  /** Where the listener is: the place and the hour (0-24) pick the mix, `speed` (m/s, the listener's own through the air) opens the wind, `indoors` (a room or a tunnel) muffles it all, `cabin` (inside a car) dulls the wind, `party` (0..1) is how near a party's music is. */
+  set(place: AmbientPlace, hour: number, speed: number, indoors: boolean, cabin = false, party = 0): void {
     this.place = place;
     this.hour = hour;
     this.speed = speed;
     this.indoors = indoors;
     this.cabin = cabin;
+    this.party = party;
   }
 
   /** A crowd roars: `amount` (0..1) is added to the cheer, which swells the crowd layers and fades over a few seconds. */
@@ -112,7 +114,7 @@ export class AmbientBed {
     if (this.place !== this.loaded) this.loadPlace();
     const step = Math.min(dt, MAX_STEP_S);
     this.rate = slowRate(rate);
-    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin);
+    bedLevels(this.place, this.hour, this.speed, this.indoors, this.cheerLevel, this.target, this.cabin, this.party);
     const glide = this.primed ? 1 - Math.exp(-step / LEVEL_TAU_S) : 1;
     this.primed = true;
     for (let i = 0; i < LEVEL_COUNT; i++) this.level[i] = this.level[i]! + (this.target[i]! - this.level[i]!) * glide;

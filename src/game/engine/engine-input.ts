@@ -25,6 +25,7 @@ import { boostPadButton, gameKey } from "../vehicle/drive-input.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
 import { SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
+import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
 import { PAD_BUTTON, type TouchPad } from "../vehicle/gamepad.ts";
 import { FOOT_RESET_HOLD, ResetHold } from "../hud/reset-hold.ts";
@@ -119,6 +120,16 @@ export abstract class EngineInput extends EngineRigs {
   toggleTrackDebug(): void {
     this.showTrackDebug = !this.showTrackDebug;
     this.race.setTrackDebug(this.showTrackDebug);
+    this.emitHud();
+  }
+
+  toggleThoughts(): void {
+    this.showThoughts = !this.showThoughts;
+    this.emitHud();
+  }
+
+  toggleSociety(): void {
+    this.showSociety = !this.showSociety;
     this.emitHud();
   }
 
@@ -730,6 +741,12 @@ export abstract class EngineInput extends EngineRigs {
       case "trackDebug":
         if (this.showTrackDebug !== D.showTrackDebug) this.toggleTrackDebug();
         break;
+      case "thoughts":
+        if (this.showThoughts !== D.showThoughts) this.toggleThoughts();
+        break;
+      case "society":
+        if (this.showSociety !== D.showSociety) this.toggleSociety();
+        break;
       default:
         this.setKnob(id, D[id]);
         break;
@@ -988,8 +1005,9 @@ export abstract class EngineInput extends EngineRigs {
     return !this.race.fullUi;
   }
 
-  /** The tether's cut key (retract is read held, in `pollInput`): true when `e` was it, kept from the browser. */
+  /** The tether's cut key, and its let-go key while a first end is held (retract is read held, in `pollInput`): true when `e` was it, kept from the browser. */
   private tetherKey(e: KeyboardEvent): boolean {
+    if (e.code === TETHER_KEYS.letGo) return this.tether.letGo();
     if (e.code !== TETHER_KEYS.cut) return false;
     this.tether.cut();
     e.preventDefault();
@@ -1032,7 +1050,8 @@ export abstract class EngineInput extends EngineRigs {
     this.minigames.sampleBoost(this.seat.intent.boost, (pad.pressed & BOOST_PAD_MASK) !== 0, this.elapsedWall + wallDt);
     this.stepReset(this.race.active && (!this.onFoot.active || this.onFoot.resetsToCar), (pad.held & (1 << PAD_BUTTON.down)) !== 0, wallDt, (pad.pressed & (1 << PAD_BUTTON.down)) !== 0);
     if ((pad.pressed & (1 << PAD_BUTTON.left)) !== 0) this.tether.cut();
-    const hit = pad.pressed;
+    const letsGo = this.onFoot.lettingGo(pad.pressed) && this.tether.letGo();
+    const hit = letsGo ? pad.pressed & ~LET_GO_BUTTONS : pad.pressed;
     if (hit === 0) return;
     if (this.onFoot.padPress(hit)) {
       this.emitHud();

@@ -245,11 +245,16 @@ const KIT_PIECES: Partial<Record<PrefabId, () => Piece[]>> = {
   [PREFAB.plaza]: () => monumentPieces(plazaBricks()),
 };
 
-/** A street kit piece as one part on the plain material. */
-export function streetKitParts(id: PrefabId, mats: PrefabMaterials): PrefabPart[] {
+/** What a street kit piece is made of, its origin at its foot's middle. */
+export function streetKitPieces(id: PrefabId): Piece[] {
   const draw = KIT_PIECES[id];
   if (draw === undefined) throw new Error(`${id} is no street kit piece`);
-  const parts: PrefabPart[] = [{ geometry: painted(draw()), material: mats.plain, shared: false }];
+  return draw();
+}
+
+/** A street kit piece as one part on the plain material. */
+export function streetKitParts(id: PrefabId, mats: PrefabMaterials): PrefabPart[] {
+  const parts: PrefabPart[] = [{ geometry: painted(streetKitPieces(id)), material: mats.plain, shared: false }];
   if (id === PREFAB.bikeRack) parts.push(spokePart());
   return parts;
 }

@@ -5,9 +5,11 @@ import { decideResident } from "./civilian-plan.ts";
 import type { CityState } from "./civilian-state.ts";
 import { buildAnswer, type TickAnswer } from "./civilian-wire.ts";
 import { runAntic } from "./society-antics.ts";
+import { keepNeighboursUp } from "./society-awake.ts";
 import { CUE, setCue } from "./society-cues.ts";
 import { runGameDay } from "./society-day.ts";
 import { EVENINGS } from "./society-evenings.ts";
+import { tipBins, handsDue } from "./society-litter.ts";
 import { runBarCue } from "./society-nightlife.ts";
 import { expireWanted, walkOn } from "./society-reactions.ts";
 
@@ -25,6 +27,7 @@ function decideDue(state: CityState, tick: number): void {
   for (let resident = 0; resident < state.capacity; resident++) {
     const base = resident * RESIDENT_INT_STRIDE;
     if (state.ints[base + RESIDENT_INT.asideTick] === tick && state.ints[base + RESIDENT_INT.pathCount]! > 0) walkOn(state, resident, tick);
+    if (state.ints[base + RESIDENT_INT.handTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) handsDue(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.cueTick] === tick && state.ints[base + RESIDENT_INT.alive] === 1) runCue(state, resident, tick);
     if (state.ints[base + RESIDENT_INT.alive] === 1 && state.ints[base + RESIDENT_INT.nextDecisionTick]! <= tick) decideResident(state, resident, tick, EVENINGS);
   }
@@ -41,8 +44,10 @@ function stepTick(state: CityState, tick: number): void {
     reopenClosedPlaces(state, tick);
     expireWanted(state, tick);
     broadcastStatic(state, tick);
+    keepNeighboursUp(state, tick);
     if (tick > 0 && isDayTick(tick, state.startHour)) runGameDay(state, tick);
   }
+  tipBins(state, tick);
   decideDue(state, tick);
   completeEvents(state, tick);
   state.nextTick = tick + 1;

@@ -132,28 +132,31 @@ export const RESIDENT_INT = {
   plasterUntilTick: 76,
   /** The tick someone parts a fight she is in (NEVER_TICK: nobody does). */
   fightPartedTick: 77,
+  // CityServices: the tick of her walk she is done with what she carries (NEVER_TICK: nothing) or bends for litter, and what: its `LITTER` kind plus one, or -1 less the piece's slot.
+  handTick: 78,
+  handWhat: 79,
   /** NightLife. The people she likes, one to a slot (`society-friends.ts`): who, times `BOND_STEP`, plus how much (1 to `BOND_MOST`); -1: a free slot. */
-  friend0: 78,
-  friend1: 79,
-  friend2: 80,
-  friend3: 81,
+  friend0: 80,
+  friend1: 81,
+  friend2: 82,
+  friend3: 83,
   /** The group she is out with (`society-groups.ts`): who leads it (-1: none), a `GROUP`, the place they meet at, the one they are off to or at, and the tick they set out together (once she is in none: when she was last out, or asked). */
-  groupLead: 82,
-  groupKind: 83,
-  groupMeet: 84,
-  groupPlace: 85,
-  groupTick: 86,
+  groupLead: 84,
+  groupKind: 85,
+  groupMeet: 86,
+  groupPlace: 87,
+  groupTick: 88,
   /** What she will do part way through this leg or stay (a `CUE`, `society-nightlife.ts`) and the tick of it (NEVER_TICK: nothing). */
-  cueTick: 87,
-  cue: 88,
+  cueTick: 89,
+  cue: 90,
   /** What she does for a while on top of the leg or stay she is on (an `ACTIVITY`, 0: nothing), from and until which tick; in the street, held there by `asideTick`, the spot (cm) and the way she faces (`WALKER_BEARING_STEPS` of a turn). */
-  act: 89,
-  actTick: 90,
-  actUntilTick: 91,
-  actX: 92,
-  actZ: 93,
-  actBearing: 94,
-  history: 95,
+  act: 91,
+  actTick: 92,
+  actUntilTick: 93,
+  actX: 94,
+  actZ: 95,
+  actBearing: 96,
+  history: 97,
 } as const;
 /** A row is a whole number of 64-byte cache lines (16 ints), so the hot fields at its start share one. */
 const ROW_ALIGN_INTS = 16;
@@ -414,7 +417,7 @@ export const HOUR_WEIGHTS = [
 export const CLOSED_HOURS_WEIGHT = 0.1;
 
 /** Salts of the draw streams (`residentDraws`): one per kind of choice, so adding a draw to one never moves another. */
-export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, group: 50, nightlife: 51, antics: 52 } as const;
+export const STREAM = { create: 1, day: 2, decision: 3, arrival: 4, birth: 5, clock: 6, week: 7, block: 8, seat: 9, crime: 10, fight: 11, trait: 12, alarm: 13, cross: 14, household: 15, punch: 16, brawl: 17, truant: 18, litter: 40, group: 50, nightlife: 51, antics: 52 } as const;
 /** Odd multipliers that scramble (seed, resident, salt, index) into a mulberry32 seed. */
 export const MIX_RESIDENT = 0x9e3779b9;
 export const MIX_SALT = 0x85ebca6b;

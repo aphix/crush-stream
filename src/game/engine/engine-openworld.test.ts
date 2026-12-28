@@ -1172,7 +1172,7 @@ describe("given a client hearing the host's ambulance through its event log", ()
     const world = knocked();
     expect(world.harness.director.ambulanceState(), "state").toBe(0);
     expect(world.harness.director.ambulanceCar(), "car").toBe(-1);
-    expect(Array.from(world.harness.director["medics"]!.poses.shown), "medics drawn").toEqual([0, 0]);
+    expect(Array.from(world.harness.director["medics"]!.poses.shown), "medics drawn").toEqual([0, 0, 0]);
   });
 
   it("when the host's log says its ambulance is on its way, then the client reads that state and car, and the medics are not out yet", () => {
@@ -1190,11 +1190,11 @@ describe("given a client hearing the host's ambulance through its event log", ()
     heardStage(world, CALLED_CAR, AMBULANCE.coming);
     heardStage(world, CALLED_CAR, AMBULANCE.loading);
     const poses = world.harness.director["medics"]!.poses;
-    expect(Array.from(poses.shown), "medics drawn").toEqual([1, 1]);
+    expect(Array.from(poses.shown), "medics drawn").toEqual([1, 1, 0]);
     expect((poses.x[0]! + poses.x[1]!) / 2, "x they kneel round").toBeCloseTo(lay.x, 4);
     expect((poses.z[0]! + poses.z[1]!) / 2, "z they kneel round").toBeCloseTo(lay.z, 4);
     heardStage(world, CALLED_CAR, AMBULANCE.idle);
-    expect(Array.from(poses.shown), "medics drawn after it left").toEqual([0, 0]);
+    expect(Array.from(poses.shown), "medics drawn after it left").toEqual([0, 0, 0]);
     expect(world.harness.director.ambulanceCar(), "car after it left").toBe(-1);
   });
 

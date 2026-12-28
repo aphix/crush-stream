@@ -2,7 +2,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { clamp } from "../../kernel/scalar.ts";
 import { HEADING_COUNT, HEADING_DX, HEADING_DZ, laneLength, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { laneOfSpot, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
-import { CRUISE_SPEED, LEFT_TURN_SPEED, PARK_SPEED, PARK_SWING, RIGHT_TURN_SPEED, ROUTE_POINTS, ROUTE_SIGNALS, TURN_PENALTY, TURN_STEPS } from "./traffic-constants.ts";
+import { CRUISE_SPEED, LEFT_TURN_SPEED, NOSE_OVERHANG, PARK_SPEED, PARK_SWING, RIGHT_TURN_SPEED, ROUTE_POINTS, ROUTE_SIGNALS, STOP_MARGIN, TURN_PENALTY, TURN_STEPS } from "./traffic-constants.ts";
 import { phaseOfApproach } from "./traffic-lights.ts";
 
 /** Points of a swing between the lane and a space. */
@@ -39,6 +39,11 @@ export class TripRoute {
 
   get length(): number {
     return this.count === 0 ? 0 : this.arc[this.count - 1]!;
+  }
+
+  /** Where (arc, m) the centre of a car stops for signal `signal`: its nose short of the bar. */
+  stopArc(signal: number): number {
+    return this.barArc[signal]! - NOSE_OVERHANG - STOP_MARGIN;
   }
 
   clear(): void {
@@ -135,9 +140,9 @@ export class RoutePlanner {
 
   /**
    * Writes the route from a car at (x, z) heading `yaw` to space `toSpot` into `route`: from the car, back onto its lane's line `REJOIN_LEAD` m ahead, along the lanes and into the space, with no pull-out.
-   * False when the car is on no lane it faces along, or there is no way.
+   * False when the car is on no lane it faces along, or there is no way. `straightOn`: whatever the shortest way is, it crosses the next junction straight on.
    */
-  planFrom(route: TripRoute, x: number, z: number, yaw: number, toSpot: number): boolean {
+  planFrom(route: TripRoute, x: number, z: number, yaw: number, toSpot: number, straightOn = false): boolean {
     route.clear();
     this.route = route;
     const { network, spots } = this;
@@ -155,7 +160,16 @@ export class RoutePlanner {
     const heading = start % HEADING_COUNT;
     const rejoin = Math.min(along + REJOIN_LEAD, laneLength(network, heading) - network.boxHalf);
     const goal = laneOfSpot(spots, toSpot);
-    if (start === goal && spots.along[toSpot]! >= rejoin + PARK_SWING) {
+    if (straightOn) {
+      const beyond = network.neighbour[start]! * HEADING_COUNT + heading;
+      if (network.neighbour[beyond]! < 0) return false;
+      if (beyond === goal) {
+        this.chain[0] = goal;
+        this.chainCount = 1;
+      } else if (!this.search(beyond, goal)) return false;
+      this.chain.copyWithin(1, 0, this.chainCount++);
+      this.chain[0] = start;
+    } else if (start === goal && spots.along[toSpot]! >= rejoin + PARK_SWING) {
       this.chain[0] = start;
       this.chainCount = 1;
     } else if (!this.search(start, goal)) return false;

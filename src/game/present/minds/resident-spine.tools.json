@@ -960,6 +960,48 @@
     }
   },
   {
+    "name": "event_litterDown",
+    "description": "a player left something lying. Applied by ai/civilians/civilian-events.ts#applyLitter.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_litterUp",
+    "description": "a player picked something up. Applied by ai/civilians/civilian-events.ts#applyLitter.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_push",
     "description": "someone was shoved. Applied by ai/civilians/society-reactions.ts#applyPush.",
     "parameters": {
@@ -1002,8 +1044,92 @@
     }
   },
   {
+    "name": "event_serviceCar",
+    "description": "which car is the bus or the rubbish truck.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_serviceOut",
+    "description": "the bus or the rubbish truck came to grief. Applied by ai/civilians/society-outage.ts#applyServiceOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_spared",
     "description": "the hook took a suspect out of the police's hands.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_spotX",
+    "description": "where the litter is, west to east. Applied by ai/civilians/civilian-events.ts#queueEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_spotZ",
+    "description": "where the litter is, north to south. Applied by ai/civilians/civilian-events.ts#queueEvents.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1482,7 +1608,7 @@
   },
   {
     "name": "purpose_race",
-    "description": "a race down the street: races the others there down the street (ends at a door, on foot). Launched by ai/civilians/society-outings.ts#leadOn.",
+    "description": "a race down the street: races the others there down the street (ends standing outdoors, on foot). Launched by ai/civilians/society-outings.ts#callItANight.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1627,6 +1753,22 @@
   {
     "name": "purpose_stormOut",
     "description": "walking out of the job: walks out of a job she has had enough of (ends standing outdoors, on foot). Launched by ai/civilians/society-work.ts#walkOut.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_sweep",
+    "description": "sweeping the street: sweeps the streets, a job (ends standing outdoors, on foot). Launched by ai/civilians/civilian-plan.ts#sweepOn.",
     "parameters": {
       "type": "object",
       "properties": {
