@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
-import { FLAG, HOME_CAPACITY, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { FLAG, NEED, NO_PLACE, NO_SEAT, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ageOf, commitResident, markDirty, retractResident, type CityState } from "./civilian-state.ts";
 import { SIGN } from "./feed-shown.ts";
 import { raiseSign } from "./feed-signs.ts";
@@ -106,7 +106,7 @@ export function moveFamily(state: CityState, parent: number, home: number, day: 
   const comesAlong = (child: number): boolean => livesWith(state, child, parent) && ageOf(state, child, day) < ADULT_AGE && (alone || intAt(state, child, RESIDENT_INT.parent) === parent);
   let people = 1;
   for (let child = 0; child < state.capacity; child++) if (comesAlong(child)) people++;
-  if (state.occupants[home]! + people > HOME_CAPACITY) return false;
+  if (state.occupants[home]! + people > state.index.homeRoom[home]!) return false;
   for (let child = 0; child < state.capacity; child++) {
     if (!comesAlong(child)) continue;
     state.ints[child * RESIDENT_INT_STRIDE + RESIDENT_INT.parent] = parent;
@@ -126,7 +126,7 @@ export function foster(state: CityState, home: number, day: number): number {
     const place = intAt(state, other, RESIDENT_INT.home);
     if (place === home) return -1;
     const distance = hypot2(placeX[place]! - placeX[home]!, placeZ[place]! - placeZ[home]!);
-    if (distance >= bestDistance || state.occupants[place]! >= HOME_CAPACITY) continue;
+    if (distance >= bestDistance || state.occupants[place]! >= state.index.homeRoom[place]!) continue;
     bestDistance = distance;
     best = other;
   }

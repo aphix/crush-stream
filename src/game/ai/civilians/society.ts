@@ -20,7 +20,6 @@ import {
   FLAG,
   GENDER,
   GROWTH_HEADROOM,
-  HOME_CAPACITY,
   INITIAL_SPREAD_TICKS,
   JOB_AGE,
   LATERAL_MAX,
@@ -316,19 +315,22 @@ function giveStartingCriminals(state: CityState, firstGenerated: number, end: nu
   for (let id = firstGenerated; id < end; id++) startingCrime(state, id, ageOf(state, id, 0), residentDraws(state.seed, id, STREAM.crime, 0)());
 }
 
-/** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative. */
-const START_HOUSEHOLD = [0.25, 0.55, 0.75, 0.9, 1] as const;
+/** The chance a household begins with 1, 2, 3, 4 or 5 people, cumulative; a flat's has no more than it takes, so most who live alone or as two are there and the houses keep the families. */
+const START_HOUSEHOLD = [0.15, 0.4, 0.65, 0.85, 1] as const;
 
-/** The homes the city's first households take, in an order of the seed's own, and how many people each has: drawn sizes, larger only where the homes would run out. */
-function startingHouseholds(seed: number, homes: Int32Array, people: number): { home: number; size: number }[] {
-  const ranked = Array.from(homes, (home) => ({ home, rank: residentDraws(seed, home, STREAM.create, 4)() })).sort((first, second) => first.rank - second.rank || first.home - second.home);
+/** The seed moves a home's turn by up to this many turns either way. */
+const RANK_SHUFFLE = 25;
+
+/** The homes the city's first households take, near one another (`MapIndex.homesByRank`, stirred a little by the seed), and how many people each has: drawn sizes, larger only where the homes would run out. */
+function startingHouseholds(seed: number, homes: Int32Array, homeRoom: Uint8Array, people: number): { home: number; size: number }[] {
+  const ranked = Array.from(homes, (home, turn) => ({ home, rank: turn + residentDraws(seed, home, STREAM.create, 4)() * RANK_SHUFFLE })).sort((first, second) => first.rank - second.rank || first.home - second.home);
   const out: { home: number; size: number }[] = [];
   let left = people;
   for (let at = 0; at < ranked.length && left > 0; at++) {
     const { home } = ranked[at]!;
     const sizeDraw = residentDraws(seed, home, STREAM.create, 5)();
     const drawn = 1 + START_HOUSEHOLD.findIndex((chance) => sizeDraw < chance);
-    const size = Math.min(left, HOME_CAPACITY, Math.max(drawn, Math.ceil(left / (ranked.length - at))));
+    const size = Math.min(left, homeRoom[home]!, Math.max(drawn, Math.ceil(left / (ranked.length - at))));
     out.push({ home, size });
     left -= size;
   }
@@ -343,7 +345,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   const index = buildMapIndex(map);
   const cast = resolveCast(index);
   const castHomes = castHomesOf(cast);
-  const homes = index.homes.filter((home) => !castHomes.has(home));
+  const homes = index.homesByRank.filter((home) => !castHomes.has(home));
   const castPeople = cast.filter((resolved) => resolved.member.species === SPECIES.person).length;
   const generated = homes.length === 0 ? 0 : Math.max(0, playableResidents - castPeople);
   const capacity = cast.length + generated + Math.ceil(generated * GROWTH_HEADROOM) + MIN_SPARE_SLOTS;
@@ -354,7 +356,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   state.targetPopulation = castPeople + generated;
   createCastMembers(state);
   let id = cast.length;
-  for (const { home, size } of startingHouseholds(seed, homes, generated)) id = composeHousehold(state, id, home, size);
+  for (const { home, size } of startingHouseholds(seed, homes, index.homeRoom, generated)) id = composeHousehold(state, id, home, size);
   giveStartingJobs(state, cast.length, id);
   giveStartingCriminals(state, cast.length, id);
   layOldStones(state);

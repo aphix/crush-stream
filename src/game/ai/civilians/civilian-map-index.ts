@@ -1,6 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
-import { PLACE_KIND, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, MAX_JOBS, MIN_JOBS, NO_PLACE, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
+import { PLACE_KIND, SECTOR, type OpenWorldMap } from "../../world/openworld/walk-graph.ts";
+import { AREA_PER_JOB, BLOCK_COLUMNS, BLOCK_COUNT, BLOCK_ROWS, FLAT_CAPACITY, HOME_CAPACITY, MAX_JOBS, MIN_JOBS, NO_PLACE, NORTH_IS_LOW_Z, WORKPLACE_KINDS } from "./civilian-constants.ts";
 import { PRIVATE_PLACE_NAMES } from "./civilian-cast.ts";
 import { KIND_COUNT } from "./civilian-names.ts";
 
@@ -20,8 +20,12 @@ export type MapIndex = {
   placesOfBlock: readonly Int32Array[];
   /** Places of each kind with a door on the walk graph. */
   byKind: readonly Int32Array[];
-  /** The homes people live in: those with beds; every home on a map whose homes have none (a map with no interiors). */
+  /** The homes people live in: those with beds and the flats; every home on a map whose homes have no beds (a map with no interiors). */
   homes: Int32Array;
+  /** The same in the order they fill up: from the middle of the neighbourhood outward, a flat before a house `FLAT_PULL` times as near. */
+  homesByRank: Int32Array;
+  /** How many people each place in `homes` takes; 0 anywhere else. */
+  homeRoom: Uint8Array;
   workplaces: Int32Array;
   jobCapacity: Uint16Array;
   /** Bus stops at a portal of the map: a visitor who goes there leaves the neighbourhood. */
@@ -62,6 +66,9 @@ export function nearestPlaceTo(index: MapIndex, x: number, z: number, except: nu
   return best;
 }
 
+/** A flat counts as this many times nearer the middle than it is: the flats over the shops go first. */
+const FLAT_PULL = 3;
+
 export function buildMapIndex(map: OpenWorldMap): MapIndex {
   const placeCount = map.places.length;
   const placeX = new Float32Array(placeCount);
@@ -88,8 +95,13 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     jobCapacity[place] = employs ? Math.min(MAX_JOBS, Math.max(MIN_JOBS, Math.round((entry.width * entry.depth * entry.storeys) / AREA_PER_JOB))) : 0;
   }
   const portalNodes = new Set(map.portals);
-  const isHome = (place: number): boolean => kindOf[place] === PLACE_KIND.home && doorNode[place]! >= 0 && publicPlace[place] === 1;
-  const withBeds = listWhere(placeCount, (place) => isHome(place) && map.places[place]!.beds !== undefined);
+  const isHome = (place: number): boolean => kindOf[place] === PLACE_KIND.home && doorNode[place]! >= 0 && publicPlace[place] === 1 && map.places[place]!.sector !== SECTOR.shelter;
+  const isFlat = (place: number): boolean => map.places[place]!.host !== undefined;
+  const lettable = listWhere(placeCount, (place) => isHome(place) && (map.places[place]!.beds !== undefined || isFlat(place)));
+  const homes = lettable.length > 0 ? lettable : listWhere(placeCount, isHome);
+  const homeRoom = new Uint8Array(placeCount);
+  for (const home of homes) homeRoom[home] = isFlat(home) ? FLAT_CAPACITY : HOME_CAPACITY;
+  const away = (place: number): number => hypot2(placeX[place]!, placeZ[place]!) / (isFlat(place) ? FLAT_PULL : 1);
   return {
     placeCount,
     nodeCount: map.graph.nodeX.length,
@@ -100,8 +112,11 @@ export function buildMapIndex(map: OpenWorldMap): MapIndex {
     kindOf,
     blockOf,
     placesOfBlock: Array.from({ length: BLOCK_COUNT }, (_, block) => listWhere(placeCount, (place) => blockOf[place] === block)),
-    byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1)),
-    homes: withBeds.length > 0 ? withBeds : listWhere(placeCount, isHome),
+    // A trade in another's building is nobody's pick by its kind: only its own rows of the interaction table send people there.
+    byKind: Array.from({ length: KIND_COUNT }, (_, kind) => listWhere(placeCount, (place) => kindOf[place] === kind && doorNode[place]! >= 0 && publicPlace[place] === 1 && (kind === PLACE_KIND.home || !isFlat(place)))),
+    homes,
+    homesByRank: homes.slice().sort((first, second) => away(first) - away(second) || first - second),
+    homeRoom,
     workplaces: listWhere(placeCount, (place) => jobCapacity[place]! > 0),
     jobCapacity,
     exitStops: listWhere(placeCount, (place) => kindOf[place] === PLACE_KIND.transit && portalNodes.has(doorNode[place]!)),

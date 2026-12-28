@@ -109,7 +109,7 @@ type FacadeRect = FacadeFace & { y: number; width: number; height: number };
 
 /** A trade inside the walls: a building that is not a home. */
 export function isBusiness(place: Place): boolean {
-  return place.storeys > 0 && place.kind !== PLACE_KIND.home && place.doorNode >= 0;
+  return place.storeys > 0 && place.kind !== PLACE_KIND.home && place.doorNode >= 0 && place.host === undefined;
 }
 
 /** The widest a thing on a building's drawn front wall may run (m) to stay `FACE_MARGIN` inside both its ends. */

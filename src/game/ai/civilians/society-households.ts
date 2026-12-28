@@ -51,7 +51,8 @@ export class ImaginedHouseholds {
     this.startHour = state.startHour;
     const { placeCount, kindOf } = state.index;
     const homes: number[] = [];
-    for (let place = 0; place < placeCount; place++) if (kindOf[place] === PLACE_KIND.home) homes.push(place);
+    // A flat has nobody but the people who are simulated: its windows are lit when one of them is in.
+    for (let place = 0; place < placeCount; place++) if (kindOf[place] === PLACE_KIND.home && state.map.places[place]!.host === undefined) homes.push(place);
     this.homes = Int32Array.from(homes);
     this.size = new Uint8Array(placeCount);
     this.first = new Int32Array(placeCount);

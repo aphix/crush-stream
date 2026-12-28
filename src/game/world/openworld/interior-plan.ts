@@ -109,12 +109,11 @@ function seatOffset(piece: Furnishing, index: number, places: number = FURNISHIN
   return (index - (places - 1) / 2) * (piece.width / places);
 }
 
-/** Every sleeper's place in a home's beds (`Place.beds`), the ground floor's first; null in a building nobody lives in. */
-function bedRows(plan: InteriorPlan, frame: Frame): Float32Array | null {
-  if (plan.kind !== "rowhome") return null;
+/** Every sleeper's place in the beds on the floors of `plan` from `lowest` to `highest` (`Place.beds`), the lowest floor's first. */
+function bedRows(plan: InteriorPlan, frame: Frame, lowest: number, highest: number): Float32Array {
   const rows: number[] = [];
   for (const piece of plan.furnishings) {
-    const sleepers = SLEEPERS[piece.kind] ?? 0;
+    const sleepers = piece.level < lowest || piece.level > highest ? 0 : (SLEEPERS[piece.kind] ?? 0);
     const alongDeep = piece.facing === TURN.front || piece.facing === TURN.back;
     for (let index = 0; index < sleepers; index++) {
       const offset = seatOffset(piece, index, sleepers);
@@ -125,6 +124,11 @@ function bedRows(plan: InteriorPlan, frame: Frame): Float32Array | null {
   }
   if (rows.length % BED_STRIDE !== 0) throw new Error("a bed's row is short");
   return Float32Array.from(rows);
+}
+
+/** The sleepers' places of the flat on floor `level` of `building`, a shop with rooms of its own. */
+export function flatBeds(building: Place, level: number, plan: InteriorPlan = planOf(building)): Float32Array {
+  return bedRows(plan, new Frame(building), level, level);
 }
 
 /** Plan direction a turn points, as (deep, across). */
@@ -166,7 +170,9 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   const standSpots = sides === null ? null : new Float32Array(planStands.length);
   for (let at = 0; standSpots !== null && at < planStands.length; at += 2) standSpots.set([frame.x(planStands[at]!, planStands[at + 1]!), frame.z(planStands[at]!, planStands[at + 1]!)], at);
   const counter = serving === undefined || sides === null ? null : counterSpots(plan, serving, sides, frame);
-  return { seats, stoopSeats, beds: bedRows(plan, frame), counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room) };
+  // The beds over a shop are its flats' (`flatBeds`).
+  const beds = plan.kind === "rowhome" ? bedRows(plan, frame, 0, plan.floors.length) : null;
+  return { seats, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */

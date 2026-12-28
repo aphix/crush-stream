@@ -200,7 +200,7 @@ function standKit(lanes: readonly (readonly Lane[])[], lots: Lots, index: number
   const link = lots.links.find((candidate) => candidate.place === index);
   if (kit === undefined || link === undefined || link.side === null || index >= lots.backdropStart) return;
   const isBusStop = place.kind === PLACE_KIND.transit;
-  if (!isBusStop && place.storeys === 0) return;
+  if (!isBusStop && (place.storeys === 0 || place.host !== undefined)) return;
   const lane = lanes[link.block]!.find((candidate) => candidate.side.side === link.side)!;
   const door = lane.side.alongX ? place.doorX : place.doorZ;
   for (const [slot, item] of kit.entries()) standItem(lane, item, door + item.offset, isBusStop && slot === 0 ? lane.side.length : KIT_SLIDE, lots.geometry, props);

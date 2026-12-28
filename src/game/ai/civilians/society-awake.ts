@@ -142,7 +142,7 @@ export function keepNeighboursUp(state: CityState, tick: number): void {
   }
 }
 
-/** `out[place]` = the people awake at each home place at `tick` (every other place 0): people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
+/** `out[place]` = the people awake at each home at `tick`, those in a flat at the building it is in (its windows are the building's), 0 at every other place: people (not animals) who have arrived and are not asleep, and a party's guests; capped at 255. */
 export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array): void {
   out.fill(0);
   const ints = state.ints;
@@ -152,10 +152,12 @@ export function fillAwakeAtHomes(state: CityState, tick: number, out: Uint8Array
     const place = ints[base + RESIDENT_INT.place]!;
     if (place === NO_PLACE || tick < ints[base + RESIDENT_INT.arriveTick]! || state.index.kindOf[place] !== PLACE_KIND.home) continue;
     if (isAsleep(state, resident, tick)) continue;
-    if (out[place]! < 255) out[place]!++;
+    const building = state.map.places[place]!.host ?? place;
+    if (out[building]! < 255) out[building]!++;
   }
   const hour = hourOfDay(tick, state.startHour);
   for (let place = 0; place < state.index.placeCount; place++) {
-    if (state.index.kindOf[place] === PLACE_KIND.home && isLoud(state, place, tick, hour)) out[place] = Math.min(255, out[place]! + PARTY_AWAKE);
+    const building = state.map.places[place]!.host ?? place;
+    if (state.index.kindOf[place] === PLACE_KIND.home && isLoud(state, place, tick, hour)) out[building] = Math.min(255, out[building]! + PARTY_AWAKE);
   }
 }

@@ -328,6 +328,8 @@ export const PARENT_AGE_MAX = 55;
 export const PARTNER_AGE_GAP = 8;
 /** A home takes this many people before a mover looks elsewhere. */
 export const HOME_CAPACITY = 6;
+/** A flat has one double bed. */
+export const FLAT_CAPACITY = 2;
 /** Jobs: from this age; the share of adults employed at the start; retirement; a floor area per job (m2, a counter or a desk) and the least and most a place employs. */
 export const JOB_AGE = ADULT_AGE;
 export const EMPLOYMENT_RATE = 0.75;
