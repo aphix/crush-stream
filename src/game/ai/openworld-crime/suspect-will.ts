@@ -18,6 +18,9 @@ const MANY_COPS = 2;
 const MANY_RUN = 0.6;
 const MANY_FIGHT = 0.4;
 const MANY_YIELD = 1.5;
+/** What drink takes from her legs, and what her temper adds to her tongue, at their most. */
+const DRUNK_LEGS = 0.35;
+const TEMPER_TALKS = 0.8;
 
 /**
  * What a suspect of a `kind` case with nerve `nerve` does with `cops` cops about her, by the one draw `unit` (0 to 1). Thrill, fitness and bad nerves make legs, discipline holds still; aggression (cubed: most people never
@@ -27,9 +30,9 @@ export function willOf(kind: number, nerve: Nerve, cops: number, unit: number): 
   const shares = SHARES[kind] ?? SHARES[CASE_KIND.crime]!;
   const many = cops >= MANY_COPS;
   const temper = 2 * nerve.aggression;
-  const runs = shares.runs * (0.4 + 1.2 * nerve.thrill) * (0.6 + 0.8 * nerve.fitness) * (1.5 - nerve.discipline) * (0.7 + 0.6 * nerve.neuroticism) * (1 - 0.35 * nerve.drunk) * (many ? MANY_RUN : 1);
+  const runs = shares.runs * (0.4 + 1.2 * nerve.thrill) * (0.6 + 0.8 * nerve.fitness) * (1.5 - nerve.discipline) * (0.7 + 0.6 * nerve.neuroticism) * (1 - DRUNK_LEGS * nerve.drunk) * (many ? MANY_RUN : 1);
   const fights = shares.fights * temper * temper * temper * (0.5 + nerve.strength) * (1 + nerve.drunk) * (many ? MANY_FIGHT : 1);
-  const talksBack = shares.talksBack * (0.5 + nerve.sociability) * (0.6 + 0.8 * nerve.aggression);
+  const talksBack = shares.talksBack * (0.5 + nerve.sociability) * (0.6 + TEMPER_TALKS * nerve.aggression);
   const givesUp = shares.givesUp * (0.5 + nerve.discipline) * (many ? MANY_YIELD : 1);
   let left = unit * (runs + fights + talksBack + givesUp);
   if ((left -= runs) < 0) return WILL.runs;

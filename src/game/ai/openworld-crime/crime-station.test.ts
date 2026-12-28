@@ -274,7 +274,7 @@ describe("given an arrest and how far it is to the police station", () => {
     expect(hypot2(street.snaps[0]!.vx, street.snaps[0]!.vz), "still on its way (m/s)").toBeGreaterThan(0);
     expect(footX(run, table.holder[0]!), "they wait").toBeCloseTo(waitX, 1);
     runUntil(run, walkSeconds(CROSSING_X), () => run.jaywalks.length > 0);
-    expect(run.jaywalks.map((arrest) => arrest.resident), "at the station before a walk would be").toEqual([WALKER]);
+    expect(run.jaywalks.map((arrest) => arrest.resident).join(), "at the station before a walk would be").toBe(String(WALKER));
     expect(run.rodes, "by car").toHaveLength(1);
   });
 });

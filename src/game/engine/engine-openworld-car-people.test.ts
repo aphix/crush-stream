@@ -7,6 +7,7 @@ import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { ageOf } from "../ai/civilians/civilian-state.ts";
 import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { packSeats, readSeats, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
@@ -146,10 +147,10 @@ describe("given a car with somebody of the city's in the back and one beside the
     const car = { velocity: { length: () => speed }, driverOut: null, deform: { drivetrainAlive: !wrecked }, group: { matrixWorld: { elements: [1, 0, 0, 0, 0, 1] } } } as unknown as DeformableCar;
     const outs: string[] = [];
     const run = (seconds: number): void => {
-      for (let step = 0; step < Math.round(seconds * 60); step++) {
-        people.letOut({ isLeftBehind: () => false } as unknown as OpenWorldTraffic, [car], 1 / 60, (_car, seat) => {
+      for (let step = 0; step < Math.round(seconds * FRAME_HZ); step++) {
+        people.letOut({ isLeftBehind: () => false } as unknown as OpenWorldTraffic, [car], 1 / FRAME_HZ, (_car, seat) => {
           if (inSeat[seat] === slumped) return false;
-          outs.push(`${inSeat[seat]} at ${((step + 1) / 60).toFixed(1)} s`);
+          outs.push(`${inSeat[seat]} at ${((step + 1) / FRAME_HZ).toFixed(1)} s`);
           inSeat[seat] = NO_PLACE;
           return true;
         });
@@ -158,7 +159,7 @@ describe("given a car with somebody of the city's in the back and one beside the
     return { table, outs, run };
   }
 
-  // mutation: sed -i 's/^const NEXT_OUT_SECONDS = 0.7;/const NEXT_OUT_SECONDS = 0.01;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/^export const NEXT_OUT_SECONDS = 0.7;/export const NEXT_OUT_SECONDS = 0.01;/' src/game/ai/openworld-traffic/traffic-constants.ts
   it("when it is wrecked and stands, then they get out one after the other, the one in the back first; while it runs they stay in", () => {
     const well = scene(0, false);
     well.run(6);

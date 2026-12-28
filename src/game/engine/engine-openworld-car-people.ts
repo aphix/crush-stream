@@ -7,6 +7,7 @@ import { marksWord } from "../ai/civilians/civilian-marks.ts";
 import { canDriveAbout, CarsAboard, isUnseenAtHome } from "../ai/civilians/society-aboard.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
+import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { dressOfLook } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
@@ -17,10 +18,9 @@ import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
 const NAMELESS = -2;
-/** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides; one after the other this far apart (s). */
+/** People get out of a wreck, or a car its driver has left, once it is this slow (m/s), or after this long (s) however fast it slides. */
 const STANDS_SPEED = 1;
 const LONGEST_SLIDE = 4;
-const NEXT_OUT_SECONDS = 0.7;
 
 /** Has whoever sits in `seat` of car `carIndex` get out of it; false when she cannot. */
 type GetOut = (carIndex: number, seat: number) => boolean;
