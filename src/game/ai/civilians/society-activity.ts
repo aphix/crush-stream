@@ -524,8 +524,8 @@ function stepAside(state: CityState, resident: number, out: ActivityReading): vo
   out.x += share * wayX;
   out.z += share * wayZ;
   const metres = Math.sqrt(wayX * wayX + wayZ * wayZ);
-  if (metres < RUNS_OVER || since < 0) return;
-  // Farther than a step or two: she runs over.
+  if (metres < RUNS_OVER || since < 0 || state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.openAir === undefined) return;
+  // Farther than a step or two in the open: she runs over.
   out.code = ACTIVITY.none;
   out.yaw = detAtan2(-wayX, -wayZ);
   out.speed = metres / ASIDE_SECONDS;

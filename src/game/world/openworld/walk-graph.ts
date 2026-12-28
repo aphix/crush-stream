@@ -163,6 +163,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     interior: place.interior,
     seats: place.seats,
     openAir: place.openAir,
+    kerbNodes: undefined,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
     beds: place.beds,

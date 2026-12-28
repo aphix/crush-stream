@@ -24,7 +24,7 @@ export const LEFT_ROOF = -6;
 /** The most spots a roof has: the least `leftSpot` is `LEFT_ROOF` less one under this. */
 export const ROOF_SPOTS_MOST = 8;
 /** Ticks she takes over the roof from its hatch to her spot, and back: getting up from a chair is in them. */
-export const ROOF_WALK_TICKS = 10;
+export const ROOF_WALK_TICKS = 14;
 /** Where a row of `Place.roofSpots` has the roof's height. */
 const ROOF_HEIGHT = 4;
 /** The inner stairs take a second for each metre of the house. */

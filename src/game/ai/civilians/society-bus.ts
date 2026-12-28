@@ -47,7 +47,7 @@ const STOP_PACE = 1.3;
 
 /** Whoever leaves the neighbourhood by the bus (`PURPOSE.busAway`) sets out for one she has no longer than `AWAY_WAIT` (s) to wait for once she has had `AWAY_LEAST` to get to her place at the stop; one it does not come for goes away again after `GIVES_UP`. */
 const AWAY_LEAST = 14;
-const AWAY_WAIT = 75;
+const AWAY_WAIT = 150;
 const GIVES_UP = 30;
 /** The bus stops this near (m) the point of the place that is its stop. */
 const STOP_BY_PLACE = 12;

@@ -1,16 +1,19 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { once } from "../../kernel/scalar.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { legPose } from "./civilian-leg.ts";
 import type { CityState } from "./civilian-state.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 
-const reading = new ActivityReading();
+/** Made at the first look: this file and the activities read each other. */
+const readingOf = once(() => new ActivityReading());
 
 /** Where her row has `resident` drawn at crowd time `seconds` into `out`, before the crowd keeps bodies apart; false when it does not. */
 export function drawnAt(state: CityState, resident: number, seconds: number, out: { x: number; z: number }): boolean {
   // Read as if no knock or arrest hid her: a peer that hears the log late already knows of ones to come, and must write the same row.
   const hidden = state.hiddenUntilTick[resident]!;
   state.hiddenUntilTick[resident] = 0;
+  const reading = readingOf();
   readActivity(state, resident, seconds, reading);
   state.hiddenUntilTick[resident] = hidden;
   const spot = reading.placed ? reading : state.pose;

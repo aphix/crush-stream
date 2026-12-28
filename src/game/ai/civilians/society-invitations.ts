@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { ADULT_AGE, ALONE_AGE } from "./civilian-ages.ts";
 import { noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
-import { FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { FLAG, FRIDAY, HOURS_PER_GAME_DAY, JOB_AGE, NEED, NEED_COUNT, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, MOOD } from "./civilian-names.ts";
@@ -63,7 +63,7 @@ function setInt(state: CityState, resident: number, field: number, value: number
 
 /** Whether nothing keeps `resident` at `tick`: she is neither in trouble nor out with others, and has no shift, school or funeral within `hours`. */
 function hasTime(state: CityState, resident: number, tick: number, hours: number): boolean {
-  if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
+  if (!isFreePerson(state, resident) || isKeptAway(state, resident) || intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.busAway || intAt(state, resident, RESIDENT_INT.groupLead) !== NO_PLACE) return false;
   if (intAt(state, resident, RESIDENT_INT.nextDecisionTick) < tick) return false;
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if ((flags & FLAG.wanted) !== 0 || isSpokenFor(state, resident, tick, hours)) return false;
