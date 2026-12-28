@@ -223,6 +223,8 @@ export class MoverFleet {
     }
     if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
+    // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
+    if (handle.driver !== null) this.driver.back.forget(id);
     const input = handle.driver !== null ? handle.driver(snaps[id]!, snaps, dt) : this.driver.think(snaps[id]!, this.routes[slot]!, this.classes[slot]!, snaps, this.seconds, dt, this.urgent[slot] === 1 || manner === MANNER.bolts, from);
     if (this.wheels.mode[slot] === WHEEL.stop) return this.wheels.braked(input);
     if (manner === MANNER.fought) {

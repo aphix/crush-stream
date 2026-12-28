@@ -5,6 +5,7 @@ import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { computeTick } from "../ai/civilians/civilian-tick.ts";
 import { weighLastDecision } from "../ai/civilians/civilian-weighed.ts";
 import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { DOG } from "../ai/civilians/dog-table.ts";
 import { isOnWhim } from "../ai/civilians/society-ideas.ts";
 import { livedThrough, takeIdeas } from "../ai/civilians/society-ideas.test-util.ts";
 import { societyMap } from "../ai/civilians/society-scenes.test-util.ts";
@@ -12,6 +13,7 @@ import { createCityState } from "../ai/civilians/society.ts";
 import { intAt } from "../ai/civilians/society.test-util.ts";
 import { mindOf, subjectOf, type MindHud } from "./mind-readers.ts";
 
+const DOG_WAITS = "The dog has been in for hours: home to it";
 const SEED = 5;
 const PEOPLE = 60;
 
@@ -75,8 +77,22 @@ describe("given the minds of people as they set out", () => {
     expect(byChoice.length, "went by choice").toBeGreaterThan(0);
     expect(byChoice.filter((mind) => mind.verdict !== null).length, "by choice, with a verdict").toBe(0);
     expect(sent.length, "were sent home").toBeGreaterThan(0);
-    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift");
+    const isTold = ({ verdict }: MindHud): boolean => verdict === "Bedtime" || verdict === DOG_WAITS || verdict === "The small child is taken home" || verdict === "Small children are alone at home" || verdict!.endsWith("home before bedtime") || verdict!.endsWith("had shut or was full: home") || verdict!.startsWith("Got a lift");
     expect(sent.some(({ verdict }) => verdict!.endsWith("home before bedtime")), "control: some were too far from home for it").toBe(true);
     expect(sent.filter((mind) => !isTold(mind)).length, "sent home for another reason").toBe(0);
+  });
+
+  // mutation: in mind-readers.ts `verdictOf`, leave out the line with `isDogWaiting`
+  it("when a dog has been in all night and she goes home to it, then the panel says so", () => {
+    const state = createCityState(SEED, societyMap, PEOPLE);
+    const poses = createCrowdPoses(state.capacity);
+    const told: (string | null)[] = [];
+    while (state.nextTick < TICKS_PER_GAME_DAY) {
+      const tick = state.nextTick;
+      for (let dog = 0; dog < state.dogs.capacity; dog++) if (state.dogs.isDog(dog)) state.dogs.set(dog, DOG.walkedTick, tick - TICKS_PER_GAME_DAY / 2);
+      const { residents } = computeTick(state, tick);
+      for (const resident of residents) if (setsOut(state, resident, NEED.rest, tick)) told.push(mindOf(subjectOf(state, poses, resident, tick), weighLastDecision(state, resident), null).verdict);
+    }
+    expect(told, "what sent them home").toContain(DOG_WAITS);
   });
 });

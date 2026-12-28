@@ -23,6 +23,8 @@ const PEOPLE = 150;
 /** The city is stepped in these seconds, up to this one: the morning's trips to school and work are in it. */
 const STEP = 0.5;
 const UNTIL = 900;
+/** The city's day begins at five: three hours on, people are up and some have a morning at home, with time for a round by car. */
+const MORNING = 180;
 /** The pool's cars: the first few go about town, the rest are residents' own. */
 const FIRST_POOL = 8;
 const ABOUT = 4;
@@ -78,25 +80,44 @@ function tell(host: Machine, guest: Machine, seconds: number): void {
 describe("given a host's city and a guest's, and one who joins later", () => {
   const host = machine();
   const guest = machine();
-  const { traffic, parked } = trafficOf(host.crowd);
+  const { traffic } = trafficOf(host.crowd);
   const apart: string[] = [];
   let passengers = 0;
-  /** By car about town, the names it had on its first trip. */
-  const names = Array.from({ length: ABOUT }, () => new Set<number>());
 
   beforeAll(() => {
     for (let seconds = STEP; seconds <= UNTIL; seconds += STEP) {
       stepBoth(host, guest, traffic, seconds);
       if (seatsOf(host) !== seatsOf(guest)) apart.push(`${seconds}: ${seatsOf(host)} | ${seatsOf(guest)}`);
       for (let car = 0; car < MAX_CARS; car++) for (let seat = SEAT_DRIVER + 1; seat < MAX_SEATS; seat++) if (host.people.occupantAt(car, seat) >= 0) passengers++;
-      if (seconds < 60) for (let car = 0; car < ABOUT; car++) names[car]!.add(host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER));
     }
   });
 
   // mutation: sed -i 's/^  for (let car = 0; car < MAX_CARS; car++) into.setCityCar(car, codes\[car\]!);/  void codes;/' src/game/net/seats-codec.ts
-  it("when fifteen minutes of trips have gone by, then guest and host had the same people in the same seats all the time, passengers among them, and so has one who joins now", () => {
+  it("when fifteen minutes of trips have gone by, then guest and host had the same people in the same seats all the time, passengers among them", () => {
     expect(apart.slice(0, 2), "moments they differ").toEqual([]);
     expect(passengers, "control: passengers seen").toBeGreaterThan(20);
+  });
+});
+
+describe("given a host's city and a guest's at eight in the morning, as four cars set out about town", () => {
+  const host = machine();
+  const guest = machine();
+  const { traffic, parked } = trafficOf(host.crowd);
+  /** By car about town, the names it had in its first minute. */
+  const names = Array.from({ length: ABOUT }, () => new Set<number>());
+
+  beforeAll(() => {
+    for (let car = 0; car < ABOUT; car++) parked.add(FIRST_POOL + car);
+    for (let seconds = STEP; seconds <= MORNING; seconds += STEP) stepBoth(host, guest, traffic, seconds);
+    parked.clear();
+    for (let seconds = MORNING + STEP; seconds <= MORNING + 60; seconds += STEP) {
+      stepBoth(host, guest, traffic, seconds);
+      for (let car = 0; car < ABOUT; car++) names[car]!.add(host.people.occupantAt(FIRST_POOL + car, SEAT_DRIVER));
+    }
+  });
+
+  // mutation: sed -i 's/^  for (let car = 0; car < MAX_CARS; car++) into.setCityCar(car, codes\[car\]!);/  void codes;/' src/game/net/seats-codec.ts
+  it("when one more joins, then he has the same people in the same seats", () => {
     expect(seatsOf(host).length, "control: somebody sits somewhere now").toBeGreaterThan(0);
     const joiner = machine();
     tell(host, joiner, host.crowd.crowdSeconds);

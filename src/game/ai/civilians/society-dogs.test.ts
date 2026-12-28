@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { wrapPi } from "../../kernel/scalar.ts";
 import { LeashArt } from "../../present/leash-art.ts";
 import { DOOR, homeFrontages, hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
@@ -7,7 +8,7 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { PlaceFootprints } from "../../world/openworld/place-footprints.ts";
-import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { HISTORY_FIELD, HISTORY_FIELDS, LOG_LINES, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
 import { newCrowd } from "./civilian-crowd.test-util.ts";
@@ -20,8 +21,12 @@ import { CrowdWalkers } from "./crowd-walkers.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import { DOG, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { LITTER, LITTER_CAP, PIECE, PIECE_INTS } from "./litter-table.ts";
-import { eatFromPlayer, handFedSubject } from "./society-dogs.ts";
+import { walkTicks } from "./civilian-plan.ts";
+import { tickOfHour } from "./civilian-run.test-util.ts";
+import { eatFromPlayer, handFedSubject, keepDogWalk } from "./society-dogs.ts";
 import { createCityState } from "./society.ts";
+import { shiftStartOf } from "./society-hours.ts";
+import { placeIn, stageResident } from "./society.test-util.ts";
 
 const PEOPLE = 150;
 /** Seeds whose first days have what the rows look for: a stray taken in on the first, a cat by a dog's way on the second. */
@@ -204,6 +209,35 @@ describe("given a dog whose owner is gone", () => {
     expect(state.dogs.get(dog, DOG.owner), "owner").toBe(STREET);
     expect(state.dogs.get(dog, DOG.home), "home").toBe(NO_PLACE);
     expect(state.dogs.get(dog, DOG.node), "by its old door").toBe(state.index.carNode[home]!);
+  });
+});
+
+describe("given somebody whose dog has been in all night, beside the shop she works in, an hour's walk from home, in the four hours before her shift", () => {
+  // mutation: in civilian-plan.ts `dueTick`, `shiftLeaveTick(state, resident, place, there, there)`
+  it("when she is done where she is, then she goes home to the dog while there is time for both, and not when she would be home after her shift has begun", () => {
+    const SHIFT = 14;
+    const state = createCityState(TAMING_SEED, map, PEOPLE);
+    computeTick(state, 0);
+    const { dogs } = state;
+    const owner = dogs.get(0, DOG.owner);
+    const home = dogs.get(0, DOG.home);
+    // No counter is empty without her there: no dog comes before one.
+    const work = placeIn(map, "Moore Fresh Market");
+    const far = walkTicks(state, owner, home, work, tickOfHour(state, 1, 12));
+    const near = (place: number): number => hypot2(map.places[place]!.x - map.places[work]!.x, map.places[place]!.z - map.places[work]!.z);
+    const cafe = map.places.map((_, place) => place).filter((place) => state.index.doorNode[place]! >= 0 && place !== home && place !== work).reduce((one, other) => (near(other) < near(one) ? other : one));
+    expect(far, "control: ticks from home to work").toBeGreaterThan(TICKS_PER_GAME_HOUR);
+    stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick: tickOfHour(state, 1, SHIFT) });
+    expect(shiftStartOf(state, owner), "control: when her shift begins").toBe(SHIFT);
+    const starts = tickOfHour(state, 1, SHIFT);
+    const homeAt: number[] = [];
+    for (let tick = starts - 4 * TICKS_PER_GAME_HOUR; tick < starts; tick += TICKS_PER_GAME_HOUR / 12) {
+      stageResident(state, owner, { place: cafe, home, work, shiftStart: SHIFT, tick, nextDecision: tick });
+      dogs.set(0, DOG.walkedTick, tick - 10 * TICKS_PER_GAME_HOUR);
+      if (keepDogWalk(state, owner, tick, cafe)) homeAt.push(intAt(state, owner, RESIDENT_INT.arriveTick));
+    }
+    expect(homeAt.length, "with time for both she goes").toBeGreaterThan(0);
+    expect(Math.max(...homeAt), "home at the latest").toBeLessThan(starts - far);
   });
 });
 
