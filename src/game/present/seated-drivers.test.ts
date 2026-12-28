@@ -9,6 +9,7 @@ import { driverSeat } from "../vehicle/interior.ts";
 import { PART_KIND, partGeometry } from "../vehicle/part-geometry.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { driverLook, type DriverLook } from "./driver-look.ts";
 import { BONES_ATTRIBUTE, LEFT_LEG, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
@@ -295,8 +296,10 @@ describe("given a car of the open world's with one of the city's at its wheel, o
   const CHILD = 72;
   /** Who sits in the only car: residents 70, 71 and the child 72, the seat behind the driver empty. */
   const inSeat = [70, 71, -1, CHILD];
-  const looks = new Map(inSeat.map((resident) => [resident, driverLook(3, resident)]));
-  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)!, statureOf: (resident: number) => (resident === CHILD ? 0.7 : 1) };
+  const CHILD_AGE = 4;
+  const CHILD_SIZE = STATURE_OF_AGE[CHILD_AGE]!;
+  const looks = new Map<number, DriverLook>(inSeat.map((resident) => [resident, { ...driverLook(3, resident), age: resident === CHILD ? CHILD_AGE : 35 }]));
+  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)! };
 
   // mutation: sed -i 's/^    if (city !== null \&\& eye !== null) s = this.passengers(s, cars, city, eye);/    void city;/' src/game/present/seated-drivers.ts
   test("when the camera is 20 m off, then all three are drawn, each passenger on her own seat; from 50 m the driver alone, and in a wreck whose driver was thrown the two others", () => {
@@ -322,7 +325,7 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     drivers.dispose();
   });
 
-  // mutation: sed -i 's/^    this.mesh.sizeAbout(s, size, _p.x, _p.y, _p.z);/    void size;/' src/game/present/seated-drivers.ts
+  // mutation: sed -i '/^    this.mesh.sizeAbout(s, _p.x, _p.y, _p.z);/d' src/game/present/seated-drivers.ts
   test("when one of them is a child, then she is drawn as small as she is on foot, sat on the same cushion, and a grown-up who sits there after her is not", () => {
     const car = new DeformableCar(paint(), new THREE.Scene(), null, "sedan");
     car.spawn(0, 0, 0);
@@ -338,10 +341,11 @@ describe("given a car of the open world's with one of the city's at its wheel, o
     sync();
     const grown = third();
     inSeat[3] = CHILD;
-    expect(child.size, "the child's size").toBeCloseTo(0.7, 5);
+    expect(CHILD_SIZE, "control: a four-year-old is far from grown").toBeLessThan(0.7);
+    expect(child.size, "the child's size").toBeCloseTo(CHILD_SIZE, 5);
     expect(grown.size, "the grown-up's after her").toBe(1);
-    // The hip joint is 7.5 cm over the cushion on a grown-up, seven tenths of that on her.
-    expect(grown.hip - child.hip, "her hip is this much lower (m)").toBeCloseTo(0.3 * 0.075, 2);
+    // The hip joint is 7.5 cm over the cushion on a grown-up, her share of that on her.
+    expect(grown.hip - child.hip, "her hip is this much lower (m)").toBeCloseTo((1 - CHILD_SIZE) * 0.075, 2);
     drivers.dispose();
   });
 });

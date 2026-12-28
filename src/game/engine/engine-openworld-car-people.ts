@@ -1,11 +1,10 @@
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
-import { OLDEST_DRAWN, STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { dayOf, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { RESIDENT_INT_STRIDE, STREAM } from "../ai/civilians/civilian-constants.ts";
 import { residentDraws } from "../ai/civilians/civilian-draws.ts";
 import { lookOf } from "../ai/civilians/civilian-look-word.ts";
 import { marksWord } from "../ai/civilians/civilian-marks.ts";
-import { ageOf } from "../ai/civilians/civilian-state.ts";
+import { drawnAgeOf } from "../ai/civilians/civilian-state.ts";
 import { canDriveAbout, CarsAboard, isUnseenAtHome } from "../ai/civilians/society-aboard.ts";
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
@@ -119,20 +118,17 @@ export class CarPeople {
   lookOf(resident: number): DriverLook {
     const { state, crowdSeconds } = this.crowd!;
     const look = lookOf(state.seed, state.ints, resident * RESIDENT_INT_STRIDE);
-    const marks = marksWord(state, resident, tickAt(crowdSeconds));
+    const tick = tickAt(crowdSeconds);
+    const marks = marksWord(state, resident, tick);
+    const age = drawnAgeOf(state, resident, dayOf(tick, state.startHour));
     const kept = this.dresses.get(resident);
-    if (kept !== undefined && kept.look === look && kept.marks === marks) return kept.dress;
+    if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;
     const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfLook(look, dress);
     dress.marks = marks;
+    dress.age = age;
     this.dresses.set(resident, { look, marks, dress });
     return dress;
-  }
-
-  /** How tall resident `resident` is to a grown-up: a child sits there as small as she walks. */
-  statureOf(resident: number): number {
-    const { state, crowdSeconds } = this.crowd!;
-    return STATURE_OF_AGE[Math.min(OLDEST_DRAWN, ageOf(state, resident, dayOf(tickAt(crowdSeconds), state.startHour)))]!;
   }
 
   /** Who sits at the wheel of car `carIndex`, or was the last to; -1 for one the city has no name for. */

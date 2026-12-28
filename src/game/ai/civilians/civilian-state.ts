@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { GRAVE_MAX } from "../../world/openworld/graveyard.ts";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { YEARS_PER_DAY } from "./civilian-ages.ts";
+import { OLDEST_DRAWN, YEARS_PER_DAY } from "./civilian-ages.ts";
 import {
   ALARM_DELAY_STEPS,
   EVENT_KIND,
@@ -274,6 +274,11 @@ export function ageOf(state: CityState, resident: number, day: number): number {
   const base = resident * RESIDENT_INT_STRIDE;
   const birthDay = state.ints[base + RESIDENT_INT.birthDay]!;
   return state.ints[base + RESIDENT_INT.flags]! & FLAG.cast ? -birthDay : Math.floor((day - birthDay) * YEARS_PER_DAY);
+}
+
+/** The age she is drawn at on a game day: `ageOf` within the years there is a size for. */
+export function drawnAgeOf(state: CityState, resident: number, day: number): number {
+  return Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, day)));
 }
 
 /** Metres walked at each node of a resident's path from its first; returns the whole walk. */

@@ -1,8 +1,7 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
-import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { type ActivityPose, poseActivity } from "./civilian-anim.ts";
+import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
@@ -35,6 +34,8 @@ const pose: ActivityPose = {
   use: 0,
   farDoor: false,
 };
+
+const carried = { x: 0, z: 0, seated: 0 };
 
 const liftX = new Float32Array(1);
 const liftZ = new Float32Array(1);
@@ -91,7 +92,11 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     pose.bearing = Math.atan2(dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw));
   }
   poseActivity(mesh, slot, pose, smoothing, civilian);
-  mesh.sizeAbout(slot, STATURE_OF_AGE[poses.age[civilian]!]!, pose.x, pose.y + pose.surface * offFeet(), pose.z);
+  if (isAtCarDoor(pose.activity)) {
+    // A child ends on the car's seat, not beside it: her size is taken about where the clip has brought her.
+    readCarried(pose, carried);
+    mesh.sizeAbout(slot, carried.x, pose.y + pose.surface * carried.seated, carried.z);
+  } else mesh.sizeAbout(slot, pose.x, pose.y + pose.surface * offFeet(), pose.z);
 }
 
 /** How far from her feet to what she sits or lies on her size is taken about, 0 to 1, from the pose just filled: a child on a grown-up's chair sits on it with her feet off the floor, and does not sink or hop as she sits down and gets up. */
