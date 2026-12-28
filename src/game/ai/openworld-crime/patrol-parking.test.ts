@@ -59,7 +59,7 @@ describe("given a hothead who drives his police car straight at a scene in the c
     }
   });
 
-  // mutation: sed -i 's/, peopleLimit(this.street, self, speed, out.steer, false));/);/' src/game/ai/openworld-crime/pursuit-driver.ts
+  // mutation: sed -i 's/, peopleLimit(this.street, self, speed, out.steer, false, aimX, aimZ));/);/' src/game/ai/openworld-crime/pursuit-driver.ts
   it("when somebody stands in the lane there, then he stops short of them", () => {
     for (const scene of SCENES_DOWN_THE_LANE) {
       const { nearest } = hotheadsRun(scene, true);

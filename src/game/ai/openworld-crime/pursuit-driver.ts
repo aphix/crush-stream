@@ -31,13 +31,21 @@ const STANDING_SPEED = 1;
 const TURN_SECONDS = 1;
 const TURN_STEPS = 3;
 
+/**
+ * Somebody near a car's line, or near the way to what it drives at, may be right before it a moment later, since it weaves: within `NEAR_LINE` m of either it keeps to a speed it can still brake hard from (m/s2), and need go no slower
+ * than `PASSING_SPEED` m/s, at which it goes past them.
+ */
+const NEAR_LINE = 2 * CAR_AVOID_SWATH;
+const HARD_BRAKE = 7;
+const PASSING_SPEED = 12;
+
 type Street = Pick<PatrolCarPorts, "clearOfPeople">;
 
 /**
  * The speed (m/s) that stops short of the first person on the way car `self` goes, as the traffic does: along its nose (its tail when it goes `backwards`) and along the bend it takes at `steer`, so that one who stands on the inside of a
- * curve is seen in time. A hothead's run through the park met the bystanders of the fight it was called to at 60 km/h.
+ * curve is seen in time. Going forward it slows early for whoever stands near that line or near the way to (aimX, aimZ), where it is going: a hunting car that wove at 100 km/h had him on its nose's line for the last 30 m only. A hothead's run through the park met the bystanders of the fight it was called to at 60 km/h.
  */
-function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, backwards: boolean): number {
+function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, backwards: boolean, aimX: number, aimZ: number): number {
   const look = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * CAR_AVOID_DECEL);
   const way = backwards ? self.yaw + Math.PI : self.yaw;
   let clear = street.clearOfPeople(self.x, self.z, way, look, CAR_AVOID_SWATH);
@@ -48,13 +56,20 @@ function peopleLimit(street: Street, self: AiCar, speed: number, steer: number, 
     const along = street.clearOfPeople(self.x, self.z, way + (bend * step) / TURN_STEPS, reach, CAR_AVOID_SWATH);
     if (along < reach) clear = Math.min(clear, along);
   }
-  return clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP));
+  const limit = clear >= look ? Infinity : Math.sqrt(2 * CAR_AVOID_DECEL * Math.max(0, clear - PERSON_GAP));
+  if (backwards) return limit;
+  const early = PERSON_GAP + speed * BRAKE_SECONDS + (speed * speed) / (2 * HARD_BRAKE);
+  const toAim = Math.min(early, hypot2(aimX - self.x, aimZ - self.z));
+  let near = street.clearOfPeople(self.x, self.z, way, early, NEAR_LINE);
+  const between = street.clearOfPeople(self.x, self.z, detAtan2(aimX - self.x, aimZ - self.z), toAim, NEAR_LINE);
+  if (between < toAim) near = Math.min(near, between);
+  return near >= early ? limit : Math.min(limit, Math.max(PASSING_SPEED, Math.sqrt(2 * HARD_BRAKE * Math.max(0, near - PERSON_GAP))));
 }
 
-/** Whatever `out` has car `self` do, it stops for people on its way (`peopleLimit`). */
-export function brakeForPeople(street: Street, self: AiCar, out: DriveInput): void {
+/** Whatever `out` has car `self` do on its way to (aimX, aimZ), it stops for people (`peopleLimit`). */
+export function brakeForPeople(street: Street, self: AiCar, aimX: number, aimZ: number, out: DriveInput): void {
   const speed = hypot2(self.vx, self.vz);
-  if (peopleLimit(street, self, speed, out.steer, out.throttle < 0) >= Math.max(speed, STANDING_SPEED)) return;
+  if (peopleLimit(street, self, speed, out.steer, out.throttle < 0, aimX, aimZ) >= Math.max(speed, STANDING_SPEED)) return;
   out.throttle = 0;
   out.boost = false;
   out.brake = 1;
@@ -81,7 +96,7 @@ export class PursuitDriver {
     out.ebrake = false;
     out.boost = false;
     if (this.backoff.backing(slot, dt, out)) {
-      brakeForPeople(this.street, self, out);
+      brakeForPeople(this.street, self, aimX, aimZ, out);
       this.pedals.follow(self.id, out);
       return;
     }
@@ -96,7 +111,7 @@ export class PursuitDriver {
     out.steer = pursuitSteer(alpha, Math.min(leadDistance, clamp(speed * REACH_PER_SPEED, REACH_MIN, REACH_MAX)), speed, turnRate(PATROL_CLASS, speed, GROUND));
     const turnSpeed = arcSpeed(PATROL_CLASS, Math.max(4, leadDistance), Math.min(Math.abs(alpha), Math.PI / 2), GROUND);
     const stopSpeed = stopGap > 0 ? Math.sqrt(2 * CAR_STOP_DECEL * Math.max(0, distance - stopGap)) : Infinity;
-    const wanted = Math.min(turnSpeed, stopSpeed, maxSpeed, this.carLimit(self, others, targetId), this.solidLimit(self, speed), peopleLimit(this.street, self, speed, out.steer, false));
+    const wanted = Math.min(turnSpeed, stopSpeed, maxSpeed, this.carLimit(self, others, targetId), this.solidLimit(self, speed), peopleLimit(this.street, self, speed, out.steer, false, aimX, aimZ));
     const brake = brakeOver(this.pedals, self.id, speed - wanted);
     if (brake > 0) out.brake = brake;
     else out.throttle = Math.min(1, wanted / PATROL_CLASS.topSpeed);

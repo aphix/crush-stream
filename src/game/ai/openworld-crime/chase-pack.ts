@@ -128,7 +128,8 @@ export class ChasePack {
     copyCar(self, view);
     for (let at = 0; at < QUARRIES; at++) if (this.hunted[at] === 1 && this.quarryCar[at]! >= 0) copyCar(cars[this.quarryCar[at]!]!, this.views[at]!);
     const out = this.brain.think(view, this.views, dt);
-    brakeForPeople(this.street, self, out);
+    const hunted = this.views[this.nearest(view)]!;
+    brakeForPeople(this.street, self, hunted.x, hunted.z, out);
     return out;
   }
 
