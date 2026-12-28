@@ -186,7 +186,8 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS <= LITTER.paper;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
-  if (kind === EVENT_KIND.handFed) return state.dogs.isDog(dogOfSubject(subject));
+  // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
+  if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
   if (kind === EVENT_KIND.idea) return isIdeaSubject(state, subject);
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
