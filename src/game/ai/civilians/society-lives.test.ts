@@ -354,7 +354,7 @@ describe("given a city at three in the night", () => {
         taken.add(`${house} ${at[0]}`);
       }
       expect(taken.size, "beds slept in").toBe(home - unseen);
-      expect(home, "people at home").toBeGreaterThan(0.7 * PEOPLE);
+      expect(home, "people at home, of those with no work at a night place").toBeGreaterThan(0.7 * (PEOPLE - nightStaff));
       expect(out.join("; "), "still out for no reason").toBe("");
     });
   }
