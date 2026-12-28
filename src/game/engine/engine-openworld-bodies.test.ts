@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { legPositionAt, LegPose } from "../ai/civilians/civilian-leg.ts";
 import { layOnGround } from "../vehicle/car-air-points.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
@@ -22,7 +23,7 @@ const RUN_UP_M = 14;
 const RUN_UP_MPS = 13;
 const RUN_S = 3;
 const BODY_WAIT_S = 1;
-/** The straight-walk row: residents tried, frames (a sixtieth of a second) watched for each, frames of a steady yaw before one counts, steady frames needed in all, and how far her yaw may drift to stay steady (rad). */
+/** The straight-walk row: residents watched (or seconds waited for one), frames (a sixtieth of a second) watched for each, frames of a steady yaw before one counts, steady frames needed in all, and how far her yaw may drift to stay steady (rad). */
 const STRAIGHT_TRIES = 40;
 const STRAIGHT_FRAMES = 480;
 const SETTLED_FRAMES = 60;
@@ -30,6 +31,8 @@ const STEADY_FRAMES = 150;
 const YAW_STEADY_RAD = 0.02;
 const STRAIGHT_CAR_BEHIND_M = 6;
 const FRAME_S = 1 / FRAME_HZ;
+/** Seconds between the looks along her way ahead for a corner. */
+const WAY_LOOK_S = 0.5;
 
 /** A body's facing step (rad a frame) that counts as a swing, the most it may be off her way on a straight (rad: she walks 1.4 m/s, her body's own sway is under 0.1) and the most reversals a second a steady walk may have (before: about 4). */
 const SWING_STEP_RAD = 0.02;
@@ -103,6 +106,22 @@ describe("given the real engine in the open world and the player's car running a
     return true;
   }
 
+  /** The first civilian after `last` who walks now and whose way has no corner in it while she is watched, -1 for none: her body swings wide of a corner and takes longer than `SETTLED_FRAMES` to be back in line. */
+  function nextOnAStraight(last: number): number {
+    const { state, crowdSeconds, poses } = world()["crowd"]!;
+    const pose = new LegPose();
+    for (let tried = 1; tried <= poses.count; tried++) {
+      const resident = (last + tried) % poses.count;
+      if (poses.shown[resident] === 0 || poses.activity[resident] !== ACTIVITY.none || poses.speed[resident]! < WALKING_MPS * 2) continue;
+      let straight = true;
+      for (let ahead = 0; straight && ahead <= BODY_WAIT_S + STRAIGHT_FRAMES * FRAME_S; ahead += WAY_LOOK_S) {
+        straight = legPositionAt(state, resident, crowdSeconds + ahead, pose) && pose.speed >= WALKING_MPS * 2 && Math.abs(pose.yaw - poses.yaw[resident]!) < YAW_STEADY_RAD;
+      }
+      if (straight) return resident;
+    }
+    return -1;
+  }
+
   it("when a civilian walks a straight street, then her body faces her way within a few degrees and does not swing left and right with her steps", () => {
     const crowd = world()["crowd"]!;
     const car = rig.cars()[0]!;
@@ -110,8 +129,13 @@ describe("given the real engine in the open world and the player's car running a
     let steady = 0;
     let worst = 0;
     let reversals = 0;
-    for (let tried = 0, resident = 0; tried < STRAIGHT_TRIES && steady < STEADY_FRAMES; resident = (resident + 1) % crowd.poses.count, tried++) {
-      if (crowd.poses.shown[resident] === 0 || crowd.poses.activity[resident] !== ACTIVITY.none || crowd.poses.speed[resident]! < WALKING_MPS * 2) continue;
+    for (let tried = 0, last = -1; tried < STRAIGHT_TRIES && steady < STEADY_FRAMES; tried++) {
+      const resident = nextOnAStraight(last);
+      if (resident < 0) {
+        rig.run(1);
+        continue;
+      }
+      last = resident;
       // Behind her along her own heading: a car stood off to one side can sit on her path after a corner and pin her body.
       car.spawnFacing(crowd.poses.x[resident]! - detSin(crowd.poses.yaw[resident]!) * STRAIGHT_CAR_BEHIND_M, crowd.poses.z[resident]! - detCos(crowd.poses.yaw[resident]!) * STRAIGHT_CAR_BEHIND_M, crowd.poses.yaw[resident]!, 0);
       car.group.position.y = activeGround().heightAt(car.group.position.x, car.group.position.z, 0.5);
