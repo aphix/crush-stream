@@ -99,6 +99,8 @@ to hold, above); on entry he turns to the car, and after the climb the dummy lea
 
 ### Under arrest
 
+Set down at the police station's door he is held in one of its cells (`OnFootCell`, `engine-onfoot-cell.ts`; the emptiest one, `StationCells.admit`): he walks about in it and looks round, his hands do nothing, and he is let out after `CELL_STAY_S` (8 s), or sooner by the interact control once the officer who comes down for him is at the door (`CellOfficer`, 3 to 6 s). Then the door opens and he walks out by himself. The others in a room hear of it by what he does (`DOING.cell`).
+
 In the open world the police can arrest any player on foot, the host's own or a guest's, by the same rules ([`OPEN_WORLD`](OPEN_WORLD.md): `PlayerLaw`, one for each player, by his car index), and the flow has a fifth phase, `arrested`, entered from any phase he is out in (`OnFootFlow.arrest`) and left only when the law sets him down (`OnFootFlow.released`, to `onFoot`). The host decides the arrest and logs it; the machine whose player it is runs this flow from its own law, driven by the host's events and the cop as that machine draws him:
 
 ```

@@ -12,6 +12,7 @@ import { ROOF_WORKS_REACH, RoofWorks } from "../roof-works.ts";
 import { RoomBaker } from "./interior-bake.ts";
 import { buildShell, detailSteps, shellWork } from "./interior-build.ts";
 import { BAKE_CORNERS_PER_FRAME, CLOSED_GLOW, DAY_SKY_GAIN, GLASS_OPACITY, INTERIOR_FAR, INTERIOR_GLASS_NAME, INTERIOR_LINGER, INTERIOR_NEAR, LAMP_DAY, LAMP_ROOM_DAY, OPEN_FADE_SECONDS, PACK_START_VERTICES, PIECES_STEP_CORNERS, SHELL_FAR, SHELL_NEAR, SHOPFRONT_ROOMS, SOLIDS_NEAR, VESTIBULE_REACH } from "./interior-constants.ts";
+import { CellDoors } from "./cell-doors.ts";
 import { DoorSet, type DoorOpeners, type PinnedSpots } from "./interior-doors.ts";
 import { lightingOf, type RoomLight } from "./interior-light.ts";
 import { NO_SLOT, PackedMesh } from "./interior-pack.ts";
@@ -140,6 +141,8 @@ export class InteriorSet {
   /** What stands on the roofs, for the physics. */
   private readonly roofs: RoofFloors;
   private readonly roofWorks: RoofWorks;
+  /** The barred doors of the police station's cells, on a map that has any. */
+  private readonly cellDoors: CellDoors | undefined;
   /** The x, z of every building whose room is built whole (its envelope and its rooms above), as the facade's shader takes them. */
   private readonly builtAt: Float32Array;
   /** The nearest businesses in view and the nearest built buildings the facade lists (entry indices, nearest first), filled each frame. */
@@ -164,6 +167,11 @@ export class InteriorSet {
     this.roofs = new RoofFloors(map.roofs ?? []);
     this.roofWorks = new RoofWorks(map, roofReach);
     this.group.add(this.roofWorks.mesh);
+    const cells = map.places.find((place) => place.cells !== undefined)?.cells;
+    if (cells !== undefined) {
+      this.cellDoors = new CellDoors(cells);
+      this.group.add(this.cellDoors.mesh);
+    }
     const roofTops = new Map((map.roofs ?? []).map(({ roof }) => [`${roof.x},${roof.z}`, roof.top]));
     this.builtAt = new Float32Array(FACADE_OPEN_SLOT_FLOATS * FACADE_OPEN_MAX);
     const plans = new Map<string, InteriorPlan>();
@@ -227,6 +235,7 @@ export class InteriorSet {
     this.walker = openers.walker;
     this.roofWorks.update(eyeX, eyeZ);
     let solidsChanged = this.roofs.update(eyeX, eyeZ, openers.high === true);
+    if (this.cellDoors?.update(eyeX, eyeZ, dt, openers.cells ?? null) === true) solidsChanged = true;
     for (let at = 0; at < this.entries.length; at++) {
       const entry = this.entries[at]!;
       const view = this.viewOf(entry, at, sight);
@@ -523,13 +532,15 @@ export class InteriorSet {
 
   private heldSolids(): InteriorSolid[] {
     const rooms = this.entries.flatMap((entry) => (entry.solids === SOLIDS.full ? interiorSolids(entry.place, entry.plan) : entry.solids === SOLIDS.vestibule ? vestibuleSolids(entry.place, entry.plan) : []));
-    return [...rooms, ...this.roofs.boxes()];
+    const barred = this.entries.some((entry) => entry.place.cells !== undefined && entry.solids === SOLIDS.full);
+    return [...rooms, ...(barred ? this.cellDoors!.solids() : []), ...this.roofs.boxes()];
   }
 
   dispose(): void {
     if (this.entries.some((entry) => entry.solids !== SOLIDS.none)) this.solidsListener?.([]);
     for (const packed of [this.shells, this.details, this.glows, this.glass]) packed.dispose();
     this.roofWorks.dispose();
+    this.cellDoors?.dispose();
     setOpenFacades(this.builtAt, 0);
     setDarkFacades(this.darkPositions, 0);
     this.doors.dispose();

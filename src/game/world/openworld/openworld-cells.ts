@@ -42,6 +42,8 @@ export type Cell = {
   readonly doorAt: number;
   readonly bunks: readonly [Bunk, Bunk];
   readonly officerWay: readonly CellSpot[];
+  /** How long (m) his way is. */
+  readonly officerLength: number;
   readonly door: CellDoor;
   readonly floorY: number;
   readonly cotTop: number;
@@ -108,13 +110,15 @@ export function cellsOf(station: Station): Cell[] {
     const middle = left + width / 2;
     const way = [at(0, doorAcross, TURN.back), at(AISLE_DEEP, doorAcross, TURN.back), at(AISLE_DEEP, middle, TURN.back), at(front + INSIDE, middle, TURN.front)];
     const length = wayMetres(way);
+    const officerWay = [at(STAIRS.deep, STAIRS.behind, TURN.right), at(STAIRS.deep, STAIRS.strip, TURN.front), at(AISLE_DEEP, STAIRS.strip, TURN.right), at(front - OFFICER.off, middle + OFFICER.aside, TURN.back)];
     return {
       box: solid({ deep0: front, deep1: back, across0: left, across1: left + width, y0: floorY, y1: ceilingY }),
       way,
       length,
       doorAt: length - INSIDE,
       bunks: [bunkOf(station, middle, -1), bunkOf(station, middle, 1)],
-      officerWay: [at(STAIRS.deep, STAIRS.behind, TURN.right), at(STAIRS.deep, STAIRS.strip, TURN.front), at(AISLE_DEEP, STAIRS.strip, TURN.right), at(front - OFFICER.off, middle + OFFICER.aside, TURN.back)],
+      officerWay,
+      officerLength: wayMetres(officerWay),
       door: doorOf(station, middle),
       floorY,
       cotTop: floorY + FURNISHING.cot.height,
@@ -133,7 +137,7 @@ export function cellAt(cells: readonly Cell[], x: number, z: number): number {
 
 type Ray = { readonly eyeX: number; readonly eyeY: number; readonly eyeZ: number; readonly dirX: number; readonly dirY: number; readonly dirZ: number };
 
-/** How far (m) along `ray` a cell's bars or walls stop it, at most `reach`: 0 from inside one. */
+/** How far (m) along `ray` a cell's bars or walls stop it, from outside or from in it, at most `reach`. */
 export function barsMet(cells: readonly Cell[], ray: Ray, reach: number): number {
   let met = reach;
   for (let at = 0; at < cells.length; at++) {
@@ -154,7 +158,7 @@ export function barsMet(cells: readonly Cell[], ray: Ray, reach: number): number
       near = Math.max(near, Math.min(a, b));
       far = Math.min(far, Math.max(a, b));
     }
-    if (near <= far) met = near;
+    if (near <= far) met = near > 0 ? near : far;
   }
   return met;
 }

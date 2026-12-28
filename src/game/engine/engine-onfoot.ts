@@ -22,6 +22,8 @@ import { SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
 import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
 import { OnFootHands } from "./engine-onfoot-hands.ts";
+import { OnFootCell } from "./engine-onfoot-cell.ts";
+import type { HeldIn } from "./engine-openworld-cells.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
@@ -154,6 +156,8 @@ export class OnFootDirector {
   /** What is in his hands (`OnFootHands`), and what the interact control does (`OnFootInteract`). */
   readonly hands: OnFootHands;
   readonly interact: OnFootInteract;
+  /** His hold in a cell of the police station, at the end of an arrest. */
+  readonly cell = new OnFootCell();
   /** The seats side of his trip: the door, a passenger's seat, what he waits for the host to answer (`OnFootRide`). */
   private readonly ride: OnFootRide;
 
@@ -283,6 +287,7 @@ export class OnFootDirector {
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
     if (!this.flow.active && !this.outOfTheCar()) return;
+    this.cell.end();
     if (this.hands.full) this.hands.drop();
     // A guest still waiting for a seat gives it up once the host's answer is in (`settle`).
     if (!this.ride.waiting) this.giveUpSeat();
@@ -316,11 +321,11 @@ export class OnFootDirector {
   }
 
   /** He stands on foot at (x, z) facing `yaw`, the seat on `car`; false when no walker can be started. */
-  private standOut(x: number, z: number, yaw: number, car: number): boolean {
+  private standOut(x: number, z: number, yaw: number, car: number, floor?: number): boolean {
     const { ragdolls, seat } = this.host;
     this.endView();
     ragdolls.stopWalker();
-    const ground = activeGround().heightAt(x, z);
+    const ground = floor ?? activeGround().heightAt(x, z);
     _spot.set(x, ground === NO_FLOOR ? 0 : ground, z);
     seat.focus(car);
     return ragdolls.startWalker(_spot, yaw, { cop: false, look: this.host.look() }) >= 0;
@@ -334,16 +339,18 @@ export class OnFootDirector {
     this.host.seat.focus(carIndex);
   }
 
-  /** The law sets him down at (x, z) facing `yaw`: he stands there, his own car brought to the road nearest (it stays where it is while another player drives it), and the controls are his again. */
-  deliver(x: number, z: number, yaw: number): void {
+  /** The law sets him down at (x, z) facing `yaw`, his own car brought to the road nearest (it stays where it is while another player drives it): he stands there and the controls are his again; or he is in the cell `held`, and they are once he is let out (`OnFootCell`). */
+  deliver(x: number, z: number, yaw: number, held: HeldIn | null = null): void {
     if (this.flow.phase !== "arrested") return;
+    this.cell.end();
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
     this.flow.car = car;
     this.ride.rode = false;
-    if (this.standOut(x, z, yaw, car)) {
-      this.flow.released();
+    if (held === null ? this.standOut(x, z, yaw, car) : this.standOut(held.x, held.z, held.yaw, car, held.y)) {
+      if (held === null) this.flow.released();
+      else this.cell.enter(held);
       return;
     }
     this.reset();
@@ -391,6 +398,7 @@ export class OnFootDirector {
    * mid-climb out stands on foot at his door instead (`standAtDoor`), or at the wheel of his own car where no walker can be started.
    */
   reset(): void {
+    this.cell.end();
     const desk = this.host.desk();
     desk?.tripEnded();
     if (this.ride.passenger && this.flow.phase === "exiting" && desk?.myCar() === -1) {
@@ -441,6 +449,10 @@ export class OnFootDirector {
   key(e: KeyboardEvent): boolean {
     if (!this.host.available()) return false;
     if (this.armed() && this.arms.key(e.code)) return true;
+    if (this.cell.index >= 0 && e.code === SEAT_KEYS.interact) {
+      this.cell.ask();
+      return true;
+    }
     if (this.armed() && e.code === SEAT_KEYS.interact) {
       this.interact.press();
       return true;
@@ -489,7 +501,9 @@ export class OnFootDirector {
     if (this.armed() && (byTouch & TOUCH_WEAPON_BUTTON) !== 0) this.arms.cycle(1);
     if (this.flow.phase === "onFoot" && ((byPad & JUMP_BUTTON) | (byTouch & TOUCH_JUMP_BUTTON)) !== 0) this.jump();
     if ((pressed & ON_FOOT_BUTTON) !== 0) this.press();
-    const interacts = this.armed() && ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
+    const acts = ((byPad & INTERACT_BUTTON) | (byTouch & TOUCH_ACT_BUTTON)) !== 0;
+    if (acts && this.cell.index >= 0) this.cell.ask();
+    const interacts = acts && this.armed();
     if (interacts) this.interact.press();
     const letsGo = this.armed() && this.lettingGo(pressed) && this.hands.letGo();
     if (this.flow.active && ((byPad & VIEW_BUTTON) | (byTouch & TOUCH_VIEW_BUTTON)) !== 0) this.cycleView();
@@ -639,7 +653,12 @@ export class OnFootDirector {
     }
     const { ragdolls } = this.host;
     if (flow.phase === "arrested") {
-      this.steer.walkLed();
+      if (this.cell.index < 0) this.steer.walkLed();
+      else {
+        if (this.host.available()) this.steer.walk(wallDt, false);
+        else ragdolls.walker.command = 0;
+        if (this.cell.served(wallDt) || !ragdolls.walker.active) flow.released();
+      }
       return;
     }
     if (!ragdolls.walker.active || this.lost()) {
@@ -771,7 +790,7 @@ export class OnFootDirector {
       arms: this.arms.hud(),
       thing: this.armed() ? this.hands.hud(this.arms.aiming) : null,
       wheel: this.arms.wheelHud(),
-      act: this.armed() ? this.interact.act() : null,
+      act: this.cell.index >= 0 ? this.cell.words() : this.armed() ? this.interact.act() : null,
       door: this.doorHud(),
       said: this.shouts.said ?? this.interact.talk.said,
     };

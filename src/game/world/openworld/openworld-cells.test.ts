@@ -59,7 +59,7 @@ describe("given the police station and its holding cells", () => {
     }
   });
 
-  // mutation: sed -i 's/^    if (near <= far) met = near;/    if (near > far) met = near;/' src/game/world/openworld/openworld-cells.ts
+  // mutation: sed -i 's/^    if (near <= far) met = near > 0 ? near : far;/    if (near > far) met = near;/' src/game/world/openworld/openworld-cells.ts
   it("when something flies at a cell or out of it, then its bars stop it; past it or over the house, nothing does", () => {
     const cell = cells[1]!;
     const { hingeX, hingeZ, openX, openZ, closedX, closedZ } = cell.door;
@@ -69,6 +69,6 @@ describe("given the police station and its holding cells", () => {
     expect(barsMet(cells, ray(4, 1.4, -1), 50), "from the room to the street").toBe(50);
     expect(barsMet(cells, ray(4, 20, 1), 50), "over the house").toBe(50);
     expect(barsMet(cells, ray(4, 1.4, 1), 3), "short of them").toBe(3);
-    expect(barsMet(cells, ray(-1, 1.4, -1), 50), "from inside").toBe(0);
+    expect(barsMet(cells, ray(-1, 1.4, -1), 50), "from a metre inside, out at the door").toBeCloseTo(1, 3);
   });
 });

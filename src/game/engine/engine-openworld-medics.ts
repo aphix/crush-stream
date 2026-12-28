@@ -1,5 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
-import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { COP_LOOK, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -12,8 +12,8 @@ import { BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows } from "./openworld-shared.ts";
 import { MEDICS_COUNT } from "./people-index.ts";
 
-/** Paramedics who kneel by the one run down while the ambulance loads: one each side of them, this far off (m). `collector`: the rubbish truck's man, the last of the `count` figures. */
-export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: MEDICS_COUNT - 1 } as const;
+/** Paramedics who kneel by the one run down while the ambulance loads: one each side of them, this far off (m). `collector`: the rubbish truck's man; `officer`: the one who sees to a player in a cell, the last of the `count` figures. */
+export const MEDICS = { count: MEDICS_COUNT, beside: 0.7, collector: 2, officer: 3 } as const;
 /** How far the look search runs for an attire on a man or a woman before it gives up (every look word dresses the same way each time). */
 const LOOK_SEARCH = 1 << 14;
 
@@ -53,9 +53,8 @@ export function placeMedics(poses: CrowdPoses, atX: number, atZ: number, ambulan
   }
 }
 
-/** The rubbish truck's man for a frame, where `crew` has him; null: he rides. */
-function placeCollector(poses: CrowdPoses, crew: CrewPose | null): void {
-  const at = MEDICS.collector;
+/** Figure `at` for a frame, where `crew` has him; null: he is not out. */
+function placeCrew(poses: CrowdPoses, at: number, crew: CrewPose | null): void {
   poses.shown[at] = crew === null ? 0 : 1;
   if (crew === null) return;
   poses.x[at] = crew.x;
@@ -81,12 +80,15 @@ export class OpenWorldMedics {
   heard = false;
   /** Where the rubbish truck's man is this frame, null while he rides. */
   crew: CrewPose | null = null;
+  /** Where the officer who sees to a player in a cell is, null while nobody needs him. */
+  officer: CrewPose | null = null;
 
   constructor(art: MedicArt) {
     this.art = art;
     this.poses.look[0] = lookIn(ATTIRE.SCRUBS, false);
     this.poses.look[1] = lookIn(ATTIRE.SCRUBS, true);
     this.poses.look[MEDICS.collector] = lookIn(ATTIRE.DELIVERY, false);
+    this.poses.look[MEDICS.officer] = COP_LOOK;
   }
 
   /** A call for someone down at (x, z): a client's crew go there when the host's log says an ambulance was `sent` (none is while one is already out). */
@@ -110,10 +112,10 @@ export class OpenWorldMedics {
     return this.taken[medic] === 1;
   }
 
-  /** Before each crowd step: every medic drawn is a body cars stop for and civilians step round. */
+  /** Before each crowd step: every medic drawn is a body cars stop for and civilians step round (not the officer, who is indoors). */
   feed(walkers: CrowdWalkers): void {
     const { shown, x, z } = this.poses;
-    for (let medic = 0; medic < MEDICS.count; medic++) if (shown[medic] === 1) walkers.addBody(x[medic]!, z[medic]!, 0, 0);
+    for (let medic = 0; medic < MEDICS.officer; medic++) if (shown[medic] === 1) walkers.addBody(x[medic]!, z[medic]!, 0, 0);
   }
 
   /** Host: the medics the art draws written into `out` as pose records (`MSG.bodies`). */
@@ -124,8 +126,9 @@ export class OpenWorldMedics {
   frame(ambulanceState: number, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number): void {
     if (!this.heard) {
       placeMedics(this.poses, this.sceneX, this.sceneZ, ambulanceState, wallDt);
-      placeCollector(this.poses, this.crew);
-      for (let medic = 0; medic < MEDICS.count; medic++) {
+      placeCrew(this.poses, MEDICS.collector, this.crew);
+      placeCrew(this.poses, MEDICS.officer, this.officer);
+      for (let medic = 0; medic < MEDICS.officer; medic++) {
         if (medic === MEDICS.collector ? this.crew === null : ambulanceState !== AMBULANCE.loading) this.taken[medic] = 0;
         else if (this.taken[medic] === 1) this.poses.shown[medic] = 0;
       }
