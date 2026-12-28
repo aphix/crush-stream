@@ -93,4 +93,5 @@ export function layoutClub(d: Draft): void {
   d.spotlight(0, 4, 1.1, CYAN);
   d.spotlight(0, 7.6, 3.4, VIOLET);
   d.spotlight(1, LANDING, flight.across, MAGENTA);
+  d.spotlight(0, 5, flight.across, VIOLET);
 }

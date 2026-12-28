@@ -34,6 +34,10 @@ export const OPEN_FADE_SECONDS = 0.5;
 export const LAMP_DAY = 0.9;
 /** A shut shop's lamps and screens glow this share of their light: off but for a faint standby. */
 export const CLOSED_GLOW = 0.08;
+/** How often a second the lights that go in time (a dance floor's) come round: under the three flashes a second that can harm. */
+export const BEAT_HZ = 0.9;
+/** The share of its light such a one keeps between its beats. */
+export const BEAT_REST = 0.12;
 /** How much of the light a window's glass lets through (opacity of the pane drawn). */
 export const GLASS_OPACITY = 0.22;
 /** The side (m) of a floor, ceiling or wall cell: the grid the baked light is sampled on. */
@@ -53,6 +57,7 @@ export const ROOM_LIGHT: Record<InteriorKind, { color: readonly [number, number,
   barber: { color: [1, 0.93, 0.8], power: 13, ambient: 0.06 },
   pizza: { color: [1, 0.8, 0.5], power: 11, ambient: 0.05 },
   garage: { color: [0.92, 0.98, 1.03], power: 14, ambient: 0.05 },
+  club: { color: [1, 0.5, 0.8], power: 6, ambient: 0.05 },
   rowhome: { color: [1, 0.82, 0.55], power: 11, ambient: 0.06 },
 };
 

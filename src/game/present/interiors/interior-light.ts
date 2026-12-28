@@ -154,6 +154,14 @@ function bake(light: RoomLight, furniture: boolean, out: Float32Array, at: numbe
   out[at + 3] = Math.min(1, day) * open;
 }
 
+/** The power of a coloured spotlight, and of a neon sign or tube. */
+const SPOT_POWER = 9;
+const NEON_POWER = 3;
+
+/** An sRGB colour's channel at `shift` as the light it gives. */
+const channel = (hex: number, shift: number): number => (((hex >> shift) & 255) / 255) ** 2.2;
+const lightOf = (hex: number): readonly [number, number, number] => [channel(hex, 16), channel(hex, 8), channel(hex, 0)];
+
 /** The light sources and bounds of `plan`: every `lamp` and `screen` furnishing, a screen for each `desk`, every window pane, every wall above the ground floor's envelope. Built once per plan. */
 export function lightingOf(plan: InteriorPlan): RoomLight {
   const fixtures: number[] = [];
@@ -167,7 +175,9 @@ export function lightingOf(plan: InteriorPlan): RoomLight {
     const room = ROOM_LIGHT[lookKind(plan.kind, f.level)];
     const x = plan.depth / 2 - f.deep;
     const floor = plan.floors[f.level]!;
-    if (f.kind === "lamp") source(x, floor + f.lift, f.across, room.color, room.power, f.level);
+    if (f.kind === "lamp") source(x, floor + f.lift, f.across, f.tint === 0 ? room.color : lightOf(f.tint), room.power, f.level);
+    else if (f.kind === "spotlight") source(x, floor + f.lift, f.across, lightOf(f.tint), SPOT_POWER, f.level);
+    else if (f.kind === "neonName" || f.kind === "neonTube") source(x, floor + f.lift + f.height / 2, f.across, lightOf(f.tint), NEON_POWER, f.level);
     else if (f.kind === "screen") source(x, floor + f.lift + f.height / 2, f.across, SCREEN_COLOUR, SCREEN_POWER, f.level);
     else if (f.kind === "desk") source(x, floor + DESK_SCREEN_HEIGHT, f.across, SCREEN_COLOUR, DESK_SCREEN_POWER, f.level);
   }

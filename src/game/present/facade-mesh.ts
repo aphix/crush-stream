@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { ROOFLINE } from "../world/constants.ts";
 import { FACADE_FACE, faceBands, isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
-import { BACK_DOOR, BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, ROWHOME_FLOOR_Y } from "../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, ROWHOME_FLOOR_Y, SIDE_DOORWAY, SIDE_FLOOR_Y, sideDoorAcross } from "../world/openworld/interior-kinds.ts";
 import { drawnHalf, LOT_WIDTH } from "../world/openworld/openworld-facade-solids.ts";
 import { BACK_DOORWAY, FACADE_LAYERS, type FacadeStyle, LAYER, ROOF_LAYER, ROOF_TILE_M } from "./facades.ts";
 import { box, type Piece, type SurfaceRegion } from "./prefab-pieces.ts";
@@ -73,6 +73,16 @@ function backDoorway(style: FacadeStyle, index: number, storeys: number): FaceRe
   return { x0: (BACK_DOOR.centre - BACK_DOOR.width / 2) * across, x1: (BACK_DOOR.centre + BACK_DOOR.width / 2) * across, y0: ROWHOME_FLOOR_Y * up, y1: (ROWHOME_FLOOR_Y + BACK_DOOR.top) * up };
 }
 
+/** A front with a side door is two bays wide (m). */
+const SIDE_DOOR_FRONT = 2 * BAY_WIDTH;
+
+/** Where a side door is in its building's street face, whose own right is the plan's left. */
+function sideDoorway(storeys: number): FaceRect {
+  const across = HALF / drawnHalf(SIDE_DOOR_FRONT);
+  const middle = -sideDoorAcross(SIDE_DOOR_FRONT);
+  return { x0: (middle - SIDE_DOORWAY.width / 2) * across, x1: (middle + SIDE_DOORWAY.width / 2) * across, y0: 0, y1: ((SIDE_FLOOR_Y + SIDE_DOORWAY.top) * BLOCK_HEIGHT) / buildingHeight(storeys, true) };
+}
+
 /** The quads of a band, `whole`, reading `u` and `v` over it: one, or, where the doorway `hole` stands on its bottom edge, the wall either side of the hole and over it and the piece in it, marked `BACK_DOORWAY`. */
 function bandQuads(whole: FaceRect, u: readonly [number, number], v: readonly [number, number], hole: FaceRect | null, metres: number): { geometry: THREE.BufferGeometry; metres: number }[] {
   if (hole === null || whole.y0 > hole.y0 + BAND_SLACK || whole.y1 < hole.y1) return [{ geometry: quad(whole.x0, whole.x1, whole.y0, whole.y1, u, v), metres }];
@@ -91,7 +101,7 @@ function bandQuads(whole: FaceRect, u: readonly [number, number], v: readonly [n
 const SIDE_FACES: readonly number[] = [0, 2];
 
 /** One face of the block, its quads turned to face `index` (a quarter turn each); `wall` is its material id. A `slab` has the street face's shopfront band on every face. A `party` wall (a side with a neighbour against it) is bare: every band but the cornice reads the style's plain patch of wall. */
-function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean, storeys: number, party: boolean): Piece[] {
+function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean, storeys: number, party: boolean, sideDoor: boolean): Piece[] {
   const spec = FACADE_LAYERS[style];
   const street = slab || index === STREET_FACE;
   const stones = spec.layers > LAYER.quoin;
@@ -101,7 +111,8 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
   const bay = inner / bays;
   const turn = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY((index * Math.PI) / 2);
   const region = (layer: number, relief: number): SurfaceRegion => [layer, relief, slab ? 1 : 0];
-  const doorway = table === null ? null : backDoorway(style, index, storeys);
+  const cut = sideDoor && index === STREET_FACE;
+  const doorway = cut ? sideDoorway(storeys) : table === null ? null : backDoorway(style, index, storeys);
   const out: Piece[] = [];
   for (const band of bands(style, street, table)) {
     const cornice = band.layer === LAYER.cornice;
@@ -112,7 +123,7 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
     const [plainU, plainV] = spec.plain as readonly [number, number];
     const across: [number, number] = bare ? [plainU, plainU] : [(x0 + inner / 2) / bay, (x1 + inner / 2) / bay];
     const up: [number, number] = bare ? [plainV, plainV] : [band.v0, band.v1];
-    for (const { geometry, metres } of bandQuads({ x0, x1, y0: band.y0, y1: band.y1 }, across, up, doorway, slab ? 1 : 0)) out.push([turn(geometry), 0xffffff, wall, [bare ? LAYER.floor : band.layer, band.relief, metres]]);
+    for (const { geometry, metres } of bandQuads({ x0, x1, y0: band.y0, y1: band.y1 }, across, up, doorway, slab ? 1 : 0)) if (!cut || metres !== BACK_DOORWAY) out.push([turn(geometry), 0xffffff, wall, [bare ? LAYER.floor : band.layer, band.relief, metres]]);
   }
   if (stones) {
     const top = ROOFLINE - FACADE_LAYERS[style].metres.cornice;
@@ -139,10 +150,10 @@ function roofSlab(style: FacadeStyle, wall: MaterialId, slab: boolean): Piece[] 
   return [[sides, PARAPET, wall, [LAYER.floor, 1, 0]], [top, 0xffffff, MAT.BUILDING_ROOF, [ROOF_LAYER, 1, slab ? 1 : 0]]];
 }
 
-/** A city block in `style`: its four faces and its roof slab; `wall` is the faces' material id. A `slab` is a block drawn at a stretched instance scale: its uv is laid in the instance's own metres (`facades.ts`). The open world's styles are laid for the `storeys` of the building they stand on, and bare on both sides where `party`. */
-export function buildingPieces(style: FacadeStyle, wall: MaterialId, slab = false, storeys = DEFAULT_STOREYS, party = false): Piece[] {
+/** A city block in `style`: its four faces and its roof slab; `wall` is the faces' material id. A `slab` is a block drawn at a stretched instance scale: its uv is laid in the instance's own metres (`facades.ts`). The open world's styles are laid for the `storeys` of the building they stand on, and bare on both sides where `party`; `sideDoor`: with that doorway open in the front. */
+export function buildingPieces(style: FacadeStyle, wall: MaterialId, slab = false, storeys = DEFAULT_STOREYS, party = false, sideDoor = false): Piece[] {
   const out: Piece[] = [];
-  for (let i = 0; i < 4; i++) out.push(...face(style, wall, i, slab, storeys, party));
+  for (let i = 0; i < 4; i++) out.push(...face(style, wall, i, slab, storeys, party, sideDoor));
   out.push(...roofSlab(style, wall, slab));
   return out;
 }

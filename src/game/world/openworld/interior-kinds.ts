@@ -193,7 +193,7 @@ export const MAX_RISER = 0.19;
 /** The Pit's floor, under the garage's (m): as deep as a stair in the strip along the building's side wall goes in one flight. */
 export const CLUB_FLOOR_Y = -4;
 /** The floor behind a side door stands under the shop's beside it (m), so that where both are built the shop's is the one seen. */
-const SIDE_FLOOR_Y = 0.03;
+export const SIDE_FLOOR_Y = 0.03;
 /** The ceiling over a side door's stair down, under the shop's own (m). */
 const SIDE_CEILING_Y = 2.65;
 /** What a building with a side door leaves free on its ground floor for the stair behind it: from its front this deep, along the party wall from this far across (m). */

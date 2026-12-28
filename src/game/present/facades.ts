@@ -5,7 +5,7 @@ import { SURFACE_REGION_ATTRIBUTE, tagMaterial } from "../vehicle/material-class
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { type BiomeId, PREFAB } from "../world/constants.ts";
-import { DEFAULT_STOREYS, FACADE_ALPHA } from "../world/openworld/interior-kinds.ts";
+import { DEFAULT_STOREYS, FACADE_ALPHA, SIDE_DOOR_MARK } from "../world/openworld/interior-kinds.ts";
 import { LIFT_HASH_X, LIFT_HASH_Z, LIFT_PICK_SCALE, LIFT_PICK_SHIFT, ROOF_LIFTS } from "../world/openworld/openworld-roofs.ts";
 import { FACADE_HOMES, FACADE_HOMES_FRAME, FACADE_HOMES_VERTEX, facadeHomesSeedGlsl, facadeShareGlsl } from "./facade-homes.ts";
 import layerData from "./facade-layers.json" with { type: "json" };
@@ -157,26 +157,35 @@ export const FACADE_GLOW = { value: 0 };
 
 /**
  * A building's skin is its facade style and, where its storeys are not the usual three, the count after this mark ("rowbrick@4"): one geometry per style and count, their bands laid for it. A building
- * with a neighbour against both its sides ends in the other mark ("rowbrick@4!"): its side walls are party walls, drawn blank.
+ * with a neighbour against both its sides ends in the other mark ("rowbrick@4!"): its side walls are party walls, drawn blank. One with a side door (`Place.sideDoor`) ends in `SIDE_DOOR_MARK` after both.
  */
 const STOREYS_MARK = "@";
 const PARTY_MARK = "!";
 
-/** A building's skin: its facade style, the style and a storey count, and either with its side walls blank. */
-export type FacadeSkin = FacadeStyle | `${FacadeStyle}@${number}` | `${FacadeStyle}!` | `${FacadeStyle}@${number}!`;
+type WalledSkin = FacadeStyle | `${FacadeStyle}@${number}` | `${FacadeStyle}!` | `${FacadeStyle}@${number}!`;
+/** A building's skin: its facade style, the style and a storey count, either with its side walls blank, and any with a side door cut in its front. */
+export type FacadeSkin = WalledSkin | `${WalledSkin}+`;
 
 /** The skin of a building of facade `style` with `storeys` storeys (the style's own name for the usual count), its side walls blank when it has neighbours either side. */
-export function facadeSkin(style: FacadeStyle, storeys: number, party = false): FacadeSkin {
-  if (storeys === DEFAULT_STOREYS) return party ? `${style}${PARTY_MARK}` : style;
-  return party ? `${style}${STOREYS_MARK}${storeys}${PARTY_MARK}` : `${style}${STOREYS_MARK}${storeys}`;
+export function facadeSkin(style: FacadeStyle, storeys: number, party = false, sideDoor = false): FacadeSkin {
+  const laid = storeys === DEFAULT_STOREYS ? style : (`${style}${STOREYS_MARK}${storeys}` as const);
+  const walled = party ? (`${laid}${PARTY_MARK}` as const) : laid;
+  return sideDoor ? `${walled}${SIDE_DOOR_MARK}` : walled;
 }
 
-/** The style, the storeys and whether the side walls are blank that a building skin names. */
-export function splitFacadeSkin(skin: string): { style: FacadeStyle; storeys: number; party: boolean } {
-  const party = skin.endsWith(PARTY_MARK);
-  const [name, count] = (party ? skin.slice(0, -PARTY_MARK.length) : skin).split(STOREYS_MARK);
+/** The style, the storeys, whether the side walls are blank and whether there is a side door that a building skin names. */
+export function splitFacadeSkin(skin: string): { style: FacadeStyle; storeys: number; party: boolean; sideDoor: boolean } {
+  const { style: walled, sideDoor } = splitSideDoor(skin);
+  const party = walled.endsWith(PARTY_MARK);
+  const [name, count] = (party ? walled.slice(0, -PARTY_MARK.length) : walled).split(STOREYS_MARK);
   if (!isFacadeStyle(name)) throw new Error(`${skin} names no facade style`);
-  return { style: name, storeys: count === undefined ? DEFAULT_STOREYS : Number(count), party };
+  return { style: name, storeys: count === undefined ? DEFAULT_STOREYS : Number(count), party, sideDoor };
+}
+
+/** A placed building's style without its side door's mark, and whether it had one. */
+export function splitSideDoor(style: string): { style: string; sideDoor: boolean } {
+  const sideDoor = style.endsWith(SIDE_DOOR_MARK);
+  return { style: sideDoor ? style.slice(0, -SIDE_DOOR_MARK.length) : style, sideDoor };
 }
 
 /** `out` = the tint number `h` (0..1) picks among the tints of the style `skin` names. */
