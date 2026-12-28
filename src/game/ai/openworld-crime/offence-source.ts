@@ -75,6 +75,8 @@ export interface LawPorts {
   resisted(resident: number, seconds: number): void;
   /** Foot cop `cop` run down by a car. */
   copDown(cop: number, seconds: number): void;
+  /** Patrol car `carIndex` has come for the arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop, who waited for it, at crowd second `seconds`; `NO_CAR_COMES`: they walk. */
+  carComes(resident: number, carIndex: number, seconds: number): void;
   /** The arrested `resident` (`playerSubject(actor)` for a player on foot) and her cop start getting into patrol car `carIndex` of the engine's list at crowd second `seconds`. */
   rode(resident: number, carIndex: number, seconds: number): void;
   /** The arrested `resident` and her cop start getting out of patrol car `carIndex` at crowd second `seconds`: it is at the station, or it found no way there; or they do not ride in it after all. */

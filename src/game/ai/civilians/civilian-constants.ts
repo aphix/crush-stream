@@ -209,12 +209,15 @@ export const CAST_TITLE_BASE = 100;
  * An `ambulance` (someone run down has stayed down long enough for a call; subject: them) makes the nearest person out at a door the caller; a `danger` (a crash, or a car heading at someone; subject: the walk-graph node nearest) alarms those who see it.
  * An `ambulanceStage` (the ambulance changed state or car; subject: its car index times 4 plus its state) tells a client where the ambulance is, which it has no traffic to know: it rides the log and the brain drops it.
  * An `arrestRide` (an arrested resident and her cop start getting into a patrol car) and an `arrestAlight` (they start getting out: it is at the station, or it found no way there; or they do not ride in it after all) are each two triples of the same seconds: the resident, then the engine's index of the car. A client reads them to have the pair get in and out as the host's does (its own law has no patrol cars); the player on foot's arrest names `ARREST_PLAYER_RESIDENT`. The brain drops both kinds.
+ * An `arrestCar` is two triples in the same way, before them: the car the pair waits for has come (`NO_CAR_COMES`: none does, they walk), so a client's pair waits as long and walks to the same car.
  */
 /** A `spared` (the hook took a suspect out of the police's hands; subject: the resident) is the police's: every peer's law lets her go at that second, and the brain drops it. */
 /** A `footChase` (the cops were sent after a player on foot) and a `footArrest` (a cop has a player on foot in custody) name the player and the cop in one subject (`playerCopSubject`); every peer's law opens the chase and the arrest of that player at that second, the machine whose player it is leads him through it, and the brain drops both. */
 export const EVENT_KIND = codesOf(EVENT_KINDS);
 /** The subject of actor 0's arrest in a ride or alighting (the wire's subject is 16 bits: no resident is this); actor `n`'s is `n` below it. */
 const ARREST_PLAYER_RESIDENT = 65535;
+/** The car of an `arrestCar` when no patrol car takes the two: no car of the engine's list is this. */
+export const NO_CAR_COMES = 255;
 /** Players on foot the law tracks at once: one actor (a car index) for each seat of a room. */
 export const PLAYER_ACTORS = 8;
 /** The subject naming actor `actor`'s arrest in an `arrestRide` or `arrestAlight`. */

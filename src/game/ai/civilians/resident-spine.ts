@@ -226,6 +226,7 @@ export const EVENT_KINDS = {
   ran: { about: "a suspect ran from the police", remark: "the chase", brain: [`${CHASE}applyRan`, `${REACT}releaseFightPartner`] },
   gotAway: { about: "the police lost a suspect", remark: null, brain: [`${CHASE}applyGotAway`] },
   resisted: { about: "a suspect fought the cop who laid hands on her", remark: "the fight with the cop", brain: [`${CHASE}applyResisted`] },
+  arrestCar: { about: "the patrol car for an arrested resident and her cop has come, or none does", remark: null, brain: [] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

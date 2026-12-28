@@ -7,6 +7,7 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { bPillarBand } from "../vehicle/car-lines.ts";
 import { makeDoorGeometry } from "../vehicle/car-door-mesh.ts";
 import { cantX, cantY, drawnSideX, glassX, roofAt } from "../vehicle/car-mesh.ts";
+import { seatHip } from "../vehicle/car-seats.ts";
 import { type BodyStyle, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { HELD, PALM_OUT, PALM_UP } from "../world/openworld/held-items.ts";
 import { FOREARM_LENGTH } from "./civilian-anim-rig.ts";
@@ -424,6 +425,21 @@ describe("given a civilian getting into and out of a car by its driver's door, s
       expect(nearestSeated, "seated, how far from the car in heads (1: touching)").toBeGreaterThan(1);
       expect(deepFor, "5 cm or more into the car, in all (s)").toBeLessThan(MOST_DEEP_SECONDS);
     }
+  });
+
+  // mutation: sed -i 's/, 1.27, SEAT_ASIDE, 1.78, BENCH_ASIDE)/)/' src/game/present/civilian-anim-clips.ts
+  it.each([["carInLed", ACTIVITY_SECONDS.carInLed], ["carOutLed", 0]] as const)("when a suspect is led into a patrol car or begins to be led out of it (%s), then she sits on its far back seat, not beside the cop at the wheel", (name, clock) => {
+    const style = CAR_STYLES.police;
+    const seat = seatHip(style, 3, { x: 0, y: 0, z: 0 });
+    const door = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
+    carDoorSpot(0, 0, 0, 0, style, door);
+    // The clip's frame at the door spot of a car facing +z: she faces the car, so ahead of her is across it, and her left is its front or its tail.
+    const body = clipAt(name, clock, { surface: door.surfaceY, floor: door.floorY });
+    const pelvis = hip(body, PLUS_X).add(hip(body, MINUS_X)).multiplyScalar(0.5);
+    const across = door.x + pelvis.x * Math.cos(door.yaw) + pelvis.z * Math.sin(door.yaw);
+    const along = door.z - pelvis.x * Math.sin(door.yaw) + pelvis.z * Math.cos(door.yaw);
+    expect(Math.abs(across - seat.x), "across the car from the seat's middle (m)").toBeLessThan(0.15);
+    expect(Math.abs(along - seat.z), "along it (m)").toBeLessThan(0.05);
   });
 
   it.each([["carOut", 0], ["carOut", 0.3], ["carIn", 2.3], ["carIn", ACTIVITY_SECONDS.carIn]] as const)("when she sits with her hand on the inner handle (%s, %f s), then her elbow is beside her chest, not in it (it was 3 cm from its middle)", (name, clock) => {

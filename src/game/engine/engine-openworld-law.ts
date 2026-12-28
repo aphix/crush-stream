@@ -119,6 +119,7 @@ export class OpenWorldLaw {
         ran: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.ran, resident, seconds),
         gotAway: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.gotAway, resident, seconds),
         resisted: (resident, seconds) => crowd.raiseEvent(EVENT_KIND.resisted, resident, seconds),
+        carComes: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestCar, resident, carIndex, seconds),
         rode: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestRide, resident, carIndex, seconds),
         alighted: (resident, carIndex, seconds) => this.logRide(EVENT_KIND.arrestAlight, resident, carIndex, seconds),
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),

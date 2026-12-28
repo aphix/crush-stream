@@ -78,8 +78,15 @@ export class FootLaw {
     this.arrests = new Arrests(this.walkers, this.cops, this.table, map.graph, stationOf(map), {
       raise: (caseIndex, slot) => this.raiseArrest(caseIndex, slot),
       cars: () => hooks.rides(),
-      rode: (slot, carIndex) => this.noteRide(slot, carIndex, true),
-      alighted: (slot, carIndex) => this.noteRide(slot, carIndex, false),
+      carComes: (slot, carIndex) => {
+        if (this.authority) this.ports.carComes(this.subjectOf(slot), carIndex, this.seconds);
+      },
+      rode: (slot, carIndex) => {
+        if (this.authority) this.ports.rode(this.subjectOf(slot), carIndex, this.seconds);
+      },
+      alighted: (slot, carIndex) => {
+        if (this.authority) this.ports.alighted(this.subjectOf(slot), carIndex, this.seconds);
+      },
     });
     this.fights = new FightRules(this.table, this.cops, this.walkers, source, this.stats);
     this.suspects = new Suspects(
@@ -507,11 +514,8 @@ export class FootLaw {
   }
 
   /** The host's word that the arrested of subject slot `slot` and her cop got into (`boarding`) or out of patrol car `carIndex`; a player on foot is named by `playerSubject`. */
-  private noteRide(slot: number, carIndex: number, boarding: boolean): void {
-    if (!this.authority) return;
-    const resident = this.table.isPlayerSlot(slot) ? playerSubject(this.table.actorOfSlot(slot)) : this.table.resident[slot]!;
-    if (boarding) this.ports.rode(resident, carIndex, this.seconds);
-    else this.ports.alighted(resident, carIndex, this.seconds);
+  private subjectOf(slot: number): number {
+    return this.table.isPlayerSlot(slot) ? playerSubject(this.table.actorOfSlot(slot)) : this.table.resident[slot]!;
   }
 
   /** Patrol car `carSlot` has come to the station: its riders get out at its door. */

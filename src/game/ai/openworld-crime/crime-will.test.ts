@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, CRIME_STREAM, FLEE_GIVE_UP_SECONDS, FOOT_COP_COUNT, SEARCH_SECONDS, TALK_SECONDS } from "./crime-constants.ts";
+import { BUST_REACH, CRIME_STREAM, FLEE_GIVE_UP_SECONDS, FOOT_COP_COUNT, SEARCH_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
-import { bustedResidents, FAR_TICK, footX, type Harness, harness, type HarnessOptions, NODE_SPACING, runFor, runUntil, seedWhere, STATION_NODE } from "./crime-fixture.test-util.ts";
+import { bustedResidents, FAR_TICK, footX, type Harness, harness, type HarnessOptions, NODE_SPACING, runFor, runUntil, seedWhere } from "./crime-fixture.test-util.ts";
 import type { Nerve } from "./offence-source.ts";
 import { WILL } from "./suspect-will.ts";
 
@@ -59,7 +59,6 @@ describe("given a suspect who talks back", () => {
     const began = run.scene.foot.table.since[SLOT]!;
     runUntil(run, 10, () => modeOf(run) === SUBJECT_MODE.gripped);
     expect(run.now - began, "seconds of talk").toBeGreaterThanOrEqual(6);
-    expect(TALK_SECONDS).toBe(6);
   });
 });
 
@@ -172,6 +171,5 @@ describe("given somebody stopped for crossing against the signal who runs", () =
     runUntil(run, 200, () => run.busts.length > 0 || run.gotAways.length > 0);
     expect(run.jaywalks, "arrests for crossing").toHaveLength(0);
     expect(run.busts.length + run.gotAways.length, "caught for running, or away").toBe(1);
-    expect(STATION_NODE).toBe(10);
   });
 });

@@ -21,8 +21,9 @@ export const EAST_HIDE = LINE_NODES - 1;
 /** The street between these two corners (x = 60 to 70) is a zebra crossing. */
 export const CROSSING_WEST_NODE = 6;
 export const CROSSING_EAST_NODE = 7;
-/** The corner a fixture's police station (when it has one) has its door at. */
-export const STATION_NODE = 10;
+/** The corner a fixture's police station (when it has one) has its door at, past the east end at `STATION_X`: an arrest at x = 60 is far enough from it for a ride, one at x = 90 is not. */
+const STATION_NODE = LINE_NODES;
+export const STATION_X = 200;
 /** Residents in the fixture society. */
 export const RESIDENTS = 4;
 /** A wanted spell that outlasts every row (ticks). */
@@ -31,27 +32,31 @@ export const FAR_TICK = 1_000_000;
 export const STEP_SECONDS = 1 / CRIME_HZ;
 
 function placeAt(kind: Place["kind"], name: string, node: number): Place {
-  const x = node * NODE_SPACING;
+  const x = node === STATION_NODE ? STATION_X : node * NODE_SPACING;
   return { kind, name, doorNode: node, doorX: x, doorZ: 0, yaw: 0, x, z: 8, width: 8, depth: 8, storeys: 2, style: "rowbrick", sector: "" };
 }
 
 /** One street of thirteen corners in a line with a hiding place at each end and one zebra crossing, and a police station at `STATION_NODE` when asked: the simplest city a flight can be read in. */
 export function lineCity(withStation = false): OpenWorldMap {
-  const nodeX = Float32Array.from({ length: LINE_NODES }, (_, node) => node * NODE_SPACING);
-  const nodeZ = new Float32Array(LINE_NODES);
-  const edgeStart = new Int32Array(LINE_NODES + 1);
+  const nodes = LINE_NODES + (withStation ? 1 : 0);
+  const xOf = (node: number): number => (node === STATION_NODE ? STATION_X : node * NODE_SPACING);
+  const nodeX = Float32Array.from({ length: nodes }, (_, node) => xOf(node));
+  const nodeZ = new Float32Array(nodes);
+  const edgeStart = new Int32Array(nodes + 1);
+  const edgeLength: number[] = [];
   const edgeTo: number[] = [];
   const crossing: number[] = [];
   const isCrossing = (from: number, to: number): number => (Math.min(from, to) === CROSSING_WEST_NODE && Math.max(from, to) === CROSSING_EAST_NODE ? 1 : 0);
-  for (let node = 0; node < LINE_NODES; node++) {
+  for (let node = 0; node < nodes; node++) {
     for (const to of [node - 1, node + 1]) {
-      if (to < 0 || to >= LINE_NODES) continue;
+      if (to < 0 || to >= nodes) continue;
       edgeTo.push(to);
+      edgeLength.push(Math.abs(xOf(to) - xOf(node)));
       crossing.push(isCrossing(node, to));
     }
     edgeStart[node + 1] = edgeTo.length;
   }
-  const graph = { nodeX, nodeZ, edgeStart, edgeTo: Int32Array.from(edgeTo), edgeLength: new Float32Array(edgeTo.length).fill(NODE_SPACING), edgeCrossing: Uint8Array.from(crossing) };
+  const graph = { nodeX, nodeZ, edgeStart, edgeTo: Int32Array.from(edgeTo), edgeLength: Float32Array.from(edgeLength), edgeCrossing: Uint8Array.from(crossing) };
   const places = [placeAt(PLACE_KIND.hide, "West alley", WEST_HIDE), placeAt(PLACE_KIND.hide, "East alley", EAST_HIDE)];
   if (withStation) places.push(placeAt(PLACE_KIND.work, PLACE_NAMES.policeStation, STATION_NODE));
   return { graph, places, portals: new Int32Array(0), halfX: 120, halfZ: 20 };
@@ -220,6 +225,8 @@ export type Harness = {
   gotAways: Bust[];
   resisteds: Bust[];
   /** The rides and alightings the host told the engine of. */
+  /** The cars that came for an arrest, or `NO_CAR_COMES`, by the host's word. */
+  carsCame: Ride[];
   rodes: Ride[];
   alighteds: Ride[];
   /** The host's word that the cops were sent after, and that a cop has in custody, a player on foot (actor, cop, crowd second). */
@@ -259,6 +266,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const rans: Bust[] = [];
   const gotAways: Bust[] = [];
   const resisteds: Bust[] = [];
+  const carsCame: Ride[] = [];
   const rodes: Ride[] = [];
   const alighteds: Ride[] = [];
   const footBusts: number[] = [];
@@ -284,6 +292,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     },
     gotAway: (resident, seconds) => void gotAways.push({ resident, seconds }),
     resisted: (resident, seconds) => void resisteds.push({ resident, seconds }),
+    carComes: (resident, car, seconds) => void carsCame.push({ resident, car, seconds }),
     rode: (resident, car, seconds) => void rodes.push({ resident, car, seconds }),
     alighted: (resident, car, seconds) => void alighteds.push({ resident, car, seconds }),
     footArrest: {
@@ -309,7 +318,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */
