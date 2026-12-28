@@ -268,6 +268,8 @@ function callToTable(state: CityState, walk: number, spare: number, tick: number
 
 /** `resident`, a grown-up who is hungry at a mealtime, takes the household out to eat on the days they do: whoever is with her at `current` comes along, who is elsewhere with time to spare meets them at the table, who is ill is missed. False: not today, nobody to take, nobody to pay, or no table. Her needs are worked out. */
 export function takeHouseholdOut(state: CityState, resident: number, current: number, tick: number): boolean {
+  // Those under the shelter's roof are no household.
+  if (isHomeless(state, resident)) return false;
   const home = intAt(state, resident, RESIDENT_INT.home);
   const hour = hourOfDay(tick, state.startHour);
   const day = dayOf(tick, state.startHour);

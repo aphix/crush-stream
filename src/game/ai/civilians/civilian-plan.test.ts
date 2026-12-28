@@ -13,6 +13,7 @@ import { computeTick } from "./civilian-tick.ts";
 import { createCityState } from "./society.ts";
 import { weekdayOf } from "./civilian-story.ts";
 import { keepsLateHours } from "./society-awake.ts";
+import { isActing } from "./society-cues.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 
@@ -295,7 +296,8 @@ describe("given the neighbourhood living through a game day", () => {
     for (const resident of rows) {
       const count = intAt(state, resident, RESIDENT_INT.pathCount);
       placesEverIn.add(intAt(state, resident, RESIDENT_INT.place));
-      if (count === 0) continue;
+      // Whoever is stopped as she sets out (a stray dog at the door) sets out when she is done with it.
+      if (count === 0 || isActing(state, resident, tick)) continue;
       const nodes = Array.from(state.pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + count));
       legs.push({ from: intAt(state, resident, RESIDENT_INT.fromPlace), to: intAt(state, resident, RESIDENT_INT.place), nodes, purpose: intAt(state, resident, RESIDENT_INT.legPurpose), departTick: intAt(state, resident, RESIDENT_INT.departTick), carLeaves: intAt(state, resident, RESIDENT_INT.carOwner) === NO_PLACE ? NEVER_TICK : intAt(state, resident, RESIDENT_INT.driveLeaveTick), tick });
     }

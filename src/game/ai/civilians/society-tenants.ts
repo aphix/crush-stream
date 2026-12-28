@@ -1,7 +1,7 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { drunkOf, noteEvent, noteMoment } from "./civilian-body.ts";
 import { dayOf, hourOfDay, isHourTick } from "./civilian-clock.ts";
-import { CRIME_KIND, NEED, NO_PLACE, PURPOSE, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
+import { CRIME_KIND, NEED, NO_PLACE, PURPOSE, PURSE_MOST, REPORT_MINUTES, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_MINUTE, WITNESS_RADIUS } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { cutDwellForDuty, cutDwellForShift, standOutside, stayPut } from "./civilian-plan.ts";
@@ -26,7 +26,8 @@ const REFUSED = 0.08;
 /** The house wins the more often; the reckless play for double. */
 const WINS = 0.44;
 const RECKLESS = 0.6;
-export const PURSE_MOST = 9;
+/** The most coins anybody owes at cards: nobody plays with him for more. */
+export const CARD_DEBT_MOST = 9;
 
 /** The doors and windows of the night places are seen to this often. */
 const TEND_TICKS = 10 * TICKS_PER_GAME_MINUTE;
@@ -72,8 +73,7 @@ function settleCards(state: CityState, resident: number, tick: number): void {
   const stake = traitOf(state, resident, TRAIT.thrill) >= RECKLESS ? 2 : 1;
   const row = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
   const purse = state.ints[row]!;
-  // Whoever has put by more than the table pays out keeps it.
-  state.ints[row] = won ? Math.max(purse, Math.min(PURSE_MOST, purse + stake)) : Math.max(-PURSE_MOST, purse - stake);
+  state.ints[row] = won ? Math.min(PURSE_MOST, purse + stake) : Math.max(-CARD_DEBT_MOST, purse - stake);
   noteEvent(state, resident, won ? EVENT_CODE.wonCards : EVENT_CODE.lostCards, intAt(state, resident, RESIDENT_INT.place), tick);
 }
 

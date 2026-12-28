@@ -1,9 +1,10 @@
+import { stageResident } from "./society.test-util.ts";
 import { launch, pooledCar } from "../../contact/crash-scenarios.test-util.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { tickAt } from "./civilian-clock.ts";
-import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEED, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, FLAG, NEED, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { AMBULANCE_DELAY_SECONDS, AMBULANCE_RETRIES, AMBULANCE_RETRY_SECONDS, CRASH_LOCKOUT_SECONDS, DANGER_CONFIRM_SECONDS, DANGER_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { carAtWalker, FRAME_SECONDS, newCrowd, stepUntilShown } from "./civilian-crowd.test-util.ts";
@@ -224,9 +225,21 @@ describe("given a car driving straight at a civilian, who is run down, with some
   });
 });
 
+/** Everybody but the one down is at home from now, and stays in for the rest of the test. */
+function keepEverybodyIn(down: RunDown): void {
+  const { state } = down.crowd;
+  const tick = tickAt(down.hitSeconds);
+  for (let other = 0; other < state.capacity; other++) {
+    const home = state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.home]!;
+    if (other !== down.resident && state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1 && home >= 0) stageResident(state, other, { place: home, tick, nextDecision: tick + TICKS_PER_GAME_DAY });
+  }
+}
+
 describe("given a civilian run down with no one about to phone", () => {
   it("when the delay is up and for the minute after, then no ambulance is called and none is sent: nobody phoned", () => {
-    const { crowd, hitSeconds, calls } = runDown();
+    const down = runDown();
+    keepEverybodyIn(down);
+    const { crowd, hitSeconds, calls } = down;
     crowd.step(hitSeconds + AMBULANCE_DELAY_SECONDS, [], true);
     expect([triplesOf(crowd, EVENT_KIND.ambulance).length, calls.length].join("/"), "calls in the log and made when the delay is up").toBe("0/0");
     crowd.step(hitSeconds + AMBULANCE_DELAY_SECONDS + (AMBULANCE_RETRIES + 1) * AMBULANCE_RETRY_SECONDS, [], true);

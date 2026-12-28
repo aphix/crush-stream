@@ -37,7 +37,9 @@ import { SIGN } from "./feed-shown.ts";
 import { placeCalls, SIGN_SPOT_COUNT, signAt } from "./feed-signs.ts";
 import { SIGN_CALL, SIGN_SPOT } from "./resident-spine.ts";
 import { carStandsAt } from "./society-cars.ts";
-import { nextBottle } from "./society-litter.ts";
+import { ladderShare, PLEASURE_RUNG } from "./needs.ts";
+import { closingKitchen } from "./society-hunger.ts";
+import { binToEatFrom, nextBottle } from "./society-litter.ts";
 import { VENUE, isHourIn, isOutdoorPurpose } from "./society-venues.ts";
 import { shiftStartOf } from "./society-hours.ts";
 
@@ -46,7 +48,7 @@ const JOB = { employed: 1, jobless: 2, broke: 4, retired: 8, child: 16, adult: 3
 /** Where they must be now: anywhere, at home, or at their workplace after a shift's length of dwell. */
 const FROM = { anywhere: 0, home: 1, work: 2 } as const;
 /** How a row picks its place. */
-export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11, club: 12, cardRoom: 13, redLamp: 14, openStudio: 15, doorway: 16, bottle: 17, pitch: 18 } as const;
+export const TARGET = { coffeeOnTheWay: 1, coffee: 2, bar: 3, ownDoor: 5, neighbour: 6, shopDoor: 7, shopWithStaff: 8, stoopSitter: 9, parkedCar: 10, hideout: 11, club: 12, cardRoom: 13, redLamp: 14, openStudio: 15, doorway: 16, bottle: 17, pitch: 18, kitchen: 19, bin: 20 } as const;
 
 /** The age (years) a bar serves from. */
 export const DRINKING_AGE = 21;
@@ -105,6 +107,10 @@ export const INTERACTIONS: readonly InteractionRow[] = [
   { name: "a doorway for the night", purpose: PURPOSE.sleepRough, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [21, 2], need: -1, needLevel: 0, strength: 1.3, target: TARGET.doorway, dwell: [360, 440], lean: [TRAIT.sociability, -0.7] },
   { name: "cans and bottles for the deposit", purpose: PURPOSE.bottles, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [6, 21], need: -1, needLevel: 0, strength: 0.6, target: TARGET.bottle, dwell: [2, 4], lean: [TRAIT.discipline, 0.5] },
   { name: "asking for change by a shop", purpose: PURPOSE.askChange, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [8, 20], need: -1, needLevel: 0, strength: 0.5, target: TARGET.pitch, dwell: [40, 100], lean: [TRAIT.sociability, 0.5] },
+  // CityServices
+  { name: "what a kitchen has left at closing", purpose: PURPOSE.leftovers, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: ALL_DAY, need: NEED.food, needLevel: 0.3, strength: 2, target: TARGET.kitchen, dwell: [12, 22] },
+  { name: "a bin to eat out of", purpose: PURPOSE.binFood, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [7, 23], need: NEED.food, needLevel: 0.75, strength: 0.7, target: TARGET.bin, dwell: [4, 8], lean: [TRAIT.discipline, -0.3] },
+  { name: "food from a shop without paying", purpose: PURPOSE.shoplift, jobs: JOB.homeless, traits: 0, moods: ANY_MOOD, from: FROM.anywhere, hours: [8, 21], need: NEED.food, needLevel: 0.75, strength: 1.2, target: TARGET.shopWithStaff, dwell: [8, 14], lean: [TRAIT.discipline, -0.8] },
 ];
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -291,7 +297,9 @@ function nearestHideout(state: CityState, current: number): number {
 
 function targetPlace(state: CityState, resident: number, row: InteractionRow, current: number, tick: number, hour: number, draw: () => number): number {
   state.scratchPartner = NO_PLACE;
-  if (row.jobs === JOB.criminal && (tick < intAt(state, resident, RESIDENT_INT.crimeNotBefore) || draw() >= CRIME_PER_DECISION)) return NO_PLACE;
+  const steals = row.jobs === JOB.homeless && row.purpose === PURPOSE.shoplift;
+  if ((row.jobs === JOB.criminal || steals) && (tick < intAt(state, resident, RESIDENT_INT.crimeNotBefore) || draw() >= CRIME_PER_DECISION)) return NO_PLACE;
+  if (steals && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted) !== 0) return NO_PLACE;
   switch (row.target) {
     case TARGET.coffeeOnTheWay:
       return coffeeOnTheWay(state, resident, current, tick, hour);
@@ -327,6 +335,10 @@ function targetPlace(state: CityState, resident: number, row: InteractionRow, cu
       return draw() < BENCH_SHARE && isParkNear(state, current) ? nearestOpenVenue(state, VENUE.park, current, tick, hour) : doorstep(state, resident, current, tick, hour, false);
     case TARGET.pitch:
       return doorstep(state, resident, current, tick, hour, true);
+    case TARGET.kitchen:
+      return closingKitchen(state, resident, current, tick);
+    case TARGET.bin:
+      return binToEatFrom(state, current);
     case TARGET.bottle:
       return nextBottle(state, current);
     default:
@@ -353,6 +365,8 @@ export function considerInteractions(state: CityState, resident: number, current
   if ((jobs & JOB.child) !== 0) return bestUtility;
   const mood = moodOf(state, resident, tick);
   const fearWeight = hour >= NIGHT_FROM_HOUR || hour < NIGHT_TO_HOUR ? NIGHT_FEAR_WEIGHT : 1;
+  // What is only for pleasure waits, for somebody with no home, until she has eaten and slept.
+  const pleasure = (jobs & JOB.homeless) !== 0 ? ladderShare(state.scratchNeeds, PLEASURE_RUNG) : 1;
   let best = bestUtility;
   for (let at = 0; at < INTERACTIONS.length; at++) {
     const row = INTERACTIONS[at]!;
@@ -362,7 +376,7 @@ export function considerInteractions(state: CityState, resident: number, current
     const level = (row.need === -1 ? 1 : state.scratchNeeds[row.need]!) * (row.lean === undefined ? 1 : 1 + row.lean[1] * (2 * traitOf(state, resident, row.lean[0]) - 1));
     // The street outside is open all night.
     const hours = row.jobs === JOB.homeless ? 1 : state.venues.hourWeight[place * HOURS_PER_GAME_DAY + hour]!;
-    const utility = ((row.strength * level * hours) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
+    const utility = ((row.strength * level * hours * ((row.jobs & (JOB.homeless | JOB.criminal | JOB.wanted)) !== 0 ? 1 : pleasure)) / (1 + distanceBetween(state, current, place) / DISTANCE_SCALE) / (1 + FEAR_AVOID * fearWeight * state.fear[state.index.doorNode[place]!]!)) * (1 + (draw() * 2 - 1) * DECISION_JITTER);
     state.weighing?.options.push({ purpose: row.purpose, place, need: -1, row: at, score: utility });
     const worth = at === wanted ? Infinity : utility;
     if (worth <= best) continue;

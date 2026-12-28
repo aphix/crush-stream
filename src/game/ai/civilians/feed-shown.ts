@@ -127,6 +127,17 @@ export const LOG_SHOWN: Readonly<Record<Exclude<keyof typeof LOG_EVENTS, "none">
   gotChange: act("sit"),
   gaveChange: act("idle"),
   upAllNight: { signs: [raise("pizzaBoxes", "there")], lowers: raise("blueFlicker", "there") },
+  backWithParent: { signs: [raise("welcomeBanner")] },
+  sackedAway: { signs: [raise("helpWanted", "there"), raise("deskBox")] },
+  keptJob: act("door"),
+  letGo: { signs: [raise("helpWanted", "work")] },
+  rentWarning: { signs: [raise("rentDue")] },
+  tookIn: act("talk"),
+  gotLeftovers: act("cheers"),
+  gaveLeftovers: act("idle"),
+  ateFromBin: { ...act("pickUp"), signs: [raise("tippedBin", "there")] },
+  sentAway: { signs: [{ ...raise("freeHer"), ...HERS }, { ...raise("freeHim"), ...HIS }] },
+  cameBack: { signs: [raise("welcomeBanner")] },
 };
 
 /** What each walk leaves to be seen; most are seen as the act at their end (`none` is only walking, which shows nothing). */
@@ -174,9 +185,9 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   school: act("sit"),
   schoolRun: act("leadChild"),
   funeral: act("mourn"),
-  lift: act("idle"),
   walkDog: act("leadDog"),
   seekStray: act("feedDog"),
+  lift: act("idle"),
   clubQueue: act("idle"),
   clubNight: act("door"),
   knock: act("idle"),
@@ -188,4 +199,7 @@ export const WALK_SHOWN: Readonly<Record<keyof typeof NEEDS | keyof typeof PURPO
   sleepRough: { ...act("asleep"), signs: [raise("bedroll", "there")] },
   bottles: act("pickUp"),
   askChange: { ...act("sit"), signs: [raise("crate", "there")] },
+  leftovers: act("idle"),
+  binFood: act("pickUp"),
+  sentAway: act("idle"),
 };

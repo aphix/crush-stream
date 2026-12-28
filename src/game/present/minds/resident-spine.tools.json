@@ -1609,6 +1609,22 @@
     }
   },
   {
+    "name": "purpose_binFood",
+    "description": "looking in a bin for food: someone with no home looks for food in a bin (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_biscuitSteals",
     "description": "stealing fish: Biscuit the cat steals fish (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
     "parameters": {
@@ -1977,6 +1993,22 @@
     }
   },
   {
+    "name": "purpose_leftovers",
+    "description": "something to eat: someone with no home waits for what a kitchen has left (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_lift",
     "description": "a lift home for friends: gives friends a lift home (ends standing outdoors, may take the car). Launched by ai/civilians/society-lifts.ts#driveOn.",
     "parameters": {
@@ -2267,6 +2299,22 @@
   {
     "name": "purpose_seekStray",
     "description": "looking for a stray dog: goes to feed the stray dog that is getting to know her (ends standing outdoors, on foot). Launched by ai/civilians/society-dogs.ts#goToStray.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_sentAway",
+    "description": "the bus to the regional jail: put on the bus to the regional jail (ends standing outdoors, on foot). Launched by ai/civilians/civilian-plan.ts#decideResident.",
     "parameters": {
       "type": "object",
       "properties": {

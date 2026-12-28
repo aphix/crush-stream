@@ -177,6 +177,7 @@ const DOOR_STAYS: Readonly<Record<number, DoorStay | undefined>> = {
   [PURPOSE.keepDoor]: { along: 0.75, spread: 0, out: 0.35, looks: LOOKS.street, code: ACTIVITY.idle, top: 0 },
   [PURPOSE.sleepRough]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.along, code: ACTIVITY.asleep, top: 0.12 },
   [PURPOSE.askChange]: { along: PITCH_ALONG, spread: 0, out: PITCH_OUT, looks: LOOKS.street, code: ACTIVITY.sit, top: 0.42 },
+  [PURPOSE.leftovers]: { along: 0.9, spread: 1.2, out: 0.7, looks: LOOKS.door, code: ACTIVITY.idle, top: 0 },
 };
 
 /** Whoever is at a door for less than this (s) is only passing: she does not settle there. */
@@ -488,7 +489,7 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
   }
   standAtDoor(state, resident, place, out);
   // She bends for them as her stay ends: they are gone then.
-  if (purpose === PURPOSE.bottles && scratch.rest < ACTIVITY_SECONDS.pickUp) {
+  if ((purpose === PURPOSE.bottles || purpose === PURPOSE.binFood) && scratch.rest < ACTIVITY_SECONDS.pickUp) {
     out.code = ACTIVITY.pickUp;
     out.sinceSeconds = ACTIVITY_SECONDS.pickUp - scratch.rest;
     out.leftSeconds = scratch.rest;

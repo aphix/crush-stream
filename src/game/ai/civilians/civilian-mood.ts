@@ -41,6 +41,7 @@ import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { signLines } from "./feed-signs.ts";
+import { isAway } from "./society-custody.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
@@ -91,7 +92,11 @@ export function civilianLine(state: CityState, resident: number, tick: number): 
   const name = residentNameText(state, resident);
   if (isRunDown(state, resident)) return `${name}, in hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
-  if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) return `${name}, in custody, feeling ${mood}`;
+  if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) {
+    const days = dayOf(intAt(state, resident, RESIDENT_INT.nextDecisionTick), state.startHour) - dayOf(tick, state.startHour);
+    if (isAway(state, resident)) return `${name}, away in the regional jail for ${days} more days`;
+    return `${name}, in custody${days > 1 ? ` for ${days} more days` : days === 1 ? " until tomorrow" : ""}, feeling ${mood}`;
+  }
   const legPurpose = purposeNow(state, resident);
   const inCar = tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick);
   const purpose = inCar ? `${goesByBus(state, resident) ? BUS_WORD : carSeatOf(state, resident) === SEAT_DRIVER ? DRIVING_WORD : RIDING_WORD} for ${PURPOSE_LABELS[legPurpose]!}` : PURPOSE_LABELS[legPurpose]!;
@@ -207,6 +212,17 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.lostHome: return "could not pay the rent any more and is out on the street";
     case EVENT_CODE.foundHome: return `has a home again: ${place()}`;
     case EVENT_CODE.gotChange: return `was given some change outside ${place()}`;
+    case EVENT_CODE.sackedAway: return `was sacked from ${place()} for not turning up`;
+    case EVENT_CODE.keptJob: return `still has the job at ${place()}`;
+    case EVENT_CODE.letGo: return `had to let ${packedNameText(subject)} go`;
+    case EVENT_CODE.rentWarning: return "could not pay the rent and got a warning";
+    case EVENT_CODE.tookIn: return `took ${packedNameText(subject)} in`;
+    case EVENT_CODE.gotLeftovers: return `was given something to eat by ${packedNameText(subject)}`;
+    case EVENT_CODE.gaveLeftovers: return `gave ${packedNameText(subject)} what the kitchen had left`;
+    case EVENT_CODE.ateFromBin: return `ate out of the bin by ${place()}`;
+    case EVENT_CODE.sentAway: return "was put on the bus to the regional jail";
+    case EVENT_CODE.cameBack: return "came back from the regional jail";
+    case EVENT_CODE.backWithParent: return `is home again with ${packedNameText(subject)}`;
     case EVENT_CODE.gaveChange: return `gave ${packedNameText(subject)} some change`;
     case EVENT_CODE.upAllNight: return `played games half the night at ${place()}`;
     default: return "";

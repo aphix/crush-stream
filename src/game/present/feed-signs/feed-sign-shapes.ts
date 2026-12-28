@@ -565,6 +565,7 @@ const BUILDERS: Readonly<Record<Exclude<keyof typeof SIGNS, "none">, () => SignP
   blueFlicker,
   pizzaBoxes,
   bedroll,
+  rentDue: () => windowCard("rentDue"),
   crate,
 };
 

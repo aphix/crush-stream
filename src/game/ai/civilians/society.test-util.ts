@@ -12,6 +12,7 @@ import {
   NEVER_TICK,
   NO_BEARING,
   NO_INDEX,
+  NO_CELL,
   NO_PLACE,
   NO_SEAT,
   RESIDENT_FLOAT,
@@ -172,6 +173,9 @@ export function stageResident(state: CityState, resident: number, stage: Stage):
     [RESIDENT_INT.funeral]: NO_PLACE,
     [RESIDENT_INT.mournUntil]: 0,
     [RESIDENT_INT.purse]: 0,
+    [RESIDENT_INT.cell]: NO_CELL,
+    [RESIDENT_INT.holds]: 0,
+    [RESIDENT_INT.rentMissed]: 0,
   };
   for (const [field, value] of Object.entries(fields)) ints[base + Number(field)] = value;
   const needs = stage.needs ?? needsWith({});

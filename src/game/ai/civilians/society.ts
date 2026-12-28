@@ -28,6 +28,7 @@ import {
   NEED,
   NEVER_TICK,
   NO_BEARING,
+  NO_CELL,
   NO_INDEX,
   NO_PLACE,
   NO_SEAT,
@@ -46,6 +47,7 @@ import {
   STREAM,
   TICKS_PER_GAME_DAY,
   WALK_SPEED_SPREAD,
+  RENT,
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { buildMapIndex } from "./civilian-map-index.ts";
@@ -128,6 +130,11 @@ function giveTraits(state: CityState, id: number, spec: ResidentSpec, tick: numb
   state.ints[base + RESIDENT_INT.carPlace] = spec.home;
 }
 
+/** What a grown-up who comes to live here has put by: from a quarter of a rent to one and a half. */
+function startingPurse(seed: number, resident: number): number {
+  return Math.round(RENT * (0.25 + 1.25 * residentDraws(seed, resident, STREAM.money, 0)()));
+}
+
 /** Writes a whole new row for resident `id` (a start resident, a birth or a newcomer) at `tick`, living at home with a first decision soon; the slot's old row is gone. */
 export function createResident(state: CityState, id: number, spec: ResidentSpec, tick: number): void {
   const base = id * RESIDENT_INT_STRIDE;
@@ -189,6 +196,8 @@ export function createResident(state: CityState, id: number, spec: ResidentSpec,
   ints[base + RESIDENT_INT.guardian] = NO_PLACE;
   ints[base + RESIDENT_INT.charge] = NO_PLACE;
   ints[base + RESIDENT_INT.funeral] = NO_PLACE;
+  ints[base + RESIDENT_INT.cell] = NO_CELL;
+  if (person && spec.home !== state.index.shelter && ageOf(state, id, dayOf(tick, state.startHour)) >= ADULT_AGE) ints[base + RESIDENT_INT.purse] = startingPurse(state.seed, id);
   clearFriends(state, id);
   ints[base + RESIDENT_INT.groupLead] = NO_PLACE;
   ints[base + RESIDENT_INT.groupMeet] = NO_PLACE;

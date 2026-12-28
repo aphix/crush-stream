@@ -23,7 +23,7 @@ export function stateDigest(state: CityState): string {
   let hash = 2166136261;
   hash = mixInts(hash, state.ints);
   hash = mixInts(hash, bitsOf(state.floats));
-  // What lies behind a leg's end is left over from a longer way she had or only tried: nobody reads it, and no answer carries it.
+  // Each route to its end only: what lies past it is left from a route thought of and dropped, which nobody reads and no answer carries.
   for (let resident = 0; resident < state.capacity; resident++) {
     const first = resident * MAX_PATH_NODES;
     hash = mixInts(hash, state.pathNodes.subarray(first, first + state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.pathCount]!));

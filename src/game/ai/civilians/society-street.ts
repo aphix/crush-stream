@@ -1,15 +1,13 @@
 import { eat, noteEvent, noteMoment, workOutNeeds } from "./civilian-body.ts";
-import { NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
+import { NEED, PURPOSE, PURSE_MOST, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
-import { isHomeless, residentName, type CityState } from "./civilian-state.ts";
+import { residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { takeBottles } from "./society-litter.ts";
 import { moneyOf } from "./society-meals.ts";
 import { VENUE } from "./society-venues.ts";
 
-/** What somebody with no home puts by this way is a room's rent once it comes to so much. */
-export const RENT = 12;
 /** So many cans and bottles are worth one coin. */
 const BOTTLES_A_COIN = 2;
 /** The share of the kindest who give when they pass; at most this many do. */
@@ -24,7 +22,7 @@ function intAt(state: CityState, resident: number, field: number): number {
 
 function save(state: CityState, resident: number, coins: number): void {
   const at = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
-  state.ints[at] = Math.min(RENT, state.ints[at]! + coins);
+  state.ints[at] = Math.min(PURSE_MOST, state.ints[at]! + coins);
 }
 
 /** Whether `other` came to the door of `place` or left by it from tick `from` to `to`. */

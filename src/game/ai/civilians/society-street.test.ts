@@ -4,16 +4,15 @@ import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PARK_NAME, PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, FLAG, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { DECISION_HZ, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { planLeg } from "./civilian-plan.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
-import { isHomeless, type CityState } from "./civilian-state.ts";
+import type { CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
 import { TRAIT } from "./civilian-traits.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
-import { runGameDay } from "./society-day.ts";
 import { EVENINGS } from "./society-evenings.ts";
-import { endStreetStay, RENT } from "./society-street.ts";
+import { endStreetStay } from "./society-street.ts";
 import { intAt, placeIn, stageByTrait, stageResident } from "./society.test-util.ts";
 import { createCityState } from "./society.ts";
 
@@ -21,49 +20,15 @@ const map = buildOpenWorldMap(layOutLots());
 const FLAT = placeIn(map, "740 Tasker St #2");
 const SHELTER = placeIn(map, PLACE_NAMES.shelter);
 const SHOP = placeIn(map, PLACE_NAMES.bodega);
-const DAYS = 60;
 
 function purseOf(state: CityState, resident: number): number {
   return intAt(state, resident, RESIDENT_INT.purse);
 }
 
-describe("given somebody who lives on her own", () => {
-  /** On how many of `DAYS` mornings, each begun with her as `stage` says, she has no home after; `purse`: what she has put by. */
-  function homelessAfter(stage: { home: number; work: number }, purse: number): number {
-    let count = 0;
-    for (let day = 1; day <= DAYS; day++) {
-      const state = createCityState(5, map, 60);
-      const resident = state.cast.length;
-      stageResident(state, resident, { place: stage.home, tick: day * TICKS_PER_GAME_DAY, age: 40, work: stage.work, flags: stage.work === NO_PLACE ? FLAG.jobless : 0 });
-      Object.assign(state.ints, { [resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse]: purse, [resident * RESIDENT_INT_STRIDE + RESIDENT_INT.partner]: NO_PLACE, [resident * RESIDENT_INT_STRIDE + RESIDENT_INT.parent]: NO_PLACE, [resident * RESIDENT_INT_STRIDE + RESIDENT_INT.childCount]: 0 });
-      // Nobody else hires that day.
-      for (const place of state.index.workplaces) state.headcount[place] = state.index.jobCapacity[place]!;
-      runGameDay(state, day * TICKS_PER_GAME_DAY);
-      if (intAt(state, resident, RESIDENT_INT.alive) === 1 && isHomeless(state, resident)) count++;
-    }
-    return count;
-  }
-
-  // mutation: sed -i 's/^const LOSE_HOME_CHANCE = 0.14;/const LOSE_HOME_CHANCE = 0;/' src/game/ai/civilians/society-day.ts
-  it("when she is out of work, then on some mornings she loses her home, the more when she owes, and never while she has work", () => {
-    const lost = homelessAfter({ home: FLAT, work: NO_PLACE }, 0);
-    expect(lost, "out of work").toBeGreaterThan(0);
-    expect(lost, "out of work: not at once").toBeLessThan(DAYS / 2);
-    expect(homelessAfter({ home: FLAT, work: NO_PLACE }, -6), "and in debt").toBeGreaterThan(lost);
-    expect(homelessAfter({ home: FLAT, work: SHOP }, -6), "with work").toBeLessThanOrEqual(1);
-  });
-
-  // mutation: sed -i 's/const home = works || purse >= RENT ? /const home = purse > 99 ? /' src/game/ai/civilians/society-day.ts
-  it("when she has none, then work or the rent put by gives her one again the next morning, and with neither she stays without", () => {
-    expect(homelessAfter({ home: SHELTER, work: NO_PLACE }, 0), "with neither").toBeGreaterThan(DAYS - 5);
-    expect(homelessAfter({ home: SHELTER, work: NO_PLACE }, RENT), "with the rent").toBe(0);
-    expect(homelessAfter({ home: SHELTER, work: SHOP }, 0), "with work").toBeLessThanOrEqual(1);
-  });
-});
-
 function metresToBench(x: number, z: number): number {
+  const benches = map.benches!;
   let least = Infinity;
-  for (let at = 0; at < map.benches.length; at += 2) least = Math.min(least, hypot2(map.benches[at]! - x, map.benches[at + 1]! - z));
+  for (let at = 0; at < benches.length; at += 2) least = Math.min(least, hypot2(benches[at]! - x, benches[at + 1]! - z));
   return least;
 }
 

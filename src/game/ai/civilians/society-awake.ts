@@ -77,7 +77,7 @@ function hoursLater(state: CityState, resident: number): number {
   return work !== NO_PLACE && isForAdults(state.venues.venueOf[work]!) ? NIGHT_SHIFT_HOURS : 0;
 }
 
-function tickAtHour(state: CityState, day: number, hour: number): number {
+export function tickAtHour(state: CityState, day: number, hour: number): number {
   return Math.ceil(day * TICKS_PER_GAME_DAY + (hour - state.startHour) * TICKS_PER_GAME_HOUR);
 }
 

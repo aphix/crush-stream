@@ -137,6 +137,10 @@ export const PURPOSES = {
   sleepRough: { about: "someone with no home sleeps in a doorway", label: "a place to sleep", log: "slept rough outside", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   bottles: { about: "someone with no home collects cans and bottles", label: "looking for bottles", log: "looked for bottles by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   askChange: { about: "someone with no home asks passers-by for change", label: "asking for change", log: "asked for change outside", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  // CityServices
+  leftovers: { about: "someone with no home waits for what a kitchen has left", label: "something to eat", log: "waited for the leftovers at", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  binFood: { about: "someone with no home looks for food in a bin", label: "looking in a bin for food", log: "looked in the bin by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
+  sentAway: { about: "put on the bus to the regional jail", label: "the bus to the regional jail", log: "was taken to the bus at", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/civilian-plan.ts#decideResident"] },
 } as const satisfies Readonly<Record<string, PurposeRow>>;
 
 /** Needs then purposes: every leg purpose by its code. */
@@ -377,6 +381,18 @@ export const LOG_EVENTS = {
   gotChange: { about: "was given some change", mood: M.happy, stress: -0.03 },
   gaveChange: { about: "gave someone in the street some change", mood: M.happy, stress: -0.03 },
   upAllNight: { about: "played games half the night", mood: M.exhausted, stress: -0.05 },
+  // CityServices
+  backWithParent: { about: "a child whose parent was let out is home again", mood: M.happy, stress: -0.3 },
+  sackedAway: { about: "lost the job for not turning up while held", mood: M.sad, stress: 0.3 },
+  keptJob: { about: "still has the job after days in a cell", mood: M.happy, stress: -0.15 },
+  letGo: { about: "had to let somebody go who did not turn up", mood: M.busy, stress: 0.03 },
+  rentWarning: { about: "had no rent and got a warning", mood: M.worried, stress: 0.15 },
+  tookIn: { about: "took somebody in who had lost her home", mood: M.proud },
+  gotLeftovers: { about: "was given what a kitchen had left", mood: M.happy, stress: -0.1 },
+  gaveLeftovers: { about: "gave somebody what the kitchen had left", mood: M.happy, stress: -0.03 },
+  ateFromBin: { about: "ate out of a bin", mood: M.sad, stress: 0.05 },
+  sentAway: { about: "was sent to the regional jail", mood: M.sad, stress: 0.2 },
+  cameBack: { about: "came back from the regional jail", mood: M.happy, stress: -0.2 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */
@@ -494,4 +510,6 @@ export const SIGNS = {
   pizzaBoxes: { about: "what a night of games ate", words: "pizza boxes by the door", spot: SIGN_SPOT.steps, hours: 14, by: null, call: SIGN_CALL.none },
   bedroll: { about: "somebody sleeps in the doorway", words: "cardboard and a blanket in the doorway", spot: SIGN_SPOT.front, hours: 8, by: null, call: SIGN_CALL.none },
   crate: { about: "somebody asks passers-by for change", words: "a crate, a blanket and a paper cup", spot: SIGN_SPOT.front, hours: 2, by: null, call: SIGN_CALL.none },
+  // CityServices
+  rentDue: { about: "a household behind with the rent", words: "a notice on the door: THE RENT IS LATE", spot: SIGN_SPOT.door, hours: 168, by: null, call: SIGN_CALL.none },
 } as const satisfies Readonly<Record<string, SignRow>>;
