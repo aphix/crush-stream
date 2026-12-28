@@ -1,4 +1,5 @@
 import { hypot2 } from "../../kernel/physics-core.js";
+import { SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { CAR_STYLES, type CarStyleId } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
@@ -186,6 +187,15 @@ export class OpenWorldTraffic {
     if (leased >= 0) return leased;
     const spot = this.kerb.spotOf(carIndex);
     return spot >= 0 ? this.holderOf(spot) : -1;
+  }
+
+  /**
+   * The resident in seat `seat` (`SEAT_DRIVER` the driver's, the rest as `car-seats.ts` numbers them) of engine car `carIndex`: whoever has got in the resident's car it is and not yet out, a housemate at its wheel too. -1 for nobody the city
+   * has a name for: an empty seat, a player, a cop, a driver of whom only the figure is there (`isEmptyCar` false).
+   */
+  occupantAt(carIndex: number, seat: number): number {
+    const aboard = this.feed?.aboard;
+    return aboard === undefined || heldByHuman(this.context, carIndex) ? -1 : aboard.at(this.ownerOf(carIndex), seat);
   }
 
   /** Per space, 1 where a car that drives (or is on its way) holds it. */
@@ -427,6 +437,7 @@ export class OpenWorldTraffic {
     const car = this.context.ports.cars()[id];
     if (car === undefined || this.context.ports.seated(id)) return false;
     if (id < this.first || this.context.humans[id] === 1 || car.driverOut !== null) return true;
+    if (this.occupantAt(id, SEAT_DRIVER) >= 0) return false;
     return (this.movers.standsEmpty(id) && this.services?.hasDriver(id) !== true) || this.kerb.holds(id);
   }
 
