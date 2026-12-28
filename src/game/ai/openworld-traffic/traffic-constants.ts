@@ -116,6 +116,11 @@ export const BOX_BLOCKING_SPEED = 2;
 /** A car this close (m) to the end of its route, and slower than `ARRIVED_SPEED` (m/s), has arrived. */
 export const ARRIVED_DISTANCE = 0.8;
 export const ARRIVED_SPEED = 0.5;
+/**
+ * A car that stopped turned more than `crooked` (rad) from its space's line (one swung in behind a parked car stands 21 degrees off it, its nose over the kerb) rolls `room` (m) ahead and back of the middle
+ * at `speed` (m/s) until it is within `straight` of it, turning on a circle no tighter than `tightest` (m), for at most `seconds`.
+ */
+export const SHUFFLE = { crooked: 0.06, straight: 0.025, room: 0.45, speed: 0.9, tightest: 3.5, seconds: 14 } as const;
 /** Seconds a driving car may stand still before it is towed, unless what holds it will go, as a person does (then once no eye sees it and no player is near): a full red lasts at most 45 s. */
 export const STUCK_SECONDS = 90;
 /** A parked car farther than this (m) from the middle of its kerb space, or a driven one from its route, was dragged off it: well past what a bump shifts one. */

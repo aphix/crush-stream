@@ -90,6 +90,8 @@ export class KinematicCar {
   style: { id: CarStyleId } = { id: "sedan" };
   crashed = false;
   stored = false;
+  /** Rolls backwards under a throttle below 0, as the field's cars do. Off for a driver's rows: this car pulls away so gently that `Backoff` takes it for stuck and backs it off, which the engine's never is. */
+  reverses = false;
   yaw = 0;
   speed = 0;
 
@@ -104,8 +106,11 @@ export class KinematicCar {
 
   /** One step of `dt` s under `input`. */
   run(input: DriveInput, dt: number): void {
-    this.speed = Math.max(0, this.speed + (input.throttle * THRUST - this.speed * DRAG - input.brake * BRAKE) * dt);
-    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, this.speed / 8)) * Math.min(1, this.speed / 2) * dt;
+    const rolling = this.speed + (input.throttle * THRUST - this.speed * DRAG) * dt;
+    this.speed = Math.sign(rolling) * Math.max(0, Math.abs(rolling) - input.brake * BRAKE * dt);
+    if (!this.reverses) this.speed = Math.max(0, this.speed);
+    const pace = Math.abs(this.speed);
+    this.yaw += input.steer * TURN * (0.35 + 0.65 * Math.min(1, pace / 8)) * Math.min(1, pace / 2) * dt;
     this.velocity.x = detSin(this.yaw) * this.speed;
     this.velocity.z = detCos(this.yaw) * this.speed;
     this.group.position.x += this.velocity.x * dt;
@@ -144,6 +149,7 @@ export class FakeField {
     ensureCars: (count, bodyOf) => {
       while (this.cars.length < count) {
         const car = new KinematicCar();
+        car.reverses = true;
         car.style = { id: bodyOf?.(this.cars.length) ?? fleetStyle(this.cars.length) };
         this.cars.push(car);
       }
