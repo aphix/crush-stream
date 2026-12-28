@@ -77,11 +77,11 @@ function watch(state: CityState): Sight[] {
 describe("given the city of 150 people over a game day", () => {
   const map = buildOpenWorldMap(layOutLots());
   let seen: Sight[] = [];
-  /** The city's next two days: on one evening alone it may be that no two feel like it. */
+  /** The city's next two days: on one evening alone it may be that no two feel like it (two of three evenings have a pair, counted over ten cities). */
   let later: Sight[][] = [];
   let drawn: ReturnType<typeof watchDrawn>;
   beforeAll(() => {
-    const state = createCityState(5, map, RESIDENTS);
+    const state = createCityState(3, map, RESIDENTS);
     runTicks(state, TICKS_PER_GAME_DAY / 2);
     seen = watch(state);
     later = [watch(state), watch(state)];

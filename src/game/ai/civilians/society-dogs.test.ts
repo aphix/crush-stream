@@ -337,7 +337,7 @@ describe("given somebody near home at ten whose dog has been in all night, and w
 });
 
 describe("given a hungry stray and a friend of its who lives near by and is at home at nine", () => {
-  /** Whether she sets out to feed it in the quarter of an hour after nine, her shift beginning at `shiftStart`: at the studio, whose counter nobody misses her at, or for one at nine in an office or a shop near her home. */
+  /** Whether she sets out to feed it in the quarter of an hour after nine, her shift beginning at `shiftStart`: at the bar, which is shut then, so nobody misses her at its counter, or for one at nine in an office or a shop near her home. */
   function goesToFeed(shiftStart: number): boolean {
     const state = createCityState(TAMING_SEED, map, PEOPLE);
     const { dogs } = state;
@@ -364,10 +364,14 @@ describe("given a hungry stray and a friend of its who lives near by and is at h
       .sort((one, other) => away(one) - away(other));
     const friend = neighbours.find((resident) => shopNear(resident) !== NO_PLACE)!;
     const home = homeOf(friend);
+    // It lies in her own street: how far round the block the nearest friend lives is another in every city.
+    dogs.set(stray, DOG.node, state.index.carNode[home]!);
+    dogs.set(stray, DOG.toX, Math.round(map.places[home]!.doorX * CENTIMETRES_PER_METRE));
+    dogs.set(stray, DOG.toZ, Math.round(map.places[home]!.doorZ * CENTIMETRES_PER_METRE));
     dogs.set(stray, DOG.friend, friend);
     dogs.set(stray, DOG.fedTick, nine - TICKS_PER_GAME_DAY);
     const quarterPast = nine + TICKS_PER_GAME_HOUR / 4;
-    const work = shiftStart === 9 ? shopNear(friend) : placeIn(map, PLACE_NAMES.studio);
+    const work = shiftStart === 9 ? shopNear(friend) : placeIn(map, PLACE_NAMES.bar);
     stageResident(state, friend, { place: home, home, work, shiftStart, tick: nine, nextDecision: quarterPast + TICKS_PER_GAME_HOUR });
     expect(shiftStartOf(state, friend), "control: when her shift begins").toBe(shiftStart);
     for (let tick = nine + 1; tick <= quarterPast; tick++) computeTick(state, tick);
@@ -375,8 +379,8 @@ describe("given a hungry stray and a friend of its who lives near by and is at h
   }
 
   // mutation: in society-dogs.ts `goToStray`, leave out the line with `shiftIsDue`
-  it("when her shift begins in the afternoon, then she goes out to feed it; when it has just begun without her, then she does not", () => {
-    expect(goesToFeed(15), "an afternoon shift").toBe(true);
+  it("when her shift begins in the evening, then she goes out to feed it; when it has just begun without her, then she does not", () => {
+    expect(goesToFeed(17), "an evening shift").toBe(true);
     expect(goesToFeed(9), "late for work").toBe(false);
   });
 });
