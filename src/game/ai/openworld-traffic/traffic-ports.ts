@@ -1,7 +1,7 @@
 import { detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { HEADING_DX, HEADING_DZ, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
-import type { ParkingSpots } from "../../world/openworld/openworld-parking.ts";
+import { laneOfSpot, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { SIGHT_RADIUS, SPAWN_CLEAR } from "./traffic-constants.ts";
 import type { TrafficSight, WalkerField } from "./traffic-sight.ts";
@@ -94,6 +94,8 @@ const CAR_IN_SPACE = { along: 5, across: 3.5 } as const;
 const BODY_IN_SPACE = { along: 3, across: 1.6 } as const;
 /** The same of a car of traffic's in line with the street: one queueing or passing in the lane beside the space (2.7 m across and more) is clear of it. */
 const LINED_CAR_IN_SPACE = { along: 5, across: 2.5 } as const;
+/** The same of a car of traffic's that is still in the space it leaves, or rolls into one. */
+const LEAVING = { along: 3, across: 2.5 } as const;
 /** A car whose heading is more than this (the sine) off the street's stands across it. */
 const TURNED = 0.3;
 
@@ -104,14 +106,21 @@ function inSpace(spots: ParkingSpots, spot: number, x: number, z: number, reach:
   return Math.abs(dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!) <= reach.along && Math.abs(dx * rightX(heading) + dz * rightZ(heading)) <= reach.across;
 }
 
-/** Whether a car put in space `spot` would stand in another car (a player's, driven or left there; one of traffic's, such as the last one there still pulling out; never `own`, the car to be put there) or on a body on foot. */
+/**
+ * Whether a car put in space `spot` would stand in another car (a player's, driven or left there; one of traffic's, such as the last one there still pulling out; never `own`, the car to be put there), in the way of one that
+ * swings out of the space behind, or on a body on foot.
+ */
 export function spotBlocked(context: TrafficContext, spot: number, own = -1): boolean {
-  const { first, ports, spots, walkers } = context;
+  const { first, ports, spots, standing, walkers } = context;
   const cars = ports.cars();
+  // The space behind is nobody's any more though a car is still in it: that one is on its way out, through this one.
+  const behind = spot > spots.laneStart[laneOfSpot(spots, spot)]! && standing[spot - 1] === STANDING.none ? spot - 1 : -1;
   for (let id = 0; id < cars.length; id++) {
     const car = cars[id]!;
     const { x, z } = car.group.position;
-    if (car.stored || id === own || !inSpace(spots, spot, x, z, CAR_IN_SPACE)) continue;
+    if (car.stored || id === own) continue;
+    if (behind >= 0 && id >= first && !heldByHuman(context, id) && inSpace(spots, behind, x, z, LEAVING)) return true;
+    if (!inSpace(spots, spot, x, z, CAR_IN_SPACE)) continue;
     if (id < first || heldByHuman(context, id) || Math.abs(detSin(car.yaw - spots.yaw[spot]!)) > TURNED || inSpace(spots, spot, x, z, LINED_CAR_IN_SPACE)) return true;
   }
   if (walkers === null) return false;
