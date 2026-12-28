@@ -12,7 +12,7 @@ export function startHourOf(seed: number): number {
 }
 
 /** Ticks since game midnight of game day 0; hours and days start on multiples of their length. */
-function gameTickOf(tick: number, startHour: number): number {
+export function gameTickOf(tick: number, startHour: number): number {
   return tick + startHour * TICKS_PER_GAME_HOUR;
 }
 

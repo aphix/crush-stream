@@ -1,5 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { atTable, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -32,6 +32,8 @@ const pose: ActivityPose = {
   gazeTorso: 0,
   held: 0,
   use: 0,
+  tableAhead: 0,
+  tableUp: 0,
   farDoor: false,
 };
 
@@ -74,6 +76,9 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.floor = poses.floorY[civilian]! - pose.y;
   pose.held = poses.held[civilian]!;
   pose.use = poses.use[civilian]!;
+  const isAtTable = atTable(poses, civilian);
+  pose.tableAhead = isAtTable ? poses.tableAhead[civilian]! : 0;
+  pose.tableUp = isAtTable ? poses.tableTop[civilian]! - pose.y : 0;
   pose.farDoor = poses.farDoor[civilian] === 1;
   smoothing.refreshNerve(poses.look, civilian);
   pose.nerve = smoothing.nerve[civilian]!;

@@ -11,7 +11,7 @@ import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { activeGround } from "../world/ground.ts";
-import { HELD } from "../world/openworld/held-items.ts";
+import { HELD, heldItem } from "../world/openworld/held-items.ts";
 import { homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
@@ -115,6 +115,23 @@ describe("given him on foot with a full cup in his hand, drawn", () => {
       nearest = Math.min(nearest, new THREE.Vector3(0, 0.067, -0.042).applyMatrix4(drawnAt(HELD.cup)).distanceTo(mouth));
     }
     expect(nearest, "the rim from his mouth at its nearest (m)").toBeLessThan(0.06);
+  });
+});
+
+describe("given him on foot with a hot dog in his hand", () => {
+  // mutation: sed -i 's/ \&\& heldItem(this.thing).finger === true) this.take(HELD.wrapper);/ \&\& this.thing < 0) this.take(HELD.wrapper);/' src/game/engine/engine-onfoot-hands.ts
+  it("when he eats it up, then every bite leaves less of it, and after the last its wrapper is in his hand", () => {
+    withThing(HELD.hotDog);
+    const tall = (): number => new THREE.Vector3().setFromMatrixColumn(drawnAt(HELD.hotDog), 1).length();
+    let before = tall();
+    for (let bite = heldItem(HELD.hotDog).uses; bite > 0; bite--) {
+      fire();
+      rig.run(FRAME);
+      expect(tall(), `its height with ${bite - 1} bites left`).toBeLessThan(before);
+      before = tall();
+      rig.run(SIP_S);
+    }
+    expect(hands().held, "in his hand").toBe(HELD.wrapper);
   });
 });
 

@@ -14,12 +14,12 @@ import { DOING } from "../net/body-codec.ts";
 import { ANIMAL_SHAPES, sittingHead } from "../present/animal-figure.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
-import { HELD, heldItem } from "../world/openworld/held-items.ts";
+import { HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
 import { LADDER_NEAR, LADDER_REACH, OnFootClimb } from "./engine-onfoot-climb.ts";
-import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR } from "./engine-onfoot-coffee.ts";
+import { COUNTER_REACH, OnFootCoffee, SAME_FLOOR, type Service, SOLD } from "./engine-onfoot-coffee.ts";
 import { feetUnder, type HandsHost, LOAD_FLOOR, type OnFootHands } from "./engine-onfoot-hands.ts";
 import { OnFootRest } from "./engine-onfoot-rest.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
@@ -93,11 +93,16 @@ const PET_FAR = 0.55;
 /** The cup is in his other hand this long (s) into the `buy` clip. */
 const HANDED_S = 2.85;
 const SERVED = "Here you go. On the house.";
-const COUNTER_WORDS = {
-  open: { verb: "Buy", text: "Buy a coffee" },
-  shut: { verb: "Closed", text: "Closed" },
-  unattended: { verb: "Take", text: "Take a coffee" },
-} as const;
+const SHUT_WORDS = { verb: "Closed", text: "Closed" } as const;
+/** What is ordered by another name than the thing in the hand has. */
+const ORDERED: Partial<Record<number, string>> = { [HELD.cup]: "a coffee", [HELD.slice]: "a slice of pizza", [HELD.can]: "a can of soda", [HELD.bottle]: "a bottle of beer", [HELD.fries]: "some fries", [HELD.groceries]: "a bag of groceries" };
+/** The words for each thing sold over a counter, made once: they are asked for as often as he looks round. */
+const COUNTER_WORDS = Object.fromEntries(
+  SOLD.map((id) => {
+    const some = ORDERED[id] ?? `a ${heldItem(id).name.toLowerCase()}`;
+    return [id, { open: { verb: "Buy", text: `Buy ${some}` }, unattended: { verb: "Take", text: `Take ${some}` }, shut: SHUT_WORDS }];
+  }),
+) as Record<number, Record<Service, { verb: string; text: string }>>;
 /** He stands at the spot within this far (m) and this far (rad) off its heading; past this long (s) something is in his way and he gives up. Tuned by feel. */
 const AT_SPOT = 0.12;
 const APPROACH_S = 2.5;
@@ -414,10 +419,10 @@ export class OnFootInteract {
     else if (shape.pose.clock >= PET_S || !this.atRest(this.index)) this.leave();
   }
 
-  /** The clip at the counter: the cup is in his hand when it comes to that, and the clerk says so. */
+  /** The clip at the counter: what he buys is in his hand when it comes to that, and the clerk says so. */
   private buying(): void {
     if (this.hands.full || this.shape.pose.clock < HANDED_S) return;
-    this.hands.take(HELD.cup);
+    this.hands.take(this.coffee.thing);
     this.host.thingTaken(_prop.set(this.coffee.x, this.coffee.top + HANDED_OVER, this.coffee.z));
     this.clerkSays(SERVED);
   }
@@ -430,7 +435,7 @@ export class OnFootInteract {
     else this.talk.tell(people, people.city, this.coffee.clerk, line, _torso.x, _torso.z);
   }
 
-  /** He steps up to the counter for a cup, and takes it himself with nobody serving: it costs nothing, there is no money in the game. */
+  /** He steps up to the counter for what it has there, and takes it himself with nobody serving: it costs nothing, there is no money in the game. */
   private goBuy(): void {
     const { coffee } = this;
     if (coffee.service === "shut") return;
@@ -568,7 +573,7 @@ export class OnFootInteract {
     this.bestIndex = -1;
     this.bestScore = Infinity;
     if (ragdolls.walker.state === "stand" && ragdolls.walkerTorso(_torso)) {
-      const gap = this.hands.held === HELD.cup ? Infinity : this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
+      const gap = isTasted(this.hands.held) ? Infinity : this.coffee.look(this.host.people(), _torso, ragdolls.walker.facing);
       // Its whole length is before him, so the clerk behind it, whom he may face more squarely than its middle, does not take the prompt.
       if (gap < Infinity) this.offer("counter", this.coffee.shop, gap, COUNTER_REACH, 0);
       this.lookAtSeats();
@@ -593,7 +598,7 @@ export class OnFootInteract {
   private wordsOf(kind: TargetKind): { verb: string; text: string } | null {
     if (kind === "seat") return { verb: "Sit", text: "Sit" };
     if (kind === "ladder") return { verb: "Climb", text: _torso.y > this.host.people().ways[this.index]!.top ? "Climb down" : "Climb the ladder" };
-    if (kind === "counter") return COUNTER_WORDS[this.coffee.service];
+    if (kind === "counter") return COUNTER_WORDS[this.coffee.thing]![this.coffee.service];
     if (kind === "prop") return { verb: "Pick up", text: this.hands.load.textOf(this.index) };
     if (kind === "thing") return { verb: "Pick up", text: `Pick up the ${heldItem(this.index).name.toLowerCase()}` };
     if (kind === "animal") return this.animalWords(this.index);

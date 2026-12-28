@@ -49,6 +49,9 @@ export type WayKind = (typeof WAY)[keyof typeof WAY];
 
 /** Floats per seat in `Place.seats`: x, z (world m, the seat's centre), yaw (the way a sitter faces, as a walking civilian's yaw: atan2(dirX, dirZ)), height (world y of the seat's top). */
 export const SEAT_STRIDE = 4;
+/** Floats per seat in `Place.tables`, a row a seat: how far ahead of the seat's centre a plate stands on the table, desk or counter before it (m; 0: there is none), that table's top and the floor under it (world y). */
+export const TABLE = { ahead: 0, top: 1, floor: 2 } as const;
+export const TABLE_STRIDE = 3;
 /** Floats per sleeper's place in `Place.beds`: x, z (world m, the middle of where the sleeper lies), yaw (from the pillow to the foot), the mattress's top and the floor under the bed (world y). */
 export const BED_STRIDE = 5;
 /** Floats per spot in `Place.roofSpots`: x, z, yaw (as a seat's), the seat's top (0: she stands) and the roof (world y). */
@@ -86,6 +89,8 @@ export type Place = {
   interior?: InteriorKind;
   /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. */
   seats?: Float32Array;
+  /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
+  tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
   stoopSeats?: number;
   /** Every sleeper's place in the interior's beds: `BED_STRIDE` floats each, a double bed's two side by side, in a stable order that is a place's identity. */
@@ -139,6 +144,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     sector: place.sector,
     interior: place.interior,
     seats: place.seats,
+    tables: place.tables,
     stoopSeats: place.stoopSeats,
     beds: place.beds,
     onRowhomeRoof: place.onRowhomeRoof,

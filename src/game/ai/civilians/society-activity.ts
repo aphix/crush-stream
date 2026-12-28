@@ -38,12 +38,13 @@ import {
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { hasLeftStreet, legPose } from "./civilian-leg.ts";
+import { MEAL, readMeal } from "./civilian-meal.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
 import { STOOP_SEAT_OUT, STOOP_SEAT_SPREAD } from "../../world/openworld/interior-kinds.ts";
 import { hasStoop } from "../../world/openworld/openworld-facade-solids.ts";
 import { MOURNER_WAY, mournerWay, mournerWays } from "../../world/openworld/graveyard.ts";
-import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { BED_STRIDE, ROOF_SPOT_STRIDE, SEAT_STRIDE, TABLE, TABLE_STRIDE } from "../../world/openworld/walk-graph.ts";
 import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
@@ -80,9 +81,9 @@ export class ActivityReading {
   x = 0;
   z = 0;
   yaw = 0;
-  /** World y of the floor under her bed: `ACTIVITY.asleep` only. */
+  /** World y of the floor under her bed or her chair: `abed` only. */
   floorY = 0;
-  /** Asleep in a bed of her own home, whose floor is at `floorY`: not one asleep out on a bench. */
+  /** In her own home, whose floor is at `floorY`, asleep in bed or at table: not one asleep out on a bench. */
   abed = false;
   /** There, but nobody sees her: a baby in the pram, or in a room with the grown-up who brought it. */
   hidden = false;
@@ -747,6 +748,17 @@ function readAsleep(state: CityState, resident: number, place: number, out: Acti
   out.leftSeconds = scratch.rest;
 }
 
+/** She is at the table of her own home, through the meal `readMeal` has just found. */
+function readAtTable(state: CityState, place: number, out: ActivityReading): void {
+  const { seats, tables } = state.map.places[place]!;
+  // Drawn in her chair from the first bite to the last: nobody at home is drawn on the way to it.
+  scratch.age = ACTIVITY_SECONDS.sitDown + scratch.clock - MEAL.from / DECISION_HZ;
+  scratch.rest = ACTIVITY_SECONDS.standUp + MEAL.until / DECISION_HZ - scratch.clock;
+  readSeatAt(seats!, MEAL.seat * SEAT_STRIDE, out, ACTIVITY.sit);
+  out.floorY = tables![MEAL.seat * TABLE_STRIDE + TABLE.floor]!;
+  out.abed = true;
+}
+
 /** Whether `child` and the grown-up `minder` walk the same leg side by side now: neither held up by a fight. */
 function walkTogether(state: CityState, minder: number, child: number): boolean {
   if (intAt(state, minder, RESIDENT_INT.charge) !== child || intAt(state, child, RESIDENT_INT.guardian) !== minder || intAt(state, minder, RESIDENT_INT.alive) === 0 || isOffStreet(state, minder, scratch.tick)) return false;
@@ -896,8 +908,9 @@ export function readActivity(state: CityState, resident: number, seconds: number
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
   else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
   else if (!readOnRoof(state, resident, place, out)) {
-    readIndoors(state, resident, place, out);
-    if (out.placed) readRoomAct(state, resident, place, seconds, out);
+    if (state.venues.venueOf[place] === VENUE.home && readMeal(state, resident, tick)) readAtTable(state, place, out);
+    else readIndoors(state, resident, place, out);
+    if (out.placed && !out.abed) readRoomAct(state, resident, place, seconds, out);
   }
   if (out.code === ACTIVITY.idle) {
     if (isOutdoorPurpose(purpose) && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);

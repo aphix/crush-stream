@@ -50,7 +50,7 @@ import { AudioFeed, FIBREGLASS } from "./engine-audio-feed.ts";
 import { AudioEffects } from "./engine-audio-effects.ts";
 import { FootstepFeed } from "./engine-audio-steps.ts";
 import { coursePlace, DEFAULT_PLACE, hourOfDay, UiCues } from "./engine-audio-cues.ts";
-import { type Bodies, forearmOf, type Holder, palmOf, poseHeld } from "../present/hand-grips.ts";
+import { type Bodies, forearmOf, type Holder, NO_TABLE, palmOf, poseHeld } from "../present/hand-grips.ts";
 import { HeldArt } from "../present/held-art.ts";
 import { headstoneStyle } from "../world/openworld/graveyard.ts";
 import { HELD } from "../world/openworld/held-items.ts";
@@ -201,7 +201,7 @@ function ragdollsFailed(err: unknown): void {
   console.error("Crush Stream ragdoll load failed", err);
 }
 const _heldAt = new THREE.Matrix4();
-const _holder: Holder = { yaw: 0, use: 0 };
+const _holder: Holder = { yaw: 0, use: 0, left: 1, table: NO_TABLE };
 const _lying: LyingThing = { id: 0, x: 0, y: 0, z: 0 };
 const _down = new LookRay();
 const _carUnder: CarPick = { car: -1, x: 0, y: 0, z: 0, along: Infinity, pane: null };
@@ -381,6 +381,7 @@ export class CrashEngine extends EngineGarage {
     pose: (car, id, out) => {
       this.openWorld.playerDoings?.facesInto(car, _holder);
       _holder.use = this.openWorld.playerArms?.poses.use[car] ?? 0;
+      _holder.left = 1;
       return poseHeld(this.bodiesOf(car), this.rowOf(car), id, _holder, out);
     },
     hold: (car, id, use) => this.ragdolls.walkers[this.openWorld.playerSlot(car)]?.holds(id, use),
@@ -1812,6 +1813,7 @@ export class CrashEngine extends EngineGarage {
     if (!hands.full || !this.onFoot.armed()) return false;
     const figure = interact.figure();
     _holder.use = hands.use;
+    _holder.left = hands.leftShare;
     if (figure === null) {
       this.ragdolls.walker.facesInto(_holder);
       return poseHeld(this.ragdolls.pickMesh, WALKER_SLOT, hands.held, _holder, out);
@@ -1841,7 +1843,10 @@ export class CrashEngine extends EngineGarage {
     if (this.showOpenWorld) {
       if (this.poseOwnThing(_heldAt)) heldArt.add(this.onFoot.hands.held, _heldAt);
       const poses = this.openWorld.city?.poses;
-      for (let resident = 0; poses !== undefined && resident < poses.count; resident++) if (this.openWorld.heldBy(resident, this.ragdolls.pickMesh, _heldAt)) heldArt.add(poses.held[resident]!, _heldAt);
+      for (let resident = 0; poses !== undefined && resident < poses.count; resident++) {
+        if (this.openWorld.heldBy(resident, this.ragdolls.pickMesh, _heldAt)) heldArt.add(poses.held[resident]!, _heldAt);
+        if (this.openWorld.drawnAtTable(resident, _p)) heldArt.setTable(poses, resident);
+      }
       things.dt = dt;
       things.frame(heldArt);
     } else things.clear();
