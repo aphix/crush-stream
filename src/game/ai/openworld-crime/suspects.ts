@@ -1,8 +1,8 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { Arrests } from "./arrests.ts";
-import { CASE_KIND, type CaseTable, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
+import { CASE_KIND, type CaseTable, INDOORS, SUBJECT_MODE } from "./case-table.ts";
+import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FightRules } from "./fight-rules.ts";
 import type { Flight } from "./flight.ts";
@@ -244,14 +244,22 @@ export class Suspects {
     if (hide >= 0 && hypot2(nodeX[hide]! - walkers.x[walker]!, nodeZ[hide]! - walkers.z[walker]!) <= HIDE_ARRIVE) {
       const indoors = !this.flight.isAlley(hide);
       if (!indoors || seconds - table.seenAt[slot]! > UNSEEN_SECONDS) {
-        table.indoors[slot] = indoors ? 1 : 0;
+        table.indoors[slot] = indoors ? INDOORS.unseen : INDOORS.no;
         table.mode[slot] = SUBJECT_MODE.hidden;
         table.since[slot] = seconds;
         walkers.place(walker, nodeX[hide]!, nodeZ[hide]!);
         return;
       }
-      // They saw which door: it hides nobody, and she runs on.
+      // They saw which door: it hides nobody. She goes through the house and out at the back where she can, else she runs on.
       table.spoiltNode[slot] = hide;
+      const steps = this.flight.backStepsOf(hide);
+      if (steps !== undefined && this.flight.isBackClear(steps)) {
+        table.indoors[slot] = INDOORS.through;
+        table.mode[slot] = SUBJECT_MODE.hidden;
+        table.seenAt[slot] = seconds;
+        walkers.place(walker, nodeX[hide]!, nodeZ[hide]!);
+        return;
+      }
       this.flight.plan(caseIndex, slot, seconds);
     } else if (!walkers.hasRoute(walker) || step % FLEE_REPLAN_STEPS === 0) this.flight.plan(caseIndex, slot, seconds);
     if (step % CRIME_HZ === 0 && fallsOver(nerve.drunk, crimeDraw(this.seed, CRIME_STREAM.fall, table.resident[slot]!, step))) {
@@ -288,7 +296,11 @@ export class Suspects {
   private stepHidden(caseIndex: number, slot: number): void {
     const { table, walkers } = this;
     const walker = FOOT_COP_COUNT + slot;
-    if (table.searched[caseIndex] === 0 && table.indoors[slot] === 0) {
+    if (table.indoors[slot] === INDOORS.through) {
+      this.stepThrough(caseIndex, slot);
+      return;
+    }
+    if (table.searched[caseIndex] === 0 && table.indoors[slot] === INDOORS.no) {
       for (let index = 0; index < COPS_PER_CASE; index++) {
         const cop = table.copAt(caseIndex, index);
         if (cop < 0 || this.cops.gapTo(cop, walkers.x[walker]!, walkers.z[walker]!) > HIDE_SEARCH_REACH) continue;
@@ -301,6 +313,23 @@ export class Suspects {
       }
     }
     if (this.hooks.seconds() - table.since[slot]! >= SEARCH_SECONDS) this.getAway(slot);
+  }
+
+  /** In at her own front door before the cops' eyes: `SLIP_SECONDS` later she is out at the back and runs on, the cops at the front none the wiser until one sees her. While a cop stands by the back steps she waits inside, `SEARCH_SECONDS` at most: then she has got away. Her run's clock (`since`) goes on. */
+  private stepThrough(caseIndex: number, slot: number): void {
+    const { table, walkers } = this;
+    const seconds = this.hooks.seconds();
+    const inside = seconds - table.seenAt[slot]!;
+    if (inside < SLIP_SECONDS) return;
+    const steps = this.flight.backStepsOf(table.spoiltNode[slot]!);
+    if (steps === undefined || !this.flight.isBackClear(steps)) {
+      if (inside >= SEARCH_SECONDS) this.getAway(slot);
+      return;
+    }
+    walkers.place(FOOT_COP_COUNT + slot, steps.x, steps.z);
+    table.indoors[slot] = INDOORS.no;
+    table.mode[slot] = SUBJECT_MODE.fleeing;
+    this.flight.plan(caseIndex, slot, seconds);
   }
 
   /** A fighter picked for arrest: the cop comes to them, and one who keeps attacking has him to fight. */

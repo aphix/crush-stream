@@ -4,7 +4,7 @@ import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.t
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
-import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
@@ -541,7 +541,7 @@ export class FootLaw {
           this.suspects.facingSpot(mode, walkers.x[this.walkerOf(slot)]!, walkers.z[this.walkerOf(slot)]!, walkers.x[cop]!, walkers.z[cop]!, this.facing);
           cops.aimX[cop] = this.facing.x;
           cops.aimZ[cop] = this.facing.z;
-        } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === 0) {
+        } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === INDOORS.no) {
           cops.aimX[cop] = nodeX[hide]!;
           cops.aimZ[cop] = nodeZ[hide]!;
         } else {

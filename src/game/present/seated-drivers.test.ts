@@ -3,7 +3,7 @@ import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { roofAt, sampleSlice } from "../vehicle/car-mesh.ts";
-import { seatCount } from "../vehicle/car-seats.ts";
+import { seatCount, seatHip } from "../vehicle/car-seats.ts";
 import { CAR_STYLE_IDS, CAR_STYLES } from "../vehicle/car-variants.ts";
 import { carInState, flattenRoof } from "../vehicle/drawn-body.test-util.ts";
 import { driverSeat } from "../vehicle/interior.ts";
@@ -232,6 +232,45 @@ function headPoints(drivers: SeatedDrivers, slot: number): THREE.Vector3[] {
   return heads;
 }
 
+/** The drawn palm of the arm on side `side` (0: his right) of the figure in `slot` (world). */
+const palmOf = (drivers: SeatedDrivers, slot: number, side: 0 | 1): THREE.Vector3 => drivers.mesh.partPoint(slot, side === 0 ? 3 : 5, new THREE.Vector3(side === 0 ? -0.24 : 0.24, 0.72, 0), new THREE.Vector3());
+
+/** How deep (m) the outermost points of both arms of the figure in `slot` are in anything the car draws, from in front of his chest: in the seat behind him, and in anything else (a door, the glass, the dash, the seat ahead). */
+function armsIn(car: DeformableCar, drivers: SeatedDrivers, slot: number): { seatBack: number; elsewhere: number } {
+  const geo = seatedGeometry();
+  const bones = geo.getAttribute(BONES_ATTRIBUTE);
+  const shapes = ["position", SHAPE_WOMAN_ATTRIBUTE, SHAPE_PORTLY_ATTRIBUTE].map((name) => geo.getAttribute(name));
+  const arms: [bone: number, point: THREE.Vector3][] = [];
+  const rest = new THREE.Vector3();
+  for (let i = 0; i < bones.count; i++) {
+    const bone = bones.getX(i);
+    if (bone < 2 || bone > 5) continue;
+    for (const shape of shapes) arms.push([bone, drivers.mesh.partPoint(slot, bone, rest.set(shape.getX(i), shape.getY(i), shape.getZ(i)), new THREE.Vector3())]);
+  }
+  const drawn: THREE.Object3D[] = [];
+  car.group.traverseVisible((o) => {
+    if (o instanceof THREE.Mesh) drawn.push(o);
+  });
+  const chest = drivers.mesh.partPoint(slot, 0, new THREE.Vector3(0, 1.2, 0.2), new THREE.Vector3());
+  const hips = drivers.mesh.partPoint(slot, 0, joint(5).add(joint(7)).multiplyScalar(0.5), new THREE.Vector3());
+  const ray = new THREE.Raycaster();
+  const deep = { seatBack: 0, elsewhere: 0 };
+  for (const bone of [2, 3, 4, 5]) {
+    const points = arms.filter(([of]) => of === bone).map(([, point]) => point);
+    for (const [across, up, along] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1]] as const) {
+      const way = new THREE.Vector3(across, up, along);
+      const outermost = points.reduce((best, point) => (point.dot(way) > best.dot(way) ? point : best));
+      ray.set(chest, outermost.clone().sub(chest).normalize());
+      ray.far = outermost.distanceTo(chest);
+      const [hit] = ray.intersectObjects(drawn, false);
+      if (hit === undefined) continue;
+      const where = hit.point.z < hips.z - 0.1 ? "seatBack" : "elsewhere";
+      deep[where] = Math.max(deep[where], ray.far - hit.distance);
+    }
+  }
+  return deep;
+}
+
 /** How many of the outermost points of the upper head in `slot` (its crown, and up and to the back, the front and the sides) are cut off from between the front heads by something the car draws outside its cabin, its roof, a pane or a pillar: 0 when the head is in the car. His nape may rest on the parcel shelf. */
 function headOutside(car: DeformableCar, drivers: SeatedDrivers, slot: number): number {
   const heads = headPoints(drivers, slot);
@@ -329,7 +368,7 @@ describe("given a car of the open world's with one of the city's at its wheel, o
   const CHILD_AGE = 4;
   const CHILD_SIZE = STATURE_OF_AGE[CHILD_AGE]!;
   const looks = new Map<number, DriverLook>(inSeat.map((resident) => [resident, { ...driverLook(3, resident), age: resident === CHILD ? CHILD_AGE : 35 }]));
-  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), lookOf: (resident: number) => looks.get(resident)! };
+  const city = { occupantAt: (car: number, seat: number) => (car === 0 ? inSeat[seat]! : -1), isHeldAt: () => false, lookOf: (resident: number) => looks.get(resident)! };
 
   // mutation: sed -i 's/^    if (city !== null \&\& eye !== null) s = this.passengers(s, cars, city, eye);/    void city;/' src/game/present/seated-drivers.ts
   test("when the camera is 20 m off, then all three are drawn, each passenger on her own seat; from 50 m the driver alone, and in a wreck whose driver was thrown the two others", () => {
@@ -386,11 +425,11 @@ describe("given a car of the open world's with one of the city's at its wheel, o
 });
 
 describe("given a car of every body with somebody in each seat but the driver's", () => {
-  /** `id`'s car at rest with somebody `age` years old in every seat but the driver's, from slot 1 on. */
-  const withPassengers = (id: (typeof CAR_STYLE_IDS)[number], age: number): { car: DeformableCar; drivers: SeatedDrivers } => {
+  /** `id`'s car at rest with somebody `age` years old in every seat but the driver's, from slot 1 on: residents from `first` + 1 on. */
+  const withPassengers = (id: (typeof CAR_STYLE_IDS)[number], age: number, first = 60): { car: DeformableCar; drivers: SeatedDrivers } => {
     const { car } = seated(CAR_STYLES[id]);
     const drivers = new SeatedDrivers(() => false);
-    const city = { occupantAt: (_car: number, seat: number) => 60 + seat, lookOf: (resident: number) => ({ ...driverLook(3, resident), age }) };
+    const city = { occupantAt: (_car: number, seat: number) => first + seat, isHeldAt: () => false, lookOf: (resident: number) => ({ ...driverLook(3, resident), age }) };
     drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(3, 1.5, 0));
     expect(drivers.mesh.count, "control: every seat is taken").toBe(seatCount(CAR_STYLES[id]));
     return { car, drivers };
@@ -399,9 +438,11 @@ describe("given a car of every body with somebody in each seat but the driver's"
   /** A child of four is about 1.05 m tall: on a booster the top of her skull is over the window sill (at least this far, m; her hair comes on top), her eyes are not. */
   const CHILD = 4;
   const SEEN = 0.01;
+  /** The most (m) a resting arm sinks into the padding behind it. */
+  const PADDING = 0.06;
 
   for (const id of CAR_STYLE_IDS) {
-    // mutation: sed -i '/^    if (isOnBench) drop.down = /d' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/^    if (isOnBench) drop.down = (this.settled \* slid) \/ size;/    void slid;/' src/game/present/seated-drivers.ts
     // mutation: sed -i 's/bench === null ? -driverSeat(style).recline : -bench.lean;/-driverSeat(style).recline;/' src/game/vehicle/seat-body.ts
     // mutation: sed -i 's/^const BENCH_INBOARD = 0.05;/const BENCH_INBOARD = 0;/' src/game/vehicle/car-seats.ts
     test(`when grown-ups sit in the ${id}, then every build's crown, cap and hair stand at least ${ROOF_CLEAR * 100} cm under the drawn roof's inner face, on the bench too: none through the roof or the back glass`, () => {
@@ -411,6 +452,38 @@ describe("given a car of every body with somebody in each seat but the driver's"
         expect(headOutside(car, drivers, slot), `seat ${slot}: points of his head outside the car`).toBe(0);
       }
       drivers.dispose();
+    });
+
+    // mutation: sed -i 's/^const restingArms = (who: number): number => (who % 2 === 0 ? ARMS.thighs : ARMS.lap);/const restingArms = (who: number): number => (who < 0 ? ARMS.lap : ARMS.wheel);/' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/^  return at.setY(at.y + sunk);/  return at;/' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/^    const isSunk = slid > 0 \&\& slid > benchPlace(car.style).over \/ 2;/    const isSunk = isOnBench;/' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/^const RESTING_POLE = \[0.8, -1, -0.1\] as const;/const RESTING_POLE = [0, -1, -0.5] as const;/' src/game/present/seated-drivers.ts
+    test(`when grown-ups and then children of four sit in the ${id}, then nobody but the driver holds a wheel: each one's hands rest over his own seat, ahead of him, on his thighs or folded, and no arm is in a door, a pane, the dash or the seat ahead`, () => {
+      const apart = new Set<string>();
+      for (const age of [GROWN, CHILD]) {
+        for (const first of [60, 61]) {
+          const { car, drivers } = withPassengers(id, age, first);
+          const { toCabin } = seated(CAR_STYLES[id]);
+          for (let slot = 1; slot < drivers.mesh.count; slot++) {
+            const who = `${age} years, seat ${slot}, resident ${first + slot}`;
+            const hip = seatHip(CAR_STYLES[id], slot, { x: 0, y: 0, z: 0 });
+            const palms = ([0, 1] as const).map((side) => palmOf(drivers, slot, side).applyMatrix4(toCabin));
+            for (const palm of palms) {
+              // A driver's hands are 0.23 to 0.30 m over his hip.
+              expect(palm.y - hip.y, `${who}: a palm over the height of his seat's hip (m)`).toBeGreaterThan(0.07);
+              expect(palm.y - hip.y, `${who}: a palm over the height of his seat's hip (m)`).toBeLessThan(0.2);
+              expect(palm.z - hip.z, `${who}: a palm ahead of his seat's hip (m)`).toBeGreaterThan(0.1);
+              expect(Math.abs(palm.x - hip.x), `${who}: a palm to the side of his middle (m)`).toBeLessThan(0.15);
+            }
+            apart.add(palms[0]!.distanceTo(palms[1]!) < 0.1 ? "folded" : "on his thighs");
+            const { seatBack, elsewhere } = armsIn(car, drivers, slot);
+            expect(elsewhere, `${who}: an arm in the car's side, glass, dash or the seat ahead (m)`).toBe(0);
+            expect(seatBack, `${who}: an arm in the padding behind him (m)`).toBeLessThan(PADDING);
+          }
+          drivers.dispose();
+        }
+      }
+      expect(apart.size, "ways to hold the hands").toBe(2);
     });
 
     // mutation: sed -i 's/^const BOOSTER = { under: 0.75, high: 0.12 } as const;/const BOOSTER = { under: 0.75, high: 0 } as const;/' src/game/present/seated-drivers.ts
@@ -426,6 +499,27 @@ describe("given a car of every body with somebody in each seat but the driver's"
       drivers.dispose();
     });
   }
+});
+
+describe("given a patrol car with somebody under arrest on its bench and somebody free beside the driver", () => {
+  // mutation: sed -i 's/city.isHeldAt(c, seat) ? ARMS.cuffed : restingArms(resident)/restingArms(resident)/' src/game/present/seated-drivers.ts
+  test("when they are drawn, then her hands are together behind her back, and the other's are ahead of him", () => {
+    const { car } = seated(CAR_STYLES.police);
+    const drivers = new SeatedDrivers(() => false);
+    const inSeat = [-1, 60, -1, 61];
+    const city = { occupantAt: (_car: number, seat: number) => inSeat[seat]!, isHeldAt: (_car: number, seat: number) => seat === 3, lookOf: (resident: number) => driverLook(3, resident) };
+    drivers.sync([car], (at) => driverLook(1, at), uniform, -1, null, null, city, new THREE.Vector3(3, 1.5, 0));
+    /** How far (m) the palms of the figure in `slot` are ahead of its torso's middle line (below 0: behind it). */
+    const ahead = (slot: number): number[] => {
+      const middle = drivers.mesh.partPoint(slot, 0, new THREE.Vector3(0, 1.1, 0), new THREE.Vector3());
+      const forward = drivers.mesh.partPoint(slot, 0, new THREE.Vector3(0, 1.1, 1), new THREE.Vector3()).sub(middle);
+      return ([0, 1] as const).map((side) => palmOf(drivers, slot, side).sub(middle).dot(forward));
+    };
+    for (const palm of ahead(2)) expect(palm, "her palm, ahead of her middle (m)").toBeLessThan(-0.1);
+    expect(palmOf(drivers, 2, 0).distanceTo(palmOf(drivers, 2, 1)), "her palms apart (m)").toBeLessThan(0.15);
+    for (const palm of ahead(1)) expect(palm, "his palm, ahead of his middle (m)").toBeGreaterThan(0.1);
+    drivers.dispose();
+  });
 });
 
 describe("given the seated drivers' batch and two cars", () => {
