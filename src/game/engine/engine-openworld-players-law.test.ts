@@ -143,10 +143,19 @@ describe("given a solo host in the open world with its own player and a guest bo
     expect(scene.footChaseOf(strip(), OWN), "a chase of the host's player").toBe(false);
   });
 
+  // mutation: sed -i 's/^export const PLAYER_PUNCH_UP = 1.2;/export const PLAYER_PUNCH_UP = 99;/' src/game/ai/civilians/civilian-constants.ts
+  it("when the guest punches from a roof's edge 12 m over the cop who waits at the ladder's foot, then the cop does not feel it: no chase", () => {
+    const { director, scene } = hostWithTwoOnFoot({ calls: 0 });
+    expect(scene.copPoses.shown[0], "control: the cop is out on the street").toBe(1);
+    director.punch(GUEST, scene.copPoses.x[0]! + 1, 12, scene.copPoses.z[0]!, -1, 0);
+    director.step(FRAME_SECONDS);
+    expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(false);
+  });
+
   it("when the guest punches the cop beside him, then the cops are after the guest and not the host's player", () => {
     const { director, scene } = hostWithTwoOnFoot({ calls: 0 });
     expect(scene.copPoses.shown[0], "control: the cop is out on the street").toBe(1);
-    director.punch(GUEST, scene.copPoses.x[0]! + 1, scene.copPoses.z[0]!, -1, 0);
+    director.punch(GUEST, scene.copPoses.x[0]! + 1, 0, scene.copPoses.z[0]!, -1, 0);
     director.step(FRAME_SECONDS);
     expect(scene.footChaseOf(strip(), GUEST), "a chase of the guest").toBe(true);
     expect(scene.footChaseOf(strip(), OWN), "a chase of the host's player").toBe(false);

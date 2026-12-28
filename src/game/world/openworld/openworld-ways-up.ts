@@ -5,11 +5,11 @@ import { buildingHeight, levelsOf } from "./interior-kinds.ts";
 import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-solids.ts";
 import type { Lots, Rect } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
-import { LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
+import { IRON_BAR, LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
 import { SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
 
 /** A fire escape's landing (m): its run along the wall from the ladder's middle, how far out it reaches, its floor's and bars' thickness and its rail's height. */
-export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, bar: 0.05 } as const;
+export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, bar: IRON_BAR } as const;
 /** Where he stands off the ladder (m): in from the wall on the roof, past the plane of a hatch's ladder, and along and out from the wall on a landing. */
 const OFF_ROOF = 0.75;
 const OFF_HATCH = 1.35;
@@ -207,9 +207,9 @@ export function ladderAcross(way: WayUp | undefined, roof: Roof): number | null 
 /** A roof and all the walkers' physics needs to know of it: what stands on it and what hangs on its walls. */
 export type RoofSolids = { roof: Roof; boxes: readonly RoofBox[] };
 
-/** Whether a torso at (x, y, z) is over some roof. */
-export function onARoof(roofs: readonly RoofSolids[], x: number, y: number, z: number): boolean {
-  for (let at = 0; at < roofs.length; at++) if (y > roofs[at]!.roof.top && overRoof(roofs[at]!.roof, x, z)) return true;
+/** Whether a torso at (x, y, z) has some roof over it: in a room, on whichever floor. */
+export function underARoof(roofs: readonly RoofSolids[], x: number, y: number, z: number): boolean {
+  for (let at = 0; at < roofs.length; at++) if (y < roofs[at]!.roof.top && overRoof(roofs[at]!.roof, x, z)) return true;
   return false;
 }
 

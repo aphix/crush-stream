@@ -60,13 +60,15 @@ export function roofSlabProps(roofs: readonly Roof[]): RoofSlabProp[] {
   return roofs.map((roof) => ({ prefab: PREFAB.roofSlab, x: roof.x, z: roof.z, yaw: roof.yaw, size: [2 * roof.halfDepth, roof.top, 2 * roof.halfWidth] }));
 }
 
-/** The low wall (m) along a roof's street edge and its back edge: too high to step on, low enough to climb. The side edges are party walls, open to the next roof. */
-export const PARAPET = { height: 0.45, thick: 0.2 } as const;
+/** Too high (m) to step on, low enough to climb. */
+const PARAPET_HEIGHT = 0.45;
+/** The low wall (m) along a roof's street edge and its back edge. The side edges are party walls, open to the next roof. */
+export const PARAPET = { height: PARAPET_HEIGHT, thick: 0.2 } as const;
 /** A ladder comes up through a gap in the parapet this wide (m): his shoulders and a hand's breadth each side. */
 const PARAPET_GAP = 0.8;
 
 /** A piece of a roof's parapet in the roof's frame (`roofPoint`). */
-export type ParapetPiece = { out0: number; out1: number; across0: number; across1: number };
+type ParapetPiece = { out0: number; out1: number; across0: number; across1: number };
 
 /** A roof's parapet, its back one open round `ladderAcross` (null: whole). */
 export function parapetsOf(roof: Roof, ladderAcross: number | null): ParapetPiece[] {
@@ -82,19 +84,27 @@ export function parapetsOf(roof: Roof, ladderAcross: number | null): ParapetPiec
   return pieces;
 }
 
+/** The bars (m) of the iron on the roofs and the walls: a deck's rail and a landing's. */
+export const IRON_BAR = 0.05;
+/** Half the side (m) of a roof hatch's square opening: a grown man's shoulders pass it. */
+const HATCH_HALF = 0.45;
+/** How high (m) the back of a folding chair on a roof is. */
+const CHAIR_BACK_TOP = 0.9;
 /** What stands on a rowhome's roof (m), in the facade kit's frame: `x` across the front (the lot's `across` negated), `back` behind the drawn front face, heights from the roof. The chimney stands astride the party wall at the kit's +x edge. */
 export const ROOF_KIT = {
   chimney: { back: 9.5, halfWidth: 0.35, halfDepth: 0.7, height: 1.3, capOver: 0.07, cap: 0.12 },
-  hatch: { x: -0.6, back: 5.5, half: 0.45, curb: 0.35, lidOver: 0.05, lid: 0.05 },
+  hatch: { x: -0.6, back: 5.5, half: HATCH_HALF, curb: 0.35, lidOver: 0.05, lid: 0.05 },
   condenser: { x: 1, back: 11.5, halfWidth: 0.65, halfDepth: 0.5, height: 1 },
-  deck: { halfWidth: 1.6, front: 2.5, back: 5.5, platform: 0.3, rail: 1, bar: 0.05 },
+  deck: { halfWidth: 1.6, front: 2.5, back: 5.5, platform: 0.3, rail: 1, bar: IRON_BAR },
   /** Two folding chairs side by side that look over the street, on the roof of a house with its hatch open, and the spot at the parapet beside them. */
-  chairs: { x: [-0.35, 0.45], back: 1.9, half: 0.25, seat: 0.45, top: 0.9 },
+  chairs: { x: [-0.35, 0.45], back: 1.9, half: 0.25, seat: 0.45, top: CHAIR_BACK_TOP },
   lookout: { x: 1.7, back: 0.75 },
 } as const;
 
+/** A ladder's width (m): two hands abreast on a rung. */
+const LADDER_WIDTH = 0.45;
 /** A ladder (m): its rungs' pitch, its width, how far its rungs stand off the wall, how far its rails go on over the roof, and how far off the wall the climber's middle is. */
-export const LADDER = { rung: 0.3, width: 0.45, off: 0.18, over: 1.35, climber: 0.52 } as const;
+export const LADDER = { rung: 0.3, width: LADDER_WIDTH, off: 0.18, over: 1.35, climber: 0.52 } as const;
 
 /** The share (of 100) of houses with a condenser on the roof and with a roof deck, each from its own bits of the house's variant. */
 const CONDENSER_SHARE = 45;

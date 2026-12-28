@@ -12,7 +12,9 @@ const HUNDRED = 100;
 /** Nobody under this age goes up. */
 const GROWN = 18;
 
+/** The rows of `Place.roofSpots`: two chairs, then the spot at the parapet. */
 const FIRST_CHAIR = 0;
+/** The spot at the parapet, after the two chairs. */
 const LOOKOUT = 2;
 
 /** Which of the roof's spots (`Place.roofSpots`) `resident`, awake and in at `place` at `tick`, is on: -1 for none. Two never share one: a household's first two have beds of their own, and a guest claims his chair. */
