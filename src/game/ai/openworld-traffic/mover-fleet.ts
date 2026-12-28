@@ -111,8 +111,6 @@ export class MoverFleet {
   /** The space a car told to leave still stands in and holds while it waits for a gap (`wayClear`), -1 when it waits for none; and the crowd second it was told. */
   private readonly leaves: Int32Array;
   private readonly waitsFrom: Float64Array;
-  /** Per slot, 1 while a car stands right ahead of the space it leaves and it has yet to roll back for room, or has none (`PullOut`). */
-  private readonly boxed: Uint8Array;
   /** The engine id of the patrol car chasing a slot's car (-1: none), and whether the car has noticed it and runs. */
   private readonly chaser: Int16Array;
   private readonly fleeing: Uint8Array;
@@ -157,7 +155,6 @@ export class MoverFleet {
     this.readyAt = new Float64Array(size);
     this.dueAt = new Float64Array(size).fill(Infinity);
     this.leaves = new Int32Array(size).fill(-1);
-    this.boxed = new Uint8Array(size);
     this.waitsFrom = new Float64Array(size);
     this.chaser = new Int16Array(size).fill(-1);
     this.fleeing = new Uint8Array(size);
@@ -239,7 +236,6 @@ export class MoverFleet {
       const yaw = spots.yaw[space]!;
       const { exit } = this.driver;
       const way = exit.look(snaps[id]!, yaw, snaps, this.seconds);
-      this.boxed[slot] = way === WAY_OUT.boxed || way === WAY_OUT.back ? 1 : 0;
       if (way === WAY_OUT.back) return this.driver.rollBack(snaps[id]!, yaw, this.classes[slot]!);
       if (!pushes && (way === WAY_OUT.boxed || !this.wayClear(slot))) return null;
       this.quitSpace(slot);
@@ -247,7 +243,7 @@ export class MoverFleet {
     }
     if (this.wheels.isAdrift(slot)) return this.wheels.adrift(slot, dt);
     const swing = this.driver.exit.isSwinging(id) ? this.driver.swingOut(snaps[id]!, this.classes[slot]!, snaps, pushes) : null;
-    if (swing !== null) return swing;
+    if (swing !== null) return this.wheels.mode[slot] === WHEEL.stop ? this.wheels.braked(swing) : swing;
     const from = scared ? this.wheels.from[slot]! : this.fleeing[slot] === 1 ? snaps[this.chaser[slot]!]! : null;
     // A car somebody else drives does not wait in traffic: what it stood for him counts for no turning back later.
     if (handle.driver !== null) this.driver.back.forget(id);
@@ -629,7 +625,7 @@ export class MoverFleet {
     const id = this.first + slot;
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    this.stillFor[slot] = speed < STANDING_SPEED && (this.leaves[slot]! < 0 || this.boxed[slot] === 1) ? this.stillFor[slot]! + passDt : 0;
+    this.stillFor[slot] = speed < STANDING_SPEED ? this.stillFor[slot]! + passDt : 0;
     // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and only one who has no room for that either is towed. Where no eye sees it the jam is cleared.
     if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car)) || this.driver.back.isStuck(id, this.context.snaps[id]!, this.seconds)) {
       this.tow(slot);
@@ -715,7 +711,6 @@ export class MoverFleet {
     taken[from] = 0;
     standing[from] = STANDING.none;
     this.leaves[slot] = -1;
-    this.boxed[slot] = 0;
   }
 
   /** Whether no car on the lane's line, from behind or oncoming, stands beside the waiting car or reaches it at its own speed (one held up close behind may start any moment: at `MOVING_SPEED` at least) within the gap it asks for (`PULL_OUT_GAP`); one going its way in the oncoming lane passes somebody and is coming back. */
@@ -724,9 +719,12 @@ export class MoverFleet {
     const id = this.first + slot;
     const me = snaps[id]!;
     // The street's own direction, by the space: a car that parked a few degrees off would look metres beside the lane 80 m away, and one 30 degrees off nowhere near it.
-    const heading = spots.heading[this.leaves[slot]!]!;
+    const space = this.leaves[slot]!;
+    const heading = spots.heading[space]!;
     const dirX = HEADING_DX[heading]!;
     const dirZ = HEADING_DZ[heading]!;
+    // One that rolled back in its space comes into the lane no farther back for it: the way ahead counts from the space.
+    const rolled = Math.max(0, (spots.x[space]! - me.x) * dirX + (spots.z[space]! - me.z) * dirZ);
     const isPatient = this.seconds - this.waitsFrom[slot]! <= PULL_OUT_GAP.patience;
     const gap = isPatient ? PULL_OUT_GAP.wanted : PULL_OUT_GAP.least;
     for (let index = 0; index < snaps.length; index++) {
@@ -740,7 +738,7 @@ export class MoverFleet {
       if (Math.abs(speed) >= MOVING_SPEED && along * speed > 0 && Math.abs(along) > FOLLOW_GAP) continue;
       const offLane = dx * dirZ - dz * dirX - (network.parkingOffset - network.laneOffset);
       const comesBack = speed >= MOVING_SPEED && offLane > 0 && offLane <= 2 * network.laneOffset + PATH_REACH;
-      if ((Math.abs(offLane) <= PATH_REACH || comesBack) && Math.abs(along) - FOLLOW_GAP < gap * Math.max(MOVING_SPEED, Math.abs(speed))) return false;
+      if ((Math.abs(offLane) <= PATH_REACH || comesBack) && Math.max(along - rolled, -along) - FOLLOW_GAP < gap * Math.max(MOVING_SPEED, Math.abs(speed))) return false;
     }
     return true;
   }

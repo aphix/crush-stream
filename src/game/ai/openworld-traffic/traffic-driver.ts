@@ -270,6 +270,7 @@ export class TrafficDriver {
     const surface = SURFACES[SURFACE.asphalt];
     const turnMax = turnRate(cls, speed, surface);
     out.steer = clamp((2 * Math.max(speed, 3) * detSin(alpha)) / reach / Math.max(0.2, turnMax), -1, 1);
+    this.exit.keepOff(self, cls, others, out);
     let target = chaser !== null ? Math.min(FLEE_SPEED, cls.topSpeed) : urgent ? URGENT_SPEED : CRUISE_SPEED;
     target = Math.min(target, this.turnLimit(route, arc, chaser !== null ? FLEE_CORNER_SCALE : 1));
     if (chaser !== null) target = Math.min(target, arcSpeed(cls, reach, alpha, surface));
