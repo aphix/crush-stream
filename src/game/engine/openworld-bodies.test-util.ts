@@ -86,6 +86,12 @@ export class FakeBodyHost {
     return body.standing && body.steady;
   }
 
+  /** Each slot's leap as last told (-1: none). */
+  readonly leaps = new Map<number, number>();
+  leap(slot: number, _to: BodyMotion, word: number): void {
+    this.leaps.set(slot, word);
+  }
+
   /** Slots a cable holds. */
   readonly ropedSlots = new Set<number>();
   roped(slot: number): boolean {

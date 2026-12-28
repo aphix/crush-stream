@@ -6,13 +6,13 @@ import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doi
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
-import { blankStrike, fell, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
+import { blankStrike, fell, footing, RUN_DOWN, runDownBy } from "../scenes/figure-strike.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { PART_SLOTS } from "../vehicle/part-state.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { BODY_EXTRAPOLATE_S, recordTarget } from "./body-follow.ts";
-import { OVER_CARS, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
+import { STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
 import { personOf } from "./people-index.ts";
 
@@ -253,9 +253,10 @@ export class OpenWorldPlayers {
       if (this.motion[car]!.posture !== BODY_POSTURE.stand || crowdSeconds - this.struckAt[car]! < STRIKE_COOLDOWN) continue;
       this.movedTo(car, crowdSeconds);
       const ground = activeGround().heightAt(_place.x, _place.z, _place.y);
-      if (ground === NO_FLOOR || _place.y - ground > OVER_CARS) continue;
+      if (ground === NO_FLOOR) continue;
+      const feet = footing(_place.y, ground);
       for (let i = 0; i < cars.length; i++) {
-        const by = runDownBy(cars[i]!, _place.x, _place.z, ground, PART_SLOTS);
+        const by = runDownBy(cars[i]!, _place.x, _place.z, feet, PART_SLOTS);
         if (by === RUN_DOWN.no) continue;
         if (by === RUN_DOWN.byPart) {
           const own = this.motion[car]!;

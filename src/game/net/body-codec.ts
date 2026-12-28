@@ -12,10 +12,9 @@ export const POSTURE_MASK = 3;
 export const BODY_FLAG = { roped: 4, pinned: 8, thrown: 16, struck: 32, pose: 64 } as const;
 /** A player's record alone carries these: a blow staggered him (the blow's bearing rides the record's activity clock, which nothing else reads on a player; the bit is a civilian's `pinned`, which nothing reads on a guest), and he holds a first hook end (the one bit no other kind uses: `thrown` is read on every kind). */
 export const PLAYER_FLAG = { staggered: 8, holds: 128 } as const;
-/** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter, `climb` a way up a roof (its target is the way). A record or a `MSG.foot` naming one past them is refused. */
-export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4, climb: 5 } as const;
-/** The highest of `DOING`'s codes. */
-const LAST_DOING = DOING.climb;
+/** What a player on foot does that others see: `claim` a seat he is on his way to or up from, `sit` on it, `pet` an animal, `buy` at a counter, `leap` (its target is where he is in it, `Leap.word`), `climb` a way up a roof (its target is the way). A record or a `MSG.foot` naming one past them is refused. */
+export const DOING = { none: 0, claim: 1, sit: 2, pet: 3, buy: 4, leap: 5, climb: 6 } as const;
+const DOING_LAST = Object.keys(DOING).length - 1;
 /** The bit beside `DOING` in a player's record: he ran down, shot or knocked out somebody a while ago (`TROUBLE_S`), which his own machine cannot know of a guest. */
 export const DID_HARM = 128;
 /** A player's arms word: what is in his hands (`HELD`) in its low byte, a counter that wraps in its high one: each shot, sip or throw of his steps it, so a peer draws each once. */
@@ -245,7 +244,7 @@ function recordIsSound(data: Uint8Array, base: number): boolean {
   const state = data[base + RECORD_STATE_AT]!;
   const posture = state & POSTURE_MASK;
   if (posture > BODY_POSTURE.getUp || (state & ~STATE_MASK[kind]!) !== 0) return false;
-  if (kind === BODY_KIND.player && (data[base + RECORD_BYTES]! >= HELD_COUNT || doingOf(data[base + RECORD_ACTIVITY_AT]!) > LAST_DOING)) return false;
+  if (kind === BODY_KIND.player && (data[base + RECORD_BYTES]! >= HELD_COUNT || doingOf(data[base + RECORD_ACTIVITY_AT]!) > DOING_LAST)) return false;
   if ((state & BODY_FLAG.pose) !== 0 && (state & (BODY_FLAG.thrown | BODY_FLAG.roped | BODY_FLAG.pinned | BODY_FLAG.struck)) !== 0) return false;
   return (state & BODY_FLAG.thrown) === 0 || posture === BODY_POSTURE.down;
 }
@@ -409,7 +408,7 @@ export function readFoot(data: Uint8Array, r: Reader, out: FootRecord): boolean 
   if (data.length !== FOOT_BYTES || data[0] !== MSG.foot) return false;
   const state = data[FOOT_STATE_AT]!;
   if ((state & POSTURE_MASK) > BODY_POSTURE.getUp || (state & ~(POSTURE_MASK | FOOT_LEFT)) !== 0) return false;
-  if (data[FOOT_ARMS_AT]! >= HELD_COUNT || data[FOOT_DOING_AT]! > LAST_DOING) return false;
+  if (data[FOOT_ARMS_AT]! >= HELD_COUNT || data[FOOT_DOING_AT]! > DOING_LAST) return false;
   r.reset(data);
   r.off = 1;
   const seq = r.u16();

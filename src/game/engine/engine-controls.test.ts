@@ -53,6 +53,7 @@ function recordJobs(): void {
   record(engine["seat"], "esc", () => "step out");
   record(onFoot, "press", () => "door");
   record(onFoot, "cycleView", () => "view");
+  record(onFoot, "jump", () => "jump");
   record(onFoot.interact, "press", () => "use");
   record(onFoot.hands, "letGo", () => "let go", () => true);
   const takes = onFoot.arms.key.bind(onFoot.arms);
@@ -77,7 +78,8 @@ function polled(): string[] {
 
 function key(code: string): string[] {
   fired.clear();
-  if (MOVES.has(code)) fired.add("move");
+  // The handbrake's key drives nothing on foot: there it is the jump.
+  if (MOVES.has(code) && !(now.afoot && DRIVE_KEYS.handbrake.includes(code))) fired.add("move");
   pressKey(rig.engine, code);
   return polled();
 }
@@ -134,7 +136,7 @@ describe("given every key the game reads, in the open world", () => {
   // mutation: sed -i 's/^    if (e.code === TETHER_KEYS.retract) return this.tether.cablesOut() > 0;/    if (e.code === TETHER_KEYS.retract) return false;/' src/game/engine/engine-input.ts
   it("when the cable's and the let-go keys are pressed on foot and at the wheel, then each does the same in both", () => {
     into("on foot with a cable out");
-    expect([key("KeyQ"), key("KeyX"), key("KeyG"), key("KeyE"), key("KeyV")]).toEqual([["reel"], ["cut"], ["let go"], ["use"], ["view"]]);
+    expect([key("KeyQ"), key("KeyX"), key("KeyG"), key("KeyE"), key("KeyV"), key("Space")]).toEqual([["reel"], ["cut"], ["let go"], ["use"], ["view"], ["jump"]]);
     into("at the wheel with a cable out");
     expect([key("KeyQ"), key("KeyX"), key("KeyV"), key("KeyC")]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
     into("at the wheel");
@@ -159,9 +161,9 @@ describe("given a pad, in the open world", () => {
   }
 
   // mutation: sed -i 's/^const INTERACT_BUTTON = 1 << PAD_BUTTON.west;/const INTERACT_BUTTON = 1 << PAD_BUTTON.east;/' src/game/engine/engine-onfoot.ts
-  it("when he is out of the car, then X uses, B lets go, View is the camera, and D-pad right reels and does nothing else; at the wheel B is the camera", () => {
+  it("when he is out of the car, then X uses, B lets go, RB jumps, View is the camera, and D-pad right reels and does nothing else; at the wheel B is the camera", () => {
     into("on foot with a cable out");
-    expect([pad(PAD_BUTTON.west), pad(PAD_BUTTON.east), pad(PAD_BUTTON.back), pad(PAD_BUTTON.right), pad(PAD_BUTTON.left)]).toEqual([["use"], ["let go"], ["view"], [], ["cut"]]);
+    expect([pad(PAD_BUTTON.west), pad(PAD_BUTTON.east), pad(PAD_BUTTON.rb), pad(PAD_BUTTON.back), pad(PAD_BUTTON.right), pad(PAD_BUTTON.left)]).toEqual([["use"], ["let go"], ["jump"], ["view"], [], ["cut"]]);
     expect(pad(PAD_BUTTON.right, true), "D-pad right held").toEqual(["reel"]);
     into("at the wheel with a cable out");
     expect([pad(PAD_BUTTON.right, true), pad(PAD_BUTTON.left), pad(PAD_BUTTON.east), pad(PAD_BUTTON.r3, true)]).toEqual([["reel"], ["cut"], ["view"], ["look back"]]);
@@ -169,11 +171,11 @@ describe("given a pad, in the open world", () => {
 });
 
 describe("given the touch buttons he has out of the car", () => {
-  // mutation: sed -i 's/act: PAD_BUTTON.up, weapon/act: PAD_BUTTON.right, weapon/' src/game/vehicle/gamepad.ts
+  // mutation: sed -i 's/, jump: PAD_BUTTON.r3 }/, jump: PAD_BUTTON.rb }/' src/game/vehicle/gamepad.ts
   it("when each is tapped with a cable out, then it does its own job alone", () => {
     into("on foot with a cable out");
-    const { act, weapon, letGo, view, reel, cut } = FOOT_TOUCH;
-    expect([act, weapon, letGo, view, reel, cut].map(touch)).toEqual([["use"], ["weapon"], ["let go"], ["view"], ["reel"], ["cut"]]);
+    const { act, weapon, letGo, view, reel, cut, jump } = FOOT_TOUCH;
+    expect([act, weapon, letGo, view, reel, cut, jump].map(touch)).toEqual([["use"], ["weapon"], ["let go"], ["view"], ["reel"], ["cut"], ["jump"]]);
     expect(new Set(Object.values(FOOT_TOUCH)).size, "buttons with a bit of their own").toBe(Object.keys(FOOT_TOUCH).length);
   });
 });

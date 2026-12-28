@@ -97,6 +97,8 @@ export type BodyHost = {
   hold(slot: number, id: number, use: number): void;
   /** The ground's height (m) at (x, z). */
   groundAt(x: number, z: number): number;
+  /** The body in `slot` is in the leap `word` (`Leap.word`) at `to` on its own player's machine; -1: in none (`Walker.mirrors`). */
+  leap(slot: number, to: BodyMotion, word: number): void;
 };
 
 const _torso = { x: 0, z: 0 };

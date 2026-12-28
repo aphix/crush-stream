@@ -123,6 +123,10 @@ export class RagdollBodyHost {
     this.ragdolls().walkers[slot]?.holds(id, use);
   }
 
+  leap(slot: number, to: BodyMotion, word: number): void {
+    this.ragdolls().walkers[slot]?.mirrors(to, word);
+  }
+
   groundAt(x: number, z: number): number {
     return activeGround().heightAt(x, z, 0.5);
   }

@@ -36,6 +36,8 @@ function watched() {
   const pets: { animal: number; seconds: number }[] = [];
   const veiled = new Set<number>();
   const body = { slot: -1 };
+  /** The leap his body was last told of (-1: none). */
+  const told = { leap: -1 };
   const doings = new OpenWorldDoings({
     players,
     ways: () => [LADDER_WAY],
@@ -47,7 +49,7 @@ function watched() {
     counterAt: (place) => (place === SHOP ? COUNTER : undefined),
     crowdSeconds: () => 0,
     slotOf: () => body.slot,
-    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)) },
+    host: { torso: () => false, veil: (slot, on) => void (on ? veiled.add(slot) : veiled.delete(slot)), leap: (_slot, _to, word) => void (told.leap = word) },
     pet: (animal, seconds) => void pets.push({ animal, seconds }),
   });
   /** A frame in which his record says `says` (null: he is in a car). */
@@ -70,7 +72,7 @@ function watched() {
   };
   const { poses } = players;
   const seen = () => ({ shown: poses.shown[CAR] === 1, activity: poses.activity[CAR]!, x: poses.x[CAR]!, z: poses.z[CAR]!, held: poses.held[CAR]!, raised: raisedAt(poses.use[CAR]!) });
-  return { players, doings, pets, veiled, body, draw, run, seen };
+  return { players, doings, pets, veiled, body, told, draw, run, seen };
 }
 
 const SITS = { doing: DOING.sit, target: 0 };
@@ -100,6 +102,17 @@ describe("given another player whose record says he sits on a street seat", () =
     w.run(1.5, { doing: DOING.claim, target: 0 });
     expect(w.seen().shown, "his figure is gone").toBe(false);
     expect(w.veiled.size, "bodies not drawn").toBe(0);
+  });
+
+  // mutation: sed -i 's/players.doing\[car\] === DOING.leap \&\& place/false \&\& place/' src/game/engine/openworld-doings.ts
+  it("when his record says he is in a leap, then his body is told which and stays the one drawn, and is told when he is down", () => {
+    const w = watched();
+    w.body.slot = BODY_SLOT;
+    w.run(FRAME, { doing: DOING.leap, target: 4321 });
+    expect(w.told.leap, "in the air").toBe(4321);
+    expect(fieldOff({ figure: w.seen().shown, bodiesNotDrawn: w.veiled.size }, { figure: false, bodiesNotDrawn: 0 }), "what is drawn").toBeUndefined();
+    w.run(FRAME, {});
+    expect(w.told.leap, "on his feet").toBe(-1);
   });
 
   it("when his body is stood again in the same slot while he sits, then that body is not drawn either", () => {
