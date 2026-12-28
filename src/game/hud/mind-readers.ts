@@ -72,7 +72,7 @@ const NEED_WORDS: Readonly<Record<keyof typeof NEEDS, string>> = { rest: "Tired"
 // The cast holds: Object.keys lists exactly the table's keys.
 export const NEED_LABELS: readonly string[] = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).map((need) => NEED_WORDS[need]);
 
-const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
+const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
 
 /** People this far (m) from her count as near. */
 const NEAR_M = 30;
@@ -127,7 +127,7 @@ function doingText(subject: Subject): string {
   const said = activityLine(poses.activity[resident]!);
   if (said !== null) return said;
   if (tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick)) return "driving";
-  return poses.speed[resident]! > 0 ? "walking" : "standing about";
+  return poses.speed[resident]! > 0 ? "walking" : "standing around";
 }
 
 export function headOf(subject: Subject, thought: ThoughtNow | null): HeadHud {
@@ -258,7 +258,7 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
   if (isSentHome && (intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || ageOf(state, resident, dayOf(now, state.startHour)) < ALONE_AGE)) return "The small child is taken home";
   if (isSentHome && areChildrenAlone(state, intAt(state, resident, RESIDENT_INT.home), now, resident)) return "Small children are alone at home";
   // Whoever drives the same way takes her along (`offerSeats`, `shareTheWay`): she weighed nothing.
-  if (intAt(state, resident, RESIDENT_INT.carOwner) !== NO_PLACE && carSeatOf(state, resident) !== SEAT_DRIVER) return "Got a lift: somebody was driving the same way";
+  if (intAt(state, resident, RESIDENT_INT.carOwner) !== NO_PLACE && carSeatOf(state, resident) !== SEAT_DRIVER) return "Got a ride: somebody was driving the same way";
   if (isSentHome && options.length > 0) {
     const best = options[0]!;
     const from = intAt(state, resident, RESIDENT_INT.fromPlace);

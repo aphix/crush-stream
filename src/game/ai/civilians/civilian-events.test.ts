@@ -82,7 +82,7 @@ describe("given a civilian partway along a walk when a car runs them down", () =
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag the tick before").toBe(FLAG.hurt);
     runTicks(state, 2);
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag at their return").toBe(0);
-    expect(historyLines(state, walker).slice(0, 2), "the log's two newest lines").toContain("back from hospital");
+    expect(historyLines(state, walker).slice(0, 2), "the log's two newest lines").toContain("back from the hospital");
   });
 });
 
@@ -121,7 +121,7 @@ describe("given someone the police stop on her walk for crossing against the lig
       const { x, z } = spotAt(tick);
       return hypot2(x - stopped.x, z - stopped.z);
     };
-    expect(historyLines(state, walker)[0], "the newest line").toBe("was told off by the police for crossing against the light");
+    expect(historyLines(state, walker)[0], "the newest line").toBe("got a warning from the police for crossing against the light");
     for (let tick = struck + EVENT_LEAD_TICKS; tick <= struck + JAYWALK_STOP_TICKS; tick++) expect(gapFrom(tick), `metres from where they stopped her at tick ${tick}`).toBeLessThan(0.1);
     expect(gapFrom(struck + JAYWALK_STOP_TICKS + 4), "metres on her way two seconds after").toBeGreaterThan(1);
     expect(gapFrom(struck + JAYWALK_STOP_TICKS + 4), "at no more than her own pace").toBeLessThan(5);
@@ -150,7 +150,7 @@ describe("given someone whose next decision falls four ticks after a car or the 
       };
       const [early, late] = [hearing(4), hearing(5)];
       const lines = historyLines(early.cast.state, early.cast.resident).join("; ");
-      expect(lines, "control: it happened to her").toMatch(/told off|arrested|run down|hit by|knocked/);
+      expect(lines, "control: it happened to her").toMatch(/got a warning|arrested|run down|hit by|knocked/);
       expect(early.decisions, "her decisions on the peer that heard first").toBe(late.decisions);
       expect(stateDigest(early.cast.state), "state of the peer that heard first").toBe(stateDigest(late.cast.state));
     });

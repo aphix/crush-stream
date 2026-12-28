@@ -145,7 +145,7 @@ describe("given the Auto camera on someone in a fight", () => {
     expect(auto.subject?.id, "whose").toBe(fighter);
     const at = aimedAt(auto);
     expect(Math.sqrt((at.x - x) ** 2 + (at.z - z) ** 2), "metres from where she was knocked out to where the camera looks").toBeLessThan(1);
-    expect(auto.text()?.title, "the bubble's title").toContain("in hospital");
+    expect(auto.text()?.title, "the bubble's title").toContain("in the hospital");
     crowd.poses.x[fighter] = 0;
     crowd.poses.z[fighter] = 0;
     expect(aimedAt(auto).x, "never drawn, the row not in: no aim").toBe(Infinity);

@@ -123,7 +123,7 @@ const CAMERA_KEYS: [string, string][] = [
   ["Open world · on foot", "F or Y get in / out · Space or RB jump, vault, climb (sprinting takes you over by itself) · left-stick click walk slowly · scroll or hold Tab or LB: weapons · tap Tab or LB: arm / put away · right button or LT aim · left click or RT fire · E or X on the pad: use, sit, talk · G or B let go, set down, put away · V or Back view"],
   ["Open world · a cable out, on foot or driving", "Hold Q or D-pad → reel it in · X or D-pad ← cut it"],
   ["Open world · Auto camera · Q / E", "Previous or next person, foot cop or driver; drag or mouse look turns the view round them; Auto cuts on again 30 s after the last pick or turn"],
-  ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tyre stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
+  ["Showcase · 1 to 9 · 0", "Throw a cone, crate, tire stack, hay bale, muscle car bumper, monster truck wheel, car wheel, man or woman at the point under the cursor (the number pad too); 0 clears everything thrown"],
 ];
 
 function seatHint(state: CrashHudState): { title: string; keys: string } {

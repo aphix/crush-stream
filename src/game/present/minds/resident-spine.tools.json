@@ -1604,7 +1604,7 @@
   },
   {
     "name": "purpose_argue",
-    "description": "a row with a neighbour: has a row with a neighbour (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "description": "an argument with a neighbor: has a row with a neighbour (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1652,7 +1652,7 @@
   },
   {
     "name": "purpose_binFood",
-    "description": "looking in a bin for food: someone with no home looks for food in a bin (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "description": "looking in the trash for food: someone with no home looks for food in a bin (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2052,7 +2052,7 @@
   },
   {
     "name": "purpose_lift",
-    "description": "a lift home for friends: gives friends a lift home (ends standing outdoors, may take the car). Launched by ai/civilians/society-lifts.ts#driveOn.",
+    "description": "a ride home for friends: gives friends a lift home (ends standing outdoors, may take the car). Launched by ai/civilians/society-lifts.ts#driveOn.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2068,7 +2068,7 @@
   },
   {
     "name": "purpose_loiter",
-    "description": "hanging about: hangs about outside a shop (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "description": "hanging around: hangs about outside a shop (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2452,7 +2452,7 @@
   },
   {
     "name": "purpose_stoopTalk",
-    "description": "a chat with a neighbour: stops to chat with a neighbour (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
+    "description": "a chat with a neighbor: stops to chat with a neighbour (ends standing outdoors, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -3,7 +3,7 @@ import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-cons
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { societyMap } from "../ai/civilians/society-scenes.test-util.ts";
 import { createCityState } from "../ai/civilians/society.ts";
-import { namesIn, peopleByName } from "./person-names.ts";
+import { namesIn, peopleByName, searchPeople } from "./person-names.ts";
 
 const PEOPLE = new Map([["June Bell", [7]], ["Ana Ramos", [3, 9]]]);
 
@@ -25,6 +25,22 @@ describe("given the lines of the thoughts and society panels", () => {
   it("when two share a name, then the line's own is meant where she is one of them, else the first", () => {
     expect(cut("Ana Ramos, 40", 9).join("|")).toBe("<Ana Ramos#9>|, 40");
     expect(cut("Ana Ramos, 40", 5).join("|")).toBe("<Ana Ramos#3>|, 40");
+  });
+});
+
+describe("given a name typed into the society panel's search", () => {
+  const found = (wanted: string, most = 5): string => searchPeople(PEOPLE, wanted, most).map(({ name, resident }) => `${name}#${resident}`).join("|");
+
+  it("when it starts a first or a last name, in any case and order, then whoever is called so is found, namesakes each by themselves", () => {
+    expect(found("ju")).toBe("June Bell#7");
+    expect(found("BELL")).toBe("June Bell#7");
+    expect(found("be ju")).toBe("June Bell#7");
+    expect(found("ana")).toBe("Ana Ramos#3|Ana Ramos#9");
+  });
+
+  it("when nothing, only spaces or nobody's name is typed, then nobody is, and no more than are asked for", () => {
+    for (const wanted of ["", "   ", "une", "june ramos"]) expect(found(wanted), `"${wanted}"`).toBe("");
+    expect(found("ana", 1)).toBe("Ana Ramos#3");
   });
 });
 

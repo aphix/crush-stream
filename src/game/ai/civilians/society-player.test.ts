@@ -179,7 +179,7 @@ describe("given the police stop a jaywalker, and the same of someone hurt", () =
       applyReactionEvents(state, at + EVENT_LEAD_TICKS);
     };
     stoppedAt(tick);
-    expect(historyLines(state, resident)[0], "the newest line").toBe("was told off by the police for crossing against the light");
+    expect(historyLines(state, resident)[0], "the newest line").toBe("got a warning from the police for crossing against the light");
     expect(isOffStreet(state, resident, tick + EVENT_LEAD_TICKS), "off the street").toBe(false);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(0);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick their dwell ends").toBe(tick + 1000);

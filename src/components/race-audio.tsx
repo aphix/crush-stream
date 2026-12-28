@@ -17,7 +17,7 @@ export function AudioRows({ audio }: { audio: AudioLevels }) {
       {audio.on && <Choice label="Radio" off="High Energy" on="Calm" value={station === "calm"} onSet={(calm) => setStation(calm ? "calm" : "high")} />}
       <Stepper label="Music" value={audio.music} min={KNOB_RANGES.musicVolume.min} max={KNOB_RANGES.musicVolume.max} step={VOLUME_STEP} shown={percent(audio.music)} slider onSet={audio.onMusic} />
       <Stepper label="Engines" value={audio.engines} min={KNOB_RANGES.engineVolume.min} max={KNOB_RANGES.engineVolume.max} step={VOLUME_STEP} shown={percent(audio.engines)} slider onSet={audio.onEngines} />
-      <Stepper label="Tyres" value={audio.tyres} min={KNOB_RANGES.tyreVolume.min} max={KNOB_RANGES.tyreVolume.max} step={VOLUME_STEP} shown={percent(audio.tyres)} slider onSet={audio.onTyres} />
+      <Stepper label="Tires" value={audio.tyres} min={KNOB_RANGES.tyreVolume.min} max={KNOB_RANGES.tyreVolume.max} step={VOLUME_STEP} shown={percent(audio.tyres)} slider onSet={audio.onTyres} />
       <Stepper label="Crashes" value={audio.crashes} min={KNOB_RANGES.crashVolume.min} max={KNOB_RANGES.crashVolume.max} step={VOLUME_STEP} shown={percent(audio.crashes)} slider onSet={audio.onCrashes} />
       <Stepper label="Glass" value={audio.glass} min={KNOB_RANGES.glassVolume.min} max={KNOB_RANGES.glassVolume.max} step={VOLUME_STEP} shown={percent(audio.glass)} slider onSet={audio.onGlass} />
       <Stepper label="World" value={audio.world} min={KNOB_RANGES.worldVolume.min} max={KNOB_RANGES.worldVolume.max} step={VOLUME_STEP} shown={percent(audio.world)} slider onSet={audio.onWorld} />

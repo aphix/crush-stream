@@ -119,7 +119,7 @@ export function LookRows({ state, engine }: Pick<HudProps, "state" | "engine">) 
         label="Candy"
         changed={isChanged(state, "candy")}
         name="Candy paint"
-        title="Car exteriors: deeper saturated colour under a full, sharp clear coat, and on FX high and ultra a thin-film hue shift in its reflection. Scaled by Materials; 0 is the plain paint, 100% the default"
+        title="Car exteriors: deeper saturated color under a full, sharp clear coat, and on FX high and ultra a thin-film hue shift in its reflection. Scaled by Materials; 0 is the plain paint, 100% the default"
         value={state.candyStrength}
         min={KNOB_RANGES.candy.min}
         max={KNOB_RANGES.candy.max}
@@ -131,7 +131,7 @@ export function LookRows({ state, engine }: Pick<HudProps, "state" | "engine">) 
         label="Contour"
         changed={isChanged(state, "contours")}
         name="Car contour"
-        title="How round a car's facets are drawn, crushed or not (its normals pulled toward their neighbours', creases and panel edges kept): 0 is the faceted original, 25% the default (one pass), 100% three passes, 200% six"
+        title="How round a car's facets are drawn, crushed or not (its normals pulled toward their neighbors', creases and panel edges kept): 0 is the faceted original, 25% the default (one pass), 100% three passes, 200% six"
         value={state.contourStrength}
         min={KNOB_RANGES.contour.min}
         max={KNOB_RANGES.contour.max}

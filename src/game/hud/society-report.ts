@@ -57,7 +57,7 @@ function isInside(state: CityState, resident: number, field: number, tick: numbe
 
 /** Where people are: the first that holds counts a person, and the last holds of anybody, so everyone alive is counted once. */
 const WHEREABOUTS: readonly Group[] = [
-  { label: "in hospital", holds: isRunDown },
+  { label: "in the hospital", holds: isRunDown },
   { label: "in regional jail", holds: isAway },
   { label: "in the cells", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
   { label: ACTIVITIES.asleep.words, holds: isAsleep },
@@ -90,7 +90,7 @@ const TODAY: readonly { label: string; code: number; also?: number }[] = [
   { label: "retired", code: EVENT_CODE.retired },
   { label: "arrested", code: EVENT_CODE.arrested },
   { label: "let out", code: EVENT_CODE.released },
-  { label: "told off", code: EVENT_CODE.jaywalkWarned },
+  { label: "warned", code: EVENT_CODE.jaywalkWarned },
   { label: "fined", code: EVENT_CODE.jaywalkFined },
 ];
 

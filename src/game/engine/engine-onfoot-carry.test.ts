@@ -68,7 +68,7 @@ function standByBin(): number {
     for (let side = 0; side < SIDES; side++) {
       const yaw = (side * 2 * Math.PI) / SIDES;
       rig.standAt(x - AWAY_M * detSin(yaw), z - AWAY_M * detCos(yaw), yaw);
-      if (prompt() === "Pick up the bin" && interact()["index"] === index) return index;
+      if (prompt() === "Pick up the trash can" && interact()["index"] === index) return index;
     }
   }
   throw new Error("no bin was offered");
@@ -158,7 +158,7 @@ describe("given him on foot before a litter bin", () => {
     expect(down.ahead, "ahead of him (m)").toBeGreaterThan(0.45);
     expect(down.ahead, "ahead of him (m)").toBeLessThan(0.95);
     expect(rig.walker().state, "him").toBe("stand");
-    expect(prompt(), "the prompt at one that was moved").toBe("Pick up the bin");
+    expect(prompt(), "the prompt at one that was moved").toBe("Pick up the trash can");
   });
 
   it("when he is a guest in a room, then E asks the host for it, his hands lift once the host's table has it in them, and G says he puts it down", () => {

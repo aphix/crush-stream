@@ -51,7 +51,7 @@ function expectNotOutsideItsHours(name: string, scene: Scene): void {
 }
 
 /** The rows of those with no home need the city's shelter, which the scenes' small map has not: `society-hunger.test.ts` stages them. */
-const STAGED_ELSEWHERE = ["what a kitchen has left at closing", "a bin to eat out of", "food from a shop without paying"];
+const STAGED_ELSEWHERE = ["what a kitchen has left at closing", "food out of the trash", "food from a shop without paying"];
 
 describe("given the interaction table and a scene staged for each of its rows", () => {
   it("when the scenes and the rows are listed, then every row has one and no scene is for a row that is not there", () => {

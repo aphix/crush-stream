@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Ellipsis, Sparkles } from "lucide-react";
 import { PanelHeader } from "@/components/hud-panels";
-import { Named } from "@/components/person-links";
+import { Named, PersonSearch } from "@/components/person-links";
 import { FOLDED, UNFOLDED_SCROLL, usePanelFold } from "@/components/use-panel-fold";
 import type { CrashEngine } from "@/game/engine/engine";
 import { HEAD_BOX, headHeight, isShortThought } from "@/game/hud/head-labels";
@@ -240,6 +240,7 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 export function SocietyPanel({ society }: { society: SocietyHud }) {
   return (
     <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} startOpen={false}>
+      <PersonSearch />
       <Counts title="Where they are" counts={society.whereabouts} />
       <Counts title="In trouble" counts={society.law} />
       <section>

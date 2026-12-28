@@ -69,6 +69,6 @@ describe("given what the Auto camera finds interesting", () => {
     expect(activityLine(ACTIVITY.carOut), "getting out of a car").toBe("getting out of a car");
     // re-pinned: the recoil clip now also plays for a danger seen (OwSociety-alarm), not only a hit taken
     expect(activityLine(ACTIVITY.recoil), "flinching").toBe("flinching back");
-    expect(activityLine(ACTIVITY.phoneCall), "the only call the brain makes").toBe("phoning for an ambulance");
+    expect(activityLine(ACTIVITY.phoneCall), "the only call the brain makes").toBe("calling an ambulance");
   });
 });

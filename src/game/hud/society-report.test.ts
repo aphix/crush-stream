@@ -56,7 +56,7 @@ describe("given the society panel's numbers", () => {
     state.ints[first * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.hurt;
     state.ints[(first + 1) * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.custody;
     const report = societyReport(state, state.nextTick, null);
-    expect(countOf(report, "in hospital"), "in hospital").toBe(1);
+    expect(countOf(report, "in the hospital"), "in hospital").toBe(1);
     expect(countOf(report, "in the cells"), "in the cells").toBe(1);
     expect(total(report), "everybody counted once").toBe(state.alive);
   });

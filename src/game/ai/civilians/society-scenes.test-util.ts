@@ -169,7 +169,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     activity: ACTIVITY.sitSteps,
     readAfter: 3,
   },
-  "a chat with a neighbour": {
+  "a chat with a neighbor": {
     hour: 11,
     stage: (cast) => stageNeighbourScene(cast, 0),
     purpose: PURPOSE.stoopTalk,
@@ -180,7 +180,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
       expectPair(cast, PURPOSE.stoopTalk);
     },
   },
-  "a row with a neighbour": {
+  "an argument with a neighbor": {
     hour: 15,
     stage: (cast) => stageNeighbourScene(cast, EVENT_CODE.stoopWrecked),
     purpose: PURPOSE.argue,

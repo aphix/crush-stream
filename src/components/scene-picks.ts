@@ -20,7 +20,7 @@ const SCENES: SceneDef[] = [
   { id: SCENE.range, label: "Range", aria: "Ejection range scene", tone: "[--tone:var(--color-scene-range)]" },
   { id: SCENE.survival, label: "Survival", aria: "Survival scene: how long can you last", tone: "[--tone:var(--color-scene-survival)]" },
   { id: SCENE.openworld, label: "Open World", aria: "Open World scene: drive and walk a city of thinking civilians" },
-  { id: SCENE.garage, label: "Garage", aria: "Garage: pick your car's and driver's colours and spray-paint them", tone: "[--tone:var(--color-scene-garage)]" },
+  { id: SCENE.garage, label: "Garage", aria: "Garage: pick your car's and driver's colors and spray-paint them", tone: "[--tone:var(--color-scene-garage)]" },
   // A test bench for flings and crash forces, not a game mode: muted with the rigs so the menu does not point at it.
   { id: SCENE.lab, label: "Lab", aria: "Lab scene: flick a toy car at a stack of cars on a workbench", quiet: true },
   { id: SCENE.press, label: "Press", aria: "Car compactor scene", quiet: true },

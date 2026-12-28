@@ -116,6 +116,6 @@ describe("given the key line a seat shows in the showcase", () => {
 
   it("when the throw keys are read, then each of 1 to 9 and 0 is named, with what it throws or clears", () => {
     const named = SHOWCASE_THROW_KEYS.split(" · ").map((key) => key.split(":")[0]!);
-    expect(named, "one entry per key, 1 to 9 then 0").toEqual(["1 cone", "2 crate", "3 tyres", "4 hay bale", "5 bumper", "6 monster wheel", "7 wheel", "8 man", "9 woman", "0 clears them"]);
+    expect(named, "one entry per key, 1 to 9 then 0").toEqual(["1 cone", "2 crate", "3 tires", "4 hay bale", "5 bumper", "6 monster wheel", "7 wheel", "8 man", "9 woman", "0 clears them"]);
   });
 });

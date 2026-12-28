@@ -87,7 +87,7 @@ describe("given an employed adult dwelling at their workplace", () => {
   it("when they are in hospital, then the mood is hurt and the line says so", () => {
     state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.hurt;
     expect(moodOf(state, worker, tick), "mood in hospital").toBe(MOOD.hurt);
-    expect(civilianLine(state, worker, tick), "line in hospital").toContain(", in hospital - recovering, feeling hurt");
+    expect(civilianLine(state, worker, tick), "line in hospital").toContain(", in the hospital - recovering, feeling hurt");
   });
 });
 
