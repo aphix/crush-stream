@@ -59,7 +59,7 @@ import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
-import { giveStartingDogs } from "./society-dogs.ts";
+import { giveStartingDogs } from "./dog-homes.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { digGrave } from "./society-funerals.ts";

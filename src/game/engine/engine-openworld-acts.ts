@@ -7,7 +7,8 @@ import { exitDoorOf, noticeOf, SEATS_NOTICE } from "../net/seats-codec.ts";
 import { ACT, ACT_KINDS, HOOK_CUT, NAMED, UNIT_SLACK, type Act, type Named } from "../net/act-codec.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { TORSO_ABOVE_FEET } from "./body-follow.ts";
-import { gunAt, slotOfGun, STRAIGHT_UP, type Gun } from "./engine-onfoot-arms.ts";
+import { STRAIGHT_UP } from "../kernel/scalar.ts";
+import { gunAt, slotOfGun, type Gun } from "./engine-onfoot-arms.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { namedFits, namedReach, type Placed } from "./engine-openworld-named.ts";
 
