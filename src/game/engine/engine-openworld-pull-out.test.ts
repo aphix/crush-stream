@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { setGround } from "../world/ground.ts";
@@ -7,7 +8,7 @@ import type { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 const SEED = 1;
-const FRAME = 1 / 60;
+const FRAME = 1 / FRAME_HZ;
 const PULL_OUTS = 8;
 /** Seconds a car has to be out of its space and past the one ahead: about five, and at some of the spaces a car in the lane goes first, with nothing standing ahead too. */
 const OUT_S = 10;
@@ -41,7 +42,7 @@ describe("given the player's own car left in the space right ahead of one that a
     let tried = 0;
     for (let space = 3; tried < PULL_OUTS; space += EVERY) {
       freshCity();
-      const { traffic } = engine["openWorld"];
+      const traffic = engine["openWorld"]["traffic"];
       must(traffic, "the city has traffic");
       const { parkingSpots: spots } = traffic;
       expect(space, "control: spaces enough for eight pull-outs").toBeLessThan(spots.count - 1);
