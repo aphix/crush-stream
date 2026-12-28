@@ -101,7 +101,8 @@ import { SLOTS } from "../present/ragdoll-config.ts";
 import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
 import { OpenWorldSigns } from "../present/openworld-signs.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
-import { PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/civilian-constants.ts";
+import { secondsOfGameMinutes } from "../ai/civilians/civilian-clock.ts";
+import { MINUTES_PER_GAME_DAY, PUNCH_LIFT, PUNCH_SPEED } from "../ai/civilians/civilian-constants.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
@@ -832,6 +833,7 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         return animals;
       },
+      livedSeconds: secondsOfGameMinutes(MINUTES_PER_GAME_DAY),
       makeLife: (capacity, places) => {
         const life = new LifeArt(capacity, places);
         this.scene.add(life.group);

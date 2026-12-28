@@ -208,6 +208,8 @@ export type OpenWorldPorts = {
   inRoom(): boolean;
   /** This run's seed: the host's and the solo player's crowd is made from it. */
   seed(): number;
+  /** The crowd seconds a new city of this machine's own has lived when it opens (none by default): at second 0 nobody has done or needs anything yet, and all sit at home. */
+  livedSeconds?: number;
   /** The population tier of this device (`POPULATION_TIER`). */
   tier(): number;
   cars(): readonly DeformableCar[];
@@ -1517,7 +1519,11 @@ export class OpenWorldDirector {
     this.crowdKey = key;
     this.crowdHosted = !client;
     this.ownSeed = this.ports.seed() & CROWD_SEED_MASK;
-    this.seconds = 0;
+    this.seconds = client ? 0 : (this.ports.livedSeconds ?? 0);
+    if (this.seconds > 0) {
+      this.crowd.step(0, [], true);
+      this.crowd.skipThrough(this.seconds);
+    }
     this.stages.reset();
     this.serviceCars.reset();
     this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;

@@ -1350,6 +1350,23 @@ describe("given the open world's stage light following the crowd's clock", () =>
     expect(modDay(lastMinutes(harness) - landed), "the light moved on by the game minute, from the skipped hour").toBeLessThanOrEqual(2);
   });
 
+  it("when a city opens a game day old, then its clock reads its start hour and its people are out and about; a new one's all sit at home", () => {
+    const wayOut = (harness: Harness): number => {
+      const { ints } = harness.crowd().state;
+      let out = 0;
+      for (let at = 0; at < ints.length; at += RESIDENT_INT_STRIDE) if (ints[at + RESIDENT_INT.species] === SPECIES.person && ints[at + RESIDENT_INT.place] !== ints[at + RESIDENT_INT.home]) out++;
+      return out;
+    };
+    const fresh = hostWithMap();
+    const lived = hostWithMap();
+    lived.director["ports"].livedSeconds = MINUTES_PER_DAY;
+    for (const harness of [fresh, lived]) for (let at = 0; at < 2; at++) harness.frame();
+    expect(lived.director.crowdTime() - fresh.director.crowdTime(), "a game day of crowd seconds on").toBe(MINUTES_PER_DAY);
+    expect(lived.dayHours.at(-1), "the same hour").toBe(fresh.dayHours.at(-1));
+    expect(wayOut(fresh), "control: out of a new city's homes").toBe(0);
+    expect(wayOut(lived), "out of an old one's").toBeGreaterThan(10);
+  });
+
   it("when a skip is asked with no crowd, or before the crowd has stepped, then nothing is skipped; and after the open world is left and entered again, the new crowd's clock and light are its own", () => {
     const harness = hostWithMap();
     expect(harness.director.skipDay(1), "no crowd yet").toBe(false);

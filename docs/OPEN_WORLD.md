@@ -20,7 +20,8 @@ Web Worker both import.
   The lateral offset keeps its side through a corner: she runs from the miter of one segment's offset line to the next one's
   (`cornerMiter`, capped at twice the offset by `MITER_FLOOR`), so it never jumps between frames.
 - **Clock.** Decisions fall on a 2 Hz grid of crowd time (`DECISION_HZ`); a crowd second is a game minute, a day is 24 real minutes,
-  and the start hour comes from the seed.
+  and the start hour comes from the seed. A new city opens a game day old (`livedSeconds`, about a tenth of a second to live through at 300 people): at its second 0 everybody sits at home and needs
+  nothing yet.
 - **Feedback.** Host events change the society: a `knock` (a civilian run down: hospital for half a game day, hurt, the corner
   feared), a `wreck` (a building hit hard: its place closes for two game days, its staff are laid off, and everyone in it, or on the way to it, decides again at once: they go home or on, as at closing time), and the street's own `crime`,
   `bust`, `push` and `fight` (see "Interactions, crime and seats"). An event at time `t` changes the civilian it names and everyone
