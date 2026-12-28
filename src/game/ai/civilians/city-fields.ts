@@ -19,6 +19,7 @@ import {
   NEED_COUNT,
   NEVER_TICK,
   NO_BEARING,
+  NO_CELL,
   NO_PLACE,
   NO_SEAT,
   RESIDENT_FLOAT,
@@ -177,6 +178,8 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   funeral: upTo(NEVER_TICK, -1),
   funeralSpot: upTo(MOURNER_SPOTS - 1),
   mournUntil: TICK,
+  // The number runs on past the station's cells, at most one a resident.
+  cell: { least: NO_CELL, most: (state) => state.capacity - 1 },
   history: LOG_CODE,
 };
 

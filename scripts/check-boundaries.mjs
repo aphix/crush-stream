@@ -285,7 +285,7 @@ const HOT = {
   "src/game/ai/openworld-crime/flight.ts": ["plan", "fillDanger", "fearCopsInSight", "homeAhead", "hideAhead", "farCorner", "corner", "copGap"],
   "src/game/ai/openworld-crime/crime-scene.ts": ["step", "findCopHits", "applyDueCopDowns", "applyDueSpared", "applyDueFootEvents", "liftHeard", "markHeardCops"],
   "src/game/engine/engine-openworld-law.ts": ["feedCops", "hearCopDowns", "hearSpared", "hearFootEvents", "feedFoot", "noteFooling", "nearestWalker", "hearShoves", "shoverOf", "hearRides", "writePoses"],
-  "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses", "placeCollector"],
+  "src/game/engine/engine-openworld-medics.ts": ["feed", "writePoses", "placeCrew"],
   "src/game/engine/engine-openworld-arrest-rides.ts": ["hear"],
   "src/game/ai/openworld-crime/crime-poses.ts": ["overlaySuspects", "fillCopPoses", "writeArrestActivity", "drawnByLaw", "standOnStoop", "liftHeard"],
   "src/game/ai/openworld-crime/arrests.ts": ["grip", "escort", "step", "isInWreck", "stepWreck", "stepEscort", "stepToCar", "stepDoor", "alight", "takeToDoor", "nodeAhead", "finishEscort", "walkToStation", "leadTo", "leadAlongStreet", "sendOtherCopsBack", "sendCopBack", "readAtDoor", "standAtDoor", "poseAtDoor", "isAboard", "stepRoundCar", "swingDoors", "rideOff", "letOut", "isCarThere", "leaveCar", "breakOff"],

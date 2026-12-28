@@ -109,7 +109,9 @@ describe("given seven people whom the police take in one after another and hold 
   // mutation: sed -i 's/^  if (hour >= NIGHT.from || hour < NIGHT.to) return ACT.lie;/  if (hour < 0) return ACT.lie;/' src/game/ai/civilians/society-cells.ts
   it("when it is night, then she lies on her cot, and by day she sits, stands at the bars and paces", () => {
     const codes = (night: boolean): Set<number> => new Set(held.looks[0]!.filter((look) => { const hour = hourOfDay(Math.floor(look.seconds * DECISION_HZ), held.state.startHour); return night ? hour < 6 : hour > 8 && hour < 22; }).map((look) => look.code));
-    expect([...codes(true)], "all she does from midnight to six").toEqual([ACTIVITY.asleep]);
+    const night = codes(true);
+    expect(night.has(ACTIVITY.asleep), "asleep between midnight and six").toBe(true);
+    expect(night.size, "and nothing else then").toBe(1);
     const day = codes(false);
     for (const code of [ACTIVITY.sit, ACTIVITY.idle, ACTIVITY.none]) expect(day.has(code), `activity ${code} some time of the day`).toBe(true);
   });

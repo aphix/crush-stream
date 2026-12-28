@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "../ai/civilians/civilian-events.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { createCityState } from "../ai/civilians/society.ts";
 import { stageResident } from "../ai/civilians/society.test-util.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { must } from "../kernel/must.test-util.ts";
 import { DOING } from "../net/body-codec.ts";
@@ -17,7 +18,7 @@ const map = buildOpenWorldMap(layOutLots());
 const HOME = map.places.findIndex((place) => place.interior === "rowhome" && place.doorNode >= 0);
 /** Noon, and long after anybody held here has come in. */
 const NOW_S = 100;
-const FRAME_S = 1 / 60;
+const FRAME_S = 1 / FRAME_HZ;
 /** Another player of the room. */
 const OTHER = 2;
 

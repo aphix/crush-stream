@@ -20,7 +20,7 @@ import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import { StreetFights } from "../ai/civilians/street-fights.ts";
 import { ClientCrowdClock } from "../ai/civilians/crowd-clock.ts";
 import { gameHourAtMinute, gameMinuteAt, secondsOfGameMinutes, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_BLOWS, PLAYER_KO_WINDOW, PLAYER_PUNCH_REACH, PLAYER_PUNCH_SPEED, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";

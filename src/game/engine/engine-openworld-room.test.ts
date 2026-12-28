@@ -17,7 +17,8 @@ import { fixtureLots } from "../world/openworld/openworld-lots.test-util.ts";
 import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
-import { WAY, type WayUp } from "../world/openworld/walk-graph.ts";
+import type { WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { WAY } from "../world/openworld/walk-graph.ts";
 import { stationCells } from "./engine-openworld-cells.ts";
 import { openWorldCourse } from "../world/openworld/openworld-course.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
@@ -606,7 +607,8 @@ describe("given a player on a ladder in a room of the open world", () => {
       if (frames < 15) continue;
       for (const side of watchers) {
         const poses = playersOf(side);
-        expect([poses.shown[car], poses.activity[car]], `drawn, climbing, at frame ${frames}`).toEqual([1, ACTIVITY.climb]);
+        expect(poses.shown[car], `drawn at frame ${frames}`).toBe(1);
+        expect(poses.activity[car], `climbing at frame ${frames}`).toBe(ACTIVITY.climb);
         expect(Math.abs(poses.feetY[car]! - (up + CLIMB_MPS * (side.director.crowdTime() - path.t0))), `his feet from where they were (m) at frame ${frames}`).toBeLessThan(CLIMB_GAP_M);
       }
     }
@@ -622,7 +624,10 @@ describe("given a player on a ladder in a room of the open world", () => {
     startWalking(r, 0);
     r.guest.director.ownDoes(DOING.none, 0);
     r.step(30);
-    for (const side of watchers) expect([playersOf(side).shown[GUEST_CAR], playersOf(side).activity[GUEST_CAR]], "drawn on his feet").toEqual([1, ACTIVITY.none]);
+    for (const side of watchers) {
+      expect(playersOf(side).shown[GUEST_CAR], "drawn").toBe(1);
+      expect(playersOf(side).activity[GUEST_CAR], "on his feet").toBe(ACTIVITY.none);
+    }
   });
 
   // mutation: sed -i 's/^    if (own !== null) this.copyRecord(out, ownCar, own, own.posture, ownCar);/    if (own !== null) this.copyRecord(out, ownCar, { ...own, y: 1 }, own.posture, ownCar);/' src/game/engine/openworld-players.ts

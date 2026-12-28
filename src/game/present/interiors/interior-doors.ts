@@ -34,8 +34,8 @@ const LEAF_THICK = 0.05;
 const STREET_LEAF = 0x3a2a20;
 const BACK_LEAF = 0x6b4a32;
 const VESTIBULE_WALL = 0xd8cfbf;
-/** The painted frame round a back door, proud of the wall as the leaf is: a jamb either side and a lintel this wide and thick (m). A street door's is the facade kit's stone. */
-const FRAME = { wide: 0.09, thick: 0.08, colour: 0xe6dfcd } as const;
+/** The painted frame round a back door, proud of the wall as the leaf is: a jamb either side and a lintel this wide and through (m). A street door's is the facade kit's stone. */
+const FRAME = { wide: 0.09, through: 0.08, colour: 0xe6dfcd } as const;
 const FRAME_PIECES = 3;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -186,8 +186,8 @@ export class DoorSet {
     _rotation.setFromAxisAngle(_up, detAtan2(-leaf.closedZ, leaf.closedX));
     for (const [at, { across, up, width, height }] of pieces.entries()) {
       // On the wall's outer face, `openX`, `openZ` being the way into the room.
-      _position.set(leaf.x + leaf.closedX * across - (leaf.openX * FRAME.thick) / 2, leaf.floorY + up, leaf.z + leaf.closedZ * across - (leaf.openZ * FRAME.thick) / 2);
-      this.leafMesh.setMatrixAt(first + at, _matrix.compose(_position, _rotation, _scale.set(width, height, FRAME.thick)));
+      _position.set(leaf.x + leaf.closedX * across - (leaf.openX * FRAME.through) / 2, leaf.floorY + up, leaf.z + leaf.closedZ * across - (leaf.openZ * FRAME.through) / 2);
+      this.leafMesh.setMatrixAt(first + at, _matrix.compose(_position, _rotation, _scale.set(width, height, FRAME.through)));
       this.leafMesh.setColorAt(first + at, _color.setHex(FRAME.colour));
     }
   }

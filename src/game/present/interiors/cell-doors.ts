@@ -6,7 +6,7 @@ import type { Cell, CellDoor } from "../../world/openworld/openworld-cells.ts";
 import { DOOR_SWING_SECONDS, INTERIOR_NEAR } from "./interior-constants.ts";
 
 /** A leaf's bars, rails and lock (m), and how far it swings (rad): a little short of square, clear of the bars it hinges on. */
-const LEAF = { bar: 0.03, gap: 0.12, rail: 0.06, railHeights: [0, 0.95], lock: 0.16, swing: 0.47 * Math.PI } as const;
+const LEAF = { bar: 0.03, gap: 0.12, crossbar: 0.06, crossbarHeights: [0, 0.95], lock: 0.16, swing: 0.47 * Math.PI } as const;
 /** The bars' steel under the cells' own lamps: they are baked into the room, which a leaf that moves is not. */
 const LEAF_COLOUR = 0x5f676c;
 
@@ -18,13 +18,13 @@ const _up = new THREE.Vector3(0, 1, 0);
 
 /** A barred leaf from its hinge's foot along +x. */
 function leafGeometry({ width, height }: CellDoor): THREE.BufferGeometry {
-  const { bar, gap, rail, railHeights, lock } = LEAF;
+  const { bar, gap, crossbar, crossbarHeights, lock } = LEAF;
   const parts: THREE.BufferGeometry[] = [];
   const box = (w: number, h: number, d: number, x: number, y: number): void => void parts.push(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, 0));
   const gaps = Math.round(width / gap);
   for (let at = 0; at <= gaps; at++) box(bar, height, bar, bar / 2 + (at / gaps) * (width - bar), 0);
-  for (const up of [...railHeights, height - rail]) box(width, rail, rail, width / 2, up);
-  box(lock, lock, 1.4 * rail, width - lock / 2, railHeights[1] - lock / 3);
+  for (const up of [...crossbarHeights, height - crossbar]) box(width, crossbar, crossbar, width / 2, up);
+  box(lock, lock, 1.4 * crossbar, width - lock / 2, crossbarHeights[1] - lock / 3);
   const merged = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   return merged;

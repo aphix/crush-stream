@@ -354,7 +354,7 @@ export class OnFootDirector {
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
-    this.standFree(x, z, yaw, car);
+    this.standFree(x, z, yaw, car, held);
   }
 
   /** He climbed out of the crashed police car, or the host's law says so, at (x, z) facing `yaw`: he stands there with the controls his again, and his own car stays where he left it. */
@@ -362,8 +362,8 @@ export class OnFootDirector {
     if (this.flow.phase === "arrested") this.standFree(x, z, yaw, this.ride.rode ? this.host.drivenCar() : this.flow.car);
   }
 
-  /** The law has him no more: he stands at (x, z) facing `yaw`, `car` the one that is his. */
-  private standFree(x: number, z: number, yaw: number, car: number): void {
+  /** The law's cops have him no more: he stands at (x, z) facing `yaw`, or in the cell he is `held` in; `car` is the one that is his. */
+  private standFree(x: number, z: number, yaw: number, car: number, held: HeldIn | null = null): void {
     this.flow.car = car;
     this.ride.rode = false;
     if (held === null ? this.standOut(x, z, yaw, car) : this.standOut(held.x, held.z, held.yaw, car, held.y)) {

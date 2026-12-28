@@ -176,7 +176,7 @@ const RAMP_TOP = STOOP.rise * (STOOP.steps - 1);
  * Colliders of the steps at a frontage's door, two boxes: the ramp over the four treads and the landing. The ramp is a flight of stairs: four treads of 0.28 m falling from 0.72 m at the landing to
  * 0.18 m at the foot, the visible steps'.
  */
-export function stoopSolidsOf(frontage: Frontage): FacadeSolid[] {
+function stoopSolidsOf(frontage: Frontage): FacadeSolid[] {
   return [
     { ...boxOn(frontage, (STOOP.landing + STOOP.run) / 2, DOOR.across, [STOOP.run - STOOP.landing, RAMP_TOP, STOOP.width]), stairs: true },
     boxOn(frontage, STOOP.landing / 2, DOOR.across, [STOOP.landing, STOOP.sill, STOOP.width]),

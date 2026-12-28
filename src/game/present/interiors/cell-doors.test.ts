@@ -20,7 +20,8 @@ describe("given the barred doors of the holding cells", () => {
     const { shut, openX, openZ } = cells[1]!.door;
     expect(doors.solids().length, "all shut and solid").toBe(cells.length);
     const closed = leafMiddle(doors, 1);
-    expect([closed.x, closed.z], "the shut leaf is in its doorway").toEqual([expect.closeTo((shut.x0 + shut.x1) / 2, 1), expect.closeTo((shut.z0 + shut.z1) / 2, 1)]);
+    expect(closed.x, "the shut leaf is in its doorway: x").toBeCloseTo((shut.x0 + shut.x1) / 2, 1);
+    expect(closed.z, "the shut leaf is in its doorway: z").toBeCloseTo((shut.z0 + shut.z1) / 2, 1);
 
     const open = Uint8Array.of(0, 1, 0);
     expect(doors.update(hingeX, hingeZ, DOOR_SWING_SECONDS / 4, open), "the physics hears that it opens").toBe(true);

@@ -45,7 +45,7 @@ const blind = () => new SightField([], SIGHT_ID_CAPACITY);
 /** The point `out` m out of a place's door (the coffee shop's, or another's; negative: in through it). */
 const fromDoor = (out: number, place: Place = coffee): { x: number; z: number } => ({ x: place.doorX + detCos(place.yaw) * out, z: place.doorZ - detSin(place.yaw) * out });
 /** The point `out` m out of a house's back wall, on its back door's line. */
-const fromBack = (out: number, place: Place): { x: number; z: number } => ({ x: place.x - detCos(place.yaw) * (drawnHalf(place.depth) + out), z: place.z + detSin(place.yaw) * (drawnHalf(place.depth) + out) });
+const fromBack = (out: number, place: Place = backed): { x: number; z: number } => ({ x: place.x - detCos(place.yaw) * (drawnHalf(place.depth) + out), z: place.z + detSin(place.yaw) * (drawnHalf(place.depth) + out) });
 /** A civilian standing just out of the door opens it; one who has gone is hidden. */
 const AT_DOOR = 0.5;
 const STREET_EYE = 30;

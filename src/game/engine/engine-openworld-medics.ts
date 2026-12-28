@@ -1,5 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
-import { COP_LOOK, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { COP_LOOK } from "../ai/openworld-crime/crime-constants.ts";
 import type { CrewPose } from "../ai/civilians/city-transit.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
