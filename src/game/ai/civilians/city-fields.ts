@@ -1,0 +1,432 @@
+import { MOURNER_SPOTS } from "../../world/openworld/graveyard.ts";
+import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
+import {
+  ALARM_DELAY_STEPS,
+  CRIME_KIND,
+  FLAG,
+  GENDER,
+  GRAVE_FIELD,
+  GRAVE_FIELDS,
+  HISTORY_FIELD,
+  HISTORY_FIELDS,
+  HOURS_PER_GAME_DAY,
+  LATERAL_MAX,
+  LOG_LINES,
+  MAX_PATH_NODES,
+  MAX_WAITS,
+  NEED_COUNT,
+  NEVER_TICK,
+  NO_BEARING,
+  NO_PLACE,
+  NO_SEAT,
+  RESIDENT_FLOAT,
+  RESIDENT_FLOAT_STRIDE,
+  RESIDENT_INT,
+  RESIDENT_INT_STRIDE,
+  SPECIES,
+} from "./civilian-constants.ts";
+import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
+import { pendingEvent, subjectInRange } from "./civilian-events.ts";
+import { PURPOSE_LABELS, VISIT_BASE } from "./civilian-names.ts";
+import type { CityState } from "./civilian-state.ts";
+import { SIGN } from "./feed-shown.ts";
+import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
+import { LEFT_DOOR } from "./society-aisle.ts";
+import { ACT_FLAG } from "./society-cues.ts";
+import { BOND_STEP } from "./society-friends.ts";
+import { GROUP } from "./society-groups.ts";
+
+/** The arrays the city's tables are kept and sent in. */
+export type Numbers = Int32Array | Float32Array | Float64Array | Uint16Array | Uint8Array;
+
+/** The numbers a column may hold: `least` to `most`; `atDoor`: a place's number is that of one with a door, or `NO_PLACE` where `least` allows it. */
+type Range = { readonly least: number; readonly most: (state: CityState) => number; readonly atDoor?: true };
+
+const upTo = (most: number, least = 0): Range => ({ least, most: () => most });
+const HIGHEST = (codes: Readonly<Record<string, number>>): number => Math.max(...Object.values(codes));
+
+const BIT = upTo(1);
+const COUNT = upTo(NEVER_TICK);
+const TICK = COUNT;
+/** A tick, a day or a spot (cm) that may lie before the city's first, or on either side of its middle. */
+const EITHER_WAY = upTo(NEVER_TICK, -NEVER_TICK);
+const DOOR: Range = { least: 0, most: (state) => state.index.placeCount - 1, atDoor: true };
+const DOOR_OR_NONE: Range = { ...DOOR, least: NO_PLACE };
+const SOMEBODY: Range = { least: -1, most: (state) => state.capacity - 1 };
+const FRIEND: Range = { least: -1, most: (state) => state.capacity * BOND_STEP - 1 };
+const LOG_CODE = upTo(VISIT_BASE + PURPOSE_LABELS.length - 1);
+const PATH_STEP = upTo(MAX_PATH_NODES - 1, -1);
+const BEARING = upTo(WALKER_BEARING_STEPS, NO_BEARING);
+const SHARE = upTo(1);
+/** Metres a second nobody moves faster than. */
+const PACE = upTo(50);
+
+/** What each column of a resident's integer row may hold. A new column needs its range here before the build passes: a guest reads the rows from a peer. */
+const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
+  alive: BIT,
+  species: upTo(HIGHEST(SPECIES)),
+  flags: upTo(2 * HIGHEST(FLAG) - 1),
+  place: DOOR,
+  fromPlace: DOOR,
+  departTick: TICK,
+  arriveTick: TICK,
+  nextDecisionTick: TICK,
+  pathCount: upTo(MAX_PATH_NODES),
+  legPurpose: upTo(PURPOSE_LABELS.length - 1),
+  driveLeaveTick: TICK,
+  driveParkTick: TICK,
+  driveFirst: PATH_STEP,
+  driveLast: PATH_STEP,
+  alarmTick: TICK,
+  alarmDelay: upTo(ALARM_DELAY_STEPS),
+  firstName: COUNT,
+  bornName: COUNT,
+  gender: upTo(HIGHEST(GENDER)),
+  birthDay: EITHER_WAY,
+  home: DOOR,
+  work: DOOR_OR_NONE,
+  jobTitle: COUNT,
+  shiftStart: upTo(HOURS_PER_GAME_DAY - 1),
+  partner: SOMEBODY,
+  parent: SOMEBODY,
+  childCount: COUNT,
+  moodEvent: LOG_CODE,
+  moodTick: EITHER_WAY,
+  favouriteFood: DOOR_OR_NONE,
+  favouriteHangout: DOOR_OR_NONE,
+  favouriteShop: DOOR_OR_NONE,
+  decisionCount: COUNT,
+  storyTick: EITHER_WAY,
+  knockX: EITHER_WAY,
+  knockZ: EITHER_WAY,
+  knockTick: TICK,
+  historyHead: COUNT,
+  carPlace: DOOR_OR_NONE,
+  seat: { least: NO_SEAT, most: (state) => state.venues.seatTotal - 1 },
+  companion: SOMEBODY,
+  joblessDays: COUNT,
+  wantedUntilTick: TICK,
+  crimeTick: TICK,
+  crimeKind: upTo(HIGHEST(CRIME_KIND)),
+  crimePlace: DOOR_OR_NONE,
+  crimeVictim: SOMEBODY,
+  crimeNotBefore: TICK,
+  fightTick: TICK,
+  fightPartner: SOMEBODY,
+  fightX: EITHER_WAY,
+  fightZ: EITHER_WAY,
+  fightBearing: BEARING,
+  carTo: DOOR_OR_NONE,
+  carLeaveTick: TICK,
+  carParkTick: TICK,
+  carOwner: SOMEBODY,
+  alarmX: EITHER_WAY,
+  alarmZ: EITHER_WAY,
+  alarmVictim: SOMEBODY,
+  waitCount: upTo(MAX_WAITS),
+  waitIndex0: PATH_STEP,
+  waitIndex1: PATH_STEP,
+  waitIndex2: PATH_STEP,
+  waitTicks0: TICK,
+  waitTicks1: TICK,
+  waitTicks2: TICK,
+  leftSpot: { least: LEFT_DOOR, most: (state) => state.venues.seatTotal - 1 },
+  fightBack: TICK,
+  asideX: EITHER_WAY,
+  asideZ: EITHER_WAY,
+  asideTick: TICK,
+  familyName: COUNT,
+  bodyTick: TICK,
+  blackEyeUntilTick: TICK,
+  bandageUntilTick: TICK,
+  plasterUntilTick: TICK,
+  fightPartedTick: TICK,
+  handTick: TICK,
+  handWhat: upTo(HIGHEST(LITTER) + 1, -LITTER_CAP),
+  friend0: FRIEND,
+  friend1: FRIEND,
+  friend2: FRIEND,
+  friend3: FRIEND,
+  groupLead: SOMEBODY,
+  groupKind: upTo(HIGHEST(GROUP)),
+  groupMeet: DOOR_OR_NONE,
+  groupPlace: DOOR_OR_NONE,
+  groupTick: EITHER_WAY,
+  cueTick: TICK,
+  cue: upTo(2 * HIGHEST(ACT_FLAG) - 1),
+  act: upTo(HIGHEST(ACTIVITY)),
+  actTick: TICK,
+  actUntilTick: TICK,
+  actX: EITHER_WAY,
+  actZ: EITHER_WAY,
+  actBearing: BEARING,
+  bed: upTo(NEVER_TICK, NO_SEAT),
+  expecting: SOMEBODY,
+  guardian: SOMEBODY,
+  charge: SOMEBODY,
+  funeral: upTo(NEVER_TICK, -1),
+  funeralSpot: upTo(MOURNER_SPOTS - 1),
+  mournUntil: TICK,
+  history: LOG_CODE,
+};
+
+/** The same for the float row. */
+const FLOAT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_FLOAT, Range>> = {
+  needs: SHARE,
+  rates: SHARE,
+  speed: PACE,
+  lateral: upTo(LATERAL_MAX, -LATERAL_MAX),
+  pace: PACE,
+  drunk: SHARE,
+  stress: SHARE,
+  weight: SHARE,
+  strength: SHARE,
+  fitness: SHARE,
+  strain: SHARE,
+  sleepLoss: SHARE,
+};
+
+/** A row's ranges by column number; `wide`: the columns that are the first of several alike. */
+function rangesOf(stride: number, columns: Readonly<Record<string, number>>, ranges: Readonly<Record<string, Range>>): Range[] {
+  const row = new Array<Range>(stride).fill(upTo(0));
+  for (const [name, column] of Object.entries(columns)) row[column] = ranges[name]!;
+  return row;
+}
+
+const INT_RANGES = rangesOf(RESIDENT_INT_STRIDE, RESIDENT_INT, INT_COLUMNS);
+for (let line = 0; line < LOG_LINES; line++) {
+  const at = RESIDENT_INT.history + line * HISTORY_FIELDS;
+  INT_RANGES[at + HISTORY_FIELD.code] = LOG_CODE;
+  INT_RANGES[at + HISTORY_FIELD.subject] = EITHER_WAY;
+  INT_RANGES[at + HISTORY_FIELD.tick] = EITHER_WAY;
+}
+const FLOAT_RANGES = rangesOf(RESIDENT_FLOAT_STRIDE, RESIDENT_FLOAT, FLOAT_COLUMNS);
+FLOAT_RANGES.fill(SHARE, RESIDENT_FLOAT.needs, RESIDENT_FLOAT.rates + NEED_COUNT);
+
+const GRAVE_COLUMNS: Readonly<Record<keyof typeof GRAVE_FIELD, Range>> = { name: COUNT, bornDay: EITHER_WAY, diedDay: EITHER_WAY, funeralTick: TICK, home: DOOR_OR_NONE };
+const GRAVE_RANGES = rangesOf(GRAVE_FIELDS, GRAVE_FIELD, GRAVE_COLUMNS);
+const PIECE_COLUMNS: Readonly<Record<keyof typeof PIECE, Range>> = { kind: upTo(HIGHEST(LITTER), NO_PIECE), x: EITHER_WAY, z: EITHER_WAY, y: EITHER_WAY, tick: TICK };
+const PIECE_RANGES = rangesOf(PIECE_INTS, PIECE, PIECE_COLUMNS);
+const BIN = upTo(BIN_ROOM);
+
+/** How an array is read out of the bytes it came in. */
+type Form = { readonly bytes: number; readonly view: (buffer: ArrayBuffer, from: number, length: number) => Numbers };
+const INTS: Form = { bytes: 4, view: (buffer, from, length) => new Int32Array(buffer, from, length) };
+const FLOATS: Form = { bytes: 4, view: (buffer, from, length) => new Float32Array(buffer, from, length) };
+export const DOUBLES: Form = { bytes: 8, view: (buffer, from, length) => new Float64Array(buffer, from, length) };
+const WORDS: Form = { bytes: 2, view: (buffer, from, length) => new Uint16Array(buffer, from, length) };
+const BYTES: Form = { bytes: 1, view: (buffer, from, length) => new Uint8Array(buffer, from, length) };
+
+/** A field that goes to who joins. */
+export type Sent = {
+  readonly form: Form;
+  /** The numbers it goes as. */
+  give(state: CityState): Numbers;
+  /** What is wrong with the numbers heard for it, or null; `rows`: the residents' integer rows heard with them. Nothing is written. */
+  fault(state: CityState, heard: Numbers, rows: Numbers): string | null;
+  /** Takes numbers without a fault; the fields above it in the table are taken already. */
+  take(state: CityState, heard: Numbers): void;
+};
+
+function outOfRange(state: CityState, heard: Numbers, rangeOf: (at: number, state: CityState) => Range): string | null {
+  for (let at = 0; at < heard.length; at++) {
+    const value = heard[at]!;
+    const range = rangeOf(at, state);
+    // Not a number is in no range either.
+    if (!(value >= range.least && value <= range.most(state)) || (range.atDoor && value !== NO_PLACE && state.index.doorNode[value]! < 0)) return `number ${at} is ${value}`;
+  }
+  return null;
+}
+
+/** An array of the city's that goes as it is. */
+function table(form: Form, of: (state: CityState) => Numbers, rangeOf: (at: number, state: CityState) => Range): Sent {
+  return {
+    form,
+    give: of,
+    fault: (state, heard) => (heard.length === of(state).length ? outOfRange(state, heard, rangeOf) : `${heard.length} numbers for ${of(state).length}`),
+    take: (state, heard) => of(state).set(heard),
+  };
+}
+
+/** One whole number. */
+function single(read: (state: CityState) => number, write: (state: CityState, value: number) => void, range: Range): Sent {
+  return {
+    form: INTS,
+    give: (state) => Int32Array.of(read(state)),
+    fault: (state, heard) => (heard.length === 1 ? outOfRange(state, heard, () => range) : `${heard.length} numbers for 1`),
+    take: (state, heard) => write(state, heard[0]!),
+  };
+}
+
+const pathCountOf = (rows: Numbers, resident: number): number => rows[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.pathCount]!;
+/** The seats and standing spots of `place` together. */
+const spotsOf = ({ venues }: CityState, place: number): number => venues.seatCount[place]! + venues.standCount[place]! + venues.clerkCount[place]!;
+
+/** What a resident's row says that no range can judge: her spots are ones of the rooms she names, held by nobody else (`held`), and what she does on her walk lies on it. */
+function rowFault(state: CityState, rows: Numbers, resident: number, held: Set<number>): string | null {
+  const at = (field: number): number => rows[resident * RESIDENT_INT_STRIDE + field]!;
+  const place = at(RESIDENT_INT.place);
+  const seat = at(RESIDENT_INT.seat);
+  if (seat !== NO_SEAT) {
+    const slot = state.venues.seatBase[place]! + seat;
+    if (seat >= spotsOf(state, place) || held.has(slot)) return `resident ${resident} holds spot ${seat} of place ${place}`;
+    held.add(slot);
+  }
+  if (at(RESIDENT_INT.leftSpot) >= spotsOf(state, at(RESIDENT_INT.fromPlace))) return `resident ${resident} left spot ${at(RESIDENT_INT.leftSpot)} of place ${at(RESIDENT_INT.fromPlace)}`;
+  const beds = (state.map.places[at(RESIDENT_INT.home)]!.beds?.length ?? 0) / BED_STRIDE;
+  if (at(RESIDENT_INT.bed) >= beds) return `resident ${resident} sleeps in bed ${at(RESIDENT_INT.bed)} of ${beds}`;
+  if (at(RESIDENT_INT.driveLeaveTick) !== NEVER_TICK && at(RESIDENT_INT.driveLast) >= at(RESIDENT_INT.pathCount)) return `resident ${resident} drives off her path`;
+  return null;
+}
+
+const rowTable = table(INTS, (state) => state.ints, (at) => INT_RANGES[at % RESIDENT_INT_STRIDE]!);
+const rows: Sent = {
+  ...rowTable,
+  fault: (state, heard, all) => {
+    const held = new Set<number>();
+    let fault = rowTable.fault(state, heard, all);
+    for (let resident = 0; fault === null && resident < state.capacity; resident++) fault = rowFault(state, heard, resident, held);
+    return fault;
+  },
+};
+
+/** The nodes of the legs people are on, one after the other in row order; what lies behind a leg's end in the table is nobody's. */
+const paths: Sent = {
+  form: WORDS,
+  give: ({ capacity, ints, pathNodes }) => {
+    let count = 0;
+    for (let resident = 0; resident < capacity; resident++) count += pathCountOf(ints, resident);
+    const out = new Uint16Array(count);
+    let at = 0;
+    for (let resident = 0; resident < capacity; resident++) {
+      const nodes = pathCountOf(ints, resident);
+      out.set(pathNodes.subarray(resident * MAX_PATH_NODES, resident * MAX_PATH_NODES + nodes), at);
+      at += nodes;
+    }
+    return out;
+  },
+  fault: (state, heard, heardRows) => {
+    let count = 0;
+    for (let resident = 0; resident < state.capacity; resident++) count += pathCountOf(heardRows, resident);
+    return heard.length === count ? outOfRange(state, heard, () => upTo(state.index.nodeCount - 1)) : `${heard.length} nodes for ${count}`;
+  },
+  take: ({ capacity, ints, pathNodes }, heard) => {
+    let at = 0;
+    for (let resident = 0; resident < capacity; resident++) {
+      const nodes = pathCountOf(ints, resident);
+      pathNodes.set(heard.subarray(at, at + nodes), resident * MAX_PATH_NODES);
+      at += nodes;
+    }
+  },
+};
+
+/** The numbers a waiting event goes as (`PendingEvent`; the rest follows from them, `pendingEvent`), and the most a guest takes. */
+const EVENT = { kind: 0, subject: 1, seconds: 2, bearing: 3, byCar: 4, reactionTick: 5 } as const;
+const EVENT_NUMBERS = 6;
+const EVENTS_MOST = 1024;
+const EVENT_COLUMNS: Readonly<Record<keyof typeof EVENT, Range>> = { kind: COUNT, subject: upTo(Number.MAX_SAFE_INTEGER), seconds: COUNT, bearing: BEARING, byCar: BIT, reactionTick: TICK };
+const EVENT_RANGES = rangesOf(EVENT_NUMBERS, EVENT, EVENT_COLUMNS);
+
+const events: Sent = {
+  form: DOUBLES,
+  give: (state) => Float64Array.from(state.events.flatMap(({ kind, subject, seconds, bearing, byCar, reactionTick }) => [kind, subject, seconds, bearing, byCar ? 1 : 0, reactionTick])),
+  fault: (state, heard) => {
+    if (heard.length % EVENT_NUMBERS !== 0 || heard.length > EVENTS_MOST * EVENT_NUMBERS) return `${heard.length} numbers`;
+    const fault = outOfRange(state, heard, (at) => EVENT_RANGES[at % EVENT_NUMBERS]!);
+    if (fault !== null) return fault;
+    for (let at = 0; at < heard.length; at += EVENT_NUMBERS) {
+      if (!subjectInRange(state, heard[at + EVENT.kind]!, heard[at + EVENT.subject]!) || !Number.isInteger(heard[at + EVENT.reactionTick]!)) return `event ${at / EVENT_NUMBERS} is of kind ${heard[at]} and subject ${heard[at + 1]}`;
+    }
+    return null;
+  },
+  take: (state, heard) => {
+    for (let at = 0; at < heard.length; at += EVENT_NUMBERS) {
+      const reactionTick = heard[at + EVENT.reactionTick]!;
+      const event = { kind: heard[at + EVENT.kind]!, subject: heard[at + EVENT.subject]!, seconds: heard[at + EVENT.seconds]!, bearing: heard[at + EVENT.bearing]!, byCar: heard[at + EVENT.byCar] === 1, reactionTick };
+      state.events.push(pendingEvent(event, reactionTick < state.nextTick));
+    }
+  },
+};
+
+/** The seed, the map and the number of people make it, on every machine alike. */
+const MADE = "made";
+/** It follows from what is sent (`settleCity`). */
+const DERIVED = "derived";
+/** It says nothing between two ticks, or is worked out again wherever its key has changed. */
+const SCRATCH = "scratch";
+/** This machine's alone: what it has drawn or seen. */
+const OWN = "own";
+
+/**
+ * What the city's state is: every field of `CityState`, and what becomes of it when somebody joins (`city-snapshot.ts`): sent, or why it need not be. A field that is missing here does not build, and one that is named wrongly
+ * makes the joiner's city differ from the host's, which `city-snapshot.test.ts` looks for in every field.
+ */
+export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | typeof DERIVED | typeof SCRATCH | typeof OWN>> = {
+  seed: MADE,
+  map: MADE,
+  index: MADE,
+  venues: MADE,
+  cast: MADE,
+  castHomes: MADE,
+  startHour: MADE,
+  startWeekday: MADE,
+  capacity: MADE,
+  targetPopulation: MADE,
+  signals: MADE,
+  transit: MADE,
+
+  nextTick: single((state) => state.nextTick, (state, value) => void (state.nextTick = value), upTo(NEVER_TICK / 2, 1)),
+  ints: rows,
+  floats: table(FLOATS, (state) => state.floats, (at) => FLOAT_RANGES[at % RESIDENT_FLOAT_STRIDE]!),
+  pathNodes: paths,
+  hiddenFromTick: table(INTS, (state) => state.hiddenFromTick, () => TICK),
+  hiddenUntilTick: table(INTS, (state) => state.hiddenUntilTick, () => TICK),
+  closedUntilTick: table(INTS, (state) => state.closedUntilTick, () => TICK),
+  fear: table(FLOATS, (state) => state.fear, () => SHARE),
+  graves: table(INTS, (state) => state.graves, (at) => GRAVE_RANGES[at % GRAVE_FIELDS]!),
+  graveCount: single((state) => state.graveCount, (state, value) => void (state.graveCount = value), COUNT),
+  signOf: table(BYTES, (state) => state.signOf, () => upTo(HIGHEST(SIGN))),
+  signUntil: table(INTS, (state) => state.signUntil, () => TICK),
+  litter: table(INTS, (state) => state.litter.ints, (at, { litter }) => (at < litter.binBase ? TICK : at < litter.pieceBase ? BIN : PIECE_RANGES[(at - litter.pieceBase) % PIECE_INTS]!)),
+  events,
+
+  pathDistance: DERIVED,
+  seatOwner: DERIVED,
+  occupants: DERIVED,
+  headcount: DERIVED,
+  alive: DERIVED,
+
+  legYawKey: SCRATCH,
+  legYaw: SCRATCH,
+  legBend: SCRATCH,
+  jumpyLook: SCRATCH,
+  jumpy: SCRATCH,
+  gravesDirty: SCRATCH,
+  dirty: SCRATCH,
+  dirtyMark: SCRATCH,
+  dirtyCount: SCRATCH,
+  closureChanges: SCRATCH,
+  closureCount: SCRATCH,
+  fearDirty: SCRATCH,
+  signChanges: SCRATCH,
+  signMark: SCRATCH,
+  signChangeCount: SCRATCH,
+  finder: SCRATCH,
+  noFear: SCRATCH,
+  scratchPath: SCRATCH,
+  carPath: SCRATCH,
+  alarmSlots: SCRATCH,
+  scratchNeeds: SCRATCH,
+  appointment: SCRATCH,
+  pose: SCRATCH,
+  chosenPlace: SCRATCH,
+  chosenPurpose: SCRATCH,
+  chosenRow: SCRATCH,
+  chosenPartner: SCRATCH,
+  scratchPartner: SCRATCH,
+  weighing: SCRATCH,
+
+  signVersion: OWN,
+  busSeen: OWN,
+};
