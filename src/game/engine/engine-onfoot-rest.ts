@@ -19,6 +19,9 @@ const ROUND = [
   { activity: ACTIVITY.stretch, seconds: ACTIVITY_SECONDS.stretch },
 ] as const;
 
+/** What it asks of the ragdolls: where his walker is and how it stands, and whether it is drawn. */
+type RestBody = Pick<RagdollSystem, "walkerTorso" | "showWalker"> & { walker: Pick<RagdollSystem["walker"], "state" | "facing"> };
+
 const _torso = new THREE.Vector3();
 
 /** His figure while he stands about: drawn where his walker stands and wherever it goes until he is back in it. The walker is under it all the while, so his controls, hits and camera are what they were. */
@@ -30,7 +33,7 @@ export class OnFootRest {
   private isLeaving = false;
 
   /** A frame; `isIdle`: he is on his feet in one place, and neither his hands nor his feet are asked for anything. */
-  frame(dt: number, isIdle: boolean, ragdolls: RagdollSystem): void {
+  frame(dt: number, isIdle: boolean, ragdolls: RestBody): void {
     this.stoodFor = isIdle ? this.stoodFor + dt : 0;
     if (!this.drawn && this.stoodFor < EASY_AFTER_S) return;
     if (ragdolls.walker.state !== "stand" || !ragdolls.walkerTorso(_torso)) {
@@ -55,14 +58,14 @@ export class OnFootRest {
   }
 
   /** It is over this instant: his own body is drawn. */
-  end(ragdolls: RagdollSystem): void {
+  end(ragdolls: RestBody): void {
     this.stoodFor = 0;
     if (!this.drawn) return;
     this.drawn = false;
     ragdolls.showWalker(true);
   }
 
-  private begin(ragdolls: RagdollSystem): void {
+  private begin(ragdolls: RestBody): void {
     this.drawn = true;
     this.isLeaving = false;
     this.at = ROUND.length - 1;
@@ -72,7 +75,7 @@ export class OnFootRest {
     ragdolls.showWalker(false);
   }
 
-  private standAt(ragdolls: RagdollSystem): void {
+  private standAt(ragdolls: RestBody): void {
     const { pose } = this;
     pose.x = _torso.x;
     pose.z = _torso.z;
