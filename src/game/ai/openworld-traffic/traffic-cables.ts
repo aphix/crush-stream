@@ -2,10 +2,11 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import { CABLE_ROW, MAX_TETHERS } from "../../kernel/constants.ts";
 import type { TrafficPorts } from "./traffic-ports.ts";
 
-/** A cable whose ends have both stayed within this far (m) of where they were for this long (s) lies: drivers tied to each other roll back and forth on it, a car that is towed goes on. With somebody of the traffic at the wheel of a car on it, it takes longer than a full red: he may only wait at a light with his load. */
+/** A cable whose ends have both stayed within this far (m) of where they were for this long (s) lies where it is: drivers tied to each other roll back and forth on it, a car that is towed goes on. */
 const LIES_M = 3;
 const LIES_SECONDS = 4;
-const LIES_DRIVEN_SECONDS = 50;
+/** With somebody of the traffic at the wheel of a car on it, it lies there for good only after longer (s) than a full red: he may be waiting at a light with his load. */
+const STAYS_DRIVEN_SECONDS = 50;
 /** What of a cable hangs higher than this (m) over the road is in nobody's way. */
 const LOW_M = 2.5;
 /** An end that was nowhere yet. */
@@ -23,7 +24,9 @@ export class TrafficCables {
   private readonly restZ = new Float64Array(2 * MAX_TETHERS).fill(NOWHERE);
   /** Per cable: the crowd second from which on both its ends stayed where they are. */
   private readonly restsFrom = new Float64Array(MAX_TETHERS);
-  private readonly still = new Uint8Array(MAX_TETHERS);
+  /** Per cable: 1 while it lies where it is, and 1 once it does for good. */
+  private readonly lies = new Uint8Array(MAX_TETHERS);
+  private readonly stays = new Uint8Array(MAX_TETHERS);
 
   /** The cables as they are at crowd second `seconds`; `drivers` knows whom the traffic drives. */
   read(ports: Pick<TrafficPorts, "cables" | "groundAt">, seconds: number, drivers: { isDriven(id: number, seconds: number): boolean }): void {
@@ -31,7 +34,9 @@ export class TrafficCables {
     for (let cable = 0; cable < count; cable++) {
       this.readOne(ports, cable, seconds);
       const isDriven = drivers.isDriven(this.car[2 * cable]!, seconds) || drivers.isDriven(this.car[2 * cable + 1]!, seconds);
-      this.still[cable] = seconds - this.restsFrom[cable]! >= (isDriven ? LIES_DRIVEN_SECONDS : LIES_SECONDS) ? 1 : 0;
+      const rested = seconds - this.restsFrom[cable]!;
+      this.lies[cable] = rested >= LIES_SECONDS ? 1 : 0;
+      this.stays[cable] = rested >= (isDriven ? STAYS_DRIVEN_SECONDS : LIES_SECONDS) ? 1 : 0;
     }
     for (let cable = count; cable < this.count; cable++) this.restX[2 * cable] = NOWHERE;
     this.count = count;
@@ -76,7 +81,7 @@ export class TrafficCables {
 
   /** Whether cable `cable` lies where it is, on no car `self`: one a driver has on his own car is not in his way. */
   liesFor(cable: number, self: number): boolean {
-    return this.still[cable] === 1 && this.car[2 * cable] !== self && this.car[2 * cable + 1] !== self;
+    return this.lies[cable] === 1 && this.car[2 * cable] !== self && this.car[2 * cable + 1] !== self;
   }
 
   /** Whether a cable ties cars `a` and `b` to each other. */
@@ -95,12 +100,21 @@ export class TrafficCables {
     return false;
   }
 
-  /** Whether car `id` is on a cable and every cable on it lies: it stands there for good, whoever sits in it and whatever he tries. */
-  holdsStill(id: number): boolean {
+  /** Whether car `id` is on a cable and every cable on it lies: it is where it is for now, though it rolls to and fro. */
+  holdsNow(id: number): boolean {
+    return this.allOn(id, this.lies);
+  }
+
+  /** Whether car `id` is on a cable and every cable on it lies there for good: so does the car, whoever sits in it and whatever he tries. */
+  holdsForGood(id: number): boolean {
+    return this.allOn(id, this.stays);
+  }
+
+  private allOn(id: number, flags: Uint8Array): boolean {
     let held = false;
     for (let at = 0; at < 2 * this.count; at++) {
       if (this.car[at] !== id) continue;
-      if (this.still[at >> 1] === 0) return false;
+      if (flags[at >> 1] === 0) return false;
       held = true;
     }
     return held;

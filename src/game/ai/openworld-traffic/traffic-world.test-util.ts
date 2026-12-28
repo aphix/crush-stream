@@ -156,6 +156,11 @@ export class FakeField {
     for (const id of [a, b]) this.tiedAt.set(id, { x: this.cars[id]!.group.position.x, z: this.cars[id]!.group.position.z, yaw: this.cars[id]!.yaw });
   }
 
+  /** The cars on cables may be moved now, as one is that is towed. */
+  letTiedGo(): void {
+    this.tiedAt.clear();
+  }
+
   holdTied(): void {
     for (const [id, at] of this.tiedAt) {
       const car = this.cars[id]!;

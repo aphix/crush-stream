@@ -206,7 +206,7 @@ export class StandingPass {
     if (this.passes(id)) return this.goOn(self, route, arc, others, seconds);
     const stands = hypot2(self.vx, self.vz) < STANDING_SPEED;
     // One on a call goes round a queue as it goes round what holds it; nobody goes round the car he is tied to.
-    if (lead === null || !(this.standsForGood(lead, seconds) || (urgent && hypot2(lead.vx, lead.vz) < STANDING_SPEED)) || !stands || this.street.cables.ties(id, lead.id)) {
+    if (lead === null || !(this.standsForGood(lead, seconds) || (urgent && this.isStill(lead))) || !stands || this.street.cables.ties(id, lead.id)) {
       this.heldFor[id] = 0;
       // One that stands behind a car waiting its turn waits with it: taken for one that comes, it would hold up the queue on the other side.
       this.waits[id] = lead !== null && stands ? this.waits[lead.id]! : 0;
@@ -269,13 +269,13 @@ export class StandingPass {
   /** Whether `other` stands and is not a car of traffic's on its trip, which waits for something itself. One on a cable stands for good once that lies, whoever sits in it: until then it is being towed. */
   private standsForGood(other: AiCar, seconds: number): boolean {
     const { cables } = this.street;
-    if (cables.holds(other.id)) return cables.holdsStill(other.id);
+    if (cables.holds(other.id)) return cables.holdsForGood(other.id);
     return hypot2(other.vx, other.vz) < STANDING_SPEED && !this.isDriven(other.id, seconds);
   }
 
   /** Whether `other` is where it is and stays there for now: it stands, or rolls to and fro on a cable that lies. */
   private isStill(other: AiCar): boolean {
-    return hypot2(other.vx, other.vz) < STANDING_SPEED || this.street.cables.holdsStill(other.id);
+    return hypot2(other.vx, other.vz) < STANDING_SPEED || this.street.cables.holdsNow(other.id);
   }
 
   /** Whether `other` will not go by itself: it stands for good, or waits its own turn to go round a standing car (two that stand in each other's way would wait for ever). */
@@ -323,7 +323,7 @@ export class StandingPass {
         const other = others[index]!;
         this.place(other.x, other.z);
         if (other.id === self.id || this.along <= 0 || this.along + PASS_TAIL <= end || this.along > Math.max(ahead, end + PARK_SWING) + FOLLOW_GAP || Math.abs(this.left) > sideReach(other, this.line.tx, this.line.tz)) continue;
-        if (!this.standsForGood(other, seconds) && !(urgent && hypot2(other.vx, other.vz) < STANDING_SPEED)) return 0;
+        if (!this.standsForGood(other, seconds) && !(urgent && this.isStill(other))) return 0;
         end = this.along + PASS_TAIL;
         grown = true;
       }
