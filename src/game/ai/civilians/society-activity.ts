@@ -658,7 +658,7 @@ function walkTogether(state: CityState, minder: number, child: number): boolean 
 }
 
 function isBaby(state: CityState, resident: number): boolean {
-  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) === 0 && ageOf(state, resident, dayOf(Math.floor(scratch.tick), state.startHour)) < WALK_AGE;
+  return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) === 0 && ageOf(state, resident, dayOf(scratch.tick, state.startHour)) < WALK_AGE;
 }
 
 /** A grown-up walking with a small child: by the hand, or a baby in a pram; and the child by hers. */
@@ -743,7 +743,8 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.alive] === 0 || ints[base + RESIDENT_INT.species] !== SPECIES.person) return;
-  const tick = seconds * DECISION_HZ;
+  // Whole, as every tick it is held against is: V8 hands a whole number down unboxed.
+  const tick = Math.floor(seconds * DECISION_HZ);
   if ((ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0 || (tick >= state.hiddenFromTick[resident]! && tick < state.hiddenUntilTick[resident]!)) return;
   scratch.clock = seconds;
   scratch.tick = tick;
@@ -779,7 +780,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
-  else if (isAsleep(state, resident, Math.floor(tick))) readAsleep(state, resident, place, out);
+  else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
   else {
     readIndoors(state, resident, place, out);
     if (out.placed) readRoomAct(state, resident, place, seconds, out);
