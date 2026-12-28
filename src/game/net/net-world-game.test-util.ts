@@ -54,6 +54,8 @@ export function worldGame(w: World, name: string, crowd: () => CrowdLink | null 
     meterOf: () => null,
     carEmpty: () => false,
     hearCarEmpty: () => {},
+    carPaint: () => 0,
+    hearCarPaint: () => {},
     courseMenu: () => w.race.courseMenu(),
     playerLook: () => ({
       car: { ...NO_CAR_PICK },

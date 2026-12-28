@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Pull what players sent from the game (benchmark cards, JSON captures, flagged replay clips) down from the server.
+ * Pull what players sent from the game (benchmark cards, JSON captures, flagged replay clips, quick reports) down from the server.
  *
- *   SUBMISSIONS_OWNER_TOKEN=<token> node scripts/fetch-submissions.mjs <app url> [--kind bench|capture|flag] [--limit 50] [--id XXXX-XXXX] [--out dir] [--phases] [--series] [--frames] [--ab]
+ *   SUBMISSIONS_OWNER_TOKEN=<token> node scripts/fetch-submissions.mjs <app url> [--kind bench|capture|flag|report] [--limit 50] [--id XXXX-XXXX] [--out dir] [--phases] [--series] [--frames] [--ab]
  *   node scripts/fetch-submissions.mjs --pair <loop session A> <loop session B> [--cycle 1] [--out dir]   two runs' saved cards side by side, map by map; no server, no token (with an app url it fetches first)
  *
  * `<app url>` is where the game is served, e.g. https://example.org/crush/ . Each submission is saved as `<out>/<receipt id>.json` (default
- * `.bench/submissions`, which git ignores); one already saved is not fetched again. The token is read from the environment only, so it
+ * `.bench/submissions`, which git ignores), a report's picture beside it as `<receipt id>.jpg`; one already saved is not fetched again. The token is read from the environment only, so it
  * never appears in a process list or a shell history line. `--phases` prints each bench card's sim phase table (ms per sim-second by phase, the work
  * counts, long tasks and battery) under its line, for cards already saved too. `--frames` prints each card's frame stats in full: the percentiles and lows from every frame of its window, every listed spike with what the sim was doing in it, and the window in 200 ms buckets. `--series` prints the window's per-second phases and work counters, a row a second. `--ab` prints, for each loop cycle and map, the two cards the loop ran (epicenter off, then on) side by side. A flag's line ends with its FX tier, whether Auto picked it, any quality knob off Auto (draw distance, render scale, shadows) and the WebGL errors read since the page loaded; a bench card's line ends with the knobs off Auto. Exit 0 when every request went; 1 otherwise.
  */
@@ -20,7 +20,8 @@ import { pairTables, rowsOf, topShare } from "./submission-pair.mjs";
 const PHASE_NAMES = ["drive", "plan", "integrate", "wreck", "pairs", "structure", "course", "bake", "rules", "settle"];
 
 const RECEIPT = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
-const KINDS = ["bench", "capture", "flag"];
+const REPORT = "report";
+const KINDS = ["bench", "capture", "flag", REPORT];
 /** The server paces reads per address (a burst of 30, then one a second): a 429 is waited out, not an error. */
 const RETRY_429_MS = 1_500;
 const RETRY_429_MAX = 20;
@@ -417,6 +418,7 @@ export async function fetchSubmissions(options) {
     }
     const one = await get(`${api}?id=${receipt}`, token, fetchImpl, pause);
     await writeFile(file, `${JSON.stringify(one, null, 1)}\n`);
+    if (one.kind === REPORT) await writeFile(path.join(out, `${receipt}.jpg`), Buffer.from(one.submission.payload.picture.split(",")[1] ?? "", "base64"));
     saved.push(receipt);
     const result = one.submission?.payload?.result;
     const look = one.kind === "bench" ? qualityLook(result?.settings, result?.device?.userAgent) || qualityLook(one.submission?.settings) : "";

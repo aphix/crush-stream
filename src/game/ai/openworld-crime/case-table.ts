@@ -76,8 +76,8 @@ export class CaseTable {
   /** Per resident: the subject slot they hold, -1 none; the wanted spell last taken up. */
   readonly subjectOf: Int32Array;
   readonly handledSpell: Int32Array;
-  /** Per resident: the crowd second the walk began on which they were last stopped for jaywalking, so one walk is stopped once. */
-  readonly jaywalkWalk: Float64Array;
+  /** Per resident: the crowd second a cop last saw them jaywalk or stopped them for it (`JAYWALK_AGAIN_SECONDS`). */
+  readonly jaywalkAt: Float64Array;
   /** Per resident: the wanted spell a witness's call was seen for, and the tick that call ends: the case opens then. */
   readonly reportSpell: Int32Array;
   readonly reportDue: Int32Array;
@@ -90,7 +90,7 @@ export class CaseTable {
   constructor(residentCount: number) {
     this.subjectOf = new Int32Array(residentCount).fill(-1);
     this.handledSpell = new Int32Array(residentCount).fill(-1);
-    this.jaywalkWalk = new Float64Array(residentCount).fill(-1);
+    this.jaywalkAt = new Float64Array(residentCount).fill(-Infinity);
     this.reportSpell = new Int32Array(residentCount).fill(-1);
     this.reportDue = new Int32Array(residentCount);
   }

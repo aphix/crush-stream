@@ -1,6 +1,8 @@
 // First: every quaternion built from here on, constants at load included, takes the engine-identical trig (kernel/three-trig.ts).
 import "../kernel/three-trig.ts";
 import { takeTierWork } from "../kernel/tier-work.ts";
+import { base64Of } from "../kernel/base64.ts";
+import type { SubmitContext } from "../match/types.ts";
 import { COUNT, countPart, lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import { DeformableCar } from "../vehicle/car.ts";
@@ -83,6 +85,7 @@ import { SeatTable } from "../scenes/seat-table.ts";
 import { RayNearest } from "./ray-nearest.ts";
 import { type AutoOrbit, autoOrbitOf } from "./engine-openworld-auto.ts";
 import { STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
+import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
 import { TrafficDress } from "./traffic-dress.ts";
@@ -158,6 +161,9 @@ import { FRAME_HZ } from "../kernel/constants.ts";
 import { firstMassContact } from "./car-contact-scan.ts";
 
 const FIXED = 1 / FRAME_HZ;
+/** A quick report's picture: at most this wide (px), at this JPEG quality. */
+const REPORT_PICTURE_PX = 1280;
+const REPORT_PICTURE_QUALITY = 0.8;
 /** Share of a course's drawn-only scenery (`thinScenery`) each effects tier draws: the cheap tiers a third, Low three fifths, High and above all of it. */
 /** Deform LoD: sphere around a car — rest half-diagonal 2.5 m plus crumple slack and the
  *  ≈0.9 m the sun throws the roof's shadow, so an off-screen car's shadow is never stale either. */
@@ -283,6 +289,8 @@ export class CrashEngine extends EngineGarage {
     meterOf: (i) => this.meterOf(i),
     carEmpty: (i) => this.showOpenWorld && this.openWorld.canEnter(i),
     hearCarEmpty: (i, empty) => this.openWorld.hearCarEmpty(i, empty),
+    carPaint: (i) => (this.showOpenWorld ? trafficPaintCode(this.trafficDress.wornBy(this.live()[i]!)) : 0),
+    hearCarPaint: (i, paint) => this.hearCarPaint(i, paint),
     playerLook: () => this.playerLook(),
     wearLook: (i, look) => this.wearLook(i, look),
     dropLooks: () => this.dropLooks(),
@@ -1082,6 +1090,13 @@ export class CrashEngine extends EngineGarage {
     this.trafficDress.stand(car, colour);
   }
 
+  /** Guest: car `i` wears paint number `paint`, the one the host's traffic stood it in. */
+  private hearCarPaint(i: number, paint: number): void {
+    const car = this.live()[i];
+    const colour = this.showOpenWorld ? trafficPaintOf(paint) : null;
+    if (car !== undefined && this.trafficDress.wornBy(car) !== colour) this.trafficDress.stand(car, colour);
+  }
+
   /** The open world's traffic car put away far off the course: hidden, still, and not simulated (`EPICENTER.storedSkip`). */
   private storeTrafficCar(car: DeformableCar, id: number): void {
     car.stored = true;
@@ -1102,8 +1117,55 @@ export class CrashEngine extends EngineGarage {
     return this.openWorld.lookAt();
   }
 
-  protected override thoughtsHud(): Pick<CrashHudState, "heads" | "mind" | "society"> {
+  protected override thoughtsHud(): Pick<CrashHudState, "heads" | "mind" | "society" | "people"> {
     return this.openWorld.thoughts;
+  }
+
+  /**
+   * What the quick-report button sends: the picture on screen, the last minute and a half (`StateLog`), the HUD as it stands, the cars out, and in the open world of the host or solo the whole city, packed as for
+   * who joins late (`takeCity` reads it back).
+   */
+  async quickReport(): Promise<{ payload: object; context: SubmitContext }> {
+    const picture = await this.nextPicture();
+    const { position, quaternion } = this.camera;
+    const city = this.showOpenWorld ? this.openWorld.packedCity() : null;
+    const cars = this.live().flatMap((car, index) => {
+      if (car.stored) return [];
+      const { x, y, z } = car.group.position;
+      const { velocity } = car;
+      return [{ index, style: car.style.id, x, y, z, yaw: car.yaw, vx: velocity.x, vy: velocity.y, vz: velocity.z, crashed: car.crashed, thrown: car.driverOut !== null, runs: car.deform.drivetrainAlive, driver: this.driverActor(index) }];
+    });
+    const payload = {
+      address: window.location.search + window.location.hash,
+      camera: { at: position.toArray(), turn: quaternion.toArray() },
+      picture,
+      log: this.stateLog.rows,
+      hud: this.hudStore.get(),
+      net: this.net.status(),
+      cars,
+      city: city === null ? null : base64Of(city),
+    };
+    return { payload, context: this.submitContext() };
+  }
+
+  /** The next frame drawn, as a JPEG no wider than `REPORT_PICTURE_PX` (a data URL). Asked for between two frames, it runs right after the draw, while the canvas still holds it. */
+  private nextPicture(): Promise<string> {
+    return new Promise((resolve) => {
+      window.requestAnimationFrame(() => {
+        const drawn = this.renderer.domElement;
+        const scale = Math.min(1, REPORT_PICTURE_PX / drawn.width);
+        const small = document.createElement("canvas");
+        small.width = Math.round(drawn.width * scale);
+        small.height = Math.round(drawn.height * scale);
+        small.getContext("2d")!.drawImage(drawn, 0, 0, small.width, small.height);
+        resolve(small.toDataURL("image/jpeg", REPORT_PICTURE_QUALITY));
+      });
+    });
+  }
+
+  /** A name in the thoughts or society panel was clicked: the camera goes to resident `resident` and stays with her (`OpenWorld.watchPerson`). */
+  watchPerson(resident: number): void {
+    if (this.showOpenWorld && this.openWorld.watchPerson(resident)) this.emitHud();
   }
 
   /** Where the thought labels of the people `ids` go on a `width` x `height` (px) page (`OpenWorldThoughts.lay`). */
@@ -2512,7 +2574,8 @@ export class CrashEngine extends EngineGarage {
     // The crash cam plays its cuts first (letterbox, bars and clock too); a thrown driver's ride-along, which opens on his
     // exit's windshield and then frames the dummy, waits for its window to close (the range's own dummy cam rides at once).
     // A drag hands the ride to the orbit around the dummy, the ride's cuts waiting; the ride then picks up from the user's view.
-    if (this.onFoot.aim(wallDt)) {
+    // Until he walks on, his walker stands there while he watches somebody he picked by name.
+    if (!(this.showOpenWorld && this.openWorld.watching && !this.onFoot.steer.wantsToWalk()) && this.onFoot.aim(wallDt)) {
       // The walker's camera is the player's alone: a ride-along's or the Auto camera's hold on the view ends, or a press of the mouse would take the orbit's pose from the eye and its aim and put it in first person.
       this.view.frameRide(null);
       this.openWorld.setAuto(false);

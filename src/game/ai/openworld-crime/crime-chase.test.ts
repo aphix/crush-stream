@@ -105,6 +105,32 @@ describe("given the player at the wheel with the police after him", () => {
     expect(run.scene.chaseOf(car, strip()), "nobody is after the empty car").toBe(false);
   });
 
+  // mutation: sed -i 's/^    if (offender === null) {$/    if (offender === null || !offender.alive) {/' src/game/ai/openworld-crime/patrol-cars.ts
+  // mutation: sed -i 's/^        if (seconds - this.leftAt\[actor\]! > STEP_OUT_SECONDS) this.keepCar(rung, seconds);$/        this.keepCar(rung, seconds);/' src/game/ai/openworld-crime/chases.ts
+  it("when a crash wrecks his car and throws him out, a second before he is anywhere on foot, then the police car comes up to the wreck, its cop gets out after him and he is still chased", () => {
+    const { run, car } = redLight(-1);
+    const street = run.street!;
+    runUntil(run, 20, () => street.snaps[car + 1] !== undefined);
+    // Far ahead of the police car as he crashes: it has the way to the wreck still to drive.
+    street.snaps[car]!.x = street.snaps[car + 1]!.x + 45;
+    const wreckX = street.snaps[car]!.x;
+    street.snaps[car]!.alive = false;
+    street.left.add(car);
+    runFor(run, 1);
+    run.scene.setFoot(true, wreckX, 4, 0, 1, 3);
+    runUntil(run, 12, () => run.scene.foot.cops.onStreet(CAR_COP));
+    expect(run.scene.foot.cops.onStreet(CAR_COP), "the car's cop is out").toBe(true);
+    expect(Math.abs(street.snaps[car + 1]!.x - wreckX), "metres from the police car to the wreck").toBeLessThan(35);
+    expect(run.scene.footChaseOf(strip()), "a chase of him on foot").toBe(true);
+  });
+
+  it("when his car will not run any more and he stays in it, then he is held there and pulled out", () => {
+    const { run, car } = redLight(-1);
+    run.street!.snaps[car]!.alive = false;
+    runUntil(run, 60, () => run.footBusts.length > 0 || run.playerBusts.length > 0);
+    expect(run.footBusts.length + run.playerBusts.length, "arrests").toBe(1);
+  });
+
   it("when nobody sees him for long enough, then the strip counts the seconds down and the chase is over", () => {
     const { run, car } = redLight(-1);
     runFor(run, 1);

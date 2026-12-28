@@ -16,7 +16,7 @@ const OLD_CRIME_KIND = { none: 0, theft: 1, mugging: 2, breakIn: 3 };
 const OLD_ACTIVITY = { none: 0, idle: 1, talk: 2, buy: 3, door: 4, sitDown: 5, sit: 6, standUp: 7, bump: 8, swing: 9, block: 10, hit: 11, sitSteps: 12, cuffing: 13, cuffed: 14, arresting: 15, escorting: 16, carIn: 17, carOut: 18, phoneCall: 19, kneel: 20, recoil: 21 };
 const OLD_MOOD = { fine: 0, happy: 1, proud: 2, sad: 3, busy: 4, exhausted: 5, hurt: 6, afraid: 7, hungry: 8, lonely: 9, restless: 10, angry: 11, annoyed: 12, worried: 13 };
 const OLD_VENUE = { other: 0, home: 1, office: 2, coffee: 3, bar: 4, diner: 5, shop: 6, supermarket: 7, park: 8, transit: 9 };
-const OLD_EVENT_CODE = { none: 0, arrived: 1, born: 2, gotJob: 3, retired: 4, fired: 5, promoted: 6, relationship: 7, breakup: 8, married: 9, baby: 10, moved: 11, injured: 12, cured: 13, knocked: 14, backFromHospital: 15, workplaceClosed: 16, workplaceReopened: 17, lostSomeone: 18, familyKnocked: 19, stoopWrecked: 20, staticComplaint: 21, backOnBus: 22, shoplifted: 23, muggedSomeone: 24, brokeIntoCar: 25, wasMugged: 26, carBrokenInto: 27, shopRobbed: 28, reportedCrime: 29, fledDanger: 30, arrested: 31, released: 32, fought: 33, foughtStranger: 34, foughtWalker: 35, jaywalkArrest: 36, sawDanger: 37, calledAmbulance: 38 };
+const OLD_EVENT_CODE = { none: 0, arrived: 1, born: 2, gotJob: 3, retired: 4, fired: 5, promoted: 6, relationship: 7, breakup: 8, married: 9, baby: 10, moved: 11, injured: 12, cured: 13, knocked: 14, backFromHospital: 15, workplaceClosed: 16, workplaceReopened: 17, lostSomeone: 18, familyKnocked: 19, stoopWrecked: 20, staticComplaint: 21, backOnBus: 22, shoplifted: 23, muggedSomeone: 24, brokeIntoCar: 25, wasMugged: 26, carBrokenInto: 27, shopRobbed: 28, reportedCrime: 29, fledDanger: 30, arrested: 31, released: 32, fought: 33, foughtStranger: 34, foughtWalker: 35, jaywalkWarned: 36, sawDanger: 37, calledAmbulance: 38 };
 const OLD_ACTIVITY_SECONDS = { none: 0, idle: 0, talk: 0, buy: 3.2, door: 1.8, sitDown: 1.2, sit: 0, standUp: 1.1, bump: 0.7, swing: 0.6, block: 0, hit: 0.9, sitSteps: 0, cuffing: 1.5, cuffed: 0, arresting: 1.5, escorting: 0, carIn: 2.6, carOut: 2.4, phoneCall: 0, kneel: 0, recoil: 0.9 };
 const OLD_ACTIVITY_WORDS = [null, null, "talking", "buying at the counter", "going through a door", "sitting down", "sitting", "getting up", "bumped into someone", "swinging a punch", "blocking a punch", "taking a hit", "sitting out on the stoop", "cuffing a suspect", "in handcuffs", "making an arrest", "leading a suspect away", "getting into a car", "getting out of a car", "phoning for an ambulance", "kneeling by someone hurt", "flinching back"];
 const M = OLD_MOOD;
@@ -55,9 +55,9 @@ const STREET_PURPOSE_LOG_TEXT = ["waited for the leftovers at", "looked in the b
 const STREET_PURPOSE_MOODS = [-1, -1, M.sad];
 const STREET_EVENT_CODE = { backWithParent: 93, sackedAway: 94, keptJob: 95, letGo: 96, rentWarning: 97, tookIn: 98, gotLeftovers: 99, gaveLeftovers: 100, ateFromBin: 101, sentAway: 102, cameBack: 103 };
 const STREET_EVENT_MOODS = [M.happy, M.sad, M.happy, M.busy, M.worried, M.proud, M.happy, M.happy, M.sad, M.sad, M.happy];
-// The break from a crashed police car, after those.
-const BREAK_EVENT_CODE = { brokeOut: 104 };
-const BREAK_EVENT_MOODS = [M.worried];
+// The break from a crashed police car and the jaywalker's fine, after those.
+const BREAK_EVENT_CODE = { brokeOut: 104, jaywalkFined: 105 };
+const BREAK_EVENT_MOODS = [M.worried, M.annoyed];
 const P = OLD_PURPOSE;
 const OUTDOOR_PURPOSES = [P.stoopSit, P.stoopTalk, P.argue, P.loiter, P.report, P.mug, P.breakIn, P.fight, P.lookOn, P.callAmbulance, 32, 33, 34, 35, 39, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.funeral, LIFE_PURPOSE.lift, DOG_PURPOSE.walkDog, DOG_PURPOSE.seekStray, TENANT_PURPOSE.clubQueue, TENANT_PURPOSE.knock, TENANT_PURPOSE.keepDoor, TENANT_PURPOSE.sleepRough, TENANT_PURPOSE.bottles, TENANT_PURPOSE.askChange, STREET_PURPOSE.leftovers, STREET_PURPOSE.binFood, STREET_PURPOSE.sentAway];
 const OLD_DRIVABLE_PURPOSES = [OLD_NEED.rest, OLD_NEED.food, OLD_NEED.work, OLD_NEED.social, OLD_NEED.errand, P.coffee, P.drink, 35, 36, 37, 38, LIFE_PURPOSE.schoolRun, LIFE_PURPOSE.lift];
@@ -114,7 +114,7 @@ describe("given the spine's rows, the words and moods the look-at panel and the 
   });
 
   it("when an event or a walk colours a mood, then each code leaves the hand-kept mood and walks start after the last event", () => {
-    expect(VISIT_BASE, "first walk code").toBe(BREAK_EVENT_CODE.brokeOut + 1);
+    expect(VISIT_BASE, "first walk code").toBe(BREAK_EVENT_CODE.jaywalkFined + 1);
     const moods = Array.from({ length: VISIT_BASE + LEG_PURPOSES.length }, (_, code) => moodOfCode(code));
     const nights = NIGHT_LINES.map(([, mood]) => mood);
     expect(firstMismatch(moods, [...OLD_EVENT_MOODS, M.angry, M.busy, M.fine, M.exhausted, M.proud, M.annoyed, ...nights, ...LIFE_EVENT_MOODS, M.worried, M.happy, M.angry, ...DOG_EVENT_MOODS, ...TENANT_EVENT_MOODS, ...STREET_EVENT_MOODS, ...BREAK_EVENT_MOODS, ...OLD_PURPOSE_MOODS, M.angry, M.busy, -1, -1, M.happy, M.happy, -1, M.happy, -1, -1, M.sad, M.happy, -1, -1, ...TENANT_PURPOSE_MOODS, ...STREET_PURPOSE_MOODS]), "mood of each life log code").toBeUndefined();

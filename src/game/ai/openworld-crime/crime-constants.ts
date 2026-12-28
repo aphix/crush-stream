@@ -1,4 +1,5 @@
 import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
+import { DECISION_HZ, JAYWALK_STOP_TICKS } from "../civilians/civilian-constants.ts";
 import { POLICE_HASH } from "../civilians/civilian-crowd-constants.ts";
 
 /** The chase runs on a fixed grid of crowd time, so every peer that steps it makes the same moves whatever its frame rate. */
@@ -54,6 +55,10 @@ export const CROSSING_KERB_SHARE = 0.15;
 export const CROSSING_ALIGNMENT = 0.7;
 /** A cop stops chasing a jaywalker after this long (s): they have walked on and it was only a light. */
 export const JAYWALK_GIVE_UP_SECONDS = 30;
+/** She stands with him for the word or the fine this long (s): a second less than the society holds her walk there, so she goes on from that very spot. */
+export const JAYWALK_STOP_SECONDS = JAYWALK_STOP_TICKS / DECISION_HZ - 1;
+/** Whoever a cop has just seen crossing against the light is not stopped for it again for this long (s). */
+export const JAYWALK_AGAIN_SECONDS = 60;
 /** A cop calls out to a suspect this near (m), and cops within `NEAR_COPS_REACH` m of her count as standing there. */
 export const HAIL_REACH = 12;
 export const NEAR_COPS_REACH = 20;
@@ -164,9 +169,9 @@ export const LINE_UP_RUN = 16;
 /** One that would come to stand farther than this (m) past the scene drives nearer first, up to `LINE_UP_NOW` m from it: another street, or the other side of this one, may do better. */
 export const LINE_UP_PAST = 12;
 export const LINE_UP_NOW = 20;
-/** A cop gets out of a car slower than this (m/s); one after somebody who has left his car has so long (s) to stop beside it. */
+/** A cop gets out of a car slower than this (m/s); one after somebody who has left his car, or was thrown out of it, has so long (s) to come up to it and stop. */
 export const STEP_OUT_SPEED = 3;
-export const STEP_OUT_SECONDS = 5;
+export const STEP_OUT_SECONDS = 12;
 /** A car taken from somebody is looked for this long (s); its owner has told the police of it after so long (s), and then they have so long (s) to get it in sight. */
 export const STOLEN_SECONDS = 180;
 export const STOLEN_TOLD_SECONDS = 20;

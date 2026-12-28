@@ -1,7 +1,7 @@
 import { hash01 } from "../../kernel/scalar.ts";
 import { residentSpotAt, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
-import { EVERYDAY_BODIES, RESIDENT_CAR_COLOURS, RESIDENT_CAR_SEED } from "./traffic-constants.ts";
+import { AMBULANCE_COLOUR, EVERYDAY_BODIES, RESIDENT_CAR_COLOURS, RESIDENT_CAR_SEED, SERVICE_COLOURS } from "./traffic-constants.ts";
 
 /** The body resident `resident`'s car is to wear, a pure pick of the everyday bodies: a pool car that wears it stands for him where there is one, else one in another body (`KerbCars.show`). */
 export function residentBody(resident: number): CarStyleId {
@@ -34,4 +34,17 @@ export function residentCarPose(spots: ParkingSpots, doorX: number, doorZ: numbe
 /** The paint of resident `resident`'s car (sRGB), pure like its body. */
 export function residentColour(resident: number): number {
   return RESIDENT_CAR_COLOURS[Math.floor(hash01(resident, RESIDENT_CAR_SEED + 1) * RESIDENT_CAR_COLOURS.length)]!;
+}
+
+/** Every paint the traffic stands a car in: its place here plus one is its number on the wire. */
+const TRAFFIC_PAINTS: readonly number[] = [...RESIDENT_CAR_COLOURS, AMBULANCE_COLOUR, ...SERVICE_COLOURS];
+
+/** The number a snapshot carries for paint `colour` (sRGB; null, the car's own: 0). */
+export function trafficPaintCode(colour: number | null): number {
+  return colour === null ? 0 : TRAFFIC_PAINTS.indexOf(colour) + 1;
+}
+
+/** The paint (sRGB) number `code` of a snapshot stands for, null for the car's own. */
+export function trafficPaintOf(code: number): number | null {
+  return TRAFFIC_PAINTS[code - 1] ?? null;
 }

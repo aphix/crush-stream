@@ -9,6 +9,7 @@ import { HudSections } from "@/components/hud-sections";
 import { HomeSheet } from "@/components/home-sheet";
 import { LookPanel } from "@/components/look-panel";
 import { HeadThoughts, MindPanel, SocietyPanel } from "@/components/mind-panel";
+import { PersonLinks } from "@/components/person-links";
 import { RaceOverlay, RaceStandings, RaceViewToggle, SpectateBar } from "@/components/race-hud";
 import { BenchEntry } from "@/components/bench-controls";
 import { OnlineEntry } from "@/components/online-entry";
@@ -212,8 +213,10 @@ function ScenePanels({ state, engine, touch }: HudProps & { touch: boolean }) {
       {state.lab ? <LabPanel lab={state.lab} engine={engine} /> : null}
       {state.garage ? <GaragePanel garage={state.garage} playerCar={state.playerCar} engine={engine} /> : null}
       {state.derby && state.derbyBoard.length > 0 ? <DerbyBoard board={state.derbyBoard} engine={engine} /> : null}
-      {state.mind ? <MindPanel mind={state.mind} /> : <LookPanel lookAt={state.lookAt} />}
-      {state.society ? <SocietyPanel society={state.society} /> : null}
+      <PersonLinks people={state.people} engine={engine}>
+        {state.mind ? <MindPanel mind={state.mind} /> : <LookPanel lookAt={state.lookAt} />}
+        {state.society ? <SocietyPanel society={state.society} /> : null}
+      </PersonLinks>
     </>
   );
 }

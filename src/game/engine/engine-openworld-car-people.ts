@@ -9,7 +9,7 @@ import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civil
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfPerson } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
@@ -137,9 +137,7 @@ export class CarPeople {
     const kept = this.dresses.get(resident);
     if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;
     const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(look, dress);
-    dress.marks = marks;
-    dress.age = age;
+    dressOfPerson(look, marks, age, dress);
     this.dresses.set(resident, { look, marks, dress });
     return dress;
   }

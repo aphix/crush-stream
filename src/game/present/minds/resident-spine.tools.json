@@ -1226,7 +1226,7 @@
   },
   {
     "name": "event_jaywalk",
-    "description": "the police arrested a jaywalker. Applied by ai/civilians/society-reactions.ts#applyJaywalk.",
+    "description": "the police stopped a jaywalker. Applied by ai/civilians/society-reactions.ts#applyJaywalk.",
     "parameters": {
       "type": "object",
       "properties": {

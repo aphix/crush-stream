@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import { ADULT_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
-import { HAIRS, type DriverLook } from "./driver-look.ts";
+import { GREY_HAIRS, HAIRS, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE, FACES } from "./dummy-faces.ts";
 
@@ -12,6 +13,9 @@ const MAN_FACES = [FACE.MAN, FACE.COP] as const;
 const SKINS: readonly number[] = [0xcf9f82, 0xc99878, 0xb98867, 0xb48162, 0xb77e61, 0xad7559, 0xb48162, 0xa8744f, 0x98654a, 0x98654a, 0x86563e, 0x7f5039, 0x774a35, 0x6b412e, 0x644030, 0x5a3829];
 const DARK_SKINS = 8;
 const DARK_HAIRS = 8;
+/** Nobody's hair is grey before this age; until then it is one of the colours before the greys. */
+const GREY_FROM = 45;
+const UNGREYED = HAIRS.indexOf(GREY_HAIRS[0]!);
 /** Sets a look's skin draw apart from its clothes'. */
 const SKIN_SALT = 0x5bd1e995;
 const BYTE_RANGE = 256;
@@ -41,9 +45,16 @@ export function isPoliceLook(look: number): boolean {
 
 /** `out` as row `row` of `poses` is drawn: her clothes, what shows on her, and her age, which her size follows. */
 export function dressOfRow(poses: Pick<CrowdPoses, "look" | "marks" | "age">, row: number, out: DriverLook): void {
-  dressOfLook(poses.look[row]!, out);
-  out.marks = poses.marks[row]!;
-  out.age = poses.age[row]!;
+  dressOfPerson(poses.look[row]!, poses.marks[row]!, poses.age[row]!, out);
+}
+
+/** `out` as a person of look `look` and `age` years is drawn, with what shows on her: `dressOfLook`, but no child has a moustache and only the old are grey. */
+export function dressOfPerson(look: number, marks: number, age: number, out: DriverLook): void {
+  dressOfLook(look, out);
+  out.marks = marks;
+  out.age = age;
+  if (age < ADULT_AGE) out.mustache = false;
+  if (age < GREY_FROM && GREY_HAIRS.includes(out.hair)) out.hair = HAIRS[(look & LOOK.hashMask) % UNGREYED]!;
 }
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */

@@ -193,6 +193,8 @@ function fakeGame(raceApplied?: number[], playerName = "") {
     meterOf: () => null,
     carEmpty: () => false,
     hearCarEmpty: () => {},
+    carPaint: () => 0,
+    hearCarPaint: () => {},
     /** What `playerLook` answers. */
     look: bareLook(),
     /** Every `wearLook` call, as [car, look]. */

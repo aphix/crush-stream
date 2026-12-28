@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
 import { ATTIRE } from "./civilian-art-constants.ts";
-import { dressOfLook, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
-import { OUTFIT, type DriverLook } from "./driver-look.ts";
+import { dressOfLook, dressOfPerson, isPoliceLook, skinOfLook } from "./civilian-dress.ts";
+import { GREY_HAIRS, OUTFIT, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
 import { FACE } from "./dummy-faces.ts";
 
@@ -60,6 +60,25 @@ describe("given two thousand crowd looks", () => {
     expect(again.person.hair, "hair").toBe(everyone[7]!.person.hair);
     expect(again.person.face, "face").toBe(everyone[7]!.person.face);
     expect(skinOfLook(again.person), "skin").toBe(skinOfLook(everyone[7]!.person));
+  });
+});
+
+describe("given two thousand crowd looks at every age", () => {
+  const at = (look: number, age: number): DriverLook => {
+    const person = blankLook();
+    dressOfPerson(look, 0, age, person);
+    return person;
+  };
+
+  it("when they are dressed, then nobody under 45 is grey and some of the old are, no child has a moustache and some men do, and whoever is not grey keeps the hair her look drew", () => {
+    const grey = (age: number): number => looks.filter((look) => GREY_HAIRS.includes(at(look, age).hair)).length;
+    const moustaches = (age: number): number => looks.filter((look) => at(look, age).mustache).length;
+    expect([0, 15, 30, 44].map(grey).join(), "grey at 0, 15, 30 and 44").toBe("0,0,0,0");
+    expect(grey(70), "grey at 70").toBeGreaterThan(20);
+    expect([0, 12, 17].map(moustaches).join(), "moustaches at 0, 12 and 17").toBe("0,0,0");
+    expect(moustaches(30), "moustaches at 30").toBeGreaterThan(20);
+    const changed = looks.filter((look) => !GREY_HAIRS.includes(at(look, 70).hair) && at(look, 70).hair !== at(look, 5).hair);
+    expect(changed.length, "looks whose colour changes though it is not grey").toBe(0);
   });
 });
 

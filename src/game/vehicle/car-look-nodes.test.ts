@@ -146,6 +146,12 @@ describe("given a car's body paint, patched for the shared highlight cap, primer
     for (const term of ["clearcoatSpecularDirect", "clearcoatSpecularIndirect"]) expect(fragment.includes(`${term} = ( ${term} * `), `${term} is tinted`).toBe(true);
   });
 
+  it("when its shader is written for a panel with no primer of its own (a sedan's boot lid), then no smoothstep is made of literals alone, which Firefox refuses", () => {
+    const steps = litPaint().match(/smoothstep\([^()]*\)/g) ?? [];
+    expect(steps.length, "control: smoothsteps the shader has").toBeGreaterThan(0);
+    expect(steps.filter((step) => /^smoothstep\([-\d.,\s]*\)$/.test(step)).join(), "of literals alone").toBe("");
+  });
+
   it("when its shader is written, then WebGPU hashes with every number WebGL does, so a car's scratches and bare panels' tints lie in the same places", () => {
     const { all, differing } = hashNumbers(compileHooks(paint).fragmentShader, litPaint());
     expect(all.length, "numbers in the GLSL's hashes").toBeGreaterThanOrEqual(4);

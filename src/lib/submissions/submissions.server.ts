@@ -62,9 +62,13 @@ const common = {
 /** A saved clip is base64 text (`encodeSaved`): nothing in it is a path or markup. */
 const CLIP_TEXT = /^[A-Za-z0-9+/]{8,}={0,2}$/;
 
+/** A report's picture is a JPEG's data URL, or the empty one of a canvas with nothing on it. */
+const PICTURE = /^data:(?:image\/jpeg;base64)?,[A-Za-z0-9+/]*={0,2}$/;
+
 const envelopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bench"), ...common, payload: z.record(z.string(), z.unknown()) }),
   z.object({ kind: z.literal("capture"), ...common, payload: z.looseObject({ samples: z.array(z.unknown()).min(1) }) }),
+  z.object({ kind: z.literal("report"), ...common, payload: z.looseObject({ picture: z.string().regex(PICTURE), log: z.array(z.unknown()) }) }),
   z.object({
     kind: z.literal("flag"),
     ...common,

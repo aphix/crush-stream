@@ -1,7 +1,8 @@
-import { CRIME_KIND, DECISION_HZ, EVENT_LEAD_TICKS, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_UTILITY, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_LEAD_TICKS, MOOD_NEED_LEVEL, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_UTILITY, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
 import { shiftIsDue } from "../../ai/civilians/civilian-plan.ts";
 import type { CityState, WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
+import { topNeed } from "../../ai/civilians/needs.ts";
 import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
 import { crimeKindOf, isWanted } from "../../ai/civilians/society-crime.ts";
@@ -33,10 +34,13 @@ function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** The question about her: an order and her mood, in the options' own words. Needle was made for orders to a phone; a name, an age, an hour or what she has heard it takes for numbers to dial. */
-function ideaQuery(sit: Situation): string {
-  const wish = sit.topNeed < 0 || sit.topNeed === NEED.work ? "something to do" : PURPOSE_LABELS[sit.topNeed]!;
-  return `Get me ${wish}. I'm ${sit.feeling}.`;
+/**
+ * The question about her: an order and her mood, in the options' own words. Needle was made for orders to a phone; a name, an age, an hour or what she has heard it takes for numbers to dial.
+ * What presses her most of `needs`, but for her work: whoever is asked about has no shift now, and asked for just "something to do" Needle has nothing to choose by.
+ */
+function ideaQuery(sit: Situation, needs: Float32Array): string {
+  const wish = topNeed(needs, MOOD_NEED_LEVEL, NEED.work);
+  return `Get me ${wish < 0 ? "something to do" : PURPOSE_LABELS[wish]!}. I'm ${sit.feeling}.`;
 }
 
 /** The name Needle calls an option by. */
@@ -78,6 +82,7 @@ export class IdeaAsker {
   /** All she weighs, best first, and what of it Needle may choose from. */
   private weighed: readonly WeighedOption[] = [];
   private options: readonly WeighedOption[] = [];
+  private query = "";
   private readonly sit = new Situation();
   /** Per resident, the decision she was last picked for: nobody is picked twice for one. */
   private readonly pickedFor: Int32Array;
@@ -107,7 +112,8 @@ export class IdeaAsker {
     this.options = options;
     this.weighed = weighed;
     this.asked++;
-    return { query: ideaQuery(this.sit), tools: toolsOf(state, options) };
+    this.query = ideaQuery(this.sit, state.scratchNeeds);
+    return { query: this.query, tools: toolsOf(state, options) };
   }
 
   /** The question that is out gets `text` for an answer after `seconds` (null: none in time); what became of it, for the log. */
@@ -122,7 +128,7 @@ export class IdeaAsker {
       resident,
       decision,
       who: sit.who,
-      query: ideaQuery(sit),
+      query: this.query,
       choices: options.map((option) => optionText(state, option)).join("; "),
       answer: text,
       pick: idea === undefined ? null : optionText(state, idea),

@@ -233,7 +233,7 @@ export const EVENT_KINDS = {
   fight: { about: "a fight broke out", remark: "the fight", brain: [`${REACT}startFight`] },
   alongside: { about: "the other civilian in a push or fight", remark: null, brain: SECOND_PARTY },
   walker: { about: "the player on foot in a push or fight", remark: null, brain: SECOND_PARTY },
-  jaywalk: { about: "the police arrested a jaywalker", remark: "the jaywalker", brain: [`${REACT}applyJaywalk`] },
+  jaywalk: { about: "the police stopped a jaywalker", remark: "the jaywalker", brain: [`${REACT}applyJaywalk`] },
   copDown: { about: "a car knocked a cop down", remark: "the cop knocked down", brain: [] },
   ambulance: { about: "someone down needs an ambulance", remark: "the ambulance", brain: [`${ALARM}callAmbulanceFor`] },
   danger: { about: "a crash or a car heading at someone", remark: "the near miss", brain: [`${ALARM}alarmAt`] },
@@ -318,7 +318,7 @@ export const LOG_EVENTS = {
   fought: { about: "got into a fight", mood: M.angry, stress: 0.15 },
   foughtStranger: { about: "fought a stranger", mood: M.angry, stress: 0.1 },
   foughtWalker: { about: "fought someone on foot", mood: M.angry, stress: 0.15 },
-  jaywalkArrest: { about: "was arrested for jaywalking", mood: M.annoyed, stress: 0.1 },
+  jaywalkWarned: { about: "was told off by the police for jaywalking", mood: M.annoyed, stress: 0.03 },
   sawDanger: { about: "saw trouble outside", mood: M.afraid, stress: 0.05 },
   calledAmbulance: { about: "called an ambulance", mood: M.worried, stress: 0.05 },
   // PersonCore
@@ -398,6 +398,7 @@ export const LOG_EVENTS = {
   cameBack: { about: "came back from the regional jail", mood: M.happy, stress: -0.2 },
   // Hands
   brokeOut: { about: "climbed out of a crashed police car and ran", mood: M.worried, stress: 0.3 },
+  jaywalkFined: { about: "was fined for jaywalking again", mood: M.annoyed, stress: 0.08 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */
@@ -497,7 +498,7 @@ export const SIGNS = {
   glass: { about: "a car window broken by a thief", words: "broken car glass in the gutter", spot: SIGN_SPOT.kerb, hours: 24, by: null, call: SIGN_CALL.none },
   wanted: { about: "the police look for a mugger", words: "a poster on a post: WANTED", spot: SIGN_SPOT.kerb, hours: 48, by: null, call: SIGN_CALL.none },
   witnesses: { about: "the police ask for witnesses", words: "a police board: DID YOU SEE IT?", spot: SIGN_SPOT.kerb, hours: 16, by: null, call: SIGN_CALL.none },
-  crosswalk: { about: "a warning after a jaywalker's arrest", words: "a police board: USE THE CROSSWALK", spot: SIGN_SPOT.kerb, hours: 16, by: null, call: SIGN_CALL.none },
+  crosswalk: { about: "a warning after a jaywalker was stopped", words: "a police board: USE THE CROSSWALK", spot: SIGN_SPOT.kerb, hours: 16, by: null, call: SIGN_CALL.none },
   lostCat: { about: "Jamal's posters for Pepper", words: "a poster on a post: LOST CAT", spot: SIGN_SPOT.kerb, hours: 48, by: null, call: SIGN_CALL.none },
   toolbox: { about: "a car being mended in the street", words: "a toolbox and tyres at the kerb", spot: SIGN_SPOT.kerb, hours: 5, by: null, call: SIGN_CALL.none },
   blinds: { about: "somebody inside who does not want to be seen", words: "the blinds are down", spot: SIGN_SPOT.window, hours: 6, by: null, call: SIGN_CALL.none },

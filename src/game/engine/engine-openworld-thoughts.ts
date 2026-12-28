@@ -10,6 +10,7 @@ import { HEADS_SHOWN, layHeads } from "../hud/head-labels.ts";
 import { hasMind, headOf, mindOf, subjectOf, type HeadHud, type MindHud } from "../hud/mind-readers.ts";
 import { needleOn, needleReport } from "../hud/needle-report.ts";
 import { societyReport, type SocietyHud } from "../hud/society-report.ts";
+import { peopleByName, type PeopleByName } from "../hud/person-names.ts";
 import type { CrowdMinds } from "../present/minds/crowd-minds.ts";
 
 /** People past this (m) from the eye get no label: their words would be bigger than they are. */
@@ -39,6 +40,9 @@ export class OpenWorldThoughts {
   heads: HeadHud[] | null = null;
   mind: MindHud | null = null;
   society: SocietyHud | null = null;
+  people: PeopleByName | null = null;
+  /** The tick `people` is of: names change with births, deaths and weddings. */
+  private peopleTick = -1;
   private readonly ports: ThoughtPorts;
   private headsOn = false;
   private societyOn = false;
@@ -60,6 +64,7 @@ export class OpenWorldThoughts {
 
   /** The HUD's two switches. */
   show(heads: boolean, society: boolean): void {
+    if (!heads && !society) this.dropPeople();
     this.headsOn = heads;
     this.societyOn = society;
     if (!heads) this.dropHeads();
@@ -70,6 +75,18 @@ export class OpenWorldThoughts {
   clear(): void {
     this.dropHeads();
     this.dropSociety();
+    this.dropPeople();
+  }
+
+  private dropPeople(): void {
+    this.people = null;
+    this.peopleTick = -1;
+  }
+
+  private readPeople(state: CityState, tick: number): void {
+    if (tick === this.peopleTick) return;
+    this.peopleTick = tick;
+    this.people = peopleByName(state);
   }
 
   private dropHeads(): void {
@@ -99,6 +116,7 @@ export class OpenWorldThoughts {
     this.sinceHeads = 0;
     const { state, poses } = crowd;
     const tick = tickAt(crowd.crowdSeconds);
+    this.readPeople(state, tick);
     const count = this.findNearest(state, poses, x, z, HEADS_RANGE_M);
     const minds = this.ports.minds();
     this.heads = Array.from(this.near.subarray(0, count), (resident) => headOf(subjectOf(state, poses, resident, tick), minds?.ideaNow(resident) ?? minds?.thoughtNow(resident) ?? null));
@@ -113,6 +131,7 @@ export class OpenWorldThoughts {
     const tick = tickAt(crowd.crowdSeconds);
     if (tick === this.societyTick) return;
     this.societyTick = tick;
+    this.readPeople(crowd.state, tick);
     const minds = this.ports.minds();
     this.society = societyReport(crowd.state, tick, minds === null ? null : needleReport(minds, this.ports.needleStatus()));
   }

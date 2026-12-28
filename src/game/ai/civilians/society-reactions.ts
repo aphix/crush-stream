@@ -23,7 +23,7 @@ import {
   FIGHT_WANTED_TICKS,
   FLAG,
   FLEE_INSIDE_MINUTES,
-  JAYWALK_CUSTODY_TICKS,
+  JAYWALK_STOP_TICKS,
   JOB_AGE,
   MAX_PATH_NODES,
   NEED,
@@ -51,8 +51,9 @@ import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { endFight, finishFight, sendResidentTo, standOutside } from "./civilian-plan.ts";
 import { stayOnArrival } from "./society-hours.ts";
-import { clearCues } from "./society-cues.ts";
-import { freeCell, holdTicks, leaveChildren, letOutAt } from "./society-custody.ts";
+import { clearCues, CUE, setCue, startAct } from "./society-cues.ts";
+import { freeCell, hasLogged, holdTicks, leaveChildren, letOutAt, offenceOf } from "./society-custody.ts";
+import { ACTIVITY } from "./civilian-activity.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
@@ -460,8 +461,8 @@ export function applyKnockWitness(state: CityState, knocked: number, seconds: nu
   if (residentDraws(state.seed, witness, STREAM.fight, tickAt(seconds))() < chance) startFight(state, witness, -1, seconds, tick);
 }
 
-/** Off the street from `seconds` for `ticks`, the leg, seat and fight given up, a line saying why: a bust's or a jaywalk arrest's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
-function takeIntoCustody(state: CityState, resident: number, seconds: number, ticks: number, code: number): void {
+/** Off the street from `seconds` for `ticks`, the leg, seat and fight given up, a line saying what for (`offence`): a bust's custody, held in the police station when the map has one (else at home); let out from its door, they go home. */
+function takeIntoCustody(state: CityState, resident: number, seconds: number, ticks: number, offence: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const struck = tickAt(seconds);
@@ -485,7 +486,7 @@ function takeIntoCustody(state: CityState, resident: number, seconds: number, ti
   ints[base + RESIDENT_INT.flags] |= FLAG.custody;
   keepNeeds(state, resident);
   noteSleep(state, resident, ageOf(state, resident, dayOf(struck, state.startHour)));
-  noteEvent(state, resident, code, was, struck);
+  noteEvent(state, resident, EVENT_CODE.arrested, was + state.index.placeCount * offence, struck);
 }
 
 /** A bust: the wanted (or fighting) resident is taken off the street for as long as `holdTicks` says, then home; crime and fight state clear. Anyone else is left alone (the window the event hid them for still runs: an inline step and the worker must hide the same). */
@@ -495,6 +496,7 @@ export function applyBust(state: CityState, resident: number, seconds: number): 
   const arrestable = (ints[base + RESIDENT_INT.flags]! & FLAG.wanted) !== 0 || ints[base + RESIDENT_INT.fightTick] !== NEVER_TICK;
   if (ints[base + RESIDENT_INT.alive] === 0 || !arrestable || (ints[base + RESIDENT_INT.flags]! & (FLAG.custody | FLAG.hurt)) !== 0) return;
   const ticks = holdTicks(state, resident, ints[base + RESIDENT_INT.crimeKind]!, tickAt(seconds));
+  const offence = offenceOf(state, resident);
   ints[base + RESIDENT_INT.holds]++;
   ints[base + RESIDENT_INT.flags] &= ~FLAG.wanted;
   ints[base + RESIDENT_INT.wantedUntilTick] = 0;
@@ -502,14 +504,37 @@ export function applyBust(state: CityState, resident: number, seconds: number): 
   ints[base + RESIDENT_INT.crimeKind] = CRIME_KIND.none;
   ints[base + RESIDENT_INT.crimePlace] = NO_PLACE;
   ints[base + RESIDENT_INT.crimeVictim] = NO_PLACE;
-  takeIntoCustody(state, resident, seconds, ticks, EVENT_CODE.arrested);
+  takeIntoCustody(state, resident, seconds, ticks, offence);
   leaveChildren(state, resident, tickAt(seconds));
 }
 
-/** A jaywalker the police caught: an hour in custody, annoyed. Not someone hurt, held already, dead, or a named resident keeping their stories. */
-export function applyJaywalk(state: CityState, resident: number, seconds: number): void {
+/** A fine for crossing against the light (coins): half a day's wage. */
+const JAYWALK_FINE = 1;
+
+/**
+ * A jaywalker the police stopped at `seconds`: a word the first time, a fine while her log still has the last one, and her walk is held where they stopped her until he has said his piece (the law draws her there till
+ * the society knows of it). Not someone hurt, held already, dead, or a named resident keeping their stories.
+ */
+export function applyJaywalk(state: CityState, resident: number, seconds: number, tick: number): void {
   if (!isFreePerson(state, resident)) return;
-  takeIntoCustody(state, resident, seconds, JAYWALK_CUSTODY_TICKS, EVENT_CODE.jaywalkArrest);
+  const again = [EVENT_CODE.jaywalkWarned, EVENT_CODE.jaywalkFined].some((code) => hasLogged(state, resident, code, 0));
+  const row = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
+  // What she owes at cards is not the police's: a fine takes only what she has.
+  if (again && state.ints[row]! > 0) state.ints[row] = Math.max(0, state.ints[row]! - JAYWALK_FINE);
+  noteEvent(state, resident, again ? EVENT_CODE.jaywalkFined : EVENT_CODE.jaywalkWarned, intAt(state, resident, RESIDENT_INT.place), tick);
+  if (!isWalking(state, resident, tick) || isInFight(state, resident, tick) || !canCome(state, resident, tick)) return;
+  const struck = tickAt(seconds);
+  const back = ticksBack(state, resident, struck, tick);
+  comesTo(state, resident, back, tick);
+  const { x, z, dirX, dirZ } = state.pose;
+  const until = struck + JAYWALK_STOP_TICKS;
+  holdWalk(state, resident, tick, back, x, z, until);
+  setCue(state, resident, CUE.none, NEVER_TICK);
+  startAct(state, resident, ACTIVITY.talk, tick, until);
+  const base = resident * RESIDENT_INT_STRIDE;
+  state.ints[base + RESIDENT_INT.actX] = Math.round(x * CENTIMETRES_PER_METRE);
+  state.ints[base + RESIDENT_INT.actZ] = Math.round(z * CENTIMETRES_PER_METRE);
+  state.ints[base + RESIDENT_INT.actBearing] = Math.round((detAtan2(dirX, dirZ) / (2 * Math.PI)) * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1);
 }
 
 /** The partner of a busted or knocked out fighter is let go of the fight, and stands where it had her until its time is up. */

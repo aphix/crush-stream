@@ -41,7 +41,8 @@ import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { signLines } from "./feed-signs.ts";
-import { isAway } from "./society-custody.ts";
+import { isAway, offenceText } from "./society-custody.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
@@ -61,7 +62,7 @@ function placeName(state: CityState, place: number): string {
   return state.map.places[place]?.name ?? "nowhere";
 }
 
-/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
+/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid out on the street at a feared door when she is one to be (inside, or for the calm, it is only a corner to go round), the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
 export function moodOf(state: CityState, resident: number, tick: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (flags & FLAG.hurt) return MOOD.hurt;
@@ -69,7 +70,8 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const place = intAt(state, resident, walking ? RESIDENT_INT.fromPlace : RESIDENT_INT.place);
   const code = intAt(state, resident, RESIDENT_INT.moodEvent);
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
-  if (state.fear[state.index.doorNode[place]!]! >= AFRAID_FEAR) return MOOD.afraid;
+  const outside = walking || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose));
+  if (outside && state.fear[state.index.doorNode[place]!]! * traitOf(state, resident, TRAIT.neuroticism) >= AFRAID_FEAR) return MOOD.afraid;
   if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   workOutNeeds(state, resident, tick);
   const top = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
@@ -152,12 +154,13 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.shopRobbed: return `${place()} was robbed`;
     case EVENT_CODE.reportedCrime: return `called the police about trouble outside ${place()}`;
     case EVENT_CODE.fledDanger: return `ran home from trouble outside ${place()}`;
-    case EVENT_CODE.arrested: return `was arrested outside ${place()}`;
+    case EVENT_CODE.arrested: return `was arrested for ${offenceText(Math.floor(subject / state.index.placeCount))} outside ${placeName(state, subject % state.index.placeCount)}`;
     case EVENT_CODE.released: return "was let out of custody";
     case EVENT_CODE.fought: return `got into a fight with ${packedNameText(subject)}`;
     case EVENT_CODE.foughtStranger: return `squared up to a driver outside ${place()}`;
     case EVENT_CODE.foughtWalker: return `turned on someone who shoved them outside ${place()}`;
-    case EVENT_CODE.jaywalkArrest: return "was arrested for crossing against the light";
+    case EVENT_CODE.jaywalkWarned: return "was told off by the police for crossing against the light";
+    case EVENT_CODE.jaywalkFined: return "was fined for crossing against the light again";
     case EVENT_CODE.sawDanger: return `saw trouble outside ${place()}`;
     case EVENT_CODE.calledAmbulance: return `called an ambulance for ${packedNameText(subject)}`;
     case EVENT_CODE.expecting: return `is expecting a baby with ${packedNameText(subject)}`;

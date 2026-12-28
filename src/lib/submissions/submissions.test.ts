@@ -29,7 +29,8 @@ const CLIP_TEXT = "U0NITAAqIAAAAAAAAAAA".repeat(40);
 const BENCH_PAYLOAD = { at: "2026-10-07T10:00:00.000Z", result: { fps: 58.5, build: "3295bad" }, hud: { carCount: 16 } };
 const CAPTURE_PAYLOAD = { version: 1, captureTrace: true, samples: [{ t: 0.25, cars: [{ x: 1 }] }, { t: 0.5, cars: [{ x: 2 }] }] };
 const FLAG_PAYLOAD = { title: "Head-on at the bridge", course: "City", from: "reel", clip: CLIP_TEXT };
-const PAYLOADS: Record<Kind, unknown> = { bench: BENCH_PAYLOAD, capture: CAPTURE_PAYLOAD, flag: FLAG_PAYLOAD };
+const REPORT_PAYLOAD = { address: "#scene=openworld&seed=beef", picture: "data:image/jpeg;base64,/9j/4AAQSkZJRg==", log: [{ at: 1, onFoot: true }, { at: 2, onFoot: false }], city: "AAAA" };
+const PAYLOADS: Record<Kind, unknown> = { bench: BENCH_PAYLOAD, capture: CAPTURE_PAYLOAD, flag: FLAG_PAYLOAD, report: REPORT_PAYLOAD };
 
 function envelope(kind: Kind, over: Record<string, unknown> = {}): Envelope & Record<string, unknown> {
   return {
@@ -209,6 +210,8 @@ describe("given the submissions endpoint on a freshly migrated database", () => 
             expect(member(samples[i], "t"), `sample ${i} t`).toBe(CAPTURE_PAYLOAD.samples[i]?.t);
             expect(member(samples[i], "cars", "0", "x"), `sample ${i} car 0 x`).toBe(CAPTURE_PAYLOAD.samples[i]?.cars[0]?.x);
           }
+        } else if (kind === "report") {
+          for (const [field, value] of Object.entries(REPORT_PAYLOAD)) expect(JSON.stringify(member(got.body.submission, "payload", field)), `payload.${field}`).toBe(JSON.stringify(value));
         } else {
           expect(firstMismatch(keysOf(member(got.body.submission, "payload"), "payload"), Object.keys(FLAG_PAYLOAD).sort()), "payload fields").toBeUndefined();
           expect(member(got.body.submission, "payload", "title"), "payload.title").toBe(FLAG_PAYLOAD.title);
@@ -283,7 +286,9 @@ describe("given the submissions endpoint refusing what it must refuse", () => {
   const refusedCases = [
     { it: "the body is not JSON", body: "{not json", status: 400 },
     { it: "the body is a JSON array", body: "[]", status: 400 },
-    { it: "the kind is not one of bench, capture, flag", body: envelope("bench", { kind: "../../etc" }), status: 400 },
+    { it: "a report's picture is no picture", body: envelope("report", { payload: { ...REPORT_PAYLOAD, picture: "https://example.org/x.jpg" } }), status: 400 },
+    { it: "a report has no log", body: envelope("report", { payload: { ...REPORT_PAYLOAD, log: undefined } }), status: 400 },
+    { it: "the kind is not one of bench, capture, flag, report", body: envelope("bench", { kind: "../../etc" }), status: 400 },
     { it: "the build sha holds a path", body: envelope("bench", { sha: "../../x" }), status: 400 },
     { it: "the build sha is empty", body: envelope("bench", { sha: "" }), status: 400 },
     { it: "the user agent is missing", body: envelope("bench", { ua: undefined }), status: 400 },

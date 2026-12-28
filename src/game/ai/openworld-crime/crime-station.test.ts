@@ -78,15 +78,19 @@ describe("an arrest on a map with a police station", () => {
     expect(cops.mode[table.holder[0]!], "hers leads her").toBe(COP_MODE.escort);
   });
 
-  it("when a cop stops a jaywalker, then the jaywalk arrest is raised at the door too, not a bust", () => {
+  it("when a cop stops a jaywalker, then he says his piece where she is and nobody is led to the station", () => {
     const run = harness([40, 0, 0], { station: true });
     run.offences.x[WALKER] = CROSSING_X;
     run.signals.against = true;
-    runFor(run, ESCORT_SECONDS + 4);
-    expect(run.jaywalks, "raised while she is still walked").toHaveLength(0);
-    runUntil(run, 2 * walkSeconds(CROSSING_X), () => run.jaywalks.length > 0);
-    expect(run.jaywalks.map((arrest) => arrest.resident).join(","), "the jaywalker").toBe(String(WALKER));
-    expect(run.jaywalks[0]!.seconds, "after the walk's time").toBeGreaterThan(walkSeconds(CROSSING_X));
+    runUntil(run, ESCORT_SECONDS + 4, () => run.jaywalks.length > 0);
+    expect(run.jaywalks.map((stop) => stop.resident).join(","), "the jaywalker").toBe(String(WALKER));
+    const { table } = run.scene.foot;
+    let led = 0;
+    runUntil(run, 2 * walkSeconds(CROSSING_X), () => {
+      if (table.mode[0] === SUBJECT_MODE.escorted) led++;
+      return false;
+    });
+    expect(led, "steps she was led away").toBe(0);
     expect(run.busts, "no bust").toHaveLength(0);
   });
 });
@@ -260,12 +264,17 @@ describe("given an arrest and how far it is to the police station", () => {
 
   // mutation: sed -i 's/    if (best < 0) best = this.begin(PATROL_MODE.called, x, z, seconds);/    if (best < 0) return -1;/' src/game/ai/openworld-crime/patrol-cars.ts
   it("when it is far and every police car is away, then the two wait where she was cuffed, a car comes from the station without its siren, and they ride", () => {
-    const run = harness([40, 0, 0], { station: true, withCars: true });
+    const run = harness([CAR_CRIME_X, 0, 0], { station: true, withCars: true });
     const street = streetOf(run);
     street.leaseAt = { x: STATION_X, z: -20, yaw: 0 };
-    run.offences.x[WALKER] = CROSSING_X;
-    run.signals.against = true;
+    // None could be sent to the scene; one is back by the time she is cuffed.
+    street.pool = 0;
+    run.offences.x[CRIMINAL] = CAR_CRIME_X;
+    run.offences.commitCrime(CRIMINAL);
     const { table } = run.scene.foot;
+    runUntil(run, 40, () => table.mode[0] === SUBJECT_MODE.gripped);
+    expect(street.leases, "control: cars sent to the scene").toBe(0);
+    street.pool = Infinity;
     runUntil(run, 40, () => table.mode[0] === SUBJECT_MODE.escorted);
     const waitX = footX(run, table.holder[0]!);
     runFor(run, 3);
@@ -273,8 +282,8 @@ describe("given an arrest and how far it is to the police station", () => {
     expect(street.sirens[0], "its siren").toBe(false);
     expect(hypot2(street.snaps[0]!.vx, street.snaps[0]!.vz), "still on its way (m/s)").toBeGreaterThan(0);
     expect(footX(run, table.holder[0]!), "they wait").toBeCloseTo(waitX, 1);
-    runUntil(run, walkSeconds(CROSSING_X), () => run.jaywalks.length > 0);
-    expect(run.jaywalks.map((arrest) => arrest.resident).join(), "at the station before a walk would be").toBe(String(WALKER));
+    runUntil(run, walkSeconds(CAR_CRIME_X), () => run.busts.length > 0);
+    expect(run.busts.map((arrest) => arrest.resident).join(), "at the station before a walk would be").toBe(String(CRIMINAL));
     expect(run.rodes, "by car").toHaveLength(1);
   });
 });

@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { Arrests } from "./arrests.ts";
 import { CASE_KIND, type CaseTable, INDOORS, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
+import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, JAYWALK_STOP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FightRules } from "./fight-rules.ts";
 import type { Flight } from "./flight.ts";
@@ -26,6 +26,8 @@ interface SuspectHooks {
   chased(caseIndex: number, seen: boolean): boolean;
   /** She put cop `cop` down, along (dirX, dirZ). */
   copBeaten(cop: number, dirX: number, dirZ: number): void;
+  /** A cop has stopped the jaywalker in `slot`, who stands there for what he has to say. */
+  stopped(slot: number): void;
   /** The suspect of subject slot `slot` walks on; is gone from the street, the cops with nothing to follow. */
   letGo(slot: number): void;
   lose(slot: number): void;
@@ -117,16 +119,21 @@ export class Suspects {
     const nerve = table.nerve[slot]!;
     const seconds = this.hooks.seconds();
     if (table.mode[slot] === SUBJECT_MODE.atLarge || table.mode[slot] === SUBJECT_MODE.seizing) this.placeAtSpot(slot);
-    if (table.kind[caseIndex] === CASE_KIND.jaywalk) table.kind[caseIndex] = CASE_KIND.crime;
+    this.wantForMore(caseIndex);
     table.will[slot] = WILL.runs;
     table.mode[slot] = SUBJECT_MODE.fleeing;
     table.since[slot] = seconds;
     table.seenAt[slot] = seconds;
-    table.ranAt[caseIndex] = seconds;
     table.fleeSpeed[slot] = runPaceOf(nerve);
     // One out of a wrecked police car is told as that, not as running too: her feed would bury it.
     if (table.brokeOut[slot] === 0) this.hooks.ran(table.resident[slot]!);
     this.flight.plan(caseIndex, slot, seconds);
+  }
+
+  /** Whoever runs from the police or fights them is wanted for that from here on, whatever she was stopped for: the society knows of it some seconds later. */
+  private wantForMore(caseIndex: number): void {
+    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk) this.table.kind[caseIndex] = CASE_KIND.crime;
+    this.table.ranAt[caseIndex] = this.hooks.seconds();
   }
 
   /** How many cops of case `caseIndex` stand within `NEAR_COPS_REACH` m of (x, z). */
@@ -150,7 +157,9 @@ export class Suspects {
     const { table, cops } = this;
     const kind = table.kind[caseIndex]!;
     if (kind === CASE_KIND.fight) return;
-    if (kind === CASE_KIND.jaywalk && (this.hooks.seconds() - table.since[slot]! > JAYWALK_GIVE_UP_SECONDS || !this.source.onStreet(table.resident[slot]!, this.walk))) {
+    const jaywalks = kind === CASE_KIND.jaywalk;
+    const seconds = this.hooks.seconds();
+    if (jaywalks && (seconds - table.since[slot]! > JAYWALK_GIVE_UP_SECONDS || !this.source.onStreet(table.resident[slot]!, this.walk) || !this.source.walksOn(table.resident[slot]!, seconds))) {
       this.hooks.letGo(slot);
       return;
     }
@@ -159,15 +168,17 @@ export class Suspects {
     const gap = cops.nearestGap;
     if (gap > BUST_REACH && !((kind === CASE_KIND.crime || gap <= HAIL_REACH) && this.hooks.seen(caseIndex, table.spotX[slot]!, table.spotZ[slot]!))) return;
     const will = this.willOf(caseIndex, slot);
-    if (gap <= BUST_REACH && will !== WILL.fights) {
+    const inReach = gap <= BUST_REACH;
+    if (inReach && will !== WILL.fights && !jaywalks) {
       this.placeAtSpot(slot);
       this.grip(slot, cop);
-    } else if (will === WILL.runs) this.startFlee(caseIndex, slot);
+    } else if (will === WILL.runs && !inReach) this.startFlee(caseIndex, slot);
     else if (will === WILL.fights) {
-      if (gap <= BUST_REACH) this.startFight(slot);
+      if (inReach) this.startFight(caseIndex, slot);
     } else if (gap <= HAIL_REACH) {
       this.placeAtSpot(slot);
-      this.stand(slot, will === WILL.talksBack ? SUBJECT_MODE.arguing : SUBJECT_MODE.surrendered);
+      this.stand(slot, jaywalks || will === WILL.talksBack ? SUBJECT_MODE.arguing : SUBJECT_MODE.surrendered);
+      if (jaywalks) this.hooks.stopped(slot);
     }
   }
 
@@ -185,6 +196,12 @@ export class Suspects {
     const seconds = this.hooks.seconds();
     const walker = FOOT_COP_COUNT + slot;
     const cop = this.nearestCop(caseIndex, slot);
+    if (table.kind[caseIndex] === CASE_KIND.jaywalk) {
+      if (cop >= 0) walkers.face(walker, walkers.x[cop]!, walkers.z[cop]!);
+      // He has said his piece, and she goes on her way.
+      if (seconds - table.since[slot]! >= JAYWALK_STOP_SECONDS) table.free(slot);
+      return;
+    }
     if (cop < 0 || cops.nearestGap > HAIL_REACH || !this.hooks.seen(caseIndex, walkers.x[walker]!, walkers.z[walker]!)) {
       if (seconds - table.seenAt[slot]! > LONE_SECONDS) this.startFlee(caseIndex, slot);
       return;
@@ -196,7 +213,8 @@ export class Suspects {
     else if (seconds - table.since[slot]! >= TALK_SECONDS) this.stand(slot, SUBJECT_MODE.surrendered);
   }
 
-  private startFight(slot: number): void {
+  private startFight(caseIndex: number, slot: number): void {
+    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk) this.wantForMore(caseIndex);
     this.placeAtSpot(slot);
     this.stand(slot, SUBJECT_MODE.fighting);
     this.hooks.resisted(this.table.resident[slot]!);
@@ -337,7 +355,7 @@ export class Suspects {
     const { table } = this;
     const cop = this.cops.nearestOfCase(table, caseIndex, table.spotX[slot]!, table.spotZ[slot]!);
     if (cop < 0 || this.cops.nearestGap > BUST_REACH) return;
-    if (table.will[slot] === WILL.fights) this.startFight(slot);
+    if (table.will[slot] === WILL.fights) this.startFight(caseIndex, slot);
     else {
       this.placeAtSpot(slot);
       this.grip(slot, cop);

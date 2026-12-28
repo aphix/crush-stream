@@ -146,6 +146,17 @@ export class FixtureOffences {
     return this.present[resident] === 1;
   }
 
+  /** 1 for a child. */
+  readonly young = new Uint8Array(RESIDENTS);
+
+  isGrownUp(resident: number): boolean {
+    return this.young[resident] === 0;
+  }
+
+  walksOn(): boolean {
+    return true;
+  }
+
   knocked(resident: number): boolean {
     return this.hurt[resident] === 1;
   }

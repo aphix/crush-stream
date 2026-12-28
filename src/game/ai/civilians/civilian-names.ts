@@ -1,3 +1,4 @@
+import { hash01 } from "../../kernel/scalar.ts";
 import type { PlaceKind } from "../../world/openworld/walk-graph.ts";
 import { CAST, type CastMember } from "./civilian-cast.ts";
 import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
@@ -41,6 +42,12 @@ export function fullNameText(gender: number, firstName: number, familyName: numb
   const first = firstNameText(gender, firstName);
   if (familyName === NAME_NONE) return first;
   return `${first} ${(familyName >= CAST_NAME_BASE ? CAST[familyName - CAST_NAME_BASE]?.family : FAMILY_NAMES[familyName]) ?? ""}`;
+}
+
+/** The name of foot cop `cop` of the city of seed `seed`, a woman's or a man's as he or she is drawn: the same on every machine. */
+export function officerName(seed: number, cop: number, woman: boolean): string {
+  const first = woman ? FEMALE_NAMES : MALE_NAMES;
+  return `${first[Math.floor(hash01(seed, cop) * first.length)]!} ${FAMILY_NAMES[Math.floor(hash01(seed + 1, cop) * FAMILY_NAMES.length)]!}`;
 }
 
 export function packedNameText(packed: number): string {

@@ -8,6 +8,7 @@ import { HIT_PARTS } from "../vehicle/car-core.ts";
 import { blankStrike } from "../scenes/figure-strike.ts";
 import { blankEjection } from "../vehicle/ejection.ts";
 import { GUARD_DOWN, SQUAD_ALARM, SQUAD_DOWN, SQUAD_SHOT, SQUAD_TARGET, squadStateLength } from "../scenes/lawn-guard.ts";
+import { base64Of } from "../kernel/base64.ts";
 import { readCourseKey } from "./course-key.ts";
 import { deflate, inflate } from "./deflate.ts";
 import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapshot, Reader, writeEjection, Writer, type NetLayout } from "./codec.ts";
@@ -1147,9 +1148,7 @@ export async function encodeSaved(c: HighlightClip): Promise<string> {
   out.u32(simFingerprint());
   out.bytes.set(body, out.off);
   out.off += body.length;
-  let s = "";
-  for (const b of out.done()) s += String.fromCharCode(b);
-  return btoa(s);
+  return base64Of(out.done());
 }
 
 /** A saved clip's 11-byte header against this build: "version" (another clip or keyframe layout, or another sim build), "corrupt" (not a clip), null (this build's). */

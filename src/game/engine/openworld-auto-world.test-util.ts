@@ -76,6 +76,7 @@ export function sceneOf(parts: SceneParts): AutoScene {
   const world: AutoWorld = {
     crowd: () => crowd,
     cops: () => (foot.length === 0 ? null : cops),
+    suspectOf: () => null,
     residentAt: (carIndex) => driverOf.get(carIndex) ?? -1,
     cars: () => cars,
     ambulanceCar: () => ambulance,

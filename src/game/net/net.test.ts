@@ -120,7 +120,7 @@ describe("given a two-car network snapshot with every field filled in", () => {
     for (let c = 0; c < 2; c++) {
       const f = s.cars[c]!;
       // Car 0 a falling fake, car 1 vaporized with its sirens on: each flag must come back on its own car only.
-      Object.assign(f, { x: 12.345 + c, y: 0.0123, z: -40.5, yaw: 3.1, pitch: -0.12, roll: 0.4, vx: 17.3, vy: -1.2, vz: -0.07, wy: 2.345, crashed: true, wreck: c === 0, falling: c === 0, vaporized: c === 1, sirens: c === 1, marked: c === 1, empty: c === 0, style: 4 + c, cls: VEHICLE_CLASS_IDS.length - 1 - c, meter: c === 0 ? 0.4 : -1, spin: c === 0 ? 12.37 : 0 });
+      Object.assign(f, { x: 12.345 + c, y: 0.0123, z: -40.5, yaw: 3.1, pitch: -0.12, roll: 0.4, vx: 17.3, vy: -1.2, vz: -0.07, wy: 2.345, crashed: true, wreck: c === 0, falling: c === 0, vaporized: c === 1, sirens: c === 1, marked: c === 1, empty: c === 0, paint: 7 + c, style: 4 + c, cls: VEHICLE_CLASS_IDS.length - 1 - c, meter: c === 0 ? 0.4 : -1, spin: c === 0 ? 12.37 : 0 });
       const d = f.deform;
       for (let i = 0; i < d.local.length; i++) d.local[i] = Math.sin(i * 1.7) * 2.2;
       for (let i = 0; i < d.skinPos.length; i++) d.skinPos[i] = Math.cos(i * 0.9) * 2.1;
@@ -172,6 +172,7 @@ describe("given a two-car network snapshot with every field filled in", () => {
       expect(b.sirens).toBe(c === 1);
       expect(b.marked).toBe(c === 1);
       expect(b.empty, "nobody in it").toBe(c === 0);
+      expect(b.paint, "the paint its host stood it in").toBe(a.paint);
       if (c === 0) expect(Math.abs(b.meter - 0.4), `meter ${b.meter}`).toBeLessThanOrEqual(0.5 / 254);
       else expect(b.meter, "a car with no nitrous reads back as none").toBe(-1);
       expect(Math.abs(b.spin - a.spin), `spin ${b.spin}`).toBeLessThanOrEqual(0.125 + 1e-9);
@@ -199,8 +200,8 @@ describe("given a two-car network snapshot with every field filled in", () => {
       for (let k = 0; k < 3; k++) expect(b.parts.wheels[i * 7 + k]).toBe(Math.fround(a.parts.wheels[i * 7 + k]!));
       for (let k = 3; k < 7; k++) expect(Math.abs(b.parts.wheels[i * 7 + k]! - a.parts.wheels[i * 7 + k]!)).toBeLessThanOrEqual(Q.quat);
     }
-    // 17-byte header, 30-byte poses (body, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
-    expect(w.off).toBe(17 + 30 + (688 + 20 * 2) + 30);
+    // 17-byte header, 31-byte poses (body, paint, meter, spin, pose), a 688-byte wreck (its impact block is 12 numbers of 2 bytes, its load crush 10, its paint's stroke count 1) with 20 more per loose wheel (2): a loose part's pose is not sent.
+    expect(w.off).toBe(17 + 31 + (688 + 20 * 2) + 31);
   });
 });
 

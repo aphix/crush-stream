@@ -3,7 +3,7 @@ import { Check, Copy, X } from "lucide-react";
 import { copyText } from "@/lib/clipboard";
 import { dismissStatus, getStatus, subscribeStatus, type Status } from "@/lib/submissions/status";
 
-const WHAT = { bench: "Benchmark", capture: "Capture", flag: "Flagged clip" } as const;
+const WHAT = { bench: "Benchmark", capture: "Capture", flag: "Flagged clip", report: "Report" } as const;
 
 /**
  * The last submission's outcome over the game (whatever started it): the receipt id to keep, with a copy button, or why

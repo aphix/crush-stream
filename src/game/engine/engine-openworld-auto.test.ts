@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { launch, pooledCar } from "../contact/crash-scenarios.test-util.ts";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../ai/civilians/civilian-constants.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
 import { newCrowd, stepUntilShown } from "../ai/civilians/civilian-crowd.test-util.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
@@ -10,7 +11,7 @@ import { civilianLine, historyLines } from "../ai/civilians/civilian-mood.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import { activityLine } from "../ai/civilians/civilian-activity.ts";
 import { AMBULANCE } from "../ai/openworld-traffic/ambulance.ts";
-import type { AutoWorld } from "../ai/openworld-auto/auto-scan.ts";
+import { type AutoWorld, newAutoPose } from "../ai/openworld-auto/auto-scan.ts";
 import { AutoFollowCam } from "../present/openworld-auto-cam.ts";
 import { inside } from "../present/sight-scratch.test-util.ts";
 import { occluder, type Sight } from "../present/spectate-cam.ts";
@@ -47,6 +48,7 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
   const world: AutoWorld = {
     crowd: () => crowd,
     cops: () => null,
+    suspectOf: () => null,
     residentAt: (carIndex) => fleet.resident.get(carIndex) ?? -1,
     cars: () => fleet.cars,
     ambulanceCar: () => fleet.ambulance.car,
@@ -90,6 +92,31 @@ describe("given the Auto camera over a crowd that is out on the fixture map", ()
     expect(out.length, "civilians out").toBeGreaterThan(3);
     expect(auto.subject?.kind, "the kind of subject").toBe(SUBJECT.civilian);
     expect(auto.subject?.id, "the subject: the one fighting").toBe(fighter);
+  });
+});
+
+describe("given a name clicked in the panels", () => {
+  // mutation: sed -i 's/ || (id === this.picked \&\& this.isAlive(crowd, id))//' src/game/ai/openworld-auto/auto-scan.ts
+  it("when she goes where nobody is drawn, then the camera stays with her at the front of the place she is in, and leaves only once she is no more", () => {
+    const crowd = morning();
+    const { state, poses } = crowd;
+    const she = shownResidents(crowd).at(-1)!;
+    const auto = autoOver(crowd);
+    auto.step(FRAME_S);
+    auto.watch(she);
+    auto.step(FRAME_S);
+    expect(auto.subject?.id, "the one picked").toBe(she);
+    poses.shown[she] = 0;
+    for (let seconds = 0; seconds < 60; seconds += FRAME_S) auto.step(FRAME_S);
+    expect(auto.subject?.kind, "still a person").toBe(SUBJECT.civilian);
+    expect(auto.subject?.id, "still her, a minute later").toBe(she);
+    const out = newAutoPose();
+    expect(auto["scan"].poseOf(SUBJECT.civilian, she, out), "the camera has somewhere to stand").toBe(true);
+    const place = state.map.places[state.ints[she * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!]!;
+    expect(Math.sqrt((out.x - place.x) ** 2 + (out.z - place.z) ** 2), "metres from the middle of the place she is in").toBeLessThan(place.depth);
+    state.ints[she * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
+    auto.step(FRAME_S);
+    expect(auto.subject?.id === she && auto.subject.kind === SUBJECT.civilian, "still on one who is no more").toBe(false);
   });
 });
 

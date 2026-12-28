@@ -51,6 +51,8 @@ export type LevelHud = { label: string; level: number };
 
 /** One person's whole mind, as the debug panel shows it: the rules' side, and Needle's beside it. */
 export type MindHud = {
+  /** Whose mind it is. */
+  id: number;
   title: string;
   levels: LevelHud[];
   facts: { label: string; text: string }[];
@@ -197,7 +199,7 @@ function tiesNear({ state, poses, resident }: Subject, ties: readonly Tie[]): st
     if (other === resident || poses.shown[other] === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person) continue;
     if ((poses.x[other]! - poses.x[resident]!) ** 2 + (poses.z[other]! - poses.z[resident]!) ** 2 > NEAR_M * NEAR_M) continue;
     const tie = ties.find((candidate) => candidate.holds(state, resident, other));
-    if (tie !== undefined) near.push(`${residentFirstName(state, other)} (${tie.word})`);
+    if (tie !== undefined) near.push(`${residentNameText(state, other)} (${tie.word})`);
   }
   return near.length === 0 ? "nobody" : near.join(", ");
 }
@@ -281,6 +283,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
   const purpose = purposeNow(state, resident);
   const taken = options.findIndex((option) => option.purpose === purpose && option.place === place);
   return {
+    id: resident,
     title: `${residentNameText(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`,
     levels: LEVELS.map(({ label, read }) => ({ label, level: Math.round(read(subject) * 100) / 100 })),
     facts: FACTS.flatMap(({ label, read }) => {

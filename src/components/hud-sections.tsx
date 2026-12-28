@@ -2,6 +2,7 @@ import { memo, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   Braces,
+  Bug,
   ChevronDown,
   CircleDashed,
   ClipboardCopy,
@@ -524,6 +525,11 @@ async function captureParcel(engine: CrashEngine | null): Promise<Parcel> {
   return engine?.submitCapture() ?? "there is no capture data to send";
 }
 
+/** What is on screen and how it came to it, for the quick report. */
+async function reportParcel(engine: CrashEngine | null): Promise<Parcel> {
+  return (await engine?.quickReport()) ?? "the game is not running";
+}
+
 function DebugSection({ state, engine }: HudProps) {
   const [copied, setCopied] = useState(false);
   return (
@@ -574,6 +580,16 @@ function DebugSection({ state, engine }: HudProps) {
         >
           <ClipboardCopy />
           {copied ? "Copied" : `JSON ${state.traceSamples}`}
+        </Button>
+        <Button
+          onClick={() => void sendSubmission("report", () => reportParcel(engine.current))}
+          variant="secondary"
+          aria-label="Send a quick report"
+          title="Send the picture on screen, the last minute and a half and the city as it stands to the developer; you get a receipt id"
+          className="h-11 justify-start gap-1.5 px-1.5 text-xs pointer-fine:h-8"
+        >
+          <Bug />
+          Report
         </Button>
         {captureSubmitShown(state) ? (
           <Button

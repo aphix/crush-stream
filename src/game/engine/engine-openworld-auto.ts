@@ -89,12 +89,25 @@ export class OpenWorldAuto {
     this.ringAge = Infinity;
     this.manualHold = MANUAL_HOLD_SECONDS;
     this.scan.peersWatched = false;
+    this.scan.picked = NO_SUBJECT;
   }
 
   /** The player picked his subject with Auto off: it is kept until he picks another or it goes, Auto making no cuts of its own; other players' cars are in the walk, first, so a room still watches its players. */
   pin(): void {
     this.manualHold = Infinity;
     this.scan.peersWatched = true;
+  }
+
+  /** The camera goes to resident `resident` and stays with her, wherever she goes (`OpenWorldScan.picked`), until the player picks another. */
+  watch(resident: number): void {
+    this.pin();
+    this.scan.picked = resident;
+    this.director.follow(SUBJECT.civilian, resident, this.manualHold);
+  }
+
+  /** Whether the subject on screen was picked by name (`watch`). */
+  get watching(): boolean {
+    return this.scan.picked !== NO_SUBJECT;
   }
 
   /** Whether the subject on screen was picked with Auto off (`pin`). */
@@ -166,6 +179,7 @@ export class OpenWorldAuto {
       const id = this.ring.id[this.ringAt]!;
       if (kind === this.director.kind && id === this.director.id) continue;
       if (!this.scan.watchable(kind, id)) continue;
+      this.scan.picked = NO_SUBJECT;
       this.director.follow(kind, id, this.manualHold);
       this.ringAge = 0;
       return true;

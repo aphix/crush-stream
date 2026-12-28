@@ -6,6 +6,7 @@ import { dressOfLook, dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { ChaseHud, FootHud } from "../hud/hud-store.ts";
+import { hasMind } from "../hud/mind-readers.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { COMPANY_LINE, companyOf, LIMP, type Nerve, nerveOf } from "../ai/civilians/driver-nerve.ts";
 import { copDriver } from "../vehicle/ejection.ts";
@@ -944,6 +945,11 @@ export class OpenWorldDirector {
     return this.autoWanted && this.auto?.pinned === true;
   }
 
+  /** The camera is on somebody the player picked by name: he may stand in the street himself meanwhile. */
+  get watching(): boolean {
+    return this.autoWanted && this.auto?.watching === true;
+  }
+
   setAuto(on: boolean): void {
     if (on === this.autoWanted) return;
     if (on) this.auto?.begin();
@@ -970,6 +976,14 @@ export class OpenWorldDirector {
     if (this.auto.cycle(dir, this.ray.eyeX, this.ray.eyeZ)) return true;
     if (pinning) this.setAuto(false);
     return false;
+  }
+
+  /** A name clicked in the panels: the camera goes to resident `resident` and stays with her, held as a pick with Q / E is; false when she is no more. */
+  watchPerson(resident: number): boolean {
+    if (this.auto === null || this.crowd === null || !hasMind(this.crowd.state, resident)) return false;
+    this.setAuto(true);
+    this.auto.watch(resident);
+    return true;
   }
 
   /** What the look-at panel shows, null when the eye rests on nothing. */
@@ -2009,6 +2023,7 @@ export class OpenWorldDirector {
       {
         crowd: () => this.crowd,
         cops: () => this.law?.copPoses ?? null,
+        suspectOf: (cop) => this.law?.suspectOf(cop) ?? null,
         residentAt: (carIndex) => this.traffic?.residentOf(carIndex) ?? -1,
         cars: () => this.ports.cars(),
         ambulanceCar: () => this.ambulanceCar(),
