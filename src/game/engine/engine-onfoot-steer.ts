@@ -102,9 +102,14 @@ export class OnFootSteer {
 
   /** Whether the walk controls are pushed, on foot in the open world. */
   wantsToWalk(): boolean {
-    const { keys, pad, touch } = this.host;
-    const intent = readWalkIntent(keys, pad, touch, this.intent, true);
+    const intent = this.pushed();
     return hypot2(intent.forward, intent.strafe) >= WALK_STOP;
+  }
+
+  /** The walk controls as they are pushed: on a ladder ahead is up. */
+  pushed(): WalkIntent {
+    const { keys, pad, touch } = this.host;
+    return readWalkIntent(keys, pad, touch, this.intent, true);
   }
 
   /** The speed (m/s) a push of `reach` (0 to 1) asks for: Boost sprints, the walk control holds a walk, else the push walks from a creep up to a run along the reader's curve. */

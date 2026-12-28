@@ -108,6 +108,7 @@ export const PREFAB_IDS = [
   PREFAB.assetCrossSolid,
   PREFAB.invisibleWall,
   PREFAB.buildingShell,
+  PREFAB.roofSlab,
   PREFAB.bench,
   PREFAB.bikeRack,
   PREFAB.litterBin,
@@ -780,6 +781,8 @@ export const PREFABS: Record<PrefabId, PrefabSpec> = {
   // The drawn building of an enterable lot: no collider of its own, its walls are placed apart; it keeps a building's clearance from the roads.
   [PREFAB.buildingShell]: { body: "none", collider: [], foot: hypot2(6, 6), size: [12, 14, 12], mass: 0, material: MAT.BUILDING_WALL },
   [PREFAB.invisibleWall]: { body: "solid", collider: [{ kind: "box", hx: 0.5, hz: 0.5, y1: 1 }], foot: Math.SQRT1_2, size: [1, 1, 1], mass: 0, material: MAT.JERSEY_CONCRETE },
+  // The top 8 % of a building's height: over the ceiling of its topmost room, so nobody inside meets it.
+  [PREFAB.roofSlab]: { body: "solid", collider: [{ kind: "box", hx: 0.5, hz: 0.5, y0: 0.92, y1: 1 }], foot: Math.SQRT1_2, size: [1, 1, 1], mass: 0, material: MAT.BUILDING_ROOF },
   // The acorn lamp: plinth, post, collar, globe and cap, each a circle of its own.
   [PREFAB.acornLamp]: { body: "solid", collider: acornPlan(), foot: ACORN_LAMP.globeRadius, size: [2 * ACORN_LAMP.globeRadius, ACORN_LAMP.height, 2 * ACORN_LAMP.globeRadius], mass: 0, material: MAT.LAMP_POLE },
   [PREFAB.bench]: knockSpec(STREET_KIT.bench, MAT.BENCH_MAPLE, benchPlan(), 0.8, KNOCKABLE.bench),

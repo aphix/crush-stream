@@ -281,6 +281,10 @@ export function takeSeat(state: CityState, resident: number, place: number, purp
   if (dwellMinutes < SEAT_MIN_DWELL_MINUTES) return;
   const venue = state.venues.venueOf[place]!;
   const lead = state.ints[base + RESIDENT_INT.groupLead]!;
+  if (state.map.places[place]!.onRowhomeRoof === true) {
+    claimSeat(state, resident, place, false);
+    return;
+  }
   if (isSeatedVenue(venue) && ((lead !== NO_PLACE && claimTable(state, resident, place, lead)) || claimSeat(state, resident, place, false))) return;
   if (!isCounterVenue(venue) || state.venues.standCount[place] === 0 || claimStand(state, resident, place, false)) return;
   // Every seat, standing spot and spot of standing room is taken: she walks in, buys and goes, never in the room unseen.

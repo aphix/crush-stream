@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
+import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** The fleet's crash loop seed that stops car 0 with its driver in and room at its door (the fleet on-foot rows' `LOOP_DRIVER_IN_SEED`). */
@@ -97,7 +98,11 @@ describe("given the real engine in the fleet, its player at the wheel of car 0",
     const walker = rig.walker();
     expect(secondsUntil(["KeyW"], () => walker.loco.speed >= 0.98 * RUN_SPEED, 1), "to a run").toBeLessThanOrEqual(RUN_WITHIN_S);
     rig.run(1);
-    expect(secondsUntil(["KeyW", "Space"], () => walker.loco.speed >= 0.98 * WALK_SPEED, 1), "to a walk").toBeLessThanOrEqual(WALK_WITHIN_S);
+    // The touch strip's E-brake is the walk control on foot, as the left stick's click is a pad's.
+    rig.engine.touch.held = 1 << PAD_BUTTON.west;
+    expect(secondsUntil(["KeyW"], () => walker.loco.speed >= 0.98 * WALK_SPEED, 1), "to a walk").toBeLessThanOrEqual(WALK_WITHIN_S);
+    expect(walker.command, "no faster than a walk (m/s)").toBe(WALK_SPEED);
+    rig.engine.touch.held = 0;
     rig.run(1);
   });
 

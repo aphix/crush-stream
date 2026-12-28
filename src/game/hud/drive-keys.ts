@@ -3,10 +3,10 @@ import { PAD_BUTTON, padButtonName, type PadFamily } from "../vehicle/gamepad.ts
 const WEAPON_KEYS_HINT = ["1 Fists", "2 Pistol", "3 Shotgun", "4 Rifle", "0 Hook"] as const;
 
 /** The shoulder, trigger and View buttons as each pad family names them (the face buttons come from `padButtonName`); a generic pad is named as the standard mapping's Xbox layout. */
-const XBOX_PARTS = { lb: "LB", lt: "LT", rt: "RT", view: "View" };
-const PAD_PARTS: Record<PadFamily, { lb: string; lt: string; rt: string; view: string }> = {
+const XBOX_PARTS = { lb: "LB", rb: "RB", lt: "LT", rt: "RT", view: "View" };
+const PAD_PARTS: Record<PadFamily, { lb: string; rb: string; lt: string; rt: string; view: string }> = {
   xbox: XBOX_PARTS,
-  playstation: { lb: "L1", lt: "L2", rt: "R2", view: "Create" },
+  playstation: { lb: "L1", rb: "R1", lt: "L2", rt: "R2", view: "Create" },
   generic: XBOX_PARTS,
 };
 
@@ -20,8 +20,8 @@ export function footKeys(pad: PadFamily | null, prompt: string | null, arms: { s
   const sprint = pad === null ? "" : padButtonName(pad, PAD_BUTTON.south);
   const getIn = pad === null ? "" : padButtonName(pad, PAD_BUTTON.north);
   const parts = names
-    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, "left stick click walk slowly", "right stick look", `${names.view} camera`, `${getIn} get in at your car's driver door`]
-    : ["W/A/S/D walk", "Shift run", "Space walk slowly", "drag look", "; mouse look", "V camera", `${arms === null ? "Enter" : "F"} get in at your car's driver door`];
+    ? ["left stick walk", arms === null ? `${sprint} or ${names.rt} run` : `${sprint} run`, `${names.rb} jump, vault, climb`, "left stick click walk slowly", "right stick look", `${names.view} camera`, `${getIn} get in at your car's driver door`]
+    : ["W/A/S/D walk", "Shift run", "Space jump, vault, climb", "drag look", "; mouse look", "V camera", `${arms === null ? "Enter" : "F"} get in at your car's driver door`];
   const marked = WEAPON_KEYS_HINT.map((hint, slot) => (thing === null && slot === arms?.slot ? `▸${hint}` : hint)).map((hint) => (hint === "▸0 Hook" ? `▸0 Hook ${cables}/6` : hint));
   const fire = thing === null ? "fire" : thing.use.toLowerCase();
   const aims = thing === null ? "aim" : "aim a throw";

@@ -20,10 +20,10 @@ describe("given the driven car's key line", () => {
 
 describe("given the walker's key line", () => {
   const testCases = [
-    { it: "when a keyboard walks him with nothing to say, then the keys that drive the car walk, run and look, Space walks slowly, V is the camera and Enter gets in", pad: null, prompt: null, expectedKeys: "W/A/S/D walk · Shift run · Space walk slowly · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
-    { it: "when an Xbox controller walks him with nothing to say, then the stick walks, A or RT runs, its click walks slowly, View is the camera and Y gets in", pad: "xbox", prompt: null, expectedKeys: "left stick walk · A or RT run · left stick click walk slowly · right stick look · View camera · Y get in at your car's driver door" },
-    { it: "when a PlayStation controller walks him, then the line names its own buttons", pad: "playstation", prompt: null, expectedKeys: "left stick walk · Cross or R2 run · left stick click walk slowly · right stick look · Create camera · Triangle get in at your car's driver door" },
-    { it: "when he stands at a driver door, then the prompt leads the line", pad: null, prompt: "Enter or Y: get in", expectedKeys: "Enter or Y: get in · W/A/S/D walk · Shift run · Space walk slowly · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
+    { it: "when a keyboard walks him with nothing to say, then the keys that drive the car walk, run and look, Space jumps, V is the camera and Enter gets in", pad: null, prompt: null, expectedKeys: "W/A/S/D walk · Shift run · Space jump, vault, climb · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
+    { it: "when an Xbox controller walks him with nothing to say, then the stick walks, A or RT runs, RB jumps, its click walks slowly, View is the camera and Y gets in", pad: "xbox", prompt: null, expectedKeys: "left stick walk · A or RT run · RB jump, vault, climb · left stick click walk slowly · right stick look · View camera · Y get in at your car's driver door" },
+    { it: "when a PlayStation controller walks him, then the line names its own buttons", pad: "playstation", prompt: null, expectedKeys: "left stick walk · Cross or R2 run · R1 jump, vault, climb · left stick click walk slowly · right stick look · Create camera · Triangle get in at your car's driver door" },
+    { it: "when he stands at a driver door, then the prompt leads the line", pad: null, prompt: "Enter or Y: get in", expectedKeys: "Enter or Y: get in · W/A/S/D walk · Shift run · Space jump, vault, climb · drag look · ; mouse look · V camera · Enter get in at your car's driver door" },
   ] as const;
   for (const testCase of testCases) {
     it(testCase.it, () => {

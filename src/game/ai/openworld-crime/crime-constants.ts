@@ -78,13 +78,13 @@ export const ESCORT_AHEAD_DISTANCE = 12;
 export const ESCORT_ARRIVE = 2;
 /** Led along the street, she is walked to a corner at least this far (m) from where she was cuffed, so the walk away is seen. */
 export const ESCORT_MIN_DISTANCE = 6;
-/** With a police station: the car there, she is led to it for at most this long (s), then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
-export const CAR_BOARD_SECONDS = 60;
+/** With a police station: the car there, she is led to it for at most this long (s), which is the way to the crossing and back when it stands across the street, then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
+export const CAR_BOARD_SECONDS = 130;
 export const STATION_ESCORT_SECONDS = 600;
 /** Cuffed farther than this (m, straight) from the station's door she rides: about a block and a half, a hundred seconds at the escort's walk. Nearer, they walk. */
 export const RIDE_FROM = 120;
-/** The two wait for a car called to them this long (s): from the far end of the city it comes in about a minute. */
-export const CAR_COME_SECONDS = 90;
+/** The two wait for a car called to them this long (s): most come within a minute, one that has to go round some blocks and find a space in two. */
+export const CAR_COME_SECONDS = 130;
 /** A police car standing this near (m) to where he cuffed her stays put and she is led to it; one farther is called to the kerb nearest them; a cop and his suspect within `BOARD_REACH` m of the car's driver's door get in. */
 export const HOME_CAR_NEAR = 30;
 export const BOARD_REACH = 0.3;

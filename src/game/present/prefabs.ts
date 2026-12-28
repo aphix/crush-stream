@@ -908,6 +908,7 @@ export function prefabParts(id: PrefabId, mats: PrefabMaterials, skin: Skin = nu
     case PREFAB.assetBoxSolid:
       return assetParts(id, familyOf(skin), mats);
     case PREFAB.invisibleWall:
+    case PREFAB.roofSlab:
       return [];
     case PREFAB.bench:
     case PREFAB.bikeRack:
