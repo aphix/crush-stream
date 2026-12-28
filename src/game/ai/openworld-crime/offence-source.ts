@@ -40,8 +40,8 @@ export interface OffenceSource {
   held(resident: number): boolean;
   /** Where the resident is drawn on the street now and which way they face; false when they are not out on it. */
   onStreet(resident: number, out: Walk): boolean;
-  /** A person and grown up: no animal and nobody younger is stopped for crossing against the signal, whoever's hand or pram takes them over. */
-  isGrownUp(resident: number): boolean;
+  /** A grown-up person the city keeps no stories for (`FLAG.cast`): no animal, no child and none of those is stopped for crossing against the signal. */
+  mayBeStopped(resident: number): boolean;
   /** Whether the resident walks on from `seconds` for long enough to be stopped on her way: on foot to the end, no child by her hand, and not there before the society has heard of it. */
   walksOn(resident: number, seconds: number): boolean;
   /** Run down by a car and in hospital: nobody is arrested for anything while so. */

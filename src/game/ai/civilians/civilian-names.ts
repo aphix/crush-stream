@@ -1,7 +1,7 @@
 import { hash01 } from "../../kernel/scalar.ts";
 import type { PlaceKind } from "../../world/openworld/walk-graph.ts";
 import { CAST, type CastMember } from "./civilian-cast.ts";
-import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
+import { ANGRY_HOLD_TICKS, CAST_NAME_BASE, CAST_TITLE_BASE, GENDER, HANGOVER_HOLD_TICKS, MOOD_HOLD_TICKS, SCARE_HOLD_TICKS, STATIC_HOLD_TICKS } from "./civilian-constants.ts";
 import { LEG_PURPOSES, LOG_EVENTS, MOODS, NEEDS, codesOf } from "./resident-spine.ts";
 
 /** Names a present-day city's residents are drawn from (the reference's lists, dressed for today). */
@@ -133,5 +133,6 @@ export function moodOfCode(code: number): number {
 export function moodHold(code: number): number {
   if (code === EVENT_CODE.stoopWrecked) return ANGRY_HOLD_TICKS;
   if (code === EVENT_CODE.hungover) return HANGOVER_HOLD_TICKS;
+  if (code === EVENT_CODE.sawDanger) return SCARE_HOLD_TICKS;
   return code === EVENT_CODE.staticComplaint ? STATIC_HOLD_TICKS : MOOD_HOLD_TICKS;
 }

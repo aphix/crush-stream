@@ -8,6 +8,7 @@ import type { Track } from "../world/track.ts";
 import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
+import { isUnderAge } from "./dummy-person.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { type DriverLook, driverLook, ownLook } from "./driver-look.ts";
 import type { PersonPick } from "../match/look-data.ts";
@@ -620,7 +621,7 @@ export abstract class RagdollPool {
     this.mesh.dress(slot, t.cop, look);
     this.drawSized(slot, d);
     this.mesh.spray(slot, spray);
-    if (t.purse ?? (look.woman && !t.cop)) this.purses?.launch(slot, t.car, t.p, t.v, this.lookSeed);
+    if (t.purse ?? (look.woman && !t.cop && !isUnderAge(look))) this.purses?.launch(slot, t.car, t.p, t.v, this.lookSeed);
     this.wake();
     this.live++;
     this.lastSlot = slot;

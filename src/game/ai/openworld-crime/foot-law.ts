@@ -275,7 +275,8 @@ export class FootLaw {
     for (let resident = 0; resident < source.residentCount; resident++) {
       if (table.subjectOf[resident] !== -1 || !source.wanted(resident, tick)) continue;
       const spell = source.spellOf(resident);
-      if (spell === table.handledSpell[resident] || !this.witnessed(resident, spell, tick)) continue;
+      // Arrested, with the society yet to hear of it: a fight with the cop has made her wanted for longer by then.
+      if (spell === table.handledSpell[resident] || table.isHeld(resident) || !this.witnessed(resident, spell, tick)) continue;
       const brawling = source.fightTick(resident) !== NEVER_TICK && source.fightPartner(resident) >= 0;
       if (brawling ? this.openFight(resident, spell) : this.openCrime(resident, spell)) table.handledSpell[resident] = spell;
     }
@@ -409,7 +410,7 @@ export class FootLaw {
   private watchCrossings(signals: CrossingSignals): void {
     const { source, table, walk, crossings } = this;
     for (let resident = 0; resident < source.residentCount; resident++) {
-      if (table.subjectOf[resident] !== -1 || source.knocked(resident) || !source.onStreet(resident, walk) || !source.isGrownUp(resident)) continue;
+      if (table.subjectOf[resident] !== -1 || source.knocked(resident) || !source.onStreet(resident, walk) || !source.mayBeStopped(resident)) continue;
       const crossing = crossings.crossingOf(walk);
       if (crossing < 0 || !signals.againstSignal(walk.x, walk.z, crossings.dirX[crossing]!, crossings.dirZ[crossing]!, this.seconds)) continue;
       if (this.seconds - table.jaywalkAt[resident]! < JAYWALK_AGAIN_SECONDS) continue;

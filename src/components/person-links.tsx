@@ -23,12 +23,11 @@ export function PersonSearch() {
         e.preventDefault();
         if (found.length > 0) links.engine.current?.watchPerson(found[0]!.resident);
       }}
-      // What is typed here is no game key.
+      // What is typed here is no game key; a release goes through, or a key held as he clicked in here would stay down.
       onKeyDown={(e) => {
         if (e.key === "Escape" && e.target instanceof HTMLElement) e.target.blur();
         e.nativeEvent.stopPropagation();
       }}
-      onKeyUp={(e) => e.nativeEvent.stopPropagation()}
     >
       <input
         type="search"

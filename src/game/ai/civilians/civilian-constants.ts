@@ -291,6 +291,8 @@ export const HOSPITAL_NEEDS = [0.5, 0.6, 0, 0.1, 0.1, 0.1] as const;
 /** How long a street or society event colours a mood (game hours). */
 const MOOD_HOLD_HOURS = 18;
 export const MOOD_HOLD_TICKS = MOOD_HOLD_HOURS * TICKS_PER_GAME_HOUR;
+/** Trouble she only saw frightens her for this long: 18 h of it left every witness of one crash afraid into the next day, half the city at a time. */
+export const SCARE_HOLD_TICKS = TICKS_PER_GAME_HOUR;
 /** A need at or over this reads as the mood (hungry, exhausted...). */
 export const MOOD_NEED_LEVEL = 0.75;
 /** A crash this close (m) to the garage's door gets the mechanic out to look, for this many game minutes. */

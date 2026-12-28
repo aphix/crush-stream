@@ -16,6 +16,7 @@ import { PACE_BUDGET_MS, SimPacer } from "./sim-pace.ts";
 import { QUALITY_QUERY, SETTING_KEY, SUN_EDGE_QUERY } from "./constants.ts";
 import { PoseBlend } from "../present/pose-blend.ts";
 import { INITIAL_HUD, type HudStore } from "../hud/hud-store.ts";
+import { withoutRoom } from "../hud/share-url.ts";
 import { easeTimeScale, PRE_IMPACT_LEAD, preImpact, stepPhase, struck } from "../match/phase.ts";
 import { settleStep, stepWorld } from "./world-step.ts";
 import { lap, PHASE, startLaps } from "./sim-phases.ts";
@@ -1135,13 +1136,15 @@ export class CrashEngine extends EngineGarage {
       const { velocity } = car;
       return [{ index, style: car.style.id, x, y, z, yaw: car.yaw, vx: velocity.x, vy: velocity.y, vz: velocity.z, crashed: car.crashed, thrown: car.driverOut !== null, runs: car.deform.drivetrainAlive, driver: this.driverActor(index) }];
     });
+    // A private room's code is its password: it stays here, and so does who is in it.
+    const { role, tx, car, snapHz, bytesPerSec, problem, public: publicKind, peers } = this.net.status();
     const payload = {
-      address: window.location.search + window.location.hash,
+      address: withoutRoom(window.location.search + window.location.hash),
       camera: { at: position.toArray(), turn: quaternion.toArray() },
       picture,
       log: this.stateLog.rows,
       hud: this.hudStore.get(),
-      net: this.net.status(),
+      net: { role, tx, car, snapHz, bytesPerSec, problem, public: publicKind, peers: peers.length },
       cars,
       city: city === null ? null : base64Of(city),
     };

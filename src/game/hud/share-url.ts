@@ -83,6 +83,9 @@ const roomCode: Field<string> = {
 /** Whether `room` is a code the `#` can carry (what `room=` accepts back). */
 export const isShareableRoom = (room: string): boolean => roomCode.parse(room) === room;
 
+/** `address` (a page's query and hash) without its room: a private room's code is its password. */
+export const withoutRoom = (address: string): string => address.replace(/([?#&])room=[^&#]*&?/g, "$1");
+
 /** The older `?net=host|join&room=CODE[&tx=bc]` link: `join` joins on load, `host` only fills in the Room field. Null when the code is not one the Room field takes. */
 export function netDeepLink(search: string): { join: boolean; code: string; tx: ShareState["tx"] } | null {
   const params = new URLSearchParams(search);

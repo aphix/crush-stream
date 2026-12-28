@@ -26,8 +26,6 @@ import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 const map = buildFixtureMap();
 const CRIMINAL = 1;
 const CRIME_X = 60;
-/** On the fixture's zebra crossing. */
-const CROSSING_X = 65;
 /** How far (m) short of the station's door the guest's car stands, so the pair have some way to walk in. */
 const CAR_SHORT_OF_DOOR_M = 12;
 /** The longest any stage of the arrest takes in these rows (s). */
@@ -138,8 +136,12 @@ describe("given a client whose own law waits with an arrested civilian for the h
     const street = streetOf(host);
     street.homeCars = 1;
     street.leaseAt = { x: -100, z: 0, yaw: Math.PI / 2 };
-    host.signals.against = true;
-    host.offences.x[CRIMINAL] = CROSSING_X;
+    // None could be sent to the scene; the cop's own comes once she is cuffed.
+    street.pool = 0;
+    host.offences.x[CRIMINAL] = CRIME_X;
+    host.offences.commitCrime(CRIMINAL);
+    runUntil(host, STAGE_LIMIT_SECONDS, () => host.scene.foot.table.mode[0] === SUBJECT_MODE.gripped);
+    street.pool = Infinity;
     const walked: { seconds: number; x: number; z: number }[] = [];
     const holderOf = (run: Harness): number => run.scene.foot.table.holder[0]!;
     runUntil(host, STAGE_LIMIT_SECONDS, () => {
@@ -159,8 +161,8 @@ describe("given a client whose own law waits with an arrested civilian for the h
     rides.doorSpot(CAR, guestDoor);
     launch(car, door.x - guestDoor.x, door.z - guestDoor.z, 0, 0, 0);
     const guest = harness([CRIME_X, 0, 0], { station: true, authority: false, rides });
-    guest.signals.against = true;
-    guest.offences.x[CRIMINAL] = CROSSING_X;
+    guest.offences.x[CRIMINAL] = CRIME_X;
+    guest.offences.commitCrime(CRIMINAL);
     let furthest = 0;
     for (const at of walked) {
       runUntilLawSecond(guest, at.seconds);

@@ -12,7 +12,7 @@ import { isOutdoorPurpose } from "./society-venues.ts";
 
 /** Crowd seconds from the city's start, or from one fight, before the next is looked for: this many, and up to the span more by a seeded draw. The least is past a fight's lead and length, so two never overlap. */
 const QUIET_SECONDS = 60;
-const QUIET_SPAN_SECONDS = 240;
+const QUIET_SPAN_SECONDS = 60;
 /** The two are drawn within this far (m) of each other. */
 const FIGHTERS_REACH = 2.5;
 /** The nearest player is this far (m) from them: near enough to see it, not standing in it. */

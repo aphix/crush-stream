@@ -128,7 +128,10 @@ export class OpenWorldAuto {
   /** One frame of the director; true when it cut to another subject. */
   step(wallDt: number): boolean {
     this.ringAge += wallDt;
-    return this.director.step(wallDt, this.scan);
+    const cut = this.director.step(wallDt, this.scan);
+    // Whom the player picked by name is no more: his camera is his again.
+    if (cut) this.scan.picked = NO_SUBJECT;
+    return cut;
   }
 
   /** The bubble for the subject on screen; null when there is none. */

@@ -139,8 +139,8 @@ export class StateOffenceSource {
     return this.int(resident, RESIDENT_INT.departTick) / DECISION_HZ;
   }
 
-  isGrownUp(resident: number): boolean {
-    return this.crowd.poses.age[resident]! >= ADULT_AGE && this.int(resident, RESIDENT_INT.species) === SPECIES.person;
+  mayBeStopped(resident: number): boolean {
+    return this.crowd.poses.age[resident]! >= ADULT_AGE && this.int(resident, RESIDENT_INT.species) === SPECIES.person && (this.int(resident, RESIDENT_INT.flags) & FLAG.cast) === 0;
   }
 
   walksOn(resident: number, seconds: number): boolean {

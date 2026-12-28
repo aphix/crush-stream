@@ -95,13 +95,12 @@ export function OnlineEntry({ engine, state }: Pick<HudProps, "engine" | "state"
       {label}
     </Button>
   );
-  // The panel is a form of its own: its keys never reach the open menu's (Esc, Enter, arrows) or the game's.
+  // The panel is a form of its own: its keys never reach the open menu's (Esc, Enter, arrows) or the game's; a release goes through, or a key held as it opened would stay down.
   const panelKeys = {
     onKeyDown: (e: KeyboardEvent<HTMLElement>): void => {
       if (e.key === "Escape") setOpen(false);
       e.nativeEvent.stopPropagation();
     },
-    onKeyUp: (e: KeyboardEvent<HTMLElement>): void => e.nativeEvent.stopPropagation(),
   };
   const body = hasSession ? (
     // On a phone the chip carries no Leave (a stray tap on it must not drop the room): the sheet does.

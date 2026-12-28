@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeShare, encodeShare, isShareableRoom, joinsRoom, roomLink, shareFragment, type ShareState } from "./share-url.ts";
+import { decodeShare, encodeShare, isShareableRoom, joinsRoom, roomLink, shareFragment, withoutRoom, type ShareState } from "./share-url.ts";
 import { INITIAL_HUD, KNOB_RANGES } from "./hud-store.ts";
 import { DEFAULT_RACE_OPTIONS, DRIVER_CARS } from "../match/types.ts";
 import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
@@ -484,6 +484,15 @@ describe("given the showcase eye's pose (cam=)", () => {
     expect(firstMismatch(decodeShare("cam=1,-0.2,2.5,10,3,20").cam, [1, -0.2, 2.5, 10, 3, 20])).toBeUndefined();
     for (const bad of ["1,2,3,4,5", "1,2,3,4,5,6,7", "1,2,3,4,5,x", "", "1,2,3,4,5,"]) expect(decodeShare(`cam=${bad}`).cam, `"${bad}"`).toBe(null);
     expect(firstMismatch(decodeShare("cam=500,9,99,9999,-9999,0").cam, [100, 1.5, 7, 500, -500, 0])).toBeUndefined();
+  });
+});
+
+describe("given the address of a page in a private room", () => {
+  it("when it is written for a report, then the room's code is out of it, wherever it stood, and all else is as it was", () => {
+    expect(withoutRoom("#room=SECRET1&tx=bc&seed=2")).toBe("#tx=bc&seed=2");
+    expect(withoutRoom("#scene=openworld&room=SECRET1")).toBe("#scene=openworld&");
+    expect(withoutRoom("?net=join&room=SECRET1#seed=2&room=SECRET1&fx=high")).toBe("?net=join&#seed=2&fx=high");
+    expect(withoutRoom("?bench=strip#scene=openworld&seed=2"), "none in it").toBe("?bench=strip#scene=openworld&seed=2");
   });
 });
 

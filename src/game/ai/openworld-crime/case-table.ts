@@ -198,6 +198,11 @@ export class CaseTable {
     return held;
   }
 
+  /** Whether `resident` is kept out of the drawn crowd (`hold`). */
+  isHeld(resident: number): boolean {
+    return this.heldResident.includes(resident);
+  }
+
   /** Keeps `resident` out of the drawn crowd from crowd second `seconds` until their next walk begins; the oldest hold is dropped when full. No one (-1: the player in custody has no row) is kept. */
   hold(resident: number, seconds: number): void {
     if (resident < 0) return;

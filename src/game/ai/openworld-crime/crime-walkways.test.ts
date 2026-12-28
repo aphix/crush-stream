@@ -77,7 +77,7 @@ class Scene {
         out.dirZ = 1;
         return false;
       },
-      isGrownUp: () => true,
+      mayBeStopped: () => true,
       walksOn: () => true,
       knocked: () => false,
       reportDoneTick: () => 0,

@@ -106,6 +106,7 @@ describe("given a name clicked in the panels", () => {
     auto.watch(she);
     auto.step(FRAME_S);
     expect(auto.subject?.id, "the one picked").toBe(she);
+    expect(auto.watching, "control: his camera is with her").toBe(true);
     poses.shown[she] = 0;
     for (let seconds = 0; seconds < 60; seconds += FRAME_S) auto.step(FRAME_S);
     expect(auto.subject?.kind, "still a person").toBe(SUBJECT.civilian);
@@ -117,6 +118,7 @@ describe("given a name clicked in the panels", () => {
     state.ints[she * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] = 0;
     auto.step(FRAME_S);
     expect(auto.subject?.id === she && auto.subject.kind === SUBJECT.civilian, "still on one who is no more").toBe(false);
+    expect(auto.watching, "his camera is his again").toBe(false);
   });
 });
 

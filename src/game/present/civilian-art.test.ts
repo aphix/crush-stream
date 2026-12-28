@@ -5,7 +5,7 @@ import { CivilianArt } from "./civilian-art.ts";
 import { DETAIL_KEEP_M, DETAIL_NEAR_M, DETAIL_SLOTS, FAR_DRAW, FIGURE_FLOATS, NEAR_DRAW, NEAR_SLOTS, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import { dressOfLook } from "./civilian-dress.ts";
 import { drawCalls, emptyPoses, FRAME_SECONDS, IN_SIGHT, posesAlongStreet, posesScattered } from "./civilian-art.test-util.ts";
-import type { DriverLook } from "./driver-look.ts";
+import { GREY_HAIRS, type DriverLook } from "./driver-look.ts";
 import { KINDS_ATTRIBUTE, ROLE, SUITED } from "./dummy-rig.ts";
 import { box, loft, type Lofted } from "./dummy-loft.ts";
 import { dummyGeometry, streetGeometry } from "./dummy-skin.ts";
@@ -119,6 +119,32 @@ describe("given a civilian near enough for a dummy", () => {
     poses.look[0] = other;
     art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
     expect(slotShirt(), "dummy's shirt").toBe(new THREE.Color().setHex(shirtOf(other)).getHex());
+  });
+});
+
+describe("given a boy whose look has a moustache and somebody of twenty whose look is grey, near enough for a dummy", () => {
+  // mutation: sed -i 's/if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);/if (this.dressOf === null) dressOfLook(look, this.dress);/' src/game/present/civilian-art.ts
+  it("when each is drawn, then he has none and she is not grey, though the same looks have both at seventy", () => {
+    const poses = emptyPoses(1);
+    poses.x[0] = 5;
+    const art = new CivilianArt(1, 1);
+    const drawnAs = (look: number, age: number): DriverLook => {
+      poses.look[0] = look;
+      poses.age[0] = age;
+      art.update(poses, 0, 0, IN_SIGHT, FRAME_SECONDS);
+      return art["dress"];
+    };
+    const lookWith = (has: (look: DriverLook) => boolean): number => {
+      let look = 1;
+      for (dressOfLook(look, SCRATCH_LOOK); !has(SCRATCH_LOOK); dressOfLook(look, SCRATCH_LOOK)) look++;
+      return look;
+    };
+    const whiskered = lookWith(({ mustache }) => mustache);
+    const grey = lookWith(({ hair }) => GREY_HAIRS.includes(hair));
+    expect(drawnAs(whiskered, 70).mustache, "control: a moustache at seventy").toBe(true);
+    expect(drawnAs(whiskered, 10).mustache, "a moustache at ten").toBe(false);
+    expect(GREY_HAIRS.includes(drawnAs(grey, 70).hair), "control: grey at seventy").toBe(true);
+    expect(GREY_HAIRS.includes(drawnAs(grey, 20).hair), "grey at twenty").toBe(false);
   });
 });
 

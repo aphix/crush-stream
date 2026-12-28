@@ -149,7 +149,7 @@ export class FixtureOffences {
   /** 1 for a child. */
   readonly young = new Uint8Array(RESIDENTS);
 
-  isGrownUp(resident: number): boolean {
+  mayBeStopped(resident: number): boolean {
     return this.young[resident] === 0;
   }
 
