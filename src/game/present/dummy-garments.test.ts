@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { type DriverLook, OUTFIT } from "./driver-look.ts";
+import { bandOn } from "./dummy-band.test-util.ts";
 import { BODY_VERTICES, bodyIndex } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { armOf, casualWear, fitted, hangAttribute, hangOffsets, legOf, torsoOf, type Take } from "./dummy-garments.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
-import { BONES_ATTRIBUTE, BUILD, ROLE, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { BELTED, BONES_ATTRIBUTE, BUILD, HEELS, LONG_SLEEVES, ROLE, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
 import { dummyGeometry } from "./dummy-skin.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 
@@ -151,6 +153,66 @@ describe("given the casual man's clothes (belt, tee hem, sleeve hems, cuffs, jea
     }
     expect(checked, `${checked} body vertices inside garments`).toBeGreaterThan(200);
     expect(loose, `a garment over a joint: ${loose}`).toBe("");
+  });
+});
+
+/** A band's outer face stands off the skin by no less and no more than this (m), at any corner or edge, on any build: 1.8 to 18.4 mm measured, where a corner of its 24 sides stands farthest. */
+const BAND_OFF = [0.001, 0.02] as const;
+const CLOTHES: DriverLook = { woman: false, shirt: 0xc0392b, pants: 0x333840, hair: 0x3a2618, hat: null, mustache: false, outfit: OUTFIT.TEE };
+const WEARERS = [
+  { name: "a man", look: CLOTHES, role: ROLE.BELT, kinds: BELTED },
+  { name: "a woman", look: { ...CLOTHES, woman: true }, role: ROLE.BELT, kinds: BELTED },
+  { name: "a girl of nine", look: { ...CLOTHES, woman: true, age: 9 }, role: ROLE.BELT, kinds: BELTED },
+  { name: "a woman's waistband with a top", look: { ...CLOTHES, woman: true, outfit: OUTFIT.TOP }, role: ROLE.LEGS, kinds: HEELS },
+];
+/** The usual build, the lightest and weakest, the heaviest and strongest, as the crowd's marks say them. */
+const BUILDS = [0, 8 | (8 << 4), 7 | (7 << 4)];
+
+describe("given a belt or a waistband on a man, a woman and a girl, as the card draws them", () => {
+  // mutation: sed -i 's/^  const belt = fitted(fit, hipsOf(fit), \[/  const belt = fitted(fit, torsoOf(fit), [/' src/game/present/dummy-garments.ts
+  it("when it is measured round the whole body, light and heavy, standing, running, sitting and stooping, then it lies 1 to 20 mm off the skin everywhere, with no tear and both its lips under the skin", () => {
+    const faults: string[] = [];
+    for (const { name, look, role, kinds } of WEARERS) {
+      for (const marks of BUILDS) {
+        for (const pose of ["rest", "run-a", "sit", "stoop-lap"] as const) {
+          const { least, most, lip, torn } = bandOn(pose, { ...look, marks }, role, kinds);
+          if (least < BAND_OFF[0] || most > BAND_OFF[1] || lip > 0 || torn > 0) faults.push(`${name}, build ${marks}, ${pose}: ${[least, most, lip].map((m) => (m * 1000).toFixed(1)).join(" to ")} mm, ${torn} torn`);
+        }
+      }
+    }
+    expect(faults.join("\n"), "bands off the body").toBe("");
+  });
+
+  // mutation: sed -i 's/surfaceZ(fit, BUCKLE_SIZE\[0\] \/ 2, y)/surfaceZ(fit, 0, middle)/' src/game/present/dummy-garments.ts
+  it("when its buckle is read at the belt's top and bottom, then its back is sunk in the belt by under 4 mm at both, never off it, and its front stands proud", () => {
+    for (const [build, fit] of [[BUILD.MAN, man], [BUILD.WOMAN, restFits().woman]] as const) {
+      const [belt, buckle] = [ROLE.BELT, ROLE.BUCKLE].map((role) => casualWear(build, fit).find((shell) => shell.rings[0]![4] === role)!);
+      for (const [at, ring] of buckle!.rings.entries()) {
+        const zs = corners(buckle!, ring).map(([, z]) => z);
+        const front = corners(belt!, belt!.rings[at + 1]!).sort((a, b) => b[1] - a[1]);
+        const [middle, beside] = [front[0]!, front[2]!];
+        const beltAtSide = middle[1] + ((beside[1] - middle[1]) * (corners(buckle!, ring)[0]![0] - Math.abs(middle[0]))) / (Math.abs(beside[0]) - Math.abs(middle[0]));
+        const sunk = beltAtSide - Math.min(...zs);
+        expect(sunk >= 0 && sunk < 0.004, `build ${build}, ring ${at}: its back ${(sunk * 1000).toFixed(1)} mm into the belt`).toBe(true);
+        expect(Math.max(...zs), `build ${build}, ring ${at}: its front over the belt's (m)`).toBeGreaterThan(middle[1]);
+      }
+    }
+  });
+});
+
+describe("given a long sleeve's cuffs", () => {
+  // mutation: sed -i 's/kinds: build | LONG_SLEEVES, sides: LIMB_SIDES, snug: true }/kinds: build | LONG_SLEEVES, sides: LIMB_SIDES }/' src/game/present/dummy-garments.ts
+  it("when each one's open edge at the wrist is read, then every corner of it is within 4 mm of the skin: no slot between the cuff and the arm", () => {
+    for (const [build, fit] of [[BUILD.MAN, man], [BUILD.WOMAN, restFits().woman]] as const) {
+      const cuffs = casualWear(build, fit).filter((shell) => shell.kinds === (build | LONG_SLEEVES));
+      expect(cuffs.length, "cuffs").toBe(2);
+      for (const cuff of cuffs) {
+        const lip = cuff.rings[cuff.rings.length - 1]!;
+        const arm = crossings(fit, armOf(fit, Math.sign(cuff.x)), lip[0]);
+        const off = corners(cuff, lip).map(([x, z]) => Math.min(...arm.map(([ax, az]) => Math.hypot(ax - x, az - z))));
+        expect(Math.max(...off), `build ${build}, side ${Math.sign(cuff.x)}: the farthest corner (m)`).toBeLessThan(0.004);
+      }
+    }
   });
 });
 
