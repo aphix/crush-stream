@@ -168,7 +168,7 @@ describe("given a man in the air before an edge he can reach", () => {
     expect(went.state).toBe("down");
   });
 
-  // mutation: sed -i 's/this.hands === HANDS.both ? CATCH_MOST : CHEST/CATCH_MOST/' src/game/present/walker-leap-plan.ts
+  // mutation: sed -i 's/(hands === HANDS.both ? CATCH_MOST : CHEST)/CATCH_MOST/' src/game/present/walker-leap-plan.ts
   it("when he has a gun in one hand, then he catches what comes to his chest and nothing higher; with a bin in both he catches nothing", async () => {
     for (const { held, rise, catches } of [{ held: HELD.pistol, rise: 1, catches: true }, { held: HELD.pistol, rise: 1.8, catches: false }, { held: HELD.litterBin, rise: 1, catches: false }]) {
       const c = await roofs(0.6, rise);

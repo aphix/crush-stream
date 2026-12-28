@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { type Block, FRAME, LeapCourse } from "./walker-leap.test-util.ts";
+import { type Block, LeapCourse } from "./walker-leap.test-util.ts";
 import { RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 
 /** The near face of what stands before him (z, m), and half its width (m): a headstone's. */
@@ -35,7 +35,7 @@ function pushes(c: LeapCourse, speed: number, heading = 0): { chest: number; pas
 
 describe("given something too high to step on and too low to meet his chest", () => {
   for (const top of [0.5, 0.6, 0.85, 0.95, 1.1])
-    // mutation: sed -i 's/^    const most = Math.max(asked \* this.along, SLOWS \* this.free);/    const most = Infinity;/' src/game/present/ragdoll-walker.ts
+    // mutation: sed -i 's/^    const most = Math.max(asked \* this.along, SLOWS \* free);/    const most = Infinity;/' src/game/present/ragdoll-walker.ts
     it(`when it is ${top} m high and he walks, runs or sprints on against it, then he stops before it, no leg past its face`, async () => {
       for (const speed of [WALK_SPEED, RUN_SPEED, SPRINT_SPEED]) {
         const { chest, past, state } = pushes(await before({ top }), speed);
@@ -83,6 +83,5 @@ describe("given something too high to step on and too low to meet his chest", ()
     });
     expect(c.part(0).z, "how far on he is (m)").toBeGreaterThan(FACE + 1);
     expect(c.walker.floor.level).toBeCloseTo(0.28, 2);
-    expect(FRAME).toBeGreaterThan(0);
   });
 });

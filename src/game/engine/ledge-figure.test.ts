@@ -72,7 +72,7 @@ async function followed(gap: number, rise: number | null, seconds: number): Prom
 }
 
 describe("given another player's figure of a man who runs off a roof", () => {
-  // mutation: sed -i 's/^    if (phase === WORD_CAUGHT) {/    if (phase === 9) {/' src/game/present/walker-leap.ts
+  // mutation: sed -i 's/(this.caught < 0 ? WORD_PHASES.indexOf(this.phase) : WORD_CAUGHT)/WORD_PHASES.indexOf(this.phase)/' src/game/present/walker-leap.ts
   it("when he catches the edge of the next roof, then the figure hangs from it as he does and stands up there", async () => {
     const seen = await followed(1.2, 0.8, 5);
     expect(seen.hung, "it hangs").toBe(true);
