@@ -1,9 +1,9 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
 import { clamp01 } from "../../kernel/scalar.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { drunkOf } from "./civilian-body.ts";
+import { drunkOf, exert } from "./civilian-body.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, JOB_AGE, LOG_LINES, NEED, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, HISTORY_FIELD, HISTORY_FIELDS, JOB_AGE, LOG_LINES, MINUTES_PER_GAME_HOUR, NEED, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { legPose } from "./civilian-leg.ts";
@@ -213,6 +213,7 @@ export function runAntic(state: CityState, resident: number, tick: number): void
   const until = tick + 2 * there + Math.round(antic.seconds * DECISION_HZ);
   if (!antic.walks) holdWalk(state, resident, tick, 0, x, z, until);
   startAct(state, resident, antic.act, tick, until);
+  if (antic.act === ACTIVITY.dance) exert(state, resident, antic.seconds / MINUTES_PER_GAME_HOUR, tick);
   state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.cue] = antic.near === NEAR.car ? ACT_FLAG.onCar : CUE.none;
   writeSpot(state, resident);
   noteMoment(state, resident, antic.code, nearestPlaceTo(state.index, x, z, NO_PLACE), tick);
