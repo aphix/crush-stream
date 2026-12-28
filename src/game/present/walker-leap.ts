@@ -33,9 +33,9 @@ const LOOSE_FROM = 1;
 /** What could stop him, half its height and depth (m): from his soles to his raised hands, and from his chest to where his hands reach. */
 const WAY_HIGH = 1;
 const WAY_DEEP = 0.3;
-/** He looks where he goes from this speed (m/s) on, slower the way he faces; what is behind his shoulder (this cosine off the way he faces) he does not catch. */
+/** He looks where he goes from this speed (m/s) on, slower the way he faces; he turns to what is beside him, and what is behind him (this cosine off the way he faces) he does not catch. */
 const LOOKS_FROM = 1;
-const LOOKS_WITHIN = 0.3;
+const LOOKS_WITHIN = -0.1;
 /** A top this far (m) over his soles or less takes his feet, knees bent; a higher one stops his legs: he comes no nearer to it than his chest hangs, slowing by this much per m left (1/s). */
 const KNEES = 0.2;
 const STOPS = 12;

@@ -148,7 +148,7 @@ export class LeapCourse {
   }
 
   /** How far (m) his left palm is from the nearest block's top. */
-  private palmGap(): number {
+  palmGap(): number {
     const { x, y, z, w } = this.sys["dolls"][WALKER_SLOT]!.bodies[3]!.rotation();
     const palm = PALM.clone().applyQuaternion(new THREE.Quaternion(x, y, z, w)).add(this.part(3));
     let nearest = Infinity;

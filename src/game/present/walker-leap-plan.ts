@@ -371,13 +371,17 @@ export class LeapPlan {
   /** Plans the catch of what stands before a man in the air (`edgeInAir`) at `at`, his torso's centre, going at `speed`: his hands on its edge, hung, and up onto it. `lies`: something holds his body up. False where he does not catch it. */
   catches(at: ArrayLike<number>, speed: ArrayLike<number>, yaw: number, hands: number, lies: boolean): boolean {
     this.stand(at[0]!, at[1]!, at[2]!, yaw, hands);
-    if (!this.edgeInAir() || this.rise < (lies ? LIES_ON : CATCH_LEAST) || speed[1]! < -HOLDS_MOST) return false;
+    const most = at[1]! - STANDING + (hands === HANDS.both ? CATCH_MOST : CHEST);
+    if (!this.edgeInAir(most) || this.rise < (lies ? LIES_ON : CATCH_LEAST) || speed[1]! < -HOLDS_MOST) return false;
     const { near, top } = this;
     const over = near + EDGE_STEP;
     this.moves = this.reach.drift(at[0]! + this.sin * over, top, at[2]! + this.cos * over, _drift);
     if (hypot2(_drift[0]!, _drift[1]!) > RIDE_MOST) return false;
-    const stand = this.standIn(top + ASK_OVER, top - ENDS);
-    const before = stand === NO_FLOOR ? Infinity : this.upAt(top, this.spot);
+    let stand = this.standIn(top + ASK_OVER, top - ENDS);
+    // A car's top goes on up behind its edge.
+    if (stand === NO_FLOOR) stand = this.standIn(most + ASK_OVER, top);
+    const crest = Math.max(top, stand);
+    const before = stand === NO_FLOOR ? Infinity : this.upAt(crest, this.spot);
     if (before === Infinity) return false;
     this.kind = LEAP.climb;
     const y = at[1]!;
@@ -388,20 +392,19 @@ export class LeapPlan {
     this.knot(clock, before, hold, 0, 0);
     clock += HANG_S;
     this.knot(clock, before, hold, 0, 0);
-    clock += (top + OVER - hold) / PULL;
-    this.knot(clock, before + EDGE_STEP, top + OVER, 0.6, 0.6);
+    clock += (crest + OVER - hold) / PULL;
+    this.knot(clock, before + EDGE_STEP, crest + OVER, 0.6, 0.6);
     this.knot(clock + STEP_IN_S, this.spot, stand + CROUCH, 1, 0);
     this.then = "stand";
     return true;
   }
 
-  /** Finds the edge within reach before a man in the air, over his soles and no higher than his free hands reach, and turns him square to it: `near`, `top` and `rise`. False, and no `rise`, where there is none or it does not face him. */
-  private edgeInAir(): boolean {
+  /** Finds the edge within reach before a man in the air, over his soles and no higher (m) than `most`, where his free hands reach, and turns him square to it: `near`, `top` and `rise`. False, and no `rise`, where there is none or it does not face him. */
+  private edgeInAir(most: number): boolean {
     const x = this.from[0]!;
     const y = this.from[1]!;
     const z = this.from[2]!;
     const feet = y - STANDING;
-    const most = feet + (this.hands === HANDS.both ? CATCH_MOST : CHEST);
     let along = this.reach.ahead(x, z, this.yaw, feet + UNDERFOOT, most, 0.12, CATCH_REACH);
     if (along >= CATCH_REACH) return false;
     let top = NO_FLOOR;
