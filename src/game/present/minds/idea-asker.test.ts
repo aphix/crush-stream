@@ -21,8 +21,8 @@ class ThinkingCity {
   readonly crowd = newCrowd(societyMap, PEOPLE, SEED);
   readonly workers: StandInWorker[] = [];
   readonly minds: CrowdMinds;
+  seconds = 0;
   private readonly world = new MindsWorld();
-  private seconds = 0;
 
   constructor(isHost: boolean, isOn: boolean) {
     this.world.ideas = isHost ? this.crowd : null;
@@ -145,15 +145,18 @@ describe("given a host's city with the Minds on", () => {
   });
 
   // mutation: sed -i 's/if (this.failure !== null || this.isAsking || this.queued.hour !== NO_HOUR ||/if (this.failure !== null ||/' src/game/present/minds/crowd-minds.ts
-  it("when the look panel's question about somebody is out, then no idea is asked for until it is answered", async () => {
+  it("when the look panel has asked about somebody just before an idea would be asked for, then none is until the panel has its answer", async () => {
+    const twin = await thinkingCity();
+    twin.untilAsked();
     const city = await thinkingCity();
+    city.live(twin.seconds - FRAME - city.seconds);
     city.minds.lookAt(0);
-    const sent = city.workers[0]!.sent.length;
+    expect(city.workers[0]!.sent.length, "sent: the weights to load, the panel's question").toBe(2);
     city.live(14);
-    expect(city.workers[0]!.sent.length, "questions sent meanwhile").toBe(sent);
+    expect(city.workers[0]!.sent.length, "sent while the panel waits").toBe(2);
     city.answer("ignore");
     city.untilAsked();
-    expect(city.workers[0]!.sent.length, "questions sent once it is answered").toBe(sent + 1);
+    expect(city.workers[0]!.sent.length, "sent once it has its answer").toBe(3);
   });
 });
 

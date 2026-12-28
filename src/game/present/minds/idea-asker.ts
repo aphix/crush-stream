@@ -17,7 +17,7 @@ const REACH_METRES = 40;
 const ANSWER_SECONDS = 6;
 const SOONEST_TICKS = ANSWER_SECONDS * DECISION_HZ + EVENT_LEAD_TICKS;
 const LATEST_TICKS = 30 * TICKS_PER_GAME_MINUTE;
-/** Needle chooses among this many of the things she weighs, the best of them. */
+/** Needle chooses among this many of the things she weighs, the best of them but for work: that is a duty and no idea. */
 const OPTIONS_MIN = 3;
 const OPTIONS_MAX = 6;
 /** Nobody, or no decision yet. */
@@ -60,6 +60,8 @@ export class IdeaAsker {
   /** Whom the question that is out is about, -1 for none, and which of her decisions it is for. */
   resident = NONE;
   private decision = NONE;
+  /** All she weighs, best first, and what of it Needle may choose from. */
+  private weighed: readonly WeighedOption[] = [];
   private options: readonly WeighedOption[] = [];
   private readonly sit = new Situation();
   /** Per resident, the decision she was last picked for: nobody is picked twice for one. */
@@ -77,12 +79,14 @@ export class IdeaAsker {
     if (resident === NONE) return null;
     const decision = intAt(state, resident, RESIDENT_INT.decisionCount);
     this.pickedFor[resident] = decision;
-    const options = weighNextDecision(state, resident).slice(0, OPTIONS_MAX);
+    const weighed = weighNextDecision(state, resident);
+    const options = weighed.filter(({ purpose }) => purpose !== NEED.work).slice(0, OPTIONS_MAX);
     if (options.length < OPTIONS_MIN) return null;
     readResident(this.sit, world, state, poses, resident);
     this.resident = resident;
     this.decision = decision;
     this.options = options;
+    this.weighed = weighed;
     this.asked++;
     return { query: situationQuery(this.sit), tools: toolsOf(state, options) };
   }
@@ -103,7 +107,7 @@ export class IdeaAsker {
       choices: options.map((option) => optionText(state, option)).join("; "),
       answer: text,
       pick: idea === undefined ? null : optionText(state, idea),
-      rules: optionText(state, options[0]!),
+      rules: optionText(state, this.weighed[0]!),
       became,
       differs: became === WORD_OF.took,
       seconds,
@@ -115,7 +119,7 @@ export class IdeaAsker {
     const { resident } = this;
     const next = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
     if (intAt(state, resident, RESIDENT_INT.decisionCount) !== this.decision || next - world.tick < EVENT_LEAD_TICKS || !isHerOwn(state, resident, world.tick)) return VERDICT_WORDS[VERDICT.late]!;
-    const answer = answerIdea(state, resident, next, this.options, idea);
+    const answer = answerIdea(state, resident, next, this.weighed[0]!, idea);
     this.answers[answer]!++;
     if (answer === IDEA_ANSWER.took) world.ideas?.raiseIdea(resident, idea);
     return ANSWER_WORDS[answer]!;

@@ -37,9 +37,8 @@ export function optionText(state: CityState, option: WeighedOption): string {
   return `${optionName(option)} -> ${state.map.places[option.place]!.name}`;
 }
 
-/** What `resident` makes at `tick` of the idea `idea`, one of the `options` she weighs (best first). */
-export function answerIdea(state: CityState, resident: number, tick: number, options: readonly WeighedOption[], idea: WeighedOption): number {
-  const best = options[0]!;
+/** What `resident` makes at `tick` of the idea `idea`, when `best` is what she would do of her own accord. */
+export function answerIdea(state: CityState, resident: number, tick: number, best: WeighedOption, idea: WeighedOption): number {
   if (idea === best) return IDEA_ANSWER.agreed;
   const give = GIVE.thrill * traitOf(state, resident, TRAIT.thrill) + GIVE.drunk * drunkOf(state, resident, tick) - GIVE.discipline * traitOf(state, resident, TRAIT.discipline);
   return idea.score >= best.score - Math.max(0, give) ? IDEA_ANSWER.took : IDEA_ANSWER.refused;
