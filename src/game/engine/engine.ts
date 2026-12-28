@@ -753,6 +753,8 @@ export class CrashEngine extends EngineGarage {
       this.dispose();
       throw err;
     }
+    // Before the warm-up builds the city, whose size goes by it: `?fx=ultra` itself is set after it.
+    if (fxParam === "ultra") this.ultraWanted = true;
     (window as unknown as { __crush?: CrashEngine }).__crush = this;
     this.emitHud();
     this.ready = this.warmPrograms(env)
@@ -1126,7 +1128,8 @@ export class CrashEngine extends EngineGarage {
   }
 
   protected override restartCity(): void {
-    if (this.showOpenWorld) this.openWorld.restart();
+    // Under the loading screen no time has passed in it: the saved car, which comes then, must not have it built twice.
+    if (this.showOpenWorld && !this.warming) this.openWorld.restart();
   }
 
   protected override cycleAutoSubject(dir: 1 | -1): boolean {

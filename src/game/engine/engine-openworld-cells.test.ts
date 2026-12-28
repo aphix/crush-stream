@@ -58,7 +58,7 @@ describe("given the police station's cells and players about in it", () => {
     players = new OpenWorldPlayers(60);
   });
 
-  // mutation: sed -i 's/^      if (players.doing\[car\] !== DOING.cell) this.letOut/      this.letOut/' src/game/engine/engine-openworld-cells.ts
+  // mutation: sed -i 's/^      if (players.doing\[car\] !== DOING.cell) this.letOut/      if (at >= 0) this.letOut/' src/game/engine/engine-openworld-cells.ts
   it("when a player is held in a cell, then its door is shut for him on every machine; once he is held no more it opens, and it shuts behind him", () => {
     station.own = 1;
     station.frame(nobody, NOW_S, middle(1), players);

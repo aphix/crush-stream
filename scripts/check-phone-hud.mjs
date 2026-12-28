@@ -72,6 +72,14 @@ const refuseOut = async (page) => {
   await settle(page, 300);
 };
 
+/** Out tapped on the grid, the pad's handbrake holding the car. */
+const walkOffGrid = async (page) => {
+  await startRace(page);
+  await evaluate(page, () => Object.assign(window.__crush.touch, { gas: 0, brake: 0, held: 1 << 2 }));
+  await settle(page, 9000);
+  await page.locator("[data-touch-control=onfoot]").tap();
+  await settle(page, 2000);
+};
 /** A Play online search under way as the HUD reads it (`NetPlay.status`): a real one would end as fast as the relay answers. */
 const search = async (page) => {
   await evaluate(page, () => Object.assign(window.__crush.net, { finding: true }));
@@ -127,7 +135,9 @@ const SCREENS = {
   "race-easy": { hash: "scene=race", scheme: "autogas", driving: true, edgeGuard: true, setup: async (page) => { await startRace(page); await evaluate(page, () => Object.assign(window.__crush.touch, { gas: 0, brake: 0, held: 1 << 2 })); await settle(page, 9000); }, expect: ["steer", "brake", "boost", "onfoot", "pause", "view", "fullscreen"], absent: ["pedal-strip", "handbrake"] },
   "race-tilt": { hash: "scene=race", scheme: "tilt", driving: true, edgeGuard: true, setup: driveRace, expect: ["steer", "handbrake", "pedal-strip", "onfoot", "pause", "view", "fullscreen"], absent: ["boost"] },
   // Out tapped on Easy's grid (its handbrake holding the car, as above): on foot Easy draws the Pedals strip, the walk's forward axis, and Out has become In.
-  "race-onfoot": { hash: "scene=race", scheme: "autogas", driving: true, edgeGuard: true, setup: async (page) => { await startRace(page); await evaluate(page, () => Object.assign(window.__crush.touch, { gas: 0, brake: 0, held: 1 << 2 })); await settle(page, 9000); await page.locator("[data-touch-control=onfoot]").tap(); await settle(page, 2000); }, expect: ["steer", "pedal-strip", "onfoot", "pause", "fullscreen"], absent: ["brake"], onFoot: true },
+  "race-onfoot": { hash: "scene=race", scheme: "autogas", driving: true, edgeGuard: true, setup: walkOffGrid, expect: ["steer", "pedal-strip", "jump", "onfoot", "pause", "fullscreen"], absent: ["brake"], onFoot: true },
+  // The Disc's too, whose column leaves the dial its room.
+  "race-onfoot-disc": { hash: "scene=race", driving: true, setup: walkOffGrid, expect: ["steer", "run", "jump", "onfoot", "pause", "fullscreen"], onFoot: true },
   // A refused Out (the car still rolls): the reason stands beside the button, in the disc's, the strip's and Easy's layouts. It shows for 2 s, one line
   // beside a two-thumb scheme's Out, level with the road: it may take 4 % more of the zone.
   "refused-disc": { hash: "scene=race", driving: true, setup: refuseOut, expect: ["steer", "onfoot"], refusal: true },

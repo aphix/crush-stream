@@ -63,7 +63,7 @@ export function CrashLab() {
     const { audioOn } = hudStore.get();
     const asked = build.asked === null ? firstBuild(window.location.search, window.location.hash) : Promise.resolve({ ...build, asked: build.asked });
     const cancel = buildEngine(asked, {
-      starts: setStarting,
+      starts: () => setStarting(true),
       open: async ({ asked: kind, refused: why }, wanted) => {
         const { CrashEngine } = await import("@/game/engine/engine");
         // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.

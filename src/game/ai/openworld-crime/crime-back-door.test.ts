@@ -8,7 +8,7 @@ import { Track } from "../../world/track.ts";
 import { parseTrack } from "../../world/track-schema.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
 import { CaseTable, SUBJECT_MODE } from "./case-table.ts";
-import { BACK_CLEAR, FOOT_COP_COUNT, SEARCH_SECONDS, SLIP_SECONDS } from "./crime-constants.ts";
+import { BACK_CLEAR, FOOT_COP_COUNT, SEARCH_SECONDS } from "./crime-constants.ts";
 import { digestOf, footX, type Harness, harness, LINE_NODES, lineCity, NODE_SPACING, runFor, runUntil, STEP_SECONDS } from "./crime-fixture.test-util.ts";
 import { Flight } from "./flight.ts";
 import { FootWalkers } from "./foot-walkers.ts";
@@ -89,7 +89,7 @@ describe("given somebody chased home, the cop's eyes on her as she gets to her d
       expect(run.poses.shown[SUSPECT], `her figure ${(run.now - wentIn).toFixed(1)} s after`).toBe(0);
       runFor(run, STEP_SECONDS);
     }
-    expect(run.now - wentIn, "how long she was inside (s)").toBeCloseTo(SLIP_SECONDS, 0);
+    expect(run.now - wentIn, "how long she was inside (s)").toBeCloseTo(5, 0);
     expect(modeOf(run)).toBe(SUBJECT_MODE.fleeing);
     expect(run.poses.shown[SUSPECT], "her figure, out again").toBe(1);
     const back = HOUSE_Z + drawnHalf(HOUSE_DEPTH);

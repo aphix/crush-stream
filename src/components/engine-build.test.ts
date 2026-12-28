@@ -75,7 +75,7 @@ function onPage(build: RendererAsked, engine: StandInEngine, open: () => Promise
   /** Whether the player is told that a renderer starts, as the page shows it. */
   const notice = { shown: false };
   const cancel = buildEngine(Promise.resolve(build), {
-    starts: (shown) => void (notice.shown = shown),
+    starts: () => void (notice.shown = true),
     open,
     runs: (_, { turn: nth }) => told.push(`runs ${nth}`),
     draws: () => told.push("draws"),
@@ -102,16 +102,17 @@ describe("given a page whose engine is built", () => {
     expect(told.join(), "after it").toBe("runs 0,draws");
   });
 
-  for (const { it: when, build, told } of [
-    { it: "a page load starts WebGPU", build: asks(RENDERER.webgpu), told: true },
-    { it: "a page load starts WebGL", build: asks(RENDERER.webgl), told: false },
-    { it: "a page load is refused WebGPU and starts WebGL", build: asks(RENDERER.webgpu, { refused: WEBGPU_REFUSED.died }), told: false },
-    { it: "WebGL takes WebGPU's place", build: asks(RENDERER.webgl, { turn: 1 }), told: true },
+  // On WebGL too: the open world is built before its first frame, and a slow phone outlasts the boot loader over it.
+  for (const { it: when, build } of [
+    { it: "a page load starts WebGPU", build: asks(RENDERER.webgpu) },
+    { it: "a page load starts WebGL", build: asks(RENDERER.webgl) },
+    { it: "a page load is refused WebGPU and starts WebGL", build: asks(RENDERER.webgpu, { refused: WEBGPU_REFUSED.died }) },
+    { it: "WebGL takes WebGPU's place", build: asks(RENDERER.webgl, { turn: 1 }) },
   ]) {
-    it(`when ${when}, then before its engine is even made the player is ${told ? "" : "not "}told that a renderer starts`, async () => {
+    it(`when ${when}, then before its engine is even made the player is told that a renderer starts`, async () => {
       const { notice } = onPage(build, new StandInEngine(), () => new Promise(() => {}));
       await settled();
-      expect(notice.shown).toBe(told);
+      expect(notice.shown).toBe(true);
     });
   }
 

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
 import { must } from "../kernel/must.test-util.ts";
+import { detAtan2 } from "../kernel/physics-core.js";
 import { cellAt } from "../world/openworld/openworld-cells.test-util.ts";
 import type { Cell } from "../world/openworld/openworld-cells.ts";
 import { CELL_STAY_S } from "./engine-onfoot-cell.ts";
@@ -54,6 +55,9 @@ describe("given the real engine in the open world, its player arrested and set d
     expect(cell, "the cell he is in").toBeGreaterThanOrEqual(0);
     expect(rig.phase(), "held").toBe("arrested");
     const from = rig.torso();
+    // Straight at the shut door first: along the bars alone he never tries it.
+    const { shut } = cells[cell]!.door;
+    rig.engine["view"].turnOrbit(detAtan2((shut.x0 + shut.x1) / 2 - from.x, (shut.z0 + shut.z1) / 2 - from.z) + Math.PI);
     rig.hold("KeyW", 2);
     expect(rig.torso().distanceTo(from), "he walks about in it (m)").toBeGreaterThan(0.2);
     for (const key of ["KeyA", "KeyW", "KeyD", "KeyW"]) rig.hold(key, 0.9);

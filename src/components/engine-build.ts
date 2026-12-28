@@ -7,8 +7,8 @@ type BuiltEngine = Pick<CrashEngine, "dispose" | "onDeviceLost" | "onRendererPic
 
 /** The page an engine is built for: how it makes one, and what it is told of it until it cancels the build. */
 type EnginePage<E extends BuiltEngine> = {
-  /** The build begins. `told`: the player is told that a renderer starts until the page hears `draws` or `fails`: one that takes another's place, and WebGPU, which a slow phone may need longer for than the boot loader stays up. */
-  starts(told: boolean): void;
+  /** The build begins: the player is told that a renderer starts until the page hears `draws` or `fails`, for a slow phone may need longer for it than the boot loader stays up. */
+  starts(): void;
   /** The engine on the page's canvas; null when `wanted` says no before it is made. */
   open(build: RendererAsked, wanted: () => boolean): Promise<E | null>;
   /** The engine of `build` runs, and the page's controls may reach it; it draws nothing yet (its warm-up). */
@@ -36,7 +36,7 @@ export function buildEngine<E extends BuiltEngine>(asked: Promise<RendererAsked>
     if (cancelled) return;
     const onWebGpu = build.asked === RENDERER.webgpu && build.refused === null;
     if (onWebGpu) unmark = markWebGpuStart();
-    page.starts(onWebGpu || build.turn > 0);
+    page.starts();
     try {
       const opened = await page.open(build, () => !cancelled);
       if (cancelled || opened === null) {
