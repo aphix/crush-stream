@@ -155,7 +155,7 @@ export class OpenWorldTraffic {
     this.movers.temperOf = temperOf;
   }
 
-  /** The longest time (s) anybody of the city has for a drive about town now (`spareTime`): cars that go about look for trips that fit it. */
+  /** The longest time (s) anybody of the city has for a drive about town now (`spareTime`): a car goes about only on a trip that fits it. */
   setSpareTime(spareTime: () => number): void {
     this.movers.spareTime = spareTime;
   }

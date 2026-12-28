@@ -169,8 +169,8 @@ describe("given the open world's traffic on a field with the local player's car"
     expect(parkedSeen, "parked cars looked at").toBeGreaterThan(20);
   });
 
-  // mutation: sed -i 's/ = isTooLong ? (this.nearerTries\[slot\]! + 1) % NEARER_TRIES : 0;/ = 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
-  it("when nobody of the city has more than two and a half minutes, then nearly every parked car sets out on a trip that takes no longer; when nobody has any time, cars go as far as ever", () => {
+  // mutation: sed -i 's/^    if (spare < tripSeconds(this.routes\[slot\]!.length)) {/    if (false) {/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when nobody of the city has more than two and a half minutes, then every trip about town takes no longer; when nobody has any time, no car sets out", () => {
     /** What each trip of ten minutes would take (s) as it began, with somebody free for `spare` seconds. */
     const trips = (spare: number): number[] => {
       const field = new FakeField();
@@ -191,12 +191,35 @@ describe("given the open world's traffic on a field with the local player's car"
       });
       return lengths;
     };
-    const shareWithin = (lengths: readonly number[]): number => lengths.filter((seconds) => seconds <= 150).length / lengths.length;
+    const free = trips(Infinity);
+    expect(free.filter((seconds) => seconds > 150).length, "control: longer trips when somebody has all day").toBeGreaterThan(5);
     const fitting = trips(150);
-    const any = trips(0);
-    expect(Math.min(fitting.length, any.length), "control: trips begun").toBeGreaterThan(10);
-    expect(shareWithin(fitting), "share of trips that fit").toBeGreaterThanOrEqual(0.9);
-    expect(shareWithin(any), "with nobody free").toBeLessThan(0.6);
+    expect(fitting.length, "trips begun").toBeGreaterThan(10);
+    expect(Math.max(...fitting), "the longest (s)").toBeLessThanOrEqual(150);
+    expect(trips(0).length, "begun with nobody free").toBe(0);
+  });
+
+  // mutation: sed -i 's/ || (this.spareTime !== null && this.outAt === this.seconds)) {/) {/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when somebody comes free while several parked cars wait to go about, then they set out one after another: she can drive only one", () => {
+    const field = new FakeField();
+    const traffic = makeTraffic(field, { movers: 8, kerb: 4 });
+    let spare = 0;
+    traffic.setSpareTime(() => spare);
+    field.cars[0]!.stand(0, 0, 0);
+    const clock = new Clock();
+    runSeconds(field, traffic, clock, 60);
+    const about = (): number => field.cars.reduce((sum, _car, id) => sum + (id > 0 && traffic.goesAbout(id) ? 1 : 0), 0);
+    expect(about(), "control: out while nobody is free").toBe(0);
+    traffic["movers"]["readyAt"].fill(0);
+    spare = Infinity;
+    let before = 0;
+    let most = 0;
+    runSeconds(field, traffic, clock, 5, () => {
+      most = Math.max(most, about() - before);
+      before = about();
+    });
+    expect(before, "control: out five seconds later").toBeGreaterThan(2);
+    expect(most, "set out in one step at most").toBe(1);
   });
 
   // mutation: sed -i 's/ || this.context.ports.ridden(this.first + slot) || this.kindOf(slot) !== kind/ || this.kindOf(slot) !== kind/' src/game/ai/openworld-traffic/mover-fleet.ts

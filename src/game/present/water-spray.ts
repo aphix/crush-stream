@@ -55,14 +55,17 @@ function rise(): void {
   _quad[ALPHA] = 0.55 * Math.min(1, 4 * left);
 }
 
+/** The length of a falling drop's streak, as a share of how far out it lands and how high it rises. */
+const STREAK = { ofReach: 0.03, ofPeak: 0.05 } as const;
+
 function fall(): void {
   const lived = _part[LIVED]!;
   const peak = _spout[HEIGHT]! * (0.7 + 0.3 * _part[DRAW_B]!);
   const wide = (0.4 + 1.5 * _part[DRAW_A]!) * (_spout[HEIGHT]! / COLUMN.height);
   _quad[OUT] = 0.08 + wide * lived;
   _quad[UP] = peak * 4 * lived * (1 - lived);
-  _quad[ALONG_OUT] = 0.03 * wide;
-  _quad[ALONG_UP] = 0.05 * peak * (1 - 2 * lived) + (lived < 0.5 ? 0.05 : -0.05);
+  _quad[ALONG_OUT] = STREAK.ofReach * wide;
+  _quad[ALONG_UP] = STREAK.ofPeak * peak * (1 - 2 * lived) + (lived < 0.5 ? 0.05 : -0.05);
   _quad[WIDTH] = 0.08 + 0.08 * _part[DRAW_B]!;
   _quad[ALPHA] = 0.75 * Math.min(1, 6 * (1 - lived));
 }

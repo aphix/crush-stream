@@ -219,9 +219,10 @@ describe("given somebody whose stay in hospital is over", () => {
     return died;
   }
 
-  // mutation: sed -i 's/ || ageOf(state, resident, dayOf(tick, state.startHour)) < ADULT_AGE) return false;/) return false;/' src/game/ai/civilians/society-day.ts
-  it("when she is under 18, then she always comes home", () => {
-    expect(deaths(30), "control: of a grown-up's two hundred").toBeGreaterThan(0);
-    for (const age of [3, 7, 14, 17]) expect(deaths(age), `at ${age}`).toBe(0);
+  // mutation: sed -i 's/^  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;$/  if (ageOf(state, resident, dayOf(tick, state.startHour)) < 18) return false;/' src/game/ai/civilians/society-day.ts
+  it("when it ends, then the same draw decides at every age", () => {
+    const grownUp = deaths(30);
+    expect(grownUp, "control: of a grown-up's two hundred").toBeGreaterThan(0);
+    for (const age of AGES) expect(deaths(age), `at ${age}`).toBe(grownUp);
   });
 });

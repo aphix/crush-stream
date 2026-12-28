@@ -68,9 +68,9 @@ function isLivingPerson(state: CityState, resident: number): boolean {
   return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person;
 }
 
-/** Whether someone whose stay in hospital ends at `tick` died there of being run down or beaten: they are dead from now. Whoever is under age always comes home. */
+/** Whether someone whose stay in hospital ends at `tick` died there of being run down or beaten: they are dead from now. The same draw at every age. */
 export function diesOfWounds(state: CityState, resident: number, tick: number): boolean {
-  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0 || ageOf(state, resident, dayOf(tick, state.startHour)) < ADULT_AGE) return false;
+  if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.cast) !== 0) return false;
   if (residentDraws(state.seed, resident, STREAM.wound, intAt(state, resident, RESIDENT_INT.knockTick))() >= WOUND_DEATH_CHANCE) return false;
   die(state, resident, tick);
   return true;
