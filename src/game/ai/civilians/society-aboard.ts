@@ -9,7 +9,7 @@ function isAboard(state: CityState, resident: number, tick: number): boolean {
   const { ints } = state;
   const base = resident * RESIDENT_INT_STRIDE;
   if (ints[base + RESIDENT_INT.carOwner] === NO_PLACE || ints[base + RESIDENT_INT.alive] === 0) return false;
-  return tick >= ints[base + RESIDENT_INT.driveLeaveTick]! && tick < ints[base + RESIDENT_INT.driveParkTick]! && !isOffStreet(state, resident, tick);
+  return tick >= ints[base + RESIDENT_INT.driveLeaveTick]! && tick < ints[base + RESIDENT_INT.driveParkTick]! && !isOffStreet(state, resident, tick) && tick >= state.outOfCars.untilTick[resident]!;
 }
 
 /** Who sits in which seat of whose car, read from the rows: the same on every machine, whether the car itself is there to be seen or not. */

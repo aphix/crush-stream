@@ -71,6 +71,7 @@ import { OpenWorldActs } from "./engine-openworld-acts.ts";
 import type { ActorPlace } from "./engine-openworld-law.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { OpenWorldSeats } from "./engine-openworld-seats.ts";
+import { exitSide } from "./onfoot-doors.ts";
 import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RayNearest } from "./ray-nearest.ts";
@@ -756,6 +757,8 @@ export class CrashEngine extends EngineGarage {
         const driver = this.desk.table.driverOf(car);
         return driver === own ? -1 : driver;
       },
+      exitSide: (car, side, mayCross) => exitSide(this.live(), this.live()[car]!, this.poles, side, mayCross),
+      driverLook: (car) => this.ragdolls.carDriverLook(car),
       placeCarNear: (actor, x, z, yaw) => {
         const car = this.desk.lastDrivenBy(actor);
         // A car another player drives stays with him, and so does one the released player already sits in.

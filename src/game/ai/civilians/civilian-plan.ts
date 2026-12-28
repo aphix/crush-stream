@@ -437,7 +437,7 @@ function timeCarLeg(state: CityState, resident: number, tick: number, owner: num
 }
 
 /** People who walk together: the tick they are all at the door, the pace (m/s) they keep, and whose waits at the lights they take (-1: her own). */
-export type Company = { start: number; pace: number; lead: number };
+export type Company = { start: number; pace: number; lead: number; from?: number };
 
 const handInHand: Company = { start: 0, pace: 0, lead: -1 };
 
@@ -461,12 +461,14 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const current = placeNow(state, resident, tick);
   const hour = hourOfDay(tick, state.startHour);
   const fearWeight = isNight(hour) ? NIGHT_FEAR_WEIGHT : 1;
-  const count = state.finder.find(state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
+  // From a node of the street (`Company.from`) she is in no room to walk out of.
+  const street = company?.from;
+  const count = state.finder.find(street ?? state.index.doorNode[current]!, state.index.doorNode[destination]!, state.fear, fearWeight, state.pathNodes, resident * MAX_PATH_NODES, MAX_PATH_NODES);
   if (count === 0) return false;
   const fromFight = leavesFight(state, resident, tick);
   // Still walking out of a room (a reaction re-plans her): that walk goes on to the door, and the new leg sets off from it.
-  const out = walkingOutUntil(state, resident, tick);
-  const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : leftSpotOf(state, resident, current, tick);
+  const out = street === undefined ? walkingOutUntil(state, resident, tick) : -1;
+  const left = out >= 0 ? state.ints[base + RESIDENT_INT.leftSpot]! : street === undefined ? leftSpotOf(state, resident, current, tick) : NO_SEAT;
   releaseSeat(state, resident);
   state.ints[base + RESIDENT_INT.pathCount] = count;
   let metres = measurePath(state, resident);
@@ -487,7 +489,7 @@ export function planLeg(state: CityState, resident: number, tick: number, destin
   const arrive = start + legTicks;
   const stay = stayOnArrival(state, resident, destination, arrive, Math.max(1, dwellTicks), customer);
   // A leg from a door she found shut (a stay of 0) or stood outside at is not drawn coming out of it.
-  if (out < 0 && (state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!))) state.ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
+  if (out < 0 && (street !== undefined || state.ints[base + RESIDENT_INT.nextDecisionTick] === state.ints[base + RESIDENT_INT.arriveTick] || isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!))) state.ints[base + RESIDENT_INT.flags] |= FLAG.fromOutside;
   else state.ints[base + RESIDENT_INT.flags] &= ~FLAG.fromOutside;
   state.ints[base + RESIDENT_INT.leftSpot] = left;
   state.ints[base + RESIDENT_INT.fromPlace] = current;

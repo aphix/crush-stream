@@ -180,6 +180,8 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.complained: return `called the police about ${packedNameText(subject)}'s noise`;
     case EVENT_CODE.toldToGoHome: return "was sent home by the police";
     case EVENT_CODE.embarrassed: return "would rather not think about last night";
+    case EVENT_CODE.pulledFromCar: return "was pulled out of the car in the road";
+    case EVENT_CODE.leftCar: return "left the car in the road and ran";
     default: return "";
   }
 }

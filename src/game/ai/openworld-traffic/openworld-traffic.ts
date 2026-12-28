@@ -468,15 +468,25 @@ export class OpenWorldTraffic {
     const { humans, residentSpot } = this.context;
     if (id < 0 || id >= MAX_CARS || humans[id] === 1) return -1;
     const spot = this.movers.spotOf(id) >= 0 ? this.movers.spotOf(id) : this.kerb.spotOf(id);
+    // One left in the road holds no space: it is known by whose it was.
+    let owner = this.movers.leftBy(id);
+    if (owner >= 0) residentSpot[owner] = CARLESS;
     humans[id] = 1;
-    let owner = -1;
     for (let resident = 0; spot >= 0 && resident < RESIDENT_CAPACITY; resident++) {
       if (residentSpot[resident] !== spot) continue;
       residentSpot[resident] = CARLESS;
       owner = resident;
     }
-    if (owner >= 0) this.context.taken[spot] = 0;
+    if (owner >= 0 && spot >= 0) this.context.taken[spot] = 0;
     return owner;
+  }
+
+  /** Whoever sat at the wheel of car `id` is out of it: its trip is over (`MoverFleet.abandon`); one she had only got into stays at its kerb, and its trip is not driven by nobody. */
+  abandon(id: number): void {
+    if (this.movers.abandon(id) || this.feed === null) return;
+    const owner = this.ownerOf(id);
+    const { legs } = this.feed;
+    for (let at = 0; at < legs.count; at++) if (legs.resident[at] === owner) this.legKey[owner] = legs.arriveSeconds[at]!;
   }
 
   /** A parked car nobody uses, for a player at (x, z) who has none (`KerbCars.spareCar`), else one a player took and left; -1 for none. `takeCar` makes it his. `kept`: a car some player last drove, which stays his. */
