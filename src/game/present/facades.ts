@@ -60,6 +60,8 @@ export const FACADE = {
   bar: { roughness: 0.85, metalness: 0.05, tints: [0xffffff, 0xeeeeee, 0xf4eeee], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
   office: { roughness: 0.4, metalness: 0.2, tints: [0xffffff, 0xe6eef4, 0xf0f4f4], mix: NAMED_ONLY, home: null, roofs: [3, 0, 0, 0, 1] },
   cornerstore: { roughness: 0.82, metalness: 0.04, tints: [0xffffff, 0xf4eee8, 0xeef0f4], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 0] },
+  storefront: { roughness: 0.8, metalness: 0.05, tints: [0xffffff, 0xf0e2cb, 0xe6eef0, 0xf2dcc8], mix: NAMED_ONLY, home: null, roofs: [3, 0, 1, 0, 0] },
+  garage: { roughness: 0.9, metalness: 0.1, tints: [0xffffff, 0xe8d8d0, 0xf0e0d0], mix: NAMED_ONLY, home: null, roofs: [1, 0, 0, 0, 3] },
   church: { roughness: 0.95, metalness: 0, tints: [0xffffff, 0xf4eee2, 0xece6da], mix: NAMED_ONLY, home: null, roofs: [0, 0, 1, 0, 0] },
   infill: { roughness: 0.75, metalness: 0.05, tints: [0xffffff, 0xf2efe8, 0xe8ebee], mix: NAMED_ONLY, home: null, roofs: [3, 0, 0, 0, 1] },
   supermarket: { roughness: 0.7, metalness: 0.08, tints: [0xffffff], mix: NAMED_ONLY, home: null, roofs: [3, 0, 0, 0, 2] },

@@ -429,6 +429,9 @@ export const VENUES = {
   club: { about: "a club in a cellar", hours: [21, 4], seated: false, counter: false, adults: true },
   cardRoom: { about: "a back room where cards are played for money", hours: [20, 4], seated: false, counter: false, adults: true },
   redLamp: { about: "a house with a red lamp", hours: [19, 3], seated: false, counter: false, adults: true },
+  // ShopRooms
+  laundry: { about: "a laundry, its customers waiting for their wash", hours: [7, 21], seated: true, counter: true },
+  barber: { about: "a barber's, its customers in the chairs", hours: [9, 18], seated: true, counter: true },
 } as const satisfies Readonly<Record<string, VenueRow>>;
 
 /** Where on a place a feed sign stands; a spot holds one sign, the newest. */

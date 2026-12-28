@@ -54,7 +54,7 @@ describe("given every shop, coffee shop, bar and office of the neighbourhood wit
   const served = map.places.filter((place) => place.counter !== undefined);
 
   it("when its buying lanes, standing spots and clerks' spots are read, then each is a body's half-width clear of every wall and piece of furniture, off every seat, and the lanes and clerks face the counter", () => {
-    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar coffee office school station store");
+    expect([...new Set(served.map((place) => place.interior))].sort().join(" "), "control: the kinds with a counter").toBe("bar barber coffee garage laundry market office pizza school station store");
     for (const place of served) expect(place.standSpots!.length, `spots of ${place.name}`).toBe(2 * (STAND_COLUMNS + STAND_SPOTS + CLERK_SPOTS));
     expect(served.flatMap(faults)).toEqual([]);
   });

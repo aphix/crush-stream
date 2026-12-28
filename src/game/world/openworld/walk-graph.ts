@@ -41,7 +41,7 @@ export const SECTOR = {
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "market";
 
 /** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
 export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;

@@ -5,7 +5,7 @@ import { makePrefabMaterials, prefabParts, raceTextures } from "../../present/pr
 import type { PrefabMaterials } from "../../present/prefab-pieces.ts";
 import { PREFABS } from "../catalog.ts";
 import { PREFAB } from "../constants.ts";
-import { BACK_DOOR, BAY_WIDTH, SHOPFRONT } from "./interior-kinds.ts";
+import { BACK_DOOR, streetDoorways } from "./interior-kinds.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
 import { openWorldCourse } from "./openworld-course.ts";
 import { interiorEnvelopeProps } from "./openworld-interior-solids.ts";
@@ -62,8 +62,7 @@ describe("given the open world's course on the real programme", () => {
 
   it("when the street face of each interior is swept at body width, then it is walled everywhere but in the doorways, which are open for a walker", () => {
     for (const place of furnished) {
-      const bays = Math.round(place.width / BAY_WIDTH);
-      const doors = Array.from({ length: bays }, (_, bay) => SHOPFRONT[place.interior!].map((opening) => ({ centre: opening.centre + (bay - (bays - 1) / 2) * BAY_WIDTH, half: opening.width / 2 }))).flat();
+      const doors = streetDoorways(place.interior!, place.width).map((opening) => ({ centre: opening.centre, half: opening.width / 2 }));
       const wrong: string[] = [];
       for (let across = -drawnHalf(place.width) + 0.1; across < drawnHalf(place.width) - 0.1; across += 0.1) {
         const open = doors.some((door) => Math.abs(across - door.centre) < door.half - 0.02);

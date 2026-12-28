@@ -443,7 +443,7 @@ describe("given a style whose layer data names no relief strips", () => {
 
   it("when a shop style with no interior is compiled, then its program is the base facade program plus the list of shut shops, under its own cache key", () => {
     const made = makeFacadeMaterials();
-    for (const style of ["supermarket", "shops"] as const) {
+    for (const style of ["shops"] as const) {
       expect(FACADE_LAYERS[style].dark, `${style} is flagged`).toBe(true);
       expect(made[style].customProgramCacheKey().endsWith("|facade|dark"), `${style} key ${made[style].customProgramCacheKey()}`).toBe(true);
       expect(compileFacade(made[style]).vertexShader, `${style} vertex`).toContain("facadeDarkAt");
@@ -718,7 +718,7 @@ describe("given the open world's facade styles at night", () => {
 
   it("when a business's facade is compiled, then its ground band's shop glass lights every pane and brighter, and a rowhome's windows keep their share", () => {
     const made = makeFacadeMaterials();
-    const businesses: FacadeStyle[] = ["bar", "cornerstore", "coffee", "office", "shops", "supermarket"];
+    const businesses: FacadeStyle[] = ["bar", "cornerstore", "coffee", "office", "shops", "supermarket", "storefront", "garage"];
     for (const style of businesses) {
       const fragment = compileFacade(made[style]).fragmentShader;
       expect(fragment, `${style}: every pane of the ground band`).toContain(", 1.0, facadeShop)");

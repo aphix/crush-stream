@@ -341,7 +341,10 @@ function pushStrip(into: Box[], wall: Wall, boxes: readonly Box[], box: Box, y0:
   );
 }
 
-/** The trim on a wall's boxes: a skirting and a crown in the room's trim colour on every wall, one piece; a 0.9 m wainscot in a bar (wood) and a coffee shop (accent), a band at 1.1 m in an office and a shop (accent), a home has the skirting and crown only, one piece of its own. An envelope wall's trim stands proud toward the room only. */
+/** The rooms whose walls are clad to 0.9 m, and in which of the room's colours; the other businesses have a band at 1.1 m. */
+const WAINSCOT: Partial<Record<InteriorPlan["kind"], "wood" | "accent">> = { bar: "wood", barber: "wood", coffee: "accent", pizza: "accent" };
+
+/** The trim on a wall's boxes: a skirting and a crown in the room's trim colour on every wall, one piece; a 0.9 m wainscot (`WAINSCOT`), a band at 1.1 m in an office and a shop (accent), a home has the skirting and crown only, one piece of its own. An envelope wall's trim stands proud toward the room only. */
 function trimPieces(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], floorY: number, ceilingY: number): Piece[] {
   const kind = lookKind(plan.kind, wall.level);
   const look = ROOM_LOOK[kind];
@@ -352,12 +355,12 @@ function trimPieces(plan: InteriorPlan, wall: Wall, boxes: readonly Box[], floor
   for (const box of boxes) {
     pushStrip(trim, wall, boxes, box, floorY, floorY + SKIRTING_HEIGHT, TRIM_PROUD, near, farSide);
     pushStrip(trim, wall, boxes, box, ceilingY - CROWN_HEIGHT, ceilingY, TRIM_PROUD, near, farSide);
-    if (kind === "bar" || kind === "coffee") pushStrip(band, wall, boxes, box, floorY, floorY + 0.9, BAND_PROUD, near, farSide);
+    if (WAINSCOT[kind] !== undefined) pushStrip(band, wall, boxes, box, floorY, floorY + 0.9, BAND_PROUD, near, farSide);
     else if (kind !== "rowhome") pushStrip(band, wall, boxes, box, floorY + 1.1, floorY + 1.25, BAND_PROUD, near, farSide);
   }
   const out: Piece[] = [];
   if (trim.length > 0) out.push([boxesGeometry(plan, trim), look.trim]);
-  if (band.length > 0) out.push([boxesGeometry(plan, band), kind === "bar" ? look.wood : look.accent]);
+  if (band.length > 0) out.push([boxesGeometry(plan, band), look[WAINSCOT[kind] ?? "accent"]]);
   return out;
 }
 
