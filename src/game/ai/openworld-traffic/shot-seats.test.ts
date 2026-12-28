@@ -156,7 +156,7 @@ describe("given a driver with others in the car", () => {
   });
 });
 
-/** Traffic with one car on its way, 4 s into its trip; the car's id. */
+/** Traffic with one car on its way to `goal`, the space farthest from where it set off. */
 function onTheRoad() {
   const field = new FakeField();
   const traffic = makeTraffic(field, { movers: 1, kerb: 0 });
@@ -169,7 +169,7 @@ function onTheRoad() {
   const id = car!.index;
   for (let second = 0; second < 40 && field.cars[id]!.speed < 5; second++) runSeconds(field, traffic, clock, 1);
   expect(field.cars[id]!.speed, "control: it is on its way (m/s)").toBeGreaterThan(5);
-  return { field, traffic, clock, id, body: field.cars[id]! };
+  return { field, traffic, clock, id, body: field.cars[id]!, goal: { x: spots.x[far]!, z: spots.z[far]! } };
 }
 
 describe("given a car of the traffic on its trip when its driver is shot at", () => {
@@ -211,15 +211,16 @@ describe("given a car of the traffic on its trip when its driver is shot at", ()
   });
 
   // mutation: sed -i 's/^    if (wheel === WHEEL.flee \&\& was !== wheel) this.planRun(slot, this.context.snaps\[id\]!, this.wheels.from\[slot\]!);/    void was;/' src/game/ai/openworld-traffic/mover-fleet.ts
-  it("when he makes off from a shot fired ahead of him, then twenty seconds later he is far from where it was fired and has been driving faster than traffic does", () => {
-    const { field, traffic, clock, id, body } = onTheRoad();
-    const shot = { x: body.group.position.x + Math.sin(body.yaw) * 40, z: body.group.position.z + Math.cos(body.yaw) * 40 };
+  it("when he makes off from a shot fired at the very place he was driving to, then he goes elsewhere, and faster than traffic does", () => {
+    const { field, traffic, clock, id, body, goal } = onTheRoad();
     let fastest = 0;
-    traffic.takeWheel(id, WHEEL.flee, shot.x, shot.z);
-    runSeconds(field, traffic, clock, 20, () => {
+    let nearest = Infinity;
+    traffic.takeWheel(id, WHEEL.flee, goal.x, goal.z);
+    runSeconds(field, traffic, clock, 40, () => {
       fastest = Math.max(fastest, body.speed);
+      nearest = Math.min(nearest, hypot2(body.group.position.x - goal.x, body.group.position.z - goal.z));
     });
-    expect(hypot2(body.group.position.x - shot.x, body.group.position.z - shot.z), "from the shot (m)").toBeGreaterThan(80);
+    expect(nearest, "the nearest he came to the shot (m); on his old route he drives up to it").toBeGreaterThan(150);
     expect(fastest, "his fastest (m/s)").toBeGreaterThan(14);
   });
 
