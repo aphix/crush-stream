@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_SEATS, SEAT_DRIVER, seatHip } from "./car-seats.ts";
 import { CAR_STYLES } from "./car-variants.ts";
 import { HEAD } from "./interior.ts";
-import { BEARING, isDoorAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "./seat-body.ts";
+import { BEARING, isSheetAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "./seat-body.ts";
 
 const SEDAN = CAR_STYLES.sedan;
 const hipOf = (seat: number) => seatHip(SEDAN, seat, { x: 0, y: 0, z: 0 });
@@ -51,11 +51,17 @@ describe("given a driver in a sedan and a level shot across the car from his sid
   });
 });
 
-describe("given the shell of a sedan beside its front seats", () => {
+describe("given the body of a sedan round its front seats", () => {
+  const { x, y, z } = hipOf(SEAT_DRIVER);
+  const at = (dx: number, dy: number, dz: number): boolean => isSheetAt(SEDAN, SEAT_DRIVER, x + dx, y + dy, z + dz);
+
   // mutation: sed -i 's/ \&\& z <= _hip.z + DOOR_AT.ahead//' src/game/vehicle/seat-body.ts
-  it("when a bullet strikes it beside the seat, then that is the door; ahead of it the engine stops the bullet, over it the roof, and behind it the boot", () => {
-    const { x, y, z } = hipOf(SEAT_DRIVER);
-    const at = (dx: number, dy: number, dz: number): boolean => isDoorAt(SEDAN, SEAT_DRIVER, x + dx, y + dy, z + dz);
-    expect([at(0.45, 0.1, 0.1), at(0.45, 0.1, 1.4), at(0.1, 0.9, -0.1), at(0.3, 0.2, -1.6)], "door, engine, roof, boot").toEqual([true, false, false, false]);
+  it("when a bullet strikes it beside the seat, then it comes through the door; low ahead of the seat the engine stops it, and low behind the boot", () => {
+    expect([at(0.45, 0.1, 0.1), at(0.45, 0.1, 1.4), at(0.3, 0.2, -1.6)], "door, engine, boot").toEqual([true, false, false]);
+  });
+
+  // mutation: sed -i '/^  if (y > _hip.y + DOOR_AT.over) return true;/d' src/game/vehicle/seat-body.ts
+  it("when it strikes the pillar beside the driver's head, the rear one or the roof, then it comes through", () => {
+    expect([at(0.29, 0.69, -0.42), at(0.22, 0.73, -1.26), at(0.1, 0.9, -0.1)], "beside his head, the rear one, the roof").toEqual([true, true, true]);
   });
 });

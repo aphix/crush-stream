@@ -78,12 +78,12 @@ describe("given a turned sedan on the road with a driver in it, and a shot at hi
   it("when the shot comes in by the car's side at the height of the seat, then a door is before him, a pane there is glass, and by its nose nothing comes through", () => {
     const seats = new SeatsShotAt();
     seats.meet([car], ray, 100, onlyDriver);
-    expect(seats.barrier([car], ray, 5.1, false), "its side").toBe(BARRIER.door);
+    expect(seats.barrier([car], ray, 5.1, false), "its side").toBe(BARRIER.sheet);
     expect(seats.barrier([car], ray, 5.1, true), "a pane").toBe(BARRIER.glass);
     const nose = new THREE.Vector3(0.36, 0.7, 6).applyMatrix4(car.interior.matrixWorld);
     const ahead = shotAt(nose.x, nose.y, nose.z, driver);
     seats.meet([car], ahead, 100, onlyDriver);
     expect(seats.met.car, "control: he is on that ray too").toBe(0);
-    expect(seats.barrier([car], ahead, 4, false), "its nose").toBe(BARRIER.shell);
+    expect(seats.barrier([car], ahead, 4, false), "its nose").toBe(BARRIER.solid);
   });
 });

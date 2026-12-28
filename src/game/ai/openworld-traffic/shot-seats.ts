@@ -3,21 +3,23 @@ import { MAX_SEATS, SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { BARRIER } from "../../vehicle/seat-body.ts";
 import { WHEEL } from "./shot-wheel.ts";
 
-/** What one ray does to somebody in a seat, by gun, in the head and in the body: at 1 in all he slumps, under it he is grazed. `door`: the share of it left behind a door's sheet metal (glass takes nothing). */
+/** What one ray does to somebody in a seat, by gun, in the head and in the body: at 1 in all he slumps, under it he is grazed. `sheet`: the share of it left behind a door, a pillar or the roof (glass takes nothing). */
 const WOUND = {
-  Pistol: { head: 1, body: 0.55, door: 0.5 },
-  Shotgun: { head: 0.4, body: 0.2, door: 0.3 },
-  Rifle: { head: 1, body: 1, door: 0.8 },
+  Pistol: { head: 1, body: 0.55, sheet: 0.5 },
+  Shotgun: { head: 0.4, body: 0.2, sheet: 0.3 },
+  Rifle: { head: 1, body: 1, sheet: 0.8 },
 } as const;
 
 /** The wound (1 in all is a slump) a ray of the gun named `gun` gives behind `barrier`. */
 export function woundOf(gun: string, head: boolean, barrier: number): number {
   const row = gun in WOUND ? WOUND[gun as keyof typeof WOUND] : WOUND.Pistol;
-  return (head ? row.head : row.body) * (barrier === BARRIER.door ? row.door : 1);
+  return (head ? row.head : row.body) * (barrier === BARRIER.sheet ? row.sheet : 1);
 }
 
 /** How a shot leaves somebody in a seat. */
 export const SHOT = { well: 0, ducked: 1, fleeing: 2, slumped: 3 } as const;
+/** What a driver does when he is shot at: makes off at once; ducks and stops, and then makes off; or, on duty, ducks and then goes on with it. */
+export const TEMPER = { bolts: 0, ducks: 1, stays: 2 } as const;
 
 /** Grazed, he keeps his head down with the car stopped this long (s), then makes off; a driver who makes off drives scared this long. */
 const DUCK_SECONDS = 4;
@@ -69,6 +71,8 @@ export class ShotSeats {
   private readonly thrownFor = new Float64Array(MAX_CARS);
   private readonly fromX = new Float64Array(MAX_CARS);
   private readonly fromZ = new Float64Array(MAX_CARS);
+  /** Per car, its driver's `TEMPER`. */
+  private readonly temper = new Uint8Array(MAX_CARS);
   private seconds = 0;
 
   constructor(ports: ShotSeatPorts) {
@@ -80,10 +84,26 @@ export class ShotSeats {
     return this.state[car * MAX_SEATS + seat]!;
   }
 
-  /** A bullet from (x, z) gives whoever is in `seat` of `car` the wound `wound`. `ducks`: the driver is one who ducks and stops, not one who makes off. True when it makes him slump. */
-  hit(car: number, seat: number, wound: number, ducks: boolean, x: number, z: number): boolean {
+  /** Another machine ran the city until now, and `seat` of `car` is in state `state` there: from here on it is this one's. */
+  adopt(car: number, seat: number, state: number, seconds: number): void {
+    const at = car * MAX_SEATS + seat;
+    if (this.state[at] === SHOT.well && state !== SHOT.well) this.busy[car] = this.busy[car]! + 1;
+    this.state[at] = state;
+    this.since[at] = seconds;
+  }
+
+  /** The city is made anew: nobody has been shot at. */
+  reset(): void {
+    this.state.fill(SHOT.well);
+    this.wound.fill(0);
+    this.busy.fill(0);
+  }
+
+  /** A bullet from (x, z) gives whoever is in `seat` of `car`, whose driver is of `temper`, the wound `wound`. True when it makes him slump. */
+  hit(car: number, seat: number, wound: number, temper: number, x: number, z: number): boolean {
     const at = car * MAX_SEATS + seat;
     if (this.state[at] === SHOT.slumped) return false;
+    this.temper[car] = temper;
     this.fromX[car] = x;
     this.fromZ[car] = z;
     this.wound[at] = this.wound[at]! + wound;
@@ -92,11 +112,11 @@ export class ShotSeats {
       this.stood[car] = 0;
       // His foot is on the gas or off it as he was hit: told by the car and the second, so no draw is spent on it.
       if (seat === SEAT_DRIVER) this.ports.takeWheel(car, (car + Math.floor(this.seconds)) % 3 === 0 ? WHEEL.stuck : WHEEL.limp, x, z);
-      else this.scareDriver(car, ducks);
+      else this.scareDriver(car);
       return true;
     }
     if (seat !== SEAT_DRIVER) this.set(car, seat, SHOT.ducked);
-    this.scareDriver(car, ducks);
+    this.scareDriver(car);
     return false;
   }
 
@@ -141,7 +161,8 @@ export class ShotSeats {
     let slumped = -1;
     for (let seat = SEAT_DRIVER + 1; seat < MAX_SEATS; seat++) if (this.stateOf(car, seat) === SHOT.slumped) slumped = seat;
     if (driver === SHOT.ducked && age > DUCK_SECONDS) {
-      if (slumped < 0) this.makeOff(car);
+      if (slumped < 0 && this.temper[car] === TEMPER.stays) this.calm(car);
+      else if (slumped < 0) this.makeOff(car);
       else if (this.stood[car]! > FIRST_OUT_SECONDS) this.leave(car, slumped, "fell");
       return;
     }
@@ -154,10 +175,10 @@ export class ShotSeats {
     else if (driver === SHOT.well && slumped < 0) this.calm(car);
   }
 
-  private scareDriver(car: number, ducks: boolean): void {
+  private scareDriver(car: number): void {
     const now = this.stateOf(car, SEAT_DRIVER);
     if (now === SHOT.slumped || !this.ports.inSeat(car, SEAT_DRIVER)) return;
-    if (!ducks) this.makeOff(car);
+    if (this.temper[car] === TEMPER.bolts) this.makeOff(car);
     else if (now !== SHOT.fleeing) {
       this.set(car, SEAT_DRIVER, SHOT.ducked);
       this.ports.takeWheel(car, WHEEL.stop, this.fromX[car]!, this.fromZ[car]!);

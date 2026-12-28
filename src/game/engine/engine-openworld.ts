@@ -25,7 +25,7 @@ import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, 
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
-import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import { type CrowdPoses, isSmall } from "../ai/civilians/crowd-poses.ts";
 import { CarsAboard } from "../ai/civilians/society-aboard.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
@@ -75,10 +75,9 @@ import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
 import { MEDICS, OpenWorldMedics } from "./engine-openworld-medics.ts";
 import { ServiceCars } from "./engine-openworld-services.ts";
-import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
-import { copDriver } from "../vehicle/ejection.ts";
+import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import { SeatsShotAt } from "./engine-openworld-shot-seats.ts";
-import { ShotSeats, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
+import { ShotSeats, TEMPER, woundOf } from "../ai/openworld-traffic/shot-seats.ts";
 import { BARRIER } from "../vehicle/seat-body.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
 import type { LitterTable } from "../ai/civilians/litter-table.ts";
@@ -396,6 +395,12 @@ export class OpenWorldDirector {
   private readonly liesAt = { x: 0, z: 0 };
   /** Whether one of the city's own sits in `seat` of car `car`; only the authority knows. */
   private readonly isAboard = (car: number, seat: number): boolean => this.traffic !== null && this.traffic.isAboard(car, seat);
+  /** Whether a bullet can meet whoever sits there: one of the city's own, and no child. */
+  private readonly isTarget = (car: number, seat: number): boolean => {
+    if (!this.isAboard(car, seat)) return false;
+    const resident = this.traffic!.occupantAt(car, seat);
+    return resident < 0 || !isSmall(this.crowd!.poses, resident);
+  };
   /** How far (m) the last `lookAlong` let its ray go: the wall or the ground nearest it, at most the range. */
   private lookReach = 0;
   /** The ray `wallBetween` casts. */
@@ -1318,7 +1323,7 @@ export class OpenWorldDirector {
     const dirZ = flat > STRAIGHT_UP ? ray.dirZ / flat : 1;
     // Whoever sits in a car on the ray's way, whatever of the car is before him: through an open window he is the first thing it meets.
     const seated = this.seatsShotAt.met;
-    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.isAboard);
+    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.isTarget);
     const open = Math.min(nearest, seated.along);
     const prop = this.ports.shootProp(ray, open, dirX * gun.prop, dirZ * gun.prop);
     if (prop < open) return prop;
@@ -1340,8 +1345,8 @@ export class OpenWorldDirector {
     else {
       const { car, pane } = this.pickedCar;
       this.shootCar(ray, gun);
-      const barrier = car === seated.car ? this.seatsShotAt.barrier(this.ports.cars(), ray, nearest, pane !== null) : BARRIER.shell;
-      if (barrier !== BARRIER.shell) {
+      const barrier = car === seated.car ? this.seatsShotAt.barrier(this.ports.cars(), ray, nearest, pane !== null) : BARRIER.solid;
+      if (barrier !== BARRIER.solid) {
         this.shootSeat(actor, ray, gun, barrier);
         return seated.along;
       }
@@ -1354,17 +1359,17 @@ export class OpenWorldDirector {
     const { car, seat, head } = this.seatsShotAt.met;
     const crowd = this.crowd!;
     this.players?.harm(actor, this.seconds);
-    if (!this.shotSeats.hit(car, seat, woundOf(gun.name, head, barrier), this.ducksWhenShotAt(car), ray.eyeX, ray.eyeZ)) return;
+    if (!this.shotSeats.hit(car, seat, woundOf(gun.name, head, barrier), this.temperOf(car), ray.eyeX, ray.eyeZ)) return;
     const { x, z } = this.ports.cars()[car]!.group.position;
     crowd.alarm(x, z);
     this.gaze?.noteKnock(x, z);
   }
 
-  /** Whether the driver of car `car` ducks and stops when he is shot at, an anxious one, or makes off. The police stay. */
-  private ducksWhenShotAt(car: number): boolean {
-    const driver = this.traffic?.occupantAt(car, SEAT_DRIVER) ?? -1;
-    if (driver >= 0) return traitOf(this.crowd!.state, driver, TRAIT.neuroticism) > ANXIOUS;
-    return copDriver(this.ports.cars()[car]!);
+  /** What the driver of car `car` does when he is shot at (`TEMPER`): one on duty stays, an anxious one ducks, the others make off. */
+  private temperOf(car: number): number {
+    if (this.traffic!.isOnDuty(car)) return TEMPER.stays;
+    const driver = this.traffic!.occupantAt(car, SEAT_DRIVER);
+    return driver >= 0 && traitOf(this.crowd!.state, driver, TRAIT.neuroticism) > ANXIOUS ? TEMPER.ducks : TEMPER.bolts;
   }
 
   /** The speed (m/s) of car `car`, -1 when it is not on the streets. */
@@ -1585,6 +1590,8 @@ export class OpenWorldDirector {
     this.law = this.makeLaw(map, crowd, seed, this.gaze!);
     this.tables[BODY_KIND.cop] = this.law?.copPoses ?? null;
     this.openers.others = this.law === null ? [this.medics!.poses] : [this.law.copPoses, this.medics!.poses];
+    this.seatsShotAt.hear(crowd.eventLog(), crowdSeconds);
+    this.seatsShotAt.eachNotWell((car, seat, state) => this.shotSeats.adopt(car, seat, state, crowdSeconds));
     // Read from the log, so the host's ambulance is noted as gone (`AmbulanceStages.note`) and this machine sends its own.
     this.stages.hear(crowd.eventLog());
     const victim = newestCalled(crowd.eventLog());
@@ -1617,6 +1624,7 @@ export class OpenWorldDirector {
     }
     this.stages.reset();
     this.seatsShotAt.reset();
+    this.shotSeats.reset();
     this.serviceCars.reset();
     this.serviceArt = this.ports.makeServices?.(this.crowd.state.litter, (x, z) => this.isLifted(x, z)) ?? null;
     this.sceneHeard = false;

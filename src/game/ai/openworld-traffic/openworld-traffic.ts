@@ -433,6 +433,11 @@ export class OpenWorldTraffic {
     return this.movers.takeWheel(id, wheel, x, z);
   }
 
+  /** Whether car `id` is out on duty: a cruiser, an ambulance, the bus or the rubbish truck. */
+  isOnDuty(id: number): boolean {
+    return id >= this.serviceFrom && id < this.patrolEnd;
+  }
+
   /** Whether one of the city's own, and no player, is in `seat` of car `id`: at the wheel of any car that is not empty, or a resident in another seat. */
   isAboard(id: number, seat: number): boolean {
     const car = this.context.ports.cars()[id];

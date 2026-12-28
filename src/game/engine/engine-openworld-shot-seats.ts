@@ -5,7 +5,7 @@ import { clamp01 } from "../kernel/scalar.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { MAX_SEATS } from "../vehicle/car-seats.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
-import { BARRIER, BEARING, isDoorAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "../vehicle/seat-body.ts";
+import { BARRIER, BEARING, isSheetAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "../vehicle/seat-body.ts";
 
 /** An event's subject is the car's index times this, plus the seat times `STATES`, plus how whoever sits there is (`SHOT`). */
 const STATES = Object.keys(SHOT).length;
@@ -75,9 +75,9 @@ export class SeatsShotAt {
     return bearingOfState(this.state[at]!) === BEARING.upright ? (this.before[at] === BEARING.upright ? 0 : 1 - gone) : gone;
   }
 
-  /** Whether somebody in a seat is in any state but well: a new host tells those are over. */
-  eachNotWell(tell: (car: number, seat: number) => void): void {
-    for (let at = 0; at < this.state.length; at++) if (this.state[at] !== SHOT.well) tell(Math.floor(at / MAX_SEATS), at % MAX_SEATS);
+  /** Tells every seat whose occupant is in any state but well, for a machine that takes the city over. */
+  eachNotWell(tell: (car: number, seat: number, state: number) => void): void {
+    for (let at = 0; at < this.state.length; at++) if (this.state[at] !== SHOT.well) tell(Math.floor(at / MAX_SEATS), at % MAX_SEATS, this.state[at]!);
   }
 
   /** Into `met`: the first of those in the seats of `cars` (`aboard`: one of the city's sits there) whom `ray` passes through within `reach` m, whatever of the car is before him. */
@@ -108,13 +108,13 @@ export class SeatsShotAt {
     }
   }
 
-  /** What stands before the one met, when the ray first meets his car `along` m on at a pane (`pane`) or at its body: glass, a door, or a part no bullet comes through. */
+  /** What stands before the one met, when the ray first meets his car `along` m on at a pane (`pane`) or at its body: glass, sheet metal, or a part no bullet comes through. */
   barrier(cars: readonly CabinOnRoad[], ray: LookRay, along: number, pane: boolean): number {
     if (pane) return BARRIER.glass;
     const car = cars[this.met.car]!;
     this.intoCar(car, ray);
     const { x, y, z, dirX, dirY, dirZ } = this.ray;
-    return isDoorAt(car.style, this.met.seat, x + dirX * along, y + dirY * along, z + dirZ * along) ? BARRIER.door : BARRIER.shell;
+    return isSheetAt(car.style, this.met.seat, x + dirX * along, y + dirY * along, z + dirZ * along) ? BARRIER.sheet : BARRIER.solid;
   }
 
   /** `ray` in the frame of `car`'s cabin, into `this.ray`. */

@@ -77,13 +77,14 @@ export function seatMet(style: BodyStyle, ray: CarRay, bearings: Int8Array, reac
   return out;
 }
 
-/** What a bullet comes through on its way to a seat. */
-export const BARRIER = { shell: 0, glass: 1, door: 2 } as const;
+/** What a bullet comes through on its way to a seat: nothing gets through the engine or the boot (`solid`). */
+export const BARRIER = { solid: 0, glass: 1, sheet: 2 } as const;
 /** A door's sheet metal beside a seat: from this far (m) under the hip to this far over it, this far ahead of it and behind it, and at least this far outboard of it. */
 const DOOR_AT = { under: 0.25, over: 0.6, ahead: 0.75, behind: 0.45, outboard: 0.1 } as const;
 
-/** Whether the point (x, y, z) of a car's shell (car frame) is the door beside `seat`'s row: a bullet comes through it, and not through the engine, the boot or the roof. */
-export function isDoorAt(style: BodyStyle, seat: number, x: number, y: number, z: number): boolean {
+/** Whether the point (x, y, z) of a car's body (car frame) is mere sheet metal before `seat`: a pillar between the windows or the roof, all round over the doors, or the door beside its row. A pillar stands right beside the driver's head in most bodies. */
+export function isSheetAt(style: BodyStyle, seat: number, x: number, y: number, z: number): boolean {
   seatHip(style, seat, _hip);
-  return Math.abs(x) >= Math.abs(_hip.x) + DOOR_AT.outboard && y >= _hip.y - DOOR_AT.under && y <= _hip.y + DOOR_AT.over && z <= _hip.z + DOOR_AT.ahead && z >= _hip.z - DOOR_AT.behind;
+  if (y > _hip.y + DOOR_AT.over) return true;
+  return Math.abs(x) >= Math.abs(_hip.x) + DOOR_AT.outboard && y >= _hip.y - DOOR_AT.under && z <= _hip.z + DOOR_AT.ahead && z >= _hip.z - DOOR_AT.behind;
 }
