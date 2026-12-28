@@ -118,8 +118,8 @@ describe("given the open world's map", () => {
       // Flats whose people use the building's own door have their name over the building's.
       const host = place.host === undefined ? undefined : map.places[place.host]!;
       const isUnderBuilding = host !== undefined && place.doorX === host.doorX && place.doorZ === host.doorZ;
-      // The flats of a building that is a home itself have their name right over its own.
-      if (isUnderBuilding && !isBusiness(host)) expect(spec.y, place.name).toBeCloseTo(fronts.find((other) => other.place === place.host)!.y + NAME.stackGap + NAME.plateHeightEm * NAME.homeEm, 6);
+      // The flats and the studio of a building that is a home itself have their names over its own, each at least a plate higher.
+      if (isUnderBuilding && !isBusiness(host)) expect(spec.y - fronts.find((other) => other.place === place.host)!.y, place.name).toBeGreaterThan(NAME.plateHeightEm * NAME.homeEm);
       else if (isBusiness(place) || isUnderBuilding) expect(spec.y, place.name).toBeGreaterThan(SHOP_SIGN.bottom + SHOP_SIGN.height);
       else {
         expect(spec.y, place.name).toBeGreaterThan(DOOR_TOP);
