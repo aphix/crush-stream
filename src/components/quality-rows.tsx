@@ -154,7 +154,7 @@ export function QualityRows({ state, engine }: Pick<HudProps, "state" | "engine"
           variant={state.renderScale === "auto" ? "default" : "ghost"}
           aria-pressed={state.renderScale === "auto"}
           aria-label="Render scale automatic"
-          title="From 0.25× up to the screen's own (at most 1.5×) by how busy the GPU is in a match"
+          title={state.renderer === RENDERER.webgpu ? "From 0.25× up to the screen's own (at most 1.5×) by how busy the GPU is in a match" : "1.5×, 1.25× or 1× by how busy the GPU is in a match (never above the screen's own)"}
           onClick={() => {
             engine.current?.setRenderScale("auto");
             quality.setScale("auto");

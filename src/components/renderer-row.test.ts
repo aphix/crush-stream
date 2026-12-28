@@ -8,14 +8,31 @@ import { INITIAL_HUD, type CrashHudState } from "../game/hud/hud-store.ts";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 let server: ViteDevServer;
-let RendererRow: FunctionComponent<{ engine: { current: null }; state: CrashHudState }>;
+type Row = FunctionComponent<{ engine: { current: null }; state: CrashHudState }>;
+let RendererRow: Row;
+let QualityRows: Row;
 
 beforeAll(async () => {
   // Node's loader cannot read .tsx: a Vite server in middleware mode compiles the component, and serves nothing.
   server = await createServer({ root: ROOT, configFile: false, appType: "custom", logLevel: "silent", server: { middlewareMode: true, hmr: false, watch: null }, resolve: { alias: { "@": `${ROOT}src` } }, optimizeDeps: { noDiscovery: true } });
-  RendererRow = (await server.ssrLoadModule("/src/components/quality-rows.tsx")).RendererRow as typeof RendererRow;
+  ({ RendererRow, QualityRows } = (await server.ssrLoadModule("/src/components/quality-rows.tsx")) as { RendererRow: Row; QualityRows: Row });
 });
 afterAll(() => server.close());
+
+describe("given the settings panel's Scale row", () => {
+  for (const { renderer, least, never } of [
+    { renderer: "webgl", least: "1×", never: "0.25×" },
+    { renderer: "webgpu", least: "0.25×", never: "or 1×" },
+  ] as const) {
+    it(`when ${renderer} draws, then Auto's hint names ${least} as the lowest it goes`, () => {
+      const markup = renderToStaticMarkup(createElement(QualityRows, { engine: { current: null }, state: { ...INITIAL_HUD, renderer } }));
+      const auto = /<button[^>]*aria-label="Render scale automatic"[^>]*>/.exec(markup)?.[0] ?? "";
+      const hint = /title="([^"]*)"/.exec(auto)?.[1] ?? "";
+      expect(hint).toContain(least);
+      expect(hint).not.toContain(never);
+    });
+  }
+});
 
 describe("given the settings panel's Renderer row", () => {
   const testCases = [

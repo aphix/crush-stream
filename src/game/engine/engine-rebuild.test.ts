@@ -13,10 +13,12 @@ stubBrowser();
 describe("given an engine on WebGPU that is disposed in its warm-up, its scene fade at black and the FPS panel up, as another renderer is picked", () => {
   const veil = element();
   const freed = { boots: 0, panels: 0, ragdolls: 0 };
+  /** Draws and builds asked of the pipelines after the compile. */
+  let warmed = 0;
   let engine: CrashEngine;
 
   beforeAll(async () => {
-    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime() {}, compileLooks: () => Promise.resolve() };
+    const pipeline = { render() {}, setFraction() {}, setPost() {}, reset() {}, dispose() {}, compile: () => Promise.resolve(), prime: () => void warmed++, compileLooks: async () => void warmed++ };
     const renderer = Object.assign(shaderRenderer(element()), { setSize() {}, setPixelRatio() {}, getPixelRatio: () => 1, render() {}, setAnimationLoop() {} });
     engine = new CrashEngine(element(), new HudStore(), veil, {
       renderer, frame: new GpuFrame(() => pipeline), mirror: new StreetMirror(), adapterName: "stub", timed: false, onLost() {}, prefilter: (equirect) => equirect,
@@ -40,7 +42,8 @@ describe("given an engine on WebGPU that is disposed in its warm-up, its scene f
     expect(freed.boots).toBe(1);
   });
 
-  it("when its warm-up has then ended, then no ragdoll worker is started for it", () => {
-    expect(freed.ragdolls).toBe(0);
+  it("when its warm-up's compile has then ended, then nothing more is drawn or built on its dead renderer, and no ragdoll worker is started for it", () => {
+    expect(warmed, "draws and builds after the compile").toBe(0);
+    expect(freed.ragdolls, "ragdoll workers").toBe(0);
   });
 });

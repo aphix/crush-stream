@@ -302,13 +302,17 @@ export abstract class EngineShare extends EngineReel {
     this.emitHud();
   }
 
-  /** The `#` was edited or pasted (our own `replaceState` fires no event). */
+  /** The `#` was edited or pasted, or Back or Forward landed on another entry (our own `replaceState` fires no event). */
   private onShareHash = (): void => {
-    const { search, hash } = window.location;
+    const { pathname, search, hash } = window.location;
+    const state = window.history.state as Record<string, unknown> | null;
+    // The router's entries and ours carry their place in the stack, one he typed or pasted none. It gets the one the router takes it for, so coming back to it later is a step too.
+    const stepped = typeof state?.[ROUTER_INDEX] === "number";
+    if (!stepped) window.history.replaceState({ ...state, [ROUTER_INDEX]: 0 }, "", pathname + search + hash);
     const t = decodeShare(hash);
     const otherRoom = joinsRoom(t, this.shareState());
-    // A `#` that names no renderer keeps the one he has, as at a page load: Back to a scene he left before his pick, a room's link, a friend's on WebGL.
-    const kind = rendererOfAddress(search, hash) ?? this.rendererPick;
+    // A step through the history keeps the renderer he has, whatever that entry was drawn with, and so does an address that names none (a room's link, a friend's on WebGL), as at a page load.
+    const kind = (stepped ? null : rendererOfAddress(search, hash)) ?? this.rendererPick;
     // The engine built on the other renderer reads the whole `#` itself, its room too.
     if (this.takeRenderer(kind, otherRoom)) this.rendererPage?.build(kind);
     else this.arrive(t, false);

@@ -9,8 +9,8 @@ type BuiltEngine = Pick<CrashEngine, "dispose" | "onDeviceLost" | "onRendererPic
 type EnginePage<E extends BuiltEngine> = {
   /** The engine on the page's canvas; null when `wanted` says no before it is made. */
   open(build: RendererAsked, wanted: () => boolean): Promise<E | null>;
-  /** The engine runs, and the page's controls may reach it; it draws nothing yet (its warm-up). */
-  runs(engine: E): void;
+  /** The engine of `build` runs, and the page's controls may reach it; it draws nothing yet (its warm-up). */
+  runs(engine: E, build: RendererAsked): void;
   /** Its warm-up is over: the canvas shows the game. */
   draws(): void;
   /** Another build takes this one's place. */
@@ -21,15 +21,18 @@ type EnginePage<E extends BuiltEngine> = {
   fails(message: string): void;
 };
 
-/** Builds the page's engine as `build` says; returns how to cancel it, at any point, and dispose of what it made. */
-export function buildEngine<E extends BuiltEngine>(build: RendererAsked, page: EnginePage<E>): () => void {
+/** Builds the page's engine as `asked` says; returns how to cancel it, at any point, and dispose of what it made. */
+export function buildEngine<E extends BuiltEngine>(asked: Promise<RendererAsked>, page: EnginePage<E>): () => void {
   let cancelled = false;
   let engine: E | null = null;
-  const unmark = build.asked === RENDERER.webgpu && build.refused === null ? markWebGpuStart() : () => {};
+  let unmark = (): void => {};
   const rebuild = (next: RendererBuild): void => {
     if (!cancelled) page.rebuild(next);
   };
   const start = async (): Promise<void> => {
+    const build = await asked;
+    if (cancelled) return;
+    if (build.asked === RENDERER.webgpu && build.refused === null) unmark = markWebGpuStart();
     try {
       const opened = await page.open(build, () => !cancelled);
       if (cancelled || opened === null) {
@@ -40,7 +43,7 @@ export function buildEngine<E extends BuiltEngine>(build: RendererAsked, page: E
       opened.onDeviceLost(() => rebuild(buildAfterLoss(build)));
       opened.onRendererPick({ build: (kind) => rebuild(buildOn(build, kind)), refuse: page.refuse });
       opened.start();
-      page.runs(opened);
+      page.runs(opened, build);
       void opened.ready.finally(() => {
         // A cancelled build's mark is off already, and what stands now is the next one's.
         if (cancelled) return;

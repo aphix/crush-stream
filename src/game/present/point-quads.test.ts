@@ -186,6 +186,15 @@ describe("given the crash sparks, the glass dots and a fountain's sparks, which 
     expect(worst.colour, "fading colours apart").toBeLessThan(1e-5);
   });
 
+  it("when a ray is shot through the world's origin, where the one quad they are instances of would lie, then it meets nothing", () => {
+    const scene = new THREE.Scene();
+    thrown("crash sparks", scene, true);
+    const { quads } = quadsIn(scene);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.1, 0.2, 5), new THREE.Vector3(0, 0, -1));
+    expect(ray.intersectObject(new THREE.Mesh(new THREE.PlaneGeometry(1, 1))), "control: a plain square there is met").toHaveLength(1);
+    expect(ray.intersectObject(quads)).toHaveLength(0);
+  });
+
   it("when a pool is made to glow for the bloom, then its quads wear the same colour", () => {
     const scene = new THREE.Scene();
     const sparks = new SparkSystem(scene, true);

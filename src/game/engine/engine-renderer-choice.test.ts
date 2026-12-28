@@ -10,14 +10,26 @@ import { element, stubBrowser } from "./engine-headless.test-util.ts";
 /** Whether the stand-in browser's `requestAdapter` answers one. */
 const browser = { hasAdapter: false };
 
+/** The state of a history entry the router or the page made: its place in the stack. One he typed or pasted has none. */
+const PLACED = { __TSR_index: 0 };
+
+/** `hash` comes into `page`'s bar: typed or pasted, or `stepped` to (Back, Forward) on an entry the page made. */
+function land(page: Page, hash: string, stepped = false): void {
+  Object.assign(globalThis.history, { state: stepped ? PLACED : null });
+  globalThis.location.hash = hash;
+  page.engine["onShareHash"]();
+}
+
 /** A page at `hash` whose address bar follows the engine, on a browser with WebGPU. */
 function openPage(hash: string): void {
   stubBrowser();
   const location = { pathname: "/", search: "", hash, href: "http://x/", origin: "http://x" };
-  const follow = (_state: unknown, _title: string, url: string): void => {
+  const history: { state: unknown; replaceState: unknown; pushState: unknown } = { state: PLACED, replaceState: null, pushState: null };
+  history.replaceState = history.pushState = (state: unknown, _title: string, url: string): void => {
+    history.state = state;
     location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : "";
   };
-  Object.assign(globalThis, { location, history: { state: null, replaceState: follow, pushState: follow } });
+  Object.assign(globalThis, { location, history });
   vi.stubGlobal("navigator", { userAgent: "Linux", gpu: { requestAdapter: async () => (browser.hasAdapter ? { features: [], requestDevice: async () => ({}) } : null) } });
 }
 
@@ -59,8 +71,7 @@ describe("given a link that asks for WebGPU on a browser that gives no adapter",
   });
 
   it("when it is asked for again, in the bar or the panel, then the page is told why each time and nothing is built again", async () => {
-    globalThis.location.hash = "#wet=1&gpu=webgpu";
-    page.engine["onShareHash"]();
+    land(page, "#wet=1&gpu=webgpu");
     expect(await page.engine.setRenderer(RENDERER.webgpu), "taken").toBe(false);
     expect(page.refusals.join("; "), "refusals").toBe(`${WEBGPU_REFUSED.noDevice}; ${WEBGPU_REFUSED.noDevice}`);
     expect(page.built, "builds").toHaveLength(0);
@@ -106,21 +117,29 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
       { typed: "#scene=doors&gpu=webgpu", kind: RENDERER.webgpu },
       { typed: "#scene=doors&gpu=webgl", kind: RENDERER.webgl },
     ]) {
-      globalThis.location.hash = typed;
-      page.engine["onShareHash"]();
+      land(page, typed);
       expect(page.built.at(-1)?.kind, `built on after ${typed}`).toBe(kind);
       expect(page.built.at(-1)?.bar, `the bar after ${typed}`).toBe(typed);
     }
   });
 
-  it("when he has picked WebGPU and Back lands on a scene he left before the pick, whose entry names no renderer, then the engine stands, takes that scene, and the bar names his pick", () => {
-    page.engine["rendererPick"] = RENDERER.webgpu;
-    globalThis.location.hash = "#scene=doors";
-    page.engine["onShareHash"]();
-    expect(page.built, "builds").toHaveLength(0);
-    expect(page.hud.get().renderer, "the setting").toBe(RENDERER.webgpu);
-    expect(`${barNames("scene")} ${barNames("gpu")}`, "the bar").toBe("doors webgpu");
-    page.engine["rendererPick"] = RENDERER.webgl;
+  for (const { picked, entry, bar } of [
+    { picked: RENDERER.webgpu, entry: "#scene=doors", bar: "doors webgpu" },
+    { picked: RENDERER.webgl, entry: "#scene=press&gpu=webgpu", bar: "press null" },
+  ]) {
+    it(`when he has picked ${picked} and Back lands on a scene he left before the pick (${entry}), then the engine stands, takes that scene, and the bar names his pick`, () => {
+      page.engine["rendererPick"] = picked;
+      land(page, entry, true);
+      expect(page.built, "builds").toHaveLength(0);
+      expect(page.hud.get().renderer, "the setting").toBe(picked);
+      expect(`${barNames("scene")} ${barNames("gpu")}`, "the bar").toBe(bar);
+      page.engine["rendererPick"] = RENDERER.webgl;
+    });
+  }
+
+  it("when he comes back to an entry he once typed, then that is a step too: it asked for its renderer when he typed it", () => {
+    land(page, "#scene=press&gpu=webgl");
+    expect(globalThis.history.state, "the entry's place in the stack").toEqual(PLACED);
   });
 
   it("when the browser's adapter is gone by the time WebGPU is picked, then the pick is refused with the reason and the scene stands", async () => {
@@ -139,10 +158,7 @@ describe("given a page drawn by WebGL and a room's link", () => {
   const seatIn = (room: string): void => {
     Object.assign(page.engine.net, { role: room === "" ? "off" : "client", room, tx: NET_TX.rtc });
   };
-  const open = (hash: string): void => {
-    globalThis.location.hash = hash;
-    page.engine["onShareHash"]();
-  };
+  const open = (hash: string): void => land(page, hash);
   beforeAll(async () => {
     browser.hasAdapter = true;
     openPage("");

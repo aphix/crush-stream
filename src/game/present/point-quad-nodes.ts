@@ -38,6 +38,8 @@ function quadsOf(points: PointSet): PointQuads {
   material.scaleNode = vec2(metres.mul(shown));
   const quads = new THREE.Mesh(quadOver(points.geometry), material);
   quads.frustumCulled = false;
+  // A ray knows nothing of the instances: it would hit one plain square at the world's origin.
+  quads.raycast = () => {};
   return quads;
 }
 

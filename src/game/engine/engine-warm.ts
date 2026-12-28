@@ -148,6 +148,7 @@ export abstract class EngineWarm extends EngineCore {
       }
       this.scene.unparkAll();
       await this.webgpu.frame.compile(this.scene, this.camera, (start) => this.withCrash(start));
+      if (this.disposed) return;
       if (this.warming) {
         const undo = this.castAsWrecks();
         await this.webgpu.frame.prime();

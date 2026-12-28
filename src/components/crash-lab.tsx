@@ -7,7 +7,7 @@ import { useQualityPrefs } from "@/components/use-quality";
 import { RendererNotice } from "@/components/renderer-notice";
 import { useStation } from "@/components/use-station";
 import { useDeepLinkJoin } from "@/components/use-deep-link-join";
-import { firstBuild } from "@/components/webgpu-start";
+import { firstBuild, START_LIMIT_MS } from "@/components/webgpu-start";
 import type { CrashEngine } from "@/game/engine/engine";
 import { runBenchPage } from "@/components/bench-run";
 import { FIRST_BUILD, RENDERER } from "@/game/kernel/renderer-kind";
@@ -33,7 +33,8 @@ export function CrashLab() {
   const engineRef = useRef<CrashEngine | null>(null);
   const [hudStore] = useState(() => new HudStore());
   const [bootError, setBootError] = useState<string | null>(null);
-  const [booted, setBooted] = useState(false);
+  /** Which build's engine runs (its turn; null: none yet). Not whether one does: a build that replaces another within one render would look the same, and its engine be handed nothing. */
+  const [running, setRunning] = useState<number | null>(null);
   /** The engine's warm-up is over; until then the canvas is black. */
   const [drawn, setDrawn] = useState(false);
   /** The engine's build: another renderer picked, a lost device or a failed boot replaces it, on a new canvas. */
@@ -43,7 +44,7 @@ export function CrashLab() {
   const driver = useDriver();
   const quality = useQualityPrefs();
   const station = useStation();
-  useDeepLinkJoin(engineRef, booted);
+  useDeepLinkJoin(engineRef, running !== null);
   const newer = useUpdateCheck();
   const benchPage = useSyncExternalStore(subscribeNever, () => isBenchPage(window.location.search), () => false);
   // Only whether the update notice shows is read off the HUD here, so a HUD change re-renders the root only when that flips.
@@ -54,25 +55,25 @@ export function CrashLab() {
     const canvas = canvasRef.current;
     const veil = veilRef.current;
     if (!canvas || !veil) return;
-    setBooted(false);
+    setRunning(null);
     setDrawn(false);
     setBootError(null);
     // If `ready` never comes, let the page (and the error UI) show.
-    const bootTimeout = window.setTimeout(dismissBootLoader, 20_000);
+    const bootTimeout = window.setTimeout(dismissBootLoader, START_LIMIT_MS);
     // Not in the `#`, so a build that replaces another takes it from what the last one published.
     const { audioOn } = hudStore.get();
-    const current = build.asked === null ? firstBuild(window.location.search, window.location.hash) : { ...build, asked: build.asked };
-    const cancel = buildEngine(current, {
-      open: async ({ asked, refused: why }, wanted) => {
+    const asked = build.asked === null ? firstBuild(window.location.search, window.location.hash) : Promise.resolve({ ...build, asked: build.asked });
+    const cancel = buildEngine(asked, {
+      open: async ({ asked: kind, refused: why }, wanted) => {
         const { CrashEngine } = await import("@/game/engine/engine");
         // The WebGPU renderer is made and awaited before the engine is, so its first frame is already WebGPU's.
-        return wanted() ? CrashEngine.open(canvas, hudStore, veil, asked, why) : null;
+        return wanted() ? CrashEngine.open(canvas, hudStore, veil, kind, why) : null;
       },
-      runs: (engine) => {
+      runs: (engine, { asked: kind, turn }) => {
         engineRef.current = engine;
-        setRefused(current.asked === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
+        setRefused(kind === RENDERER.webgpu ? hudStore.get().webgpuRefused : null);
         if (audioOn) engine.toggleAudio();
-        setBooted(true);
+        setRunning(turn);
         // `?bench=city` / `?bench=strip&…`: the phone-timing pages (engine-bench.ts), fetched only when asked for; on either renderer (`&gpu=webgpu` stays on every page of the loop).
         if (isBenchPage(window.location.search)) void runBenchPage(engine, hudStore.get);
       },
@@ -97,18 +98,18 @@ export function CrashLab() {
 
   // The player's stored name and car reach the engine at boot and on every change (race setup, netplay hello).
   useEffect(() => {
-    if (booted) engineRef.current?.setDriver(driver.name, driver.car);
-  }, [booted, driver.name, driver.car]);
+    if (running !== null) engineRef.current?.setDriver(driver.name, driver.car);
+  }, [running, driver.name, driver.car]);
 
   // This browser's quality knobs reach the engine at boot and on every change; a bench page runs Auto unless its URL pins a knob.
   useEffect(() => {
-    if (booted && !benchPage) engineRef.current?.setSavedQuality(quality.draw, quality.scale, quality.shadow);
-  }, [booted, benchPage, quality.draw, quality.scale, quality.shadow]);
+    if (running !== null && !benchPage) engineRef.current?.setSavedQuality(quality.draw, quality.scale, quality.shadow);
+  }, [running, benchPage, quality.draw, quality.scale, quality.shadow]);
 
   // This browser's radio station reaches the engine at boot and on every change.
   useEffect(() => {
-    if (booted) engineRef.current?.setStation(station.station);
-  }, [booted, station.station]);
+    if (running !== null) engineRef.current?.setStation(station.station);
+  }, [running, station.station]);
 
   // A reload that landed on the new build is done with; the `?v=` it carried goes from the address.
   useEffect(() => settleOnLoad(__BUILD_SHA__), []);
