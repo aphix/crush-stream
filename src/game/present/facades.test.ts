@@ -443,7 +443,7 @@ describe("given a style whose layer data names no relief strips", () => {
 
   it("when a shop style with no interior is compiled, then its program is the base facade program plus the list of shut shops, under its own cache key", () => {
     const made = makeFacadeMaterials();
-    for (const style of ["supermarket", "shops"] as const) {
+    for (const style of ["shops"] as const) {
       expect(FACADE_LAYERS[style].dark, `${style} is flagged`).toBe(true);
       expect(made[style].customProgramCacheKey().endsWith("|facade|dark"), `${style} key ${made[style].customProgramCacheKey()}`).toBe(true);
       expect(compileFacade(made[style]).vertexShader, `${style} vertex`).toContain("facadeDarkAt");

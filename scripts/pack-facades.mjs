@@ -22,9 +22,9 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createCanvas as makeCanvas } from "@napi-rs/canvas";
-import { BAY_WIDTH, DOOR_SURROUND, FACADE_ALPHA, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SHOPFRONT } from "../src/game/world/openworld/interior-kinds.ts";
+import { DOOR_SURROUND, FACADE_ALPHA, frontBayWidth, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SHOPFRONT } from "../src/game/world/openworld/interior-kinds.ts";
 import { drawnHalf } from "../src/game/world/openworld/openworld-facade-solids.ts";
-import { GARAGE_PANES, SHOPFRONT_BANDS, SHOPFRONT_CROP, STOREFRONT_PANES } from "./draw-shopfronts-lib.mjs";
+import { GARAGE_PANES, LOT_FRONT, MARKET_FRONT, MARKET_PANES, STOREFRONT_PANES } from "./draw-shopfronts-lib.mjs";
 import { writeWebp } from "./pack-tile-lib.mjs";
 import { blur, downPlane, heightOf, label, morph, roughnessOf, spread } from "./pack-window-lib.mjs";
 import { hypot3 } from "../src/game/kernel/physics-core.js";
@@ -107,9 +107,9 @@ const STYLES = {
   bar: { crop: [93, 0, 540, 848], bays: 2, cornice: [38, 115], floor: [115, 320], ground: [510, 840], quoins: false, rects: [[112, 130, 209, 262], [320, 130, 425, 262], [50, 642, 139, 730], [394, 642, 480, 730]], neon: { rects: [[67, 660, 122, 715], [417, 660, 452, 708]], bright: 170 }, metres: SHOP, open: { kind: "bar", floorY: SHOP_FLOOR_Y, ground: 4 } },
   office: { crop: [10, 0, 622, 848], bays: 2, cornice: [85, 125], floor: [125, 345], ground: [565, 848], quoins: false, glass: (r, g, b) => b - r > 30, metres: SHOP, open: { kind: "office", floorY: SHOP_FLOOR_Y, ground: 4 } },
   cornerstore: { crop: [100, 0, 532, 848], bays: 2, cornice: [48, 125], floor: [130, 330], ground: [492, 848], quoins: false, rects: [[105, 155, 190, 275], [347, 155, 430, 275], [230, 637, 508, 790]], neon: { rects: [[243, 643, 293, 672]], bright: 170 }, metres: SHOP, open: { kind: "store", floorY: SHOP_FLOOR_Y, ground: 4 } },
-  supermarket: { dark: true, crop: [72, 0, 280, 848], bays: 2, cornice: [185, 235], floor: [235, 380], ground: [380, 800], quoins: false, rects: [[48, 270, 96, 315], [188, 270, 236, 315], [8, 578, 272, 640], [8, 662, 272, 800]], metres: MARKET },
-  storefront: { crop: SHOPFRONT_CROP, bays: 2, ...SHOPFRONT_BANDS, quoins: false, rects: [...STOREFRONT_PANES], metres: SHOP, open: { kind: "laundry", floorY: SHOP_FLOOR_Y, ground: 4 } },
-  garage: { crop: SHOPFRONT_CROP, bays: 2, ...SHOPFRONT_BANDS, quoins: false, rects: [...GARAGE_PANES], metres: SHOP, open: { kind: "garage", floorY: SHOP_FLOOR_Y, ground: 4 } },
+  supermarket: { crop: MARKET_FRONT.crop, bays: 2, ...MARKET_FRONT.bands, quoins: false, rects: [...MARKET_PANES], metres: MARKET, open: { kind: "market", floorY: SHOP_FLOOR_Y, ground: 4 } },
+  storefront: { crop: LOT_FRONT.crop, bays: 2, ...LOT_FRONT.bands, quoins: false, rects: [...STOREFRONT_PANES], metres: SHOP, open: { kind: "laundry", floorY: SHOP_FLOOR_Y, ground: 4 } },
+  garage: { crop: LOT_FRONT.crop, bays: 2, ...LOT_FRONT.bands, quoins: false, rects: [...GARAGE_PANES], metres: SHOP, open: { kind: "garage", floorY: SHOP_FLOOR_Y, ground: 4 } },
   church: { crop: [65, 0, 565, 848], bays: 2, cornice: [28, 160], floor: [160, 556], ground: [560, 848], quoins: false, rects: [[197, 178, 395, 550], [215, 580, 375, 735]], metres: CHURCH },
   infill: { crop: [5, 40, 1255, 808], bays: 1, cornice: [2, 68], floor: [68, 262], ground: [645, 808], quoins: false, rects: [[52, 73, 142, 215], [221, 73, 268, 215], [376, 73, 567, 215], [690, 73, 780, 215], [859, 73, 905, 215], [1015, 73, 1205, 215], [376, 663, 567, 805], [1015, 663, 1205, 705]], metres: INFILL },
   rowhouse: { crop: [233, 0, 383, 1264], bays: 3, cornice: [0, 275], floor: [275, 548], ground: [838, 1264], quoins: false, rects: [[159, 165, 225, 275], [159, 350, 224, 490], [95, 365, 119, 505], [264, 365, 288, 505], [254, 912, 322, 1060], [52, 910, 126, 942], [257, 1160, 322, 1240]] },
@@ -359,7 +359,7 @@ function plainPatch(rgb, mask) {
 
 /** The doorways of a bay's ground layer, in texels (x0 < x1 across, y0 < y1 down from the layer's top) and the height of each one's head over the ground (m): the style's `SHOPFRONT` doorways mapped from metres across the bay's drawn width (the layer's u runs toward the plan's -across) and up the ground band. */
 function doorRects(open) {
-  const half = drawnHalf(BAY_WIDTH);
+  const half = drawnHalf(frontBayWidth(open.kind));
   return SHOPFRONT[open.kind].map((opening) => ({
     x0: Math.round(((half - (opening.centre + opening.width / 2)) / (2 * half)) * LAYER),
     x1: Math.round(((half - (opening.centre - opening.width / 2)) / (2 * half)) * LAYER),

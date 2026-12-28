@@ -1,5 +1,5 @@
 import { detCos, detSin } from "../../kernel/physics-core.js";
-import { BACK_DOOR, BAY_WIDTH, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
+import { BACK_DOOR, frontBayWidth, SHOPFRONT } from "../../world/openworld/interior-kinds.ts";
 import { DOOR } from "../../world/openworld/openworld-facade-solids.ts";
 import type { OpenWorldMap, Place } from "../../world/openworld/walk-graph.ts";
 import { ANIMAL_CHEST_HEIGHT, CHEST_HEIGHT, LOOK, LOOK_RADIUS, LOOK_REACH, SEATED_CHEST_HEIGHT, STOREY_HEIGHT } from "./civilian-crowd-constants.ts";
@@ -103,9 +103,10 @@ function inDoorway(entry: Place, at: number): boolean {
   if (entry.backDoor === true && Math.abs(out + entry.depth / 2) <= FACE_SLACK) return y <= BACK_DOOR.top && Math.abs(across - BACK_DOOR.centre) <= BACK_DOOR.width / 2;
   if (Math.abs(out - entry.depth / 2) > FACE_SLACK) return false;
   const doorways = SHOPFRONT[entry.interior];
-  const bays = Math.max(1, Math.round(entry.width / BAY_WIDTH));
+  const bayWidth = frontBayWidth(entry.interior);
+  const bays = Math.max(1, Math.round(entry.width / bayWidth));
   for (let bay = 0; bay < bays; bay++) {
-    const bayCentre = (bay - (bays - 1) / 2) * BAY_WIDTH;
+    const bayCentre = (bay - (bays - 1) / 2) * bayWidth;
     for (let door = 0; door < doorways.length; door++) {
       const opening = doorways[door]!;
       if (y <= opening.top && Math.abs(across - bayCentre - opening.centre) <= opening.width / 2) return true;

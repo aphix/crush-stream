@@ -5,7 +5,10 @@ import { doorway, layoutFlats, layoutOverRoom, serviceStair } from "./interior-l
 /** Plan metres, as in the other layouts: `deep` from the street wall inward, `across` from the centre line. */
 const { front: toStreet, right: toRight, back: toBack, left: toLeft } = TURN;
 
-const halfDepth = (kind: FurnishingKind): number => FURNISHING[kind].depth / 2;
+/** Half a piece's depth: how far its middle stands from the wall it backs onto. */
+export const halfDepth = (kind: FurnishingKind): number => FURNISHING[kind].depth / 2;
+/** How deep a piece stands with its back to the street side of a partition at `wall`, a finger clear of it. */
+export const beforeWall = (wall: number, kind: FurnishingKind): number => wall - PARTITION / 2 - halfDepth(kind) - 0.02;
 const halfWidth = (kind: FurnishingKind): number => FURNISHING[kind].width / 2;
 
 /** Lamps at every crossing of these depths and across lines. */
@@ -43,12 +46,12 @@ export function layoutLaundry(d: Draft): void {
   for (let dryer = 0; dryer < DRYERS; dryer++) d.put("dryer", 0, DRYER_FIRST + dryer * DRYER_PITCH, d.half - halfDepth("dryer"), toLeft);
   for (const deep of [2.6, 4.3, 6]) d.put("bench", 0, deep, -d.half + halfDepth("bench"), toRight);
   d.put("fridge", 0, 7.4, -d.half + halfDepth("fridge"), toRight);
-  d.put("table", 0, 4.6, -2.3, toRight, { width: 2.4, height: 0.92 });
+  d.put("table", 0, 4.6, -2.3, toRight, { width: 2.4, height: FURNISHING.cabinet.height });
   d.put("laundryCart", 0, 8.4, 3.2, toLeft);
   d.put("laundryCart", 0, 1.9, 1.3, toBack);
   d.put("plant", 0, 0.8, -d.half + halfWidth("plant"), toStreet);
   const stair = serviceStair(d, -1);
-  d.put("counter", 0, LAUNDRY_COUNTER, 0.2, toStreet, { width: 3.6, serves: true });
+  d.put("counter", 0, LAUNDRY_COUNTER, 0.2, toStreet, { width: 3.5, serves: true });
   d.crossWall(0, LAUNDRY_BACK_WALL, stair.innerEdge, d.half, [doorway(3.6)]);
   d.put("cardTable", 0, (LAUNDRY_BACK_WALL + d.back) / 2 + 0.05, -0.4, toStreet);
   d.put("backShelf", 0, 13.2, d.half - halfDepth("backShelf"), toLeft);
@@ -71,10 +74,10 @@ export function layoutBarber(d: Draft): void {
   d.put("barberStation", 0, STATION_DEEP, STATION_ACROSS, toLeft, { serves: true, clerkReach: CHAIR_FROM_STATION + BARBER_FROM_CHAIR - station.depth / 2 });
   for (const along of BARBER_CHAIRS) d.put("barberChair", 0, STATION_DEEP + along, STATION_ACROSS + CHAIR_FROM_STATION, toLeft);
   for (const deep of [2.8, 4.5, 6.2]) d.put("bench", 0, deep, -d.half + halfDepth("bench"), toRight);
-  d.put("table", 0, 7.5, -d.half + 0.4, toRight, { width: 0.7, depth: 0.6, height: 0.45 });
+  d.put("table", 0, 7.5, -d.half + 0.4, toRight, { width: 0.7, depth: 0.55, height: 0.44 });
   d.put("barberPole", 0, 1, 0.5, toStreet);
   d.put("plant", 0, 0.8, -d.half + halfWidth("plant"), toStreet);
-  for (const across of [2.3, 3.9]) d.put("washChair", 0, BARBER_BACK_WALL - PARTITION / 2 - halfDepth("washChair") - 0.02, across, toStreet);
+  for (const across of [2.3, 3.9]) d.put("washChair", 0, beforeWall(BARBER_BACK_WALL, "washChair"), across, toStreet);
   d.put("backShelf", 0, 9.4, d.half - halfDepth("backShelf"), toLeft);
   lampGrid(d, [2.6, 5.2, 7.8], [-2.8, 1.1]);
   d.lamp(0, 10, 2.9);
@@ -101,8 +104,8 @@ export function layoutPizza(d: Draft): void {
   for (const side of [-1, 1]) {
     for (const deep of BOOTHS) {
       d.put("table", 0, deep, side * BOOTH_ACROSS, toStreet, { width: 1.1, depth: 0.7 });
-      d.put("bench", 0, deep - BOOTH_BENCH, side * BOOTH_ACROSS, toBack, { width: 1.3 });
-      d.put("bench", 0, deep + BOOTH_BENCH, side * BOOTH_ACROSS, toStreet, { width: 1.3 });
+      d.put("bench", 0, deep - BOOTH_BENCH, side * BOOTH_ACROSS, toBack, { width: 1.25 });
+      d.put("bench", 0, deep + BOOTH_BENCH, side * BOOTH_ACROSS, toStreet, { width: 1.25 });
       d.lamp(0, deep, side * BOOTH_ACROSS);
     }
   }
@@ -117,9 +120,9 @@ export function layoutPizza(d: Draft): void {
   d.put("pizzaCase", 0, PIZZA_COUNTER, 2.5, toStreet, { lift: FURNISHING.counter.height });
   d.put("menuBoard", 0, PIZZA_COUNTER + 1.4, 0.4, toStreet, { lift: 2.55 });
   d.put("fridge", 0, 7.9, d.half - halfDepth("fridge"), toLeft);
-  d.put("pizzaOven", 0, PIZZA_BACK_WALL - PARTITION / 2 - halfDepth("pizzaOven") - 0.02, 3.2, toStreet);
-  d.put("prepTable", 0, PIZZA_BACK_WALL - PARTITION / 2 - halfDepth("prepTable") - 0.02, 0.6, toStreet);
-  d.put("sink", 0, PIZZA_BACK_WALL - PARTITION / 2 - halfDepth("sink") - 0.02, -1.1, toStreet);
+  d.put("pizzaOven", 0, beforeWall(PIZZA_BACK_WALL, "pizzaOven"), 3.2, toStreet);
+  d.put("prepTable", 0, beforeWall(PIZZA_BACK_WALL, "prepTable"), 0.6, toStreet);
+  d.put("sink", 0, beforeWall(PIZZA_BACK_WALL, "sink"), -1.1, toStreet);
   backRoom(d, PIZZA_BACK_WALL, stair.innerEdge, -2.6);
   lampGrid(d, [7.4, 10.2], [-1.2, 2.6]);
   layoutFlats(d, stair);
@@ -138,7 +141,7 @@ export function layoutGarage(d: Draft): void {
   d.put("liftedCar", 0, LIFT_DEEP, LIFT_ACROSS, toStreet, { lift: LIFT_HEIGHT });
   for (const side of [-1, 1]) d.put("liftPost", 0, LIFT_DEEP, LIFT_ACROSS + side * LIFT_POST, side === 1 ? toLeft : toRight);
   d.put("parkedCar", 0, 4.5, PARKED_ACROSS, toStreet);
-  d.put("counter", 0, GARAGE_BENCH, 0.4, toStreet, { width: 4.4, height: 0.95, serves: true });
+  d.put("counter", 0, GARAGE_BENCH, 0.4, toStreet, { width: 4.4, height: 0.94, serves: true });
   const stair = serviceStair(d, -1);
   d.put("toolChest", 0, d.back - halfDepth("toolChest"), -2.6, toStreet);
   d.put("toolChest", 0, d.back - halfDepth("toolChest"), -1.4, toStreet);
