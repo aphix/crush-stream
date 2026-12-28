@@ -96,6 +96,7 @@ import { AnimalArt } from "../present/animal-art.ts";
 import { LifeArt } from "../present/life-art.ts";
 import { FacadeBays } from "../present/facade-bays.ts";
 import { InteriorSet } from "../present/interiors/interior-art.ts";
+import { ROOF_WORKS_REACH } from "../present/roof-works.ts";
 import { DETAIL_SLOTS, NEAR_SLOTS } from "../present/civilian-art-constants.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
 import { FeedSignArt } from "../present/feed-signs/feed-sign-art.ts";
@@ -743,6 +744,7 @@ export class CrashEngine extends EngineGarage {
       foot: (out) => {
         if (!this.ragdolls.torso(WALKER_SLOT, _v, _footVelocity)) return false;
         out.x = _v.x;
+        out.y = _v.y;
         out.z = _v.z;
         out.velocityX = _footVelocity.x;
         out.velocityZ = _footVelocity.z;
@@ -949,7 +951,7 @@ export class CrashEngine extends EngineGarage {
         };
       },
       makeInteriors: (map) => {
-        const interiors = new InteriorSet(map);
+        const interiors = new InteriorSet(map, this.deviceClass === "desktop" ? ROOF_WORKS_REACH.desktop : ROOF_WORKS_REACH.phone);
         this.scene.add(interiors.group);
         this.queueWarm();
         interiors.onSolids((boxes) => this.ragdolls.setFixedBoxes(boxes));

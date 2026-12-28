@@ -61,10 +61,12 @@ class SightProbe {
   halfDepth = 0;
   halfWidth = 0;
   top = 0;
+  /** `playerInside` counts nobody higher (m) than this: whoever is on the building's roof is not in it. */
+  under = Infinity;
 }
 
 /** Where a player is: a `DeformableCar` is one, and so is the walker's torso. */
-export type SightPlayer = { readonly group: { readonly position: { readonly x: number; readonly z: number } } };
+export type SightPlayer = { readonly group: { readonly position: { readonly x: number; readonly y?: number; readonly z: number } } };
 
 /**
  * What the local eyes can see of the open world, for everything that draws or streams: in some eye's frustum and not behind a building.
@@ -116,6 +118,7 @@ export class SightField {
 
   private playerCount = 0;
   private readonly playerX = new Float64Array(MAX_PLAYERS);
+  private readonly playerY = new Float64Array(MAX_PLAYERS);
   private readonly playerZ = new Float64Array(MAX_PLAYERS);
 
   /** The clock (s): the caller sets it before `update`, since a number passed to a call that is not inlined is boxed. */
@@ -201,6 +204,7 @@ export class SightField {
     for (let player = 0; player < this.playerCount; player++) {
       const position = players[player]!.group.position;
       this.playerX[player] = position.x;
+      this.playerY[player] = position.y ?? 0;
       this.playerZ[player] = position.z;
     }
   }
@@ -287,6 +291,7 @@ export class SightField {
     for (let player = 0; player < this.playerCount; player++) {
       const fromX = this.playerX[player]! - probe.x;
       const fromZ = this.playerZ[player]! - probe.z;
+      if (this.playerY[player]! > probe.under) continue;
       if (Math.abs(fromX * cos - fromZ * sin) < probe.halfDepth && Math.abs(fromX * sin + fromZ * cos) < probe.halfWidth) return true;
     }
     return false;

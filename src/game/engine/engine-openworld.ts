@@ -19,6 +19,8 @@ import { MINUTES_PER_GAME_DAY, MINUTES_PER_GAME_HOUR, PLAYER_ACTORS, PLAYER_KO_B
 import { fillAwakeAtHomes } from "../ai/civilians/society-awake.ts";
 import { ImaginedHouseholds } from "../ai/civilians/society-households.ts";
 import { HomeLights } from "../present/facade-homes.ts";
+import { OFF_THE_STREET } from "../present/roof-floors.ts";
+import { onARoof } from "../world/openworld/openworld-ways-up.ts";
 import { fillClosedPlaces } from "../ai/civilians/society-hours.ts";
 import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, LOOK_REACH, POPULATION, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
@@ -106,8 +108,8 @@ const CLOCK_STEP_MINUTES = 5;
 const BUST_LEFT_STEPS = 10;
 const BUST_HOLD_STEPS = 100;
 
-/** A player on foot: where he stands and his velocity (m, m/s). */
-type FootBody = { x: number; z: number; velocityX: number; velocityZ: number };
+/** A player on foot: where he stands and his velocity (m, m/s). `y`: his torso's height; absent, he is on the street. */
+type FootBody = { x: number; y?: number; z: number; velocityX: number; velocityZ: number };
 
 /** What each kind of litter is in the hand of whoever picks it up, by `LITTER` code. */
 // The cast holds: Object.keys lists exactly the table's keys.
@@ -189,7 +191,7 @@ type TrafficHostPorts = TrafficPorts & {
 };
 
 /** Who opens the interiors' doors: the drawn crowd and the player's walker, null where there is none. */
-type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; pinned?: { count: number; x: Float32Array; z: Float32Array } };
+type DoorOpeners = { poses: CrowdPoses | null; walker: FootBody | null; others: CrowdPoses[]; closed: Uint8Array | null; high?: boolean; pinned?: { count: number; x: Float32Array; z: Float32Array } };
 
 /** The streamed interiors of the map's places: `update` once a frame with the eye and the sight field, `dispose` when the course is left. */
 type InteriorArt = {
@@ -805,7 +807,10 @@ export class OpenWorldDirector {
     if (this.interiors !== null) {
       this.openers.poses = this.crowd?.poses ?? null;
       this.openers.closed = this.crowd === null ? null : this.closedPlaces;
-      this.openers.walker = this.ports.foot(this.foot) ? this.foot : null;
+      const afoot = this.ports.foot(this.foot);
+      const up = afoot ? (this.foot.y ?? 0) : 0;
+      this.openers.high = up > OFF_THE_STREET || this.players?.anyAbove(OFF_THE_STREET) === true;
+      this.openers.walker = afoot && !(this.openers.high && this.map.roofs !== undefined && onARoof(this.map.roofs, this.foot.x, up, this.foot.z)) ? this.foot : null;
       this.pinned.count = this.bodies?.hookedSpots(this.pinned.x, this.pinned.z) ?? 0;
       this.interiors.update(this.ray.eyeX, this.ray.eyeZ, wallDt, this.sight, this.openers);
     }

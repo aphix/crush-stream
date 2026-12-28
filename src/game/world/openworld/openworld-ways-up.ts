@@ -4,7 +4,7 @@ import { buildingHeight, levelsOf } from "./interior-kinds.ts";
 import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-solids.ts";
 import type { Lots, Rect } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
-import { LADDER, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
+import { LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
 import { SECTOR, WAY, type Place, type WayKind } from "./walk-graph.ts";
 
 /** A fire escape's landing (m): its run along the wall from the ladder's middle, how far out it reaches, its floor's and bars' thickness and its rail's height. */
@@ -128,6 +128,9 @@ export function wayPoint(way: Pick<WayUp, "x" | "z" | "outX" | "outZ" | "sideX" 
   return { x: way.x + way.sideX * along + way.outX * out, z: way.z + way.sideZ * along + way.outZ * out };
 }
 
+/** A height (m) one of the ladder's rungs is at, the others `LADDER.rung` apart: a wall's ladder has one level with the roof, the one in a top room is laid from its floor. */
+export const rungBaseOf = (way: Pick<WayUp, "kind" | "foot" | "top">): number => (way.kind === WAY.hatch ? way.foot : way.top);
+
 /** Where he stands off the ladder at a landing. */
 export const landingSpot = (way: WayUp): { x: number; z: number } => wayPoint(way, OFF_LANDING.along, OFF_LANDING.out);
 
@@ -155,6 +158,12 @@ export function ladderAcross(way: WayUp | undefined, roof: Roof): number | null 
 
 /** A roof and all the walkers' physics needs to know of it: what stands on it and what hangs on its walls. */
 export type RoofSolids = { roof: Roof; boxes: readonly RoofBox[] };
+
+/** Whether a torso at (x, y, z) is over some roof. */
+export function onARoof(roofs: readonly RoofSolids[], x: number, y: number, z: number): boolean {
+  for (let at = 0; at < roofs.length; at++) if (y > roofs[at]!.roof.top && overRoof(roofs[at]!.roof, x, z)) return true;
+  return false;
+}
 
 /** Every roof inside the walls with its solids, in the order of the lots' buildings. */
 export function roofSolidsOf(lots: Pick<Lots, "buildings" | "places" | "backdropStart" | "ways">): RoofSolids[] {

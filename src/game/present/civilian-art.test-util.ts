@@ -13,7 +13,7 @@ const SPECIES_BITS = 3;
 
 /** A sight field that sees what stands where `sees` says. */
 export function sightWhere(sees: (x: number, z: number) => boolean): CrowdSight {
-  const probe = { x: 0, z: 0, radius: 0, yaw: 0, halfDepth: 0, halfWidth: 0, top: 0 };
+  const probe = { x: 0, z: 0, radius: 0, yaw: 0, halfDepth: 0, halfWidth: 0, top: 0, under: Infinity };
   return { probe, seenAtProbe: () => sees(probe.x, probe.z) };
 }
 
