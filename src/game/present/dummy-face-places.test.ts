@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import type { DriverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { PAINT_LOOK } from "./dummy-face-paint.ts";
+import { dressRow } from "./dummy-dress.ts";
+import { FACE_PAINT_COMMON, PAINT_LOOK } from "./dummy-face-paint.ts";
+import { writePerson } from "./dummy-person.ts";
 import { BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, ROLE, ROW_TEXELS, SHADES, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK } from "./dummy-shader.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
@@ -25,6 +27,9 @@ const MIDDLE_X = 0.0005;
 const RIDGE_BAND = 0.001;
 /** The lips stand furthest out of the line between the face this far (m) over and under them. */
 const LIPS_REACH = 0.007;
+/** The upper lip is clear of its bow this far (m) out; in the middle, where its relief is highest, it may be this many times steeper. */
+const BESIDE_BOW_X = 0.0058;
+const MIDDLE_STEEPER = 1.2;
 /** The lenses lie between these (m) out from the middle, clear of the bridge and the hinges. */
 const LENS_X = [0.025, 0.05] as const;
 
@@ -85,6 +90,28 @@ const level = (a: THREE.Vector3, b: THREE.Vector3): number => Math.abs(a.y - b.y
 /** How far (m) `point` lies behind the straight line from `a` to `b`. */
 const behind = (point: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number => a.z + ((b.z - a.z) * (point.y - a.y)) / (b.y - a.y) - point.z;
 
+/** How steeply (rise over run) the paint of whoever wears `look` slants up the face at a point `x` out from the middle and `over` the mouth's line (m). */
+function reliefSlope(look: DriverLook, x: number, over: number): number {
+  const row = new Float32Array(ROW_TEXELS * 4);
+  dressRow(row, 0, false, look);
+  writePerson(row, 0, look);
+  const flat = [0.5, 0.5, 0.5, 0.5];
+  const source = `vec4 dollRow(int x, int slot) { return texelFetch(dolls, ivec2(x, slot), 0); }${FACE_PAINT_COMMON}
+void main() { FacePaint face = paintFace(vec3(0.4), at, 0.0004, 0, 0); float relief = face.relief; }`;
+  const run = glslProgram(source, { texelFetch: (_dolls: GlslValue, at: GlslValue) => Array.from(row.subarray((at as number[])[0]! * 4, (at as number[])[0]! * 4 + 4)), textureLod: () => flat });
+  const [under, above] = [-STEP / 2, STEP / 2].map((off) => Number(run({ dolls: 0, fabrics: 0, at: [x, PAINT_LOOK.mouthY + over + off] })("relief")));
+  return Math.abs(above! - under!) / STEP;
+}
+
+describe("given the mouth painted on a woman's face", () => {
+  // mutation: sed -i 's/vec2(0.7 \* corner, 0.8 \* fullTop + 0.0005)/vec2(0.7 * corner, 0.8 * top + 0.0005)/' src/game/present/dummy-face-paint.ts
+  it("when its relief is read up from the lips' parting, then it is no steeper in the upper lip's bow than beside it: a slope of its own there shines as a pale spot", () => {
+    const steepest = (x: number): number => Math.max(...Array.from({ length: 20 }, (_, k) => reliefSlope(PEOPLE.woman!, x, k * STEP)));
+    expect(steepest(BESIDE_BOW_X), "control: the lip's relief beside the bow").toBeGreaterThan(0.1);
+    expect(steepest(0), "in the bow against beside it").toBeLessThan(MIDDLE_STEEPER * steepest(BESIDE_BOW_X));
+  });
+});
+
 describe("given the face painted on a head", () => {
   for (const [who, look] of Object.entries(PEOPLE)) {
     const { eyeX, eyeY, browY, nostrilY, mouthY, tipY } = PAINT_LOOK;
@@ -129,7 +156,7 @@ describe("given the face painted on a head", () => {
       expect(level(at(MIDDLE_X, mouthY), column[fullest]!), "the mouth's height off the lips' (m)").toBeLessThan(OFF);
     });
 
-    // mutation: sed -i 's/^  const eyes = face.eyes.own;/  const eyes = face.brows.own;/' src/game/present/dummy-wear.ts
+    // mutation: sed -i 's/shades(fit, head, face.eyes.own, build | SHADES)/shades(fit, head, face.brows.own, build | SHADES)/' src/game/present/dummy-wear.ts
     it(`when a ${who} wears dark glasses, then each lens lies about an eye`, () => {
       expect(Math.abs((lenses[0] + lenses[1]) / 2 - at(eyeX, eyeY).y), "the lens's middle off the eye's (m)").toBeLessThan(OFF);
     });

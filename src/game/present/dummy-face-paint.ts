@@ -231,7 +231,9 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   float m = q.y - ${n(MOUTH_Y)} + 0.0009 * faceSpot(q, vec2(0.0, ${n(MOUTH_Y)}), vec2(0.0050, 0.1)) - (0.0004 + 0.0021 * spirits) * k * k;
   float full = (0.60 + 0.70 * made.y) * (0.90 + 0.26 * hers) * (1.0 - 0.38 * old);
   float bow = 1.0 - 0.26 * exp(-pow(q.x / 0.0028, 2.0)) + 0.10 * exp(-pow((q.x - 0.0058) / 0.0030, 2.0));
-  float top = 0.0062 * full * bow * pow(1.0 - k * k, 0.75);
+  // The relief is the lip's without its bow: a notch in it was a steep little slope that shone white.
+  float fullTop = 0.0062 * full * pow(1.0 - k * k, 0.75);
+  float top = fullTop * bow;
   float under = 0.0078 * full * pow(1.0 - k * k, 0.6);
   float mouth = faceIn(min(top - m, m + under), max(t, 0.0011 - 0.0006 * lips.w)) * faceIn(corner - q.x, 0.0008);
   vec3 lip = mix(lips.rgb, skin * 0.85, 0.35 * (1.0 - hers)) * shade * (m > 0.0 ? 0.80 : 1.0) * (0.90 + 0.2 * faceStrand(p, t));
@@ -240,7 +242,7 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   face.wet = max(face.wet, (0.35 + 0.35 * lips.w) * mouth);
   face.colour = mix(face.colour, skin * vec3(0.20, 0.10, 0.10), 0.85 * faceLine(m, 0.0010, t) * faceIn(corner + 0.0008 - q.x, 0.0012));
   face.colour *= 1.0 - 0.35 * faceSpot(vec2(q.x - corner, m), vec2(0.0006, 0.0), vec2(0.0028, 0.0020));
-  face.relief += 0.0014 * (faceSpot(vec2(q.x, m), vec2(0.0, 0.5 * top), vec2(0.7 * corner, 0.8 * top + 0.0005)) + 1.2 * faceSpot(vec2(q.x, m), vec2(0.0, -0.5 * under), vec2(0.65 * corner, 0.7 * under + 0.0005)));
+  face.relief += 0.0014 * (faceSpot(vec2(q.x, m), vec2(0.0, 0.5 * fullTop), vec2(0.7 * corner, 0.8 * fullTop + 0.0005)) + 1.2 * faceSpot(vec2(q.x, m), vec2(0.0, -0.5 * under), vec2(0.65 * corner, 0.7 * under + 0.0005)));
   return face;
 }`;
 

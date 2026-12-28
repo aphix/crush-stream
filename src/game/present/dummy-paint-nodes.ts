@@ -267,8 +267,8 @@ function eyePainted({ p, t, iris, lips, hers, old, drunk, side, turn }: FacePoin
   return colour.mul(less(lips.w.mul(0.2).add(0.34), line(e.y.sub(min(lower, 0.0004)), 0.0007, t).mul(corners)));
 }
 
-/** The mouth at a point `m` over its parting line: its corners, how thick its lips are there, and its share of the point. */
-type Mouth = { corner: Scalar; m: Scalar; top: Scalar; under: Scalar; mouth: Scalar };
+/** The mouth at a point `m` over its parting line: its corners, how thick its lips are there (the upper without its bow), and its share of the point. */
+type Mouth = { corner: Scalar; m: Scalar; fullTop: Scalar; under: Scalar; mouth: Scalar };
 
 function mouthOf({ q, t, made, lips, hers, old, child, spirits }: FacePoint): Mouth {
   const { mouthY } = PAINT_LOOK;
@@ -277,9 +277,9 @@ function mouthOf({ q, t, made, lips, hers, old, child, spirits }: FacePoint): Mo
   const m = q.y.sub(mouthY).add(spot(q, [0, mouthY], [0.005, 0.1]).mul(0.0009)).sub(spirits.mul(0.0021).add(0.0004).mul(aside));
   const full = made.y.mul(0.7).add(0.6).mul(hers.mul(0.26).add(0.9)).mul(less(0.38, old));
   const bow = less(0.26, bell(q.x.div(0.0028))).add(bell(q.x.sub(0.0058).div(0.003)).mul(0.1));
-  const top = full.mul(bow).mul(pow(float(1).sub(aside), 0.75)).mul(0.0062);
+  const fullTop = full.mul(pow(float(1).sub(aside), 0.75)).mul(0.0062);
   const under = full.mul(pow(float(1).sub(aside), 0.6)).mul(0.0078);
-  return { corner, m, top, under, mouth: within(min(top.sub(m), m.add(under)), max(t, float(0.0011).sub(lips.w.mul(0.0006)))).mul(within(corner.sub(q.x), 0.0008)) };
+  return { corner, m, fullTop, under, mouth: within(min(fullTop.mul(bow).sub(m), m.add(under)), max(t, float(0.0011).sub(lips.w.mul(0.0006)))).mul(within(corner.sub(q.x), 0.0008)) };
 }
 
 /** A bowed upper lip, a fuller lower one, the parting line between them and its corners. */
@@ -298,7 +298,7 @@ export function paintedFace(row: RowReader, slot: Int, word: Int, p: Vec2, t: Sc
   const face = facePoint(row, slot, word, p, t);
   const [eye, mouth, shade] = [eyeOf(face), mouthOf(face), shadeOf(face)];
   const lips = vec2(face.q.x, mouth.m);
-  const [topLip, underLip] = [spot(lips, [0, mouth.top.mul(0.5)], [mouth.corner.mul(0.7), mouth.top.mul(0.8).add(0.0005)]), spot(lips, [0, mouth.under.mul(-0.5)], [mouth.corner.mul(0.65), mouth.under.mul(0.7).add(0.0005)])];
+  const [topLip, underLip] = [spot(lips, [0, mouth.fullTop.mul(0.5)], [mouth.corner.mul(0.7), mouth.fullTop.mul(0.8).add(0.0005)]), spot(lips, [0, mouth.under.mul(-0.5)], [mouth.corner.mul(0.65), mouth.under.mul(0.7).add(0.0005)])];
   return {
     colourOver: (skin) => mouthPainted(face, mouth, shade, skin, eyePainted(face, eye, skin, hairPainted(face, skinPainted(face, shade, skin, word)))),
     wet: max(eye.opening, face.lips.w.mul(0.35).add(0.35).mul(mouth.mouth)),
