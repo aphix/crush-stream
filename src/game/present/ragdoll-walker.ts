@@ -96,14 +96,16 @@ const LEAP_STRENGTH = 0.5;
 const LANDING_S = 0.15;
 /** Something he stands on that moves carries him up to this speed (m/s); faster, he loses his footing. */
 const RIDE_MOST = 3;
+/** A climb that goes on more than this (m) from one frame to the next has gone through the dark under a roof. */
+const HANGS_APART = 0.6;
 /** In a leap his torso turns to its lean at this rate (1/s). */
 const LEAP_TURN = 14;
 /** His feet's parts (`PARTS`), and a foot's half extents. */
 const FEET = [10, 11] as const;
 const FOOT_HALF = PARTS[10].h;
 
-/** On his feet; in a leap (`Leap`: off the ground, over something or up onto it); a ragdoll; getting up. */
-type WalkState = "stand" | "leap" | "down" | "getUp";
+/** On his feet; in a leap (`Leap`: off the ground, over something or up onto it); hung on a ladder (`hang`); a ragdoll; getting up. */
+type WalkState = "stand" | "leap" | "climb" | "down" | "getUp";
 
 const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _spin = { x: 0, y: 0, z: 0 };
@@ -158,6 +160,9 @@ export class Walker {
   private gripping = false;
   private landing = 0;
   private readonly ride = new Float64Array(2);
+  /** Where the ladder has his torso's centre (m), and what his body touches when he is off it. */
+  private readonly hung = new Float64Array(3);
+  private touches = 0;
   private readonly feet = new FootLocks();
   private doll: Doll | null = null;
   private world: World | null = null;
@@ -209,7 +214,7 @@ export class Walker {
 
   /** He carries himself, on his feet or in a move of his own: no ragdoll, and not getting up. */
   get up(): boolean {
-    return this.state === "stand" || this.state === "leap";
+    return this.state === "stand" || this.state === "leap" || this.state === "climb";
   }
 
   /** The way he faces (rad about the vertical, 0 along +z). */
@@ -255,6 +260,7 @@ export class Walker {
   detach(): void {
     const doll = this.doll;
     if (doll === null) return;
+    this.touchAgain();
     doll.bodies[0]!.resetForces(false);
     this.world!.removeRigidBody(this.anchor!);
     this.feet.detach();
@@ -274,6 +280,7 @@ export class Walker {
 
   /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
   drop(cold = false): void {
+    this.touchAgain();
     if (this.state !== "down") this.doll?.fall.begin(cold);
     this.state = "down";
     this.strength = 0;
@@ -296,9 +303,62 @@ export class Walker {
     return true;
   }
 
+  /**
+   * He is on a ladder: his body is held upright with its torso's centre at (x, y, z), facing `yaw`, and touches nothing (a hatch's shaft is drawn, its hole is not cut in the roof's solids). Asked every frame until
+   * `stepOff`. Nothing of it is seen: his climbing figure is drawn in its place.
+   */
+  hang(x: number, y: number, z: number, yaw: number): void {
+    const { doll } = this;
+    if (doll === null || !this.up) return;
+    if (this.state !== "climb") {
+      this.state = "climb";
+      this.leaping = false;
+      this.touches = doll.bodies[0]!.collider(0).collisionGroups();
+      for (const body of doll.bodies) body.collider(0).setCollisionGroups(0);
+    }
+    this.loco.reset(yaw);
+    this.hung[0] = x;
+    this.hung[1] = y;
+    this.hung[2] = z;
+  }
+
+  /** Off the ladder and on his feet, or free to `fall`: his body touches the world again. */
+  stepOff(): void {
+    if (this.doll === null || this.state !== "climb") return;
+    this.touchAgain();
+    this.enterStand(this.doll, this.loco.yaw);
+  }
+
+  private touchAgain(): void {
+    if (this.state === "climb") for (const body of this.doll!.bodies) body.collider(0).setCollisionGroups(this.touches);
+  }
+
+  /** On the ladder: his body goes where his climb is, in one step where that is through the dark under a roof. */
+  private follow(doll: Doll, dt: number): void {
+    const { hung, anchorPos } = this;
+    if (Math.abs(hung[1]! - anchorPos[1]!) > HANGS_APART) {
+      for (const body of doll.bodies) {
+        const at = body.translation();
+        _point.x = at.x + hung[0]! - anchorPos[0]!;
+        _point.y = at.y + hung[1]! - anchorPos[1]!;
+        _point.z = at.z + hung[2]! - anchorPos[2]!;
+        body.setTranslation(_point, true);
+      }
+      anchorPos.set(hung);
+      _point.x = hung[0]!;
+      _point.y = hung[1]!;
+      _point.z = hung[2]!;
+      this.anchor!.setTranslation(_point, false);
+    }
+    this.gait.targets.fill(0);
+    this.gait.rates.fill(0);
+    this.moveAnchor(dt, hung);
+  }
+
   /** What holds him up is gone or let go of: he falls from where his torso is, going (vx, vz) m/s over the ground. */
   fall(vx: number, vz: number): void {
     if (this.doll === null || !this.up) return;
+    this.touchAgain();
     const at = this.anchorPos;
     this.leap.drop(at[0]!, at[1]!, at[2]!, this.loco.yaw, vx, vz, this.freeHands);
     this.leaves();
@@ -346,6 +406,7 @@ export class Walker {
     this.feelHits(doll, step);
     this.decideState(doll, upright, doll.cur[1]!, step);
     if (this.state === "stand") this.leavesGround();
+    if (this.state === "climb") this.follow(doll, step);
     if (this.state === "leap") this.fly(doll, step);
     // A leap that has just ended has him on his feet: he walks on this same frame, or he would hang still for it.
     if (this.up && this.state === "stand") this.walk(doll, step, out, at);
@@ -493,6 +554,7 @@ export class Walker {
       if (upright < FALL_UPRIGHT || height - this.floor.level < FALL_HEIGHT - this.floor.rise) this.drop();
       return;
     }
+    if (this.state === "climb") return;
     if (this.state === "leap") {
       if (upright < FALL_UPRIGHT) this.drop();
       return;
@@ -748,6 +810,8 @@ export class Walker {
     const doll = this.doll!;
     if (this.state === "down") {
       for (let i = 0; i < 4; i++) this.next[i] = doll.cur[3 + i]!;
+    } else if (this.state === "climb") {
+      pitchedQuaternion(this.next, this.loco.yaw, 0);
     } else if (this.state === "stand") {
       leanedQuaternion(this.next, this.loco.yaw + this.gait.twist, this.loco.pitch, this.loco.roll);
     } else if (this.state === "leap") {

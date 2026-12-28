@@ -9,9 +9,9 @@ export const CLIMB_CYCLE = { rise: 2 * LADDER.rung, ahead: 64 } as const;
 const HOLDS = 0.6;
 /** The middle keys of a hold, so it runs straight down with the ladder though keys are eased between. */
 const HOLD_KEYS = 6;
-/** Where a hand and a foot take their rung (m over his feet at that instant): each lands on the rungs' grid, a quarter turn in. */
-const HAND_TAKES = 1.65;
-const FOOT_TAKES = 0.45;
+/** Where a hand and a foot take their rung (m over his feet at that instant): each lands on the rungs' grid, at the turn's start or half way through it. */
+const HAND_TAKES = 1.8;
+const FOOT_TAKES = 0.3;
 /** The rungs are this far (m) ahead of his middle; an ankle is this much short of the ball of its foot on the rung, a hand's middle this much short of its fingers round it. */
 const RUNGS_AHEAD = LADDER.climber - LADDER.off;
 const ANKLE_SHORT = 0.1;
@@ -49,13 +49,14 @@ export const CLIMB: ClipSpec = {
   side: "left",
   tracks: [
     hold(CHANNEL.plant, PLANTED_THROUGHOUT),
+    hold(CHANNEL.pelvisDrop, 0.08),
     hold(CHANNEL.pelvisForward, -0.03),
     hold(CHANNEL.torsoPitch, 0.08),
     hold(CHANNEL.headPitch, -0.25),
     loop(CHANNEL.pelvisSide, 1, 0, -0.02, 0.5, 0.02, 1, -0.02),
-    ...hand(MAIN, 0.25),
-    ...foot(OTHER, 0.25),
-    ...hand(OTHER, 0.75),
-    ...foot(MAIN, 0.75),
+    ...hand(MAIN, 0),
+    ...foot(OTHER, 0),
+    ...hand(OTHER, 0.5),
+    ...foot(MAIN, 0.5),
   ],
 };

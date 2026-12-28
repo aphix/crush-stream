@@ -333,7 +333,7 @@ describe("given a foot message", () => {
     const into = makeFootRecord();
     expect(readFoot(writer.done().slice(), new Reader(), into), "the message is taken").toBe(true);
     expect(fieldOff({ doing: into.doing, animal: into.target }, { doing: DOING.pet, animal: 700 }), "what he does, and to which").toBeUndefined();
-    expect(readFoot(withFootByte(FOOT_DOING_AT, DOING.buy + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
+    expect(readFoot(withFootByte(FOOT_DOING_AT, Math.max(...Object.values(DOING)) + 1), new Reader(), makeFootRecord()), "a thing nobody does").toBe(false);
   });
 });
 
