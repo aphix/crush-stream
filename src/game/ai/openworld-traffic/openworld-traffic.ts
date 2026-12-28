@@ -89,7 +89,7 @@ export class OpenWorldTraffic {
     this.places = places;
     this.feed = feed;
     let first = 1;
-    for (let id = 1; id < ports.cars().length; id++) if (ports.seated(id)) first = id + 1;
+    for (let id = 1; id < ports.cars().length; id++) if (ports.seated(id) || ports.ridden(id)) first = id + 1;
     const movers = Math.min(size.movers, MAX_CARS - first);
     const kerb = Math.min(size.kerb, MAX_CARS - first - movers);
     const patrol = Math.min(size.patrol, movers);

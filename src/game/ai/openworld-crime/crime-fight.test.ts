@@ -40,7 +40,7 @@ describe("a fight brings a cop who ends it", () => {
     expect(strikes[0]!.guard, "of the one who fought on").toBe(SECOND_FIGHTER);
     expect(strikes[0]!.car, "by a cop, not a car").toBe(-1);
     expect(run.scene.stats.takedowns).toBe(1);
-    expect(run.resisteds.map((word) => word.resident), "the host's word that he fought the cop").toEqual([SECOND_FIGHTER]);
+    expect(run.resisteds.map((word) => word.resident).join(), "the host's word that he fought the cop").toBe(String(SECOND_FIGHTER));
   });
 
   // mutation: sed -i 's/if (will === WILL.runs \&\& slot === instigator)/if (will === WILL.runs)/' src/game/ai/openworld-crime/fight-rules.ts
@@ -49,7 +49,7 @@ describe("a fight brings a cop who ends it", () => {
     runFor(run, 5);
     const { table } = run.scene.foot;
     expect(table.mode[0], "the one who began it").toBe(SUBJECT_MODE.fleeing);
-    expect(run.rans.map((word) => word.resident), "the host's word of who ran").toEqual([FIRST_FIGHTER]);
+    expect(run.rans.map((word) => word.resident).join(), "the host's word of who ran").toBe(String(FIRST_FIGHTER));
   });
 
   it("does not move on a fight until a cop is near, and lets it run to the warning", () => {

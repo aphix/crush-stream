@@ -214,5 +214,8 @@ export const CHASER_MARGIN = 0.9;
 export const PERSON_REACH = 2;
 export const PERSON_GAP = 4.5;
 
+/** Out of a car they can stay in no longer, its people get out one after the other, this far apart (s). */
+export const NEXT_OUT_SECONDS = 0.7;
+
 /** Calls for the ambulance that wait their turn while it is out: the next goes when it has left; a call past this many is dropped. */
 export const AMBULANCE_QUEUE = 4;
