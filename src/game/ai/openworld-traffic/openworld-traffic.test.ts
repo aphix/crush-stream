@@ -2309,15 +2309,29 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     expect(seen.clear, "metres between any two at their nearest").toBeGreaterThan(0.1);
   });
 
-  it("when a careful driver stands on each side of the pair across both lanes, then both turn back within a game hour and a half: neither waits for the other to come through", () => {
+  it("when a driver has backed down the shut street past where his trip began and can turn nowhere, for people stand all along it, then he goes on from where he is and stops behind a car that has come to stand before him", () => {
     const run = street([0, IN_LANE], [2, -IN_LANE]);
-    runSeconds(run.field, run.traffic, run.clock, 60);
-    const cars = [run.eastward(2), run.westward(2)];
-    for (const { index } of cars) run.traffic["driver"].back.temper[index] = 0;
-    const startsAt = run.clock.seconds;
-    const turned = watch(run, cars, DAY_PART_S).ways.map((way) => way.turnedAt - startsAt);
-    expect(Math.min(...turned), "control: they are careful: the first turned after (s)").toBeGreaterThan(40);
-    expect(Math.max(...turned), "the second after (s)").toBeLessThan(90);
+    const { field, traffic, clock } = run;
+    const car = run.eastward(2);
+    const body = field.cars[car.index]!;
+    const startX = body.group.position.x;
+    const { back } = traffic["driver"];
+    const PEOPLE = 14;
+    traffic.setPeople({ count: PEOPLE, x: Float32Array.from({ length: PEOPLE }, (_, at) => pairX - 6 - 5 * at), z: new Float32Array(PEOPLE).fill(middleZ - IN_LANE), shown: new Uint8Array(PEOPLE).fill(1) });
+    let backed = false;
+    for (const end = clock.seconds + DAY_PART_S; clock.seconds < end && !(backed && !back.isBusy(car.index)); ) {
+      stepField(field, traffic, clock);
+      backed ||= back.isBusy(car.index);
+    }
+    const { x } = body.group.position;
+    expect(x, "control: he is behind where his trip began").toBeLessThan(startX - 5);
+    expect(Math.sin(body.yaw), "control: he has not turned").toBeGreaterThan(0.9);
+    field.cars[0]!.stand(x + 9, middleZ + IN_LANE, Math.PI / 2);
+    let clear = Infinity;
+    runSeconds(field, traffic, clock, 6, () => {
+      clear = Math.min(clear, cornerGap(body.snapshot(car.index), field.cars[0]!.snapshot(0)), cornerGap(field.cars[0]!.snapshot(0), body.snapshot(car.index)));
+    });
+    expect(clear, "metres to that car at the nearest").toBeGreaterThan(1);
   });
 
   it("when three cars stand in a queue before the pair across both lanes, then the last turns back first and the first last", () => {
