@@ -85,15 +85,43 @@ describe("given the police station's cells and players about in it", () => {
     expect([...station.open], "somebody on a floor above it").toEqual([0, 0, 0]);
   });
 
-  // mutation: sed -i 's/^    const index = inside.indexOf(Math.min(...inside));/    const index = 0;/' src/game/engine/engine-openworld-cells.ts
-  it("when the law sets a player down at the station's door, then he is held in the emptiest cell, inside its bars; anywhere else he is not held", () => {
+  // mutation: sed -i 's/^    const index = taken.lastIndexOf(0);/    const index = 0;/' src/game/engine/engine-openworld-cells.ts
+  it("when the law sets a player down at the station's door, then he is held in a cell nobody is in, inside its bars; anywhere else he is not held", () => {
     const door = station.cells[0]!.way[0]!;
     const held = station.admit(cityHolding(4), NOW_S, door.x, door.z);
     must(held, "held at the door");
-    expect(held.index, "cells with two, one and one in them").toBe(1);
-    const { box } = station.cells[1]!;
+    expect(held.index, "two in each of the first two cells").toBe(2);
+    const { box } = station.cells[2]!;
     expect(held.x > box.x0 && held.x < box.x1 && held.z > box.z0 && held.z < box.z1, `set down at ${held.x.toFixed(1)}, ${held.z.toFixed(1)}`).toBe(true);
     expect(station.admit(nobody, NOW_S, door.x - 5, door.z), "five metres off").toBeNull();
+  });
+
+  // mutation: sed -i 's/^    if (index < 0) return null;/    if (index < 0) return this.admit(state, -1, x, z);/' src/game/engine/engine-openworld-cells.ts
+  it("when there is somebody in every cell, residents or another player, then he is let go at the door and shares none", () => {
+    const door = station.cells[0]!.way[0]!;
+    expect(station.admit(cityHolding(5), NOW_S, door.x, door.z), "with five held").toBeNull();
+    station.attended = 2;
+    expect(station.admit(nobody, NOW_S, door.x, door.z)?.index, "another player in the last cell").toBe(1);
+    expect(station.admit(cityHolding(4), NOW_S, door.x, door.z), "four held and that player").toBeNull();
+  });
+
+  // mutation: sed -i 's/^      if (this.attended < 0 \&\& inside) this.attended = at;/      if (this.attended < 0 \&\& near === 0) this.attended = at;/' src/game/engine/engine-openworld-cells.ts
+  it("when a player is let out and takes his time, then the officer sees to him until he is out of the cell, and to nobody once he stands in its doorway", () => {
+    const { box, way, length, doorAt } = station.cells[2]!;
+    const inside = { x: (box.x0 + box.x1) / 2, y: 0, z: (box.z0 + box.z1) / 2 };
+    station.own = -1;
+    for (let frame = 0; frame < FRAME_HZ; frame++) {
+      station.frame(nobody, NOW_S + frame * FRAME_S, inside, null);
+      expect(station.attended, `the cell seen to at frame ${frame}`).toBe(2);
+    }
+    const aisle = way[2]!;
+    const last = way.at(-1)!;
+    // 0.3 m outside its bars.
+    const share = (length - doorAt + 0.3) / hypot2(aisle.x - last.x, aisle.z - last.z);
+    const doorstep = { x: last.x + (aisle.x - last.x) * share, y: 0, z: last.z + (aisle.z - last.z) * share };
+    station.frame(nobody, NOW_S + 1, doorstep, null);
+    expect(station.attended, "with him on the doorstep").toBe(-1);
+    expect(station.open[2], "the door while he is on it").toBe(1);
   });
 
   // mutation: sed -i 's/^    if (this.gone === 0) this.cell = attended;/    this.cell = attended;/' src/game/engine/engine-openworld-cells.ts

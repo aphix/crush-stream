@@ -2,7 +2,7 @@ import { shiftStartOf } from "./society-hours.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CRIME_KIND, FIGHT_WANTED_TICKS, FLAG, HISTORY_FIELD, HISTORY_FIELDS, JAIL_TICKS, LOG_LINES, NEED_COUNT, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CRIME_KIND, FIGHT_WANTED_TICKS, FLAG, HISTORY_FIELD, HISTORY_FIELDS, JAIL_TICKS, LOG_LINES, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
@@ -24,8 +24,8 @@ const AWAY_HOLDS = 4;
 const AWAY_DAYS = 14;
 const AWAY_DAYS_MORE = 14;
 const STAYS_ON = 0.25;
-/** The needs somebody comes out of a cell with at most: she has slept and eaten there. */
-const CELL_NEEDS = [0.3, 0.35, 0.5, 0.7, 0.6, 0.4] as const;
+/** Those let out on one morning go one after another, by their cells, this far apart (ticks): five metres on the way to the door. */
+const RELEASE_GAP_TICKS = 10;
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -36,9 +36,9 @@ export function isAway(state: CityState, resident: number): boolean {
   return (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 && intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.sentAway;
 }
 
-/** Whether `resident` is held at the police station at `tick`: from her arrest until she is let out. The one place that says so. While a patrol car takes her there she is held already and not there yet (`OpenWorldLaw.riderOf`). */
+/** Whether `resident` is held at the police station at `tick`: from her arrest until she is let out, or taken to hospital. The one place that says so. While a patrol car takes her there she is held already and not there yet (`OpenWorldLaw.riderOf`). */
 export function isHeld(state: CityState, resident: number, tick: number): boolean {
-  if (intAt(state, resident, RESIDENT_INT.alive) === 0 || (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) === 0 || isAway(state, resident)) return false;
+  if (intAt(state, resident, RESIDENT_INT.alive) === 0 || (intAt(state, resident, RESIDENT_INT.flags) & (FLAG.custody | FLAG.hurt)) !== FLAG.custody || isAway(state, resident)) return false;
   return tick >= intAt(state, resident, RESIDENT_INT.arriveTick) && tick < intAt(state, resident, RESIDENT_INT.nextDecisionTick);
 }
 
@@ -79,6 +79,11 @@ export function holdTicks(state: CityState, resident: number, kind: number, stru
   return tickAtHour(state, day + days, RELEASE_HOUR) - struck;
 }
 
+/** The tick `resident`, taken in to `cell` at tick `struck` for `ticks`, is let out: a hold that ends in the morning, in her turn. */
+export function letOutAt(struck: number, ticks: number, cell: number): number {
+  return struck + ticks + (ticks > JAIL_TICKS ? cell * RELEASE_GAP_TICKS : 0);
+}
+
 /** The children `resident`, just taken in, would leave alone for a day or longer go to the nearest household that has room; they stay hers. */
 export function leaveChildren(state: CityState, resident: number, struck: number): void {
   const day = dayOf(struck, state.startHour);
@@ -105,10 +110,9 @@ export function shiftsBetween(state: CityState, resident: number, from: number, 
   return count;
 }
 
-/** `resident` is let out at `tick`: slept and fed, and her children who were taken in come home again, as many as her home has room for. */
+/** `resident` is let out at `tick`: her children who were taken in come home again, as many as her home has room for. */
 export function comeOut(state: CityState, resident: number, tick: number): void {
   if (tick - intAt(state, resident, RESIDENT_INT.arriveTick) < JAIL_TICKS) return;
-  for (let need = 0; need < NEED_COUNT; need++) state.scratchNeeds[need] = Math.min(state.scratchNeeds[need]!, CELL_NEEDS[need]!);
   const work = intAt(state, resident, RESIDENT_INT.work);
   if (work !== NO_PLACE && shiftsBetween(state, resident, intAt(state, resident, RESIDENT_INT.arriveTick), tick) > 0) noteEvent(state, resident, EVENT_CODE.keptJob, work, tick);
   const day = dayOf(tick, state.startHour);

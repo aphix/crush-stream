@@ -193,7 +193,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   return NAMES_A_RESIDENT.has(kind) && subject < state.capacity;
 }
 
-/** The knocked civilian is out of the neighbourhood's streets and in hospital until `HOSPITAL_TICKS` after the knock, then home: their row says so, whatever they were doing. */
+/** The knocked civilian is out of the neighbourhood's streets and in hospital until `HOSPITAL_TICKS` after the knock, then home: their row says so, whatever they were doing. For one the police held it is the end of the hold (`noteReturn`), and her cell is free at once (`isHeld`). */
 function knockResident(state: CityState, resident: number, seconds: number, tick: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;

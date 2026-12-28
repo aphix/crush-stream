@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { workOutNeeds } from "./civilian-body.ts";
 import { tickOfHour } from "./civilian-run.test-util.ts";
 import { createCityState } from "./society.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
@@ -59,6 +60,67 @@ describe("given people taken in by the police one after another", () => {
     expect(cells(tick + JAIL_TICKS), "once the first is out").toBe(`2,1,${NO_CELL},${NO_CELL}`);
     takeIn(state, last, tick + JAIL_TICKS);
     expect(cells(tick + JAIL_TICKS + EVENT_LEAD_TICKS), "with the next one in").toBe(`2,1,${NO_CELL},0`);
+  });
+});
+
+/** `kind` happens to `resident` at `tick`, and the society has heard of it. */
+function happens(state: CityState, kind: number, resident: number, tick: number): void {
+  queueEvents(state, tick, [kind, resident, tick / DECISION_HZ]);
+  applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
+}
+
+describe("given somebody the police have to do with who is run down or breaks out", () => {
+  // mutation: sed -i 's/ \& (FLAG.custody | FLAG.hurt)) !== FLAG.custody || isAway/ \& FLAG.custody) === 0 || isAway/' src/game/ai/civilians/society-custody.ts
+  it("when she is run down on her way through the station, then she is in hospital and in nobody's cell from that tick, and the next one taken in gets hers", () => {
+    const { state, tick, people } = wanted(2);
+    const [first, second] = people as [number, number];
+    takeIn(state, first, tick);
+    expect(cellOf(state, first, tick + 20), "control: her cell").toBe(0);
+    happens(state, EVENT_KIND.knock, first, tick + 20);
+    expect([isHeld(state, first, tick + 20), cellOf(state, first, tick + 20)].join(), "held, her cell").toBe(`false,${NO_CELL}`);
+    takeIn(state, second, tick + 40);
+    expect(cellOf(state, second, tick + 40), "the next one's cell").toBe(0);
+  });
+
+  // mutation: sed -i 's/^  if (\((state.ints\[base + RESIDENT_INT.flags\]! \& FLAG.custody) !== 0) {\)$/  else if (\1/' src/game/ai/civilians/civilian-plan.ts
+  it("when she comes out of hospital after that, then the police do not hold her any more either", () => {
+    const { state, tick, people } = wanted(6);
+    for (const one of people) {
+      takeIn(state, one, tick);
+      happens(state, EVENT_KIND.knock, one, tick + 20);
+    }
+    for (const one of people) decideResident(state, one, intAt(state, one, RESIDENT_INT.nextDecisionTick));
+    const living = people.filter((one) => intAt(state, one, RESIDENT_INT.alive) === 1);
+    expect(living.length, "control: some of them live").toBeGreaterThan(0);
+    for (const one of living) {
+      expect(intAt(state, one, RESIDENT_INT.flags) & (FLAG.custody | FLAG.hurt), `${one} held or hurt`).toBe(0);
+      expect(intAt(state, one, RESIDENT_INT.cell), `the cell in ${one}'s row`).toBe(NO_CELL);
+    }
+  });
+
+  // mutation: sed -i 's/ || !arrestable || (ints\[base + RESIDENT_INT.flags\]! \& (FLAG.custody | FLAG.hurt)) !== 0) return;/ || !arrestable || (ints[base + RESIDENT_INT.flags]! \& FLAG.custody) !== 0) return;/' src/game/ai/civilians/society-reactions.ts
+  it("when the arrest comes just after she was run down, then she stays in hospital and is not held", () => {
+    const { state, tick, people } = wanted(1);
+    const [one] = people as [number];
+    happens(state, EVENT_KIND.knock, one, tick);
+    takeIn(state, one, tick + 1);
+    expect(intAt(state, one, RESIDENT_INT.flags) & FLAG.custody, "in custody").toBe(0);
+    expect(intAt(state, one, RESIDENT_INT.holds), "times held").toBe(0);
+    expect(intAt(state, one, RESIDENT_INT.place), "where she is").toBe(HOME);
+  });
+
+  // mutation: sed -i 's/^  else if (kind === EVENT_KIND.brokeOut) applyBrokeOut(state, subject, seconds);$//' src/game/ai/civilians/civilian-events.ts
+  it("when she climbed out of a wrecked police car, her first offence long over, and is caught again, then she is held once, in one cell, whatever is said of her arrest after that", () => {
+    const { state, tick, people } = wanted(1);
+    const [one] = people as [number];
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] &= ~FLAG.wanted;
+    happens(state, EVENT_KIND.brokeOut, one, tick);
+    takeIn(state, one, tick + 100);
+    const until = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    takeIn(state, one, tick + 140);
+    expect(intAt(state, one, RESIDENT_INT.holds), "times held").toBe(1);
+    expect(cellOf(state, one, tick + 200), "her cell").toBe(0);
+    expect(intAt(state, one, RESIDENT_INT.nextDecisionTick), "when she is let out").toBe(until);
   });
 });
 
@@ -136,13 +198,17 @@ describe("given somebody taken in by the police at noon", () => {
     expect(heldFor(CRIME_KIND.mugging, 2, { flags: FLAG.cast }).ticks, "ticks held").toBe(JAIL_TICKS);
   });
 
-  // mutation: sed -i 's/^    comeOut(state, resident, tick);$//' src/game/ai/civilians/civilian-plan.ts
-  it("when she comes out after some days, then she has slept and eaten, is held no more, and the hold is counted", () => {
+  // mutation: sed -i 's/^  for (let need = 0; need < NEED_COUNT; need++) out\[need\] = Math.min(out\[need\]!, CELL_NEEDS\[need\]!);$//' src/game/ai/civilians/civilian-body.ts
+  it("when she is held for some days, then she sleeps and eats there, is held no more when she comes out, and the hold is counted", () => {
     const { state, tick, people } = wanted(1);
     const [one] = people as [number];
     state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.crimeKind] = CRIME_KIND.mugging;
     takeIn(state, one, tick);
     const out = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    for (let at = tick + JAIL_TICKS; at < out; at += JAIL_TICKS / 2) {
+      workOutNeeds(state, one, at);
+      expect(state.scratchNeeds[NEED.food], `hunger ${at - tick} ticks into it`).toBeLessThanOrEqual(0.36);
+    }
     decideResident(state, one, out);
     const need = (which: number): number => state.floats[one * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.needs + which]!;
     expect(need(NEED.food), "hunger as she leaves").toBeLessThanOrEqual(0.36);

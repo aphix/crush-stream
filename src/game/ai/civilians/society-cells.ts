@@ -1,5 +1,5 @@
 import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
-import { BUNKS_A_CELL, type Bunk, type Cell, type CellSpot } from "../../world/openworld/openworld-cells.ts";
+import { bunkOfHeld, cellOfHeld, type Bunk, type Cell, type CellSpot } from "../../world/openworld/openworld-cells.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { hourOfDay, ticksIntoHour } from "./civilian-clock.ts";
 import { DECISION_HZ, EVENT_LEAD_TICKS, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
@@ -201,10 +201,12 @@ function readCot(cell: Cell, bunk: Bunk, lies: boolean, out: ActivityReading): v
 export function readCell(state: CityState, resident: number, seconds: number, out: ActivityReading): void {
   const cells = state.map.places[intAt(state, resident, RESIDENT_INT.place)]?.cells;
   const tick = Math.floor(seconds * DECISION_HZ);
-  const number = cellOf(state, resident, tick);
-  if (cells === undefined || number < 0 || number >= BUNKS_A_CELL * cells.length) return;
-  const cell = cells[number % cells.length]!;
-  const side = Math.floor(number / cells.length);
+  const held = cellOf(state, resident, tick);
+  if (cells === undefined || held < 0) return;
+  const number = cellOfHeld(held, cells.length);
+  if (number < 0) return;
+  const cell = cells[number]!;
+  const side = bunkOfHeld(held, cells.length);
   const bunk = cell.bunks[side]!;
   const heard = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ + HEARD_S;
   const free = intAt(state, resident, RESIDENT_INT.nextDecisionTick) / DECISION_HZ;
@@ -240,13 +242,14 @@ export function fillCellDoors(state: CityState, cells: readonly Cell[], seconds:
   const tick = Math.floor(seconds * DECISION_HZ);
   for (let resident = 0; resident < state.capacity; resident++) {
     if ((intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) === 0) continue;
-    const number = cellOf(state, resident, tick);
-    if (number < 0 || number >= BUNKS_A_CELL * cells.length) continue;
+    const held = cellOf(state, resident, tick);
+    const number = held < 0 ? -1 : cellOfHeld(held, cells.length);
+    if (number < 0) continue;
     const since = seconds - intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - HEARD_S;
     const left = intAt(state, resident, RESIDENT_INT.nextDecisionTick) / DECISION_HZ - seconds;
-    const cell = cells[number % cells.length]!;
+    const cell = cells[number]!;
     const inward = since * LED_PACE - cell.doorAt;
     const outward = left * LED_PACE - cell.doorAt;
-    if ((inward > -DOOR_BEFORE && inward < DOOR_PAST) || (outward > -DOOR_PAST && outward < DOOR_BEFORE)) out[number % cells.length] = 1;
+    if ((inward > -DOOR_BEFORE && inward < DOOR_PAST) || (outward > -DOOR_PAST && outward < DOOR_BEFORE)) out[number] = 1;
   }
 }
