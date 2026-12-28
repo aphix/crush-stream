@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { assertSameNumbers } from "../vehicle/test-support.ts";
 import { MSG } from "./codec.ts";
-import { REEL_PART, ReelParts, reelParts } from "./reel-wire.ts";
+import { MessageParts, messageParts, PART_BYTES } from "./message-parts.ts";
 
 /** A message of `n` bytes, none repeating the one before. */
 const message = (n: number): Uint8Array => Uint8Array.from({ length: n }, (_, i) => (i * 31 + (i >> 8)) & 255);
 
 describe("given a highlight reel message split into fixed-size wire frames and gathered back by a receiver", () => {
   it("when messages of 1, one under, exactly, one over, and several frames' worth of bytes are split and gathered, then each comes back whole and nothing completes before the last frame", () => {
-    for (const n of [1, REEL_PART - 1, REEL_PART, REEL_PART + 1, 5 * REEL_PART + 17]) {
+    for (const n of [1, PART_BYTES - 1, PART_BYTES, PART_BYTES + 1, 5 * PART_BYTES + 17]) {
       const msg = message(n);
-      const parts = reelParts(msg);
-      expect(parts.length, `${n} bytes: frame count`).toBe(Math.ceil(n / REEL_PART));
-      const gather = new ReelParts();
+      const parts = messageParts(MSG.reelPart, msg);
+      expect(parts.length, `${n} bytes: frame count`).toBe(Math.ceil(n / PART_BYTES));
+      expect(parts.every((part) => part[0] === MSG.reelPart), "every frame is of the type asked for").toBe(true);
+      const gather = new MessageParts();
       const got = parts.map((p) => gather.take(p));
       expect(got.slice(0, -1).every((g) => g === null), "nothing before the last frame").toBeTruthy();
       assertSameNumbers(got.at(-1)!, msg, `${n} bytes`);
@@ -20,24 +21,24 @@ describe("given a highlight reel message split into fixed-size wire frames and g
   });
 
   it("when frames arrive that do not belong (a last or middle frame with no start, a frame with no flags, or a fresh start mid-reel), then none completes a reel and a fresh start replaces the half-gathered one", () => {
-    const msg = message(3 * REEL_PART);
-    const parts = reelParts(msg);
-    const gather = new ReelParts();
+    const msg = message(3 * PART_BYTES);
+    const parts = messageParts(MSG.reelPart, msg);
+    const gather = new MessageParts();
     expect(gather.take(parts[2]!), "a last frame with no start gathers nothing").toBe(null);
     expect(gather.take(parts[1]!), "a middle frame with no start gathers nothing").toBe(null);
     expect(gather.take(new Uint8Array([MSG.reelPart])), "a frame with no flags").toBe(null);
     gather.take(parts[0]!);
     gather.take(parts[1]!);
     // A fresh start drops the half-gathered reel.
-    const other = message(REEL_PART + 5);
-    const op = reelParts(other);
+    const other = message(PART_BYTES + 5);
+    const op = messageParts(MSG.reelPart, other);
     expect(gather.take(op[0]!)).toBe(null);
     assertSameNumbers(gather.take(op[1]!)!, other, "the restarted reel");
   });
 
   it("when a hostile stream sends a first frame and over 200 middle frames with no end, then nothing completes and once past the cap what was gathered is dropped", () => {
-    const gather = new ReelParts();
-    const first = reelParts(message(REEL_PART))[0]!;
+    const gather = new MessageParts();
+    const first = messageParts(MSG.reelPart, message(PART_BYTES))[0]!;
     first[1] = 1; // FIRST only: no end in sight
     const mid = first.slice();
     mid[1] = 0;

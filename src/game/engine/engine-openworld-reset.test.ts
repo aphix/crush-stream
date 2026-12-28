@@ -21,6 +21,10 @@ import { bootEngine, nearestRoad, pressKey, runSeconds, stubBrowser } from "./en
 const SEED = 0x993868;
 /** Seconds the traffic runs after a reset before the layout is read again. */
 const AFTER_RESET_S = 3;
+/** Seconds after the clock was set in which residents walk to their cars, wait for who rides along and pull out. */
+const PULL_OUT_S = 10;
+/** Seconds after a reset until cars stand at the kerbs by his start. */
+const CARS_COME_S = 1;
 /** Seconds of history one tab has and another has not. */
 const LONG_HISTORY_S = 30;
 const SKIPPED_TO_HOUR = 15;
@@ -108,7 +112,7 @@ describe("given the open world on a pinned seed that has run for different lengt
     let setOut = 0;
     let fastest = 0;
     try {
-      for (let frame = 0; frame < AFTER_RESET_S * FRAME_HZ; frame++) {
+      for (let frame = 0; frame < PULL_OUT_S * FRAME_HZ; frame++) {
         runSeconds(engine, 1 / FRAME_HZ);
         setOut = Math.max(setOut, traffic.counts().driving);
         for (const [id, car] of engine["live"]().entries()) if (!car.stored && traffic.drivenCarAt(id) === null) fastest = Math.max(fastest, car.velocity.length());
@@ -127,7 +131,7 @@ describe("given the open world on a pinned seed that has run for different lengt
     /** The cars at each of 6 whole seconds of the city's clock after he was set down and the camera came to him, in frames of `frameS` that each run two steps. */
     const run = (frameS: number): string[] => {
       reset();
-      for (let frame = 0; frame < 2; frame++) engine.advance(two, { frameDt: two });
+      for (let frame = 0; frame < CARS_COME_S / two; frame++) engine.advance(two, { frameDt: two });
       standAcross(0, farRoadPoint());
       for (let frame = 0; frame < CAMERA_COMES_S / two; frame++) engine.advance(two, { frameDt: two });
       const start = engine["openWorld"].crowdTime();

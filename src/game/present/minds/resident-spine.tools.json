@@ -144,8 +144,40 @@
     }
   },
   {
+    "name": "activity_checkWatch",
+    "description": "looking at the watch (a 3.5 s clip). Read by ai/civilians/society-idle.ts#readFidget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_cheers",
     "description": "raising a glass to the others (a 2.8 s clip). Read by ai/civilians/society-act-reader.ts#readRoomAct.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_climb",
+    "description": "going up or down a ladder. Read by engine/onfoot-figure.ts#hang.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -226,6 +258,38 @@
   {
     "name": "activity_escorting",
     "description": "a cop leading a suspect away. Read by ai/openworld-crime/crime-poses.ts#fillCopPoses.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_feedDog",
+    "description": "crouching to hold out food to a stray. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_handsInPockets",
+    "description": "standing with both hands in the pockets. Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -352,6 +416,22 @@
     }
   },
   {
+    "name": "activity_leadDog",
+    "description": "out with a dog on a leash. Read by ai/civilians/society-activity.ts#readHand, ai/civilians/society-activity.ts#readOutdoor.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_ledByHand",
     "description": "a small child led by the hand. Read by ai/civilians/society-activity.ts#readHand.",
     "parameters": {
@@ -464,6 +544,22 @@
     }
   },
   {
+    "name": "activity_shiver",
+    "description": "hugging herself against the cold of the night. Read by ai/civilians/society-idle.ts#readFidget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_sing",
     "description": "singing out loud in the street. Read by ai/civilians/society-act-reader.ts#readWalkingAct.",
     "parameters": {
@@ -560,6 +656,38 @@
     }
   },
   {
+    "name": "activity_stretch",
+    "description": "stretching both arms overhead (a 4.5 s clip). Read by ai/civilians/society-idle.ts#readFidget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_sway",
+    "description": "swaying on her feet, drunk. Read by ai/civilians/society-idle.ts#readFidget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_sweep",
     "description": "sweeping with a broom. Read by ai/civilians/society-activity.ts#readActivity.",
     "parameters": {
@@ -626,6 +754,22 @@
   {
     "name": "activity_wearBin",
     "description": "walking about with a bin over the head. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_wipeSweat",
+    "description": "wiping the forehead in the heat of noon (a 4 s clip). Read by ai/civilians/society-idle.ts#readFidget.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -978,6 +1122,27 @@
   {
     "name": "event_gotAway",
     "description": "the police lost a suspect. Applied by ai/civilians/society-chase.ts#applyGotAway.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "event_handFed",
+    "description": "a stray eats out of a player's hand. Applied by ai/civilians/society-dogs.ts#eatFromPlayer.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -2100,6 +2265,22 @@
     }
   },
   {
+    "name": "purpose_seekStray",
+    "description": "looking for a stray dog: goes to feed the stray dog that is getting to know her (ends standing outdoors, on foot). Launched by ai/civilians/society-dogs.ts#goToStray.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "purpose_shoplift",
     "description": "shoplifting: lifts something from a shop (ends at a door, on foot). Launched by ai/civilians/society-table.ts#considerInteractions.",
     "parameters": {
@@ -2246,6 +2427,22 @@
   {
     "name": "purpose_vanRepair",
     "description": "fixing the van: Vince fixes his van, again (ends at a door, on foot). Launched by ai/civilians/civilian-plan.ts#keepAppointment.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_walkDog",
+    "description": "walking the dog: takes the dog out (ends standing outdoors, on foot). Launched by ai/civilians/society-dogs.ts#takeOut.",
     "parameters": {
       "type": "object",
       "properties": {

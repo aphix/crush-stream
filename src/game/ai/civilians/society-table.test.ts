@@ -50,9 +50,12 @@ function expectNotOutsideItsHours(name: string, scene: Scene): void {
   expect(outside.filter((outcome) => outcome.purpose === scene.purpose).length, `decisions at hour ${row.hours[1] % 24} that chose a row for hours ${row.hours[0]}-${row.hours[1]}`).toBe(0);
 }
 
+/** The rows of those with no home need the city's shelter, which the scenes' small map has not: `society-hunger.test.ts` stages them. */
+const STAGED_ELSEWHERE = ["what a kitchen has left at closing", "a bin to eat out of", "food from a shop without paying"];
+
 describe("given the interaction table and a scene staged for each of its rows", () => {
   it("when the scenes and the rows are listed, then every row has one and no scene is for a row that is not there", () => {
-    expect(Object.keys(SCENES).sort().join(" | "), "scenes").toBe(INTERACTIONS.map((row) => row.name).sort().join(" | "));
+    expect([...Object.keys(SCENES), ...STAGED_ELSEWHERE].sort().join(" | "), "scenes").toBe(INTERACTIONS.map((row) => row.name).sort().join(" | "));
   });
 
   for (const [name, scene] of Object.entries(SCENES)) {

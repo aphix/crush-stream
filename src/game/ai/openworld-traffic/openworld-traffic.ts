@@ -395,9 +395,14 @@ export class OpenWorldTraffic {
     if (this.kerb.dragged(fromSpot)) return null;
     const kerbCar = this.kerb.carAt(fromSpot);
     const stood = kerbCar < 0 ? null : this.context.ports.cars()[kerbCar]!.style.id;
-    if (kerbCar >= 0) this.kerb.clearSpot(fromSpot);
     const kind = options?.ambulance === true ? LEASE.ambulance : options?.urgent === true ? LEASE.patrol : LEASE.ambient;
-    return this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity, stood);
+    const trip = this.movers.spawn(resident, fromSpot, toSpot, kind, options?.dueSeconds ?? Infinity, stood);
+    // With no car free for the trip the one at the kerb stays, and whoever sits in it.
+    const mover = kerbCar < 0 ? -1 : (trip?.index ?? this.movers.parkedIn(fromSpot));
+    if (mover < 0) return trip;
+    this.context.ports.carBecomes(kerbCar, mover);
+    this.kerb.clearSpot(fromSpot);
+    return trip;
   }
 
   despawn(handle: DrivenCar): void {

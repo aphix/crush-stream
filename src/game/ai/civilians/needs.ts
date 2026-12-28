@@ -30,12 +30,14 @@ const RUNGS = [0, 0, 3, 2, 3, 1] as const;
 export const PLEASURE_RUNG = 2;
 /** A need under this is met. */
 const MET = 0.45;
+/** What stands on the lowest rung pulls so much harder on somebody with no home than on anybody else. */
+const BASE_PULL = 1.7;
 
 export const rungOf = (need: number): number => RUNGS[need]!;
 
-/** How much anything on `rung` counts to somebody with no home whose needs are `needs`: all of it once every need below it is met, nothing while one of them is at its worst. */
+/** How much anything on `rung` counts to somebody with no home whose needs are `needs`: food and sleep more than to others; what is higher in full once every need below it is met, and not at all while one of them is at its worst. */
 export function ladderShare(needs: Float32Array, rung: number): number {
-  let share = 1;
+  let share = rung === 0 ? BASE_PULL : 1;
   for (let below = 0; below < NEED_COUNT; below++) if (RUNGS[below]! < rung) share *= 1 - Math.max(0, (needs[below]! - MET) / (1 - MET));
   return share;
 }

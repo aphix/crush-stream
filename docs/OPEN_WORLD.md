@@ -129,8 +129,23 @@ every peer places them alike; `activityClock` is how long they have rested). The
 one fixed), cars stop for them, and the look-at names them ("Biscuit, an orange cat ..."; the look panel and a bullet meet one at
 `ANIMAL_CHEST_HEIGHT`, not a person's chest). They open no door and turn no head (the gaze skips them as lookers), but people glance at one passing, at its body. They are never bumped, pushed, punched,
 warned of a car or held as a physical body (`CivilianCrowd.isAnimal`); a car runs one down by the host's hit rule (`runsDown`): the
-knock (and its push) is logged and heard like a person's, the brain sends it "to hospital", and nobody calls it an ambulance. No dog
-follows an owner: the brain pairs no animal with a person.
+knock (and its push) is logged and heard like a person's, the brain sends it "to hospital", and nobody calls it an ambulance. The
+cast's animals belong to nobody.
+
+**Dogs with a home, and strays** (`society-dogs.ts`, `dog-homes.ts`, `dog-table.ts`, `dog-spot.ts`). These dogs are no residents. The brain keeps them in
+one table (`DogTable.ints`, a dog every 13 people and a stray every 45), which a tick that changed it sends whole in its answer, as litter is.
+- **A home.** The people fondest of animals (`ANIMAL_LOVE`) have one each at the city's start. Three hours after its last walk somebody of the household who is
+  home and has the time takes it round the block (`takeOut`; half the time to where a cat sits), and whoever is out with nothing to do goes home to one that has
+  been in for seven (`keepDogWalk`): about two walks a day, most of them in the morning and late in the evening. On three walks in five it does its business: a person of any discipline
+  bends down and bags it, a careless one leaves it (`LITTER.mess`), for the sweepers.
+- **Strays** trot from corner to corner near where they are and rest there. Somebody fond of animals who passes one that is hungry crouches and holds out food
+  (`meetSomebody`). It takes one person for its friend; after four meals out of her hand (`TRUSTS_AT`), at least three hours apart, it goes home with her if there is no dog yet, with a
+  name and a line in her log; once it trusts her that much she fetches it when she is next free, hungry or not. A city of 150 takes in one or two a game week. A new stray comes in at the edge of the map a day later. A player's meals count the same (`handFed` on the event log), and a dog he has won over keeps by him on foot and rides along when he drives.
+- **An owner who dies or moves out** leaves the dog to a grown-up of the home it lives in, else it is a stray by that door (`passOn`). Nothing in these rules hurts a dog, and cars, shots and fists do not know they are there.
+- **Where one is drawn** (`DogPlacing`, on every machine from the rows and the crowd's clock): on the leash 0.9 s ahead of its person on her own way, at a lamp post
+  or a street tree within 1.7 m of her (`OpenWorldMap.sniffed`), or toward a cat within 7 m, never farther from her than the leash is long. At a post or a tree it stands with its nose down (`DogPlacing.sniffs`) for up to 3 s; it sits when she stops. The leash comes off her hand while she works a door, and the dog waits outside, 0.6 m from it, while she is in.
+
+All the leashes are one more instanced draw (`LeashArt`, there only while a dog is on one: 8 boxes a leash, 12 leashes at most, 1,152 triangles), each a cord from her palm over the dog's back to the top of its neck (`neckTop`), with the slack gathered in her hand.
 
 Each species is one instanced draw (`AnimalArt`, `ANIMAL_SLOTS` each): a flat-shaded figure of boxes (body, head, ears, a dog's snout,
 nose, tail, four legs with paws, about 170 triangles) built in code (`ANIMAL_SHAPES`: a domestic cat, a medium dog). The vertex
@@ -156,7 +171,7 @@ lies on the footprint (grown by `WRECK_MARGIN`) of a place inside the walls is a
 
 | Piece | Where it is decided |
 |---|---|
-| Society rows, needs, decisions, legs | deterministic: seed + crowd clock + event log; the worker computes, the main thread mirrors and computes any tick whose answer is late |
+| Society rows, needs, decisions, legs | deterministic: seed + crowd clock + event log, from the city's first tick or from the host's city as he sent it (`MSG.city`); the worker computes, the main thread mirrors and computes any tick whose answer is late |
 | A civilian's position at time `t` | pure function of the leg and `t` on the main thread |
 | Knock, wreck | host-authoritative events: the host detects in its sim step, gives them to its brain at once and sends them |
 | Game clock and seed | the host's: a client runs the host's crowd time on its own clock |
@@ -175,16 +190,29 @@ their ticks were taken, with a knock and a wreck heard at fixed frames: poses an
 ## Wire
 
 `MSG.crowd` (`net/crowd-codec.ts`) carries `{seed, hostTime, crowdTime, events}`, reliably, with every keyframe and at once when the
-host's log grew. The **seed** is the crowd's key: the population tier (phone 60, desktop 150, ultra 300 residents, `POPULATION`) above
+host's log has a new event. The **seed** is the crowd's key: the population tier (phone 60, desktop 150, ultra 300 residents, `POPULATION`) above
 the 24-bit scene seed, so a client builds the host's city size without a new field. The event log is the newest 512 (kind, subject,
 crowd seconds) triples (`EVENT_LOG_CAPACITY`, equal to the wire's cap). A push or fight names its victim, and a civilian on the other side
 in an `alongside` triple of the same seconds right after it (none: a player's walker or car), so a subject stays under 16 bits.
 
 A client has no crowd until it hears a message. It runs the host's crowd time on its own clock the way the snapshot clock does (the
-least local-minus-host gap seen, a 1 ms creep up per message), `INTERP_DELAY` behind, where the cars it draws are. A client that
-joins late replays the log's events at the ticks they happened in, so its society equals the host's; an event ahead of its clock waits
+least local-minus-host gap seen, a 1 ms creep up per message), `INTERP_DELAY` behind, where the cars it draws are. An event ahead of its clock waits
 for it. The brain is told of an event ahead of the next tick it has not planned (`CivilianRemote.tell`), and is asked for no tick with it: a burst of
 events would run the plans on past the tick its last ones are due.
+
+**Who joins late.** The log alone cannot bring a guest up to date once it is full: at 150 people that is after about three game days with nobody playing, sooner with players. So he gets the city as it stands between two ticks
+(`civilians/city-snapshot.ts`): `packCity` puts the fields that `CITY_FIELDS` (`city-fields.ts`) calls sent one after the other, then the event log; `takeCity` puts them into a new city of the same seed, map and size,
+on the main thread and in the brain's worker alike, and works out what follows from them (who holds which seat, how many live where). 60, 150 and 300 people are about 135, 205 and 320 KB, deflated 23, 45 and 77 KB; packing takes the host 0.1 to 0.2 ms, the
+new city and the taking a guest 7 to 25 ms.
+
+- **What the state is, is said in one place.** `CITY_FIELDS` has every field of `CityState`: sent, or why it need not be (made from the seed, derived, scratch between ticks, a machine's own). Every column of a resident's row has its range beside it. A field or a
+  column that is missing there does not build; one named wrongly makes the two cities differ, which the rows look for in every field. What is called scratch is filled with rubbish after every step in one row, and the city must live the same day: whoever plans
+  a walk or a stay (`planLeg`, `stayPut`) works out that person's needs first (`workOutNeeds`), as the plan keeps whatever was worked out last.
+- **A lane that adds state** adds one line in `city-fields.ts`: a column of a resident's row its range in `INT_COLUMNS` or `FLOAT_COLUMNS`, a field of `CityState` its line in `CITY_FIELDS` (a table of numbers: `table(form, which, range of each)`, as `graves` or `dogs`), and what a
+  table keeps to itself (a `dirty` or `version` mark) goes into `forgetChanges` (`civilian-wire.ts`) and `OWN_PARTS` (`city-compare.test-util.ts`). Then `city-snapshot.test.ts` says whether it was right.
+- **The bytes are a peer's.** Lengths, ranges, finite numbers, that no two people hold one seat and that whoever is alive is at a place with a door are looked at before the first number is written; one fault drops all of it.
+- **From then on** the guest hears the log as everybody does. `CrowdEventLog.firstNew` finds where it goes on by laying the two logs over each other, so an event that was in the city is not taken again, a twin of one is not missed, and a log older than the city adds nothing.
+- **On the screen** (`engine-openworld-joining.ts`): from the frame he hears of the host's city his own is gone and he sees nobody until the host's is there, usually a few frames; after 4 s he works it out from the log, as before. A city that comes later than that is still taken.
 
 ## Look-at
 
@@ -354,8 +382,10 @@ Named residents keep their stories and are not in the table; children under 10 a
 
 **Ages** (`civilian-ages.ts`): `LIFE_DAYS` (80) is how many game days a whole life lasts, the one number to turn for shorter or longer lives; ages stay in years and every yearly chance follows it. At 80 a person
 is a year older each game day. A baby (under 3) is out only in a pram, a child is led by the hand and goes alone from 10, a teenager from 13 goes about as a grown-up does but takes no job and no drink, 18 is grown up,
-from 65 a person walks slower each year, and dies of age with a chance that grows with the cube of the years past 55 (one in ten a year at 80). `statureOf` gives the height a body or a far figure is drawn at, scaled about the feet, or
-about the seat or mattress (`DummyMesh.sizeAbout`). No car, fist, bullet or hook meets someone under 13 (`isSmall`).
+from 65 a person walks slower each year, and dies of age with a chance that grows with the cube of the years past 55 (one in ten a year at 80). `STATURE_OF_AGE` gives the height a person is drawn at, the same
+in every form: a figure of the crowd near or far, the body that takes over near a player, the ragdoll thrown where she stood, somebody in a car seat. Whoever makes a look puts her age in it (`DriverLook.age`, `dressOfRow`), `DummyMesh.dress`
+takes the size from it (`statureOf`), and `sizeAbout` draws her that big about her feet, or about the seat, mattress or street she is on. A press, a bullet and a cable meet her where she is drawn (`posedAt`, `drawnAt` go between that and the pose).
+Her body in the ragdolls' world stays a grown-up's, collision boxes and all: at 13 they reach up to 0.2 m over her drawn head, for a wall or a car, not for a shot. No car, fist, bullet or hook meets someone under 13 (`isSmall`).
 
 **Births and households** (`society-day.ts`, `society-family.ts`): a woman up to 45 with a partner expects a baby (`expecting`, a life-log line) if her home has room, and has it the next game day (in a home of their own, if hers has filled up since: `makeRoomForBaby`); none is conceived while the under-age are
 over `CHILDREN_SHARE_MAX` of the city, or the city with those on the way is `BIRTH_CAP_SHARE` over its size. Everyone has a bed of the home (`RESIDENT_INT.bed`, `claimBed`: beside the partner, else one of their own). Grown children move out from 20; nobody moves out who is the only grown-up children there have, and orphans
@@ -701,7 +731,7 @@ panels and cornice take the house's accent from `HOUSE_ACCENTS`, windows light a
 
 The solids: `roofSlabProps` puts a thin slab (`PREFAB.roofSlab`) at each roof's drawn height, lift included (`roofTopAt`, which the facade shader's constants come from), and the walls round the rooms end under it (`interiorEnvelopeProps`). Parapets along the street and the back (0.45 m, with a gap where a ladder comes over), chimneys, hatches, condensers, deck rails, chairs and the landings are boxes only a walker meets: `RoofFloors` hands those of the roofs within 24 m of the eye to the dummies' world while some player on foot is over 2.4 m up, and none otherwise. `RoofWorks` draws the parapets, ladders, landings, open hatches and chairs as one instanced box, one draw, within 110 m of the eye (55 m on a phone), picked again every 6 m it moves. One walks from roof to roof where the heights allow; no roof is near enough to the city's walls to leap over them.
 
-People: whoever is in at a house with a hatch, awake and grown up, may be on its roof for an hour (`roofSpotOf`, `society-roof.ts`): its first two in the chairs of an evening, one in the sun by day, one alone at the parapet, Dee by her mast for the first three hours she is on the air. Guests of the coop and the deck sit in the chairs there. They get up there unseen, by the inner stairs. The police do not climb: to the law somebody up there is at the foot of the nearest ladder, or at the front door of the house whose hatch is nearer, and on the move (`wayDown`, `OpenWorldLaw.feedFoot`), so they wait where he has to come down and nobody arrests him through a wall. A bullet stops at the roof as it is drawn (`placeMet`). From some roofs the only way down is a jump that fells him: he gets up below.
+People: whoever is in at a house with a hatch, awake and grown up, may be on its roof for an hour (`roofSpotOf`, `society-roof.ts`): its first two in the chairs of an evening, one in the sun by day, one alone at the parapet, Dee by her mast for the first three hours she is on the air. Guests of the coop and the deck sit in the chairs there. They get up there unseen, by the inner stairs, a second for each metre of the house, and come down the same way before they are seen at the door (`readRoofStay`, `LEFT_ROOF`). The police do not climb: to the law somebody up there is at the foot of the nearest ladder, or at the front door of the house whose hatch is nearer, and on the move (`wayDown`, `OpenWorldLaw.feedFoot`), so they wait where he has to come down and nobody arrests him through a wall. A bullet stops at the roof as it is drawn (`placeMet`). From some roofs the only way down is a jump that fells him: he gets up below.
 
 What a car or a walker meets is `facadeSolidProps(lots)`, appended to the course's props as invisible-wall boxes, three a home: the bay stack (one box to the roof slab), the stoop's ramp (a box over the four treads, placed with `stairs: true`, so `world/stairs.ts` makes it a flight: the walker's floor reads its treads and the dummies' world stands a box per tread in place of the block) and its landing (flush with the sill).
 
@@ -719,6 +749,12 @@ torso's lean, and `plant` holds the feet on the floor as the pelvis sinks. A cli
 side (bump, fight) or the civilian's handedness. Looping clips grow their fidgets from their rest pose over 1.5 s and start at an offset per
 civilian, so a bar of sitters does not glance together; a clip with a `beat` starts a whole number of beats off instead, so dancers keep one time. A clip that `stands` moves the legs and hips only while she stands: she can
 walk with a child by the hand, behind a pram or reeling. A track may be there only with a partner or only on a seat (`when`): sitters who talk use a hand, a toast at a table keeps its seat. No frame allocates (doubles go through `scratch` slots, not arguments: a double passed to a call that is not inlined is boxed on the heap).
+
+**With time on her hands** (`society-idle.ts`, `society-phone.ts`). Somebody who stands, sits, waits for the bus or walks alone does something with the time now and then (`pastimeOf`):
+hands in the pockets, a stretch, a look at the watch, shivering at night and wiping the brow at noon (walking too), swaying when drunk, or the phone. What it is comes from her age, traits, how tired and how strained she is (the tired stretch, the strained hardly stand still and look at their phones), the hour, the drink in her
+and a draw of her own; when, from the start of her stay and her number, so two who came together do not do it together. It is all read from the rows and the clock, so every machine draws the same, and nothing is sent.
+A phone is a thing in the hand (`HELD.screen` low before her, her head down to it, its screen lit at night; `HELD.phone` at the ear). Some walk and read, at 0.78 of their pace, and put it down at a kerb and on the road; some walk and talk,
+and one on a call outside a door without a stoop goes up and down along the front. Her line in the look panel says what a call is about where her rows know it (`phoneWords`: an ambulance, the police, a quarrel, the evening, a loss).
 
 The walk (`civilian-anim-walk.ts`) is made from the feet up: each foot is put where the ground carries it (heel first, flat, up on its toes, then swung through) and the leg is solved to reach it, so a foot that is
 down does not slide and the knee gives as her weight comes on it. The hips go over the foot she stands on and fall 3 cm as the legs spread, the chest leans back over the other, the shoulders turn against the
@@ -786,6 +822,7 @@ Real cars of the field drive the streets, stop at signals and park in the kerb s
 - **Bodies for the civilians near a player** (`engine/openworld-bodies.ts`, `ragdoll-body-host.ts`): the civilians within 28 m of the eye (at most `BODY_COUNT`: desktop 6, phone 3, nearest first; walking, standing, talking, bumped, flinching or phoning; on the street, not on a stoop, not in a building's footprint) are physical walkers of the dummies' pool (`startWalker`, the player on foot's and the showcase figures'), steered to the crowd's spot for each, so cars, props and other bodies meet them as they meet any dummy; `CivilianArt` draws none of those (`held`). The crowd stays the authority on what happens to her: a car that runs her down (`takeStrikes`) knocks her live body in its slot (`knockWalker(strike, slot)`), never a separate throw that can start inside the car; a civilian with no body (far) is thrown as before. A body lying after a strike stays `DOWNED_LIFE_SECONDS`; one on her feet, steady and blocked more than 3 m from her spot is let go and she is drawn at her spot again. A body that falls or stumbles is kept: it lies, is asked to get up after 1.5 s, and runs back to her spot the way it went (`OpenWorldBodies.noteWay`: a point a metre, so round the corner she turned and not into the house), up to 15 m behind; still down after 8 s, or farther behind, it is let go, unless the hook's cable holds it (`BodyHost.roped`), which keeps it until the cable is cut: at any distance, lying past its time after a strike, or after the crowd has taken her indoors (it then stands still). The hook stands a body at once for a civilian it takes who has none (`OpenWorldBodies.stand`, the farthest body on its feet, steady and held by no cable making room; none if there is no such body), pinned 6 s for the second fire; it takes her off the street too (a stoop: the body stands at her drawn feet). The hook's sight line passes a far figure of the crowd (`CIVILIAN_FIGURES_NAME`) as it passes a near one: she is hooked by her chest, never the air where her figure stood. Each machine makes its own bodies from the crowd it has (no wire).
   A civilian takes a body only when this machine's eye sees her.
   Civilians step round every player on foot on every machine (`CrowdWalkers.addBody`, never a shove): a guest's walker comes from the host's frame (`OpenWorldPlayers.feed`). A player on a roof, a ladder or a landing is left out (`isOverStreet`): nobody below steps round him and no car stops for him.
+  One who has stood about for half a second is drawn as the crowd poses her, on the spot where her body stands (`OpenWorldBodies.drawn`): the body is still met by whatever comes, and is only not drawn, since a walker has no gestures.
   A person the host's hook holds is followed on every guest: by a body near its eye, else drawn as a figure at the host's place, laid flat while she is down.
   One struck down lies on a guest only as long as the host has her down: when the ambulance has taken her there, the guest's body of her goes too.
 - **The hook takes everyone drawn.** `OpenWorldDirector.hookMet` names the person the sight line passes (an index below the crowd's size a civilian, then the foot cops, then the medics) and `hookBody` takes them: a civilian is stood a body at her drawn feet whatever she does or where she is (`OpenWorldBodies.stand`: no activity, street or building check) and let out of any arrest by a logged `spared` event every peer's law applies (`OpenWorldLaw.releaseSuspect`, NET 65); the floor under a body the hook holds is kept (`OpenWorldBodies.hookedSpots` into `DoorOpeners.pinned`, `InteriorSet.solidsOf`: the whole interior's solids, whatever its distance from the eye); a foot cop goes down through the law (`CrimeScene.hookCop`: `copDown`, the chase) and a medic is thrown (`OpenWorldMedics.take`), each as a dummy of the pool.
@@ -796,7 +833,7 @@ Real cars of the field drive the streets, stop at signals and park in the kerb s
 
 ## Litter, the rubbish truck and the bus
 
-**Litter** (`ai/civilians/society-litter.ts`, `litter-table.ts`). The brain keeps one table (`LitterTable.ints`): when the bus and the truck are back in service, how full each street bin is, and `LITTER_CAP` (96) pieces, each a kind (`LITTER`: cup, can, bottle, takeaway, paper), a place in centimetres, a height and the tick it was put down. A piece more than the cap takes the oldest one's slot. A tick that changed the table sends it whole in its answer, as fear is sent, so the worker's crowd, the main thread's and a guest's have the same litter.
+**Litter** (`ai/civilians/society-litter.ts`, `litter-table.ts`). The brain keeps one table (`LitterTable.ints`): when the bus and the truck are back in service, how full each street bin is, and `LITTER_CAP` (96) pieces, each a kind (`LITTER`: cup, can, bottle, takeaway, paper, what a dog left), a place in centimetres, a height and the tick it was put down. A piece more than the cap takes the oldest one's slot. A tick that changed the table sends it whole in its answer, as fear is sent, so the worker's crowd, the main thread's and a guest's have the same litter.
 
 - **Where it comes from.** A share of a place's customers carry something out (`CARRIED_OUT`: a coffee shop's a cup, a diner's a takeaway box or a can, a bar's a bottle or a can, a shop's any of them), and are done with it 20 to 110 s after they set out (`packHands`, one tick in her row: `RESIDENT_INT.handTick`). `discard` then decides by who she is: `TRAIT.discipline` makes a bin likely and `drunkOf` unlikely. One who wants a bin keeps it to the next one on her way; with none on it a disciplined person takes it indoors. The rest leave it on a bench within reach or drop it. A bin holds `BIN_ROOM` (8); what is thrown at a full one lies beside it.
 - **Who cleans up.** A tidy person with free hands now and then picks up a piece that lies on her way and carries it to a bin. The staff of Moore Bus Stop are the city's street sweepers: on his shift one goes to the door nearest the oldest piece in the city (`sweepOn`, purpose `sweep`), takes what lies along his way and round that door, and goes on, or waits at the stop while the streets are clean. The rubbish truck empties the bins and takes what lies round them (`tipBins`).
@@ -881,6 +918,8 @@ The light's direction is the part a look pays for (the shadow camera's axes, `fa
 | The engine's end: crowd, link, look-at, wall hook | `engine/engine-openworld.ts` (`OpenWorldDirector`, held by `CrashEngine`) |
 | Drawing | `present/civilian-art.ts`, `civilian-dress.ts`, `civilian-pose.ts`, `civilian-figure.ts` |
 | Cats and dogs | placed `ai/civilians/animal-spot.ts`; drawn `present/animal-art.ts`, `animal-figure.ts` |
+| Dogs with a home, strays, leashes | decided `ai/civilians/society-dogs.ts`, `dog-table.ts`; placed `dog-spot.ts`; drawn `present/animal-art.ts`, `leash-art.ts` |
+| Small habits and phones | `ai/civilians/society-idle.ts`, `society-phone.ts`; clips `present/civilian-anim-clips-daily.ts` |
 | Trees and greenery: street trees, park trees, stoop plants | `world/openworld/openworld-{greenery,park-trees}.ts`, `present/street-trees.ts`, `DrawnPose` in `present/prop-tumble.ts` |
 | What a feed leaves in the street | rows `ai/civilians/feed-{shown,signs}.ts`, `SIGNS` in `resident-spine.ts`; drawn `present/feed-signs/` |
 | Signs: shop signs, names on the buildings | `present/openworld-shop-signs.ts`, `openworld-signs.ts` (the label style from `track-debug.ts`) |

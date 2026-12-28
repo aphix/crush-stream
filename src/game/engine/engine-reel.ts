@@ -3,7 +3,8 @@ import { applyCarFinish, finishForTier } from "../vehicle/car-finish.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { carLayout } from "../net/car-pose.ts";
 import { decodeSaved, encodeSaved, packReel, unpackReel } from "../net/reel-codec.ts";
-import { reelParts } from "../net/reel-wire.ts";
+import { MSG } from "../net/codec.ts";
+import { messageParts } from "../net/message-parts.ts";
 import { clipTitle, type HighlightClip } from "../match/highlights.ts";
 import type { FlagClip, RaceCommand, RaceHud, ReelCoverId, ViewBox } from "../match/types.ts";
 import { RESULTS_DELAY } from "./engine-race.ts";
@@ -48,7 +49,7 @@ export abstract class EngineReel extends EngineInput {
     try {
       const msg = await packReel(reel, startAt);
       if (!this.race.active || this.race.phase !== "finished") return;
-      for (const part of reelParts(msg)) this.net.sendReliable(part);
+      for (const part of messageParts(MSG.reelPart, msg)) this.net.sendReliable(part);
       const got = await unpackReel(msg, lay);
       if (this.race.active && this.race.phase === "finished") this.highlights.play(got.reel, got.startAt);
     } catch (err: unknown) {

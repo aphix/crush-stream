@@ -60,6 +60,7 @@ import { giveBody } from "./civilian-body.ts";
 import type { PedestrianSignals } from "./civilian-signals.ts";
 import type { CityTransit } from "./city-transit.ts";
 import { startingCrime } from "./society-crime.ts";
+import { giveStartingDogs } from "./dog-homes.ts";
 import { claimBed } from "./society-family.ts";
 import { clearFriends, giveStartingFriends } from "./society-friends.ts";
 import { digGrave } from "./society-funerals.ts";
@@ -373,7 +374,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   const generated = homes.length === 0 ? 0 : Math.max(0, playableResidents - castPeople);
   const capacity = cast.length + generated + Math.ceil(generated * GROWTH_HEADROOM) + MIN_SPARE_SLOTS;
   const startWeekday = Math.floor(residentDraws(seed, 0, STREAM.week, 0)() * DAYS_PER_WEEK);
-  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity);
+  const state = new CityState(seed, map, index, cast, startHourOf(seed), startWeekday, capacity, castPeople + generated);
   state.signals = signals;
   state.transit = transit;
   state.targetPopulation = castPeople + generated;
@@ -386,6 +387,7 @@ export function createCityState(seed: number, map: OpenWorldMap, playableResiden
   giveStartingCriminals(state, cast.length, id);
   layOldStones(state);
   giveStartingFriends(state, cast.length, id);
+  giveStartingDogs(state, cast.length, id);
   raiseStandingSigns(state);
   return state;
 }

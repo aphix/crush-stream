@@ -1,17 +1,17 @@
 import { usesFarDoor } from "./society-cars.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { ACTIVITY, isSittingOrRising } from "./civilian-activity.ts";
-import { OLDEST_DRAWN, STATURE_OF_AGE } from "./civilian-ages.ts";
+import { STATURE_OF_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import type { DoorSpot } from "./civilian-car-door.ts";
 import { DECISION_HZ, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { NOT_A_CIVILIAN, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
+import { STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPositionAt } from "./civilian-leg.ts";
 import { placeAnimal } from "./animal-spot.ts";
 import { lookOf } from "./civilian-look-word.ts";
 import { marksWord } from "./civilian-marks.ts";
 import type { CrowdSeparation } from "./civilian-separation.ts";
-import { ageOf, type CityState } from "./civilian-state.ts";
+import { drawnAgeOf, type CityState } from "./civilian-state.ts";
 import { ActivityReading, type readActivity } from "./society-activity.ts";
 import type { CrowdPoses } from "./crowd-poses.ts";
 
@@ -75,7 +75,7 @@ export class CrowdPlacing {
       }
       activityReader(state, resident, seconds, reading);
       if (reading.hidden) continue;
-      const age = Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, day)));
+      const age = drawnAgeOf(state, resident, day);
       poses.age[resident] = age;
       if (reading.abed) {
         this.layAbed(resident, state, poses);
@@ -150,7 +150,7 @@ export class CrowdPlacing {
   standOut(resident: number, seconds: number, state: CityState, poses: CrowdPoses, groundY: number, activityReader: typeof readActivity): void {
     const reading = this.reading;
     activityReader(state, resident, seconds, reading);
-    poses.age[resident] = Math.max(0, Math.min(OLDEST_DRAWN, ageOf(state, resident, dayOf(Math.floor(seconds * DECISION_HZ), state.startHour))));
+    poses.age[resident] = drawnAgeOf(state, resident, dayOf(Math.floor(seconds * DECISION_HZ), state.startHour));
     this.describe(resident, false, state, poses);
     poses.x[resident] = reading.x;
     poses.z[resident] = reading.z;
@@ -203,7 +203,10 @@ export class CrowdPlacing {
 export function liftWalkers(stoops: Stoops | null, poses: CrowdPoses, separation: CrowdSeparation): void {
   if (stoops === null) return;
   const { x, z, feetY, shown, onSpur, activity } = poses;
-  for (let resident = 0; resident < separation.capacity; resident++) if (shown[resident] === 1 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  for (let resident = 0; resident < separation.capacity; resident++) {
+    // Whoever is up somewhere already (in a chair on a roof) stands where her reading has her: no stoop is under her.
+    if (shown[resident] === 1 && feetY[resident] === 0 && (onSpur[resident] === 1 || isSittingOrRising(activity[resident]!))) stoops.liftFeet(x, z, feetY, resident);
+  }
 }
 
 /** The residents the overlay moved off the spot `separate` drew (the law's suspects, running or led) are kept out of the stoops like the lane's walkers, unless the overlay marked them `onSpur` (the law's walkers, on the graph: lifted, not moved): the rest still stand where `separate` left them and are not touched. */

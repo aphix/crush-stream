@@ -122,6 +122,9 @@ export const PURPOSES = {
   funeral: { about: "stands at the grave at a funeral", label: "a funeral", log: "stood at a grave in", mood: M.sad, outdoor: true, drive: false, crime: C.none, launch: [`${DUTY}attendFuneral`] },
   // Riders
   lift: { about: "gives friends a lift home", label: "a lift home for friends", log: "gave a friend a lift to", mood: M.happy, outdoor: true, drive: true, crime: C.none, launch: ["ai/civilians/society-lifts.ts#driveOn"] },
+  // IdleLife
+  walkDog: { about: "takes the dog out", label: "walking the dog", log: "walked the dog to", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#takeOut"] },
+  seekStray: { about: "goes to feed the stray dog that is getting to know her", label: "looking for a stray dog", log: "went to feed a stray dog by", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: ["ai/civilians/society-dogs.ts#goToStray"] },
   // Tenants
   clubQueue: { about: "waits at the club's door to be let in", label: "the club", log: "queued at the door of", mood: NO_MOOD, outdoor: true, drive: false, crime: C.none, launch: TABLE },
   clubNight: { about: "dances the night away at the club", label: "a night at the club", log: "went in to dance at", mood: M.happy, outdoor: false, drive: false, crime: C.none, launch: [`${TENANTS}goInside`] },
@@ -148,6 +151,7 @@ type ActivityRow = Row & { readonly words: string | null; readonly clip: number;
 
 const READ = "ai/civilians/society-activity.ts#";
 const ACTS = "ai/civilians/society-act-reader.ts#";
+const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
@@ -197,6 +201,15 @@ export const ACTIVITIES = {
   handsUp: { about: "standing with both hands up before a cop, or whoever takes her car", words: "giving up, hands in the air", clip: 0, launch: LAW },
   // Rooftops
   climb: { about: "going up or down a ladder", words: "climbing a ladder", clip: 0, launch: ["engine/onfoot-figure.ts#hang"] },
+  // IdleLife
+  feedDog: { about: "crouching to hold out food to a stray", words: "feeding a stray", clip: 0, launch: [`${ACTS}readStreetAct`] },
+  leadDog: { about: "out with a dog on a leash", words: "walking the dog", clip: 0, launch: [`${READ}readHand`, `${READ}readOutdoor`] },
+  handsInPockets: { about: "standing with both hands in the pockets", words: null, clip: 0, launch: [FIDGET] },
+  stretch: { about: "stretching both arms overhead", words: "having a stretch", clip: 4.5, launch: [FIDGET] },
+  checkWatch: { about: "looking at the watch", words: "checking the time", clip: 3.5, launch: [FIDGET] },
+  shiver: { about: "hugging herself against the cold of the night", words: "shivering", clip: 0, launch: [FIDGET] },
+  wipeSweat: { about: "wiping the forehead in the heat of noon", words: null, clip: 4, launch: [FIDGET] },
+  sway: { about: "swaying on her feet, drunk", words: "swaying", clip: 0, launch: [FIDGET] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**
@@ -255,6 +268,8 @@ export const EVENT_KINDS = {
   resisted: { about: "a suspect fought the cop who laid hands on her", remark: "the fight with the cop", brain: [`${CHASE}applyResisted`] },
   arrestCar: { about: "the patrol car for an arrested resident and her cop has come, or none does", remark: null, brain: [] },
   chaseStep: { about: "how far the police go after a player now", remark: null, brain: [] },
+  // IdleLife
+  handFed: { about: "a stray eats out of a player's hand", remark: null, brain: ["ai/civilians/society-dogs.ts#eatFromPlayer"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**
@@ -352,6 +367,10 @@ export const LOG_EVENTS = {
   ranFromPolice: { about: "ran from the police", mood: M.worried, stress: 0.15 },
   gotAway: { about: "got away from the police", mood: M.happy, stress: -0.1 },
   foughtPolice: { about: "fought a cop", mood: M.angry, stress: 0.15 },
+  // IdleLife
+  fedStray: { about: "fed a stray dog", mood: M.happy, stress: -0.05 },
+  tookInDog: { about: "took a stray dog home for good", mood: M.happy, stress: -0.2 },
+  tookOverDog: { about: "looks after the dog somebody of the household left behind", mood: M.busy },
   // Tenants
   turnedAway: { about: "was not let in at a door", mood: M.annoyed, stress: 0.03 },
   wonCards: { about: "won money at cards", mood: M.proud, stress: -0.1 },

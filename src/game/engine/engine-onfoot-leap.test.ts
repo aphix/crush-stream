@@ -103,7 +103,7 @@ describe("given the real engine in the open world, its player on foot on the roa
     const keys = rig.engine["keys"];
     for (const sprints of [true, false]) {
       const { x, z, yaw } = beforeBench();
-      rig.engine["view"].orbitAngle = yaw + Math.PI;
+      rig.engine["view"].turnOrbit(yaw + Math.PI);
       keys.add("KeyW");
       if (sprints) keys.add("ShiftLeft");
       let told = false;

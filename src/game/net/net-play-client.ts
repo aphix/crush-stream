@@ -28,11 +28,12 @@ import { drawSnapshots } from "./net-view.ts";
 import { packLook, readLook } from "./look-codec.ts";
 import type { NetTransport } from "./transport.ts";
 import { playHostReel } from "./reel-codec.ts";
-import { ReelParts } from "./reel-wire.ts";
+import { MessageParts } from "./message-parts.ts";
 import { carLayout } from "./car-pose.ts";
 import { readRoster } from "./roster-codec.ts";
 import { readCrowd } from "./crowd-codec.ts";
 import { BodyWire } from "./body-wire.ts";
+import { CityWire } from "./city-wire.ts";
 import type { Named } from "./act-codec.ts";
 import { ActOutbox } from "./act-link.ts";
 import { answeredAct, readSeats, SEATS_NOTICE } from "./seats-codec.ts";
@@ -86,7 +87,8 @@ export abstract class NetPlayClient {
   private readonly propsIn = new PropsQueue();
   /** The open world's frames of people (`MSG.bodies`): the host's sent through it, a guest's heard through it. */
   protected readonly bodyWire = new BodyWire();
-  private readonly reelIn = new ReelParts();
+  protected readonly cityWire = new CityWire();
+  private readonly reelIn = new MessageParts();
   /** Smallest seen (local clock − host clock), s: the host time "now" is local − offset. */
   private offset = Infinity;
   /** Per car: receive order of the wreck section last applied. */
@@ -191,7 +193,15 @@ export abstract class NetPlayClient {
     } else if (type === MSG.crowd) {
       const heard = readCrowd(data);
       const link = this.game.crowdLink();
-      if (heard && link) link.hear(heard.seed, heard.hostTime, heard.crowdTime, heard.events);
+      if (heard && link) {
+        link.hear(heard.seed, heard.hostTime, heard.crowdTime, heard.events);
+        // Here, not once a frame: the frame after this one would start a crowd from the events alone. The reliable channel is open, as this message came over it.
+        if (this.transport !== null) this.cityWire.ask(link, this.transport, from);
+      }
+    } else if (type === MSG.city) {
+      const link = this.game.crowdLink();
+      const t = this.transport;
+      if (link !== null) void this.cityWire.take(data, link, () => this.transport === t && this.hostId === from);
     } else if (type === MSG.bodies) {
       const link = this.game.crowdLink();
       if (link !== null) this.bodyWire.take(data, this.r, link);
@@ -256,6 +266,7 @@ export abstract class NetPlayClient {
     this.ejects.clear();
     this.propsIn.clear();
     this.bodyWire.forget();
+    this.cityWire.forget();
   }
 
   /** The host's race state: race mode on, then its session (or its lobby) adopted. Never stepped here. */

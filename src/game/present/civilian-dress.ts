@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { LOOK, POLICE_HASH } from "../ai/civilians/civilian-crowd-constants.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { ATTIRE_DRAWS, ATTIRE_WEAR, ATTIRE, CAP_COLOURS, LOOK_FIELD, LOOK_SCRAMBLE, MOUSTACHE_DRAWS, SHADES_DRAWS } from "./civilian-art-constants.ts";
 import { HAIRS, type DriverLook } from "./driver-look.ts";
 import { COP_LOOK } from "./dummy-dress.ts";
@@ -36,6 +37,13 @@ function fieldOf(scrambled: number, field: LookField): number {
 /** Whether `look` is a foot cop's: the one who-hash no civilian has. */
 export function isPoliceLook(look: number): boolean {
   return (look & LOOK.hashMask) === POLICE_HASH;
+}
+
+/** `out` as row `row` of `poses` is drawn: her clothes, what shows on her, and her age, which her size follows. */
+export function dressOfRow(poses: Pick<CrowdPoses, "look" | "marks" | "age">, row: number, out: DriverLook): void {
+  dressOfLook(poses.look[row]!, out);
+  out.marks = poses.marks[row]!;
+  out.age = poses.age[row]!;
 }
 
 /** `out` dressed as crowd look `look` says: build (the look's own woman bit), today's clothes, hair, cap, face; the same look always dresses the same. Returns the attire the look drew. */

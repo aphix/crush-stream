@@ -505,8 +505,8 @@ const KNEEL_LEAN = 0.27;
 const KNEEL_TIP = -0.08;
 const KNEEL_HAND = { out: 0.12, up: 0.5, ahead: 0.405 } as const;
 const KNEEL: ClipSpec = {
-  blendIn: 0.7,
-  blendOut: 0.7,
+  blendIn: BLEND.settling,
+  blendOut: BLEND.settling,
   side: "partner",
   tracks: [
     hold(CHANNEL.pelvisDrop, KNEEL_DROP),
@@ -570,6 +570,7 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   carOut: CAR_OUT,
   phoneCall: PHONE_CALL,
   kneel: KNEEL,
+  feedDog: KNEEL,
   recoil: RECOIL,
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,

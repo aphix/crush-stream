@@ -164,6 +164,24 @@ export function animalLegs(shape: AnimalShape, ground: ArrayLike<number>, out: F
 const _out = new THREE.Vector3();
 const _head = new THREE.Vector3();
 
+/** How high (m) the neck a head nods on is: the chest's top, at the body's front end. */
+export function neckHeight(shape: AnimalShape): number {
+  return shape.leg + 2 * shape.bodyHalfHeight;
+}
+
+/** Where a leash ends, a little behind the neck's front and just over its top (m). */
+const COLLAR = { back: 0.04, over: 0.015 } as const;
+export const NECK_FLOATS = 2;
+
+/** How far ahead of its middle and how high over the ground under it (m) the top of the neck is of one that sits and lies by `sit` and `lie`, into `out` from `at`: `animalPoint`'s turn and drop. */
+export function neckTop(shape: AnimalShape, sit: number, lie: number, out: Float32Array, at: number): void {
+  const pitch = sit * sitPitchOf(shape);
+  const up = neckHeight(shape) + COLLAR.over - shape.leg;
+  const ahead = shape.bodyLength / 2 - COLLAR.back - shape.legZ;
+  out[at] = shape.legZ + ahead * Math.cos(pitch) - up * Math.sin(pitch);
+  out[at + 1] = shape.leg + up * Math.cos(pitch) + ahead * Math.sin(pitch) - lie * (shape.leg - shape.legHalf);
+}
+
 /** About the x axis by `angle`, around (y, z) = (`pivotY`, `pivotZ`), in place. */
 export function turnAboutX(point: THREE.Vector3, angle: number, pivotY: number, pivotZ: number): void {
   const c = Math.cos(angle);
@@ -297,8 +315,8 @@ const ANIMAL_LIFT = "animalLift";
 const ANIMAL_LEG_ANGLE = "animalLegAngle";
 const ANIMAL_LEG_STRETCH = "animalLegStretch";
 const ANIMAL_TURNS = "animalTurns";
-/** Per instance, the head's turn on its neck and the tail's at its root (rad, about the body's own up, positive toward its +x). */
-export const TURN_FLOATS = 2;
+/** Per instance, the head's turn on its neck and the tail's at its root (rad, about the body's own up, positive toward its +x), and the head's nod (rad, positive nose down). */
+export const TURN_FLOATS = 3;
 /** Per instance, the body's pitch (rad) and lift (m) the drawing was given (`AnimalArt` eases them): floats. */
 export const LIFT_FLOATS = 2;
 export const POSE_FLOATS = 4;
@@ -340,6 +358,7 @@ float animalPart = ${ANIMAL_RIG}.x;
 bool animalIsHead = abs(animalPart - ${PART.head}.0) < 0.5;
 float animalYaw = animalIsHead ? ${ANIMAL_TURNS}.x : abs(animalPart - ${PART.tail}.0) < 0.5 ? ${ANIMAL_TURNS}.y : 0.0;
 vec2 animalRoot = vec2(0.0, animalIsHead ? animalFoot.y : -animalFoot.y);
+float animalNod = animalIsHead ? ${ANIMAL_TURNS}.z : 0.0;
 float animalRest = max(${ANIMAL_POSE}.z, ${ANIMAL_POSE}.w);
 float animalFront = step(animalPart, ${PART.frontRight}.5);
 float animalLeg = step(${PART.frontLeft}.0 - 0.5, animalPart) * (animalByLeg(${ANIMAL_LEG_ANGLE}, animalPart)
@@ -358,19 +377,20 @@ function animalMaterial(shape: AnimalShape): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
   const nose = new THREE.Color(NOSE_COLOUR);
   const shapeUniform = { value: new THREE.Vector4(sitPitchOf(shape), shape.leg - shape.legHalf, shape.leg, shape.legZ) };
-  const footUniform = { value: new THREE.Vector4(shape.legHalf, shape.bodyLength / 2, 0, 0) };
+  const footUniform = { value: new THREE.Vector4(shape.legHalf, shape.bodyLength / 2, neckHeight(shape), 0) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.animalShape = shapeUniform;
     shader.uniforms.animalFoot = footUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec2 ${ANIMAL_LIFT};\nattribute vec4 ${ANIMAL_LEG_ANGLE};\nattribute vec4 ${ANIMAL_LEG_STRETCH};\nattribute vec2 ${ANIMAL_TURNS};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
+        `#include <common>\nuniform vec4 animalShape;\nuniform vec4 animalFoot;\nattribute vec4 ${ANIMAL_RIG};\nattribute vec4 ${ANIMAL_GROUND};\nattribute vec2 ${ANIMAL_LIFT};\nattribute vec4 ${ANIMAL_LEG_ANGLE};\nattribute vec4 ${ANIMAL_LEG_STRETCH};\nattribute vec3 ${ANIMAL_TURNS};\nattribute vec4 ${ANIMAL_POSE};\nattribute vec3 ${ANIMAL_COAT};\nattribute vec3 ${ANIMAL_ACCENT};\nvarying vec3 vAnimalColour;${ANIMAL_TURN}`,
       )
       .replace(
         "#include <beginnormal_vertex>",
         `${ANIMAL_ANGLES}
 #include <beginnormal_vertex>
+objectNormal.yz = animalTurn(objectNormal.yz, animalNod, vec2(0.0));
 objectNormal.xz = animalTurn(objectNormal.xz, -animalYaw, vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalLeg * (1.0 - animalPaw), vec2(0.0));
 objectNormal.yz = animalTurn(objectNormal.yz, animalBody * (1.0 - animalPaw), vec2(0.0));
@@ -379,6 +399,7 @@ objectNormal.yz = animalTurn(objectNormal.yz, animalPitch * (1.0 - animalPaw), v
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
+transformed.yz = animalTurn(transformed.yz, animalNod, vec2(animalFoot.z, animalFoot.y));
 transformed.xz = animalTurn(transformed.xz, -animalYaw, animalRoot);
 vec2 animalSpot = animalPlace(transformed.yz, ${ANIMAL_RIG}.zw, animalStretch, animalLeg, animalBody, ${ANIMAL_POSE}.w, animalPitch, animalShift, animalShape);
 vec2 animalToe = vec2(${PAW_HEIGHT.toFixed(3)} * 0.5, ${ANIMAL_RIG}.w + ${PAW_FORWARD.toFixed(3)} * animalFoot.x);

@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { tickOfHour } from "./civilian-run.test-util.ts";
+import { isHomeless } from "./society-street.ts";
+import { createCityState } from "./society.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
 import { CRIME_KIND, EVENT_KIND, EVENT_LEAD_TICKS, DECISION_HZ, FLAG, JAIL_TICKS, NEED, NO_CELL, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
@@ -6,7 +12,7 @@ import { EVENT_CODE } from "./civilian-names.ts";
 import { decideResident } from "./civilian-plan.ts";
 import { logHistory, type CityState } from "./civilian-state.ts";
 import { computeTick } from "./civilian-tick.ts";
-import { cellOf, isHeld } from "./society-custody.ts";
+import { cellOf, isAway, isHeld } from "./society-custody.ts";
 import { historyLines } from "./civilian-mood.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { placeIn, stageResident } from "./society.test-util.ts";
@@ -107,12 +113,11 @@ describe("given somebody taken in by the police at noon", () => {
       ["a fight", none, 0, 0],
       ["a theft", theft, 0, 0],
       ["a second theft", theft, 1, 1],
-      ["a fourth theft", theft, 3, 3],
+      ["a third theft", theft, 2, 2],
       ["a car broken into", breakIn, 0, 1],
       ["a mugging", mugging, 0, 3],
       ["a second mugging", mugging, 1, 6],
       ["a third mugging", mugging, 2, 7],
-      ["a thirtieth theft", theft, 29, 7],
     ];
     for (const [name, kind, before, nights] of cases) {
       const held = heldFor(kind, before);
@@ -187,5 +192,50 @@ describe("given a mother alone with two children who is held for some days", () 
   it("when nobody has room for them, then she is let out the same day", () => {
     const { tick, out } = motherHeld(false);
     expect(out - tick, "ticks held").toBe(JAIL_TICKS);
+  });
+});
+
+const city = buildOpenWorldMap(layOutLots());
+
+describe("given somebody held for the fourth time who lives alone and has a job", () => {
+  /** She is taken in at noon in the city with its bus stops; her state is stepped by hand from then on. */
+  function fourthTime() {
+    const state = createCityState(5, city, 60);
+    const home = state.index.homes.find((place) => state.occupants[place] === 0 && !state.castHomes.has(place))!;
+    const tick = tickOfHour(state, 9, NOON);
+    const one = state.cast.length;
+    stageResident(state, one, { place: home, tick, work: placeIn(city, PLACE_NAMES.bodega), flags: FLAG.wanted, nextDecision: tick + TICKS_PER_GAME_DAY });
+    state.occupants[home] = 1;
+    state.ints[one * RESIDENT_INT_STRIDE + RESIDENT_INT.holds] = 3;
+    takeIn(state, one, tick);
+    return { state, tick, one };
+  }
+
+  // mutation: sed -i 's/^const AWAY_HOLDS = 4;/const AWAY_HOLDS = 99;/' src/game/ai/civilians/society-custody.ts
+  it("when she is let out the next morning, then she is taken to a bus stop and leaves for the regional jail for two weeks or more, her job and her home gone, in nobody's cell", () => {
+    const { state, tick, one } = fourthTime();
+    const morning = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    expect(dayOf(morning, state.startHour) - dayOf(tick, state.startHour), "nights in the cell").toBe(1);
+    decideResident(state, one, morning);
+    expect(state.index.exitStops.includes(intAt(state, one, RESIDENT_INT.place)), "she is on her way to a stop out of the city").toBe(true);
+    const leaves = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    decideResident(state, one, leaves);
+    expect([isAway(state, one), isHeld(state, one, leaves + 1), cellOf(state, one, leaves + 1)].join(), "away, held here, her cell").toBe(`true,false,${NO_CELL}`);
+    expect((intAt(state, one, RESIDENT_INT.nextDecisionTick) - leaves) / TICKS_PER_GAME_DAY, "days away").toBeGreaterThan(13);
+    expect([intAt(state, one, RESIDENT_INT.work), isHomeless(state, one)].join(), "her job, whether she has no home").toBe("-1,true");
+    expect(historyLines(state, one)[0], "her newest line").toContain("regional jail");
+  });
+
+  // mutation: sed -i 's/^    const code = away ? EVENT_CODE.cameBack : EVENT_CODE.released;/    const code = EVENT_CODE.released;/' src/game/ai/civilians/civilian-plan.ts
+  it("when her weeks are over, then she comes back by the stop she left from, free, and is not sent away again for the next small thing", () => {
+    const { state, one } = fourthTime();
+    for (let step = 0; step < 2; step++) decideResident(state, one, intAt(state, one, RESIDENT_INT.nextDecisionTick));
+    const back = intAt(state, one, RESIDENT_INT.nextDecisionTick);
+    const stop = intAt(state, one, RESIDENT_INT.place);
+    decideResident(state, one, back);
+    expect([isAway(state, one), isHeld(state, one, back)].join(), "away, held").toBe("false,false");
+    expect(intAt(state, one, RESIDENT_INT.fromPlace), "where she sets out from").toBe(stop);
+    expect(historyLines(state, one).join(" / "), "her log").toContain("came back from the regional jail");
+    expect(intAt(state, one, RESIDENT_INT.holds), "times that count against her").toBe(1);
   });
 });

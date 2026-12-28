@@ -843,8 +843,8 @@ export class CrashEngine extends EngineGarage {
         this.queueWarm();
         return art;
       },
-      makeAnimals: (capacity) => {
-        const animals = new AnimalArt(capacity);
+      makeAnimals: (residents, dogs) => {
+        const animals = new AnimalArt(residents, dogs);
         this.scene.add(animals.group);
         this.queueWarm();
         return animals;
@@ -921,6 +921,7 @@ export class CrashEngine extends EngineGarage {
         cables: (out) => this.world.tethers.spans(this.live(), out),
         place: (id, x, z, yaw, colour) => this.standTrafficCar(this.live()[id]!, x, z, yaw, colour),
         putAway: (id) => this.storeTrafficCar(this.live()[id]!, id),
+        carBecomes: (from, to) => this.desk.carBecomes(from, to),
         markPolice: (from, count) => this.setPolice(from, count),
         sirens: (id, on) => {
           const car = this.cars[id];
@@ -1617,7 +1618,7 @@ export class CrashEngine extends EngineGarage {
 
   /** A shot strikes the dummy in pool slot `slot` at (x, y, z) along the ray, as a showcase click strikes one. */
   private strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void {
-    _p.set(x, y, z);
+    this.ragdolls.pickMesh.posedAt(slot, _p.set(x, y, z));
     _n.set(ray.dirX, ray.dirY, ray.dirZ);
     // A walker is felled as a showcase click fells one; a dummy already limp takes the blow alone.
     if (this.ragdolls.walkers[slot]?.active) this.ragdolls.strikeWalker(slot, _p, _n, speed);
