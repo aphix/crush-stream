@@ -89,6 +89,29 @@ export function mournerWay(serial: number, spot: number): number {
   return ((serial % GRAVE_MAX) * MOURNER_SPOTS + spot) * MOURNER_WAY_FLOATS;
 }
 
+/** The box every stone, rounded, slab or cross, is solid as (m). */
+const STONE_SOLID = { thick: 0.22, tall: 0.85, wide: 0.56 } as const;
+const HEADSTONE = "headstone";
+/** The `style` of the course prop that is the solid of stone `grave`: it is there from the start and stands once the grave has its stone. */
+export const headstoneStyle = (grave: number): string => `${HEADSTONE}:${grave}`;
+
+export function isHeadstone(prop: { style?: string }): boolean {
+  return prop.style?.startsWith(HEADSTONE) === true;
+}
+
+type StoneProp = { prefab: typeof PREFAB.invisibleWall; x: number; z: number; yaw: number; size: [number, number, number]; style: string };
+
+/** The solids of every stone the graveyard has room for, under the drawn ones. */
+export function headstoneProps(lots: Pick<Lots, "places">): StoneProp[] {
+  const plot = lots.places.find((place) => place.sector === SECTOR.burial);
+  if (plot === undefined) return [];
+  const at: GravePoint = { x: 0, z: 0, yaw: 0 };
+  return Array.from({ length: GRAVE_MAX }, (_, grave) => {
+    stoneSpot(plot, grave, at);
+    return { prefab: PREFAB.invisibleWall, x: at.x, z: at.z, yaw: plot.yaw, size: [STONE_SOLID.thick, STONE_SOLID.tall, STONE_SOLID.wide], style: headstoneStyle(grave) };
+  });
+}
+
 type FenceProp = { prefab: typeof PREFAB.hoopFence; x: number; z: number; yaw: number };
 
 /** Low iron fence round the graveyard, open at the gate. */

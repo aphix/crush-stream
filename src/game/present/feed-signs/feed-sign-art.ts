@@ -14,7 +14,7 @@ import { FACADE_GLOW } from "../facades.ts";
 import { LIGHT_ATTRIBUTE, NO_SLOT, PackedMesh } from "../interiors/interior-pack.ts";
 import { paintSignAtlas, SIGN_ATLAS } from "./feed-sign-atlas.ts";
 import type { SignShape } from "./feed-sign-pieces.ts";
-import { buildSignShape, buildStakeShape } from "./feed-sign-shapes.ts";
+import { buildSignShape, buildStakeShape, buildStreetDoors, type StreetDoorShapes } from "./feed-sign-shapes.ts";
 import { signStands, type SignStand } from "./feed-sign-stands.ts";
 
 type SignId = Exclude<keyof typeof SIGNS, "none">;
@@ -99,6 +99,8 @@ export class FeedSignArt {
   /** On a lot without a building a window's card hangs on a post, and a tag lies on the ground. */
   private readonly stake = buildStakeShape();
   private readonly laidTag = buildSignShape("graffiti");
+  /** The street doors by the facade style of the wall they are set in. */
+  private readonly doors: ReadonlyMap<string, StreetDoorShapes>;
   /** Per slot (`signAt`): the sign up there, and its and its post's place in the packed mesh (`NO_SLOT`: out of range). */
   private readonly up: Uint8Array;
   private readonly packed: Int32Array;
@@ -116,6 +118,7 @@ export class FeedSignArt {
 
   constructor(places: readonly Place[], props: readonly Placed[]) {
     this.stands = signStands(places, props);
+    this.doors = new Map([...new Set(this.stands.flatMap((stand) => stand?.wall ?? []))].map((wall) => [wall, buildStreetDoors(wall)]));
     this.signs = new PackedMesh(NAME, this.material, START_CORNERS);
     this.mesh = this.signs.mesh;
     this.mesh.customDepthMaterial = this.depth;
@@ -185,7 +188,8 @@ export class FeedSignArt {
     const sin = detSin(stand.yaw);
     const x = stand.x + cos * at[0] + sin * at[2];
     const z = stand.z - sin * at[0] + cos * at[2];
-    const shape = stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : this.shapes[this.up[slot]! - 1]!;
+    const door = spot === SIGN_SPOT.entrance ? this.doors.get(stand.wall ?? "")?.[this.up[slot] === SIGN.steelDoor ? "steelDoor" : "flatDoor"] : undefined;
+    const shape = door ?? (stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : this.shapes[this.up[slot]! - 1]!);
     this.packed[slot] = this.signs.add(shape.pieces, stand.yaw, x, z, shape.light, at[1]);
     if (stand.bare && spot === SIGN_SPOT.window) this.post[slot] = this.signs.add(this.stake.pieces, stand.yaw, x, z, this.stake.light, at[1]);
   }

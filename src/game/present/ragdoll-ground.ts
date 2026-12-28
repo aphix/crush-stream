@@ -200,6 +200,8 @@ const tileOf = (at: number): number => Math.floor(at / TILE);
 export class GroundTiles {
   /** The posts of the course or scene broken this run, by placement: no tile laid from here on has them. */
   readonly broken = new Set<number>();
+  /** The course's solid props that are not there (yet), by placement, whatever run it is (`standProp`). */
+  readonly absent = new Set<number>();
   /** The static boxes of a scene that stands whole; null on a course and off one. */
   scene: Float64Array | null = null;
   private R: Rapier | null = null;
@@ -289,6 +291,19 @@ export class GroundTiles {
     }
   }
 
+  /** The pieces of prop `index` are in the world where a tile that has them is, or out of it; what leant on them is woken. */
+  standProp(index: number, stands: boolean): void {
+    if (this.absent.has(index) !== stands) return;
+    if (stands) this.absent.delete(index);
+    else this.absent.add(index);
+    for (let at = 0; at < this.standing.length; at++) {
+      if (this.solids![at]!.post !== index) continue;
+      if (!stands) removeColliders(this.world!, this.standing[at]!);
+      else if (this.refs[at]! > 0) solidInto(this.R!, this.world!, this.standing[at]!, this.solids![at]!);
+      for (const tile of this.tiles.values()) if (tile.solids.includes(at)) tile.boxes = null;
+    }
+  }
+
   private take(i: number, j: number): void {
     const key = tileKey(i, j);
     const kept = this.tiles.get(key);
@@ -300,7 +315,7 @@ export class GroundTiles {
     if (this.terrain) terrainInto(this.R!, this.world!, tile.floor, this.ground!, i, j);
     for (const at of tile.solids) {
       const solid = this.solids![at]!;
-      if (this.refs[at]!++ === 0 && (solid.post === undefined || !this.broken.has(solid.post))) solidInto(this.R!, this.world!, this.standing[at]!, solid);
+      if (this.refs[at]!++ === 0 && (solid.post === undefined || !(this.broken.has(solid.post) || this.absent.has(solid.post)))) solidInto(this.R!, this.world!, this.standing[at]!, solid);
     }
     this.tiles.set(key, tile);
   }

@@ -104,6 +104,8 @@ function handle(world: RagdollSystem, m: ToWorker): void {
     world.setCourse(track, placeProps(track, m.arm), recorder);
   } else if (m.type === "boxes") {
     world.setFixedBoxes(unpackBoxes(m.boxes));
+  } else if (m.type === "stand") {
+    world.standProp(m.prop, m.stands);
   } else if (m.type === "reset") {
     state.epoch = m.epoch;
     world.reset();

@@ -113,6 +113,11 @@ export class RagdollRemote {
     this.send({ type: "boxes", boxes }, [boxes.buffer]);
   }
 
+  /** Solid prop `prop` of the course stands in the worker's world, or is not there (`RagdollPool.standProp`). */
+  standProp(prop: number, stands: boolean): void {
+    this.send({ type: "stand", prop, stands });
+  }
+
   /** A new run: the world's dummies and props go, and what it answers of the old run is dropped. */
   reset(): void {
     this.epoch++;

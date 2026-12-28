@@ -1,3 +1,4 @@
+import { hasOwnDoor } from "../../world/openworld/street-doors.ts";
 import { PLACE_KIND, SECTOR } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
@@ -90,7 +91,7 @@ const TRADE_SIGNS: Readonly<Record<string, readonly number[] | undefined>> = {
 };
 const FLAT_SIGNS = [SIGN.flatDoor] as const;
 
-/** The signs that stand for good: the pirate radio's mast, Sal's coop, and the doors of the flats and trades in the shops' buildings. */
+/** The signs that stand for good: the pirate radio's mast, Sal's coop, and the doors of the flats and trades in the shops' buildings that have one of their own. */
 export function raiseStandingSigns(state: CityState): void {
   raiseSign(state, radioHome(state), SIGN.mast, 0);
   raiseSign(state, state.index.placeByName.get(PLACE_NAMES.salCoop) ?? NO_PLACE, SIGN.coop, 0);
@@ -99,7 +100,8 @@ export function raiseStandingSigns(state: CityState): void {
     // The flats of a building share its door.
     if (host === undefined || (sector === SECTOR.residential && flats.has(host))) continue;
     if (kind === PLACE_KIND.home) flats.add(host);
-    for (const sign of TRADE_SIGNS[sector] ?? FLAT_SIGNS) raiseSign(state, place, sign, 0);
+    const own = hasOwnDoor(state.map.places[place]!, state.map.places[host]!);
+    for (const sign of TRADE_SIGNS[sector] ?? FLAT_SIGNS) if (own || SIGN_ROWS[sign]!.spot !== SIGN_SPOT.entrance) raiseSign(state, place, sign, 0);
   }
 }
 

@@ -56,6 +56,7 @@ const HOT = {
   "src/game/present/roof-works.ts": ["update"],
   "src/game/ai/civilians/society-cells.ts": ["readCell", "fillCellDoors", "readWay", "walks", "actOf", "actIn", "readAct", "stands", "comesAndGoes", "readPacing", "readCot", "ledSeconds", "putAt"],
   "src/game/world/openworld/openworld-cells.ts": ["barsMet"],
+  "src/game/engine/engine-openworld-graves.ts": ["update"],
   "src/game/engine/engine-openworld-cells.ts": ["frame", "letOut", "step", "place"],
   "src/game/engine/engine-onfoot-cell.ts": ["served"],
   "src/game/present/interiors/cell-doors.ts": ["update", "place"],
