@@ -587,8 +587,8 @@ export class MoverFleet {
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
     this.stillFor[slot] = speed < STANDING_SPEED && this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;
-    // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`). Where no eye sees it the jam is cleared.
-    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car))) {
+    // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and only one who has no room for that either is towed. Where no eye sees it the jam is cleared.
+    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car)) || this.driver.back.isStuck(id, this.context.snaps[id]!, this.seconds)) {
       this.tow(slot);
       return;
     }
