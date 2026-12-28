@@ -5,7 +5,10 @@ import { tickAt } from "../civilians/civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import type { LookText } from "../civilians/civilian-look.ts";
-import { buildingLines, civilianLine, historyLines, moodOf } from "../civilians/civilian-mood.ts";
+import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
+import { LOOK } from "../civilians/civilian-crowd-constants.ts";
+import { officerName } from "../civilians/civilian-names.ts";
+import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
@@ -18,6 +21,8 @@ export type AutoWorld = {
   crowd(): CivilianCrowd | null;
   /** The foot cops' poses (`CrimeScene.copPoses`). */
   cops(): CrowdPoses | null;
+  /** Whom foot cop `cop` holds, leads or talks to (`FootLaw.dealsWith`). */
+  suspectOf(cop: number): { subject: number; jaywalk: boolean } | null;
   /** The resident at the wheel of engine car `carIndex`; -1 for none or a kerb car. */
   residentAt(carIndex: number): number;
   cars(): readonly DeformableCar[];
@@ -51,6 +56,9 @@ export class OpenWorldScan {
     this.heat = new Float32Array(residents);
   }
 
+  /** The resident the player picked by name, who is followed out of sight too: to the car she drives or the place she is in; -1 for none. */
+  picked = -1;
+
   /** Other players' cars are subjects too: on while the player picks with Q/E (Auto off), so a room still watches its players. */
   peersWatched = false;
 
@@ -71,7 +79,7 @@ export class OpenWorldScan {
     const crowd = this.world.crowd();
     switch (kind) {
       case SUBJECT.civilian:
-        return crowd !== null && crowd.poses.shown[id] === 1;
+        return crowd !== null && (crowd.poses.shown[id] === 1 || (id === this.picked && this.isAlive(crowd, id)));
       case SUBJECT.cop: {
         const cops = this.world.cops();
         return cops !== null && cops.shown[id] === 1;
@@ -89,7 +97,7 @@ export class OpenWorldScan {
     if (kind === SUBJECT.driver) return this.carPose(id, out);
     if (kind === SUBJECT.cop) return this.world.cops() !== null && this.personPose(this.world.cops()!, id, out);
     if (crowd === null) return false;
-    if (kind === SUBJECT.civilian) return this.personPose(crowd.poses, id, out);
+    if (kind === SUBJECT.civilian) return this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
     return kind === SUBJECT.wreck ? this.wreckPose(crowd, id, out) : this.knockPose(crowd, id, out);
   }
 
@@ -177,6 +185,17 @@ export class OpenWorldScan {
     return true;
   }
 
+  private isAlive(crowd: CivilianCrowd, resident: number): boolean {
+    return crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1;
+  }
+
+  /** Somebody who is not drawn: the car she drives, else the front of the place she is in or bound for. */
+  private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+    const cars = this.world.cars();
+    for (let index = 0; index < cars.length; index++) if (this.world.residentAt(index) === resident) return this.carPose(index, out);
+    return this.wreckPose(crowd, crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, out);
+  }
+
   private carPose(index: number, out: AutoPose): boolean {
     const car = this.world.cars()[index];
     if (car === undefined || !this.watchableCar(index)) return false;
@@ -191,7 +210,7 @@ export class OpenWorldScan {
     return true;
   }
 
-  /** The wrecked place: its front wall's middle, "facing" into the building (the camera stands out in the street behind that heading). */
+  /** The front of place `place`, a wrecked one or one somebody is in: its wall's middle, "facing" into the building (the camera stands out in the street behind that heading). */
   private wreckPose(crowd: CivilianCrowd, place: number, out: AutoPose): boolean {
     const entry = crowd.state.map.places[place];
     if (entry === undefined) return false;
@@ -229,9 +248,21 @@ export class OpenWorldScan {
   private copText(cop: number): LookText | null {
     const cops = this.world.cops();
     if (cops === null || cops.shown[cop] === 0) return null;
-    const activity = cops.activity[cop]!;
-    const doing = activity === ACTIVITY.arresting || activity === ACTIVITY.cuffing ? "making an arrest" : activity === ACTIVITY.escorting ? "leading a suspect away" : cops.speed[cop]! > 0 ? "on the move" : "on his beat";
-    return { title: `Officer ${cop + 1} - ${doing}`, lines: [] };
+    const state = this.world.crowd()?.state;
+    const name = state === undefined ? cop + 1 : officerName(state.seed, cop, ((cops.look[cop]! >>> LOOK.womanShift) & 1) === 1);
+    const doing = this.policeWork(cop, cops.activity[cop]!) ?? (cops.speed[cop]! > 0 ? "on the move" : "on the beat");
+    return { title: `Officer ${name} - ${doing}`, lines: [] };
+  }
+
+  /** What foot cop `cop` is about with somebody, whom and what for; null when he deals with nobody. */
+  private policeWork(cop: number, activity: number): string | null {
+    const state = this.world.crowd()?.state;
+    const suspect = this.world.suspectOf(cop);
+    if (state === undefined || suspect === null) return null;
+    const verb = activity === ACTIVITY.escorting ? "leading away" : activity === ACTIVITY.arresting ? "arresting" : "talking to";
+    // A player is no resident: the city holds no name of his and no offence.
+    if (suspect.subject < 0) return `${verb} a player`;
+    return `${verb} ${residentNameText(state, suspect.subject)} ${suspect.jaywalk ? "about crossing against the light" : `for ${offenceText(offenceOf(state, suspect.subject))}`}`;
   }
 
   /** A civilian's line, then what he is doing when the line does not say it, then his life log. */

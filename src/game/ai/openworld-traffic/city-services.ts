@@ -3,7 +3,7 @@ import { BETWEEN_ROUNDS_SECONDS, busRuns, readTruck, TruckClock, type CityTransi
 import { DECISION_HZ } from "../civilians/civilian-constants.ts";
 import { SERVICE } from "../civilians/litter-table.ts";
 import { serviceKerbs } from "../../world/openworld/openworld-transit.ts";
-import { KERB_KEEP } from "./traffic-constants.ts";
+import { KERB_KEEP, SERVICE_COLOURS } from "./traffic-constants.ts";
 import { isWreck, type DrivenCar, type MoverFleet } from "./mover-fleet.ts";
 import { spotBlocked, spotUnseen, type TrafficContext } from "./traffic-ports.ts";
 
@@ -25,8 +25,6 @@ const RESUME_SECONDS = 40;
 const SKIP_SECONDS = 5;
 /** Until the brain has heard of an outage (s): the event's lead and a little. */
 const TELL_SECONDS = 10;
-/** Paint (sRGB): the bus white, the truck a municipal green. */
-const PAINT = [0xe9ecef, 0x2f6b46] as const;
 
 /** Where a service's car is on its timetable: the round, its start (crowd s) and the stop it stands at or makes for. */
 class Duty {
@@ -197,7 +195,7 @@ export class CityServices {
   }
 
   private standUp(duty: Duty): void {
-    duty.handle = this.fleet.stand(this.spot(duty), PAINT[duty.service]!);
+    duty.handle = this.fleet.stand(this.spot(duty), SERVICE_COLOURS[duty.service]!);
     duty.done = false;
     if (duty.handle !== null) this.desk.car(duty.service, duty.handle.index);
   }

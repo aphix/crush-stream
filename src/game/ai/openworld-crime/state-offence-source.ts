@@ -1,6 +1,7 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { OpenWorldMap } from "../../world/openworld/walk-graph.ts";
-import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { ADULT_AGE } from "../civilians/civilian-ages.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { placeNow } from "../civilians/civilian-leg.ts";
 import { isRunDown, type CityState } from "../civilians/civilian-state.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
@@ -136,6 +137,15 @@ export class StateOffenceSource {
 
   legDepartSeconds(resident: number): number {
     return this.int(resident, RESIDENT_INT.departTick) / DECISION_HZ;
+  }
+
+  mayBeStopped(resident: number): boolean {
+    return this.crowd.poses.age[resident]! >= ADULT_AGE && this.int(resident, RESIDENT_INT.species) === SPECIES.person && (this.int(resident, RESIDENT_INT.flags) & FLAG.cast) === 0;
+  }
+
+  walksOn(resident: number, seconds: number): boolean {
+    const known = tickAt(seconds) + EVENT_LEAD_TICKS + 1;
+    return this.int(resident, RESIDENT_INT.arriveTick) > known && this.int(resident, RESIDENT_INT.driveLeaveTick) === NEVER_TICK && this.int(resident, RESIDENT_INT.charge) === NO_PLACE;
   }
 
   held(resident: number): boolean {

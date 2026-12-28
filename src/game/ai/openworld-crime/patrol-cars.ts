@@ -592,7 +592,8 @@ export class PatrolCars {
 
   private stepPursuit(slot: number, seconds: number, dt: number): void {
     const offender = this.ports.carSnap(this.targetCar[slot]!);
-    if (offender === null || !offender.alive) {
+    // A car that will not run any more is not let off: whoever sits in it is held there, and one who is out of it is chased from it (`Chases`).
+    if (offender === null) {
       this.linger(slot, seconds, CAR_LINGER_SECONDS);
       return;
     }

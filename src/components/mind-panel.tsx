@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { Ellipsis, Sparkles } from "lucide-react";
 import { PanelHeader } from "@/components/hud-panels";
+import { Named, PersonSearch } from "@/components/person-links";
 import { FOLDED, UNFOLDED_SCROLL, usePanelFold } from "@/components/use-panel-fold";
 import type { CrashEngine } from "@/game/engine/engine";
 import { HEAD_BOX, headHeight, isShortThought } from "@/game/hud/head-labels";
@@ -65,12 +66,18 @@ export function HeadThoughts({ heads, engine }: { heads: HeadHud[] | null; engin
   );
 }
 
-function DebugPanel({ title, reading, startOpen, children }: { title: string; reading?: string; startOpen: boolean; children: ReactNode }) {
+function DebugPanel({ title, about, reading, startOpen, children }: { title: string; about?: number; reading?: string; startOpen: boolean; children: ReactNode }) {
   const fold = usePanelFold(startOpen);
   return (
     // Opaque: the labels over people's heads pass behind it.
     <aside className={cn("hud-panel pointer-events-auto mt-1 bg-surface min-h-0 w-64 max-w-full space-y-1.5 overflow-y-auto overscroll-contain p-2 text-xs", UNFOLDED_SCROLL, fold?.open === false && FOLDED)} aria-label={title}>
-      {fold ? <PanelHeader title={title} reading={reading} fold={fold} /> : <p className="font-display text-sm font-semibold leading-tight">{title}</p>}
+      {fold ? (
+        <PanelHeader title={title} reading={reading} fold={fold} />
+      ) : (
+        <p className="font-display text-sm font-semibold leading-tight">
+          <Named text={title} own={about} />
+        </p>
+      )}
       {children}
     </aside>
   );
@@ -92,14 +99,16 @@ function Levels({ levels }: { levels: LevelHud[] }) {
   );
 }
 
-function Lines({ title, lines }: { title: string; lines: string[] }) {
+function Lines({ title, lines }: { title: string; lines: { resident: number; text: string }[] }) {
   if (lines.length === 0) return null;
   return (
     <section>
       <p className="hud-label">{title}</p>
       <ul className="space-y-0.5 text-muted">
-        {lines.map((line, row) => (
-          <li key={row}>{line}</li>
+        {lines.map(({ resident, text }, row) => (
+          <li key={row}>
+            <Named text={text} own={resident} />
+          </li>
         ))}
       </ul>
     </section>
@@ -152,7 +161,7 @@ function NeedleMind({ needle }: { needle: MindNeedleHud }) {
         <div key={ask.kind} className="space-y-0.5">
           <p>
             <span className="text-muted">Asked for a {ask.kind}: </span>
-            {ask.query}
+            <Named text={ask.query} own={ask.resident} />
           </p>
           <p>
             <span className="text-muted">Could pick: </span>
@@ -178,7 +187,9 @@ function NeedleFeed({ needle }: { needle: NeedleHud }) {
       <ul className="space-y-1">
         {needle.asks.map((ask, row) => (
           <li key={row}>
-            <p className="font-semibold">{ask.who}</p>
+            <p className="font-semibold">
+              <Named text={ask.who} own={ask.resident} />
+            </p>
             <Judgement ask={ask} />
           </li>
         ))}
@@ -192,18 +203,21 @@ const READ_FACTS = 3;
 
 /** One person's whole mind: whoever is aimed at, or stands beside the player. */
 export function MindPanel({ mind }: { mind: MindHud }) {
+  const hers = (lines: string[]) => lines.map((text) => ({ resident: mind.id, text }));
   return (
-    <DebugPanel title={mind.title} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} startOpen={false}>
+    <DebugPanel title={mind.title} about={mind.id} reading={mind.facts.slice(0, READ_FACTS).map(({ text }) => text).join(" · ")} startOpen={false}>
       <Levels levels={mind.levels} />
       <dl className="space-y-0.5">
         {mind.facts.map(({ label, text }) => (
           <div key={label}>
             <dt className="inline text-muted">{label}: </dt>
-            <dd className="inline">{text}</dd>
+            <dd className="inline">
+              <Named text={text} />
+            </dd>
           </div>
         ))}
       </dl>
-      <Lines title="Today" lines={mind.plan} />
+      <Lines title="Today" lines={hers(mind.plan)} />
       <section>
         <p className="hud-label">Weighed at the last decision</p>
         {mind.verdict === null ? null : <p>{mind.verdict}</p>}
@@ -217,7 +231,7 @@ export function MindPanel({ mind }: { mind: MindHud }) {
         </ul>
       </section>
       {mind.needle === null ? null : <NeedleMind needle={mind.needle} />}
-      <Lines title="Feed" lines={mind.feed} />
+      <Lines title="Feed" lines={hers(mind.feed)} />
     </DebugPanel>
   );
 }
@@ -226,7 +240,9 @@ export function MindPanel({ mind }: { mind: MindHud }) {
 export function SocietyPanel({ society }: { society: SocietyHud }) {
   return (
     <DebugPanel title={`Society, day ${society.day}: ${society.alive} people`} reading={society.whereabouts.map(({ label, count }) => `${count} ${label}`).join(" · ")} startOpen={false}>
+      <PersonSearch />
       <Counts title="Where they are" counts={society.whereabouts} />
+      <Counts title="In trouble" counts={society.law} />
       <section>
         <p className="hud-label">Average needs</p>
         <Levels levels={society.needs} />

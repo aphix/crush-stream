@@ -73,10 +73,11 @@ export class CrowdPlacing {
         this.spurLeft[resident] = -1;
         continue;
       }
-      activityReader(state, resident, seconds, reading);
-      if (reading.hidden) continue;
+      // Told before anyone is found to be hidden: whoever is thrown or stood from where nobody saw her is drawn at her own age.
       const age = drawnAgeOf(state, resident, day);
       poses.age[resident] = age;
+      activityReader(state, resident, seconds, reading);
+      if (reading.hidden) continue;
       if (reading.abed) {
         this.layAbed(resident, state, poses);
         continue;

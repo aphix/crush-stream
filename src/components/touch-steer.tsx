@@ -244,7 +244,7 @@ function TiltBar({ engine, tilt, onArm, steerLive }: SteerProps & { tilt: TiltSe
     <button
       type="button"
       tabIndex={-1}
-      aria-label="Centre tilt"
+      aria-label="Center tilt"
       data-touch-control="steer"
       data-keep-idle
       className={cn(BAR, "pointer-events-auto flex touch-none select-none items-center justify-center")}

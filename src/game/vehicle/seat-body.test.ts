@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_SEATS, SEAT_DRIVER, seatHip } from "./car-seats.ts";
 import { CAR_STYLES } from "./car-variants.ts";
+import { roofAt } from "./car-mesh.ts";
 import { HEAD } from "./interior.ts";
 import { BEARING, isSheetAt, NO_BEARING, seatMet, type CarRay, type SeatMeeting } from "./seat-body.ts";
 
@@ -51,6 +52,28 @@ describe("given a driver in a sedan and a level shot across the car from his sid
   it("when the ray ends before the car, then it meets nobody", () => {
     expect(met(across(hip.y + 0.3, hip.z - 0.18), seated(BEARING.upright), 3).seat).toBe(-1);
   });
+});
+
+describe("given a grown-up upright on the bench of every body that has one, and a level shot across the car", () => {
+  /** The bench's seat on the driver's side. */
+  const REAR = SEAT_DRIVER + 2;
+  const inBack = seated(NO_BEARING, [[REAR, BEARING.upright]]);
+  for (const style of Object.values(CAR_STYLES).filter(({ seats }) => seats.rear !== null)) {
+    // mutation: sed -i 's/bench === null ? 0 : Math.max(0, bench.over);/0;/' src/game/vehicle/seat-body.ts
+    // mutation: sed -i 's/bench === null ? -driverSeat(style).recline : -bench.lean;/-driverSeat(style).recline;/' src/game/vehicle/seat-body.ts
+    it(`when it passes over the ${style.id}'s roof, then it meets nobody, wherever along the car; a hand and a half under it, it meets his head`, () => {
+      const hip = seatHip(style, REAR, { x: 0, y: 0, z: 0 });
+      let head = false;
+      for (let back = 0; back < 0.8; back += 0.02) {
+        const z = hip.z - back;
+        const roof = roofAt(z, style).y;
+        const shot = (under: number): SeatMeeting => seatMet(style, across(roof - under, z), inBack, 20, { seat: -1, head: false, along: 0 });
+        expect(shot(0).seat, `level with the roof, ${back.toFixed(2)} m behind his hip`).toBe(-1);
+        head ||= shot(0.25).head;
+      }
+      expect(head, "his head, 0.25 m under the roof").toBe(true);
+    });
+  }
 });
 
 describe("given the body of a sedan round its front seats", () => {

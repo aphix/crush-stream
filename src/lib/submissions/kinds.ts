@@ -1,6 +1,6 @@
-/** What a submission is: a bench card's JSON, a JSON trace capture, a flagged replay clip. */
-export const KIND = { bench: "bench", capture: "capture", flag: "flag" } as const;
-export const KINDS = [KIND.bench, KIND.capture, KIND.flag] as const;
+/** What a submission is: a bench card's JSON, a JSON trace capture, a flagged replay clip, a quick report of what is on screen. */
+export const KIND = { bench: "bench", capture: "capture", flag: "flag", report: "report" } as const;
+export const KINDS = [KIND.bench, KIND.capture, KIND.flag, KIND.report] as const;
 export type Kind = (typeof KINDS)[number];
 
 const MB = 1024 * 1024;
@@ -11,11 +11,13 @@ const MB = 1024 * 1024;
  *  - capture: 46 samples of 8 cars are 5.9 MB, 41 samples of 11 cars 6.8 MB (about 166 kB a sample), so a full capture of 96 samples
  *    (`MAX_SAMPLES`) is 16 MB, and the cap 32 MB;
  *  - flag: a clip is 95k characters in practice (measured) and the game's own limit is 300k (`CLIP_MAX_CHARS`), so 400 kB with the envelope.
+ *  - report: a picture, 90 rows of state and the packed city of 150 people, so 6 MB.
  */
 export const MAX_JSON_BYTES: Readonly<Record<Kind, number>> = {
   bench: 8 * MB,
   capture: 32 * MB,
   flag: 400 * 1024,
+  report: 6 * MB,
 };
 
 /**

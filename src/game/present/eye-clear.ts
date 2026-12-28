@@ -126,6 +126,7 @@ export class EyeClear {
     this.sight = s;
     this.boxes = boxes;
     this.sx = subject.x;
+    this.sy = subject.y;
     this.sz = subject.z;
     this.around = reachOut;
     this.near = this.gatherAround(s);
@@ -185,7 +186,7 @@ export class EyeClear {
     eye.set(this.sx + (this.dx * c + this.dz * sn) * k, this.sy + this.dy * k, this.sz + (this.dz * c - this.dx * sn) * k);
   }
 
-  /** The solids within `around` m (flat) of the subject, `CINE.pad` grown (`gatherIn`). */
+  /** The solids within `around` m (flat) of the subject, `CINE.pad` grown (`gatherIn`), but for a house it is in (`Occluder.hollow`): its walls are among them. */
   private gatherAround(s: Sight): readonly Occluder[] {
     const r = this.around;
     NEAR_BOX[NEAR_X0] = this.sx - r;
@@ -193,7 +194,15 @@ export class EyeClear {
     NEAR_BOX[NEAR_X1] = this.sx + r;
     NEAR_BOX[NEAR_Z1] = this.sz + r;
     NEAR_BOX[NEAR_PAD] = CINE.pad;
-    return gatherIn(s);
+    const near = gatherIn(s);
+    PROBE[PROBE_X] = this.sx;
+    PROBE[PROBE_Y] = this.sy;
+    PROBE[PROBE_Z] = this.sz;
+    PROBE[PROBE_PAD] = 0;
+    let kept = 0;
+    for (let i = 0; i < near.length; i++) if (!near[i]!.hollow || !probeIn(near[i]!)) near[kept++] = near[i]!;
+    near.length = kept;
+    return near;
   }
 
   /**
@@ -318,8 +327,28 @@ export class EyeClear {
     this.reached = Math.min(this.marched, this.carClear);
   }
 
+  /** Whether a solid stands right across the line `u` in the subject's own part of it: a wall it only touches does not, one close behind it does. */
+  private isCutShort(): boolean {
+    RAY[RAY_X] = this.sx;
+    RAY[RAY_Y] = this.sy;
+    RAY[RAY_Z] = this.sz;
+    RAY[RAY_VX] = this.ux;
+    RAY[RAY_VY] = this.uy;
+    RAY[RAY_VZ] = this.uz;
+    RAY[RAY_FROM] = 0;
+    RAY[RAY_TO] = Math.min(OWN, this.len);
+    RAY[RAY_PAD] = 0;
+    const near = this.near;
+    for (let i = 0; i < near.length; i++) if (boxHit(near[i]!)) return true;
+    return false;
+  }
+
   /** How far (m, at most `len`, into `marched`) the line from the subject along the unit `u` runs clear of the scene's solids. */
   private march(): void {
+    if (this.isCutShort()) {
+      this.marched = 0;
+      return;
+    }
     const s = this.sight!;
     const ux = this.ux;
     const uy = this.uy;

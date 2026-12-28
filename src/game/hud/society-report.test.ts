@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { FLAG, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
 import { noteEvent } from "../ai/civilians/civilian-body.ts";
 import { EVENT_CODE } from "../ai/civilians/civilian-names.ts";
@@ -56,8 +56,30 @@ describe("given the society panel's numbers", () => {
     state.ints[first * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.hurt;
     state.ints[(first + 1) * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.custody;
     const report = societyReport(state, state.nextTick, null);
-    expect(countOf(report, "in hospital"), "in hospital").toBe(1);
-    expect(countOf(report, "in custody"), "in custody").toBe(1);
+    expect(countOf(report, "in the hospital"), "in hospital").toBe(1);
+    expect(countOf(report, "in the cells"), "in the cells").toBe(1);
     expect(total(report), "everybody counted once").toBe(state.alive);
+  });
+
+  it("when one is in a cell, one was sent to the regional jail and one is wanted, and the day saw an arrest and a fine, then the panel counts each where it belongs", () => {
+    const state = createCityState(SEED, societyMap, PEOPLE);
+    runTo(state, TICKS_PER_GAME_HOUR);
+    const [held, away, wanted] = [state.cast.length, state.cast.length + 1, state.cast.length + 2];
+    const set = (resident: number, field: number, value: number): void => void (state.ints[resident * RESIDENT_INT_STRIDE + field] = value);
+    const count = (counts: SocietyHud["law"], label: string): number => counts.find((entry) => entry.label === label)!.count;
+    const before = societyReport(state, state.nextTick, null);
+    for (const resident of [held, away]) state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.custody;
+    for (const resident of [held, away]) set(resident, RESIDENT_INT.holds, 1);
+    set(away, RESIDENT_INT.legPurpose, PURPOSE.sentAway);
+    state.ints[wanted * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! |= FLAG.wanted;
+    set(wanted, RESIDENT_INT.wantedUntilTick, state.nextTick + TICKS_PER_GAME_HOUR);
+    noteEvent(state, held, EVENT_CODE.arrested, 0, state.nextTick);
+    noteEvent(state, wanted, EVENT_CODE.jaywalkFined, 0, state.nextTick);
+    const report = societyReport(state, state.nextTick, null);
+    expect([countOf(report, "in the cells"), countOf(report, "in regional jail")].join(), "in the cells, in the regional jail").toBe("1,1");
+    expect(count(report.law, "wanted by the police") - count(before.law, "wanted by the police"), "more who are wanted").toBe(1);
+    expect(count(report.law, "with a record") - count(before.law, "with a record"), "more with a record").toBe(2);
+    expect(count(report.today, "arrested") - count(before.today, "arrested"), "more arrests today").toBe(1);
+    expect(count(report.today, "fined") - count(before.today, "fined"), "more fines today").toBe(1);
   });
 });

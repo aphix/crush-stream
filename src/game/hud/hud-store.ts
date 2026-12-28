@@ -23,6 +23,7 @@ import type { MinigameHudState } from "../scenes/minigame-session.ts";
 import { reconcile } from "./hud-reconcile.ts";
 import type { HeadHud, MindHud } from "./mind-readers.ts";
 import type { SocietyHud } from "./society-report.ts";
+import type { PeopleByName } from "./person-names.ts";
 
 type CompactStage = "open" | "contact" | "wells" | "mid" | "max";
 
@@ -247,6 +248,8 @@ export type CrashHudState = {
   /** The mind of whoever is aimed at or stands beside the player; null for nobody. */
   mind: MindHud | null;
   society: SocietyHud | null;
+  /** Whom a name in those two panels belongs to; null while both are off. */
+  people: PeopleByName | null;
   /** The patrol cars chasing the player's car in the open world and the bust hold they have run (the pursuit strip, as Survival shows it), null while none chases it and in every other scene. */
   bust: ChaseHud | null;
   /** The open world's clock in whole game minutes since midnight (0 to 1439), in steps of five; null in every other scene and before its first frame. */
@@ -430,6 +433,7 @@ export const INITIAL_HUD: CrashHudState = {
   heads: null,
   mind: null,
   society: null,
+  people: null,
   bust: null,
   gameMinute: null,
   tether: null,

@@ -39,10 +39,10 @@ function ColourRow({ label, value, onColour }: { label: string; value: number; o
           align={upright ? "center" : "start"}
           sideOffset={8}
           collisionPadding={8}
-          aria-label={`${label} colour`}
+          aria-label={`${label} color`}
           className="garage-picker z-50 flex w-64 flex-col gap-2 rounded-lg bg-surface p-2 text-fg shadow-[var(--shadow-border)] phone-landscape:w-auto phone-landscape:flex-row"
         >
-          <div className="grid grid-cols-5 gap-1 phone-landscape:grid-cols-3" role="group" aria-label="Quick colours">
+          <div className="grid grid-cols-5 gap-1 phone-landscape:grid-cols-3" role="group" aria-label="Quick colors">
             {SPRAY_PALETTE.slice(1).map((c) => (
               <button
                 key={c}
@@ -233,7 +233,7 @@ function CanControls({ garage, target, engine }: { garage: GarageHud; target: "c
   return (
     <div className={cn("pointer-fine:space-y-1 pointer-coarse:gap-1", spray.on ? "pointer-coarse:grid pointer-coarse:grid-cols-1" : "pointer-coarse:hidden")}>
       <SizeRow radius={spray.radius} engine={engine} />
-      <ColourRow label="Spray colour" value={spray.colour} onColour={(c) => engine.current?.setSprayTool({ colour: c, on: true })} />
+      <ColourRow label="Spray color" value={spray.colour} onColour={(c) => engine.current?.setSprayTool({ colour: c, on: true })} />
       <Button variant={spray.mirror ? "default" : "ghost"} aria-pressed={spray.mirror} className={cn(SEGMENT, "w-full")} onClick={() => engine.current?.setSprayTool({ mirror: !spray.mirror })}>
         <FlipHorizontal2 className="size-4" />
         Symmetric

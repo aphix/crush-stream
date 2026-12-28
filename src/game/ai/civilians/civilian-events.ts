@@ -133,7 +133,7 @@ export function pendingEvent(event: Omit<PendingEvent, "societyTick" | "reaction
 /**
  * Takes the host's events (kind, subject, crowd seconds; see `EVENT_KIND`), posted ahead of tick `postTick`, into the queue. Whoever an event names and whoever is drawn into it change `EVENT_LEAD_TICKS` after it, on every
  * peer the same tick however soon it heard, and the society at the first hour tick after that: none before the post, so no peer rewinds. A civilian is off the street from the tick of
- * a knock, bust or jaywalk arrest, at once (never let back early: the worker and an inline step must hide the same). Subjects out of range are dropped.
+ * a knock or bust, at once (never let back early: the worker and an inline step must hide the same). Subjects out of range are dropped.
  */
 export function queueEvents(state: CityState, postTick: number, events: ArrayLike<number>): void {
   for (let at = 0; at + EVENT_TRIPLE <= events.length; at += EVENT_TRIPLE) {
@@ -271,7 +271,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   else if (kind === EVENT_KIND.bust) {
     applyBust(state, subject, seconds);
     releaseFightPartner(state, subject);
-  } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds);
+  } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);

@@ -9,7 +9,7 @@ import { canDriveAbout, CarsAboard, isUnseenInside, stayLeft } from "../ai/civil
 import { isWreck } from "../ai/openworld-traffic/mover-fleet.ts";
 import type { OpenWorldTraffic } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { NEXT_OUT_SECONDS } from "../ai/openworld-traffic/traffic-constants.ts";
-import { dressOfLook } from "../present/civilian-dress.ts";
+import { dressOfPerson } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
@@ -106,13 +106,18 @@ export class CarPeople {
 
   /** The resident in `seat` of car `carIndex` (as `car-seats.ts` numbers them), -1 for nobody the city has a name for: the same on every machine. */
   occupantAt(carIndex: number, seat: number): number {
-    if (seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0) return this.inCustody(carIndex);
+    if (this.isHeldAt(carIndex, seat)) return this.inCustody(carIndex);
     const table = this.table();
     const code = table.cityCar(carIndex);
     if (code < 0 || table.holderOf(carIndex, seat) >= 0) return NOBODY;
     const resident = Math.floor(code / 2);
     if (code % 2 === 0) return this.at(resident, seat);
     return seat === SEAT_DRIVER ? this.namedAbout(resident) : NOBODY;
+  }
+
+  /** Whether somebody under arrest rides in `seat` of car `carIndex`, her hands cuffed behind her. */
+  isHeldAt(carIndex: number, seat: number): boolean {
+    return seat === CUSTODY_SEAT && this.inCustody(carIndex) >= 0;
   }
 
   /** Bit by bit, the seats of car `carIndex` people of the city sit in: no player gets one of them. */
@@ -132,9 +137,7 @@ export class CarPeople {
     const kept = this.dresses.get(resident);
     if (kept !== undefined && kept.look === look && kept.marks === marks && kept.dress.age === age) return kept.dress;
     const dress: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
-    dressOfLook(look, dress);
-    dress.marks = marks;
-    dress.age = age;
+    dressOfPerson(look, marks, age, dress);
     this.dresses.set(resident, { look, marks, dress });
     return dress;
   }

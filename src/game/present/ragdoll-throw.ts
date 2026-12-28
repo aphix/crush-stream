@@ -7,6 +7,7 @@ import type { Placed } from "../world/placements.ts";
 import { EJECT_ROLL, SIDE_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
+import { isUnderAge } from "./dummy-person.ts";
 import { guardDress, passengerThrow } from "./people.ts";
 import { FIGURE_KG, knocksDown, type FigureStrike } from "../scenes/figure-strike.ts";
 import type { HeldPose, PropDraw, PropTrace } from "./ragdoll-props.ts";
@@ -155,7 +156,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    */
   protected launchRemote(t: Throw, cars: readonly DeformableCar[], dressed: DriverLook | null = null): void {
     const { look, spray } = this.dressingOf(t, dressed);
-    const purse = look.woman && !t.cop;
+    const purse = look.woman && !t.cop && !isUnderAge(look);
     const id = this.remote!.throwDummy(t, purse, this.lookSeed, cars);
     this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed });
     this.ride.exit(t.car, hypot2(t.v.x, t.v.z), t.p);
@@ -389,7 +390,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    * The world's worker builds the same course from the track's JSON, dressed under the same bench scenery `arm` (`placeCourse`).
    */
   setCourse(track: Track, placed: readonly Placed[], props: PropDraw | null, arm: SceneryArm = SCENERY_ARM.on): void {
-    this.course = { ground: track.ground(), track, placed };
+    this.course = { ground: track.ground(), track, placed, arm };
     this.solids = null;
     this.tiles.broken.clear();
     this.away.clear();
@@ -407,7 +408,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    * the world with the scene's first frame (`stepWorld`), not here: the scene has hidden what it hides (the sandbox's posts) by then.
    */
   setSolids(ground: Ground, solids: readonly Solid[], placed: readonly Placed[], props: PropDraw | null): void {
-    this.course = { ground, track: null, placed };
+    this.course = { ground, track: null, placed, arm: SCENERY_ARM.on };
     this.solids = solids;
     this.tiles.broken.clear();
     this.away.clear();

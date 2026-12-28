@@ -225,7 +225,7 @@ export abstract class EngineCore {
     return null;
   }
   /** The open world's debug view of its people (`OpenWorldThoughts`); nothing in every other scene. */
-  protected thoughtsHud(): Pick<CrashHudState, "heads" | "mind" | "society"> {
+  protected thoughtsHud(): Pick<CrashHudState, "heads" | "mind" | "society" | "people"> {
     return INITIAL_HUD;
   }
   /** The pursuit strip's numbers for the player's car in the open world (`CrashHudState.bust`); null while no patrol car chases it. */

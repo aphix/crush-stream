@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -62,17 +63,21 @@ type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform">;
 
 /** The bodies that make a pickup the bus and another the rubbish truck, by `SERVICE`: a mesh each, hung on the car it is now, bent with the bed's cage once the car is crashed. */
 export class ServiceShells {
+  /** The bodies on no car wait here, hidden. In the scene from the start, so its warm-up builds their shaders: WebGPU built them in the frame of the first bus, 160 ms. */
+  readonly waiting = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), MAT.PAINTED_METAL);
   private readonly shells: readonly THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
   private readonly rests: readonly Float32Array[];
   private readonly bent: boolean[] = [];
 
   constructor() {
-    this.shells = [busBody(), truckBody()].map((pieces) => {
+    this.shells = [busBody(), truckBody()].map((pieces, service) => {
       const shell = new THREE.Mesh(painted(pieces), this.material);
+      shell.name = service === SERVICE.bus ? "service-bus" : "service-truck";
       shell.castShadow = true;
       shell.receiveShadow = true;
       this.bent.push(false);
+      this.wait(shell);
       return shell;
     });
     this.rests = this.shells.map(({ geometry }) => Float32Array.from(geometry.getAttribute("position").array));
@@ -84,15 +89,23 @@ export class ServiceShells {
       const shell = this.shells[service]!;
       const car = cars[carOf[service]!];
       if (car === undefined) {
-        shell.removeFromParent();
+        if (shell.parent !== this.waiting) this.wait(shell);
         continue;
       }
-      if (shell.parent !== car.group) car.group.add(shell);
+      if (shell.parent !== car.group) {
+        car.group.add(shell);
+        shell.visible = true;
+      }
       if (car.crashed) {
         car.deform.skinPanel(shell.geometry, this.rests[service]!, "boot", ORIGIN, 0, undefined, true, true);
         this.bent[service] = true;
       } else if (this.bent[service]) this.straighten(service);
     }
+  }
+
+  private wait(shell: THREE.Mesh): void {
+    shell.visible = false;
+    this.waiting.add(shell);
   }
 
   private straighten(service: number): void {

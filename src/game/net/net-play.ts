@@ -768,6 +768,7 @@ export class NetPlay extends NetPlayClient {
       readCarPose(car, f);
       f.meter = this.game.meterOf(i) ?? -1;
       f.empty = this.game.carEmpty(i);
+      f.paint = this.game.carPaint(i);
       // A falling fake or a vaporized car shows no wreck: its mesh is frozen (falling) or hidden.
       if (!f.marked || car.falling || car.vaporized) {
         this.lastWreckLen[i] = 0;

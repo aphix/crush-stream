@@ -31,6 +31,9 @@ no hitching ([`DESIGN_PILLARS.md`](DESIGN_PILLARS.md)).
   stand-in and the debug views (the cars' helpers and the thrown dummies' rig lines and particle spheres) added; the scene is drawn with every mesh shown and unculled through a zero-area scissor, so
   shadow-depth variants link, every uniform location is fetched and every texture uploads. The loop reads input from
   `start()` but only simulates and draws after `ready`.
+  The open world makes its people, signs, rooms and litter in its first frame, so the boot runs that frame before the warm-up, drawing nothing and with no time passing (`CrashEngine.layOut`); what
+  stands before it is sent to link first (`EngineWarm.linkScene`), so the GPU process works while the page builds. Made after `ready`, they froze the city as the loading screen went: 0.7 s on a
+  first visit, 0.12 s with the browser's shader cache filled (desktop, RTX 4080). Now no frame of its first 4 s is over 100 ms there, and the city moves 1.9 s sooner on a first visit and as soon as before on a later one.
   An instanced pool with nothing out (`count` 0: the thrown dummies', the purses') is drawn with one instance in those draws, and
   an idle particle system (sparks, smoke, glass dots: draw range 0) with a triangle's vertices (`EngineWarm.staged`, `fillEmpty`): three issues no draw for none, so its first real draw, the first throw of a page, stalled that
   frame 200-400 ms in Chromium on the host GPU (ANGLE D3D12; native time outside any script in the CPU profile), a frame long

@@ -6,7 +6,7 @@ import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { BED_DRAW, BED_KEY_SCALE, DETAIL_KEEP_M, DETAIL_NEAR_M, FAR_DRAW, FEET_Y, FIGURE_COLOUR_CACHE_FLOATS, FIGURE_FLOATS, FIGURE_GAIT, NEAR_DRAW, SIGHT_RADIUS, SLOT_KEEP_DISTANCE_SCALE, SLOTS_PER_DUMMY_MESH } from "./civilian-art-constants.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
-import { dressOfLook, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
+import { dressOfLook, dressOfRow, isPoliceLook, skinOfLook, writeLinearColour } from "./civilian-dress.ts";
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
@@ -257,14 +257,16 @@ export class CivilianArt {
 
   private dressSlot(slot: number, poses: CrowdPoses, civilian: number): void {
     const look = poses.look[civilian]!;
-    if (this.dressOf === null) dressOfLook(look, this.dress);
-    else this.dressOf(civilian, this.dress);
-    this.dress.marks = poses.marks[civilian]!;
-    this.dress.age = poses.age[civilian]!;
+    if (this.dressOf === null) dressOfRow(poses, civilian, this.dress);
+    else {
+      this.dressOf(civilian, this.dress);
+      this.dress.marks = poses.marks[civilian]!;
+      this.dress.age = poses.age[civilian]!;
+    }
     this.meshOf(slot).dress(this.indexIn(slot), isPoliceLook(look), this.dress);
     this.slotLook[slot] = look;
-    this.slotMarks[slot] = this.dress.marks;
-    this.slotAge[slot] = this.dress.age;
+    this.slotMarks[slot] = poses.marks[civilian]!;
+    this.slotAge[slot] = poses.age[civilian]!;
   }
 
   /** Each near civilian posed in her slot, dressed again first when her look or what shows on her changed. */

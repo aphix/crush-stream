@@ -236,6 +236,11 @@ export class OpenWorldLaw {
     return this.scene.copPoses;
   }
 
+  /** Whom foot cop `cop` deals with (`FootLaw.dealsWith`). */
+  suspectOf(cop: number): { subject: number; jaywalk: boolean } | null {
+    return this.scene.foot.dealsWith(cop);
+  }
+
   /** Whether the police have the traffic's cars to patrol in (false: they are on foot). */
   get patrolling(): boolean {
     return this.scene.patrolling;

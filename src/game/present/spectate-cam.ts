@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { NO_FLOOR, type Ground } from "../world/ground.ts";
 import { GROUND_PAINT_PREFABS, PREFABS } from "../world/catalog.ts";
+import { PREFAB } from "../world/constants.ts";
 import { propColliders, type Placed, type PropCollider } from "../world/placements.ts";
 import { PATH_POINT } from "../world/path-grid.ts";
 import { blankPoint, blankProjection, pointOn, projectPath, type Track, type TrackPath } from "../world/track.ts";
@@ -20,12 +21,12 @@ import { BELT_Y } from "./ragdoll-proxy.ts";
  * own counters. All sight-line work runs when a shot is picked, never per frame.
  */
 
-/** A solid the cinematic eye may not stand in or look through: a yawed box (or upright cylinder, r = hx) over [y0, y1]. */
-export type Occluder = { x: number; z: number; cos: number; sin: number; hx: number; hz: number; circle: boolean; y0: number; y1: number };
+/** A solid the cinematic eye may not stand in or look through: a yawed box (or upright cylinder, r = hx) over [y0, y1]. `hollow`: a house one can walk into, whose walls are solids of their own; it is none to a camera whose subject is inside. */
+export type Occluder = { x: number; z: number; cos: number; sin: number; hx: number; hz: number; circle: boolean; y0: number; y1: number; hollow: boolean };
 
 /** Box local x = (cos yaw, −sin yaw), local z = (sin yaw, cos yaw): the props' and the jersey slab's frame. */
 export function occluder(x: number, z: number, yaw: number, hx: number, hz: number, circle: boolean, y0: number, y1: number): Occluder {
-  return { x, z, cos: Math.cos(yaw), sin: Math.sin(yaw), hx, hz, circle, y0, y1 };
+  return { x, z, cos: Math.cos(yaw), sin: Math.sin(yaw), hx, hz, circle, y0, y1, hollow: false };
 }
 
 /** The cars' solids reach this far (m) under their origin. */
@@ -42,11 +43,11 @@ export function addCars(occ: Occluder[], cars: readonly DeformableCar[], except:
     const { half, comY } = c.frame;
     const cos = c.fwdFlat.z;
     const sin = c.fwdFlat.x;
-    occ.push({ x: p.x, z: p.z, cos, sin, hx: half.x, hz: half.z, circle: false, y0: p.y - CAR_SIGHT_BELOW, y1: p.y + (c.style.proxyBelt ?? BELT_Y) });
+    occ.push({ x: p.x, z: p.z, cos, sin, hx: half.x, hz: half.z, circle: false, y0: p.y - CAR_SIGHT_BELOW, y1: p.y + (c.style.proxyBelt ?? BELT_Y), hollow: false });
     const back = c.style.rearGlass.base[1];
     const front = c.style.windshield.base[1];
     const mid = (back + front) / 2;
-    occ.push({ x: p.x + sin * mid, z: p.z + cos * mid, cos, sin, hx: half.x, hz: (front - back) / 2, circle: false, y0: p.y - CAR_SIGHT_BELOW, y1: p.y + comY + half.y });
+    occ.push({ x: p.x + sin * mid, z: p.z + cos * mid, cos, sin, hx: half.x, hz: (front - back) / 2, circle: false, y0: p.y - CAR_SIGHT_BELOW, y1: p.y + comY + half.y, hollow: false });
   }
 }
 
@@ -57,7 +58,7 @@ export function withCars(s: Sight, cars: readonly DeformableCar[]): Sight {
     if (c.vaporized || !c.group.visible) continue;
     const p = c.group.position;
     const h = c.frame.half;
-    boxes.push({ x: p.x, z: p.z, cos: c.fwdFlat.z, sin: c.fwdFlat.x, hx: h.x, hz: h.z, circle: false, y0: p.y, y1: p.y + 2 * h.y });
+    boxes.push({ x: p.x, z: p.z, cos: c.fwdFlat.z, sin: c.fwdFlat.x, hx: h.x, hz: h.z, circle: false, y0: p.y, y1: p.y + 2 * h.y, hollow: false });
   }
   return { ...s, cars: boxes };
 }
@@ -132,7 +133,10 @@ export function raceSight(track: Track, placed: readonly Placed[]): Sight {
   });
   for (const p of placed) {
     const spec = PREFABS[p.prefab];
-    if (spec.collider.length === 0 && !GROUND_PAINT_PREFABS.has(p.prefab)) occ.push(occluder(p.x, p.z, p.yaw, (spec.size[0] * p.sx) / 2, (spec.size[2] * p.sz) / 2, false, p.y, p.y + spec.size[1] * p.sy));
+    if (spec.collider.length > 0 || GROUND_PAINT_PREFABS.has(p.prefab)) continue;
+    const size = occluder(p.x, p.z, p.yaw, (spec.size[0] * p.sx) / 2, (spec.size[2] * p.sz) / 2, false, p.y, p.y + spec.size[1] * p.sy);
+    size.hollow = p.prefab === PREFAB.buildingShell;
+    occ.push(size);
   }
   // Start gantry legs (art only, `TrackArt`): just past each side's wall line.
   const path = track.path;

@@ -3,33 +3,49 @@ import {
   FLAG,
   HISTORY_FIELD,
   HISTORY_FIELDS,
+  JOB_AGE,
   LOG_LINES,
   NEED_COUNT,
   NEVER_TICK,
+  NO_PLACE,
   RESIDENT_FLOAT_STRIDE,
   RESIDENT_INT,
   RESIDENT_INT_STRIDE,
+  RETIRE_AGE,
   SPECIES,
   TICKS_PER_GAME_HOUR,
 } from "../ai/civilians/civilian-constants.ts";
 import { historyText, moodOf, residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { EVENT_CODE, MOOD_WORDS, PURPOSE_LABELS, VISIT_BASE } from "../ai/civilians/civilian-names.ts";
-import { isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
+import { ageOf, isHomeless, isRunDown, residentName, type CityState } from "../ai/civilians/civilian-state.ts";
 import { evolveNeeds } from "../ai/civilians/needs.ts";
 import { ACTIVITIES } from "../ai/civilians/resident-spine.ts";
 import { isAsleep } from "../ai/civilians/society-awake.ts";
+import { isWanted } from "../ai/civilians/society-crime.ts";
+import { isAway } from "../ai/civilians/society-custody.ts";
 import { NEED_LABELS, clockAt, type LevelHud } from "./mind-readers.ts";
 import type { NeedleHud } from "./needle-report.ts";
 
 type CountHud = { label: string; count: number };
 
-/** The society at one tick, as the debug panel shows it. `whereabouts` adds up to `alive`. */
-export type SocietyHud = { day: number; alive: number; whereabouts: CountHud[]; needs: LevelHud[]; moods: CountHud[]; chosen: CountHud[]; today: CountHud[]; events: string[]; needle: NeedleHud | null };
+/** The society at one tick, as the debug panel shows it. `whereabouts` adds up to `alive`; an event is whose it is and what the line says. */
+export type SocietyHud = {
+  day: number;
+  alive: number;
+  whereabouts: CountHud[];
+  law: CountHud[];
+  needs: LevelHud[];
+  moods: CountHud[];
+  chosen: CountHud[];
+  today: CountHud[];
+  events: { resident: number; text: string }[];
+  needle: NeedleHud | null;
+};
 
 const LISTED = 4;
 const EVENTS_SHOWN = 6;
 
-type Whereabouts = { label: string; holds(state: CityState, resident: number, tick: number): boolean };
+type Group = { label: string; holds(state: CityState, resident: number, tick: number): boolean };
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
@@ -40,14 +56,28 @@ function isInside(state: CityState, resident: number, field: number, tick: numbe
 }
 
 /** Where people are: the first that holds counts a person, and the last holds of anybody, so everyone alive is counted once. */
-const WHEREABOUTS: readonly Whereabouts[] = [
-  { label: "in hospital", holds: isRunDown },
-  { label: "in custody", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
+const WHEREABOUTS: readonly Group[] = [
+  { label: "in the hospital", holds: isRunDown },
+  { label: "in regional jail", holds: isAway },
+  { label: "in the cells", holds: (state, resident) => (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) !== 0 },
   { label: ACTIVITIES.asleep.words, holds: isAsleep },
   { label: "at home", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.home, tick) },
   { label: "at work", holds: (state, resident, tick) => isInside(state, resident, RESIDENT_INT.work, tick) },
   { label: "on the way", holds: (state, resident, tick) => tick < intAt(state, resident, RESIDENT_INT.arriveTick) },
   { label: "out", holds: () => true },
+];
+
+const isOfWorkingAge = (state: CityState, resident: number, tick: number): boolean => {
+  const age = ageOf(state, resident, dayOf(tick, state.startHour));
+  return age >= JOB_AGE && age < RETIRE_AGE;
+};
+
+/** Who is in trouble, or has been: everyone in as many of these as hold. */
+const TROUBLE: readonly Group[] = [
+  { label: "wanted by the police", holds: isWanted },
+  { label: "with a record", holds: (state, resident) => intAt(state, resident, RESIDENT_INT.holds) > 0 },
+  { label: "without a job", holds: (state, resident, tick) => isOfWorkingAge(state, resident, tick) && intAt(state, resident, RESIDENT_INT.work) === NO_PLACE },
+  { label: "without a home", holds: isHomeless },
 ];
 
 /** The day's news by the life log's codes; the dead are counted apart, since they keep no log. */
@@ -58,6 +88,10 @@ const TODAY: readonly { label: string; code: number; also?: number }[] = [
   { label: "lost a job", code: EVENT_CODE.fired, also: EVENT_CODE.sackedAway },
   { label: "promoted", code: EVENT_CODE.promoted },
   { label: "retired", code: EVENT_CODE.retired },
+  { label: "arrested", code: EVENT_CODE.arrested },
+  { label: "let out", code: EVENT_CODE.released },
+  { label: "warned", code: EVENT_CODE.jaywalkWarned },
+  { label: "fined", code: EVENT_CODE.jaywalkFined },
 ];
 
 type Entry = { resident: number; tick: number; code: number; subject: number };
@@ -109,6 +143,7 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
   const hourStart = tick - (tick % TICKS_PER_GAME_HOUR);
   const dayStart = hourStart - hourOfDay(tick, state.startHour) * TICKS_PER_GAME_HOUR;
   const counts = new Int32Array(WHEREABOUTS.length);
+  const trouble = new Int32Array(TROUBLE.length);
   const moods = new Int32Array(MOOD_WORDS.length);
   const needs = new Float32Array(NEED_COUNT);
   const sums = new Float64Array(NEED_COUNT);
@@ -123,6 +158,7 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
     }
     alive++;
     counts[WHEREABOUTS.findIndex((where) => where.holds(state, resident, tick))]!++;
+    for (let at = 0; at < TROUBLE.length; at++) if (TROUBLE[at]!.holds(state, resident, tick)) trouble[at]!++;
     moods[moodOf(state, resident, tick)]!++;
     const kind = state.index.kindOf[intAt(state, resident, RESIDENT_INT.place)]!;
     evolveNeeds(state.floats, resident * RESIDENT_FLOAT_STRIDE, intAt(state, resident, RESIDENT_INT.departTick), intAt(state, resident, RESIDENT_INT.arriveTick), tick, kind, needs);
@@ -133,11 +169,12 @@ export function societyReport(state: CityState, tick: number, needle: NeedleHud 
     day: dayOf(tick, state.startHour),
     alive,
     whereabouts: WHEREABOUTS.map(({ label }, at) => ({ label, count: counts[at]! })),
+    law: TROUBLE.map(({ label }, at) => ({ label, count: trouble[at]! })),
     needs: NEED_LABELS.map((label, need) => ({ label, level: Math.round((sums[need]! / Math.max(1, alive)) * 100) / 100 })),
     moods: highest(moods, MOOD_WORDS),
     chosen: highest(tally.chosen, PURPOSE_LABELS),
     today: [...TODAY.map(({ label, code, also }) => ({ label, count: tally.today[code]! + (also === undefined ? 0 : tally.today[also]!) })), { label: "died", count: tally.dead.size }],
-    events: tally.latest.map(({ resident, tick: at, code, subject }) => `${clockAt(state, at)} ${residentNameText(state, resident)} ${historyText(state, code, subject)}`),
+    events: tally.latest.map(({ resident, tick: at, code, subject }) => ({ resident, text: `${clockAt(state, at)} ${residentNameText(state, resident)} ${historyText(state, code, subject)}` })),
     needle,
   };
 }

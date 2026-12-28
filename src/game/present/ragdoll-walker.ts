@@ -104,6 +104,11 @@ const LANDING_S = 0.15;
 const RIDE_MOST = 3;
 /** A climb that goes on more than this (m) from one frame to the next has gone through the dark under a roof. */
 const HANGS_APART = 0.6;
+/** Back out of a slot he hung in (`Leap.back`) he does not walk into it again: he stops with its edge this far (m) before him, for as long as he goes at it and this long (s) after. Only where he hung: this far (m) ahead of him at most, and no farther (m) to a side than his shoulder. */
+const SLOT_TOES = 0.15;
+const SLOT_S = 1;
+const SLOT_AHEAD = 1;
+const SLOT_ASIDE = 0.3;
 /** In a leap his torso turns to its lean at this rate (1/s). */
 const LEAP_TURN = 14;
 /** His feet's parts (`PARTS`), and a foot's half extents. */
@@ -176,6 +181,10 @@ export class Walker {
   private told = -1;
   private readonly toldAt = new Float64Array(6);
   private readonly ride = new Float64Array(2);
+  /** Where he last hung in a slot (x, z m), how long (s) he still minds it, and whether it keeps him where he stands. */
+  private readonly slot = new Float64Array(2);
+  private slotFor = 0;
+  private stays = false;
   /** Where the ladder has his torso's centre (m), and what his body touches when he is off it. */
   private readonly hung = new Float64Array(3);
   private touches = 0;
@@ -467,6 +476,7 @@ export class Walker {
     const upright = uprightness(doll.cur, 3);
     this.sinceStruck += step;
     this.asking = Math.max(0, this.asking - step);
+    this.slotFor = Math.max(0, this.slotFor - step);
     doll.bodies[0]!.wakeUp();
     this.feelHits(doll, step);
     this.decideState(doll, upright, doll.cur[1]!, step);
@@ -485,6 +495,7 @@ export class Walker {
 
   /** On his feet: a leap that was asked for starts, or he goes over the edge of what he stands on (`EDGE_DROP`). */
   private leavesGround(): void {
+    this.stays = false;
     const { yaw, speed } = this.loco;
     const at = this.anchorPos;
     if (this.leaping) this.leap.begin(at[0]!, at[1]!, at[2]!, yaw, this.floor.level, speed, this.command, this.freeHands);
@@ -495,6 +506,12 @@ export class Walker {
     }
     const x = this.gait.pathX;
     const z = this.gait.pathZ;
+    if (this.slotFor > 0 && this.slotAhead(x, z, yaw)) {
+      this.stays = true;
+      this.slotFor = SLOT_S;
+      this.loco.speed = this.loco.accel = 0;
+      return;
+    }
     const under = this.floor.under(x, z);
     if (under === NO_FLOOR || under > this.floor.level - EDGE_DROP) return;
     // What stands up beside him on a car is its own cabin, which keeps him from nothing.
@@ -506,6 +523,17 @@ export class Walker {
       return;
     }
     this.fall(detSin(yaw) * speed, detCos(yaw) * speed);
+  }
+
+  /** Whether, on his way along `yaw` from (x, z), the slot he hung in is before him and its edge at his toes. */
+  private slotAhead(x: number, z: number, yaw: number): boolean {
+    const sin = detSin(yaw);
+    const cos = detCos(yaw);
+    const dx = this.slot[0]! - x;
+    const dz = this.slot[1]! - z;
+    const ahead = dx * sin + dz * cos;
+    if (ahead <= 0 || ahead > SLOT_AHEAD || Math.abs(dx * cos - dz * sin) > SLOT_ASIDE) return false;
+    return this.floor.under(x + sin * SLOT_TOES, z + cos * SLOT_TOES) < this.floor.level - EDGE_DROP;
   }
 
   /** Whether something his foot does not step over (a parapet) stands between the foot he is on and (x, z): his chest leans out over it, he does not go. */
@@ -590,6 +618,10 @@ export class Walker {
     this.landing = LANDING_S;
     this.leapt = true;
     this.stagger(left);
+    if (!leap.back) return;
+    this.slot[0] = leap.from[0]!;
+    this.slot[1] = leap.from[2]!;
+    this.slotFor = SLOT_S;
   }
 
   /**
@@ -730,7 +762,7 @@ export class Walker {
     this.holdRootToBody(doll, dt);
     this.rides(dt);
     this.getOut(dt, out, at);
-    this.loco.update(dt, this.heading, this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
+    this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.staysIn(dt);
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();

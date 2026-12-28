@@ -291,7 +291,7 @@ describe("given the same crowd stepped five minutes with the real worker, with n
     expect(alone.crowd.state.ints[fighters[0]! * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]! & FLAG.custody, "the busted fighter is in custody").toBe(FLAG.custody);
     expect(alone.crowd.state.ints[fighters[1]! * RESIDENT_INT_STRIDE + RESIDENT_INT.fightTick], "the other fighter's fight ended or was ended").toBe(NEVER_TICK);
     expect(alone.crowd.state.ints[fighters[2]! * RESIDENT_INT_STRIDE + RESIDENT_INT.fightBearing], "the way the one who turned on the player faced").toBe(EAST);
-    expect(historyLines(alone.crowd.state, fighters[3]!), "the jaywalker's log").toContain("was arrested for crossing against the light");
+    expect(historyLines(alone.crowd.state, fighters[3]!), "the jaywalker's log").toContain("got a warning from the police for crossing against the light");
     expect(look(plain), "control: a crowd that heard nothing is another crowd").not.toBe(look(alone));
   }, 120_000);
 });

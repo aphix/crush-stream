@@ -2,6 +2,7 @@ import { memo, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUp,
   Braces,
+  Bug,
   ChevronDown,
   CircleDashed,
   ClipboardCopy,
@@ -378,7 +379,7 @@ function AudioSection({ state, engine }: HudProps) {
       </div>
       <RangeRow label="Music" name="Music volume" value={audio.music} min={KNOB_RANGES.musicVolume.min} max={KNOB_RANGES.musicVolume.max} step={0.01} digits={2} changed={ch("music")} onValue={audio.onMusic} />
       <RangeRow label="Engines" name="Engine volume" value={audio.engines} min={KNOB_RANGES.engineVolume.min} max={KNOB_RANGES.engineVolume.max} step={0.01} digits={2} changed={ch("engines")} onValue={audio.onEngines} />
-      <RangeRow label="Tyres" name="Tyre volume" value={audio.tyres} min={KNOB_RANGES.tyreVolume.min} max={KNOB_RANGES.tyreVolume.max} step={0.01} digits={2} changed={ch("tyreSound")} onValue={audio.onTyres} />
+      <RangeRow label="Tires" name="Tire volume" value={audio.tyres} min={KNOB_RANGES.tyreVolume.min} max={KNOB_RANGES.tyreVolume.max} step={0.01} digits={2} changed={ch("tyreSound")} onValue={audio.onTyres} />
       <RangeRow label="Crashes" name="Crash volume" value={audio.crashes} min={KNOB_RANGES.crashVolume.min} max={KNOB_RANGES.crashVolume.max} step={0.01} digits={2} changed={ch("crashes")} onValue={audio.onCrashes} />
       <RangeRow label="Glass" name="Glass volume" value={audio.glass} min={KNOB_RANGES.glassVolume.min} max={KNOB_RANGES.glassVolume.max} step={0.01} digits={2} changed={ch("glass")} onValue={audio.onGlass} />
       <RangeRow label="World" name="World volume" value={audio.world} min={KNOB_RANGES.worldVolume.min} max={KNOB_RANGES.worldVolume.max} step={0.01} digits={2} changed={ch("world")} onValue={audio.onWorld} />
@@ -524,6 +525,11 @@ async function captureParcel(engine: CrashEngine | null): Promise<Parcel> {
   return engine?.submitCapture() ?? "there is no capture data to send";
 }
 
+/** What is on screen and how it came to it, for the quick report. */
+async function reportParcel(engine: CrashEngine | null): Promise<Parcel> {
+  return (await engine?.quickReport()) ?? "the game is not running";
+}
+
 function DebugSection({ state, engine }: HudProps) {
   const [copied, setCopied] = useState(false);
   return (
@@ -574,6 +580,16 @@ function DebugSection({ state, engine }: HudProps) {
         >
           <ClipboardCopy />
           {copied ? "Copied" : `JSON ${state.traceSamples}`}
+        </Button>
+        <Button
+          onClick={() => void sendSubmission("report", () => reportParcel(engine.current))}
+          variant="secondary"
+          aria-label="Send a quick report"
+          title="Send the picture on screen, the last minute and a half and the city as it stands to the developer; you get a receipt id"
+          className="h-11 justify-start gap-1.5 px-1.5 text-xs pointer-fine:h-8"
+        >
+          <Bug />
+          Report
         </Button>
         {captureSubmitShown(state) ? (
           <Button

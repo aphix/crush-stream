@@ -1,10 +1,11 @@
-import { CRIME_KIND, DECISION_HZ, EVENT_LEAD_TICKS, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_LEAD_TICKS, MOOD_NEED_LEVEL, NEED, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STAY_UTILITY, TICKS_PER_GAME_MINUTE } from "../../ai/civilians/civilian-constants.ts";
 import { shiftIsDue } from "../../ai/civilians/civilian-plan.ts";
 import type { CityState, WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
+import { topNeed } from "../../ai/civilians/needs.ts";
 import { weighNextDecision } from "../../ai/civilians/civilian-weighed.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
-import { crimeKindOf } from "../../ai/civilians/society-crime.ts";
+import { crimeKindOf, isWanted } from "../../ai/civilians/society-crime.ts";
 import { isFuneralDay } from "../../ai/civilians/society-funerals.ts";
 import { IDEA_ANSWER, answerIdea, optionName, optionText } from "../../ai/civilians/society-ideas.ts";
 import { isFighter } from "../../ai/civilians/society-reactions.ts";
@@ -19,24 +20,27 @@ const REACH_METRES = 40;
 const ANSWER_SECONDS = 6;
 const SOONEST_TICKS = ANSWER_SECONDS * DECISION_HZ + EVENT_LEAD_TICKS;
 const LATEST_TICKS = 30 * TICKS_PER_GAME_MINUTE;
-/** Needle chooses among this many of the things she weighs, the best of those she would do (`answerIdea`) but for work, a duty, and crimes, which nobody puts into her head. With one alone she has made up her mind, and somebody else is asked about. */
+/** Needle chooses among this many of the things she weighs, the best of those she would do (`isOffered`). With one alone she has made up her mind, and somebody else is asked about. */
 const OPTIONS_MIN = 2;
 const OPTIONS_MAX = 6;
 /** Nobody, or no decision yet. */
 const NONE = -1;
 
-const WORD_OF: Readonly<Record<keyof typeof IDEA_ANSWER, string>> = { agreed: "agreed", took: "took it", refused: "too careful for that" };
-/** Her answer in the debug view's words, by `IDEA_ANSWER`. */
+const WORD_OF = { agreed: "agreed", took: "took it" } as const;
+/** Her answer in the debug view's words, by `IDEA_ANSWER`; what she would refuse is not offered. */
 const ANSWER_WORDS: readonly string[] = Object.values(WORD_OF);
 
 function intAt(state: CityState, resident: number, field: number): number {
   return state.ints[resident * RESIDENT_INT_STRIDE + field]!;
 }
 
-/** The question about her: an order and her mood, in the options' own words. Needle was made for orders to a phone; a name, an age, an hour or what she has heard it takes for numbers to dial. */
-function ideaQuery(sit: Situation): string {
-  const wish = sit.topNeed < 0 || sit.topNeed === NEED.work ? "something to do" : PURPOSE_LABELS[sit.topNeed]!;
-  return `Get me ${wish}. I'm ${sit.feeling}.`;
+/**
+ * The question about her: an order and her mood, in the options' own words. Needle was made for orders to a phone; a name, an age, an hour or what she has heard it takes for numbers to dial.
+ * What presses her most of `needs`, but for her work: whoever is asked about has no shift now, and asked for just "something to do" Needle has nothing to choose by.
+ */
+function ideaQuery(sit: Situation, needs: Float32Array): string {
+  const wish = topNeed(needs, MOOD_NEED_LEVEL, NEED.work);
+  return `Get me ${wish < 0 ? "something to do" : PURPOSE_LABELS[wish]!}. I'm ${sit.feeling}.`;
 }
 
 /** The name Needle calls an option by. */
@@ -50,9 +54,16 @@ function toolsOf(state: CityState, options: readonly WeighedOption[]): string {
   return JSON.stringify(tools.sort((first, second) => (first.name < second.name ? -1 : 1)));
 }
 
-/** Whether `resident`'s next decision is her own to make: grown up, free, in no fight, at no shift and due at none, with nobody to bury. */
+/** Whether Needle may choose `option` for her: something she would leave the place for and that her character lets her do rather than her `best`; no work, a duty, and nothing the police come for, the card game for money among it. */
+function isOffered(state: CityState, resident: number, at: number, best: WeighedOption, option: WeighedOption): boolean {
+  const { purpose, score } = option;
+  if (score <= STAY_UTILITY || purpose === NEED.work || purpose === PURPOSE.knock || crimeKindOf(purpose) !== CRIME_KIND.none) return false;
+  return answerIdea(state, resident, at, best, option) !== IDEA_ANSWER.refused;
+}
+
+/** Whether `resident`'s next decision is her own to make: grown up, free and not sought, in no fight, at no shift and due at none, with nobody to bury. */
 function isHerOwn(state: CityState, resident: number, tick: number): boolean {
-  if (!isFighter(state, resident, tick) || intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work) return false;
+  if (!isFighter(state, resident, tick) || isWanted(state, resident, tick) || intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work) return false;
   const next = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
   return !isFuneralDay(state, resident, next) && !shiftIsDue(state, resident, intAt(state, resident, RESIDENT_INT.place), next);
 }
@@ -71,6 +82,7 @@ export class IdeaAsker {
   /** All she weighs, best first, and what of it Needle may choose from. */
   private weighed: readonly WeighedOption[] = [];
   private options: readonly WeighedOption[] = [];
+  private query = "";
   private readonly sit = new Situation();
   /** Per resident, the decision she was last picked for: nobody is picked twice for one. */
   private readonly pickedFor: Int32Array;
@@ -88,9 +100,11 @@ export class IdeaAsker {
     const decision = intAt(state, resident, RESIDENT_INT.decisionCount);
     this.pickedFor[resident] = decision;
     const weighed = weighNextDecision(state, resident);
+    const best = weighed[0];
+    // Off to work: nothing talks her out of it.
+    if (best === undefined || best.purpose === NEED.work) return null;
     const at = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
-    const isOpen = (option: WeighedOption): boolean => option.purpose !== NEED.work && crimeKindOf(option.purpose) === CRIME_KIND.none && answerIdea(state, resident, at, weighed[0]!, option) !== IDEA_ANSWER.refused;
-    const options = weighed.filter(isOpen).slice(0, OPTIONS_MAX);
+    const options = weighed.filter((option) => isOffered(state, resident, at, best, option)).slice(0, OPTIONS_MAX);
     if (options.length < OPTIONS_MIN) return null;
     readResident(this.sit, world, state, poses, resident);
     this.resident = resident;
@@ -98,7 +112,8 @@ export class IdeaAsker {
     this.options = options;
     this.weighed = weighed;
     this.asked++;
-    return { query: ideaQuery(this.sit), tools: toolsOf(state, options) };
+    this.query = ideaQuery(this.sit, state.scratchNeeds);
+    return { query: this.query, tools: toolsOf(state, options) };
   }
 
   /** The question that is out gets `text` for an answer after `seconds` (null: none in time); what became of it, for the log. */
@@ -113,7 +128,7 @@ export class IdeaAsker {
       resident,
       decision,
       who: sit.who,
-      query: ideaQuery(sit),
+      query: this.query,
       choices: options.map((option) => optionText(state, option)).join("; "),
       answer: text,
       pick: idea === undefined ? null : optionText(state, idea),
@@ -129,7 +144,7 @@ export class IdeaAsker {
     const { resident } = this;
     const next = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
     if (intAt(state, resident, RESIDENT_INT.decisionCount) !== this.decision || next - world.tick < EVENT_LEAD_TICKS || !isHerOwn(state, resident, world.tick)) return VERDICT_WORDS[VERDICT.late]!;
-    const answer = answerIdea(state, resident, next, this.weighed[0]!, idea);
+    const answer = idea === this.weighed[0] ? IDEA_ANSWER.agreed : IDEA_ANSWER.took;
     this.answers[answer]!++;
     if (answer === IDEA_ANSWER.took) world.ideas?.raiseIdea(resident, idea);
     return ANSWER_WORDS[answer]!;

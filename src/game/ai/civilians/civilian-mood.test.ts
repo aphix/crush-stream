@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { FLAG, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { FLAG, NEED, NEED_COUNT, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { buildFixtureMap } from "./civilian-graph.test-util.ts";
 import { buildingLines, civilianLine, historyLines, moodOf } from "./civilian-mood.ts";
 import { EVENT_CODE, KIND_WORDS, MOOD } from "./civilian-names.ts";
@@ -75,6 +75,18 @@ describe("given an employed adult dwelling at their workplace", () => {
     expect(moodOf(state, worker, tick + 18 * 120 + 1), "mood just past eighteen game hours").not.toBe(MOOD.proud);
   });
 
+  // mutation: sed -i 's/^  if (code === EVENT_CODE.sawDanger) return SCARE_HOLD_TICKS;$//' src/game/ai/civilians/civilian-names.ts
+  it("when they only saw trouble outside, then they are afraid for the hour and no longer; when they were mugged, then for eighteen", () => {
+    const afraidFor = (code: number): number => {
+      noteEvent(state, worker, code, intAt(state, worker, RESIDENT_INT.work), tick);
+      let hours = 0;
+      while (hours < 48 && moodOf(state, worker, tick + hours * TICKS_PER_GAME_HOUR) === MOOD.afraid) hours++;
+      return hours;
+    };
+    expect(afraidFor(EVENT_CODE.sawDanger), "hours after seeing trouble").toBe(1);
+    expect(afraidFor(EVENT_CODE.wasMugged), "hours after a mugging").toBe(18);
+  });
+
   // mutation: sed -i 's/legPurpose === PURPOSE.fight ? "" : //' src/game/ai/civilians/civilian-mood.ts
   it("when they are in a fight, then the line says so and names no place", () => {
     const fightTick = worker * RESIDENT_INT_STRIDE + RESIDENT_INT.fightTick;
@@ -87,7 +99,7 @@ describe("given an employed adult dwelling at their workplace", () => {
   it("when they are in hospital, then the mood is hurt and the line says so", () => {
     state.ints[worker * RESIDENT_INT_STRIDE + RESIDENT_INT.flags] |= FLAG.hurt;
     expect(moodOf(state, worker, tick), "mood in hospital").toBe(MOOD.hurt);
-    expect(civilianLine(state, worker, tick), "line in hospital").toContain(", in hospital - recovering, feeling hurt");
+    expect(civilianLine(state, worker, tick), "line in hospital").toContain(", in the hospital - recovering, feeling hurt");
   });
 });
 

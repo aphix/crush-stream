@@ -192,7 +192,7 @@ describe("given a wanted criminal busted by the police", () => {
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.wanted, "wanted flag").toBe(0);
     expect(intAt(state, resident, RESIDENT_INT.crimeTick), "crime tick").toBe(NEVER_TICK);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick they are let out").toBe(bustAt + JAIL_TICKS);
-    expect(historyLines(state, resident)[0], "the newest line").toBe("was arrested outside Bodega Supreme");
+    expect(historyLines(state, resident)[0], "the newest line").toBe("was arrested for stealing from a shop outside Bodega Supreme");
     decideResident(state, resident, bustAt + JAIL_TICKS);
     expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag after the release").toBe(0);
     expect(historyLines(state, resident), "lines after the release").toContain("was let out of custody");
@@ -225,7 +225,7 @@ describe("given a city with a police station and a wanted criminal busted by the
     expect(intAt(state, resident, RESIDENT_INT.place), "where they are held").toBe(STATION);
     expect(intAt(state, resident, RESIDENT_INT.fromPlace), "where they came from").toBe(STATION);
     expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick they are let out").toBe(bustAt + JAIL_TICKS);
-    expect(historyLines(state, resident)[0], "the newest line").toBe("was arrested outside Bodega Supreme");
+    expect(historyLines(state, resident)[0], "the newest line").toBe("was arrested for stealing from a shop outside Bodega Supreme");
   });
 
   it("when the jail time is up, then they walk home from the station, and are let out with a line saying so", () => {

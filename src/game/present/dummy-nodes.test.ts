@@ -59,6 +59,7 @@ const PEOPLE: Readonly<Record<string, DriverLook>> = {
   "a strong bearded man with his arm in plaster": person(23, {}, { strength: 15, weight: 5, spirits: 2, bits: MARK.plaster }),
   "an old heavy woman": person(38, { woman: true }, { weight: 15, band: 6 }),
   "a child": person(52, {}, { band: 1, weight: 4 }),
+  "a girl of nine": person(58, { woman: true, age: 9 }, { band: 1 }),
   "an old portly man with a black eye": person(67, { portly: true }, { band: 5, bits: MARK.blackEye }),
   "a woman who is expecting": person(74, { woman: true }, { bits: MARK.expecting }),
   "a painter in splashed clothes": person(81, {}, { bits: MARK.paint }),

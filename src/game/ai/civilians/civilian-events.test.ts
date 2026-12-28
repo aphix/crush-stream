@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { hypot2 } from "../../kernel/physics-core.js";
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
-import { EVENT_KIND, EVENT_LEAD_TICKS, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FLAG, JAYWALK_STOP_TICKS, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { buildFixtureMap, costOfWalk, placeNamed } from "./civilian-graph.test-util.ts";
 import { legPositionAt, LegPose } from "./civilian-leg.ts";
@@ -81,7 +82,7 @@ describe("given a civilian partway along a walk when a car runs them down", () =
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag the tick before").toBe(FLAG.hurt);
     runTicks(state, 2);
     expect(intAt(state, walker, RESIDENT_INT.flags) & FLAG.hurt, "hurt flag at their return").toBe(0);
-    expect(historyLines(state, walker).slice(0, 2), "the log's two newest lines").toContain("back from hospital");
+    expect(historyLines(state, walker).slice(0, 2), "the log's two newest lines").toContain("back from the hospital");
   });
 });
 
@@ -103,10 +104,35 @@ describe("given a knock and a wreck three ticks before an hour and a peer who he
   });
 });
 
+describe("given someone the police stop on her walk for crossing against the light", () => {
+  // mutation: sed -i 's/^  holdWalk(state, resident, tick, back, x, z, until);$//' src/game/ai/civilians/society-reactions.ts
+  it("when the society hears of it, then she stands where they stopped her until he has said his piece, walks on from that very spot, and gets there later by as long as she stood", () => {
+    const { state, walker } = cityWithWalkerAtHourOffset(30);
+    const struck = state.nextTick;
+    const spotAt = (tick: number): { x: number; z: number } => {
+      expect(legPositionAt(state, walker, tick / DECISION_HZ, pose), `she is out on her walk at tick ${tick}`).toBe(true);
+      return { x: pose.x, z: pose.z };
+    };
+    const stopped = spotAt(struck);
+    const arrive = intAt(state, walker, RESIDENT_INT.arriveTick);
+    queueEvents(state, struck, [EVENT_KIND.jaywalk, walker, struck / DECISION_HZ]);
+    runTicks(state, JAYWALK_STOP_TICKS + 1);
+    const gapFrom = (tick: number): number => {
+      const { x, z } = spotAt(tick);
+      return hypot2(x - stopped.x, z - stopped.z);
+    };
+    expect(historyLines(state, walker)[0], "the newest line").toBe("got a warning from the police for crossing against the light");
+    for (let tick = struck + EVENT_LEAD_TICKS; tick <= struck + JAYWALK_STOP_TICKS; tick++) expect(gapFrom(tick), `metres from where they stopped her at tick ${tick}`).toBeLessThan(0.1);
+    expect(gapFrom(struck + JAYWALK_STOP_TICKS + 4), "metres on her way two seconds after").toBeGreaterThan(1);
+    expect(gapFrom(struck + JAYWALK_STOP_TICKS + 4), "at no more than her own pace").toBeLessThan(5);
+    expect(intAt(state, walker, RESIDENT_INT.arriveTick) - arrive, "ticks later at the least (the lights are asked again)").toBeGreaterThan(0);
+  });
+});
+
 describe("given someone whose next decision falls four ticks after a car or the police have her", () => {
   const cases = [
     ["is run down", EVENT_KIND.knock, 0],
-    ["is arrested for crossing against the light", EVENT_KIND.jaywalk, 0],
+    ["is told off for crossing against the light", EVENT_KIND.jaywalk, 0],
     ["is arrested for a crime", EVENT_KIND.bust, FLAG.wanted],
   ] as const;
 
@@ -123,14 +149,15 @@ describe("given someone whose next decision falls four ticks after a car or the 
         return { cast, decisions: intAt(state, resident, RESIDENT_INT.decisionCount) };
       };
       const [early, late] = [hearing(4), hearing(5)];
-      expect(intAt(early.cast.state, early.cast.resident, RESIDENT_INT.flags) & (FLAG.hurt | FLAG.custody), "control: she is held or in hospital").not.toBe(0);
+      const lines = historyLines(early.cast.state, early.cast.resident).join("; ");
+      expect(lines, "control: it happened to her").toMatch(/got a warning|arrested|run down|hit by|knocked/);
       expect(early.decisions, "her decisions on the peer that heard first").toBe(late.decisions);
       expect(stateDigest(early.cast.state), "state of the peer that heard first").toBe(stateDigest(late.cast.state));
     });
   }
 });
 
-describe("given a game day of a hundred people in which one of them on her walk is run down or arrested every half hour", () => {
+describe("given a game day of a hundred people in which one of them on her walk is run down or stopped by the police every half hour", () => {
   // mutation: sed -i 's/const reactionTick = Math.max(happened + EVENT_LEAD_TICKS, postTick);/const reactionTick = Math.max(happened, postTick);/' src/game/ai/civilians/civilian-events.ts
   it("when the host's brain hears of each five ticks on, one peer's four and another's ten, then after the day all three have the same city", () => {
     const HEARD = [5, 4, 10] as const;
@@ -150,7 +177,7 @@ describe("given a game day of a hundred people in which one of them on her walk 
         break;
       }
     }
-    expect(told.length, "control: people run down or arrested").toBeGreaterThan(20);
+    expect(told.length, "control: people run down or stopped").toBeGreaterThan(20);
     for (const [at, state] of peers.entries()) expect(stateDigest(state), `city of the peer that hears ${HEARD[at]} ticks on`).toBe(stateDigest(host));
   });
 });

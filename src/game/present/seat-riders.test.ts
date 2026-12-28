@@ -5,6 +5,7 @@ import { SeatTable } from "../scenes/seat-table.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { SCOOT_SECONDS, seatHip } from "../vehicle/car-seats.ts";
+import { BEARING, seatTurn } from "../vehicle/seat-body.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { driverLook } from "./driver-look.ts";
 import { JOINTS } from "./ragdoll-body.ts";
@@ -56,19 +57,31 @@ function draw(s: Sedan, dt: number, hidden = -1): void {
   s.drivers.sync([s.car], (c) => driverLook(1, c), uniform, -1, null, s.riders);
 }
 
-/** The H-point of seat `seat` of a sedan. */
+/** Where a grown-up's hips are in seat `seat` of a sedan, as a bullet meets him: on its H-point, or on the bench as far under it as the roof makes him slide down. */
 function seatPoint(seat: number): THREE.Vector3 {
   const hip = seatHip(CAR_STYLES.sedan, seat, { x: 0, y: 0, z: 0 });
-  return new THREE.Vector3(hip.x, hip.y, hip.z);
+  return new THREE.Vector3(hip.x, hip.y - seatTurn(CAR_STYLES.sedan, seat, BEARING.upright, { forward: 0, inward: 0, down: 0 }).down, hip.z);
 }
 
 describe("given a sedan whose four seats are held by four players", () => {
-  it("when they are drawn after their slides, then each sits at his own seat: his hips on that seat's H-point", () => {
+  it("when they are drawn after their slides, then each sits at his own seat: his hips where a bullet meets him in it", () => {
     const s = fullSedan();
     draw(s, 1);
     expect(s.riders.count, "four figures").toBe(SEATS);
     for (let actor = 0; actor < SEATS; actor++) {
       expect(hipsOf(s, actor).distanceTo(seatPoint(s.table.seatOf(actor))), `the player in seat ${actor}`).toBeLessThan(HIP_MISS_M);
+    }
+  });
+
+  // mutation: sed -i 's/riders.seat\[r\] === SEAT_DRIVER ? ARMS.wheel : restingArms(actor)/ARMS.wheel/' src/game/present/seated-drivers.ts
+  it("when they are drawn, then the one at the wheel holds it and the hands of the other three rest lower, over their own seats", () => {
+    const s = fullSedan();
+    draw(s, 1);
+    for (let actor = 0; actor < SEATS; actor++) {
+      const palm = s.drivers.mesh.partPoint(slotOf(s, actor), 3, new THREE.Vector3(-0.24, 0.72, 0), new THREE.Vector3()).applyMatrix4(s.toCabin);
+      const { y } = seatHip(CAR_STYLES.sedan, s.table.seatOf(actor), { x: 0, y: 0, z: 0 });
+      if (actor === 0) expect(palm.y - y, "the driver's palm over his hip (m)").toBeGreaterThan(0.2);
+      else expect(palm.y - y, `the palm of the player in seat ${actor} over his seat's hip (m)`).toBeLessThan(0.2);
     }
   });
 

@@ -291,6 +291,8 @@ export const HOSPITAL_NEEDS = [0.5, 0.6, 0, 0.1, 0.1, 0.1] as const;
 /** How long a street or society event colours a mood (game hours). */
 const MOOD_HOLD_HOURS = 18;
 export const MOOD_HOLD_TICKS = MOOD_HOLD_HOURS * TICKS_PER_GAME_HOUR;
+/** Trouble she only saw frightens her for this long: 18 h of it left every witness of one crash afraid into the next day, half the city at a time. */
+export const SCARE_HOLD_TICKS = TICKS_PER_GAME_HOUR;
 /** A need at or over this reads as the mood (hungry, exhausted...). */
 export const MOOD_NEED_LEVEL = 0.75;
 /** A crash this close (m) to the garage's door gets the mechanic out to look, for this many game minutes. */
@@ -584,10 +586,10 @@ export const PLAYER_PUNCH_SPEED = 3;
 export const PLAYER_KO_BLOWS = 3;
 export const PLAYER_KO_WINDOW = 10;
 export const COP_KO_BLOWS = 3;
-/** A jaywalker arrested by the police spends a game hour in custody. */
-export const JAYWALK_CUSTODY_TICKS = TICKS_PER_GAME_HOUR;
+/** A jaywalker the police stop stands there this long (ticks): the event's lead, in which the law has her, and as long again. */
+export const JAYWALK_STOP_TICKS = 2 * EVENT_LEAD_TICKS;
 /** The events that take the resident they name off the street at once, and for how long (ticks). */
-export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS, [EVENT_KIND.jaywalk]: JAYWALK_CUSTODY_TICKS };
+export const OFF_STREET_TICKS: Readonly<Record<number, number>> = { [EVENT_KIND.knock]: HOSPITAL_TICKS, [EVENT_KIND.bust]: JAIL_TICKS };
 
 /**
  * Alarm: a crash, a car heading at someone or a person down is seen by those out at a door or on the street within `ALARM_SIGHT` metres (the street's length of sight). Whether a person looks up is the seeded chance

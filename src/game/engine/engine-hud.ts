@@ -9,6 +9,7 @@ import { EngineWarm } from "./engine-warm.ts";
 import type { RaceHud } from "../match/types.ts";
 import { WALL } from "./engine-lab.ts";
 import { knobValues } from "../hud/knobs.ts";
+import { StateLog } from "../hud/state-log.ts";
 import { lookColours } from "../present/car-look.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { KPH_PER_MS } from "../kernel/constants.ts";
@@ -23,6 +24,8 @@ const NO_DRIVE_VIEW: Pick<RaceHud, "view"> = { view: null };
 export abstract class EngineHud extends EngineWarm {
   /** The UI's store (CrashLab's, passed to the constructor): one per engine. */
   protected hudStore!: HudStore;
+  /** What a quick report tells of the last minute and a half. */
+  protected readonly stateLog = new StateLog();
 
   /**
    * Car `i`'s boost meter as its driver keeps it (0-1), the one rule the HUD and the host's snapshots read: this browser's seat; in a race
@@ -38,7 +41,7 @@ export abstract class EngineHud extends EngineWarm {
 
   protected emitHud(): void {
     const cars = this.live();
-    const { heads, mind, society } = this.thoughtsHud();
+    const { heads, mind, society, people } = this.thoughtsHud();
     const relVel = this.fleetClosing();
     const eta =
       this.clock.phase === "approach" && !this.rigScene ? this.contactEta() : 0;
@@ -74,6 +77,7 @@ export abstract class EngineHud extends EngineWarm {
       heads,
       mind,
       society,
+      people,
       showBarrier: this.barrierUp,
       showBalls: this.ballsUp,
       showRamps: this.rampsUp,
@@ -214,6 +218,7 @@ export abstract class EngineHud extends EngineWarm {
       mouseLook: this.view.locked,
       ...knobValues(),
     });
+    this.stateLog.note(performance.now() / 1000, this.camera.position, this.hudStore.get());
     this.syncShareUrl();
   }
 

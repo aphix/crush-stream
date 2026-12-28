@@ -70,12 +70,12 @@ export function dwellTicksOf(kind: number, unit: number): number {
   return Math.round((range[0] + (range[1] - range[0]) * unit) * TICKS_PER_GAME_MINUTE);
 }
 
-/** The need that reads highest now, or -1 when none is over `level`. */
-export function topNeed(needs: Float32Array, level: number): number {
+/** The need that reads highest now, or -1 when none is over `level`; `except` is left out. */
+export function topNeed(needs: Float32Array, level: number, except = -1): number {
   let top = -1;
   let height = level;
   for (let need = 0; need < NEED_COUNT; need++) {
-    if (needs[need]! < height) continue;
+    if (need === except || needs[need]! < height) continue;
     height = needs[need]!;
     top = need;
   }

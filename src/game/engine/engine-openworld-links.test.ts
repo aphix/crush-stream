@@ -1,23 +1,33 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
+import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { CROWD_TIER_SCALE, POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { HudStore } from "../hud/hud-store.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
+import { DRIVER_CARS } from "../match/types.ts";
+import { RagdollSystem } from "../present/engine-ragdoll.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
-import { element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
+import { cityMissing, element, glRendererOfEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
 const FRAME = 1 / FRAME_HZ;
 /** Frames drawn while the eye turns once round. */
 const TURN_FRAMES = 120;
 
-/** The real engine on the stand-in context with three's own `compile`, booted on the open world: the boot warm-up and every drawn frame link what they reach, and `info.programs` counts them. */
-async function bootLinking(): Promise<CrashEngine> {
+const programsOf = (engine: CrashEngine): number => (glRendererOfEngine(engine).info.programs ?? []).length;
+
+/** The real engine on the stand-in context with three's own `compile`, booted on the open world: the boot warm-up and every drawn frame link what they reach, and `info.programs` counts them. `asked` hears of each time the game's scene is to be linked. */
+async function bootLinking(asked: (scene: THREE.Object3D, engine: CrashEngine) => void = () => {}): Promise<CrashEngine> {
   globalThis.location.hash = "#scene=openworld&seed=1";
   const engine = new CrashEngine(element(), new HudStore(), element());
   const compile = engine["renderer"].compile.bind(engine["renderer"]);
   const drawn = (scene: THREE.Object3D, camera: THREE.Camera): void => void (scene === engine["scene"] && compile(scene, camera));
-  const compileAsync = async (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null): Promise<THREE.Object3D> => (compile(scene, camera, target), scene);
+  const compileAsync = async (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null): Promise<THREE.Object3D> => {
+    if (scene === engine["scene"]) asked(scene, engine);
+    compile(scene, camera, target);
+    return scene;
+  };
   Object.assign(engine["renderer"], { render: drawn, compileAsync });
   await engine.ready;
   engine.fadeScenes = false;
@@ -26,9 +36,73 @@ async function bootLinking(): Promise<CrashEngine> {
   return engine;
 }
 
+describe("given a page that opens on the open world with WebGL, where Rapier never arrives", () => {
+  it("when it is ready, then the city its first frame makes stands already, with no time gone; what stood before it was sent to link first; and the first drawn frame links nothing", async () => {
+    stubBrowser();
+    const physics = vi.spyOn(RagdollSystem.prototype, "preload").mockReturnValue(new Promise(() => {}));
+    const cityStood: boolean[] = [];
+    const engine = await bootLinking((scene) => void cityStood.push(cityMissing(scene).length === 0));
+    try {
+      expect(cityMissing(engine["scene"]).join(), "missing from the city").toBe("");
+      expect(engine["elapsedWall"], "seconds gone").toBe(0);
+      expect([cityStood.at(0), cityStood.at(-1)], "the city stood as the first and as the last link was asked for").toEqual([false, true]);
+      const before = programsOf(engine);
+      expect(before, "the control: the boot linked").toBeGreaterThan(0);
+      engine.advance(FRAME, { frameDt: FRAME, render: true });
+      expect(programsOf(engine) - before, "programs linked by the first frame").toBe(0);
+    } finally {
+      physics.mockRestore();
+      engine.dispose();
+      setGround(null);
+    }
+  });
+});
+
+describe("given a page that builds the city under its loading screen", () => {
+  beforeEach(stubBrowser);
+  afterEach(() => setGround(null));
+
+  // mutation: sed -i 's/^    if (fxParam === "ultra") this.ultraWanted = true;$//' src/game/engine/engine.ts
+  it("when its address asks for Ultra by `?fx=`, then the city has Ultra's people from the first frame on", async () => {
+    globalThis.location.search = "?fx=ultra";
+    // Ultra's textures, fetched after the warm-up, are not here.
+    const picks = vi.spyOn(CrashEngine.prototype, "setFxTier").mockResolvedValue();
+    // The stand-in GL makes it a phone, whose city knows no tiers; the first link is asked for before the city is made.
+    const engine = await bootLinking((_, booting) => void Object.defineProperty(booting, "deviceClass", { value: "desktop", configurable: true }));
+    try {
+      expect(Math.floor(engine["openWorld"].seed / CROWD_TIER_SCALE), "the city's population tier").toBe(POPULATION_TIER.ultra);
+      expect(picks, "control: Ultra itself is picked after it").toHaveBeenCalledWith("ultra");
+    } finally {
+      picks.mockRestore();
+      globalThis.location.search = "";
+      engine.dispose();
+    }
+  });
+
+  // mutation: sed -i 's/^    if (this.showOpenWorld \&\& !this.warming) this.openWorld.restart();/    if (this.showOpenWorld) this.openWorld.restart();/' src/game/engine/engine.ts
+  it("when the player's saved car comes once the city stands and the warm-up still runs, then that city is kept and he is in that car", async () => {
+    let city: CivilianCrowd | null = null;
+    let saved = DRIVER_CARS[0]!;
+    const engine = await bootLinking((scene, booting) => {
+      if (city !== null || cityMissing(scene).length > 0) return;
+      city = booting["openWorld"].city;
+      const boots = booting["live"]()[0]!.style.id;
+      saved = DRIVER_CARS.find(({ style }) => style !== boots)!;
+      booting.setDriver("Mike", saved.id);
+    });
+    try {
+      expect(city, "control: the city stood in the warm-up").not.toBeNull();
+      expect(engine["openWorld"].city === city, "the same city").toBe(true);
+      expect(engine["live"]()[0]!.style.id, "his car's body").toBe(saved.style);
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
 describe("given the open world warmed on a renderer that links what it draws", () => {
   let engine: CrashEngine;
-  const programs = (): number => (glRendererOfEngine(engine).info.programs ?? []).length;
+  const programs = (): number => programsOf(engine);
 
   beforeAll(async () => {
     stubBrowser();

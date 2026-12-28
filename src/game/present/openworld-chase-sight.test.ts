@@ -58,6 +58,43 @@ describe("given the open world's course, its crossings painted on the road", () 
     expect(eye.distanceTo(subject), "the eye's distance from the car's aim point").toBeCloseTo(rigEye.distanceTo(subject), 6);
   });
 
+  // mutation: sed -i 's/^    size.hollow = p.prefab === PREFAB.buildingShell;$//' src/game/present/spectate-cam.ts
+  // mutation: sed -i 's/^    if (this.isCutShort()) {$/    if (false) {/' src/game/present/eye-clear.ts
+  it("when somebody stands a foot from any wall of any house one can walk into, facing any way, then the eye is in the room with them, no wall between, and not in their face", () => {
+    const houses = placed.filter((prop) => prop.prefab === PREFAB.buildingShell);
+    // The walls the houses are built of: thin, and as tall as a storey.
+    const walls = sight.occ.filter((o) => !o.circle && Math.min(o.hx, o.hz) < 0.5 && o.y1 - o.y0 > 3);
+    const step = new THREE.Vector3();
+    let behind = 0;
+    let shots = 0;
+    let nearest = Infinity;
+    for (const house of houses) {
+      const [width, , depth] = PREFABS[house.prefab].size;
+      const about = walls.filter((o) => (o.x - house.x) ** 2 + (o.z - house.z) ** 2 < 20 ** 2);
+      for (const [side, front] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const across = side * ((width * house.sx) / 2 - 0.6);
+        const along = front * ((depth * house.sz) / 2 - 0.9);
+        const subject = new THREE.Vector3(house.x + across * detCos(house.yaw) + along * detSin(house.yaw), 1.3, house.z - across * detSin(house.yaw) + along * detCos(house.yaw));
+        for (let facing = 0; facing < 8; facing++) {
+          const yaw = (facing * Math.PI) / 4 + 0.2;
+          const eye = new THREE.Vector3(subject.x - detSin(yaw) * 3.6, 1.9, subject.z - detCos(yaw) * 3.6);
+          new EyeClear().apply(sight, [], subject, eye, Infinity);
+          nearest = Math.min(nearest, eye.distanceTo(subject));
+          shots++;
+          for (let part = 0.02; part < 1; part += 0.02) {
+            step.lerpVectors(subject, eye, part);
+            if (!about.some((o) => inside(o, step.x, step.y, step.z, 0))) continue;
+            behind++;
+            break;
+          }
+        }
+      }
+    }
+    expect(shots, "control: shots").toBeGreaterThan(1000);
+    expect(behind / shots, "share of shots through a wall").toBeLessThan(0.01);
+    expect(nearest, "metres from the nearest eye to its subject").toBeGreaterThan(1);
+  });
+
   it("when a drawn building stands on the chase line, then the eye still moves off the rig's spot inside it", () => {
     const building = placed.find((prop) => prop.prefab === PREFAB.buildingShell || prop.prefab === PREFAB.building)!;
     const halfDepth = (PREFABS[building.prefab].size[0] * building.sx) / 2;

@@ -203,6 +203,8 @@ export const RESIDENT_CAR_SEED = 0x51dec4;
 
 /** An ambulance's paint (sRGB): white. */
 export const AMBULANCE_COLOUR = 0xf4f4f2;
+/** The services' paints (sRGB), by `SERVICE`: the bus white, the rubbish truck a municipal green. */
+export const SERVICE_COLOURS = [0xe9ecef, 0x2f6b46] as const;
 /** Crowd seconds an ambulance stays at the scene with its lights on before it drives off. */
 export const AMBULANCE_LOAD_SECONDS = 18;
 /** An ambulance sets out from, and drives off to, a space at least this far (m) from the scene: it arrives along the streets, from the edge of the district. */

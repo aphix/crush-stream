@@ -1,7 +1,8 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "./civilian-activity.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_PLAYER, FLAG, JAYWALK_CUSTODY_TICKS, NEVER_TICK, RESIDENT_INT } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, FIGHT_PLAYER, FLAG, JAIL_TICKS, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { isOffStreet } from "./civilian-state.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { historyLines, moodOf } from "./civilian-mood.ts";
@@ -133,16 +134,16 @@ describe("given a resident who has turned on the player standing east of them", 
   });
 });
 
-describe("given a resident who turned on the player and whom the police take for jaywalking a second later, the player where he was", () => {
+describe("given a resident who turned on the player and whom the police arrest for it a second later, the player where he was", () => {
   // mutation: sed -i 's/ || isOffStreet(state, resident, toSeconds \* DECISION_HZ)//' src/game/ai/civilians/society-activity.ts
-  it("when her hour in custody passes, then no swing of hers lands on him", () => {
+  it("when her time in custody passes, then no swing of hers lands on him", () => {
     const { cast, arrive, spotX, spotZ } = fightWithPlayer();
     const { state, resident } = cast;
     const taken = arrive + 1;
-    queueEvents(state, taken * DECISION_HZ, [EVENT_KIND.jaywalk, resident, taken]);
+    queueEvents(state, taken * DECISION_HZ, [EVENT_KIND.bust, resident, taken]);
     const strike = new WalkerStrike();
     let landed = 0;
-    for (let tick = 0; tick < JAYWALK_CUSTODY_TICKS; tick++) {
+    for (let tick = 0; tick < JAIL_TICKS; tick++) {
       applyReactionEvents(state, taken * DECISION_HZ + tick);
       if (findWalkerStrike(state, taken + tick / DECISION_HZ, taken + (tick + 1) / DECISION_HZ, spotX + 1, spotZ, strike)) landed++;
     }
@@ -166,23 +167,32 @@ describe("given two residents fighting each other with the player standing besid
   });
 });
 
-describe("given the police arrest a jaywalker, and the same arrest of someone hurt", () => {
-  it("when it is queued and its tick comes, then the jaywalker is off the street at once, an hour in custody, sent home, annoyed, with a line saying why", () => {
+describe("given the police stop a jaywalker, and the same of someone hurt", () => {
+  it("when it is the first time, then she is told off and annoyed, neither off the street nor in custody nor out of pocket; when it is the second, then she is fined, and with an empty purse she pays nothing", () => {
     const cast = newCast(NOON);
     const { state, resident, tick } = cast;
     stageResident(state, resident, { place: HOME_A1_NEXT, home: HOME_A1, tick, nextDecision: tick + 1000 });
-    queueEvents(state, tick, [EVENT_KIND.jaywalk, resident, tick / 2]);
-    expect(state.hiddenFromTick[resident], "tick they leave the street").toBe(tick);
-    expect(state.hiddenUntilTick[resident], "tick they are back").toBe(tick + JAYWALK_CUSTODY_TICKS);
-    applyReactionEvents(state, tick + EVENT_LEAD_TICKS);
-    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(FLAG.custody);
-    expect(intAt(state, resident, RESIDENT_INT.place), "where they will be").toBe(HOME_A1);
-    expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick they are let out").toBe(tick + JAYWALK_CUSTODY_TICKS);
-    expect(historyLines(state, resident)[0], "the newest line").toBe("was arrested for crossing against the light");
-    expect(moodOf(state, resident, tick + 1), "their mood").toBe(MOOD.annoyed);
+    const purse = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.purse;
+    state.ints[purse] = 1;
+    const stoppedAt = (at: number): void => {
+      queueEvents(state, at, [EVENT_KIND.jaywalk, resident, at / DECISION_HZ]);
+      applyReactionEvents(state, at + EVENT_LEAD_TICKS);
+    };
+    stoppedAt(tick);
+    expect(historyLines(state, resident)[0], "the newest line").toBe("got a warning from the police for crossing against the light");
+    expect(isOffStreet(state, resident, tick + EVENT_LEAD_TICKS), "off the street").toBe(false);
+    expect(intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody, "custody flag").toBe(0);
+    expect(intAt(state, resident, RESIDENT_INT.nextDecisionTick), "tick their dwell ends").toBe(tick + 1000);
+    expect(moodOf(state, resident, tick + EVENT_LEAD_TICKS), "their mood").toBe(MOOD.annoyed);
+    expect(state.ints[purse], "coins after a word").toBe(1);
+    stoppedAt(tick + 100);
+    expect(historyLines(state, resident)[0], "the newest line").toBe("was fined for crossing against the light again");
+    expect(state.ints[purse], "coins after a fine").toBe(0);
+    stoppedAt(tick + 200);
+    expect(state.ints[purse], "coins of who has none").toBe(0);
   });
 
-  it("when the one arrested is hurt, then nothing happens to them", () => {
+  it("when the one stopped is hurt, then nothing happens to them", () => {
     const cast = newCast(NOON);
     const { state, resident, tick } = cast;
     stageResident(state, resident, { place: HOME_A1, tick, nextDecision: tick + 1000, flags: FLAG.hurt });

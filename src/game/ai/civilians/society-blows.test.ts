@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tickAt } from "./civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, JAIL_TICKS, JAYWALK_CUSTODY_TICKS, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, HOSPITAL_TICKS, JAIL_TICKS, NEVER_TICK, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { applyReactionEvents, queueEvents } from "./civilian-events.ts";
 import { CivilianBlow, findCivilianBlow, knockoutBlow } from "./society-activity.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
@@ -37,7 +37,7 @@ describe("given two civilians in a fight", () => {
 
   const arrests = [
     // mutation: sed -i 's/ || isOffStreet(state, resident, landing \* DECISION_HZ)//' src/game/ai/civilians/society-activity.ts
-    { it: "when the police take the one who started it for jaywalking a second in, then no blow of hers lands until she is let out", kind: EVENT_KIND.jaywalk, held: JAYWALK_CUSTODY_TICKS },
+    { it: "when a car runs down the one who started it a second in, then no blow of hers lands until she is out of hospital", kind: EVENT_KIND.knock, held: HOSPITAL_TICKS },
     // mutation: sed -i '/^  dropCarLeg(state, resident, struck);/{n;d}' src/game/ai/civilians/society-reactions.ts
     { it: "when the police take the one who started it for the fight a second in, then no blow of hers lands until she is let out", kind: EVENT_KIND.bust, held: JAIL_TICKS },
   ] as const;

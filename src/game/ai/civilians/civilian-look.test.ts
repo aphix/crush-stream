@@ -75,7 +75,7 @@ describe("given a crowd with a civilian walking on the street", () => {
     crowd.poses.activity[resident] = ACTIVITY.phoneCall;
     const text = lookAtOf(crowd.state, crowd.poses, tick, behind(crowd, resident));
     crowd.poses.activity[resident] = was;
-    expect(text?.lines[0], "what they are doing").toBe("phoning for an ambulance");
+    expect(text?.lines[0], "what they are doing").toBe("calling an ambulance");
     expect(firstMismatch(text?.lines.slice(1), historyLines(crowd.state, resident)), "then the life log").toBeUndefined();
   });
 

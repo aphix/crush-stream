@@ -4,11 +4,11 @@ import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.t
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
 import { PathFinder } from "../civilians/walk-path.ts";
-import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
+import { blankNerve, CASE_KIND, CASE_PHASE, CaseTable, INDOORS, isHeldMode, SUBJECT_MODE } from "./case-table.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import { BREAK, breakOf, WILL } from "./suspect-will.ts";
 import { CHASE_STEP, ChaseLadder, DEED, RUNG } from "./chase-ladder.ts";
-import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
+import { CAR_COP, COP_DOWN_SECONDS, COP_SIGHT, COPS_PER_CASE, CRIME_STEP_SECONDS, CRIME_STREAM, FOOT_COP_COUNT, FOOT_COPS_PER_CASE, GRIP_SECONDS, JAYWALK_AGAIN_SECONDS, MAX_SUBJECTS, PATROL_COPS, POLL_EVERY_STEPS, RAN_HEARD_SECONDS, STARTLED_SECONDS, SUBJECTS_PER_CASE, TRAIL_SECONDS } from "./crime-constants.ts";
 import { Arrests, stationOf, type ArrestCars } from "./arrests.ts";
 import { FightRules } from "./fight-rules.ts";
 import { CrossingWatch } from "./crossing-watch.ts";
@@ -124,6 +124,7 @@ export class FootLaw {
           this.ladder.add(RUNG.foot + this.cops.caseOf[cop]!, DEED.copDown);
           hooks.copBeaten(cop, dirX, dirZ);
         },
+        stopped: (slot) => this.stopped(slot),
         letGo: (slot) => this.letGo(slot),
         lose: (slot) => this.lose(slot),
       },
@@ -274,7 +275,8 @@ export class FootLaw {
     for (let resident = 0; resident < source.residentCount; resident++) {
       if (table.subjectOf[resident] !== -1 || !source.wanted(resident, tick)) continue;
       const spell = source.spellOf(resident);
-      if (spell === table.handledSpell[resident] || !this.witnessed(resident, spell, tick)) continue;
+      // Arrested, with the society yet to hear of it: a fight with the cop has made her wanted for longer by then.
+      if (spell === table.handledSpell[resident] || table.isHeld(resident) || !this.witnessed(resident, spell, tick)) continue;
       const brawling = source.fightTick(resident) !== NEVER_TICK && source.fightPartner(resident) >= 0;
       if (brawling ? this.openFight(resident, spell) : this.openCrime(resident, spell)) table.handledSpell[resident] = spell;
     }
@@ -404,19 +406,18 @@ export class FootLaw {
   }
 
   /** The case's first subject's spot is where its foot cops are called to. */
-  /** Every walker out on a crossing against the signal whom a free cop sees: a jaywalk case with that cop, once per walk. */
+  /** Every grown-up out on a crossing against the signal whom a free cop sees: a jaywalk case with that cop, one in `JAYWALK_AGAIN_SECONDS`. */
   private watchCrossings(signals: CrossingSignals): void {
     const { source, table, walk, crossings } = this;
     for (let resident = 0; resident < source.residentCount; resident++) {
-      if (table.subjectOf[resident] !== -1 || source.knocked(resident) || !source.onStreet(resident, walk)) continue;
+      if (table.subjectOf[resident] !== -1 || source.knocked(resident) || !source.onStreet(resident, walk) || !source.mayBeStopped(resident)) continue;
       const crossing = crossings.crossingOf(walk);
       if (crossing < 0 || !signals.againstSignal(walk.x, walk.z, crossings.dirX[crossing]!, crossings.dirZ[crossing]!, this.seconds)) continue;
-      const walkBegan = source.legDepartSeconds(resident);
-      if (table.jaywalkWalk[resident] === walkBegan) continue;
+      if (this.seconds - table.jaywalkAt[resident]! < JAYWALK_AGAIN_SECONDS) continue;
       const cop = this.copWhoSees(walk.x, walk.z);
       const caseIndex = table.freeCase();
       if (cop < 0 || caseIndex < 0) continue;
-      table.jaywalkWalk[resident] = walkBegan;
+      table.jaywalkAt[resident] = this.seconds;
       this.startCase(caseIndex, CASE_KIND.jaywalk, tickAt(this.seconds));
       this.takeSubject(table.slotOf(caseIndex, 0), resident, walk);
       this.cops.assign(cop, caseIndex);
@@ -541,7 +542,7 @@ export class FootLaw {
           this.suspects.facingSpot(mode, walkers.x[this.walkerOf(slot)]!, walkers.z[this.walkerOf(slot)]!, walkers.x[cop]!, walkers.z[cop]!, this.facing);
           cops.aimX[cop] = this.facing.x;
           cops.aimZ[cop] = this.facing.z;
-        } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === 0) {
+        } else if (mode === SUBJECT_MODE.hidden && hide >= 0 && table.indoors[slot] === INDOORS.no) {
           cops.aimX[cop] = nodeX[hide]!;
           cops.aimZ[cop] = nodeZ[hide]!;
         } else {
@@ -561,8 +562,7 @@ export class FootLaw {
   /** The cuffs are on: the cop leads the suspect away (a fighter thrown down is taken off the street at once). The host's arrest is raised at the station where the map has one, else here. */
   private completeBust(caseIndex: number, slot: number): void {
     const resident = this.table.resident[slot]!;
-    if (this.table.kind[caseIndex] === CASE_KIND.jaywalk) this.stats.jaywalkers++;
-    else this.stats.busts++;
+    this.stats.busts++;
     const escorted = this.table.tookDown[slot] === 0;
     if (!escorted || !this.arrests.endsAtStation) this.raiseArrest(caseIndex, slot);
     if (escorted) {
@@ -573,13 +573,12 @@ export class FootLaw {
     this.table.free(slot);
   }
 
-  /** The arrest of the suspect of subject slot `slot`: a jaywalker's or a bust (the host's event); for a player on foot, the end of his custody, on every peer. */
+  /** The arrest of the suspect of subject slot `slot` (the host's event); for a player on foot, the end of his custody, on every peer. */
   private raiseArrest(caseIndex: number, slot: number): void {
     const resident = this.table.resident[slot]!;
     const kind = this.table.kind[caseIndex];
     if (kind === CASE_KIND.player) this.players[this.table.actorOfCase(caseIndex)]!.deliver(slot);
     else if (!this.authority) return;
-    else if (kind === CASE_KIND.jaywalk) this.ports.jaywalked(resident, this.seconds);
     else this.ports.bust(resident, this.seconds);
   }
 
@@ -616,6 +615,25 @@ export class FootLaw {
     table.brokeOut[slot] = 1;
     this.ladder.open(RUNG.foot + caseIndex, CHASE_STEP.backup);
     this.suspects.startFlee(caseIndex, slot);
+  }
+
+  /** The jaywalker in `slot` stands with the cop for a word or a fine: the host's event, from which on the society holds her walk there. */
+  private stopped(slot: number): void {
+    const resident = this.table.resident[slot]!;
+    this.stats.jaywalkers++;
+    this.table.jaywalkAt[resident] = this.seconds;
+    if (this.authority) this.ports.jaywalked(resident, this.seconds);
+  }
+
+  /** Whom foot cop `cop` holds, leads or talks to, null for nobody: a resident or a player on foot (`playerSubject`), and whether it is about crossing against the light. */
+  dealsWith(cop: number): { subject: number; jaywalk: boolean } | null {
+    const { table } = this;
+    for (let slot = 0; slot < table.mode.length; slot++) {
+      const mode = table.mode[slot]!;
+      const caseIndex = Math.floor(slot / SUBJECTS_PER_CASE);
+      if (isHeldMode(mode) ? table.holder[slot] === cop : mode === SUBJECT_MODE.arguing && this.cops.caseOf[cop] === caseIndex) return { subject: this.subjectOf(slot), jaywalk: table.kind[caseIndex] === CASE_KIND.jaywalk };
+    }
+    return null;
   }
 
   /** The suspect walks on: no arrest, nobody kept off the street. The player on foot is set down where his cop stood with him. */

@@ -23,7 +23,7 @@ function totalsText(minds: CrowdMinds): string {
   const median = medianSeconds(log.asks);
   const took = median === null ? [] : [`median ${median.toFixed(1)} s`];
   const { answers } = ideas;
-  const hadIdeas = `ideas: ${ideas.asked} asked, ${answers[IDEA_ANSWER.agreed]} agreed, ${answers[IDEA_ANSWER.took]} taken, ${answers[IDEA_ANSWER.refused]} refused`;
+  const hadIdeas = `ideas: ${ideas.asked} asked, ${answers[IDEA_ANSWER.agreed]} agreed, ${answers[IDEA_ANSWER.took]} taken`;
   return [`thoughts: ${asked} asked`, `${verdicts[VERDICT.taken]} taken, ${log.differed} unlike the rules`, ...refused, hadIdeas, ...took].join(" · ");
 }
 

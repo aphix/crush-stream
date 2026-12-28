@@ -41,7 +41,8 @@ import { purposeNow } from "./civilian-leg.ts";
 import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { signLines } from "./feed-signs.ts";
-import { isAway } from "./society-custody.ts";
+import { isAway, offenceText } from "./society-custody.ts";
+import { isOutdoorPurpose } from "./society-venues.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
@@ -61,7 +62,7 @@ function placeName(state: CityState, place: number): string {
   return state.map.places[place]?.name ?? "nowhere";
 }
 
-/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid near a feared door, the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
+/** A resident's mood word's index (`MOOD`): hurt in hospital, the latest event's while it lasts, afraid out on the street at a feared door when she is one to be (inside, or for the calm, it is only a corner to go round), the mood of someone near the end of their rope, an urgent need's, else by where they are. A pure function of the row and the time. */
 export function moodOf(state: CityState, resident: number, tick: number): number {
   const flags = intAt(state, resident, RESIDENT_INT.flags);
   if (flags & FLAG.hurt) return MOOD.hurt;
@@ -69,7 +70,8 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const place = intAt(state, resident, walking ? RESIDENT_INT.fromPlace : RESIDENT_INT.place);
   const code = intAt(state, resident, RESIDENT_INT.moodEvent);
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
-  if (state.fear[state.index.doorNode[place]!]! >= AFRAID_FEAR) return MOOD.afraid;
+  const outside = walking || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose));
+  if (outside && state.fear[state.index.doorNode[place]!]! * traitOf(state, resident, TRAIT.neuroticism) >= AFRAID_FEAR) return MOOD.afraid;
   if (stressOf(state, resident, tick) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;
   workOutNeeds(state, resident, tick);
   const top = topNeed(state.scratchNeeds, MOOD_NEED_LEVEL);
@@ -90,7 +92,7 @@ export function residentNameText(state: CityState, resident: number): string {
 export function civilianLine(state: CityState, resident: number, tick: number): string {
   const first = intAt(state, resident, RESIDENT_INT.firstName);
   const name = residentNameText(state, resident);
-  if (isRunDown(state, resident)) return `${name}, in hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
+  if (isRunDown(state, resident)) return `${name}, in the hospital - recovering, feeling ${MOOD_WORDS[MOOD.hurt]!}`;
   const mood = MOOD_WORDS[moodOf(state, resident, tick)]!;
   if (intAt(state, resident, RESIDENT_INT.flags) & FLAG.custody) {
     const days = dayOf(intAt(state, resident, RESIDENT_INT.nextDecisionTick), state.startHour) - dayOf(tick, state.startHour);
@@ -136,7 +138,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.injured: return "got hurt";
     case EVENT_CODE.cured: return "got better";
     case EVENT_CODE.knocked: return `was knocked down outside ${place()}`;
-    case EVENT_CODE.backFromHospital: return "back from hospital";
+    case EVENT_CODE.backFromHospital: return "back from the hospital";
     case EVENT_CODE.workplaceClosed: return `${place()} shut down after the wreck`;
     case EVENT_CODE.workplaceReopened: return `back to work at ${place()}`;
     case EVENT_CODE.lostSomeone: return `lost ${packedNameText(subject)}`;
@@ -152,12 +154,13 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.shopRobbed: return `${place()} was robbed`;
     case EVENT_CODE.reportedCrime: return `called the police about trouble outside ${place()}`;
     case EVENT_CODE.fledDanger: return `ran home from trouble outside ${place()}`;
-    case EVENT_CODE.arrested: return `was arrested outside ${place()}`;
+    case EVENT_CODE.arrested: return `was arrested for ${offenceText(Math.floor(subject / state.index.placeCount))} outside ${placeName(state, subject % state.index.placeCount)}`;
     case EVENT_CODE.released: return "was let out of custody";
     case EVENT_CODE.fought: return `got into a fight with ${packedNameText(subject)}`;
     case EVENT_CODE.foughtStranger: return `squared up to a driver outside ${place()}`;
     case EVENT_CODE.foughtWalker: return `turned on someone who shoved them outside ${place()}`;
-    case EVENT_CODE.jaywalkArrest: return "was arrested for crossing against the light";
+    case EVENT_CODE.jaywalkWarned: return "got a warning from the police for crossing against the light";
+    case EVENT_CODE.jaywalkFined: return "was fined for crossing against the light again";
     case EVENT_CODE.sawDanger: return `saw trouble outside ${place()}`;
     case EVENT_CODE.calledAmbulance: return `called an ambulance for ${packedNameText(subject)}`;
     case EVENT_CODE.expecting: return `is expecting a baby with ${packedNameText(subject)}`;
@@ -196,7 +199,7 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.dancedOnBench: return `danced on a bench outside ${place()}`;
     case EVENT_CODE.climbedCar: return `danced on a parked car outside ${place()}`;
     case EVENT_CODE.huggedPost: return `hugged a lamp post outside ${place()}`;
-    case EVENT_CODE.woreBin: return `wore a litter bin as a hat outside ${place()}`;
+    case EVENT_CODE.woreBin: return `wore a trash can as a hat outside ${place()}`;
     case EVENT_CODE.sleptOnBench: return `fell asleep on a bench outside ${place()}`;
     case EVENT_CODE.howled: return `howled at the moon outside ${place()}`;
     case EVENT_CODE.sawAntics: return subject < 0 ? "laughed at somebody playing the fool" : `laughed at what ${packedNameText(subject)} got up to`;
@@ -210,17 +213,17 @@ export function historyText(state: CityState, code: number, subject: number): st
     case EVENT_CODE.wonCards: return `won at cards at ${place()}`;
     case EVENT_CODE.lostCards: return `lost at cards at ${place()}`;
     case EVENT_CODE.raided: return `ran for it when the police came to ${place()}`;
-    case EVENT_CODE.lostHome: return "could not pay the rent any more and is out on the street";
+    case EVENT_CODE.lostHome: return "could not pay the rent anymore and is out on the street";
     case EVENT_CODE.foundHome: return `has a home again: ${place()}`;
     case EVENT_CODE.gotChange: return `was given some change outside ${place()}`;
-    case EVENT_CODE.sackedAway: return `was sacked from ${place()} for not turning up`;
+    case EVENT_CODE.sackedAway: return `was fired from ${place()} for not showing up`;
     case EVENT_CODE.keptJob: return `still has the job at ${place()}`;
     case EVENT_CODE.letGo: return `had to let ${packedNameText(subject)} go`;
     case EVENT_CODE.rentWarning: return "could not pay the rent and got a warning";
     case EVENT_CODE.tookIn: return `took ${packedNameText(subject)} in`;
     case EVENT_CODE.gotLeftovers: return `was given something to eat by ${packedNameText(subject)}`;
     case EVENT_CODE.gaveLeftovers: return `gave ${packedNameText(subject)} what the kitchen had left`;
-    case EVENT_CODE.ateFromBin: return `ate out of the bin by ${place()}`;
+    case EVENT_CODE.ateFromBin: return `ate out of the trash by ${place()}`;
     case EVENT_CODE.sentAway: return "was put on the bus to the regional jail";
     case EVENT_CODE.cameBack: return "came back from the regional jail";
     case EVENT_CODE.backWithParent: return `is home again with ${packedNameText(subject)}`;

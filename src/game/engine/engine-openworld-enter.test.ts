@@ -6,7 +6,7 @@ import { NO_CAR_PICK, NO_PERSON_PICK } from "../match/look-data.ts";
 import { ownLook } from "../present/driver-look.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { DRIVER_SIDE } from "../vehicle/constants.ts";
-import { MANNER } from "../ai/openworld-traffic/traffic-constants.ts";
+import { AMBULANCE_COLOUR, MANNER, RESIDENT_CAR_COLOURS, SERVICE_COLOURS } from "../ai/openworld-traffic/traffic-constants.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 import { doorSpot } from "./onfoot-doors.ts";
 import { aboutCar, freshCity } from "./openworld-street.test-util.ts";
@@ -352,6 +352,28 @@ describe("given the real engine in the open world, its player out of his car wit
     const { carEmpty } = rig.engine["net"]["game"];
     expect(carEmpty(told.index), "what a guest is told of the waiting car").toBe(false);
     expect(carEmpty(parked), "what a guest is told of the parked one").toBe(true);
+  });
+
+  it("when the host says in which paint its traffic stood a car, then a guest draws the car in that paint, and in its own again when the host says so", () => {
+    const { carPaint, hearCarPaint } = rig.engine["net"]["game"];
+    const dress = rig.engine["trafficDress"];
+    const standing = rig.cars().flatMap((car, index) => (dress.wornBy(car) === null ? [] : [index]));
+    expect(standing.length, "control: cars the city's traffic stood in a paint").toBeGreaterThan(0);
+    for (const index of standing) expect(carPaint(index), `the number of car ${index}'s paint`).toBeGreaterThan(0);
+
+    const parked = nearestEmptyCar();
+    const car = rig.cars()[parked]!;
+    const drawn = () => car.lookMeshes().bodyPaint.color.getHex();
+    const stood = dress.wornBy(car);
+    for (const colour of [...RESIDENT_CAR_COLOURS, AMBULANCE_COLOUR, ...SERVICE_COLOURS]) {
+      dress.stand(car, colour);
+      const told = carPaint(parked);
+      hearCarPaint(parked, 0);
+      expect(drawn(), "told of its own paint").toBe(car.paint.body);
+      hearCarPaint(parked, told);
+      expect(drawn(), `told of paint ${colour.toString(16)}`).toBe(colour);
+    }
+    dress.stand(car, stood);
   });
 
   it("when this machine is a guest's, which has no traffic, then a car standing in its kerb space has nobody at its wheel exactly while the host says so and no player is", () => {

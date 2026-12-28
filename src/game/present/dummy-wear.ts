@@ -145,7 +145,7 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   const shells: Shell[] = [{ ...onHead(build | CAPPED, [...roundTop, ...crown], (1 - DOME[0][0]) * crownRise), print: emblem }, peak];
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
-  else shells.push(...ears(head, build));
+  else shells.push(...ears(head, build & ~BUILD.GIRL)); // Her hair lies over hers.
   shells.push(...shades(fit, head, at(EYES_AT), build | SHADES));
   const lip = at(LIP_AT) + MOUSTACHE_RISE;
   shells.push(box(0, lip, surfaceZ(fit, 0, lip) - MOUSTACHE_SINK, MOUSTACHE_SIZE, MUSTACHE, build | WHISKERS, HEAD));

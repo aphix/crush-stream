@@ -1222,6 +1222,8 @@ export abstract class CarCore {
     this.hullHelper = new THREE.LineSegments(geo, mat);
     this.hullHelper.renderOrder = 4;
     this.hullHelper.visible = false;
+    // A ray meets hidden objects too, and lines from a metre off: a shot at a window would end on this box.
+    this.hullHelper.raycast = () => {};
     this.group.add(this.hullHelper);
   }
 

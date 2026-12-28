@@ -13,6 +13,11 @@ export class TrafficDress<Car extends object> {
     this.paint = paint;
   }
 
+  /** The paint `car` was last stood in, null for its own. */
+  wornBy(car: Car): number | null {
+    return this.worn.get(car) ?? null;
+  }
+
   stand(car: Car, colour: number | null): void {
     const worn = this.worn.get(car);
     if (worn === undefined || (worn !== null && colour === null)) this.dress(car);

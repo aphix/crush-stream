@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CASE_KIND, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
-import { bustedResidents, harness, runFor, type Harness } from "./crime-fixture.test-util.ts";
+import { bustedResidents, harness, runFor, runUntil, type Harness } from "./crime-fixture.test-util.ts";
 import { WILL } from "./suspect-will.ts";
 
 const FIRST_FIGHTER = 0;
@@ -41,6 +41,18 @@ describe("a fight brings a cop who ends it", () => {
     expect(strikes[0]!.car, "by a cop, not a car").toBe(-1);
     expect(run.scene.stats.takedowns).toBe(1);
     expect(run.resisteds.map((word) => word.resident).join(), "the host's word that he fought the cop").toBe(String(SECOND_FIGHTER));
+  });
+
+  // mutation: sed -i 's/ || table.isHeld(resident) || / || /' src/game/ai/openworld-crime/foot-law.ts
+  it("opens no second case on the arrested one when word of his fight with the cop makes him wanted for longer, before word of the arrest is through", () => {
+    const run = fightRun(WILL.givesUp, WILL.fights);
+    runUntil(run, 25, () => run.busts.some((bust) => bust.resident === SECOND_FIGHTER));
+    const { cases } = run.scene.stats;
+    // Wanted till another tick than for the fight they have dealt with.
+    run.offences.commitCrime(SECOND_FIGHTER);
+    runFor(run, 5);
+    expect(run.scene.stats.cases - cases, "cases since").toBe(0);
+    expect(run.scene.foot.table.subjectOf[SECOND_FIGHTER], "his place in a case").toBe(-1);
   });
 
   // mutation: sed -i 's/if (will === WILL.runs \&\& slot === instigator)/if (will === WILL.runs)/' src/game/ai/openworld-crime/fight-rules.ts

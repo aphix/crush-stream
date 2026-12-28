@@ -136,7 +136,7 @@ describe("given the thoughts on and one person out", () => {
     rig.view.show(false, false);
     rig.view.show(false, true);
     rig.watchASecond();
-    expect(rig.view.society!.needle!.totals, "the totals").toMatch(/^thoughts: 1 asked · 1 taken, [01] unlike the rules · ideas: 0 asked, 0 agreed, 0 taken, 0 refused · median /);
+    expect(rig.view.society!.needle!.totals, "the totals").toMatch(/^thoughts: 1 asked · 1 taken, [01] unlike the rules · ideas: 0 asked, 0 agreed, 0 taken · median /);
   });
 
   it("when a guest's own copy of the society is read at the host's second, then it says what the host's says", () => {

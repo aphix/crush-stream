@@ -39,4 +39,5 @@ export function readCarPose(car: DeformableCar, f: CarFrame): void {
   f.marked = carriesWreck(car);
   f.wreck = false;
   f.empty = false;
+  f.paint = 0;
 }

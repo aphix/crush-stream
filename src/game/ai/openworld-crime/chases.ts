@@ -132,10 +132,13 @@ export class Chases {
       this.ladder.tick(rung, there && this.isSeen(), dt);
       if (there) this.addQuarry(rung);
       if (player.body.present) this.goOnFoot(actor, seconds);
-      else {
+      else if (there) {
         this.leftAt[actor] = -1;
-        if (there) this.sendCars(rung, seconds, asks);
-        this.keepCar(rung, seconds);
+        this.sendCars(rung, seconds, asks);
+      } else {
+        // Thrown out or getting out: neither at a wheel nor on his feet yet, and the cars stay on the one he left.
+        if (this.leftAt[actor]! < 0) this.leftAt[actor] = seconds;
+        if (seconds - this.leftAt[actor]! > STEP_OUT_SECONDS) this.keepCar(rung, seconds);
       }
     } else this.keepCar(rung, seconds);
     const step = this.ladder.step[rung]!;

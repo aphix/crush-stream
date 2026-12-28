@@ -28,7 +28,7 @@ export type DriverLook = {
   who?: number;
   skin?: number;
   marks?: number;
-  /** Her age in whole years, which her size follows (`statureOf`); by default a grown-up's size. */
+  /** Her age in whole years, which her size follows (`statureOf`; by default a grown-up's), and with the marks whether she has the plain body and clothes of whoever is under age (`isUnderAge`). */
   age?: number;
 };
 
@@ -56,10 +56,12 @@ export const SHIRTS: readonly number[] = [
   0xb08ed6,
 ];
 
+/** Hair that has gone grey. */
+export const GREY_HAIRS: readonly number[] = [0x9a9a9a, 0xcfcfcf];
 /** Natural hair (black to blond and grey, with ginger and auburn) and the odd dyed one (blue, pink): 2 of 18. */
 export const HAIRS: readonly number[] = [
-  0x18120f, 0x18120f, 0x2a1d15, 0x2a1d15, 0x3a2618, 0x3a2618, 0x5a3a22, 0x5a3a22, 0x7a4a2a, 0x8a3a20, 0xb5532a, 0xd2b062, 0xa88a50, 0xe3d4a0, 0x9a9a9a,
-  0xcfcfcf, 0x2d6cdf, 0xff6fa8,
+  0x18120f, 0x18120f, 0x2a1d15, 0x2a1d15, 0x3a2618, 0x3a2618, 0x5a3a22, 0x5a3a22, 0x7a4a2a, 0x8a3a20, 0xb5532a, 0xd2b062, 0xa88a50, 0xe3d4a0, ...GREY_HAIRS,
+  0x2d6cdf, 0xff6fa8,
 ];
 
 /** The faces a drawn man may have: the reference's men without glasses. */

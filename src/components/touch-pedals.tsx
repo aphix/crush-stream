@@ -116,9 +116,9 @@ function BoostHold({ engine, bail }: Pick<HudProps, "engine"> & { bail: boolean 
 
 /**
  * Out of the car, or back in once out: a tap, drawn only where the keyboard's Enter would act (`OnFootDirector.hud`). A refused tap's reason (the desktop prompt's
- * words) stands beside it, toward the screen's middle and over its upper half, clear of the disc, Easy's Auto gas light and the strip.
+ * words) stands beside it, and beside Jump once out, toward the screen's middle, clear of the disc, Easy's Auto gas light and the strip. `className` is each button's size, `room` the whole column's place.
  */
-function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; tether?: ReactNode }) {
+function OnFootTap({ engine, foot, mirror, className, room, tether = null }: Pick<HudProps, "engine"> & { foot: FootHud | null; mirror: boolean; className: string; room?: string | false; tether?: ReactNode }) {
   if (foot === null) return null;
   const door = foot.out ? foot.door : null;
   const label = door !== null ? `${door.text} (tap)` : foot.out ? "Get back in the car (tap)" : "Get out and walk (tap)";
@@ -126,12 +126,7 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
   const fire = thing?.use ?? "Fire";
   const beside = cn("pointer-events-none absolute top-0 flex gap-2", mirror ? "left-full ml-2" : "right-full mr-2");
   return (
-    <div className="flex flex-col items-center gap-2">
-      {foot.out ? (
-        <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
-          <ArrowUpFromLine />
-        </PadButton>
-      ) : null}
+    <div className={cn("flex flex-col items-center gap-2", room)}>
       {foot.arms !== null ? (
         <div className="relative">
           <PadButton engine={engine} button={FOOT_TOUCH.fire} name="fire" label={fire === "Fire" ? "Fire (hold)" : `${fire} (tap), throw (hold)`} caption={fire} showCaption className={className}>
@@ -163,7 +158,19 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
         </div>
       ) : null}
       <div className="relative">
-        {arms === null ? <div className={beside}>{tether}</div> : null}
+        {/* The jump stands beside, not on top: with a fifth button the column ran into the top strip on a phone 360 px high. */}
+        <div className={cn(beside, "items-center", mirror && "flex-row-reverse")}>
+          {/* On a phone narrower than 400 px it wraps sooner: beyond Jump there is no more room. */}
+          <p role="status" data-onfoot-refusal className={cn("w-max max-w-[min(10rem,calc(100vw-15rem))] rounded-md bg-surface/85 px-2 py-1 text-xs leading-tight text-fg", foot.refusal === null && "sr-only")}>
+            {foot.refusal}
+          </p>
+          {arms === null ? tether : null}
+          {foot.out ? (
+            <PadButton engine={engine} button={FOOT_TOUCH.jump} name="jump" label="Jump, vault or climb (tap)" caption="Jump" showCaption className={className}>
+              <ArrowUpFromLine />
+            </PadButton>
+          ) : null}
+        </div>
         <Button
           variant="ghost"
           aria-label={label}
@@ -180,9 +187,6 @@ function OnFootTap({ engine, foot, mirror, className, tether = null }: Pick<HudP
           {foot.out ? <Car /> : <DoorOpen />}
           <span className="font-display text-[10px] font-semibold uppercase leading-none tracking-wider">{door !== null ? door.verb : foot.out ? "In" : "Out"}</span>
         </Button>
-        <p role="status" data-onfoot-refusal className={cn("pointer-events-none absolute bottom-1/2 w-max max-w-40 rounded-md bg-surface/85 px-2 py-1 text-xs leading-tight text-fg", mirror ? "left-full ml-2" : "right-full mr-2", foot.refusal === null && "sr-only")}>
-          {foot.refusal}
-        </p>
       </div>
     </div>
   );
@@ -279,7 +283,7 @@ export function TouchPedals({ engine, layout, canDrive, driving, mirror, bail, d
         </div>
       ) : null}
       {canDrive && layout.right === "brake" ? <BrakeAndBoost engine={engine} bail={bail} gasOn={gasOn} foot={foot} mirror={mirror} tether={tether} onBrake={(down) => onThumb(0, down ? 1 : 0)} onArm={onArm} /> : null}
-      {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={cn(discButton, dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT))} tether={tether} /> : null}
+      {disc ? <OnFootTap engine={engine} foot={foot} mirror={mirror} className={discButton} room={dial && (mirror ? DIAL_ROOM_LEFT : DIAL_ROOM_RIGHT)} tether={tether} /> : null}
       <div className={cn("flex items-end gap-2", mirror && "flex-row-reverse", SIZE.slot, footAlone && "phone-landscape:min-h-0", !disc && "phone-landscape:hidden")}>
         {driving && disc ? <DiscButtons engine={engine} bail={bail} /> : null}
         {!driving && disc && foot?.out === true ? (

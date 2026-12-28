@@ -217,6 +217,9 @@ function longRadius(under: number, k: number, y: number, head: Head, capped: boo
   return shown + (under * OPEN_SINK_SHARE - shown) * openness;
 }
 
+/** Who wears the long hair: a girl on the plain body, whose head is 1 cm wider, has it over the whole skull too. */
+const LONG_HAIRED = BUILD.WOMAN | BUILD.GIRL;
+
 /** Her long wavy hair: a crown bare and one under a cap, each down to `JOIN_AT` of her head's height, then the fall to her shoulders. */
 function longHair(fit: Fit, head: Head): Shell[] {
   const join = head.chin + JOIN_AT * (head.top - head.chin);
@@ -231,15 +234,15 @@ function longHair(fit: Fit, head: Head): Shell[] {
     return { ...body, skinned: "hair", coarseSides: STREET_SIDES, rings: body.rings.map((ring): Ring => [ring[0], 1, 1, ring[3], ROLE.LOCKS, 1, ring[6]!.map((under, k) => longRadius(under, k, ring[0], head, capped)), ring[7]]) };
   };
   return [
-    domed(shell(crownYs, BUILD.WOMAN | BARE, false), TOP_GAP + CROWN_THICK),
-    { ...shell(crownYs, BUILD.WOMAN | CAPPED, true), top: TOP_GAP + CAPPED_OUT },
-    { ...shell(fallYs, BUILD.WOMAN, false), bottom: END_POLE },
+    domed(shell(crownYs, LONG_HAIRED | BARE, false), TOP_GAP + CROWN_THICK),
+    { ...shell(crownYs, LONG_HAIRED | CAPPED, true), top: TOP_GAP + CAPPED_OUT },
+    { ...shell(fallYs, LONG_HAIRED, false), bottom: END_POLE },
   ];
 }
 
 /** The hair of `build` over its fitted `head`. */
 export function hairFor(build: number, fit: Fit, head: Head): Shell[] {
-  if (build === BUILD.MAN) return [shortHair(fit, head, SHORT_HAIR, BUILD.MAN | BARE)];
+  if ((build & BUILD.MAN) !== 0) return [shortHair(fit, head, SHORT_HAIR, BUILD.MAN | BARE)];
   if (build === BUILD.PORTLY) return [shortHair(fit, head, SWEPT_HAIR, BUILD.PORTLY | BARE)];
   return longHair(fit, head);
 }

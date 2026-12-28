@@ -2,7 +2,7 @@ import { shiftStartOf } from "./society-hours.ts";
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { noteEvent } from "./civilian-body.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CRIME_KIND, FIGHT_WANTED_TICKS, FLAG, HISTORY_FIELD, HISTORY_FIELDS, JAIL_TICKS, LOG_LINES, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
+import { CRIME_KIND, FIGHT_WANTED_TICKS, FLAG, HISTORY_FIELD, HISTORY_FIELDS, JAIL_TICKS, LOG_LINES, NEVER_TICK, NO_CELL, NO_PLACE, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { EVENT_CODE } from "./civilian-names.ts";
 import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
@@ -14,6 +14,11 @@ import { setWork } from "./society.ts";
 const HOLD_DAYS: Readonly<Record<keyof typeof CRIME_KIND, number>> = { none: 0, theft: 0, gambling: 0, breakIn: 1, mugging: 3 };
 /** The same by `CRIME_KIND`'s codes. */
 const HOLD_DAYS_OF = (Object.keys(CRIME_KIND) as (keyof typeof CRIME_KIND)[]).map((kind) => HOLD_DAYS[kind]);
+/** What somebody is arrested for, in words after "for": what she did, and where that was no crime, that she ran. */
+const CRIME_WORDS: Readonly<Record<keyof typeof CRIME_KIND, string>> = { none: "running from the police", theft: "stealing from a shop", gambling: "illegal gambling", breakIn: "breaking into a car", mugging: "a mugging" };
+/** The same by `CRIME_KIND`'s codes, then the two that are none. */
+const OFFENCES: readonly string[] = [...(Object.keys(CRIME_KIND) as (keyof typeof CRIME_KIND)[]).map((kind) => CRIME_WORDS[kind]), "a fight in the street", "a fight with the police"];
+const FIGHT = Object.keys(CRIME_KIND).length;
 const HOLD_DAYS_MOST = 7;
 /** Running from the police, or fighting them, just before. */
 const RAN_DAYS = 1;
@@ -57,13 +62,26 @@ export function freeCell(state: CityState, tick: number): number {
 }
 
 /** Whether `resident`'s log has a line of `code` from tick `since` on. */
-function hasLogged(state: CityState, resident: number, code: number, since: number): boolean {
+export function hasLogged(state: CityState, resident: number, code: number, since: number): boolean {
   const history = resident * RESIDENT_INT_STRIDE + RESIDENT_INT.history;
   for (let line = 0; line < LOG_LINES; line++) {
     const at = history + line * HISTORY_FIELDS;
     if (state.ints[at + HISTORY_FIELD.code] === code && state.ints[at + HISTORY_FIELD.tick]! >= since) return true;
   }
   return false;
+}
+
+/** What the police have on `resident` until her arrest is through, for `offenceText`. */
+export function offenceOf(state: CityState, resident: number): number {
+  const kind = intAt(state, resident, RESIDENT_INT.crimeKind);
+  if (kind !== CRIME_KIND.none) return kind;
+  if (intAt(state, resident, RESIDENT_INT.fightTick) !== NEVER_TICK) return FIGHT;
+  return hasLogged(state, resident, EVENT_CODE.foughtPolice, 0) ? FIGHT + 1 : CRIME_KIND.none;
+}
+
+/** Offence `offence` (`offenceOf`) in words; a guest's life logs are a peer's word, so a number that is none too. */
+export function offenceText(offence: number): string {
+  return OFFENCES[offence] ?? OFFENCES[CRIME_KIND.none]!;
 }
 
 /** How long (ticks) `resident`, taken in at tick `struck` for a crime of `kind` (`CRIME_KIND`; none: a fight, or running), is held: by what she did and how often she was held before. A named resident for some hours only, and so is whoever has small children nobody else can take. */

@@ -15,7 +15,7 @@ import type { ActorPlace } from "./engine-openworld-law.ts";
 
 /** What two hands can lift: what the prompt calls it, and what it is in them; it leaves a throw a third or more past what its mass takes to knock a standing man down (`knocksDown`). A bench and a bike rack are too much for one man. */
 const LOADS = new Map<PrefabId, { text: string; id: number }>([
-  [PREFAB.litterBin, { text: "Pick up the bin", id: HELD.litterBin }],
+  [PREFAB.litterBin, { text: "Pick up the trash can", id: HELD.litterBin }],
   [PREFAB.newsBox, { text: "Pick up the news box", id: HELD.newsBox }],
 ]);
 /** Thrown, it also goes up this fast (m/s). Tuned by feel. */

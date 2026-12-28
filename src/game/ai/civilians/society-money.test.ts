@@ -61,16 +61,16 @@ describe("given somebody who lives on her own", () => {
     expect(intAt(flat.state, flat.one, RESIDENT_INT.purse), "left of three rents").toBe(RENT);
   });
 
-  // mutation: sed -i 's/^const DAYS_ALLOWED = 3;/const DAYS_ALLOWED = 30;/' src/game/ai/civilians/society-money.ts
-  it("when she has nothing and it is due, then she is warned that morning, lives there three days more, and on the next has no home", () => {
+  // mutation: sed -i 's/^const DAYS_ALLOWED = 2;/const DAYS_ALLOWED = 30;/' src/game/ai/civilians/society-money.ts
+  it("when she has nothing and it is due, then she is warned that morning, lives there two days more, and on the next has no home", () => {
     const flat = tenant(0);
     const without: boolean[] = [];
-    for (let later = 0; later < 4; later++) {
+    for (let later = 0; later < 3; later++) {
       morning(flat, later);
       if (later === 0) expect(historyLines(flat.state, flat.one)[0], "her newest line the first morning").toContain("could not pay the rent");
       without.push(isHomeless(flat.state, flat.one));
     }
-    expect(without.join(), "without a home on each morning").toBe("false,false,false,true");
+    expect(without.join(), "without a home on each morning").toBe("false,false,true");
     expect(historyLines(flat.state, flat.one)[0], "her newest line").toContain("is out on the street");
   });
 
@@ -295,7 +295,7 @@ describe("given a clerk held by the police at midnight", () => {
       put(state, who, { [RESIDENT_INT.purse]: 0 });
       payDay(state, who, 40, tick);
     }
-    expect([clerk, boss].map((who) => intAt(state, who, RESIDENT_INT.purse)).join(), "coins of the one held and of her boss").toBe("0,3");
+    expect([clerk, boss].map((who) => intAt(state, who, RESIDENT_INT.purse)).join(), "coins of the one held and of her boss").toBe("0,2");
   });
 });
 

@@ -125,8 +125,9 @@ carries the peer's own meter (a sixth byte), so every browser shows any viewed c
 89: whoever is hired where she sits as a customer stays one until she leaves (`isStaffIn`); until 88 she was drawn at no place at all from the tick she got the job, and could stop the ragdolls' world. A peer on 88 would compute another city from the same log. No clip records the crowd, so `REPLAY_VERSION` stays.
 90: the living city. A resident's row has the traits, body, drink, stress, group and act fields of `RESIDENT_INT` and `RESIDENT_FLOAT`; `EVENT_KIND`, `PURPOSE`, `ACTIVITY` and the life log's codes have more entries, and walk codes start after them; the host tells of the bus, the rubbish truck, litter and a street's fooling; what a hand holds is one word for residents and players (`packArms`), and `DOING` has a leap and a climb. A seat's answer says that a driver locks, holds on or stops (`SEATS_NOTICE`). Who joins gets the host's city as it stands (`MSG.city`), not only the log of its events. Every peer lives the society through itself, so an 89 would see other people doing other things.
 91: who is under arrest, who has no home, and who lives over the shops. A resident's row has four columns more (`purse`, `cell`, `holds`, `rentMissed`), and purposes, crimes, venues, groups and the life log's codes have more entries, so walk codes start later; the places over the shops, the studio, the club, the card room, the red lamp house and the shelter stand in the city, and the same seed begins another one. `cell` says which cell of the police station she is held in, a player's record that he is held in one (`DOING.cell`, with its number), and the crews' records have a fourth figure, the officer who lets him out. A patrol car that has crashed with an arrested one in it is told (`EVENT_KIND.arrestWreck`), and so is who climbed out of it and ran (`brokeOut`); a player asks for that with `ACT.getOut`, whose seat is none of the table's. The police station has a room of its own, and a rowhome its back door only where nothing is built against it, with steps down into the yard, so walls and floors stand elsewhere. A peer on 90 would read the rows shifted by a column, refuse the record of a held player and meet a wall where the door is.
+92: somebody on the run whom the police see go in at her own front door goes through the house and comes out at its back door (`INDOORS.through`). Every peer runs the chase through itself, so a 91 would see her run on down the street instead. Wages and the days a rent may be late are lower (`WAGE`, `DAYS_ALLOWED`): a 91 would leave people in flats they have lost. A snapshot car's record carries the number of the paint the host's traffic stood it in (a byte after the body byte); until 92 a guest saw a resident's car in the pool car's own paint.
 */
-export const NET_VERSION = 91;
+export const NET_VERSION = 92;
 
 /** m/s per wire step of a car's wheelspin: 255 steps reach 63.75 m/s, past every class's unboosted top (muscle 59.7 m/s); a spin beyond reads as the max, where the dial is on the redline anyway. */
 const SPIN_STEP = 0.25;
@@ -198,6 +199,8 @@ export interface CarFrame {
   driverOut: number;
   /** Nobody is in the car and a player may take it, as the host's open world knows it (`NetGame.carEmpty`); false everywhere else and in a highlight's keyframe. */
   empty: boolean;
+  /** The paint the host's traffic stood the car in, by number (`NetGame.carPaint`); 0 for its own, everywhere else and in a highlight's keyframe. */
+  paint: number;
   /** Index into `CAR_STYLE_IDS` / `VEHICLE_CLASS_IDS`: the body the client must build for this car. */
   style: number;
   cls: number;
@@ -252,6 +255,7 @@ export function makeCarFrame(L: NetLayout): CarFrame {
     sirens: false,
     driverOut: 0,
     empty: false,
+    paint: 0,
     style: 0,
     cls: 0,
     meter: -1,
@@ -420,10 +424,10 @@ export class Reader {
   }
 }
 
-/** Most bytes `writeSnapshot` writes for `n` cars: each with a wreck section, every part (a flag byte and 3 hinge values of 2 bytes: 7) and wheel (20) loose, and a full stroke list. */
+/** Most bytes `writeSnapshot` writes for `n` cars: each a 31-byte pose with a wreck section, every part (a flag byte and 3 hinge values of 2 bytes: 7) and wheel (20) loose, and a full stroke list. */
 export function snapshotMaxBytes(n: number, L: NetLayout): number {
   const wreck = L.masses * 12 + L.clusters * 18 + L.sensors * 2 + IMPACT * 2 + 13 + FACES * 4 + L.parts * 7 + 4 + L.wheels * 20 + 1 + SCRAPE_MAX * STROKE_BYTES;
-  return 17 + n * (30 + wreck);
+  return 17 + n * (31 + wreck);
 }
 
 /** A car's doubles staged for `f32s`/`q16s` (see `Writer.q16s`). */
@@ -516,6 +520,7 @@ export function writeSnapshot(w: Writer, s: Snapshot, L: NetLayout): void {
     const f = s.cars[i]!;
     w.u8((f.crashed ? 1 : 0) | (f.wreck ? 2 : 0) | (f.vaporized ? 4 : 0) | (f.falling ? 8 : 0) | (f.sirens ? 16 : 0) | ((f.driverOut & 3) << 5) | (f.marked ? 128 : 0));
     w.u8((f.style & 15) | ((f.cls & 7) << 4) | (f.empty ? 128 : 0));
+    w.u8(f.paint);
     w.u8(f.meter < 0 ? METER_NONE : Math.round(Math.min(1, f.meter) * METER_FULL));
     w.u8(Math.min(255, Math.round(f.spin / SPIN_STEP)));
     const p = STAGE;
@@ -566,6 +571,7 @@ export function readSnapshot(r: Reader, s: Snapshot, L: NetLayout): void {
     f.style = body & 15;
     f.cls = (body >> 4) & 7;
     f.empty = (body & 128) !== 0;
+    f.paint = r.u8();
     const meter = r.u8();
     f.meter = meter === METER_NONE ? -1 : meter / METER_FULL;
     f.spin = r.u8() * SPIN_STEP;

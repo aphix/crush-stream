@@ -51,6 +51,8 @@ export type LevelHud = { label: string; level: number };
 
 /** One person's whole mind, as the debug panel shows it: the rules' side, and Needle's beside it. */
 export type MindHud = {
+  /** Whose mind it is. */
+  id: number;
   title: string;
   levels: LevelHud[];
   facts: { label: string; text: string }[];
@@ -70,7 +72,7 @@ const NEED_WORDS: Readonly<Record<keyof typeof NEEDS, string>> = { rest: "Tired"
 // The cast holds: Object.keys lists exactly the table's keys.
 export const NEED_LABELS: readonly string[] = (Object.keys(NEEDS) as (keyof typeof NEEDS)[]).map((need) => NEED_WORDS[need]);
 
-const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a plaster cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
+const MARK_WORDS: Readonly<Record<keyof typeof MARK, string>> = { blackEye: "a black eye", bandage: "a bandage", plaster: "a cast", mourning: "in mourning", expecting: "expecting a baby", paint: "paint on the clothes" };
 
 /** People this far (m) from her count as near. */
 const NEAR_M = 30;
@@ -125,7 +127,7 @@ function doingText(subject: Subject): string {
   const said = activityLine(poses.activity[resident]!);
   if (said !== null) return said;
   if (tick >= intAt(state, resident, RESIDENT_INT.driveLeaveTick) && tick < intAt(state, resident, RESIDENT_INT.driveParkTick)) return "driving";
-  return poses.speed[resident]! > 0 ? "walking" : "standing about";
+  return poses.speed[resident]! > 0 ? "walking" : "standing around";
 }
 
 export function headOf(subject: Subject, thought: ThoughtNow | null): HeadHud {
@@ -197,7 +199,7 @@ function tiesNear({ state, poses, resident }: Subject, ties: readonly Tie[]): st
     if (other === resident || poses.shown[other] === 0 || intAt(state, other, RESIDENT_INT.species) !== SPECIES.person) continue;
     if ((poses.x[other]! - poses.x[resident]!) ** 2 + (poses.z[other]! - poses.z[resident]!) ** 2 > NEAR_M * NEAR_M) continue;
     const tie = ties.find((candidate) => candidate.holds(state, resident, other));
-    if (tie !== undefined) near.push(`${residentFirstName(state, other)} (${tie.word})`);
+    if (tie !== undefined) near.push(`${residentNameText(state, other)} (${tie.word})`);
   }
   return near.length === 0 ? "nobody" : near.join(", ");
 }
@@ -256,7 +258,7 @@ function verdictOf({ state, resident, tick: now }: Subject, options: readonly We
   if (isSentHome && (intAt(state, resident, RESIDENT_INT.charge) !== NO_PLACE || ageOf(state, resident, dayOf(now, state.startHour)) < ALONE_AGE)) return "The small child is taken home";
   if (isSentHome && areChildrenAlone(state, intAt(state, resident, RESIDENT_INT.home), now, resident)) return "Small children are alone at home";
   // Whoever drives the same way takes her along (`offerSeats`, `shareTheWay`): she weighed nothing.
-  if (intAt(state, resident, RESIDENT_INT.carOwner) !== NO_PLACE && carSeatOf(state, resident) !== SEAT_DRIVER) return "Got a lift: somebody was driving the same way";
+  if (intAt(state, resident, RESIDENT_INT.carOwner) !== NO_PLACE && carSeatOf(state, resident) !== SEAT_DRIVER) return "Got a ride: somebody was driving the same way";
   if (isSentHome && options.length > 0) {
     const best = options[0]!;
     const from = intAt(state, resident, RESIDENT_INT.fromPlace);
@@ -281,6 +283,7 @@ export function mindOf(subject: Subject, options: readonly WeighedOption[], need
   const purpose = purposeNow(state, resident);
   const taken = options.findIndex((option) => option.purpose === purpose && option.place === place);
   return {
+    id: resident,
     title: `${residentNameText(state, resident)}, ${ageOf(state, resident, dayOf(tick, state.startHour))}`,
     levels: LEVELS.map(({ label, read }) => ({ label, level: Math.round(read(subject) * 100) / 100 })),
     facts: FACTS.flatMap(({ label, read }) => {

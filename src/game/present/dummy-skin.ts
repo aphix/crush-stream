@@ -156,7 +156,7 @@ function buildDummy(): { geometry: THREE.BufferGeometry; coarseWear: number[] } 
   const index = Array.from(bodyIndex());
   const { bones, roleKind, print } = paintBody(man);
   const wear: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
-  for (const [build, fit] of [[BUILD.MAN, man], [BUILD.WOMAN, woman], [BUILD.PORTLY, portly]] as const) {
+  for (const [build, fit] of [[BUILD.MAN | BUILD.GIRL, man], [BUILD.WOMAN, woman], [BUILD.PORTLY, portly]] as const) {
     for (const shell of wearFor(build, fit)) {
       const first = wear.position.length / 3;
       loft(shell, wear);

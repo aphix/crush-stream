@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildFixtureMap } from "../civilians/civilian-graph.test-util.ts";
 import { newCrowd } from "../civilians/civilian-crowd.test-util.ts";
-import { CRIME_KIND, DECISION_HZ, EVENT_KIND, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, EVENT_KIND, FLAG, NEVER_TICK, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, WITNESS_RADIUS } from "../civilians/civilian-constants.ts";
 import { queueEvents } from "../civilians/civilian-events.ts";
+import { ADULT_AGE } from "../civilians/civilian-ages.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
 import { StateOffenceSource } from "./state-offence-source.ts";
 
@@ -62,6 +63,31 @@ describe("the law reads a witness's call off the society's rows", () => {
   it("says none for a resident with no offence", () => {
     const { source } = robbery();
     expect(source.reportDoneTick(NEAR_CALLER)).toBe(NEVER_TICK);
+  });
+});
+
+describe("given people of every age", () => {
+  it("when the law asks who may be stopped, then it is told so from 18 on, and not of a baby or a teenager", () => {
+    const { crowd, ints, source } = robbery();
+    // The fixture's resident 0 is a named one.
+    setInt(ints, CRIMINAL, RESIDENT_INT.flags, 0);
+    const grownUp = [0, 5, ADULT_AGE - 1, ADULT_AGE, 80].filter((age) => {
+      crowd.poses.age[CRIMINAL] = age;
+      return source.mayBeStopped(CRIMINAL);
+    });
+    expect(grownUp.join(), "ages the law may stop").toBe(`${ADULT_AGE},80`);
+  });
+
+  // mutation: sed -i 's/ \&\& (this.int(resident, RESIDENT_INT.flags) \& FLAG.cast) === 0;/;/' src/game/ai/openworld-crime/state-offence-source.ts
+  it("when the law asks of a named resident, whose walk the city never holds, or of a cat of twenty, then neither may be stopped", () => {
+    const { crowd, ints, source } = robbery();
+    crowd.poses.age[CRIMINAL] = 20;
+    setInt(ints, CRIMINAL, RESIDENT_INT.flags, FLAG.cast);
+    expect(source.mayBeStopped(CRIMINAL), "a named resident").toBe(false);
+    setInt(ints, CRIMINAL, RESIDENT_INT.flags, 0);
+    expect(source.mayBeStopped(CRIMINAL), "control: a person of that age").toBe(true);
+    setInt(ints, CRIMINAL, RESIDENT_INT.species, SPECIES.cat);
+    expect(source.mayBeStopped(CRIMINAL), "a cat").toBe(false);
   });
 });
 

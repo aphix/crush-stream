@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CASE_PHASE } from "./case-table.ts";
-import { harness, runFor, type HarnessOptions } from "./crime-fixture.test-util.ts";
+import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { CASE_KIND, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
+import { BUST_REACH, JAYWALK_STOP_SECONDS } from "./crime-constants.ts";
+import { footX, harness, runFor, runUntil, type HarnessOptions } from "./crime-fixture.test-util.ts";
+import { WILL } from "./suspect-will.ts";
 
 const WALKER = 2;
 const CRIMINAL = 1;
@@ -17,14 +20,44 @@ function crossingRun(x: number, against: boolean, options: HarnessOptions = {}) 
 }
 
 describe("a walker crossing against the signal", () => {
-  it("is stopped by the cop who sees it and taken off the street, and the host raises the jaywalk arrest, not a bust", () => {
+  it("is stopped by the cop who sees it for a word where she stands, face to face with him, never cuffed and never off the street, and not again for the same crossing", () => {
     const run = crossingRun(ON_CROSSING_X, true);
-    runFor(run, 15);
-    expect(run.jaywalks.map((arrest) => arrest.resident).join(","), "the jaywalker").toBe(String(WALKER));
-    expect(run.busts, "no bust").toHaveLength(0);
+    const { table, cops } = run.scene.foot;
+    runUntil(run, 15, () => run.jaywalks.length > 0);
+    const { seconds } = run.jaywalks[0]!;
+    runFor(run, 6);
+    expect(table.mode[0], "she stands with him and talks").toBe(SUBJECT_MODE.arguing);
+    expect(Math.abs(footX(run, table.copAt(0, 0)) - ON_CROSSING_X), "metres from her to the cop").toBeLessThan(BUST_REACH);
+    expect(run.poses.shown[WALKER], "drawn there").toBe(1);
+    expect(run.poses.activity[WALKER], "what she does").toBe(ACTIVITY.talk);
+    expect(run.scene.foot.dealsWith(table.copAt(0, 0))?.subject, "whom his panel names").toBe(WALKER);
+    runUntil(run, 15, () => table.phase[0] === CASE_PHASE.free);
+    expect(run.now - seconds, "seconds it took").toBeCloseTo(JAYWALK_STOP_SECONDS, 0);
+    expect(cops.caseOf[0], "he is back on his beat").toBe(-1);
+    runFor(run, 20);
+    expect(run.jaywalks.map((stop) => stop.resident).join(","), "who was stopped, once").toBe(String(WALKER));
     expect(run.scene.stats.jaywalkers).toBe(1);
-    expect(run.poses.shown[WALKER], "off the street until their next walk").toBe(0);
-    expect(run.scene.foot.table.phase[0], "the case is closed").toBe(CASE_PHASE.free);
+    expect(run.busts, "arrests").toHaveLength(0);
+  });
+
+  // mutation: sed -i 's/    if (this.table.kind\[caseIndex\] === CASE_KIND.jaywalk) this.wantForMore(caseIndex);//' src/game/ai/openworld-crime/suspects.ts
+  it("is arrested for it when she fights the cop, not told off", () => {
+    const run = crossingRun(ON_CROSSING_X, true);
+    run.offences.wills[WALKER] = WILL.fights;
+    runUntil(run, 30, () => run.resisteds.length > 0);
+    expect(run.scene.foot.table.kind[0], "what the police are after her for").toBe(CASE_KIND.crime);
+    runUntil(run, 30, () => run.busts.length > 0 || run.rans.length > 0);
+    expect(run.resisteds.map((fight) => fight.resident).join(), "who fought him").toBe(String(WALKER));
+    expect(run.jaywalks, "words about the light").toHaveLength(0);
+    expect(run.busts.length + run.rans.length, "arrested, or away after putting him down").toBe(1);
+  });
+
+  it("is left alone when it is a child, whoever takes it over", () => {
+    const run = crossingRun(ON_CROSSING_X, true);
+    run.offences.young[WALKER] = 1;
+    runFor(run, 15);
+    expect(run.scene.stats.cases, "no case").toBe(0);
+    expect(run.jaywalks, "nobody taken off the street").toHaveLength(0);
   });
 
   it("is left alone when the signal is for them", () => {

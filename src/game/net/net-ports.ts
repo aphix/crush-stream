@@ -154,6 +154,10 @@ export interface NetGame {
   carEmpty(i: number): boolean;
   /** Client: what the host's newest snapshot says of car `i` (`carEmpty`). */
   hearCarEmpty(i: number, empty: boolean): void;
+  /** Host: the number of the paint its traffic stood car `i` in (`trafficPaintCode`), 0 for its own; each snapshot carries it. */
+  carPaint(i: number): number;
+  /** Client: what the host's newest snapshot says of car `i`'s paint (`carPaint`). */
+  hearCarPaint(i: number, paint: number): void;
   /** This browser's player's look: what its `MSG.look` carries. */
   playerLook(): LookData;
   /** Car `i` wears another player's look (`MSG.look`), or (null) its own paint and drawn driver again. */
