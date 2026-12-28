@@ -441,6 +441,7 @@ export const SIGN_SPOTS = {
   kerb: { about: "at the kerb" },
   // Tenants
   upper: { about: "in the middle window of the place's own floor" },
+  entrance: { about: "the street door itself, of a place in another's building" },
 } as const satisfies Readonly<Record<string, Row>>;
 
 export const SIGN_SPOT = codesOf(SIGN_SPOTS);
@@ -502,8 +503,8 @@ export const SIGNS = {
   blinds: { about: "somebody inside who does not want to be seen", words: "the blinds are down", spot: SIGN_SPOT.window, hours: 6, by: null, call: SIGN_CALL.none },
   tippedBin: { about: "what the cats and the dog left of a bin", words: "a bin knocked over", spot: SIGN_SPOT.kerb, hours: 6, by: null, call: SIGN_CALL.none },
   // Tenants
-  flatDoor: { about: "the street door of the flats over a shop", words: "a street door with bells", spot: SIGN_SPOT.door, hours: 0, by: null, call: SIGN_CALL.none },
-  steelDoor: { about: "a door that says nothing", words: "a steel door with a peephole", spot: SIGN_SPOT.door, hours: 0, by: null, call: SIGN_CALL.none },
+  flatDoor: { about: "the street door of the flats over a shop", words: "a street door with bells", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
+  steelDoor: { about: "a door that says nothing", words: "a steel door with a peephole", spot: SIGN_SPOT.entrance, hours: 0, by: null, call: SIGN_CALL.none },
   clubSign: { about: "the club's neon while it is open", words: "neon over a stair down, and a thud of bass", spot: SIGN_SPOT.line, hours: 0, by: [21, 4], call: SIGN_CALL.none },
   rope: { about: "the rope the club's queue stands along", words: "a rope for the queue", spot: SIGN_SPOT.front, hours: 0, by: [21, 4], call: SIGN_CALL.none },
   redLamp: { about: "a red lamp over a door", words: "a red lamp over the door", spot: SIGN_SPOT.line, hours: 0, by: [19, 3], call: SIGN_CALL.none },
