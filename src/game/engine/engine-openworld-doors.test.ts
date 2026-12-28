@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR } from "../ai/civilians/civilian-car-door.ts";
@@ -89,7 +90,7 @@ describe("given residents with cars parked at two doors' kerbs", () => {
       residentCarPose(spots, FIRST_DOOR.doorX, FIRST_DOOR.doorZ, OWNER, groundAt, car);
       return Math.sign((door.x - car.x) * detCos(car.yaw) - (door.z - car.z) * detSin(car.yaw));
     });
-    expect(sides, "x signs of the driver's seat, the one beside, the two behind").toEqual([DRIVER_SIDE, -DRIVER_SIDE, DRIVER_SIDE, -DRIVER_SIDE]);
+    expect(firstMismatch(sides, [DRIVER_SIDE, -DRIVER_SIDE, DRIVER_SIDE, -DRIVER_SIDE]), "x signs of the driver's seat, the one beside, the two behind").toBeUndefined();
   });
 
   it("when she gets in, then it is the car at the kerb it stood at before its trip; when she gets out, then the car at the kerb of the trip's end", () => {
