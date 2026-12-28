@@ -88,7 +88,7 @@ describe("given the packed layers of every facade style", () => {
   });
 });
 
-/** The triangles a block may take: street face 6 quads, three walls of 5, the slab 12 (a 4-layer style; a 3-layer one has fewer, a rowhome's cut round its back door too). */
+/** The triangles a block may take: street face 6 quads, three walls of 5, the slab 12 (a 4-layer style; a 3-layer one has fewer, and an open world style, which has no strip below the ground, stays within it with a rowhome's cut round its back door). */
 const BUILDING_TRIANGLES = 56;
 
 describe("given a building built in each facade style", () => {

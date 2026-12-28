@@ -34,11 +34,11 @@ const STREET_FACE = 1;
 /** A vertical band of a face: its height range (m), the layer it reads and the layer's v range over it. */
 type Band = { y0: number; y1: number; layer: number; v0: number; v1: number; relief: number };
 
-/** The bands of a face from the ground up: a strip below the ground, the shopfront (the street face), the storeys, the cornice. An open world style with an interior draws every face on the window table's bands, and its side faces in as many bays as they hold. */
+/** The bands of a face from the ground up: a strip below the ground, the shopfront (the street face), the storeys, the cornice. An open world style with an interior draws every face on the window table's bands, and its side faces in as many bays as they hold; its city stands on flat ground, so nothing of it is below. */
 function bands(style: FacadeStyle, street: boolean, table: ReturnType<typeof faceBands> | null): Band[] {
   const { cornice, floor, ground } = FACADE_LAYERS[style].metres;
   const relief = street ? 1 : SIDE_RELIEF;
-  if (table !== null) return [{ y0: -UNDER, y1: 0, layer: street ? LAYER.ground : LAYER.floor, v0: 0, v1: 0, relief }, ...table.bands.map((band): Band => ({ ...band, relief }))];
+  if (table !== null) return table.bands.map((band): Band => ({ ...band, relief }));
   const bottom = street ? ground : 0;
   const top = ROOFLINE - cornice;
   const storeys = Math.max(1, Math.round((top - bottom) / floor));
