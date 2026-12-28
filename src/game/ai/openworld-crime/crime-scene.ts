@@ -43,7 +43,7 @@ export interface CrimePorts extends LawPorts {
 }
 
 /** The pursuit strip's numbers: the cops and cars after him, the bust hold run so far, the step the chase is on (`CHASE_STEP`) and the seconds he must stay out of sight for it to come down one. */
-export type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
+type ChaseReading = { cops: number; hold: number; left: number; step?: number; hide?: number };
 /** Cops a guest's strip counts on each step: his machine has no patrol cars to count. */
 const COPS_HEARD = [0, 1, 2, 2, PATROL_SLOTS] as const;
 

@@ -295,7 +295,7 @@ is off with its doors locked. While it lasts the traffic drives in a `MANNER` (`
 notice byte's high half, and falls on his machine as it does on the host's. The traffic goes on driving a car players only ride in (`TrafficPorts.seated` is a player at the wheel, `ridden` one beside it).
 
 **Putting somebody out of a car** (`putOut(car, seat, how)`, `EVENT_KIND.outOfCar`): pulled, fled or fell. The event carries the spot and the walk node she makes for, so every machine and every joiner has her there from that second (`OutOfCars`), six seconds
-before her row says so (`applyOutOfCar`). A driver the rows do not name (a car of nobody's) becomes a grown-up who was at home and awake (`standIn`); one on duty is only a figure.
+before her row says so (`applyOutOfCar`). The driver of a car that only passes by is a resident too, named as the car sets out (`CarPeople.pick`): his nerve and his words are his own. One nobody had time for, or one on duty, is only a figure.
 
 ## Known gaps
 

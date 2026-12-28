@@ -297,7 +297,6 @@ export class OnFootDirector {
     const { seat } = this.host;
     if (!this.host.openWorld() || !this.host.available() || seat.mode !== "drive") return false;
     this.flow.thrownOut(seat.carIndex);
-    this.giveUpSeat();
     this.ride.dropOut();
     seat.esc();
     this.cam.unframe();
