@@ -86,10 +86,16 @@ export class TurnBack {
     this.streets = streets;
   }
 
-  /** Car `id` has a new way or none: it stands nowhere and turns nowhere. */
+  /** Car `id` was put somewhere, or sets off: it stands nowhere and turns nowhere. */
   forget(id: number): void {
-    this.phase[id] = PHASE.none;
+    this.newWay(id);
     this.stoodX[id] = Infinity;
+  }
+
+  /** Car `id` has a new way from where it is. How long it has stood there goes on counting unless it has turned back: one held before its light gets a new way at every green, and would never have had enough. */
+  newWay(id: number): void {
+    if (this.phase[id] === PHASE.done) this.stoodX[id] = Infinity;
+    this.phase[id] = PHASE.none;
     this.givenUp[id] = 0;
     this.askAt[id] = 0;
     this.followedAt[id] = -Infinity;

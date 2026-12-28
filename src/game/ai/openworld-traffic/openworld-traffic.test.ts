@@ -2355,6 +2355,24 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     expect(seen.clear, "metres between any two at their nearest").toBeGreaterThan(0.1);
   });
 
+  it("when a careful driver before the pair across both lanes is given a new way every 20 s, as one held before his light is at every green, then he turns back within two game hours all the same", () => {
+    const run = street([0, IN_LANE], [2, -IN_LANE]);
+    const { traffic, clock } = run;
+    const car = run.eastward(2);
+    traffic["driver"].back.temper[car.index] = 0;
+    const goals = traffic.parkingSpots.laneStart[junction * HEADING_COUNT + HEADING.east]!;
+    let given = 0;
+    let next = clock.seconds + 20;
+    const [way] = watch(run, [car], DAY_PART_S, () => {
+      if (clock.seconds < next || traffic["driver"].back.isBusy(car.index)) return;
+      next = clock.seconds + 20;
+      if (traffic.redirect(car, goals + 4 + (given % 2))) given++;
+    }).ways;
+    expect(given, "control: new ways he was given").toBeGreaterThan(3);
+    expect(way!.turnedAt, "turned back at crowd second").toBeLessThan(Infinity);
+    expect(way!.stood, "the longest (s) he stood at one spot").toBeLessThan(LONGEST_WAIT_S);
+  });
+
   it("when a driver has backed down the shut street past where his trip began and can turn nowhere, for people stand all along it, then he goes on from where he is and stops behind a car that has come to stand before him", () => {
     const run = street([0, IN_LANE], [2, -IN_LANE]);
     const { field, traffic, clock } = run;

@@ -316,7 +316,7 @@ export class MoverFleet {
     this.spot[slot] = toSpot;
     this.stillFor[slot] = 0;
     this.handles[slot]!.arrived = false;
-    this.driver.forget(this.first + slot);
+    this.driver.newRoute(this.first + slot);
     return true;
   }
 
@@ -346,7 +346,7 @@ export class MoverFleet {
       nearest = spot;
       nearestAway = away;
     }
-    if ((nearest < 0 || !this.rerouteFrom(slot, nearest)) && !this.rerouteFrom(slot, wanted)) this.driver.forget(this.first + slot);
+    if ((nearest < 0 || !this.rerouteFrom(slot, nearest)) && !this.rerouteFrom(slot, wanted)) this.driver.newRoute(this.first + slot);
   }
 
   /** Whether the driver, near enough to see down the street he is about to drive into, sees that nobody gets through to where he is going: then he knows it from now on. */
