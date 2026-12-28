@@ -26,6 +26,9 @@ export const WEBGPU_REFUSED = {
   lost: "The WebGPU device was lost twice",
 } as const;
 
+/** Why no renderer can be picked in a room, which would end with the engine that is in it. */
+export const RENDERER_IN_ROOM = "Leave the room to change it";
+
 /** What the page builds its engine on. `asked` null: not read yet; `refused`: why WebGPU is out for the rest of the visit; `turn`: a new one is a new canvas, since a canvas keeps its first context. */
 type RendererBuild = { readonly asked: RendererKind | null; readonly refused: string | null; readonly losses: number; readonly turn: number };
 

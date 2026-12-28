@@ -259,7 +259,7 @@ export function shareHashOf(search: string, hash: string): string | null {
 }
 
 /** The renderer a page's address names, null for none: a bench page's in its query, any other's in its `#`. */
-function rendererOfAddress(search: string, hash: string): RendererKind | null {
+export function rendererOfAddress(search: string, hash: string): RendererKind | null {
   return rendererNamed(new URLSearchParams(shareHashOf(search, hash)?.replace(/^#/, "") ?? search).get(GPU_PARAM));
 }
 

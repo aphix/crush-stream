@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { HudStore } from "../hud/hud-store.ts";
-import { RENDERER, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
+import { RENDERER, RENDERER_IN_ROOM, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
+import { NET_TX } from "../net/net-ports.ts";
 import { setGround } from "../world/ground.ts";
 import { CrashEngine } from "./engine.ts";
 import { element, stubBrowser } from "./engine-headless.test-util.ts";
@@ -118,5 +119,65 @@ describe("given a page drawn by WebGL on a browser with WebGPU", () => {
     expect(page.hud.get().webgpuRefused, "why").toBe(WEBGPU_REFUSED.noDevice);
     expect(page.refusals.join(), "told to the page").toBe(WEBGPU_REFUSED.noDevice);
     expect(page.built, "builds").toHaveLength(0);
+  });
+});
+
+describe("given a page drawn by WebGL and a room's link", () => {
+  let page: Page;
+  const joined: string[] = [];
+  /** He is a guest in room `room`, or in none. */
+  const seatIn = (room: string): void => {
+    Object.assign(page.engine.net, { role: room === "" ? "off" : "client", room, tx: NET_TX.rtc });
+  };
+  const open = (hash: string): void => {
+    globalThis.location.hash = hash;
+    page.engine["onShareHash"]();
+  };
+  beforeAll(async () => {
+    browser.hasAdapter = true;
+    openPage("");
+    page = await bootPage(RENDERER.webgl);
+    vi.spyOn(page.engine.net, "join").mockImplementation((room) => void joined.push(room));
+  });
+  beforeEach(() => {
+    page.built.length = 0;
+    page.refusals.length = 0;
+    joined.length = 0;
+    page.engine["rendererPick"] = RENDERER.webgl;
+  });
+  afterEach(() => seatIn(""));
+  afterAll(() => {
+    page.engine.dispose();
+    setGround(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("when he opens one that names WebGPU, in no room or in another, then the page builds the engine on it with the link as typed, and this engine joins nothing", () => {
+    for (const from of ["", "AAAA2222"]) {
+      page.engine["rendererPick"] = RENDERER.webgl;
+      seatIn(from);
+      open("#room=BBBB3333&gpu=webgpu");
+      expect(page.built.at(-1)?.kind, `built on, from room "${from}"`).toBe(RENDERER.webgpu);
+      expect(page.built.at(-1)?.bar, `the bar, from room "${from}"`).toBe("#room=BBBB3333&gpu=webgpu");
+    }
+    expect(page.built, "builds").toHaveLength(2);
+    expect(joined, "joined by this engine").toHaveLength(0);
+  });
+
+  it("when he draws with WebGPU and opens one that names the room alone, then he joins with the engine he has", () => {
+    page.engine["rendererPick"] = RENDERER.webgpu;
+    open("#room=BBBB3333");
+    expect(joined.join(), "joined").toBe("BBBB3333");
+    expect(page.built, "builds").toHaveLength(0);
+    expect(page.hud.get().renderer, "the setting").toBe(RENDERER.webgpu);
+  });
+
+  it("when he adds WebGPU to the link of the room he is in, then he stays in it on WebGL, is told why, and the bar drops it", () => {
+    seatIn("AAAA2222");
+    open("#room=AAAA2222&gpu=webgpu");
+    expect(page.refusals.join(), "told to the page").toBe(RENDERER_IN_ROOM);
+    expect(page.built, "builds").toHaveLength(0);
+    expect(joined, "joined").toHaveLength(0);
+    expect(globalThis.location.hash, "the bar").toBe("#room=AAAA2222");
   });
 });

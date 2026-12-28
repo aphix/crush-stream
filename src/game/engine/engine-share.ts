@@ -9,7 +9,7 @@ import { EngineReel } from "./engine-reel.ts";
 import { carPickText, NO_CAR_PICK, NO_PERSON_PICK, parseCarPick, parsePersonPick, personPickText, type CarPick, type PersonPick } from "../match/look-data.ts";
 import { KNOBS, knobValues } from "../hud/knobs.ts";
 import { ownLook } from "../present/driver-look.ts";
-import { shareHashOf } from "./bench-loop.ts";
+import { rendererOfAddress, shareHashOf } from "./bench-loop.ts";
 
 const NO_CAR_TEXT = carPickText(NO_CAR_PICK);
 const NO_PERSON_TEXT = personPickText(NO_PERSON_PICK);
@@ -304,9 +304,13 @@ export abstract class EngineShare extends EngineReel {
 
   /** The `#` was edited or pasted (our own `replaceState` fires no event). */
   private onShareHash = (): void => {
-    const t = decodeShare(window.location.hash);
-    // The engine built on the other renderer reads the whole `#` itself.
-    if (this.takeRenderer(t.gpu)) this.rendererPage?.build(t.gpu);
+    const { search, hash } = window.location;
+    const t = decodeShare(hash);
+    const otherRoom = joinsRoom(t, this.shareState());
+    // A room's link names the room alone: whoever opens it keeps the renderer he has, unless the link names one.
+    const kind = otherRoom && rendererOfAddress(search, hash) === null ? this.rendererPick : t.gpu;
+    // The engine built on the other renderer reads the whole `#` itself, its room too.
+    if (this.takeRenderer(kind, otherRoom)) this.rendererPage?.build(kind);
     else this.arrive(t, false);
   };
 }

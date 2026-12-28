@@ -19,7 +19,7 @@ import { CANDY_STRENGTH } from "../vehicle/car-candy.ts";
 import { finishForTier } from "../vehicle/car-finish.ts";
 import type { SkyMode } from "../present/sky-dome.ts";
 import type { DrawDistance, RenderScale, ShadowQuality } from "../present/player-quality.ts";
-import { RENDERER, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
+import { RENDERER, RENDERER_IN_ROOM, WEBGPU_REFUSED, type RendererKind } from "../kernel/renderer-kind.ts";
 import { requestGpuAdapter } from "../present/gpu-adapter.ts";
 import { stationIdOrDefault } from "../present/music-manifest.ts";
 import { KNOBS, type KnobId } from "../hud/knobs.ts";
@@ -178,13 +178,15 @@ export abstract class EngineInput extends EngineRigs {
     this.rendererPage = page;
   }
 
-  /** Takes `kind` as the pick where the engine can be built again on it; not in a room, which would end with this engine. */
-  protected takeRenderer(kind: RendererKind): boolean {
-    if (kind === this.rendererPick || this.net.role !== "off") return false;
-    if (kind === RENDERER.webgpu && this.webgpuRefused !== null) {
-      this.rendererPage?.refuse(this.webgpuRefused);
+  /** Takes `kind` as the pick where the engine can be built again on it; not in a room, which would end with this engine, unless the player `leavesRoom` with it (a link to another). */
+  protected takeRenderer(kind: RendererKind, leavesRoom = false): boolean {
+    if (kind === this.rendererPick) return false;
+    const held = this.net.role !== "off" && !leavesRoom;
+    if (kind === RENDERER.webgpu && (held || this.webgpuRefused !== null)) {
+      this.rendererPage?.refuse(this.webgpuRefused ?? RENDERER_IN_ROOM);
       return false;
     }
+    if (held) return false;
     this.rendererPick = kind;
     return true;
   }

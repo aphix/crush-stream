@@ -3,7 +3,7 @@ import { ChangedDot, RangeRow, SEGMENT, TRACK } from "@/components/hud-controls"
 import { Button } from "@/components/ui/button";
 import { useQualityPrefs } from "@/components/use-quality";
 import { DRAW_DISTANCES, RENDER_SCALES, SHADOW_QUALITIES, type DrawDistance, type RenderScale, type ShadowQuality } from "@/game/present/player-quality";
-import { RENDERER, RENDERER_KINDS, RENDERER_NAME, type RendererKind } from "@/game/kernel/renderer-kind";
+import { RENDERER, RENDERER_IN_ROOM, RENDERER_KINDS, RENDERER_NAME, type RendererKind } from "@/game/kernel/renderer-kind";
 import { isChanged } from "@/game/hud/settings-changes";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +79,7 @@ function KnobTrack<T extends string>({ label, name, columns = "grid-cols-3", val
 /** What draws the game. A pick is saved for this browser once the engine has taken it; one that cannot be had stays greyed, with why. */
 export function RendererRow({ state, engine }: Pick<HudProps, "state" | "engine">) {
   const quality = useQualityPrefs();
-  const why = state.inRoom ? "Leave the room to change it" : state.webgpuRefused;
+  const why = state.inRoom ? RENDERER_IN_ROOM : state.webgpuRefused;
   const pick = async (kind: RendererKind): Promise<void> => {
     if (await engine.current?.setRenderer(kind)) quality.setRenderer(kind);
   };
