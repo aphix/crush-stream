@@ -389,7 +389,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    * The world's worker builds the same course from the track's JSON, dressed under the same bench scenery `arm` (`placeCourse`).
    */
   setCourse(track: Track, placed: readonly Placed[], props: PropDraw | null, arm: SceneryArm = SCENERY_ARM.on): void {
-    this.course = { ground: track.ground(), track, placed };
+    this.course = { ground: track.ground(), track, placed, arm };
     this.solids = null;
     this.tiles.broken.clear();
     this.away.clear();
@@ -407,7 +407,7 @@ export abstract class RagdollThrower extends RagdollStepper {
    * the world with the scene's first frame (`stepWorld`), not here: the scene has hidden what it hides (the sandbox's posts) by then.
    */
   setSolids(ground: Ground, solids: readonly Solid[], placed: readonly Placed[], props: PropDraw | null): void {
-    this.course = { ground, track: null, placed };
+    this.course = { ground, track: null, placed, arm: SCENERY_ARM.on };
     this.solids = solids;
     this.tiles.broken.clear();
     this.away.clear();

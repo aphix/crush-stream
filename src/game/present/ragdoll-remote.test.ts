@@ -4,9 +4,11 @@ import "../kernel/rapier-node.test-util.ts";
 import { makeCar } from "../contact/crash-scenarios.test-util.ts";
 import { loadedRagdolls } from "./ragdoll-throws.test-util.ts";
 import { RagdollRemote } from "./ragdoll-remote.ts";
+import { RagdollSystem } from "./engine-ragdoll.ts";
 import { SCENERY_ARM } from "../world/constants.ts";
 import { square } from "../world/track.test-util.ts";
 import { parseTrack } from "../world/track-schema.ts";
+import { Track } from "../world/track.ts";
 import { CAR_FLAGS, CAR_FLOATS, FLAG_VAPORIZED, LAG, type FromWorker, type ResultMessage, type ToWorker } from "./ragdoll-wire.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 
@@ -137,6 +139,26 @@ describe("given the worker still answering for the course before", () => {
     worker.say({ ...answer(2, []), epoch: 1 });
     expect(remote.drain().length, "answers of the new one").toBe(1);
     remote.dispose();
+  });
+});
+
+describe("given a course set before the dummies' world is loaded, as the page's first scene is", () => {
+  // mutation: sed -i 's/^    if (course?.track) this.remote?.setCourse(course.track.json, course.arm);$//' src/game/present/ragdoll-pool.ts
+  it("when it loads, then its worker is told that course and how it is dressed, once", async () => {
+    Object.assign(globalThis, { Worker: ScriptedWorker });
+    const world = new RagdollSystem(new THREE.Scene(), () => {}, () => {});
+    const track = new Track(parseTrack(square({})));
+    try {
+      world.setCourse(track, [], null, SCENERY_ARM.off);
+      await world.preload();
+      const told = ScriptedWorker.last.posted.filter((message) => message.type === "course");
+      expect(told.length, "courses its worker was told").toBe(1);
+      expect(told[0]!.json, "the course").toBe(track.json);
+      expect(told[0]!.arm, "its dressing").toBe(SCENERY_ARM.off);
+    } finally {
+      world.dispose();
+      Reflect.deleteProperty(globalThis, "Worker");
+    }
   });
 });
 

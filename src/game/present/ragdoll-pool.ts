@@ -3,6 +3,7 @@ import type { Collider, World } from "@dimforge/rapier3d-simd";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround, type Ground } from "../world/ground.ts";
 import { MAX_CARS } from "../scenes/fleet.ts";
+import type { SceneryArm } from "../world/constants.ts";
 import type { Track } from "../world/track.ts";
 import type { Placed } from "../world/placements.ts";
 import { disable, loadRapier, type Rapier } from "../kernel/rapier.ts";
@@ -138,7 +139,7 @@ export abstract class RagdollPool {
    * The solids a throw collides with while `ground` is the active one: a race course's walls and solids (`setCourse`), or a
    * scene's own (`setSolids`, no track).
    */
-  protected course: { ground: Ground; track: Track | null; placed: readonly Placed[] } | null = null;
+  protected course: { ground: Ground; track: Track | null; placed: readonly Placed[]; arm: SceneryArm } | null = null;
   /** The course's `courseSolids` (`listSolids`), or the scene's own. */
   protected solids: readonly Solid[] | null = null;
   protected readonly mesh: DummyMesh;
@@ -288,6 +289,9 @@ export abstract class RagdollPool {
 
   protected async load(): Promise<void> {
     if (!this.hosted) this.remote ??= RagdollRemote.open((err) => this.fallBack(err), this.traffic);
+    // The page's first scene is set before its worker is up: without its course a driver thrown there flies through the walls.
+    const { course } = this;
+    if (course?.track) this.remote?.setCourse(course.track.json, course.arm);
     if (this.boxList.length > 0) this.remote?.setBoxes(packBoxes(this.boxList));
     const R = await loadRapier();
     if (this.disposed) return;
