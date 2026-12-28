@@ -1,4 +1,4 @@
-import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { clamp, wrapPi } from "../../kernel/scalar.ts";
 import { MAX_CARS } from "../../scenes/fleet.ts";
 import { DRIVE, type DriveInput } from "../../vehicle/car-drive.ts";
@@ -13,23 +13,29 @@ import { CABLE_REACH, PERSON_GAP, PERSON_REACH, PULL_OUT, PURSUIT_SHORT, SHUFFLE
 import { clearAhead, type PeopleField, type WalkerField } from "./traffic-sight.ts";
 import { bodyGap, type Pose } from "./turn-back.ts";
 
+/** How far a car is on its tight way out: not on one, swinging, or in its lane and still beside the one it went round. */
+const ON_WAY = { no: 0, swings: 1, beside: 2 } as const;
 /** How a car gets out of its space (`PullOut.look`): nothing stands ahead and it goes as ever; it rolls back first; it stands far enough back to swing out tightly; or it has no room to do either. */
 export const WAY_OUT = { free: 0, back: 1, tight: 2, boxed: 3 } as const;
 
 /**
  * Gets a car out of its space when one stands right ahead of it: it rolls back in its space, as it shuffles when it parks (`stroke`), until a tight swing takes its nose past that car, swings out so and
- * comes into the lane; from there its route has it. State per car id; allocates nothing after construction.
+ * comes into the lane; from there its route has it, and until it is past that car it turns no nearer to it (`keepOff`). State per car id; allocates nothing after construction.
  */
 export class PullOut {
   private readonly street: { readonly people: PeopleField | null; readonly walkers: WalkerField | null; readonly cables: TrafficCables };
-  /** Per car: what `look` last found and when (crowd s) it plans again, how far (m) along its street it rolls back to, and whether it is swinging out. */
+  /** Per car: what `look` last found and when (crowd s) it plans again, how far (m) along its street it rolls back to, and how far out it is (`ON_WAY`). */
   private readonly way = new Uint8Array(MAX_CARS);
   private readonly planAt = new Float64Array(MAX_CARS);
   private readonly backsTo = new Float64Array(MAX_CARS);
   private readonly swings = new Uint8Array(MAX_CARS);
-  /** Per car, as it swings: the yaw of the street it stood along, and where across it (m, to its left) the lane's line runs. */
+  /** Per car, as it swings: the yaw of the street it stood along, and where across it (m, to its left) the line of the spaces and the lane's run. */
   private readonly streetYaw = new Float64Array(MAX_CARS);
+  private readonly kerbAt = new Float64Array(MAX_CARS);
   private readonly laneAt = new Float64Array(MAX_CARS);
+  /** Per car on its way out, the space it left. */
+  private readonly fromX = new Float64Array(MAX_CARS);
+  private readonly fromZ = new Float64Array(MAX_CARS);
   /** The cars of the last plan that stand near enough to touch, as indexes. */
   private readonly near = new Int32Array(MAX_CARS);
   private nearCount = 0;
@@ -44,7 +50,7 @@ export class PullOut {
   forget(id: number): void {
     this.way[id] = WAY_OUT.free;
     this.planAt[id] = -Infinity;
-    this.swings[id] = 0;
+    this.swings[id] = ON_WAY.no;
   }
 
   /** How car `self`, told to leave the space it stands in along a street of yaw `yaw`, gets out of it now (`WAY_OUT`). */
@@ -69,13 +75,30 @@ export class PullOut {
 
   /** Car `id` swings out of the space at (x, z) along a street of yaw `yaw` from now on (`swing`), into the lane `toLane` m to its left. */
   begin(id: number, x: number, z: number, yaw: number, toLane: number): void {
-    this.swings[id] = 1;
+    this.swings[id] = ON_WAY.swings;
+    this.fromX[id] = x;
+    this.fromZ[id] = z;
     this.streetYaw[id] = yaw;
-    this.laneAt[id] = across(x, z, yaw) + toLane;
+    this.kerbAt[id] = across(x, z, yaw);
+    this.laneAt[id] = this.kerbAt[id]! + toLane;
   }
 
   isSwinging(id: number): boolean {
-    return this.swings[id] === 1;
+    return this.swings[id] === ON_WAY.swings;
+  }
+
+  /** Car `self`, on its route again but still beside the one it went round, goes straight on where the turn `out` asks for would bring its side nearer to a car: one that stops in the lane there and then goes round a stander would turn its flank into the parked one. */
+  keepOff(self: AiCar, cls: ClassStats, others: readonly AiCar[], out: DriveInput): void {
+    const { id } = self;
+    if (this.swings[id] !== ON_WAY.beside) return;
+    if (hypot2(self.x - this.fromX[id]!, self.z - this.fromZ[id]!) > PULL_OUT.past) {
+      this.swings[id] = ON_WAY.no;
+      return;
+    }
+    const pace = Math.abs(self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw));
+    const bend = (out.steer * turnRate(cls, pace, SURFACES[SURFACE.asphalt])) / Math.max(0.2, pace);
+    this.gatherNear(self, others);
+    if (!this.clears(self, bend, others) && this.clears(self, 0, others)) out.steer = 0;
   }
 
   /** One step of car `self` as it swings out, into `out` (cleared): its wheels over until its nose is past whatever stands ahead, then on into its lane. It waits for a person, and for a car it would touch unless it `pushes`. */
@@ -84,12 +107,12 @@ export class PullOut {
     const yaw = this.streetYaw[id]!;
     const toLane = this.laneAt[id]! - across(self.x, self.z, yaw);
     if (toLane < PULL_OUT.inLane) {
-      this.swings[id] = 0;
+      this.swings[id] = ON_WAY.beside;
       return;
     }
     this.gatherNear(self, others);
     const turned = wrapPi(self.yaw - yaw);
-    const isOut = this.isOut(self, yaw, others) || turned > PULL_OUT.mostTurned;
+    const isOut = this.isOut(self, yaw, this.kerbAt[id]!, others) || turned > PULL_OUT.mostTurned;
     let bend = isOut ? (2 * detSin(detAtan2(toLane, PURSUIT_SHORT) - turned)) / PURSUIT_SHORT : 1 / PULL_OUT.circle;
     if (!pushes && !this.clears(self, bend, others)) {
       // Its tail is still beside the one it goes round: straight on, or farther out, until that is past too.
@@ -147,12 +170,13 @@ export class PullOut {
   /** The least a car has to roll back until the swing clears what stands there, the car behind it too, and whether it can: a way of `WAY_OUT` but `free`, and `backsTo`. */
   private plan(self: AiCar, yaw: number, others: readonly AiCar[]): number {
     const { from } = this;
+    const kerb = across(self.x, self.z, yaw);
     this.gatherNear(self, others);
     from.x = self.x;
     from.z = self.z;
     from.yaw = self.yaw;
     for (let back = 0; back <= PULL_OUT.mostBack; back += PULL_OUT.step) {
-      if (this.swingClears(from, yaw, others)) {
+      if (this.swingClears(from, yaw, kerb, others)) {
         if (back === 0) return WAY_OUT.tight;
         this.backsTo[self.id] = this.along(from, yaw);
         return WAY_OUT.back;
@@ -165,13 +189,13 @@ export class PullOut {
     return WAY_OUT.boxed;
   }
 
-  /** Whether a car at `at` that swings out from there keeps clear of every car near it until its nose is out. */
-  private swingClears(at: Pose, yaw: number, others: readonly AiCar[]): boolean {
+  /** Whether a car at `at` that swings out from there, off the kerb's line `kerb`, keeps clear of every car near it until its nose is out. */
+  private swingClears(at: Pose, yaw: number, kerb: number, others: readonly AiCar[]): boolean {
     const { next } = this;
     next.x = at.x;
     next.z = at.z;
     next.yaw = at.yaw;
-    while (!this.isOut(next, yaw, others)) {
+    while (!this.isOut(next, yaw, kerb, others)) {
       if (wrapPi(next.yaw - yaw) > PULL_OUT.mostTurned) return false;
       this.advance(next, 1 / PULL_OUT.circle);
       for (let index = 0; index < this.nearCount; index++) if (bodyGap(next, others[this.near[index]!]!) < PULL_OUT.room) return false;
@@ -189,8 +213,8 @@ export class PullOut {
     next.yaw = car.yaw + turned;
   }
 
-  /** Whether the kerb side of the nose of a car at `car` is out past the street side of every car near it that stands ahead by the kerb: going on along the street it clears them. */
-  private isOut(car: Pose, yaw: number, others: readonly AiCar[]): boolean {
+  /** Whether the kerb side of the nose of a car at `car` is out past the street side of every car near it that stands ahead by the kerb, on the line `kerb` (`across`) of the spaces: going on along the street it clears them. */
+  private isOut(car: Pose, yaw: number, kerb: number, others: readonly AiCar[]): boolean {
     const sin = detSin(yaw);
     const cos = detCos(yaw);
     const nose = HALF_LONG * detSin(car.yaw - yaw) - HALF_WIDE * detCos(car.yaw - yaw);
@@ -199,8 +223,8 @@ export class PullOut {
       const dx = other.x - car.x;
       const dz = other.z - car.z;
       const side = dx * cos - dz * sin;
-      // One farther to the street side drives, or stands, in the lane.
-      if (dx * sin + dz * cos <= 0 || side >= PULL_OUT.byKerb) continue;
+      // One farther to the street side of the spaces drives, or stands, in the lane, however far out this one is by now.
+      if (dx * sin + dz * cos <= 0 || across(other.x, other.z, yaw) - kerb >= PULL_OUT.byKerb) continue;
       if (nose < side + this.widest(other, yaw) + PULL_OUT.room) return false;
     }
     return true;
