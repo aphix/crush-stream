@@ -80,8 +80,11 @@ export function setWork(state: CityState, resident: number, place: number, title
   commitResident(state, resident);
 }
 
-/** A place nobody is served in (the church, a park, a back room) counts as having this many more staff than it has: the counters are staffed before it. */
+/** A place nobody is served in (the church, a park, a back room) counts as having this many more staff than it has: the counters are staffed before it, each for all its shifts. */
 const NO_COUNTER_STAFF = 2;
+/** With room for fewer people than this (a phone's city) there are too few for those shifts anyhow, and a place with no counter counts as having this many fewer than it has: with everybody at a counter by day, nobody would be left to drive about town. */
+const SHIFTS_FROM = 120;
+const SMALL_CITY_STAFF = -2;
 
 /** Whether the studio takes `resident`: one artist from each house with a studio room of its own (`Place.studio`), so an artist's home always shows it. */
 function isStudiosArtist(state: CityState, resident: number, studio: number): boolean {
@@ -98,12 +101,13 @@ function isStudiosArtist(state: CityState, resident: number, studio: number): bo
 export function findWorkplace(state: CityState, resident: number, day: number, draw: () => number): number {
   const list = state.index.workplaces;
   const { headcount } = state;
+  const behind = state.capacity < SHIFTS_FROM ? SMALL_CITY_STAFF : NO_COUNTER_STAFF;
   const start = Math.floor(draw() * list.length);
   let best = NO_PLACE;
   let fewest = Infinity;
   for (let step = 0; step < list.length; step++) {
     const place = list[(start + step) % list.length]!;
-    const staff = headcount[place]! + (state.venues.clerkCount[place]! > 0 ? 0 : NO_COUNTER_STAFF);
+    const staff = headcount[place]! + (state.venues.clerkCount[place]! > 0 ? 0 : behind);
     const isFull = headcount[place]! >= state.index.jobCapacity[place]!;
     if (state.venues.venueOf[place] === VENUE.studio) {
       if (!isFull && isStudiosArtist(state, resident, place)) return place;

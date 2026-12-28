@@ -1,6 +1,6 @@
 import { ADULT_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, NEVER_TICK, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { ANIMAL_LOVE, traitOf } from "./civilian-traits.ts";
@@ -21,11 +21,22 @@ export function isPersonOf(state: CityState, resident: number, tick: number, age
   return intAt(state, resident, RESIDENT_INT.alive) === 1 && intAt(state, resident, RESIDENT_INT.species) === SPECIES.person && ageOf(state, resident, dayOf(tick, state.startHour)) >= age;
 }
 
-/** Whether the home `home` has a dog already: one is enough for a rowhome. */
-export function hasDog(state: CityState, home: number): boolean {
+/** The dog of the home `home`, `NOBODY` for none: one is enough for a rowhome. */
+function dogAt(state: CityState, home: number): number {
   const { dogs } = state;
-  for (let dog = 0; dog < dogs.capacity; dog++) if (dogs.isDog(dog) && dogs.get(dog, DOG.owner) !== STREET && dogs.get(dog, DOG.home) === home) return true;
-  return false;
+  for (let dog = 0; dog < dogs.capacity; dog++) if (dogs.isDog(dog) && dogs.get(dog, DOG.owner) !== STREET && dogs.get(dog, DOG.home) === home) return dog;
+  return NOBODY;
+}
+
+/** Whether the home `home` has a dog already. */
+export function hasDog(state: CityState, home: number): boolean {
+  return dogAt(state, home) !== NOBODY;
+}
+
+/** From when on somebody at home `home` is asked to walk its dog, `NEVER_TICK` where there is none. */
+export function dogDueTick(state: CityState, home: number): number {
+  const dog = dogAt(state, home);
+  return dog === NOBODY ? NEVER_TICK : state.dogs.get(dog, DOG.walkedTick) + WALK_EVERY_TICKS;
 }
 
 /** Dog `dog` is resident `owner`'s, and lives where she does. */

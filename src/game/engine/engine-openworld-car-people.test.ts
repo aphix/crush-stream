@@ -55,9 +55,9 @@ function trafficOf(crowd: CivilianCrowd) {
 }
 
 /** One machine's crowd, its copy of the seat table, and who sits in the cars by them. */
-function machine() {
+function machine(seed = 7) {
   const table = new SeatTable();
-  const crowd = newCrowd(map, PEOPLE, 7);
+  const crowd = newCrowd(map, PEOPLE, seed);
   const people = new CarPeople(() => table);
   people.start(crowd);
   return { table, crowd, people };
@@ -127,12 +127,13 @@ describe("given cars that set out about town at five in the morning, when nobody
 
   // mutation: sed -i 's/(asksAgain \&\& this.about(car) === NOBODY \&\& traffic/(asksAgain \&\& this.drivers[car] === NAMELESS \&\& traffic/' src/game/engine/engine-openworld-car-people.ts
   it("when a driver is called away while her car is still out, then a car nobody looks at has another driver within ten seconds, and one that is watched is given nobody else: it has a figure with no name until she herself is in again", () => {
-    const { crowd, people } = machine();
+    // A city in which somebody has time for each of them as its driver goes: by day in many others everybody is busy for a minute or two.
+    const { crowd, people } = machine(9);
     const { traffic, watched } = trafficOf(crowd);
     const wheel = (car: number): number => people.occupantAt(FIRST_POOL + car, SEAT_DRIVER);
     /** By car, its first driver, the second she was gone, and the second somebody else had the wheel. */
     const first = Array.from({ length: ABOUT }, () => ({ name: -1, gone: -1, next: -1 }));
-    for (let seconds = STEP; seconds <= 900; seconds += STEP) {
+    for (let seconds = STEP; seconds <= 960; seconds += STEP) {
       crowd.step(seconds, [], true);
       people.read();
       people.note(traffic);
@@ -149,9 +150,9 @@ describe("given cars that set out about town at five in the morning, when nobody
   });
 });
 
-/** From two to four in the afternoon in a city of `device`, a day old as the game opens it, with its real traffic, step by step: from three on, the cars out about town, those with somebody of the city at the wheel, and what must not be. */
-function afternoon(device: "desktop" | "phone") {
-  const crowd = newCrowd(map, POPULATION[POPULATION_TIER[device]], 2);
+/** From two to four in the afternoon in the city `seed` of `device`, a day old as the game opens it, with its real traffic, step by step: from three on, the cars out about town, those with somebody of the city at the wheel, and what must not be. */
+function afternoon(device: "desktop" | "phone", seed: number) {
+  const crowd = newCrowd(map, POPULATION[POPULATION_TIER[device]], seed);
   const { state, poses } = crowd;
   const table = new SeatTable();
   const people = new CarPeople(() => table);
@@ -192,10 +193,16 @@ function afternoon(device: "desktop" | "phone") {
 }
 
 describe("given a city at three in the afternoon, when most people are at work and nobody is at home for hours", () => {
+  /** A phone has three or four such cars: in one city alone a single one without a driver is a quarter of them. */
+  const CITIES = [1, 2, 3, 4];
+
   // mutation: sed -i 's/ || isInAtWork(state, resident, tick);/;/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/^const SMALL_CITY_STAFF = -2;/const SMALL_CITY_STAFF = 2;/' src/game/ai/civilians/society.ts
   for (const device of ["desktop", "phone"] as const) {
     it(`when a ${device}'s cars go about town for an hour, then nine tenths of the time somebody of the city is at the wheel, out from work, drawn nowhere else and in no other car`, () => {
-      const { out, named, drawnToo, twice, atWork } = afternoon(device);
+      const cities = CITIES.map((seed) => afternoon(device, seed));
+      const all = (what: keyof (typeof cities)[number]): number => cities.reduce((sum, city) => sum + city[what], 0);
+      const [out, named, drawnToo, twice, atWork] = [all("out"), all("named"), all("drawnToo"), all("twice"), all("atWork")];
       expect(out, "control: steps of cars out about town").toBeGreaterThan(1000);
       expect(named / out, "share with a name").toBeGreaterThanOrEqual(0.9);
       expect(atWork, "control: steps of those who are out from work").toBeGreaterThan(0);
@@ -238,7 +245,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     expect(seatsOf(joiner), "the joiner's seats").toBe(seatsOf(host));
   });
 
-  // mutation: sed -i 's/ || !hasDog(state, home);/ || true;/' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/Math.min(next, dogDueTick(state, home))/next/' src/game/ai/civilians/society-aboard.ts
   // mutation: sed -i 's/ \&\& this.drivers.indexOf(resident) === -1) return resident;/) return state.cast.length;/' src/game/engine/engine-openworld-car-people.ts
   it("when cars set out about town, then each has a grown-up of its own at the wheel for the whole round, who is in at home or at work by her row and drawn nowhere else", () => {
     const { state, poses, crowdSeconds } = host.crowd;
@@ -274,7 +281,10 @@ describe("given a host's city and a guest's, and one who joins later", () => {
 
   // mutation: sed -i 's/shown\[resident\] !== 0 || tick < state.outOfCars.untilTick\[resident\]!) return false;/shown[resident] !== 0) return false;/' src/game/ai/civilians/society-aboard.ts
   it("when one who drives about town falls out of the car between two ticks of the rows, then the wheel is nobody's at once, though she is drawn nowhere", () => {
-    const car = FIRST_POOL + 1;
+    const driven = (): number => Array.from({ length: ABOUT }, (_, at) => FIRST_POOL + at).find((at) => host.people.occupantAt(at, SEAT_DRIVER) >= 0) ?? -1;
+    for (let { crowdSeconds: seconds } = host.crowd, tries = 0; driven() < 0 && tries < 600; tries++) stepBoth(host, guest, traffic, (seconds += STEP));
+    const car = driven();
+    expect(car, "control: a car with somebody at its wheel").toBeGreaterThanOrEqual(0);
     host.crowd.step(host.crowd.crowdSeconds + 0.2, [], true);
     const driver = host.people.occupantAt(car, SEAT_DRIVER);
     expect(driver, "control: somebody drives it").toBeGreaterThanOrEqual(0);

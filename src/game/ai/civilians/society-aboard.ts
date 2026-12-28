@@ -1,7 +1,7 @@
 import { MAX_SEATS } from "../../vehicle/car-seats.ts";
 import { DECISION_HZ, NEED, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import { isOffStreet, type CityState } from "./civilian-state.ts";
-import { hasDog } from "./dog-homes.ts";
+import { dogDueTick } from "./dog-homes.ts";
 import { isAsleep } from "./society-awake.ts";
 import { carSeatOf, getOutTick, mayDrive, satTick } from "./society-cars.ts";
 import { isInAt, mindsChildren, NOT_FREE } from "./society-children.ts";
@@ -35,17 +35,17 @@ export function isUnseenInside(state: CityState, resident: number, shown: Uint8A
   return isInAt(state, resident, intAt(state, resident, RESIDENT_INT.home), tick) || isInAtWork(state, resident, tick);
 }
 
-/** For how long (s) `resident` stays where she is by her row, from `tick` on. */
+/** For how long (s) `resident` stays where she is by her row, from `tick` on; at home at most until the dog there wants its walk (`dogDueTick`). */
 export function stayLeft(state: CityState, resident: number, tick: number): number {
-  return (intAt(state, resident, RESIDENT_INT.nextDecisionTick) - tick) / DECISION_HZ;
+  const home = intAt(state, resident, RESIDENT_INT.home);
+  const next = intAt(state, resident, RESIDENT_INT.nextDecisionTick);
+  return ((intAt(state, resident, RESIDENT_INT.place) === home ? Math.min(next, dogDueTick(state, home)) : next) - tick) / DECISION_HZ;
 }
 
-/** Whether `resident` can take a car about town for `seconds` from `tick` on: up, in with nothing else on for that long (by day most people are at work: an errand for it; at home no dog that wants its walk), and fit to drive. */
+/** Whether `resident` can take a car about town for `seconds` from `tick` on: up, in with nothing else on for that long (by day most people are at work: an errand for it), and fit to drive. */
 export function canDriveAbout(state: CityState, resident: number, shown: Uint8Array, tick: number, seconds: number): boolean {
   if (stayLeft(state, resident, tick) < seconds || !isUnseenInside(state, resident, shown, tick)) return false;
-  if (intAt(state, resident, RESIDENT_INT.groupKind) !== GROUP.none || isAsleep(state, resident, tick) || !mayDrive(state, resident, tick) || mindsChildren(state, resident, tick)) return false;
-  const home = intAt(state, resident, RESIDENT_INT.home);
-  return intAt(state, resident, RESIDENT_INT.place) !== home || !hasDog(state, home);
+  return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && !isAsleep(state, resident, tick) && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 
 /** Who sits in which seat of whose car, read from the rows: the same on every machine, whether the car itself is there to be seen or not. */
