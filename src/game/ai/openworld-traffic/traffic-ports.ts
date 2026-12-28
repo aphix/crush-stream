@@ -96,6 +96,11 @@ const BODY_IN_SPACE = { along: 3, across: 1.6 } as const;
 const LINED_CAR_IN_SPACE = { along: 5, across: 2.5 } as const;
 /** The same of a car of traffic's that is still in the space it leaves, or rolls into one. */
 const LEAVING = { along: 3, across: 2.5 } as const;
+/** The way a car comes into a space on, from before it looks into its swing (`PARK_LOOK`) and one bookkeeping pass more; of the cars there those within `KERB_LINE` of the spaces' line are parked. */
+const COMING = { along: 15, across: 4 } as const;
+const KERB_LINE = { along: 15, across: 1.2 } as const;
+/** How far (m) from the middle of a space a car's own is that stands in it, and in no lane. */
+const STANDS_IN = { along: 3, across: 1.5 } as const;
 /** A car whose heading is more than this (the sine) off the street's stands across it. */
 const TURNED = 0.3;
 
@@ -106,20 +111,36 @@ function inSpace(spots: ParkingSpots, spot: number, x: number, z: number, reach:
   return Math.abs(dx * HEADING_DX[heading]! + dz * HEADING_DZ[heading]!) <= reach.along && Math.abs(dx * rightX(heading) + dz * rightZ(heading)) <= reach.across;
 }
 
+/** Whether a car, whoever's but `own`, stands in the space behind `spot`. */
+export function carBehind(context: TrafficContext, spot: number, own: number): boolean {
+  const { ports, spots } = context;
+  if (spot === spots.laneStart[laneOfSpot(spots, spot)]!) return false;
+  const cars = ports.cars();
+  for (let id = 0; id < cars.length; id++) {
+    const { group, stored } = cars[id]!;
+    if (!stored && id !== own && inSpace(spots, spot - 1, group.position.x, group.position.z, STANDS_IN)) return true;
+  }
+  return false;
+}
+
 /**
  * Whether a car put in space `spot` would stand in another car (a player's, driven or left there; one of traffic's, such as the last one there still pulling out; never `own`, the car to be put there), in the way of one that
- * swings out of the space behind, or on a body on foot.
+ * swings out of the space behind or into the one ahead, or on a body on foot.
  */
 export function spotBlocked(context: TrafficContext, spot: number, own = -1): boolean {
-  const { first, ports, spots, standing, walkers } = context;
+  const { first, ports, spots, standing, taken, walkers } = context;
   const cars = ports.cars();
+  const lane = laneOfSpot(spots, spot);
   // The space behind is nobody's any more though a car is still in it: that one is on its way out, through this one.
-  const behind = spot > spots.laneStart[laneOfSpot(spots, spot)]! && standing[spot - 1] === STANDING.none ? spot - 1 : -1;
+  const behind = spot > spots.laneStart[lane]! && standing[spot - 1] === STANDING.none ? spot - 1 : -1;
+  // The space ahead is somebody's who is not there yet: near it, he swings in through the corner of this one, and can lay his way no wider any more.
+  const ahead = spot + 1 < spots.laneStart[lane + 1]! && taken[spot + 1] === 1 && standing[spot + 1] === STANDING.none ? spot + 1 : -1;
   for (let id = 0; id < cars.length; id++) {
     const car = cars[id]!;
     const { x, z } = car.group.position;
     if (car.stored || id === own) continue;
     if (behind >= 0 && id >= first && !heldByHuman(context, id) && inSpace(spots, behind, x, z, LEAVING)) return true;
+    if (ahead >= 0 && id >= first && !heldByHuman(context, id) && inSpace(spots, ahead, x, z, COMING) && !inSpace(spots, ahead, x, z, KERB_LINE)) return true;
     if (!inSpace(spots, spot, x, z, CAR_IN_SPACE)) continue;
     if (id < first || heldByHuman(context, id) || Math.abs(detSin(car.yaw - spots.yaw[spot]!)) > TURNED || inSpace(spots, spot, x, z, LINED_CAR_IN_SPACE)) return true;
   }
