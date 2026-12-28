@@ -61,6 +61,21 @@ function crowdOf(seed: number): CivilianCrowd {
   return crowd;
 }
 
+const footprints = new PlaceFootprints(map.places.filter((place) => place.storeys > 0), 0);
+const isIndoors = (x: number, z: number): boolean => footprints.inside(Float32Array.of(x), Float32Array.of(z), 0);
+
+/** How many segments of the cords `art` draws cross a building's front, in its door and through its wall. */
+function frontsCrossed(art: LeashArt): { door: number; wall: number } {
+  const matrices = art.mesh.instanceMatrix.array;
+  const crossed = { door: 0, wall: 0 };
+  for (let segment = 0; segment < art.mesh.count; segment++) {
+    const at = segment * 16;
+    const [x, z, halfX, halfZ] = [matrices[at + 12]!, matrices[at + 14]!, matrices[at + 8]! / 2, matrices[at + 10]! / 2];
+    if (isIndoors(x - halfX, z - halfZ) !== isIndoors(x + halfX, z + halfZ)) crossed[isInDoor(x, z) ? "door" : "wall"]++;
+  }
+  return crossed;
+}
+
 describe("given a city with strays", () => {
   // mutation: sed -i 's/^const TRUSTS_AT = 4;/const TRUSTS_AT = 1;/' src/game/ai/civilians/society-dogs.ts
   it("when somebody takes one in, then it has eaten out of her hand four times, it has a name, follows her off the leash, and her log says so", () => {
@@ -186,7 +201,8 @@ describe("given a dog whose owner is gone", () => {
   it("when nobody else lives there, then it is a stray by that door", () => {
     const { state, dog, home } = orphaned(true);
     computeTick(state, 1);
-    expect([state.dogs.get(dog, DOG.owner), state.dogs.get(dog, DOG.home)], "owner and home").toEqual([STREET, NO_PLACE]);
+    expect(state.dogs.get(dog, DOG.owner), "owner").toBe(STREET);
+    expect(state.dogs.get(dog, DOG.home), "home").toBe(NO_PLACE);
     expect(state.dogs.get(dog, DOG.node), "by its old door").toBe(state.index.carNode[home]!);
   });
 });
@@ -224,15 +240,38 @@ describe("given a game day of the city as it is drawn", () => {
     expect(away, "of them out of reach of it or turned from it").toBe(0);
   });
 
+  it("when a cord is hung from somebody indoors to a dog on the street, then it is seen to cross the front, in the door and beside it (control)", () => {
+    const place = map.places.find((one) => one.doorNode >= 0 && one.storeys > 0 && one.width > 16)!;
+    const [sin, cos] = [Math.sin(place.yaw), Math.cos(place.yaw)];
+    const hungAt = (along: number): { door: number; wall: number } => {
+      const people = createCrowdPoses(1);
+      people.age[0] = 40;
+      people.yaw[0] = Math.atan2(cos, -sin);
+      const dogs = new DogPlacing(1);
+      dogs.poses.shown[0] = 1;
+      dogs.poses.yaw[0] = people.yaw[0]!;
+      dogs.holder[0] = 0;
+      for (const [spot, out] of [[people, -0.6], [dogs.poses, 0.8]] as const) {
+        spot.x[0] = place.doorX + out * cos + along * sin;
+        spot.z[0] = place.doorZ - out * sin + along * cos;
+      }
+      const art = new LeashArt(1);
+      art.update(people, dogs);
+      return frontsCrossed(art);
+    };
+    expect(hungAt(0), "in the door").toEqual({ door: 1, wall: 0 });
+    expect(hungAt(4), "four metres beside it").toEqual({ door: 0, wall: 1 });
+  });
+
+  // mutation: sed -i 's/^    const atDoor = people.activity\[walker\] === ACTIVITY.door;/    const atDoor = false;/' src/game/ai/civilians/dog-spot.ts
   // mutation: sed -i 's/^const STREETWARD_M = 0.6;/const STREETWARD_M = 0;/' src/game/ai/civilians/dog-spot.ts
   // mutation: sed -i 's/^const LEASH_M = 1.4;/const LEASH_M = 3;/' src/game/ai/civilians/dog-spot.ts
-  it("when dogs are walked, one of them past a cat, then no leash is ever longer than it is and none goes through a wall but at a door", () => {
+  it("when dogs are walked, one of them past a cat, then they set out at doors, no leash is ever longer than it is or goes through a wall, and it is off her hand while she works the door", () => {
     const crowd = crowdOf(CAT_SEED);
-    const footprints = new PlaceFootprints(map.places.filter((place) => place.storeys > 0), 0);
     const art = new LeashArt(crowd.dogs.poses.count);
-    const isIndoors = (x: number, z: number): boolean => footprints.inside(Float32Array.of(x), Float32Array.of(z), 0);
-    const indoors = map.places.find((place) => place.doorNode >= 0)!;
-    expect(isIndoors(indoors.x, indoors.z), "control: a house's own middle is in a building").toBe(true);
+    const doors = map.places.filter((place) => place.doorNode >= 0);
+    const wasHeld = new Uint8Array(crowd.dogs.poses.count);
+    let takenUpAtDoor = 0;
     let longest = 0;
     let throughDoor = 0;
     let throughWall = 0;
@@ -243,19 +282,20 @@ describe("given a game day of the city as it is drawn", () => {
       art.update(crowd.poses, crowd.dogs);
       const { poses, holder } = crowd.dogs;
       for (let dog = 0; dog < poses.count; dog++) {
-        if (poses.shown[dog] === 0) continue;
-        if (holder[dog]! >= 0 && crowd.dogs["cat"][dog]! >= 0) atCat++;
+        const isHeld = poses.shown[dog] === 1 && holder[dog]! >= 0;
+        if (isHeld && crowd.dogs["cat"][dog]! >= 0) atCat++;
+        if (isHeld && wasHeld[dog] === 0 && doors.some((place) => Math.hypot(place.doorX - poses.x[dog]!, place.doorZ - poses.z[dog]!) < 3)) takenUpAtDoor++;
+        wasHeld[dog] = isHeld ? 1 : 0;
       }
+      const crossed = frontsCrossed(art);
+      throughDoor += crossed.door;
+      throughWall += crossed.wall;
       const matrices = art.mesh.instanceMatrix.array;
       for (let cord = 0; cord * CORD_SEGMENTS < art.mesh.count; cord++) {
         let length = 0;
         for (let segment = 0; segment < CORD_SEGMENTS; segment++) {
           const at = (cord * CORD_SEGMENTS + segment) * 16;
           length += Math.sqrt(matrices[at + 8]! ** 2 + matrices[at + 9]! ** 2 + matrices[at + 10]! ** 2);
-          const [x, z, halfX, halfZ] = [matrices[at + 12]!, matrices[at + 14]!, matrices[at + 8]! / 2, matrices[at + 10]! / 2];
-          if (isIndoors(x - halfX, z - halfZ) === isIndoors(x + halfX, z + halfZ)) continue;
-          if (isInDoor(x, z)) throughDoor++;
-          else throughWall++;
         }
         longest = Math.max(longest, length);
         cords++;
@@ -264,8 +304,9 @@ describe("given a game day of the city as it is drawn", () => {
     expect(cords, "leashes drawn").toBeGreaterThan(1000);
     expect(atCat, "a dog pulled at a cat").toBeGreaterThan(0);
     expect(longest, "the longest leash (m)").toBeLessThanOrEqual(LEASH_LENGTH);
-    expect(throughDoor, "leashes that lead through a door").toBeGreaterThan(0);
+    expect(takenUpAtDoor, "leashes taken up within three metres of a door").toBeGreaterThan(10);
     expect(throughWall, "leashes that go through a wall").toBe(0);
+    expect(throughDoor, "moments in the day one leads through a door").toBeLessThan(10);
   });
 });
 

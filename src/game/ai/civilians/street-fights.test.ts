@@ -198,7 +198,7 @@ describe("given two neighbours talking at a door, the player down the street and
     });
   }
 
-  // mutation: sed -i 's/ || isNamed(crowd.eventLog(), resident, crowd.crowdSeconds)//' src/game/ai/civilians/street-fights.ts
+  // mutation: sed -i 's/ || isNamed(crowd.eventLog(), resident)//' src/game/ai/civilians/street-fights.ts
   it("when one of them was pushed a moment ago, then they do not: the push may yet be a fight with whoever pushed her", () => {
     const crowd = newCrowd(block);
     crowd.step(1, [], true);

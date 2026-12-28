@@ -148,7 +148,7 @@ describe("given a walker who sprints, nothing pressed", () => {
     expect(await atCar(0, true), "at its door").toBe("leaves it, stand");
   });
 
-  // mutation: sed -i 's/^    const top = feet ? /    const top = this.sprinting \&\& this.leaping ? /' src/game/present/ragdoll-walker.ts
+  // mutation: sed -i 's/^    if (soles + WALK_STEP > to) top = /    if (this.leaping) top = /' src/game/present/ragdoll-walker.ts
   it("when he gets up on a car's side where its shoulder meets its cabin, then the gap between them does not throw him", async () => {
     expect(await atCar(0, false, 0.5)).toBe("takes it, stand");
   });

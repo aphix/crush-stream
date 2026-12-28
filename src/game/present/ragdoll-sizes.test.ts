@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { ACTIVITY, ACTIVITY_SECONDS } from "../ai/civilians/civilian-activity.ts";
-import { FRAME_HZ } from "../kernel/constants.ts";
+import { FINE_HZ, FRAME_HZ } from "../kernel/constants.ts";
 import { blankStrike, felled, stood } from "../scenes/figure-strike.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import { emptyPoses } from "./civilian-art.test-util.ts";
@@ -84,7 +84,7 @@ describe("given somebody drawn as a figure of the crowd, as the body near a play
     const body = span(sys.pickMesh, WALKER_SLOT);
     sys.stopWalker();
     const slot = sys.throwFigure(stood(-1, -1, 0, 0, 0, 0, 1, blankStrike()), [], look(age), 5);
-    sys.update(1 / 240, [], true, true, null);
+    sys.update(1 / FINE_HZ, [], true, true, null);
     const thrown = span(sys.pickMesh, slot);
     expect(Math.abs(body.crown - body.soles - (drawn.crown - drawn.soles)), "the body's height off the figure's (m)").toBeLessThan(CLOSE_M);
     expect(Math.abs(thrown.crown - drawn.crown), "the ragdoll's crown off the figure's (m)").toBeLessThan(CLOSE_M);
@@ -181,7 +181,7 @@ describe("given a grown-up, a 13-year-old and a 7-year-old getting into a car an
   /** The middle between the hip joints as drawn. */
   const hipOf = (mesh: DummyMesh): THREE.Vector3 => hips.reduce((sum, hip) => sum.addScaledVector(mesh.partPoint(0, 0, hip, new THREE.Vector3()), 0.5), new THREE.Vector3());
 
-  // mutation: sed -i 's/^  if (isAtCarDoor(pose.activity)) {/  if (pose.activity < 0) {/' src/game/present/civilian-pose.ts
+  // mutation: sed -i 's/^  if (isAtCarDoor(pose.activity)) readCarried/  if (pose.activity < 0) readCarried/' src/game/present/civilian-pose.ts
   it.each([["carIn", ACTIVITY_SECONDS.carIn], ["carOut", 0]] as const)("when they sit in it (%s), then all three sit on the same place of the seat, a child's hip a little lower on the cushion", (name, clock) => {
     const grown = hipOf(figure(30, ACTIVITY[name], clock));
     expect(grown.z, "control: the seat is a metre from where he stood (m)").toBeGreaterThan(1);
