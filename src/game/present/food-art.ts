@@ -54,7 +54,7 @@ export function slice(): Piece[] {
 /** A half roll in its paper: bread either side of the ham, cheese, tomato and lettuce that stand out of it. */
 export function sandwich(): Piece[] {
   const half = (side: number): Piece => [new THREE.CylinderGeometry(0.036, 0.036, 0.2, ROUND, 1, false, side > 0 ? 0 : Math.PI, Math.PI).scale(0.62, 1, 1).translate(side * 0.0126, 0.02, 0), BREAD, MAT.GENERIC];
-  const filling = (x: number, thick: number, out: number, top: number, colour: number): Piece => [box(thick, 0.17, 2 * out, x, top - 0.085, 0), colour, MAT.GENERIC];
+  const filling = (x: number, thick: number, out: number, edge: number, colour: number): Piece => [box(thick, 0.17, 2 * out, x, edge - 0.085, 0), colour, MAT.GENERIC];
   return [
     half(1),
     half(-1),
@@ -144,6 +144,6 @@ export function plate(): Piece[] {
 
 /** What stands on a plate: a steak, mash and greens; the plate's face is at the origin. */
 export function meal(): Piece[] {
-  const lump = (radius: number, detail: number, x: number, z: number, high: number, colour: number): Piece => [new THREE.IcosahedronGeometry(radius, detail).scale(1, high, 1).translate(x, 0.43 * radius * high, z), colour, MAT.GENERIC];
+  const lump = (size: number, detail: number, x: number, z: number, high: number, colour: number): Piece => [new THREE.IcosahedronGeometry(size, detail).scale(1, high, 1).translate(x, 0.43 * size * high, z), colour, MAT.GENERIC];
   return [lump(0.05, 1, 0.018, -0.026, 0.4, MEAT), lump(0.036, 1, -0.045, 0.016, 0.8, MASH), lump(0.024, 0, 0.02, 0.048, 0.9, LETTUCE), lump(0.022, 0, 0.056, 0.03, 0.9, LETTUCE), lump(0.012, 0, -0.045, 0.016, 2.6, CRUMB)];
 }

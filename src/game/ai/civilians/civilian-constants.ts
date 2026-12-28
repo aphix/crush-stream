@@ -414,7 +414,7 @@ export const STAY = { school: 7, homeAlone: 8, party: 9 } as const;
 /** Need relief per game minute of a stay (rows: PLACE_KIND order home, work, food, shop, hangout, hide, transit, then `STAY`; columns: NEED order). At home a body at rest gets hungry slower; housemates, workmates and classmates are company, and leave less quiet than living alone. */
 export const RELIEF_PER_MINUTE = [
   [1 / 220, 1 / 800, 0, 1 / 600, 0, 1 / 720],
-  [0, 0, 1 / 270, 1 / 720, 0, 0],
+  [0, 0, 2 / 540, 1 / 720, 0, 0],
   [0, 1 / 22, 0, 1 / 200, 0, 0],
   [0, 0, 0, 0, 1 / 12, 0],
   [0, 0, 0, 1 / 110, 0, 0],
@@ -422,7 +422,7 @@ export const RELIEF_PER_MINUTE = [
   [0, 0, 0, 0, 1 / 9, 0],
   [0, 0, 0, 1 / 400, 0, 0],
   [1 / 220, 1 / 800, 0, 1 / 1100, 0, 1 / 400],
-  [0, 1 / 60, 0, 1 / 110, 0, 0],
+  [0, 2 / 120, 0, 1 / 110, 0, 0],
 ] as const;
 /** Whoever is at work or at school eats there once she is this hungry. */
 export const LUNCH_HUNGER = 0.6;
