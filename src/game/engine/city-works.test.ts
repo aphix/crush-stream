@@ -189,7 +189,6 @@ describe("given a city whose street a car goes through every day of a week", () 
 describe("given a bench knocked across the street before a player's eyes, and its time has come", () => {
   // mutation: sed -i 's/^    this.ports.takeAway(this.target);$/    this.ports.mend(this.target, true);/' src/game/engine/city-works.ts
   // mutation: sed -i 's/ && hypot2(thing.lieX - thing.x, thing.lieZ - thing.z) > FETCH_M;/ \&\& false;/' src/game/engine/city-works.ts
-  // mutation: sed -i 's/^      if (eyes.seen(thing.x, thing.z)) continue;$//' src/game/engine/city-works.ts
   it("when the worker comes, then she kneels where it lies and it goes, kneels at its spot and it stands up before her, and nothing goes or stands with her away from it", () => {
     const scene = city();
     const { w, crowd, works, lies, eyes, run } = scene;
@@ -209,7 +208,6 @@ describe("given a bench knocked across the street before a player's eyes, and it
     expect(told.join(), "what happened to it").toBe("bench gone by her,bench swings by her");
   });
 
-  // mutation: sed -i 's/^      if (!ports.canStand(index)) continue;$//' src/game/engine/city-works.ts
   // mutation: sed -i 's/^    if (this.ports.canStand(this.target)) {$/    if (true) {/' src/game/engine/city-works.ts
   it("when somebody stands on its spot, then it stays down while the worker waits and goes, and stands once he has left", () => {
     const scene = city();
@@ -234,13 +232,46 @@ describe("given a bench knocked across the street before a player's eyes, and it
     const index = brokenNearDepot(scene);
     eyes.watched = true;
     works.book.dueTick[index] = tickAt(state.seconds);
-    let isSeen = true;
+    let isSeen = false;
     works["eyes"].seen = () => isSeen;
+    run(3);
+    expect(w.race.propKnocked(index), "down when he only looks away a moment").toBe(true);
+    isSeen = true;
     expect(run(400, () => works.worker >= 0), "somebody out").toBe(false);
     expect(w.race.propKnocked(index), "down before his eyes").toBe(true);
     isSeen = false;
     run(3);
     expect(w.race.propKnocked(index), "down when it is long due and he looks away").toBe(false);
+  });
+});
+
+describe("given a bench knocked across the street with nobody near enough to see a worker, and its time has come", () => {
+  // mutation: sed -i 's/^        if (eyes.seen(thing.lieX, thing.lieZ)) continue;$//' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^      if (eyes.seen(thing.x, thing.z)) continue;$//' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^      if (!ports.canStand(index)) continue;$//' src/game/engine/city-works.ts
+  it("when somebody has it in view from afar, then its spot, and then stands on the spot, then it goes and stands up only out of his view and with the spot clear", () => {
+    const scene = city(5, 100, 22);
+    const { w, works, lies, run } = scene;
+    const told: string[] = [];
+    const index = brokenNearDepot(scene);
+    const { x, y, z } = w.race.props[index]!;
+    lies.set(index, { x: x + 6, z });
+    w.onMend = (_index, swing) => void told.push(swing === null ? "gone" : swing ? "swings" : "stands");
+    let inView = x + 6;
+    works["eyes"].seen = (atX) => Math.abs(atX - inView) < 1;
+    const after = (): string => {
+      run(3);
+      return told.join();
+    };
+    works.book.dueTick[index] = 1;
+    expect(after(), "where it lies in his view").toBe("");
+    inView = x;
+    expect(after(), "its spot in his view").toBe("gone");
+    inView = Infinity;
+    w.people.push({ x, y: y + 1, z, lies: false });
+    expect(after(), "somebody on its spot").toBe("gone");
+    w.people.length = 0;
+    expect(after(), "nobody there").toBe("gone,stands");
   });
 });
 
