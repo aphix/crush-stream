@@ -1640,6 +1640,27 @@
     }
   },
   {
+    "name": "event_weather",
+    "description": "the host picked the weather. Applied by ai/civilians/civilian-events.ts#completeEvents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Crowd seconds (a game minute each) when it happens."
+        }
+      },
+      "required": [
+        "subject",
+        "seconds"
+      ]
+    }
+  },
+  {
     "name": "event_wreck",
     "description": "a car crashed into a building. Applied by ai/civilians/civilian-events.ts#sendMechanicOut, ai/civilians/society-alarm.ts#alarmAt, ai/civilians/civilian-events.ts#applyWreck.",
     "parameters": {
@@ -2415,6 +2436,22 @@
   {
     "name": "purpose_sentAway",
     "description": "the bus to the regional jail: put on the bus to the regional jail (ends standing outdoors, on foot). Launched by ai/civilians/civilian-plan.ts#decideResident.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "purpose_service",
+    "description": "a funeral service: sits in church at a funeral's service (ends at a door, on foot). Launched by ai/civilians/society-duties.ts#attendFuneral.",
     "parameters": {
       "type": "object",
       "properties": {

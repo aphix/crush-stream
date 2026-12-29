@@ -35,7 +35,22 @@ export function seatTurn(style: BodyStyle, seat: number, bearing: number, out: S
   return out;
 }
 
-/** The body a bullet meets, as balls up the back from the hip (m); the first is the head. */
+/** A figure drawn smaller is so about the cushion under it, this far (m) below its hip. */
+export const CUSHION_UNDER_HIP = 0.075;
+/** A child under this size (times a grown-up: about 1.35 m) sits on a booster so high (m), in whichever seat: without it a small one's head is under the window sill. */
+const BOOSTER = { under: 0.75, high: 0.12 } as const;
+
+/** How far (m) over the cushion somebody `size` times a grown-up sits. */
+export const boosterUnder = (size: number): number => (size < BOOSTER.under ? BOOSTER.high : 0);
+
+/** How far (m) somebody `size` times a grown-up, sat `lift` m over the bench of `style`, slides down on it to bring his head under its roof, crushed `crush` m. */
+export function slide(style: BodyStyle, crush: number, size: number, lift: number): number {
+  const { lean, over } = benchPlace(style);
+  const crown = CUSHION_UNDER_HIP + HEAD.up * detCos(lean) + HEAD.r;
+  return Math.max(0, over + crush + lift - (1 - size) * crown);
+}
+
+/** The body a bullet meets, as balls up a grown-up's back from the hip (m); the first is the head. */
 const BALLS = [HEAD, { up: 0.5, r: 0.2 }, { up: 0.3, r: 0.2 }, { up: 0.12, r: 0.2 }] as const;
 
 /** Whom a ray meets in a car: the seat (-1: nobody), whether it is the head, and how far along the ray (m). */
@@ -46,8 +61,8 @@ export type CarRay = { x: number; y: number; z: number; dirX: number; dirY: numb
 const _turn: SeatTurn = { forward: 0, inward: 0, down: 0 };
 const _hip = { x: 0, y: 0, z: 0 };
 
-/** The nearest of those in the seats of `style` that `ray` meets nearer than `reach` m, into `out`. `bearings`: how each seat's occupant holds himself, `NO_BEARING` for an empty seat. */
-export function seatMet(style: BodyStyle, ray: CarRay, bearings: Int8Array, reach: number, out: SeatMeeting): SeatMeeting {
+/** The nearest of those in the seats of `style` that `ray` meets nearer than `reach` m, into `out`. `bearings`: how each seat's occupant holds himself, `NO_BEARING` for an empty seat; `sizes`: how big each is to a grown-up. */
+export function seatMet(style: BodyStyle, ray: CarRay, bearings: Int8Array, sizes: Float32Array, reach: number, out: SeatMeeting): SeatMeeting {
   out.seat = -1;
   out.head = false;
   out.along = reach;
@@ -56,14 +71,21 @@ export function seatMet(style: BodyStyle, ray: CarRay, bearings: Int8Array, reac
     if (bearings[seat] === NO_BEARING) continue;
     seatHip(style, seat, _hip);
     seatTurn(style, seat, bearings[seat]!, _turn);
+    const size = sizes[seat]!;
+    const lift = boosterUnder(size);
+    const isBack = frontNeighbour(seat) < 0;
+    // As she is drawn (`SeatedDrivers.figure`): as small as she is about the cushion, on her booster, slid down only as far as her own head asks.
+    const down = isBack && bearings[seat] === BEARING.upright ? slide(style, 0, size, lift) : _turn.down * size;
+    const hipY = _hip.y - CUSHION_UNDER_HIP * (1 - size) + lift - down;
     const rise = detCos(_turn.forward);
     const backX = -seatDoorSide(seat) * detSin(_turn.inward) * rise;
     const backY = detCos(_turn.inward) * rise;
     const backZ = detSin(_turn.forward);
     for (let ball = 0; ball < BALLS.length; ball++) {
-      const { up, r } = BALLS[ball]!;
+      const up = BALLS[ball]!.up * size;
+      const r = BALLS[ball]!.r * size;
       const dx = _hip.x + backX * up - ray.x;
-      const dy = _hip.y - _turn.down + backY * up - ray.y;
+      const dy = hipY + backY * up - ray.y;
       const dz = _hip.z + backZ * up - ray.z;
       const middle = dx * ray.dirX + dy * ray.dirY + dz * ray.dirZ;
       const inside = r * r - (dx * dx + dy * dy + dz * dz - middle * middle);

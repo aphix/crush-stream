@@ -24,7 +24,7 @@ export const PET_S = 2.5;
 /** What drawing the others' doings needs of the open world. */
 type DoingsWorld = {
   players: Pick<OpenWorldPlayers, "armsSeen" | "armsWeapon" | "armsShots" | "armsPlace" | "doing" | "doingAt" | "figured" | "standIn" | "poses">;
-  /** The street seats' rows (`streetSeats`), the same on every machine. */
+  /** The seats' rows (`citySeats`), the same on every machine. */
   seats(): Float64Array;
   /** Where animal `civilian` is, into `out`; false for a person, a hidden one or a row the city does not have. */
   animalAt(civilian: number, out: { x: number; z: number; dog: boolean }): boolean;
@@ -85,10 +85,16 @@ export class OpenWorldDoings {
     return row < seats.length && hypot2(seats[row + SEAT.hipX]! - x, seats[row + SEAT.hipZ]! - z) <= CLAIM_M;
   }
 
-  /** Whether another player has seat `seat`, or is on his way to it. */
+  /** Whether another player has seat `seat`, or is on his way to it, by whichever way in (a row each). */
   takes(seat: number): boolean {
     const { armsSeen, doing, doingAt } = this.world.players;
-    for (let car = 0; car < MAX_CARS; car++) if (armsSeen[car] === 1 && (doing[car] === DOING.claim || doing[car] === DOING.sit) && doingAt[car] === seat) return true;
+    const seats = this.world.seats();
+    const row = seat * SEAT.FLOATS;
+    for (let car = 0; car < MAX_CARS; car++) {
+      if (armsSeen[car] !== 1 || (doing[car] !== DOING.claim && doing[car] !== DOING.sit)) continue;
+      const his = doingAt[car]! * SEAT.FLOATS;
+      if (seats[his + SEAT.hipX] === seats[row + SEAT.hipX] && seats[his + SEAT.hipZ] === seats[row + SEAT.hipZ] && seats[his + SEAT.top] === seats[row + SEAT.top]) return true;
+    }
     return false;
   }
 

@@ -3,12 +3,13 @@ import * as THREE from "three";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { WORLD } from "../contact/tether.ts";
 import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
-import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { WALKER_SLOT } from "../present/ragdoll-pool.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { DOING } from "../net/body-codec.ts";
 import { PREFAB } from "../world/constants.ts";
-import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
+import { citySeats, SEAT } from "../world/openworld/street-seats.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import { FRAME, OnFootRig } from "./engine-onfoot.test-util.ts";
 
 const LINK = "#scene=openworld&seed=beef";
@@ -31,10 +32,10 @@ function fire(): void {
   rig.engine["onFoot"].arms.release();
 }
 
-/** The first of a bench's two seats in the park, as `streetSeats` has it. */
+/** The first of a bench's two seats in the park, as `citySeats` has it. */
 function benchSeat(): Float64Array {
   const placed = rig.engine["race"].props;
-  const seats = streetSeats(placed);
+  const seats = citySeats(placed, []);
   for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
     const prop = seats[row + SEAT.prop]!;
     if (prop >= 0 && placed[prop]!.prefab === PREFAB.bench) return seats.subarray(row, row + SEAT.FLOATS);
@@ -131,6 +132,55 @@ describe("given him on foot in front of a park bench", () => {
     }
     expect(from, "he sat down").not.toBeNull();
     expect(slid, "the farthest his feet moved (m)").toBeLessThan(0.08);
+  });
+});
+
+describe("given every seat of the city he may take: benches, stoops, rooms on every floor, roofs, the bus shelter", () => {
+  // mutation: sed -i 's/Math.abs(_torso.y - seats\[row + SEAT.top\]!) > SAME_FLOOR/Math.abs(_torso.y - seats[row + SEAT.top]!) > 0.4/' src/game/engine/engine-onfoot-interact.ts
+  it("when he stands before each and looks at it, then the prompt is to sit on that one, unless somebody is on it", () => {
+    if (rig.phase() !== "onFoot") rig.getOut();
+    const openWorld = rig.engine["openWorld"];
+    const rows = interact().seatRows();
+    expect(rows.length, "the city's seats").toBeGreaterThan(citySeats(rig.engine["race"].props, []).length * 5);
+    const him = { x: 0, y: 0, z: 0, facing: 0 };
+    const torso = vi.spyOn(rig.engine["ragdolls"], "walkerTorso").mockImplementation((out) => out.set(him.x, him.y, him.z) === out);
+    const facing = vi.spyOn(rig.walker(), "facing", "get").mockImplementation(() => him.facing);
+    const missed: string[] = [];
+    let free = 0;
+    for (let row = 0; row < rows.length; row += SEAT.FLOATS) {
+      if (openWorld.seatTaken(row / SEAT.FLOATS)) continue;
+      free++;
+      const [hipX, hipZ, , top] = rows.subarray(row, row + SEAT.FLOATS);
+      const onSteps = rows[row + SEAT.floor] === top;
+      him.x = rows[row + SEAT.walkX]!;
+      him.z = rows[row + SEAT.walkZ]!;
+      him.y = (onSteps ? 0 : rows[row + SEAT.floor]!) + TORSO_ABOVE_FEET;
+      him.facing = detAtan2(hipX! - him.x, hipZ! - him.z);
+      interact()["kind"] = "none";
+      interact()["look"]();
+      const offered = interact()["index"] * SEAT.FLOATS;
+      if (interact()["kind"] !== "seat" || rows[offered] !== hipX || rows[offered + SEAT.hipZ] !== hipZ || rows[offered + SEAT.top] !== top) missed.push(`${interact()["kind"]} at the seat at ${hipX!.toFixed(1)}, ${top!.toFixed(1)}, ${hipZ!.toFixed(1)}`);
+    }
+    torso.mockRestore();
+    facing.mockRestore();
+    expect(free, "seats nobody is on").toBeGreaterThan(3000);
+    expect(missed.slice(0, 5).join("; "), `${missed.length} seats with no prompt`).toBe("");
+  });
+
+  // mutation: sed -i 's/^    if (climb > 0) pose.feetY = /    if (climb > 9) pose.feetY = /' src/game/engine/onfoot-figure.ts
+  it("when he sits on a stoop, then he is drawn on its step and not in it, and back on the street once he is up", () => {
+    const rows = interact().seatRows();
+    let row = 0;
+    while (rows[row + SEAT.floor] !== rows[row + SEAT.top] || rig.engine["openWorld"].seatTaken(row / SEAT.FLOATS)) row += SEAT.FLOATS;
+    rig.standAt(rows[row + SEAT.walkX]!, rows[row + SEAT.walkZ]!, rows[row + SEAT.yaw]! + Math.PI);
+    rig.press("KeyE");
+    rig.run(SIT_S);
+    expect(interact().figure()?.activity, "sitting out on the steps").toBe(ACTIVITY.sitSteps);
+    expect(interact().figure()?.feetY, "drawn from the step's top (m)").toBeCloseTo(rows[row + SEAT.top]!, 3);
+    rig.press("KeyE");
+    rig.run(1.5);
+    expect(interact().busy, "up again").toBe(false);
+    expect(rig.walker().state, "on his feet").toBe("stand");
   });
 });
 
@@ -261,7 +311,7 @@ describe("given the interact control where it has nothing to do", () => {
   it("when he sways between a bench's two seats, then the prompt keeps its seat; it changes once he has walked to the other", () => {
     const seat = benchSeat();
     const other = seat.subarray(0, SEAT.FLOATS).map((value) => value);
-    const seats = streetSeats(rig.engine["race"].props);
+    const seats = citySeats(rig.engine["race"].props, []);
     for (let row = 0; row < seats.length; row += SEAT.FLOATS) {
       if (seats[row + SEAT.prop] === seat[SEAT.prop] && seats[row + SEAT.hipX] !== seat[SEAT.hipX]) other.set(seats.subarray(row, row + SEAT.FLOATS));
     }

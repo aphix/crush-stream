@@ -69,6 +69,8 @@ describe("given 300 civilians on the city's own map late in the evening, many wa
     for (const person of [talker, talker + 1, waiter, waiter + 1]) stageResident(state, person, { place, tick: at * 2, nextDecision: at * 2 + 4000, purpose: PURPOSE.stoopTalk });
     for (const person of [waiter, waiter + 1]) waitAtKerb(crowd, person, crossing, at + 2000);
     crowd.step(at, noCars, true);
+    // Somebody already by the door may have bumped into one of the two as they were put there: that has passed.
+    crowd.step((at += 4), noCars, true);
     const fights = new StreetFights(1, () => 1);
     fights["playerCount"] = 1;
     const found = new Set<number>();

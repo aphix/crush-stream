@@ -102,7 +102,7 @@ export class RemoteCables {
       return true;
     }
     if (shared.drawnAt(personOf(kind, id, capacity), _spot) === DRAWN.none) return false;
-    this.set.setEnd(slot, end, WORLD, _spot.x, activeGround().heightAt(_spot.x, _spot.z, 0.5) + TORSO_ABOVE_FEET, _spot.z);
+    this.set.setEnd(slot, end, WORLD, _spot.x, activeGround().heightAt(_spot.x, _spot.z, 0.5) + TORSO_ABOVE_FEET * shared.sizeOf(kind, id), _spot.z);
     return true;
   }
 

@@ -73,6 +73,8 @@ describe("given the settings menu, where each setting is a group of HUD fields w
       audioOn: true,
       night: true,
       wet: true,
+      openworld: true,
+      weather: "storm",
       sky: "off",
       fxAuto: false,
       celLook: 0.4,

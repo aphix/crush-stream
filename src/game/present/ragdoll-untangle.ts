@@ -40,7 +40,7 @@ const _hi = [0, 0, 0];
 /** A part's pose read from Rapier: position xyz, rotation xyzw. */
 const _pose = new Float64Array(7);
 
-/** Half the long axis (m) of part `k`: its local y, or z for a foot; each box spans its joints, so a shin's runs ankle to knee. */
+/** Half the long axis (m) of a grown-up's part `k`: its local y, or z for a foot; each box spans its joints, so a shin's runs ankle to knee. */
 const axisHalf = (k: number): number => {
   const h = PARTS[k]!.h;
   return h[2] > h[1] ? h[2] : h[1];
@@ -105,6 +105,8 @@ export class Untangle {
   /** The dummies being looked at, and the slot of the one now. */
   private dolls: readonly Doll[] = [];
   private slot = 0;
+  /** How big that dummy is to a grown-up (`Doll.size`). */
+  private size = 1;
   /** The collider `intersectionsWithPoint` found the part's middle in (`take`), null for none. */
   private found: Collider | null = null;
   private readonly take = (collider: Collider): boolean => {
@@ -135,6 +137,7 @@ export class Untangle {
     for (let s = 0; s < dolls.length; s++) {
       const d = dolls[s]!;
       this.slot = s;
+      this.size = d.size;
       this.shared = NaN;
       this.carryAt = d.live && d.driven ? s * 3 : -1;
       this.carry.fill(0, s * 3, s * 3 + 3);
@@ -207,9 +210,9 @@ export class Untangle {
     ray.dir.x = _d.x;
     ray.dir.y = _d.y;
     ray.dir.z = _d.z;
-    const through = world.castRay(ray, 2 * axisHalf(k), true, this.flags, query);
+    const through = world.castRay(ray, 2 * axisHalf(k) * this.size, true, this.flags, query);
     if (through === null) return null;
-    const along = Math.min(2 * axisHalf(k), through.timeOfImpact + AXIS_IN);
+    const along = Math.min(2 * axisHalf(k) * this.size, through.timeOfImpact + AXIS_IN);
     _at.x = _o.x + _d.x * along;
     _at.y = _o.y + _d.y * along;
     _at.z = _o.z + _d.z * along;
@@ -234,7 +237,7 @@ export class Untangle {
       _d.y = 1 - 2 * (qx * qx + qz * qz);
       _d.z = 2 * (qy * qz + qw * qx);
     }
-    const half = axisHalf(k);
+    const half = axisHalf(k) * this.size;
     _o.x = _pose[0]! - _d.x * half;
     _o.y = _pose[1]! - _d.y * half;
     _o.z = _pose[2]! - _d.z * half;

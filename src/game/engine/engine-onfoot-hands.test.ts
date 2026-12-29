@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { EVENT_KIND, PLAYER_PUNCH_LAND, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
-import { isSmall } from "../ai/civilians/crowd-poses.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { litterNear, takeLitter } from "../ai/civilians/society-litter.ts";
 import { WORLD } from "../contact/tether.ts";
 import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
@@ -346,7 +346,7 @@ describe("given a man standing 3 m ahead of him", () => {
     const { poses } = rig.engine["openWorld"].city!;
     const held = rig.engine["openWorld"]["bodies"]!.held;
     for (let resident = 0; resident < poses.count; resident++) {
-      if (held[resident] === 1 || isSmall(poses, resident) || poses.look[resident]! >>> LOOK.speciesShift !== SPECIES.person || poses.activity[resident] !== ACTIVITY.none) continue;
+      if (held[resident] === 1 || sizeOf(poses, resident) < 1 || poses.look[resident]! >>> LOOK.speciesShift !== SPECIES.person || poses.activity[resident] !== ACTIVITY.none) continue;
       placeAt(resident, x, z);
       return resident;
     }

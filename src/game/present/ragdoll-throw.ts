@@ -5,16 +5,16 @@ import type { Track } from "../world/track.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
 import { EJECT_ROLL, SIDE_ROLL, ejectionVelocity, type Ejection } from "../vehicle/ejection.ts";
-import type { DriverLook } from "./driver-look.ts";
+import { type DriverLook, statureOf } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { isUnderAge } from "./dummy-person.ts";
 import { guardDress, passengerThrow } from "./people.ts";
-import { FIGURE_KG, knocksDown, type FigureStrike } from "../scenes/figure-strike.ts";
+import { FIGURE_KG, knocksDown, type FigureStrike, weightShare } from "../scenes/figure-strike.ts";
 import type { HeldPose, PropDraw, PropTrace } from "./ragdoll-props.ts";
 import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
-import { ARM, blendPose, MASS, PARTS, SHOULDER_Y } from "./ragdoll-body.ts";
+import { ARM, blendPose, MASS, PARTS, resize, SHOULDER_Y } from "./ragdoll-body.ts";
 import { HEAD } from "./dummy-rig.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
@@ -45,7 +45,7 @@ const _sightAt = { x: 0, y: 0, z: 0 };
 const _sightWay = { x: 0, y: 0, z: 0 };
 const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 
-/** Two bodies whose torsos are within this far (m, level) of each other are touching. */
+/** Two grown-ups' bodies whose torsos are within this far (m, level) of each other are touching; smaller ones nearer, by their mean size. */
 const BODY_TOUCH = 0.6;
 /** A body is not judged again for this long (s) after a meeting that knocked someone. */
 const BODY_AGAIN = 0.5;
@@ -134,8 +134,9 @@ export abstract class RagdollThrower extends RagdollStepper {
       else _roll.set(0, SIDE_ROLL, 0).applyQuaternion(t.q);
       t.w.add(_roll);
       // About his centre of mass, not the torso point he is placed by: the roll moves none of him along.
-      if (windshield) _com.copy(RAISED_COM).applyQuaternion(t.q);
-      else seatedCom(_com).applyQuaternion(t.q);
+      if (windshield) _com.copy(RAISED_COM);
+      else seatedCom(_com);
+      _com.multiplyScalar(statureOf(this.carDriverLook(e.car))).applyQuaternion(t.q);
       t.v.sub(_roll.cross(_com));
     }
     t.car = e.car;
@@ -157,7 +158,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   protected launchRemote(t: Throw, cars: readonly DeformableCar[], dressed: DriverLook | null = null): void {
     const { look, spray } = this.dressingOf(t, dressed);
     const purse = look.woman && !t.cop && !isUnderAge(look);
-    const id = this.remote!.throwDummy(t, purse, this.lookSeed, cars);
+    const id = this.remote!.throwDummy(t, statureOf(look), purse, this.lookSeed, cars);
     this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed });
     this.ride.exit(t.car, hypot2(t.v.x, t.v.z), t.p);
     if (this.sandbox && t.car >= 0) this.onThrow(t.car);
@@ -173,7 +174,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.cars = cars;
     const dress = look ? { cop: false, look } : s.guard >= 0 ? guardDress(s.guard) : { cop: false, look: VIP_LOOK };
     const t = this.figure;
-    t.p.set(s.x, s.y + PARTS[0]!.c[1], s.z);
+    t.p.set(s.x, s.y + PARTS[0]!.c[1] * statureOf(dress.look), s.z);
     t.q.setFromAxisAngle(Y, detAtan2(s.faceX, s.faceZ));
     t.v.set(s.vx, s.vy, s.vz);
     t.w.set(s.wx, s.wy, s.wz);
@@ -218,7 +219,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (!this.R || !this.world) return -1;
     if (this.mode === "remote") this.takeOver();
     this.mode = "inline";
-    _p.set(at.x, at.y + PARTS[0].c[1], at.z);
+    _p.set(at.x, at.y + PARTS[0].c[1] * statureOf(dress.look), at.z);
     _q.setFromAxisAngle(Y, yaw);
     const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
     if (placed < 0) return placed;
@@ -261,7 +262,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   private meetClock = 0;
   private readonly metAt = new Float64Array(SLOTS).fill(-Infinity);
 
-  /** Bodies that meet are judged by the one knock law: closing at 2 m/s or more (`knocksDown` for a man's mass), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
+  /** Bodies that meet are judged by the one knock law: closing at 2 m/s or more between two of a size (`knocksDown` for the runner's mass and theirs), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
   protected override meetWalkers(dt: number): void {
     this.meetClock += dt;
     const dolls = this.dolls;
@@ -282,7 +283,7 @@ export abstract class RagdollThrower extends RagdollStepper {
         const dx = db.cur[0]! - da.cur[0]!;
         const dz = db.cur[2]! - da.cur[2]!;
         const gap = hypot2(dx, dz);
-        if (gap > BODY_TOUCH || gap === 0 || Math.abs(db.cur[1]! - da.cur[1]!) > 1) continue;
+        if (gap > (BODY_TOUCH * (da.size + db.size)) / 2 || gap === 0 || Math.abs(db.cur[1]! - da.cur[1]!) > 1) continue;
         wa.beside = true;
         wb.beside = true;
         if (this.meetClock - this.metAt[a]! < BODY_AGAIN || this.meetClock - this.metAt[b]! < BODY_AGAIN) continue;
@@ -291,12 +292,12 @@ export abstract class RagdollThrower extends RagdollStepper {
         const towardB = aStands ? wa.rootSpeedAlong(nx, nz) : da.vel[0]! * nx + da.vel[2]! * nz;
         const towardA = bStands ? wb.rootSpeedAlong(-nx, -nz) : -(db.vel[0]! * nx + db.vel[2]! * nz);
         const closing = towardB + towardA;
-        if (!knocksDown(FIGURE_KG, closing)) continue;
-        this.metAt[a] = this.meetClock;
-        this.metAt[b] = this.meetClock;
         // The slower of the two toward the other is the one run into (a tie: the higher slot).
         const struck = towardB < towardA ? a : b;
         const runner = struck === a ? b : a;
+        if (!knocksDown(FIGURE_KG * weightShare(dolls[runner]!.size), closing, dolls[struck]!.size)) continue;
+        this.metAt[a] = this.meetClock;
+        this.metAt[b] = this.meetClock;
         const sign = struck === b ? 1 : -1;
         if (this.walkers[struck]!.state === "stand") {
           const hit = dolls[struck]!;
@@ -564,10 +565,9 @@ export abstract class RagdollThrower extends RagdollStepper {
   /** Rope commands sent so far: each carries its number, and the world's answer says how many it has heard (`ropeReport.command`). */
   private ropesSent = 0;
 
-  /** Cable `slot` ties `a` to `b` in the dummies' world, the worker's or this thread's: the number of the command, or -1 when no world is up to hold it. An end on a dummy is where he is drawn (`ropeDrawnAt`). */
+  /** Cable `slot` ties `a` to `b` in the dummies' world, the worker's or this thread's: the number of the command, or -1 when no world is up to hold it. */
   ropeAttach(slot: number, a: RopeEnd, b: RopeEnd): number {
     this.pick();
-    for (const end of [a, b]) if (end.kind === "doll") this.mesh.posedAt(end.id, _p.fromArray(end.at)).toArray(end.at);
     return this.ropeCommand({ type: "rope", command: this.ropesSent + 1, slot, a, b });
   }
 
@@ -600,14 +600,14 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.ropes.finish(0, this.ropeReport.floats);
   }
 
-  /** Point `p` a cable holds slot `slot`'s dummy by, as the world reports it, moved to where he is drawn. */
-  ropeDrawnAt(slot: number, p: THREE.Vector3): THREE.Vector3 {
-    return this.mesh.drawnAt(slot, p);
-  }
-
   /** Slot `slot` has a dummy out (a rope may be tied to him). */
   dollOut(slot: number): boolean {
     return this.dolls[slot]?.live === true;
+  }
+
+  /** How big slot `slot`'s dummy is to a grown-up (`Doll.size`). */
+  dollSize(slot: number): number {
+    return this.dolls[slot]?.size ?? 1;
   }
 
   /** Slot `slot`'s dummy is a cable's end. */
@@ -712,12 +712,7 @@ export abstract class RagdollThrower extends RagdollStepper {
       d.vel.set(r.dolls.subarray(o + DOLL_VELOCITY, o + DOLL_VELOCITY + 3));
       d.prev.set(r.dolls.subarray(o + DOLL_HEADER, o + DOLL_HEADER + PARTS.length * 7));
       d.cur.set(r.dolls.subarray(o + DOLL_HEADER + PARTS.length * 7, o + DOLL_FLOATS));
-      for (let k = 0; k < PARTS.length; k++) {
-        this.blend(d, k, _p, _q);
-        this.mesh.pose(s, k, _p, _q);
-        if (this.debug.on) this.debug.pose(s, k, _p, _q);
-      }
-      this.drawSized(s, d);
+      this.draw(s, d);
     }
     this.live = live;
     this.mesh.visible = live > 0;
@@ -740,6 +735,8 @@ export abstract class RagdollThrower extends RagdollStepper {
     const dressing = this.dressing.get(id);
     if (dressing === undefined) return;
     this.dressing.delete(id);
+    const doll = this.dolls[slot];
+    if (doll !== undefined && doll.size !== statureOf(dressing.look)) resize(doll, statureOf(dressing.look));
     this.mesh.dress(slot, dressing.cop, dressing.look);
     this.mesh.spray(slot, dressing.spray);
     if (dressing.purse) this.purses?.paint(slot, dressing.car, dressing.seed);

@@ -338,7 +338,7 @@ describe("given another player's walker told of his leaps", () => {
     c.walker.command = 0;
     c.run(8, () => (other.command = c.part(0, OTHER).z < EDGE - 0.75 ? WALK_SPEED : 0));
     c.walker.command = WALK_SPEED;
-    const heard: { at: number; word: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
+    const heard: { at: number; word: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; heading: number }[] = [];
     let frame = 0;
     let furthest = 0;
     let vaulted = false;
@@ -347,7 +347,7 @@ describe("given another player's walker told of his leaps", () => {
     c.run(1.5, () => {
       const at = c.part(0);
       his.push(at.y);
-      if (frame % (60 / RECORDS_HZ) === 0) heard.push({ at: frame + HEARD_AFTER, word: c.walker.state === "leap" ? c.walker.leap.word : -1, x: at.x + 2, y: at.y, z: at.z, vx: 0, vy: 0, vz: c.speedZ() });
+      if (frame % (60 / RECORDS_HZ) === 0) heard.push({ at: frame + HEARD_AFTER, word: c.walker.state === "leap" ? c.walker.leap.word : -1, x: at.x + 2, y: at.y, z: at.z, vx: 0, vy: 0, vz: c.speedZ(), heading: c.walker.facing });
       const now = heard.filter((record) => record.at <= frame).at(-1);
       if (now !== undefined) other.mirrors(now, now.word);
       vaulted ||= other.state === "leap" && other.leap.kind === c.walker.leap.kind;

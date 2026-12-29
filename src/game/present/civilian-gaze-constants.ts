@@ -1,3 +1,5 @@
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
+import { ANIMAL_CHEST_HEIGHT } from "../ai/civilians/civilian-crowd-constants.ts";
 import { FAR_DRAW } from "./civilian-art-constants.ts";
 
 /** What a person can look at: a stimulus table row's kind, and what her current look is on. Codes are stable (the Mind lane reads them). */
@@ -62,6 +64,9 @@ export const GAZE_RANGE_M = FAR_DRAW;
 /** Her eyes over her feet (m), and where she looks on another person: the face (reVC looks at `PED_MID`; a face reads better up close). */
 export const EYE_HEIGHT_M = 1.6;
 export const FACE_HEIGHT_M = 1.55;
+/** How high (m) over her feet somebody's face is, by her age, and after the ages an animal's chest: one table, as V8 boxes a choice between two doubles, 16 bytes a call. */
+export const OF_ANIMAL = STATURE_OF_AGE.length;
+export const FACE_HEIGHTS = Float32Array.of(...STATURE_OF_AGE.map((size) => size * FACE_HEIGHT_M), ANIMAL_CHEST_HEIGHT);
 /** A car is looked at this high (m) over its origin: its cabin. */
 export const CAR_LOOK_HEIGHT_M = 0.7;
 

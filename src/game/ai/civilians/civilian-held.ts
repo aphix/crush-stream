@@ -42,7 +42,8 @@ export function heldOf(state: CityState, resident: number, tick: number): number
   HAND.plate = 0;
   HAND.beside = HELD.none;
   HAND.seat = NO_SEAT;
-  const has = tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
+  const isOnSpot = ints[base + RESIDENT_INT.handTick] !== NEVER_TICK && state.map.places[ints[base + RESIDENT_INT.place]!]!.openAir !== undefined;
+  const has = isOnSpot || tick < ints[base + RESIDENT_INT.arriveTick]! ? carriedAlong(state, resident, tick) : servedTo(state, resident, tick);
   return has === HELD.none ? phoneOf(state, resident, tick) : has;
 }
 

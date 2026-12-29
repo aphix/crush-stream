@@ -28,7 +28,7 @@ import { GROUP } from "./society-groups.ts";
 import { schoolOutTick } from "./society-school.ts";
 import { isForAdults, isOutdoorPurpose } from "./society-venues.ts";
 import { createCityState } from "./society.ts";
-import { intAt, placeIn, stageResident } from "./society.test-util.ts";
+import { heldClear, intAt, placeIn, stageResident } from "./society.test-util.ts";
 
 const map = buildOpenWorldMap(layOutLots());
 const SCHOOL = placeIn(map, PLACE_NAMES.school);
@@ -342,7 +342,7 @@ describe("given somebody at a bar whose short way home leads past what frightens
 describe("given a city at three in the night", () => {
   for (const seed of [1, 2, 3]) {
     it(`when everybody in seed ${seed}'s homes is read, then whoever is home lies in a bed of that home where it has rooms, two never in the same one, and whoever is still out works, comes from work or is out late, at or from the club or the card room, at a friend's for a night of games, on the way home from an evening with others (or in a race there, or seeing them home by car, or after a nap on a bench), or with no home to go to; whoever has just come in hungry eats first; the few with work at a night place aside`, () => {
-      const state = createCityState(seed, map, PEOPLE);
+      const state = heldClear(createCityState(seed, map, PEOPLE));
       const three = tickOfHour(state, 2, 3);
       runTo(state, tickOfHour(state, 1, 20));
       // Asked in the evening: the day's chances at midnight make a criminal, or an honest man of one, who is out already.

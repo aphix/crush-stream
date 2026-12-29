@@ -59,8 +59,9 @@ function fightsWithABystander(count: number, { map, door, seat, elsewhere }: Sce
   });
 }
 
-describe("given sixty fights at a house, each in front of somebody who sits out at the next one", () => {
+describe("given two hundred fights at a house, each in front of somebody who sits out at the next one", () => {
   // mutation: sed -i 's/^const PART_METRES = 4;/const PART_METRES = 40;/' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/^  if (isThere \&\& isOutOfDoors(state, resident) \&\& drawnAt(/  if (isThere \&\& false \&\& drawnAt(/' src/game/ai/civilians/society-reactions.ts
   it("when it begins, then nobody comes over to part the two, through both front steps, though some join in", () => {
     const map = buildOpenWorldMap(layOutLots());
     const houses = map.places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.host === undefined && place.doorNode >= 0 ? [at] : []));
@@ -68,7 +69,7 @@ describe("given sixty fights at a house, each in front of somebody who sits out 
     const door = houses[0]!;
     const seat = houses.find((other) => other !== door && metres(door, other) < 6)!;
     expect(metres(door, seat), "control: metres to the next house's door").toBeGreaterThan(4);
-    const outcomes = fightsWithABystander(60, { map, door, seat, elsewhere: houses.find((other) => metres(door, other) > 100)! });
+    const outcomes = fightsWithABystander(200, { map, door, seat, elsewhere: houses.find((other) => metres(door, other) > 100)! });
     expect(outcomes.filter((outcome) => outcome.joined).length, "control: joined in").toBeGreaterThan(0);
     expect(outcomes.filter((outcome) => outcome.parted).length, "came over to part them").toBe(0);
   });

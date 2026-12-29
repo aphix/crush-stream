@@ -61,13 +61,30 @@ const strikeOn = (guard: number): FigureStrike => ({ guard, car: 0, x: 0, y: 0, 
 const HOUSE: Place = { kind: 0, name: "House", doorNode: 1, doorX: 0, doorZ: 3, yaw: 0, x: 0, z: 0, width: 6, depth: 10, storeys: 2, style: "rowbrick", sector: "" };
 
 describe("given a 14-year-old walking by an eye", () => {
-  // mutation: sed -i '/^  out.age = poses.age\[row\]!;/d' src/game/present/civilian-dress.ts
+  // mutation: sed -i 's/poses.marks\[row\]!, poses.age\[row\]!, out);/poses.marks[row]!, 30, out);/' src/game/present/civilian-dress.ts
   it("when a body is stood for her, then it is dressed at her age, so it is as tall as she was drawn", () => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 3, 0);
     poses.age[0] = 14;
     run(SETTLE_STEPS);
     expect(host.bodies.get(bodies.slotOf(0))!.look.age).toBe(14);
+  });
+});
+
+describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
+  // mutation: sed -i 's/>>> LOOK.speciesShift !== SPECIES.person) return false;/>>> LOOK.speciesShift !== SPECIES.person || poses.age[civilian]! < 13) return false;/' src/game/engine/openworld-bodies.ts
+  it.each([3, 7, 14, 30, 95])("when bodies are given out, then somebody of %i has one, which a punch thrown on her own ground reaches and one from a floor up does not", (age) => {
+    const { host, poses, bodies, run } = world();
+    walker(poses, 0, 3, 0);
+    poses.age[0] = age;
+    run(SETTLE_STEPS);
+    const slot = bodies.slotOf(0);
+    expect(slot, "the slot of her body").toBeGreaterThanOrEqual(FIRST_SLOT);
+    const { x, z } = host.bodies.get(slot)!;
+    expect(bodies.punch(x - 1, 3, z, 1, 0, 3), "from a floor up").toBe(-1);
+    expect(bodies.punch(x - 1, 0, z, 1, 0, 3), "on her ground").toBe(0);
+    expect(host.blows, "bodies struck").toHaveLength(1);
+    expect(host.blows[0]!.slot, "the one struck").toBe(slot);
   });
 });
 

@@ -41,7 +41,7 @@ export const SECTOR = {
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */
-export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "club" | "parlor" | "market";
+export type InteriorKind = "rowhome" | "coffee" | "bar" | "office" | "store" | "school" | "station" | "laundry" | "barber" | "pizza" | "garage" | "club" | "parlor" | "market" | "church" | "shelter" | "lofts" | "cards";
 
 /** The ways up onto a roof: a ladder on the wall, a fire escape (a ladder with an iron landing at every upper floor), and a ladder in a house's top room up through its roof hatch. */
 export const WAY = { ladder: 0, escape: 1, hatch: 2 } as const;
@@ -89,8 +89,14 @@ export type Place = {
   style: string;
   sector: string;
   interior?: InteriorKind;
-  /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. */
+  /** Every seat of the interior (and a stoop's): `SEAT_STRIDE` floats each, in a stable order that is a seat's identity. A place with no room (`openAir`) or on a roof: every spot of it, a height of 0 for one to stand at. */
   seats?: Float32Array;
+  /** The seats of its rooms as the player takes them, a row for every way in (`SEAT` in `street-seats.ts`). The brain never reads them. */
+  sits?: Float32Array;
+  /** A place in the open, with no room: what each of its spots is like (`OPEN_AIR` bits). Its `aisle` leads to them from its point on the walk graph. */
+  openAir?: Uint8Array;
+  /** With `openAir`: the nodes of the walk graph by the four kerb spaces its visitors' cars take (`residentSpotAt`), in their order. */
+  kerbNodes?: Int32Array;
   /** What each seat has before it: `TABLE_STRIDE` floats a seat, in the seats' order. */
   tables?: Float32Array;
   /** How many of the leading seats are on the stoop (a home's front steps); the rest are indoors. */
@@ -123,6 +129,8 @@ export type Place = {
   backDoor?: boolean;
   /** Where those of the house who are up on its roof sit or stand (`ROOF_SPOT_STRIDE`): a house with a ladder through its hatch, or the place on its roof if it has one. */
   roofSpots?: Float32Array;
+  /** With `roofSpots`: the ways to them over the roof as a tree from its hatch, as `aisle` has a room's. */
+  roofWays?: Float32Array;
   /** The police station's holding cells. */
   cells?: readonly Cell[];
   /** How its roof is reached (`WAY`). Absent: it is not. */
@@ -156,6 +164,9 @@ export function placeRecord(place: Place, doorNode: number): Place {
     sector: place.sector,
     interior: place.interior,
     seats: place.seats,
+    sits: place.sits,
+    openAir: place.openAir,
+    kerbNodes: undefined,
     tables: place.tables,
     stoopSeats: place.stoopSeats,
     beds: place.beds,
@@ -173,6 +184,7 @@ export function placeRecord(place: Place, doorNode: number): Place {
     backDoor: place.backDoor,
     wayUp: place.wayUp,
     roofSpots: place.roofSpots,
+    roofWays: place.roofWays,
     cells: place.cells,
     hours: place.hours,
     host: place.host,

@@ -152,12 +152,18 @@ export function chooseCar(state: CityState, resident: number, current: number, d
 }
 
 /**
- * The trip by car as one path in `state.pathNodes` for `resident` (nothing written, false, when no such path fits): the walk from `current`'s door to the car's node beside `stand`'s door, the way by the graph from there to the node
+ * The trip by car as one path in `state.pathNodes` for `resident` (nothing written, false, when no such path fits): the walk from `current`'s door to the node by `owner`'s car beside `stand`'s door, the way by the graph from there to the node
  * beside the destination's door (the car's drive, in sidewalk metres), and the walk in. The nodes where the driver gets in and out are left in the resident's row.
  */
-export function planCarPath(state: CityState, resident: number, current: number, stand: number, destination: number, fearWeight: number): boolean {
-  const { carNode, doorNode } = state.index;
-  return planRide(state, resident, doorNode[current]!, carNode[stand]!, carNode[destination]!, doorNode[destination]!, fearWeight);
+export function planCarPath(state: CityState, resident: number, owner: number, current: number, stand: number, destination: number, fearWeight: number): boolean {
+  const { doorNode } = state.index;
+  return planRide(state, resident, doorNode[current]!, nodeByCar(state, owner, stand), nodeByCar(state, owner, destination), doorNode[destination]!, fearWeight);
+}
+
+/** The node beside the car of `owner` where it stands for `place`. */
+function nodeByCar(state: CityState, owner: number, place: number): number {
+  const { kerbNodes } = state.map.places[place]!;
+  return kerbNodes === undefined ? state.index.carNode[place]! : kerbNodes[owner % kerbNodes.length]!;
 }
 
 /** `planCarPath` between walk-graph nodes: from `start` to where she gets in, to where she gets out, to `end`. */

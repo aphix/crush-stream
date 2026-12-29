@@ -39,7 +39,7 @@ const EDGE_MOST = 0.25;
 
 const NO_BOXES: readonly FloorBox[] = [];
 const _ask = new Float64Array(PQ_SIZE);
-/** Where a box cuts the line across his shoulders (m across, from -`SHOULDER_HALF` to `SHOULDER_HALF`): `cutsShoulders` writes it. */
+/** Where a box cuts the line across his shoulders (m across, from one side's `half` to the other's): `cutsShoulders` writes it. */
 const _cut = new Float64Array(2);
 
 /** A foot whose sole is this near (m) a streamed box's top stands on that box. */
@@ -55,12 +55,12 @@ function solidsHeight(x: number, z: number, y: number): number {
   return heightIn(solids, _ask);
 }
 
-/** Whether `box` cuts the line across his shoulders `along` m ahead of (`x`, `z`) facing (`sin`, `cos`); where it does into `_cut`. */
-function cutsShoulders(box: FloorBox, x: number, z: number, sin: number, cos: number, along: number): boolean {
-  const fromX = x + sin * along - cos * SHOULDER_HALF;
-  const fromZ = z + cos * along + sin * SHOULDER_HALF;
-  const dx = 2 * SHOULDER_HALF * cos;
-  const dz = -2 * SHOULDER_HALF * sin;
+/** Whether `box` cuts the line across his shoulders, `half` m to each side, `along` m ahead of (`x`, `z`) facing (`sin`, `cos`); where it does into `_cut`. */
+function cutsShoulders(box: FloorBox, x: number, z: number, sin: number, cos: number, along: number, half: number): boolean {
+  const fromX = x + sin * along - cos * half;
+  const fromZ = z + cos * along + sin * half;
+  const dx = 2 * half * cos;
+  const dz = -2 * half * sin;
   let near = 0;
   let far = 1;
   if (dx === 0) {
@@ -80,8 +80,8 @@ function cutsShoulders(box: FloorBox, x: number, z: number, sin: number, cos: nu
     far = Math.min(far, Math.max(a, b));
   }
   if (near > far) return false;
-  _cut[0] = SHOULDER_HALF * (2 * near - 1);
-  _cut[1] = SHOULDER_HALF * (2 * far - 1);
+  _cut[0] = half * (2 * near - 1);
+  _cut[1] = half * (2 * far - 1);
   return true;
 }
 
@@ -119,11 +119,13 @@ export class WalkFloor {
   level = 0;
   /** How far (m) `level` stands over the floor his other foot last stood on: mid-step on a tread, his torso is between the two. */
   rise = 0;
+  /** How big he is to a grown-up (`Doll.size`): how high his torso and his shoulders are over his feet, and how wide. */
+  size = 1;
   private readonly footFloor = new Float64Array(2);
 
   /** He stands with his torso centre at (`x`, `y`, `z`), his feet on no less than `held` (m) where that is known. */
   reset(x: number, y: number, z: number, held = NO_FLOOR): void {
-    this.level = y - TORSO_HEIGHT;
+    this.level = y - TORSO_HEIGHT * this.size;
     const floor = Math.max(held, this.under(x, z));
     if (floor !== NO_FLOOR) this.level = floor;
     this.footFloor.fill(this.level);
@@ -196,20 +198,21 @@ export class WalkFloor {
 
   /** The sideways shift (m, along (`cos`, -`sin`)) that takes his shoulders at (`x`, `z`), facing (`sin`, `cos`), clear of the walls just ahead, when one no wider than `EDGE_MOST` of him is in his way; 0 otherwise. */
   edgeAhead(x: number, z: number, sin: number, cos: number): number {
-    const chest = this.level + TORSO_HEIGHT;
-    const overhead = this.level + SHOULDER_TOP;
+    const chest = this.level + TORSO_HEIGHT * this.size;
+    const overhead = this.level + SHOULDER_TOP * this.size;
+    const half = SHOULDER_HALF * this.size;
     let plus = 0;
     let minus = 0;
     const boxes = this.boxes;
     for (let i = 0; i < boxes.length; i++) {
       const box = boxes[i]!;
       // A wall that also cuts the line through his centre is beside him (a banister he walks along), not an edge in front of him.
-      if (box.y1 <= chest || box.y0 >= overhead || !cutsShoulders(box, x, z, sin, cos, EDGE_REACH)) continue;
+      if (box.y1 <= chest || box.y0 >= overhead || !cutsShoulders(box, x, z, sin, cos, EDGE_REACH, half)) continue;
       const from = _cut[0]!;
       const to = _cut[1]!;
-      if (cutsShoulders(box, x, z, sin, cos, 0)) continue;
-      plus = Math.max(plus, to + SHOULDER_HALF);
-      minus = Math.max(minus, SHOULDER_HALF - from);
+      if (cutsShoulders(box, x, z, sin, cos, 0, half)) continue;
+      plus = Math.max(plus, to + half);
+      minus = Math.max(minus, half - from);
     }
     const way = plus <= minus ? plus : -minus;
     return Math.abs(way) <= EDGE_MOST ? way : 0;

@@ -1,5 +1,6 @@
 import { MOURNER_SPOTS } from "../../world/openworld/graveyard.ts";
 import { BED_STRIDE } from "../../world/openworld/walk-graph.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import {
   ALARM_DELAY_STEPS,
@@ -38,7 +39,7 @@ import { DOG, DOG_INTS, playerOwner } from "./dog-table.ts";
 import { SIGN } from "./feed-shown.ts";
 import { BIN_ROOM, LITTER, LITTER_CAP, NO_PIECE, PIECE, PIECE_INTS } from "./litter-table.ts";
 import { OUT_HOW, type OutOfCars } from "./out-of-car.ts";
-import { LEFT_EASEL } from "./society-roof.ts";
+import { LEFT_ROOF, ROOF_SPOTS_MOST } from "./society-roof.ts";
 import { ACT_FLAG } from "./society-cues.ts";
 import { BOND_STEP } from "./society-friends.ts";
 import { GROUP } from "./society-groups.ts";
@@ -144,7 +145,7 @@ const INT_COLUMNS: Readonly<Record<keyof typeof RESIDENT_INT, Range>> = {
   waitTicks0: TICK,
   waitTicks1: TICK,
   waitTicks2: TICK,
-  leftSpot: spotFrom(LEFT_EASEL),
+  leftSpot: spotFrom(LEFT_ROOF - ROOF_SPOTS_MOST + 1),
   fightBack: TICK,
   asideX: EITHER_WAY,
   asideZ: EITHER_WAY,
@@ -449,6 +450,7 @@ export const CITY_FIELDS: Readonly<Record<keyof CityState, Sent | typeof MADE | 
   transit: MADE,
 
   nextTick: single((state) => state.nextTick, (state, value) => void (state.nextTick = value), upTo(NEVER_TICK / 2, 1)),
+  weather: single((state) => state.weather, (state, value) => void (state.weather = value), upTo(WEATHER_CHOICES.length - 1)),
   ints: rows,
   floats: table(FLOATS, (state) => state.floats, (at) => FLOAT_RANGES[at % RESIDENT_FLOAT_STRIDE]!),
   pathNodes: paths,

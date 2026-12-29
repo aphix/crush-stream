@@ -17,6 +17,7 @@ import { PistonBank } from "../present/engine-pistons.ts";
 import { DoorRig, type RamShot } from "../scenes/door-rig.ts";
 import { DoorRam } from "../present/engine-doors.ts";
 import { INITIAL_HUD, type ChaseHud, type CrashHudState, type LookAtHud } from "../hud/hud-store.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { beginImpact, FUDGE_GAP, fudgeStrength, holdForThrow, pairEta, phaseClock, struck } from "../match/phase.ts";
 import { IMPACT_MIN } from "../match/highlights.ts";
 import { newWorld } from "./world-step.ts";
@@ -236,6 +237,10 @@ export abstract class EngineCore {
   protected gameMinuteText(): number | null {
     return null;
   }
+  /** The Weather the menu shows as picked: this player's own, or for a guest in the open world the host's. */
+  protected weatherShown(): WeatherChoice {
+    return this.weather;
+  }
   /** The open world's Auto camera is the view. */
   protected get autoCamOn(): boolean {
     return false;
@@ -403,6 +408,8 @@ export abstract class EngineCore {
   protected halftone = INITIAL_HUD.halftone;
   protected hatching = INITIAL_HUD.hatching;
   protected rimLight = INITIAL_HUD.rimLight;
+  /** This player's own Weather pick (`CrashHudState.weather`). */
+  protected weather: WeatherChoice = INITIAL_HUD.weather;
   /** The HUD's Minds (`CrashHudState.minds`): null = Auto. */
   protected minds = INITIAL_HUD.minds;
   protected materialStrength = INITIAL_HUD.materialStrength;

@@ -13,7 +13,7 @@ export const OPENING = { door: 0, window: 1, bay: 2 } as const;
 type OpeningKind = (typeof OPENING)[keyof typeof OPENING];
 
 /** A gap in a wall: its centre along the wall, its width, its sill and top above the floor (m), and what it is. */
-export type Opening = { centre: number; width: number; sill: number; top: number; kind: OpeningKind };
+export type Opening = { centre: number; width: number; sill: number; top: number; kind: OpeningKind; /** The right leaf of a pair: it hangs on its other side, so the two open from the middle. */ hungRight?: true };
 
 /** A sheet of glass standing upright over a plan segment (deep and across at both ends) between two heights above the ground (m), on a floor's `level`. */
 export type Pane = { level: number; deep0: number; across0: number; deep1: number; across1: number; y0: number; y1: number };
@@ -41,6 +41,10 @@ type FurnishingSpec = {
   /** Seats it offers, evenly along its width, and each one's top above the floor (m). */
   seats: number;
   seatHeight: number;
+  /** A sitter's hips are this far (m) ahead of the piece's middle: his shins hang down before its front, not in it. */
+  seatAhead?: number;
+  /** Whose seat it is, when the player may not take it. */
+  keptFor?: string;
   /** Drawn unlit (a lamp, a screen): the night's light. */
   glow: boolean;
   /** Somebody who works there stands this far (m) behind its back, at it (`Place.posts`). */
@@ -79,11 +83,11 @@ export const FURNISHING = {
   poolTable: { ...BARE, ...size(2.4, 1.3, 0.85) },
   jukebox: { ...BARE, ...size(0.8, 0.6, 1.5) },
   rail: { ...BARE, ...size(3, 0.06, 1) },
-  sofa: { ...SOFT, seats: 2, ...size(1.9, 0.9, 0.85), seatHeight: 0.44 },
-  armchair: { ...SOFT, seats: 1, ...size(0.8, 0.8, 0.85), seatHeight: 0.44 },
-  bench: { ...SOFT, seats: 2, ...size(1.4, 0.55, 0.9), seatHeight: 0.46 },
+  sofa: { ...SOFT, seats: 2, ...size(1.9, 0.9, 0.85), seatHeight: 0.44, seatAhead: 0.28 },
+  armchair: { ...SOFT, seats: 1, ...size(0.8, 0.8, 0.85), seatHeight: 0.44, seatAhead: 0.23 },
+  bench: { ...SOFT, seats: 2, ...size(1.4, 0.55, 0.9), seatHeight: 0.46, seatAhead: 0.1 },
   stool: { ...SEAT, ...size(0.4, 0.4, 0.7), seatHeight: 0.7 },
-  chair: { ...SEAT, ...size(0.45, 0.45, 0.9), seatHeight: 0.46 },
+  chair: { ...SEAT, ...size(0.45, 0.45, 0.9), seatHeight: 0.46, seatAhead: 0.04 },
   deskChair: { ...SEAT, ...size(0.55, 0.55, 0.95), seatHeight: 0.5 },
   plant: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
@@ -110,6 +114,7 @@ export const FURNISHING = {
   rug: { ...DRESSING, ...size(2.8, 2.6, 0.01) },
   picture: { ...DRESSING, ...size(1.1, 0.05, 0.75) },
   roomDoor: { ...DRESSING, ...size(0.95, 0.06, 2.1) },
+  mailBoxes: { ...DRESSING, ...size(0.66, 0.1, 0.5) },
   easel: { ...BARE, ...size(0.72, 0.5, 1.75), post: 0.38 },
   floorCloth: { ...DRESSING, ...size(2.4, 2.5, 0.008) },
   jarShelf: { ...BARE, ...size(1.3, 0.32, 1.65) },
@@ -118,9 +123,9 @@ export const FURNISHING = {
   washer: { ...BARE, ...size(0.68, 0.75, 1.05) },
   dryer: { ...BARE, ...size(0.76, 0.8, 1.95) },
   laundryCart: { ...BARE, ...size(0.8, 0.5, 0.85) },
-  cardTable: { ...BARE, ...size(2.2, 2.2, 0.75) },
+  cardTable: { ...BARE, ...size(2, 0.9, 0.75) },
   barberStation: { ...BARE, ...size(4.4, 0.4, 1.05) },
-  barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52 },
+  barberChair: { ...SEAT, ...size(0.65, 0.7, 1.1), seatHeight: 0.52, keptFor: "the barber's customer" },
   barberPole: { ...BARE, ...size(0.3, 0.3, 1.7) },
   washChair: { ...BARE, ...size(0.7, 1.3, 1) },
   pizzaOven: { ...BARE, ...size(2.2, 1.7, 2.3) },
@@ -140,12 +145,30 @@ export const FURNISHING = {
   cartRow: { ...BARE, ...size(0.6, 2.4, 1.02) },
   aisleSign: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(1.2, 0.04, 0.4) },
   shopCat: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.42, 0.24, 0.24) },
+  pew: { ...SOFT, seats: 4, ...size(3.6, 0.5, 0.95), seatHeight: 0.46 },
+  altar: { ...BARE, ...size(2.6, 0.8, 1), post: 0.6 },
+  pulpit: { ...BARE, ...size(0.8, 0.8, 1.25) },
+  candleRack: { ...BARE, ...size(1.2, 0.4, 1.1) },
+  stainedGlass: { ...LIGHT, ...size(1.7, 0.06, 4.2) },
+  lantern: { ...LIGHT, ...size(0.4, 0.4, 0.7) },
+  pillar: { ...BARE, ...size(0.55, 0.55, 8.8) },
+  organ: { ...BARE, ...size(3, 1.1, 5.6) },
+  font: { ...BARE, ...size(0.75, 0.75, 1) },
+  cross: { ...DRESSING, ...size(1.3, 0.1, 2.2) },
+  roofTruss: { ...DRESSING, ...size(13, 0.22, 1.7) },
+  soupTable: { ...BARE, ...size(1.3, 0.6, 0.85) },
 } as const satisfies Record<string, FurnishingSpec>;
 export type FurnishingKind = keyof typeof FURNISHING;
 
 /** How many lie in each kind of bed, side by side across its width, and its mattress's top over the floor (m), as the kit draws it. */
 export const SLEEPERS: Partial<Record<FurnishingKind, number>> = { bed: 2, singleBed: 1 };
 export const MATTRESS_TOP = 0.52;
+
+/** The nave's inner faces of its two side walls (m across), and its ceiling over the street (m); the rest of the church's width, west of it, is the shelter's. */
+export const NAVE = { left: -5.15, right: 7.95, ceiling: 8.8 } as const;
+/** The wall between the nave and the shelter (m thick), and the shelter's own ceiling (m). */
+export const NAVE_WALL = 0.1;
+const SHELTER_CEILING_Y = 3.1;
 
 export type Furnishing = {
   kind: FurnishingKind;
@@ -225,6 +248,8 @@ const PARLOR_CLEAR = 0.02;
 export const PARLOR_CEILING = 0.02;
 /** What a building with a side door leaves free on its ground floor for the stair behind it: from its front this deep, along the party wall from this far across (m). */
 export const SIDE_STRIP = { deep: 7.5, across: 4.1 } as const;
+/** The card room behind the laundry: from this deep to the back wall, and from this far across to the party wall its passage from the side door runs along (m). */
+export const CARD_ROOM = { deep: 11.1, left: -3.2 } as const;
 /** The building's own wall along that strip, and the one the strip has of its own against it (m thick). */
 export const STRIP_HOST_WALL = 0.06;
 export const STRIP_WALL = 0.09;
@@ -254,11 +279,14 @@ const ROOF_ALLOWANCE = CORNICE_DEPTH + 0.4;
 /** A floor stands this far (m) over its storey line, so a window's sill and the floor beside it never share a plane. */
 const FLOOR_OVER_LINE = 0.1;
 
-/** Whether an interior is a room of its own in another place's building, with a street door at the far end of that building's front and a stair behind it. */
-export const isOwnRoom = (kind: InteriorKind): boolean => kind === "club" || kind === "parlor";
+/** Whether an interior is a room of its own in another place's building, with a street door at the far end of that building's front and a stair or a passage behind it. */
+export const isOwnRoom = (kind: InteriorKind): boolean => kind === "club" || kind === "parlor" || kind === "shelter" || kind === "cards";
+
+/** Whether a building's side door is its own flats': a narrow hall with their stair, walled off from the shop (`Draft.hall`). */
+export const hasStairHall = (kind: InteriorKind): boolean => kind === "store" || kind === "pizza" || kind === "lofts";
 
 /** Whether an interior's building has a shop's taller ground storey. */
-const hasShopGround = (kind: InteriorKind): boolean => kind !== "rowhome";
+const hasShopGround = (kind: InteriorKind): boolean => kind !== "rowhome" && kind !== "church" && kind !== "lofts";
 
 /** The height (m) of a building of `storeys` storeys (a shop's ground storey is taller). */
 export function buildingHeight(storeys: number, shopGround: boolean): number {
@@ -288,6 +316,8 @@ export function storeyLines(storeys: number, shopGround: boolean): number[] {
  */
 export function levelsOf(kind: InteriorKind, storeys: number): { floors: readonly number[]; topCeiling: number } {
   if (kind === "club") return { floors: [CLUB_FLOOR_Y, SIDE_FLOOR_Y], topCeiling: SIDE_CEILING_Y };
+  if (kind === "church") return { floors: [SHOP_FLOOR_Y], topCeiling: NAVE.ceiling };
+  if (kind === "shelter" || kind === "cards") return { floors: [SIDE_FLOOR_Y], topCeiling: SHELTER_CEILING_Y };
   if (kind === "parlor") {
     // Its floor and ceiling stand clear of the shop's floors it is between.
     const shop = levelsOf("barber", storeys);
@@ -327,6 +357,13 @@ export const SIDE_DOORWAY = doorway(1.9, 0.95, 2.1);
 export const SIDE_DOOR_MARK = "+";
 /** The room's own cut of it is this much (m) narrower, so its jambs stand proud of the building's where both are drawn. */
 const SIDE_DOOR_JAMB = 0.02;
+/** The church's two leaves are each this wide and tall (m), under the portal's arch. */
+export const CHURCH_LEAF = { width: 0.95, top: 2.5 } as const;
+/** The doorway from the lofts' hall into the flat on the ground floor, before the stair begins (m deep). */
+export const LOFT_DOOR = doorway(0.95, 0.8, 2.1);
+/** A church is this many lots wide, and the shelter's door stands this far across its front (m), at the end away from the graveyard. */
+const CHURCH_LOTS = 3;
+const SHELTER_DOOR_ACROSS = -6.9;
 
 /**
  * The street wall's doorways per bay, cut through the facade's ground band and through the street wall alike. A doorway is at least 0.9 m wide. Its windows are not here: they are the facade
@@ -347,17 +384,24 @@ export const SHOPFRONT = {
   club: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
   parlor: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
   market: [doorway(0, 1.6, 2.4)],
+  church: [doorway(-CHURCH_LEAF.width / 2, CHURCH_LEAF.width, CHURCH_LEAF.top), { ...doorway(CHURCH_LEAF.width / 2, CHURCH_LEAF.width, CHURCH_LEAF.top), hungRight: true }],
+  shelter: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
+  lofts: [SIDE_DOORWAY],
+  cards: [{ ...SIDE_DOORWAY, width: SIDE_DOORWAY.width - SIDE_DOOR_JAMB }],
 } as const satisfies Record<InteriorKind, readonly Opening[]>;
 
-/** How wide (m) one picture of an interior's front is: each has the doorways of `SHOPFRONT` once. A supermarket's spans two lots. */
-export const frontBayWidth = (kind: InteriorKind): number => (kind === "market" ? 2 * BAY_WIDTH : BAY_WIDTH);
+/** How wide (m) one picture of an interior's front is: each has the doorways of `SHOPFRONT` once. A supermarket's spans two lots, and a church has one portal. */
+export const frontBayWidth = (kind: InteriorKind): number => (kind === "market" ? 2 * BAY_WIDTH : kind === "church" ? CHURCH_LOTS * BAY_WIDTH : BAY_WIDTH);
 
-/** Where across a front `width` m wide a side door's middle is (m). */
-export const sideDoorAcross = (width: number): number => ((Math.round(width / BAY_WIDTH) - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
+/** Where across a front `width` m wide a side door's middle is (m): in its last bay, a church's (the shelter's) at the other end. */
+export function sideDoorAcross(width: number): number {
+  const bays = Math.round(width / BAY_WIDTH);
+  return bays === CHURCH_LOTS ? SHELTER_DOOR_ACROSS : ((bays - 1) / 2) * BAY_WIDTH + SIDE_DOORWAY.centre;
+}
 
-/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle; a room of its own has the building's side door alone. */
+/** Every street doorway of a front `width` m wide, each `centre` measured across from the building's middle; a room of its own has the building's side door alone, and so have the lofts. */
 export function streetDoorways(kind: InteriorKind, width: number): Opening[] {
-  if (isOwnRoom(kind)) return [{ ...SHOPFRONT[kind][0]!, centre: sideDoorAcross(width) }];
+  if (isOwnRoom(kind) || kind === "lofts") return [{ ...SHOPFRONT[kind][0]!, centre: sideDoorAcross(width) }];
   const bayWidth = frontBayWidth(kind);
   const bays = Math.max(1, Math.round(width / bayWidth));
   return Array.from({ length: bays }, (_, bay) => SHOPFRONT[kind].map((opening): Opening => ({ ...opening, centre: opening.centre + (bay - (bays - 1) / 2) * bayWidth }))).flat();
@@ -390,4 +434,8 @@ export const ROOM_LOOK = {
   pizza: { floor: 0xd9c9ae, wall: 0xf2e6cd, ceiling: 0xf5efe2, trim: 0xf1ead9, wood: 0x6d4326, accent: 0xb3261e, fabric: 0xa8231c },
   market: { floor: 0xd9dcd8, wall: 0xf0f1ea, ceiling: 0xf6f7f3, trim: 0xe4e6e0, wood: 0x9a7448, accent: 0x2f9a45, fabric: 0x2f9a45 },
   garage: { floor: 0x8b8d8c, wall: 0xc9cbc6, ceiling: 0x9da19f, trim: 0x3c4348, wood: 0x77604a, accent: 0x1f4f8f, fabric: 0x2c3238 },
+  church: { floor: 0x9a8f80, wall: 0xcfc3ac, ceiling: 0x5a4230, trim: 0xa99a80, wood: 0x5b3a22, accent: 0xa8924f, fabric: 0x7a1f2a },
+  shelter: { floor: 0x7f8583, wall: 0xd8dccf, ceiling: 0xefeee6, trim: 0x6d7f86, wood: 0x8a6a48, accent: 0x2f4d63, fabric: 0x4a6a86 },
+  lofts: { floor: 0xa58a63, wall: 0xf0efe9, ceiling: 0xe2e0d8, trim: 0x3a3f45, wood: 0x8c6b45, accent: 0x36596b, fabric: 0x5c6770 },
+  cards: { floor: 0x4a4038, wall: 0x54604f, ceiling: 0x8d8a7e, trim: 0x2f2a26, wood: 0x523625, accent: 0x1f5a3a, fabric: 0x6b2430 },
 } as const satisfies Record<InteriorKind, Record<string, number>>;

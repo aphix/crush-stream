@@ -2,10 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../kernel/rapier-node.test-util.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
-import { hypot2 } from "../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { STANDING } from "../ai/openworld-traffic/traffic-ports.ts";
 import { setGround } from "../world/ground.ts";
-import { HEADING, HEADING_COUNT, junctionIndex } from "../world/openworld/openworld-roads.ts";
 import type { CrashEngine } from "./engine.ts";
 import { bootEngine, runSeconds, stubBrowser } from "./engine-headless.test-util.ts";
 
@@ -38,21 +37,29 @@ function freshCity(): void {
   runSeconds(engine, 0.5);
 }
 
+function traffics() {
+  const traffic = engine["openWorld"]["traffic"];
+  must(traffic, "the city has traffic");
+  return { traffic, spots: traffic.parkingSpots, standing: traffic["context"].standing };
+}
+
 describe("given a patrol car on call sent to a space of city 1 whose neighbour behind is empty as it sets off", () => {
   // mutation: sed -i '/^    if (this.driver.remaining(id, this.routes\[slot\]!) > PARK_LOOK) this.planner.layPullIn(/d' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when the city stands a resident's sedan in that one meanwhile, then it swings in wide of it and parks: nobody is crushed, and the sedan has not moved (it was rammed at 3 m/s)", () => {
+    // Where the city stands a car in its first two seconds, the next space free, and a free one a block back on that side of the street to set off from.
     freshCity();
-    const traffic = engine["openWorld"]["traffic"];
-    must(traffic, "the city has traffic");
-    const { parkingSpots: spots } = traffic;
-    const { network, standing } = traffic["context"];
-    const free = (row: number, from: number): number => {
-      let spot = spots.laneStart[junctionIndex(network, 1, row) * HEADING_COUNT + HEADING.north]! + from;
-      while (!traffic.spotIsFree(spot)) spot++;
-      return spot;
-    };
-    const space = free(1, 5);
-    const trip = traffic.spawnDrivenCar(-1, free(2, 3), space, { urgent: true });
+    const { traffic: seen, spots, standing: stood } = traffics();
+    const empty = Array.from(stood, (stands, spot) => stands === STANDING.none && seen.spotIsFree(spot));
+    runSeconds(engine, 2);
+    const wayOf = (spot: number, other: number): number => (spots.x[spot]! - spots.x[other]!) * detSin(spots.yaw[spot]!) + (spots.z[spot]! - spots.z[other]!) * detCos(spots.yaw[spot]!);
+    const isBlockBack = (from: number, space: number): boolean =>
+      empty[from]! && seen.spotIsFree(from) && spots.heading[from] === spots.heading[space] && wayOf(space, from) > 40 && hypot2(spots.x[space]! - spots.x[from]!, spots.z[space]! - spots.z[from]!) < wayOf(space, from) + 0.1 && wayOf(space, from) < 130;
+    const starts = empty.map((_, space) => (empty[space - 1] && stood[space - 1] !== STANDING.none && empty[space] && seen.spotIsFree(space) && wayOf(space, space - 1) > 5 && wayOf(space, space - 1) < 7 ? empty.findIndex((_, from) => isBlockBack(from, space)) : -1));
+    const space = starts.findIndex((from) => from >= 0);
+    expect(space, "control: a space whose neighbour the city fills").toBeGreaterThan(0);
+    freshCity();
+    const { traffic, standing } = traffics();
+    const trip = traffic.spawnDrivenCar(-1, starts[space]!, space, { urgent: true });
     must(trip, "it sets off");
     trip.onCall = true;
     expect(standing[space - 1], "control: nobody stands behind the space yet").toBe(STANDING.none);

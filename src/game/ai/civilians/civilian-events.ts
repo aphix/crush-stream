@@ -1,4 +1,5 @@
 import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay, tickAt } from "./civilian-clock.ts";
 import {
@@ -47,6 +48,7 @@ import { endFight, sendResidentTo } from "./civilian-plan.ts";
 import { applyBrokeOut, applyCarStolen, applyGetaway, applyGotAway, applyRan, applyResisted } from "./society-chase.ts";
 import { applySentHome, catchOn } from "./society-antics.ts";
 import { dogOfSubject, eatFromPlayer } from "./society-dogs.ts";
+import { letGoOfChild } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { isIdeaSubject } from "./society-ideas.ts";
 import { alarmAt, alarmAtKnock, callAmbulanceFor } from "./society-alarm.ts";
@@ -187,6 +189,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
+  if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
   if (kind === EVENT_KIND.handFed) return dogOfSubject(subject) < state.dogs.capacity;
   if (kind === EVENT_KIND.push || kind === EVENT_KIND.fight) return subject < state.capacity * (state.capacity + 1);
@@ -206,6 +209,10 @@ function knockResident(state: CityState, resident: number, seconds: number, tick
   addStress(state, resident, EVENT_STRESS[EVENT_CODE.knocked]!, struck);
   endFight(state, resident);
   clearCues(state, resident);
+  // Hand in hand no more, whichever of the two is down.
+  const grownUp = ints[base + RESIDENT_INT.guardian]!;
+  if (grownUp !== NO_PLACE && intAt(state, grownUp, RESIDENT_INT.charge) === resident) letGoOfChild(state, grownUp);
+  letGoOfChild(state, resident);
   const byCar = isOutOfCar(state, resident, seconds);
   const onLeg = legPose(state, resident, seconds, state.pose);
   leaveCar(state, resident, struck);
@@ -404,7 +411,10 @@ export function completeEvents(state: CityState, tick: number): void {
   let kept = 0;
   for (let at = 0; at < state.events.length; at++) {
     const event = state.events[at]!;
-    if (event.reactionTick <= tick) event.reactionDone = true;
+    if (event.reactionTick <= tick) {
+      event.reactionDone = true;
+      if (event.kind === EVENT_KIND.weather) state.weather = event.subject;
+    }
     if (event.societyTick > tick) state.events[kept++] = event;
   }
   state.events.length = kept;

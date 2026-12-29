@@ -1,15 +1,16 @@
 import { AISLE_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
-import { ACTIVITY_SECONDS } from "./civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
+import type { ActivityReading } from "./society-activity.ts";
 import { laneOf, roomPoints, SPOT_FLOATS, spotTable, StandSpot } from "./society-seats.ts";
-import { easelStairTicks, LEFT_EASEL, LEFT_ROOF, roofStairTicks } from "./society-roof.ts";
+import { easelStairTicks, LEFT_EASEL, LEFT_ROOF, ROOF_WALK_TICKS, roofStairTicks } from "./society-roof.ts";
 import { isCounterVenue } from "./society-venues.ts";
 
 /** Slots of `AISLE_WALK`: the walk's ends and the share of it walked (in), its point, heading, metres walked and length (out), what the steps below hand each other, and a stay's seconds for `planRoom` (in). */
-export const WALK = { fromX: 0, fromZ: 1, toX: 2, toZ: 3, share: 4, x: 5, z: 6, yaw: 7, walked: 8, length: 9, x0: 10, z0: 11, x1: 12, z1: 13, t: 14, metres: 15, stay: 16 } as const;
+export const WALK = { fromX: 0, fromZ: 1, toX: 2, toZ: 3, share: 4, x: 5, z: 6, yaw: 7, walked: 8, length: 9, x0: 10, z0: 11, x1: 12, z1: 13, t: 14, metres: 15, stay: 16, seconds: 17 } as const;
 /** The walk being read: a double passed to or returned from a call V8 does not inline is boxed, so they cross here. */
-export const AISLE_WALK = new Float64Array(17);
+export const AISLE_WALK = new Float64Array(18);
 
 /** The aisle node nearest the point in `AISLE_WALK` slots `slot`, `slot + 1`. */
 function nearestNode(aisle: Float32Array, slot: number): number {
@@ -172,6 +173,30 @@ function climbTo(aisle: Float32Array, node: number, descending: boolean): void {
   AISLE_WALK[WALK.t] = 0;
 }
 
+/** She walks the aisle as `AISLE_WALK` asks, over `WALK.seconds`: placed, not fixed, at her pace. */
+export function walkRoom(aisle: Float32Array, out: ActivityReading): boolean {
+  walkAisle(aisle);
+  out.placed = true;
+  out.fixed = false;
+  out.code = ACTIVITY.none;
+  out.surfaceY = 0;
+  out.x = AISLE_WALK[WALK.x]!;
+  out.z = AISLE_WALK[WALK.z]!;
+  out.yaw = AISLE_WALK[WALK.yaw]!;
+  out.speed = AISLE_WALK[WALK.length]! / AISLE_WALK[WALK.seconds]!;
+  out.walked = AISLE_WALK[WALK.walked]!;
+  return true;
+}
+
+/** Sets `AISLE_WALK`'s walk from `from` to `to` (heading as `to` faces where no aisle edge gives one); the caller sets the share walked and `WALK.seconds`. */
+export function aimWalk(from: StandSpot, to: StandSpot): void {
+  AISLE_WALK[WALK.yaw] = to.yaw;
+  AISLE_WALK[WALK.fromX] = from.x;
+  AISLE_WALK[WALK.fromZ] = from.z;
+  AISLE_WALK[WALK.toX] = to.x;
+  AISLE_WALK[WALK.toZ] = to.z;
+}
+
 /**
  * Where `place`'s `table` (`spotTable`) holds the metres of the walk `walkAisle` draws between points `from` and `to` of its room: worked out the first time a pair is asked for, as a stay is planned every frame it is drawn.
  * The slot, not the metres: a double returned from a call is boxed.
@@ -202,7 +227,7 @@ function doorSpot(state: CityState, place: number, out: StandSpot): void {
 export const LEFT_LANE = -2;
 export const LEFT_DOOR = -3;
 
-/** Where she was in `place` before setting out: `leftSpot` is a seat or owner-table spot of it, or `LEFT_LANE` (her buying lane), into `out`. True for a seat. */
+/** Where she was in `place` before setting out: `leftSpot` is a seat or owner-table spot of it, or `LEFT_LANE` (her buying lane), into `out`. True for a seat, not for one of a place in the open that she stands at. */
 export function leftSpotAt(state: CityState, resident: number, place: number, leftSpot: number, out: StandSpot): boolean {
   const table = spotTable(state, place);
   if (leftSpot === LEFT_LANE) {
@@ -220,7 +245,7 @@ export function leftSpotAt(state: CityState, resident: number, place: number, le
   out.yaw = seats[leftSpot * SEAT_STRIDE + 2]!;
   out.surfaceY = seats[leftSpot * SEAT_STRIDE + 3]!;
   out.point = roomPoints(state, place) - 1 - state.venues.seatCount[place]! + leftSpot;
-  return true;
+  return out.surfaceY > 0;
 }
 
 /** Spot `index` of a `spotTable` into `to`. */
@@ -238,7 +263,7 @@ const doorAt = new StandSpot();
 
 /** Decision ticks she takes to get from `leftSpot` of `place` out to its door (a seat's standing up first), at her own pace (not a leg's speed, which a re-plan during the walk out changes); 0 where the place has no aisle or she held nothing there. The brain delays her leg by it and the reader draws it, so both work it out here. */
 export function walkOutTicks(state: CityState, resident: number, place: number, leftSpot: number): number {
-  if (leftSpot === LEFT_ROOF) return roofStairTicks(state, place);
+  if (leftSpot <= LEFT_ROOF) return roofStairTicks(state, place) + ROOF_WALK_TICKS;
   if (leftSpot === LEFT_EASEL) return easelStairTicks(state, place);
   const entry = state.map.places[place]!;
   if (entry.aisle === undefined || leftSpot === NO_SEAT || leftSpot === LEFT_DOOR) return 0;
@@ -301,10 +326,9 @@ function roomEnds(state: CityState, resident: number, place: number, worker: boo
   if (worker) return false;
   if (!isCounterVenue(state.venues.venueOf[place]!)) {
     if (spot === NO_SEAT) return false;
-    leftSpotAt(state, resident, place, spot, ROOM.end);
+    ROOM.kind = leftSpotAt(state, resident, place, spot, ROOM.end) ? ROOM_END.seat : ROOM_END.loose;
     copySpot(ROOM.end, ROOM.lane);
     ROOM.buy = 0;
-    ROOM.kind = ROOM_END.seat;
     return true;
   }
   fromSpotTable(table, laneOf(resident), ROOM.lane);
@@ -341,7 +365,8 @@ export function planRoom(state: CityState, resident: number, place: number, work
   const walkOn = table[walkSlot(state, place, table, ROOM.lane, ROOM.end)]! / pace;
   const stay = AISLE_WALK[WALK.stay]!;
   // The walks come first: a stay too short for them squeezes them, never the walk in to nothing (she would pop in at her lane); the buying takes what is left.
-  const fit = walkIn + walkOn > stay ? stay / (walkIn + walkOn) : 1;
+  // In the open she turns back where she is instead (`comeFrom`).
+  const fit = walkIn + walkOn > stay && state.map.places[place]!.openAir === undefined ? stay / (walkIn + walkOn) : 1;
   ROOM.walkIn = walkIn * fit;
   ROOM.walkOn = walkOn * fit;
   ROOM.buy = Math.min(ROOM.buy, Math.max(0, stay - ROOM.walkIn - ROOM.walkOn));
@@ -371,6 +396,6 @@ function farthestFromDoor(state: CityState, place: number): number {
 
 /** The most decision ticks a walk out of `place` to its door can take her: from its roof, or from its farthest aisle point or seat, a seat's standing up first. For timing a leg out of a place before she holds anything in it. */
 export function longestWalkOutTicks(state: CityState, resident: number, place: number): number {
-  if (state.map.places[place]!.aisle === undefined) return Math.max(roofStairTicks(state, place), easelStairTicks(state, place));
+  if (state.map.places[place]!.aisle === undefined) return Math.max(state.map.places[place]!.roofSpots === undefined ? 0 : roofStairTicks(state, place) + ROOF_WALK_TICKS, easelStairTicks(state, place));
   return Math.ceil((farthestFromDoor(state, place) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]! + ACTIVITY_SECONDS.standUp) * DECISION_HZ);
 }

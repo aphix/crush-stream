@@ -15,6 +15,7 @@ import { SANDBOX_SKY } from "./sky-procedural.ts";
 import type { FxTier } from "./engine-post.ts";
 import { TIME_OF_DAY, type TimeOfDay } from "../match/types.ts";
 import { SHADOW_LEVELS, type ShadowLevel } from "./player-quality.ts";
+import type { Weather } from "../world/openworld/weather.ts";
 
 /** The sandbox's asphalt disc: its UVs span this many metres (its texture repeats 18 times across). */
 const STAGE_DIAMETER = 96;
@@ -323,6 +324,20 @@ export function courseDay(light: Daylight | null, sky?: string): Day {
   return tint ? { ...base, sky: hex(tint) } : base;
 }
 
+/** What a closed cloud deck takes of each light (shares), and how far it grays the sky and the light's colours. */
+const OVERCAST = { gray: 0.85, sky: 0.3, sun: 0.92, hemi: 0.2, fill: 0.5, env: 0.35 } as const;
+/** What a thunderstorm takes besides. */
+const STORM_DARK = { sky: 0.38, sun: 0.04, hemi: 0.3, fill: 0.25, env: 0.3 } as const;
+/** The dome's overcast is the hour's gray whatever hangs under it: a thunderstorm veils it this much with the dark of its horizon (a share of fog). */
+const STORM_VEIL = 0.7;
+/** What a full flash of lightning adds to the sky's colour (linear), and to the light it sheds. */
+const FLASH_SKY = [0.5, 0.56, 0.72] as const;
+const FLASH_LIGHT = 3;
+const FLASH_COLOUR = new THREE.Color(0xcfdcff);
+/** The deck's gray by a colour's own brightness: a little blue. */
+const CLOUD_TINT = [0.94, 1, 1.07] as const;
+const _cloud = new THREE.Color();
+
 const _night = new THREE.Color();
 const _sunset = new THREE.Color();
 /** `out` = the day colour moved `warm` of the way to the sunset's, then `k` of the way to the night one (linear working space). */
@@ -378,7 +393,12 @@ export class WorldStage {
   private readonly fill: THREE.DirectionalLight;
   private readonly scene: THREE.Scene;
   night = false;
+  /** The player's Wet switch: on, the ground is wet through whatever the weather. */
   wet = false;
+  /** The open world's weather as drawn now (`setWeather`), null outside it. */
+  private weather: Weather | null = null;
+  /** How bright lightning lights the city now (0 to 1). */
+  private flash = 0;
   /** Share of the full DAY → NIGHT darkening that night applies (sky, ambient, sun, fill, env, smoke). At 1 the
    * owner found night too dark; 0.62–0.83 is the agreed range. The lamp heads always glow at full night strength. */
   nightDepth = 0.72;
@@ -443,7 +463,19 @@ export class WorldStage {
 
   /** Environment-map strength for the current time of day (the studio env loads async). */
   get envIntensity(): number {
-    return mixScalar(this.lit.env, SUNSET.env, NIGHT.env, this.warm, this.depth) * this.envGain;
+    return mixScalar(this.lit.env, SUNSET.env, NIGHT.env, this.warm, this.depth) * this.envGain * this.under("env");
+  }
+
+  /** What the clouds leave of a light (0 to 1). */
+  private under(light: Exclude<keyof typeof OVERCAST, "gray">): number {
+    return this.weather === null ? 1 : 1 - OVERCAST[light] * this.weather.cover - STORM_DARK[light] * this.weather.storm;
+  }
+
+  /** `colour` grayed as the clouds close. */
+  private clouded(colour: THREE.Color): void {
+    if (this.weather === null) return;
+    const gray = 0.2126 * colour.r + 0.7152 * colour.g + 0.0722 * colour.b;
+    colour.lerp(_cloud.setRGB(gray * CLOUD_TINT[0], gray * CLOUD_TINT[1], gray * CLOUD_TINT[2]), OVERCAST.gray * this.weather.cover);
   }
 
   /** Smoke brightness for the current time of day. */
@@ -468,8 +500,11 @@ export class WorldStage {
     return this.dayHour !== null ? this.grade.warm : 0;
   }
 
+  /** The colour of the air: the sky's at the horizon and the fog's (linear). */
+  readonly haze = new THREE.Color();
+
   /** How far the street lamps (and the windows, `windows`) are lit: all or nothing at a time of day, the hour's in the cycle. */
-  private get lamps(): number {
+  get lamps(): number {
     return this.dayHour !== null ? this.grade.lamps : this.night ? 1 : 0;
   }
 
@@ -605,6 +640,21 @@ export class WorldStage {
     this.apply();
   }
 
+  /** The open world's weather, null as the course is left. The object is kept and read again on every relight. */
+  setWeather(now: Weather | null): void {
+    this.weather = now;
+    this.sky.setCover(now?.cover ?? 0);
+    this.sky.setFog(now === null ? 0 : Math.max(now.fog, STORM_VEIL * now.storm));
+    this.apply();
+  }
+
+  /** Lightning's light over the city, 0 to 1. */
+  setFlash(strength: number): void {
+    this.flash = strength;
+    this.sky.setFlash(strength);
+    this.apply();
+  }
+
   /** A knocked-over pole's light pool goes out with it. */
   syncPools(poles: readonly { group: THREE.Group; intact: boolean }[]): void {
     if (!this.night) return;
@@ -659,15 +709,25 @@ export class WorldStage {
     if (!cycling && this.time === TIME_OF_DAY.night) sky.set(SKY_LOOKS[TIME_OF_DAY.night].horizon);
     else if (!cycling && this.time === null && this.skyDetail === "procedural") sky.set(SANDBOX_SKY[this.night ? "night" : "day"].horizon);
     else mixHex(sky, day.sky, NIGHT.sky, k, SUNSET.sky, warm);
+    this.clouded(sky);
+    sky.multiplyScalar(this.under("sky"));
+    if (this.flash > 0) sky.setRGB(sky.r + this.flash * FLASH_SKY[0], sky.g + this.flash * FLASH_SKY[1], sky.b + this.flash * FLASH_SKY[2]);
+    this.haze.copy(sky);
     this.scene.fog?.color.copy(sky);
     this.sky.setHaze(sky);
     this.sky.setNight(this.night);
     mixHex(this.hemi.color, day.hemi[0], NIGHT.hemi[0], k, SUNSET.hemi[0], warm);
-    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], NIGHT.hemi[1], warm, k);
+    this.hemi.intensity = mixScalar(day.hemi[1], SUNSET.hemi[1], NIGHT.hemi[1], warm, k) * this.under("hemi");
     mixHex(this.sun.color, day.sun[0], NIGHT.sun[0], k, SUNSET.sun[0], warm);
-    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], NIGHT.sun[1], warm, k);
+    this.sun.intensity = mixScalar(day.sun[1], SUNSET.sun[1], NIGHT.sun[1], warm, k) * this.under("sun");
     mixHex(this.fill.color, day.fill[0], NIGHT.fill[0], k, SUNSET.fill[0], warm);
-    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k);
+    this.fill.intensity = mixScalar(day.fill[1], SUNSET.fill[1], NIGHT.fill[1], warm, k) * this.under("fill");
+    this.clouded(this.hemi.color);
+    if (this.flash > 0) {
+      this.hemi.intensity += FLASH_LIGHT * this.flash;
+      this.hemi.color.lerp(FLASH_COLOUR, this.flash);
+    }
+    this.clouded(this.fill.color);
     if (this.scene.environment) this.scene.environmentIntensity = this.envIntensity;
     const lamps = this.lamps;
     lampHead.emissiveIntensity = mixScalar(day.lamp, SUNSET.lamp, NIGHT.lamp, warm, lamps);
@@ -676,7 +736,7 @@ export class WorldStage {
     // No bloom at these tiers: the ground pool is a lamp's only spill.
     lampPool.opacity = Math.min(1, LAMP_POOL_OPACITY * (cycling ? lamps : 1) * (this.skyTier === "off" || this.skyTier === "minimal" ? NO_BLOOM_POOL_GAIN : 1));
     // Wet is a satin sheen on the dry albedo, not the old mirror whose glare band lit the ground 35 % over dry: the classed shaders read this one uniform.
-    MATERIAL_WET.value = this.wet ? 1 : 0;
+    MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);
     this.groundMat.roughness = GROUND_ROUGHNESS;
     this.groundMat.metalness = GROUND_METALNESS;
   }

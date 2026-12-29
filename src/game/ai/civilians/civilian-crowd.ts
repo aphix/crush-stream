@@ -44,7 +44,7 @@ import { felledBy, groundUnder, HeardKnocks } from "./crowd-knocks.ts";
 import { buildingAt, nearestNode, nodeToward } from "./crowd-places.ts";
 import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDoors } from "./crowd-placing.ts";
 import { CrowdWalkers } from "./crowd-walkers.ts";
-import { createCrowdPoses, isSmall, type CrowdPoses } from "./crowd-poses.ts";
+import { createCrowdPoses, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 
@@ -211,11 +211,12 @@ export class CivilianCrowd {
     return true;
   }
 
-  /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. */
-  raiseEvent(kind: number, subject: number, seconds = this.seconds): void {
-    if (!this.authority) return;
+  /** A host event the crowd does not decide itself (a bust, say) enters the log and the brain's next plan; a client's call does nothing. Whether it is in the log. */
+  raiseEvent(kind: number, subject: number, seconds = this.seconds): boolean {
+    if (!this.authority) return false;
     this.log.logHostEvent(kind, subject, seconds);
     this.log.postBatch();
+    return true;
   }
 
   /** A host event between two civilians (`first` the victim, `second` the other; -1 for none) enters the log as a triple for each and the brain's next plan; a client's call does nothing. */
@@ -486,7 +487,7 @@ export class CivilianCrowd {
     let nearest = -1;
     let nearestGap = Infinity;
     for (let resident = 0; resident < this.separation.capacity; resident++) {
-      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident) || isSmall(this.poses, resident)) continue;
+      if (shown[resident] === 0 || (held !== null && held[resident] === 1) || this.isAnimal(resident)) continue;
       const gap = punchGap(x, z, dirX, dirZ, px[resident]!, pz[resident]!, feetY[resident]! - feet);
       if (gap < 0 || gap >= nearestGap) continue;
       nearestGap = gap;
@@ -549,7 +550,6 @@ export class CivilianCrowd {
         const spotX = x[resident]!;
         const spotZ = z[resident]!;
         const animal = this.isAnimal(resident);
-        if (isSmall(this.poses, resident)) continue;
         if (coming && !animal) this.aftermath.watchApproach(resident, carIndex, spotX - carX, spotZ - carZ, car.velocity.x, car.velocity.z, carSpeed, seconds);
         const apartX = carX - spotX;
         const apartZ = carZ - spotZ;
@@ -557,7 +557,7 @@ export class CivilianCrowd {
         const partNear = flying > 0 && flyingNear(this.flying, flying, spotX, spotZ);
         if (!near && !partNear) continue;
         const spotY = groundUnder(this.poses, resident, spotX, spotZ);
-        const by = runDownBy(car, spotX, spotZ, spotY, partNear ? 0 : LOOSE_BODIES);
+        const by = runDownBy(car, spotX, spotZ, spotY, partNear ? 0 : LOOSE_BODIES, animal ? 1 : sizeOf(this.poses, resident));
         if (by !== RUN_DOWN.no) this.knockDown(resident, seconds, thrownBy(by, car, carIndex, resident, spotX, spotY, spotZ, detSin(yaw[resident]!), detCos(yaw[resident]!), blankStrike()));
         else if (!animal && near && carSpeed >= CAR_NUDGE_SPEED && carGap(car, spotX, spotZ) < CAR_NUDGE_GAP) this.raiseBearingPush(resident, carX, carZ, seconds, EVENT_KIND.car);
       }

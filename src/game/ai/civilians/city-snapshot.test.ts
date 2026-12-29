@@ -251,7 +251,7 @@ describe("given a guest who joined from a host's city whose event log is full", 
   // mutation: sed -i 's/^    for (let at = to - 1; at >= from; at--) if (events\[at\] !== this.log\[at - shift\]) return 0;/    for (let at = to - 1; at >= Math.max(from, to - 3); at--) if (events[at] !== this.log[at - shift]) return 0;/' src/game/ai/civilians/crowd-event-log.ts
   it("when he hears the log as it was before he joined, then as it goes on with a twin of its last event, then he takes each event once and none is left out", () => {
     const { host } = new BusyCity(20, SEED);
-    const somewhere = (node: number): void => host.raiseEvent(EVENT_KIND.danger, node);
+    const somewhere = (node: number): boolean => host.raiseEvent(EVENT_KIND.danger, node);
     for (let at = 0; at < EVENT_LOG_CAPACITY; at++) somewhere(at % 7);
     const before = host.eventLog().slice();
     somewhere(11);

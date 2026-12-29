@@ -6,7 +6,7 @@ import { drawnHalf, homeFrontages, type Frontage } from "./openworld-facade-soli
 import type { Lots, Rect } from "./openworld-layout.ts";
 import { PLACE_NAMES } from "./openworld-programme.ts";
 import { IRON_BAR, LADDER, overRoof, ROOF_KIT, roofBoxesOf, roofPoint, roofsOf, type Roof, type RoofBox } from "./openworld-roofs.ts";
-import { SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
+import { AISLE_STRIDE, ROOF_SPOT_STRIDE, SECTOR, WAY, type OpenWorldMap, type Place, type WayKind } from "./walk-graph.ts";
 
 /** A fire escape's landing (m): its run along the wall from the ladder's middle, how far out it reaches, its floor's and bars' thickness and its rail's height. */
 export const LANDING = { from: 0.34, to: 1.98, out: 0.95, thick: 0.06, rail: 1, bar: IRON_BAR } as const;
@@ -123,15 +123,48 @@ export function waysUp(lots: Pick<Lots, "buildings" | "places" | "backdropStart"
   return ways;
 }
 
-/** The chairs and the lookout on a roof with an open hatch, as `Place.roofSpots`: everybody faces the street. */
-export function roofSpotsOf(roof: Roof): Float32Array {
+/** Where guests on a roof stand along its parapet, across from its middle (m), before the chairs: on the other half stands the coop, and the lookout is the house's own. */
+const GUESTS_ACROSS = [-0.67, -1.19, -1.71, -2.23] as const;
+
+/** The chairs and the lookout on a roof with an open hatch, and for a place on it that has `guests` more spots along the parapet, as `Place.roofSpots`: everybody faces the street. */
+export function roofSpotsOf(roof: Roof, guests = false): Float32Array {
   const face = drawnHalf(2 * roof.halfDepth);
   const { chairs, lookout } = ROOF_KIT;
-  const spots = [...chairs.x.map((x) => ({ x, back: chairs.back, seat: roof.top + chairs.seat })), { ...lookout, seat: 0 }];
+  const spots = [...chairs.x.map((x) => ({ x, back: chairs.back, seat: roof.top + chairs.seat })), { ...lookout, seat: 0 }, ...(guests ? GUESTS_ACROSS.map((x) => ({ x, back: lookout.back, seat: 0 })) : [])];
   return Float32Array.from(spots.flatMap(({ x, back, seat }) => {
     const at = roofPoint(roof, face - back, -x);
     return [at.x, at.z, detAtan2(roof.cos, -roof.sin), seat, roof.top];
   }));
+}
+
+/** The way over a roof from its hatch to its spots: she steps out this far (m) from its middle, and goes round the chairs, this far beside them by the party wall and by the middle, turning this far behind them and again this far before them. */
+const HATCH_STEP = 0.9;
+const ROUND_CHAIRS = { byWall: 0.32, byMiddle: 0.42, behind: 0.8, before: 0.8 } as const;
+/** Whoever sits stands this far (m) before the chair first. */
+const CHAIR_BEFORE = 0.55;
+
+/** The ways from the hatch of `roof` to its `spots` (`roofSpotsOf`) as a tree (`Place.roofWays`). */
+export function roofWaysOf(roof: Roof, spots: Float32Array): Float32Array {
+  const face = drawnHalf(2 * roof.halfDepth);
+  const { hatch, chairs } = ROOF_KIT;
+  const nodes: number[] = [];
+  const add = (x: number, back: number, parent: number): number => {
+    const at = roofPoint(roof, face - back, -x);
+    const up = parent * AISLE_STRIDE;
+    nodes.push(at.x, at.z, parent, parent < 0 ? 0 : detAtan2(nodes[up]! - at.x, nodes[up + 1]! - at.z));
+    return nodes.length / AISLE_STRIDE - 1;
+  };
+  const out = add(hatch.x, hatch.back - HATCH_STEP, -1);
+  const lanes = [Math.min(...chairs.x) - chairs.half - ROUND_CHAIRS.byWall, Math.max(...chairs.x) + chairs.half + ROUND_CHAIRS.byMiddle] as const;
+  const [left, right] = lanes.map((x) => add(x, chairs.back - ROUND_CHAIRS.before, add(x, chairs.back + ROUND_CHAIRS.behind, out)));
+  for (let at = 0; at < spots.length; at += ROOF_SPOT_STRIDE) {
+    const dx = spots[at]! - roof.x;
+    const dz = spots[at + 1]! - roof.z;
+    const x = -(dx * roof.sin + dz * roof.cos);
+    const back = face - (dx * roof.cos - dz * roof.sin);
+    add(x, spots[at + 3]! > 0 ? chairs.back - CHAIR_BEFORE : back, 2 * x < lanes[0] + lanes[1] ? left! : right!);
+  }
+  return Float32Array.from(nodes);
 }
 
 /** Which face of its building (`FACADE_FACE`) an outside way hangs on. */

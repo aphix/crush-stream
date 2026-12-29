@@ -27,6 +27,7 @@ import { loadUltra as fetchUltra } from "../present/ultra/load.ts";
 import { boostPadButton, gameKey } from "../vehicle/drive-input.ts";
 import { MINIGAME_MODE } from "../scenes/minigame-constants.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { SCENE_KEY_SCENES, SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { LET_GO_BUTTONS } from "./engine-onfoot.ts";
 import { MouseLook } from "./mouse-look.ts";
@@ -451,6 +452,13 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** The open world's weather, held or (auto) the city's own; in a room the host's pick is everybody's. */
+  setWeather(choice: WeatherChoice): void {
+    if (this.net.client) return;
+    this.weather = choice;
+    this.emitHud();
+  }
+
   /** The Sky setting: a race's sky picture auto (by FX tier: none on minimal and off), always (the plain gradient at least) or never. */
   setSky(mode: SkyMode): void {
     this.stage.setSky(mode);
@@ -707,6 +715,9 @@ export abstract class EngineInput extends EngineRigs {
         break;
       case SETTING_KEY.wet:
         this.setWet(D.wet);
+        break;
+      case SETTING_KEY.weather:
+        this.setWeather(D.weather);
         break;
       case SETTING_KEY.sky:
         this.setSky(D.sky);

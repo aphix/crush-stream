@@ -26,6 +26,8 @@ const OVER_PAINT_M = 0.5;
 const FROM_FRONT_M = 2;
 /** The rig's eye counts as moved when it ends this far (m) from where the rig put it. */
 const MOVED_M = 1;
+/** Nobody stands with a wall this near (m) his middle. */
+const AT_WALL = 0.05;
 
 const track = new Track(parseTrack(openWorldCourse(layOutLots())));
 const placed = placeProps(track);
@@ -69,6 +71,7 @@ describe("given the open world's course, its crossings painted on the road", () 
     const step = new THREE.Vector3();
     let behind = 0;
     let shots = 0;
+    let inWalls = 0;
     let nearest = Infinity;
     for (const house of houses) {
       const [width, , depth] = PREFABS[house.prefab].size;
@@ -77,6 +80,11 @@ describe("given the open world's course, its crossings painted on the road", () 
         const across = side * ((width * house.sx) / 2 - 0.6);
         const along = front * ((depth * house.sz) / 2 - 0.9);
         const subject = new THREE.Vector3(house.x + across * detCos(house.yaw) + along * detSin(house.yaw), 1.3, house.z - across * detSin(house.yaw) + along * detCos(house.yaw));
+        // Where a wall between two rooms meets this one, or two walls have a hand's width between them, nobody stands.
+        if (about.some((o) => inside(o, subject.x, subject.y, subject.z, AT_WALL))) {
+          inWalls++;
+          continue;
+        }
         for (let facing = 0; facing < 8; facing++) {
           const yaw = (facing * Math.PI) / 4 + 0.2;
           const eye = new THREE.Vector3(subject.x - detSin(yaw) * 3.6, 1.9, subject.z - detCos(yaw) * 3.6);
@@ -93,6 +101,7 @@ describe("given the open world's course, its crossings painted on the road", () 
       }
     }
     expect(shots, "control: shots").toBeGreaterThan(1000);
+    expect(inWalls / houses.length, "control: spots a house that are in a wall, of four").toBeLessThan(0.2);
     expect(behind / shots, "share of shots through a wall").toBeLessThan(0.01);
     expect(nearest, "metres from the nearest eye to its subject").toBeGreaterThan(1);
   });
@@ -121,16 +130,17 @@ describe("given the open world's course, its crossings painted on the road", () 
   const ownRooms = lots.places.filter((place) => place.host !== undefined && place.interior !== undefined);
 
   // mutation: sed -i '/^  for (const { x0, z0, x1, z1, y0, y1 } of track.json.environment.eyeWalls) /d' src/game/present/spectate-cam.ts
-  it("when somebody is on any seat or spot of the club or the parlor, facing any way, then no wall, floor or ceiling is between them and the eye, and it is not in their face", () => {
-    expect(ownRooms.map((room) => room.interior).sort().join(" "), "control: the rooms").toBe("club parlor");
+  it("when somebody is on any seat or spot of a room of its own (the club, the parlor, the card room, the shelter), facing any way, then no wall, floor or ceiling is between them and the eye, and it is not in their face", () => {
+    expect(ownRooms.map((room) => room.interior).sort().join(" "), "control: the rooms").toBe("cards club parlor shelter");
     for (const room of ownRooms) {
       const spots: [number, number][] = [];
-      for (let at = 0; at < room.seats!.length; at += SEAT_STRIDE) spots.push([room.seats![at]!, room.seats![at + 1]!]);
-      for (let at = 0; at < room.standSpots!.length; at += 2) spots.push([room.standSpots![at]!, room.standSpots![at + 1]!]);
-      for (const node of room.standRoom!) spots.push([room.aisle![node * AISLE_STRIDE]!, room.aisle![node * AISLE_STRIDE + 1]!]);
+      for (let at = 0; at < (room.seats?.length ?? 0); at += SEAT_STRIDE) spots.push([room.seats![at]!, room.seats![at + 1]!]);
+      for (let at = 0; at < (room.standSpots?.length ?? 0); at += 2) spots.push([room.standSpots![at]!, room.standSpots![at + 1]!]);
+      for (const node of room.standRoom ?? []) spots.push([room.aisle![node * AISLE_STRIDE]!, room.aisle![node * AISLE_STRIDE + 1]!]);
       const plan = planInterior(room);
       const { shots, behind, nearest } = shotsOf(spots, plan.floors[plan.room]!, wallsOf(room));
-      expect(shots, `${room.name}: control: shots`).toBeGreaterThan(300);
+      // The card room and the shelter have seats and spots alone, no floor to stand about on.
+      expect(shots, `${room.name}: control: shots`).toBeGreaterThan((room.standRoom?.length ?? 0) > 0 ? 300 : 60);
       expect(behind, `${room.name}: shots through a wall`).toBe(0);
       expect(nearest, `${room.name}: metres from the nearest eye to its subject`).toBeGreaterThan(1);
     }

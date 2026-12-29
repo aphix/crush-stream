@@ -97,8 +97,10 @@ export class LeashArt {
         continue;
       }
       this.findEnds(people, dogs, dog);
-      if (this.hangs[dog] === 0 || this.isPut(dog)) this.hang(dog);
-      else for (let step = 0; step < steps; step++) this.swing(dog, step === 0);
+      if (this.isPut(dog)) this.hangs[dog] = 0;
+      else if (this.hangs[dog] === 1) for (let step = 0; step < steps; step++) this.swing(dog, step === 0);
+      // Never hung, put elsewhere, or wound too long round her in this frame's steps.
+      if (this.hangs[dog] === 0) this.hang(dog);
       for (let segment = 0; segment < SEGMENTS; segment++) this.lay(drawn * SEGMENTS + segment, (dog * POINTS + segment) * 3);
       drawn++;
     }

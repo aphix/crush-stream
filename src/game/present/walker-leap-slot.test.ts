@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { HELD } from "../world/openworld/held-items.ts";
 import { type Block, FRAME, LeapCourse } from "./walker-leap.test-util.ts";
 import { RUN_SPEED, SPRINT_SPEED, WALK_SPEED } from "./walker-locomotion.ts";
 
@@ -15,8 +16,8 @@ afterEach(() => {
   course = null;
 });
 
-/** He stands on a ledge `height` m up, `deep` m deep behind him; beyond a slot `gap` m wide stands a wall `over` m higher than the ledge and `thick` m deep, which ends at x = `ends`. */
-async function onLedge(height: number, gap: number, { deep = 3, over = 2, thick = 0.4, ends = 12 } = {}): Promise<LeapCourse> {
+/** He stands on a ledge `height` m up, `deep` m deep behind him; beyond a slot `gap` m wide stands a wall `over` m higher than the ledge (higher than he reaches) and `thick` m deep, which ends at x = `ends`. */
+async function onLedge(height: number, gap: number, { deep = 3, over = 2.5, thick = 0.4, ends = 12 } = {}): Promise<LeapCourse> {
   course?.dispose();
   const ledge: Block = { x0: -12, x1: 12, z0: -deep, z1: EDGE, top: height };
   course = await LeapCourse.of([ledge, { x0: -12, x1: ends, z0: EDGE + gap, z1: EDGE + gap + thick, top: height + over }], { start: height });
@@ -62,9 +63,10 @@ describe("given a ledge with a slot between it and a wall, too narrow for a man 
 
 describe("given a ledge with a slot before something no higher than his hips", () => {
   // mutation: sed -i 's/this.near <= BACK_MOST \&\& stand/this.near <= 0 \&\& stand/' src/game/present/walker-leap-plan.ts
-  it("when he sprints into it and hangs with his chest over that, then he gets back onto the ledge and does not go limp", async () => {
+  it("when he sprints into it with both hands full, so that he catches nothing, and hangs with his chest over that, then he gets back onto the ledge and does not go limp", async () => {
     for (const over of [0.5, 0.6]) {
       const c = await onLedge(2.5, 0.4, { over, thick: 6 });
+      c.held = HELD.litterBin;
       c.sprints = true;
       const went = goes(c, SPRINT_SPEED, 0, 3);
       expect(went.off, `${over} m over the ledge: control, he leaves it (s)`).toBeGreaterThan(0.5);
@@ -78,7 +80,10 @@ describe("given a ledge with a slot before something no higher than his hips", (
 describe("given a man who has just got back onto a ledge out of the slot before it, the stick still held", () => {
   async function backOut(more: Parameters<typeof onLedge>[2]): Promise<LeapCourse> {
     const c = await onLedge(0.8, 0.3, more);
+    // His hands are full: he does not catch the wall.
+    c.held = HELD.litterBin;
     goes(c, WALK_SPEED, 0, 3);
+    c.held = HELD.none;
     expect([c.walker.state, c.walker.floor.level > 0.7], "control: he stands on the ledge").toEqual(["stand", true]);
     return c;
   }

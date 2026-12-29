@@ -1,4 +1,5 @@
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../../world/openworld/walk-graph.ts";
+import { WEATHER_CHOICES } from "../../world/openworld/weather.ts";
 import { counterStandSpots } from "../../world/openworld/interior-aisle.ts";
 import { birthDayFor } from "./civilian-ages.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
@@ -82,6 +83,12 @@ export function placeIn(map: OpenWorldMap, name: string): number {
   const place = map.places.findIndex((candidate) => candidate.name === name);
   if (place === -1) throw new Error(`no place called ${name}`);
   return place;
+}
+
+/** `state` with its sky held clear, for rows about anything but the weather. */
+export function heldClear(state: CityState): CityState {
+  state.weather = WEATHER_CHOICES.indexOf("clear");
+  return state;
 }
 
 /** Needs that press nothing: a decision with only these stays put. */

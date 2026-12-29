@@ -1,4 +1,4 @@
-import { EYES_AT, headAt, LIP_AT, measureHead, RIM_AT, type Head } from "./dummy-head.ts";
+import { headAt, measureFace, measureHead, RIM_AT, type Head } from "./dummy-head.ts";
 import { hairFor } from "./dummy-hair.ts";
 import { box, DOME, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
 import { casualWear, fitted } from "./dummy-garments.ts";
@@ -127,11 +127,10 @@ function shades(fit: Fit, head: Head, eyes: number, kinds: number): Shell[] {
 
 /** The wear of one build, on its own fitted body: cap, hair, dark glasses and moustache, then the garments. */
 export function wearFor(build: number, fit: Fit): Shell[] {
-  const head = measureHead(fit);
+  const [head, face] = [measureHead(fit), measureFace(fit)];
   const { top, chin } = head;
   const height = top - chin;
-  const at = (share: number) => chin + share * height;
-  const rim = at(RIM_AT);
+  const rim = chin + RIM_AT * height;
   const crownYs = [...CROWN_DROPS.map((drop) => top - drop), rim];
   const crown = fitted(fit, (vertex) => fit.neckWeight[vertex] === 1, crownYs.map((y) => ({ y, out: CROWN_OUT, role: HAIR })), { bone: HEAD, kinds: build | CAPPED, sides: TUBE_SIDES, axis: [0, headAt(head, rim)[2]] }).rings;
   const edge = crown[crown.length - 1]!;
@@ -146,8 +145,8 @@ export function wearFor(build: number, fit: Fit): Shell[] {
   shells.push(...hairFor(build, fit, head));
   if (build === BUILD.WOMAN) shells.push(...womanWear(fit));
   else shells.push(...ears(head, build & ~BUILD.GIRL)); // Her hair lies over hers.
-  shells.push(...shades(fit, head, at(EYES_AT), build | SHADES));
-  const lip = at(LIP_AT) + MOUSTACHE_RISE;
+  shells.push(...shades(fit, head, face.eyes.own, build | SHADES));
+  const lip = face.mouth.own + MOUSTACHE_RISE;
   shells.push(box(0, lip, surfaceZ(fit, 0, lip) - MOUSTACHE_SINK, MOUSTACHE_SIZE, MUSTACHE, build | WHISKERS, HEAD));
   shells.push(...casualWear(build, fit), ...uniformWear(build, fit));
   return shells;

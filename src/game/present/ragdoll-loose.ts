@@ -9,7 +9,7 @@ import { store3d, store4d } from "../kernel/store.ts";
 import { hypot2, hypot3 } from "../kernel/physics-core.js";
 import { NO_FLOOR } from "../world/ground.ts";
 import { STEP_MAX } from "../world/surfaces.ts";
-import { knocksDown } from "../scenes/figure-strike.ts";
+import { knocksDown, weightShare } from "../scenes/figure-strike.ts";
 import { carGroups, looseSweepGroups, partGroups } from "./ragdoll-config.ts";
 import { type Doll, PARTS } from "./ragdoll-body.ts";
 import { HEAD } from "./dummy-rig.ts";
@@ -514,7 +514,8 @@ export class LooseProxies {
     const closing = (this.vel[3 * s]! - v.x) * _n.x + (this.vel[3 * s + 1]! - v.y) * _n.y + (this.vel[3 * s + 2]! - v.z) * _n.z;
     if (closing <= 0) return;
     const momentum = this.kg[s]! * closing;
-    const part = strikeAt(doll.bodies, _point, _n, momentum / landed.mass());
-    if (doll.driven && knocksDown(this.kg[s]!, this.vel[3 * s]! * _n.x + this.vel[3 * s + 1]! * _n.y + this.vel[3 * s + 2]! * _n.z)) this.knock(k, part === HEAD);
+    // Shared as a grown-up's part would take it: a small child's arm of 200 g would leave at hundreds of m/s.
+    const part = strikeAt(doll.bodies, _point, _n, (momentum * weightShare(doll.size)) / landed.mass());
+    if (doll.driven && knocksDown(this.kg[s]!, this.vel[3 * s]! * _n.x + this.vel[3 * s + 1]! * _n.y + this.vel[3 * s + 2]! * _n.z, doll.size)) this.knock(k, part === HEAD);
   }
 }

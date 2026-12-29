@@ -1,4 +1,5 @@
 import { detSin } from "../kernel/physics-core.js";
+import { wheel } from "./ragdoll-fall.ts";
 import { ARM, SHOULDER_OUT, SHOULDER_UP, solveArm } from "./walker-arm.ts";
 import { GAIT } from "./walker-gait.ts";
 import { DIP, HANDS, HANDS_FROM, HIPS, JUMP, LAND, LEAP, RUNNING } from "./walker-leap-moves.ts";
@@ -27,6 +28,14 @@ const GRIP_RATE = 15;
 const LEAN_EASE = 12;
 const ROLL_EASE = 20;
 
+/** Swinging in under the edge he caught his legs go this far (rad) ahead of him, with a wall there only this far, and are back in this long (s). */
+const SWING_IN = 0.7;
+const SWING_TO_WALL = 0.15;
+const SWING_S = 0.45;
+/** Coming down, his limbs begin to wheel with the ground this far (m) under his feet and at this speed (m/s), and do so wholly from the second of each. */
+const WHEELS_OVER = [0.7, 1.5] as const;
+const WHEELS_AT = [1.5, 4] as const;
+
 const _arm = new Float64Array(3);
 const _rot = new Float64Array(9);
 
@@ -44,8 +53,9 @@ export class LeapPose {
   private readonly aim = new Float64Array(GAIT.COUNT);
   /** The lean (rad) toward his left hand the pose he is in asks for. */
   private aside = 0;
-  /** The seconds he has been at it. */
-  private clock = 0;
+  /** The seconds he has been at it: gone loose, his limbs go on from there (`Fall.begin`). */
+  clock = 0;
+  private readonly wheeling = new Float64Array(GAIT.COUNT);
 
   /** He leaves the ground leaning `pitch` and `roll`. */
   begin(pitch: number, roll: number): void {
@@ -60,6 +70,7 @@ export class LeapPose {
     this.aim[GAIT.NECK_TURN] = this.aim[GAIT.ARM_TURN_R] = 0;
     this.aside = 0;
     const lean = this.shape(leap);
+    if (leap.phase === "air") this.loosens(leap);
     this.pitch += (lean - this.pitch) * Math.min(1, LEAN_EASE * dt);
     this.roll += (this.aside - this.roll) * Math.min(1, ROLL_EASE * dt);
     this.aim[GAIT.NECK_NOD] = -0.8 * this.pitch;
@@ -71,6 +82,15 @@ export class LeapPose {
       rates[i] = grips ? Math.max(-GRIP_RATE, Math.min(GRIP_RATE, turns / dt)) : 0;
     }
     return holds;
+  }
+
+  /** The longer and faster the way down, the more of his jump's pose goes over into wheeling arms and loose legs. */
+  private loosens(leap: Leap): void {
+    const share = between(leap.above, WHEELS_OVER[0], WHEELS_OVER[1]) * between(-leap.speed[1]!, WHEELS_AT[0], WHEELS_AT[1]);
+    if (share === 0) return;
+    const { aim, wheeling } = this;
+    wheel(wheeling, this.clock);
+    for (let i = 0; i < GAIT.COUNT; i++) if (i !== GAIT.NECK_NOD) aim[i] = aim[i]! + (wheeling[i]! - aim[i]!) * share;
   }
 
   /** The limbs' aims for where he is in his leap; the lean (rad) that goes with them. */
@@ -133,7 +153,10 @@ export class LeapPose {
     const tread = 0.25 * detSin(9 * this.clock) * Math.min(1, Math.max(0, -hips * 4));
     this.legs(-0.35 - tread - 1.35 * tuck, 0.9 + 2 * tread + 0.9 * tuck, -0.35 + tread + 0.3 * tuck - 1.5 * follows, 0.9 - 2 * tread + 1.1 * follows, 0.2 - 0.4 * tuck);
     this.arms(-0.5, -0.5, 0.35, -0.6);
-    return 0.1 + 0.45 * tuck;
+    const swings = leap.caught < 0 || leap.caught > SWING_S ? 0 : (leap.walled ? SWING_TO_WALL : SWING_IN) * detSin((Math.PI * leap.caught) / SWING_S);
+    this.aim[GAIT.HIP_L]! -= swings;
+    this.aim[GAIT.HIP_R]! -= swings;
+    return 0.1 + 0.45 * tuck - 0.4 * swings;
   }
 
   /** The dip before a standing jump and the push out of it. */
@@ -172,11 +195,9 @@ export class LeapPose {
     return 0.15;
   }
 
-  /** A long way down: arms out and wheeling. */
+  /** Off an edge: his arms are out at once. */
   private falls(): number {
-    const flail = 0.45 * detSin(9 * this.clock);
-    this.legs(-0.6, 1, -0.15, 0.6, 0.3);
-    this.arms(-0.6 + flail, -0.6 - flail, 1, -0.5);
+    wheel(this.aim, this.clock);
     return 0.05;
   }
 

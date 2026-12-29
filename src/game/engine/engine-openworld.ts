@@ -14,7 +14,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { GlassName } from "../vehicle/car-core.ts";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import type { SignSight } from "../present/openworld-signs.ts";
-import { dayGradeAt, makeDayGrade } from "../present/day-cycle.ts";
+import { dayGradeAt, makeDayGrade, moonTurnAt } from "../present/day-cycle.ts";
 import { PLACE_KIND, type OpenWorldMap, type Place } from "../world/openworld/walk-graph.ts";
 import { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { TRAIT, traitOf } from "../ai/civilians/civilian-traits.ts";
@@ -33,7 +33,7 @@ import { CROWD_SEED_MASK, CROWD_TIER_SCALE, DOWNED_LIFE_SECONDS, LOOK, LOOK_HZ, 
 import { chestMet, insidePlace, lookAtOf, LookRay, placeMet, type LookText, type Meeting } from "../ai/civilians/civilian-look.ts";
 import { CivilianRemote } from "../ai/civilians/civilian-remote.ts";
 import type { CityState } from "../ai/civilians/civilian-state.ts";
-import { atTable, type CrowdPoses, isSmall } from "../ai/civilians/crowd-poses.ts";
+import { atTable, type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { fillCommuterFeed } from "../ai/civilians/society-commuters.ts";
 import { clientCarSpot, makeBonnets, makeDriverDoors, groundUnderCars } from "./engine-openworld-doors.ts";
 import { CarLook } from "./engine-openworld-car-look.ts";
@@ -44,6 +44,8 @@ import { buildRoadNetwork } from "../world/openworld/openworld-roads.ts";
 import { findWalkerStrike, WalkerStrike } from "../ai/civilians/society-activity.ts";
 import { backFrontages, hasStoop, homeFrontages } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
+import { SEAT } from "../world/openworld/street-seats.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { OpenWorldTraffic, type FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import type { CommuterFeed } from "../ai/openworld-traffic/traffic-sight.ts";
 import { AMBULANCE_CARS, KERB_CARS, MOVER_CARS, PATROL_CARS, SERVICE_CARS } from "../ai/openworld-traffic/traffic-constants.ts";
@@ -84,6 +86,8 @@ import { HELD, heldItem, itemOfLitter, type LitterName } from "../world/openworl
 import { OpenWorldGaze } from "./engine-openworld-gaze.ts";
 import { HeadstoneSolids } from "./engine-openworld-graves.ts";
 import { OpenWorldMinds } from "./engine-openworld-minds.ts";
+import { OpenWorldWeather } from "./engine-openworld-weather.ts";
+import type { Stroke, Weather, WeatherChoice } from "../world/openworld/weather.ts";
 import { OpenWorldThoughts } from "./engine-openworld-thoughts.ts";
 import { SUBJECT } from "../ai/openworld-auto/auto-director.ts";
 import type { CrowdGaze } from "../present/civilian-gaze.ts";
@@ -108,7 +112,7 @@ import { NAMED, type Named } from "../net/act-codec.ts";
 import { activeGround } from "../world/ground.ts";
 import { detCos, detSin, hypot2, hypot3 } from "../kernel/physics-core.js";
 
-/** A bullet takes a drawn person whose chest it passes within this (m). */
+/** A bullet takes a drawn grown-up whose chest it passes within this (m); anybody smaller within as much less (`chestMet`). */
 const SHOT_BODY_RADIUS = 0.35;
 /** A driver more neurotic than this (`TRAIT`, 0 to 1; most people are near a half) ducks and stops when he is shot at; the others make off. */
 const ANXIOUS = 0.5;
@@ -183,7 +187,7 @@ type AnimalDrawing = {
 
 /** What births and deaths leave in the street: `update` once a frame after the crowd's step (`LifeArt`). */
 type LifeDrawing = {
-  update(poses: CrowdPoses, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
+  update(poses: CrowdPoses, held: Uint8Array | null, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void;
   dispose(): void;
 };
 
@@ -218,6 +222,9 @@ type TrafficHostPorts = TrafficPorts & {
 };
 
 const NO_WAYS: readonly WayUp[] = [];
+const NO_PLACES: readonly Place[] = [];
+/** Somebody of the city's sits on a seat whose hips are this near (m) hers. */
+const SITS_ON = 0.4;
 const NO_CELLS: readonly Cell[] = [];
 /** A fist flies so high (m) over the feet of whoever strikes. */
 const FIST_HEIGHT = 1.3;
@@ -309,8 +316,12 @@ export type OpenWorldPorts = {
   mindsAuto?(): boolean;
   /** The facade kit for the map's homes inside the walls. */
   makeFacades(map: OpenWorldMap): FacadeArt;
-  /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. */
-  setDayHour(hour: number | null): void;
+  /** The stage's light follows this game hour (0-24), or the time of day again (null): called once a game minute, never a frame. `moon`: the moon's place in its month (`moonTurnAt`). */
+  setDayHour(hour: number | null, moon?: number): void;
+  /** The weather over the city moved to `now` (the same object each time), or went with the city (null); never called while it stands. Absent: none is drawn. */
+  drawWeather?(now: Weather | null, map: OpenWorldMap | null): void;
+  /** A stroke of lightning fell. Absent: none is drawn. */
+  strikeLightning?(stroke: Stroke): void;
   /** The cars and lights of the open world; a harness without them has a crowd and no traffic. */
   traffic?: TrafficHostPorts;
   /** The bodies of the bus and the rubbish truck and the litter of `litter`, less what `isLifted` says is in a hand already; absent: none is drawn. */
@@ -351,7 +362,7 @@ export type OpenWorldPorts = {
   hookHold(actor: number, out: { x: number; y: number; z: number }): boolean;
   /** This machine's own player as a figure drawn in his walker's place, null while the walker is drawn or his own eyes are the camera. */
   ownFigure(): FigurePose | null;
-  /** The street seats' rows (`streetSeats`). */
+  /** The seats' rows (`citySeats`). */
   seats(): Float64Array;
   /** How far along the ray the nearest standing knockable prop nearer than `limit` m is, Infinity for none; nothing is knocked (`RaceField.propMet`). */
   propMet(ray: LookRay, limit: number): number;
@@ -436,11 +447,11 @@ export class OpenWorldDirector {
   private readonly liesAt = { x: 0, z: 0 };
   /** Whether one of the city's own sits in `seat` of car `car`; only the authority knows. */
   private readonly isAboard = (car: number, seat: number): boolean => this.traffic !== null && this.traffic.isAboard(car, seat);
-  /** Whether a bullet can meet whoever sits there: one of the city's own, and no child. */
-  private readonly isTarget = (car: number, seat: number): boolean => {
-    if (!this.isAboard(car, seat)) return false;
+  /** How big whoever of the city's own sits there is to a grown-up, for a bullet to meet: 0 for nobody. */
+  private readonly sizeInSeat = (car: number, seat: number): number => {
+    if (!this.isAboard(car, seat)) return 0;
     const resident = this.traffic!.occupantAt(car, seat);
-    return resident < 0 || !isSmall(this.crowd!.poses, resident);
+    return resident < 0 ? 1 : sizeOf(this.crowd!.poses, resident);
   };
   /** How far (m) the last `lookAlong` let its ray go: the wall or the ground nearest it, at most the range. */
   private lookReach = 0;
@@ -484,6 +495,12 @@ export class OpenWorldDirector {
   });
   /** The HUD's Minds setting (null = Auto), written by the engine each frame: whether Needle may refine thoughts. */
   mindsSetting: boolean | null = null;
+  /** This player's own Weather pick, written by the engine each frame; a guest's counts for nothing. */
+  weatherSetting: WeatherChoice = "auto";
+  private readonly weather = new OpenWorldWeather(
+    (now) => this.ports.drawWeather?.(now, this.map),
+    (stroke) => this.ports.strikeLightning?.(stroke),
+  );
   /** What Auto means for this crowd: off at its start, on from the first frame `OpenWorldPorts.mindsAuto` says so, for good. */
   private mindsAuto = false;
   /** The cars' doors, swung with the residents getting into and out of them (where they stand is `crowd.driverDoors`). */
@@ -736,9 +753,26 @@ export class OpenWorldDirector {
     return this.map?.ways ?? NO_WAYS;
   }
 
-  /** Whether another player has street seat `seat`, or is on his way to it. */
+  /** The city's places, none with no city. */
+  get places(): readonly Place[] {
+    return this.map?.places ?? NO_PLACES;
+  }
+
+  /** Whether seat `seat` (`citySeats`) is another player's, or he is on his way to it, or somebody of the city's is on it: sitting, asleep or dancing. */
   seatTaken(seat: number): boolean {
-    return this.doings?.takes(seat) === true;
+    if (this.doings?.takes(seat) === true) return true;
+    if (this.crowd === null) return false;
+    const { shown, activity, x, z, surfaceY, count } = this.crowd.poses;
+    const seats = this.ports.seats();
+    const row = seat * SEAT.FLOATS;
+    const hipX = seats[row + SEAT.hipX]!;
+    const hipZ = seats[row + SEAT.hipZ]!;
+    const top = seats[row + SEAT.top]!;
+    for (let civilian = 0; civilian < count; civilian++) {
+      if (shown[civilian] === 0 || activity[civilian] === ACTIVITY.none) continue;
+      if (Math.abs(x[civilian]! - hipX) < SITS_ON && Math.abs(z[civilian]! - hipZ) < SITS_ON && Math.abs(surfaceY[civilian]! - top) < SITS_ON) return true;
+    }
+    return false;
   }
 
   /** Whether place `place` is shut now: a wreck, or outside its hours. */
@@ -1069,6 +1103,7 @@ export class OpenWorldDirector {
       this.culling.stop(this.ports.cars());
       this.dropFacades();
       this.dropDay();
+      this.weather.stop();
       this.stop();
       this.setAuto(false);
       // Back in the open world he hears of the host's city anew, and asks for it as it stands then.
@@ -1152,7 +1187,7 @@ export class OpenWorldDirector {
     this.players?.refreshLooks(this.ports);
     this.playersArt?.update(this.players!.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.animals?.update(crowd.poses, this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt, crowd.dogs);
-    this.life?.update(crowd.poses, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
+    this.life?.update(crowd.poses, this.bodies?.held ?? null, crowd.state, tickAt(crowd.crowdSeconds), this.ray.eyeX, this.ray.eyeZ, wallDt);
     this.headstones?.update(crowd.state, tickAt(crowd.crowdSeconds));
     this.law?.frame(this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     if (this.traffic?.ambulanceScene(this.sceneScratch) === true) this.medics?.setScene(this.sceneScratch.x, this.sceneScratch.z, this.knockY[this.traffic.ambulanceVictim()] ?? 0);
@@ -1167,6 +1202,7 @@ export class OpenWorldDirector {
     this.medics?.frame(this.ambulanceState(), this.ray.eyeX, this.ray.eyeZ, this.sight, wallDt);
     this.lights?.update(crowd.crowdSeconds);
     this.frameDay(crowd);
+    this.weather.frame(crowd, client ? null : this.weatherSetting, wallDt);
     this.lookAcc += wallDt;
     const cut = this.autoWanted && this.auto !== null && this.auto.step(wallDt);
     if (cut || this.lookAcc >= 1 / LOOK_HZ) {
@@ -1599,7 +1635,7 @@ export class OpenWorldDirector {
     const dirZ = flat > STRAIGHT_UP ? ray.dirZ / flat : 1;
     // Whoever sits in a car on the ray's way, whatever of the car is before him: through an open window he is the first thing it meets.
     const seated = this.seatsShotAt.met;
-    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.isTarget);
+    this.seatsShotAt.meet(this.ports.cars(), ray, reach, this.sizeInSeat);
     const open = Math.min(nearest, seated.along);
     const prop = this.ports.shootProp(ray, open, dirX * gun.prop, dirZ * gun.prop);
     if (prop < open) return prop;
@@ -1768,8 +1804,13 @@ export class OpenWorldDirector {
 
   private lightDay(crowd: CivilianCrowd): void {
     const hour = gameHourAtMinute(this.dayMinute, crowd.state.startHour);
-    this.ports.setDayHour(hour);
+    this.ports.setDayHour(hour, moonTurnAt(crowd.state.seed, (crowd.state.startHour * MINUTES_PER_GAME_HOUR + this.dayMinute) / MINUTES_PER_GAME_DAY));
     this.signs?.setNight(dayGradeAt(hour, this.dayGrade).lamps);
+  }
+
+  /** The weather the room's host holds, as this guest's city has it. */
+  roomWeather(): WeatherChoice {
+    return this.crowd === null ? "auto" : this.weather.roomChoice(this.crowd);
   }
 
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */

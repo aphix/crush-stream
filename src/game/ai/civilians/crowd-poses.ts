@@ -1,5 +1,5 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "./civilian-activity.ts";
-import { TEEN_AGE } from "./civilian-ages.ts";
+import { STATURE_OF_AGE } from "./civilian-ages.ts";
 
 /** The drawn crowd, one entry per civilian, owned by the crowd and read by its drawing; `stride` is the walk phase (rad), `shown` 0 hides one. */
 export type CrowdPoses = {
@@ -57,9 +57,9 @@ export type CrowdPoses = {
 /** What the drawing of an animal reads: the crowd's own rows have it, and the dogs that are no residents. */
 export type AnimalPoses = Pick<CrowdPoses, "count" | "x" | "z" | "yaw" | "speed" | "stride" | "shown" | "look" | "activityClock">;
 
-/** Whether row `row` is a child: no car, fist, bullet or hook of the game ever meets one, and none is given a body in the ragdolls' world, whose dummies are grown-ups. */
-export function isSmall(poses: Pick<CrowdPoses, "age">, row: number): boolean {
-  return poses.age[row]! < TEEN_AGE;
+/** How tall the person of row `row` is to a grown-up: her body, and where a car, a fist, a bullet or the hook meets it, is as much smaller. A cat's or dog's age says nothing of the kind. */
+export function sizeOf(poses: Pick<CrowdPoses, "age">, row: number): number {
+  return STATURE_OF_AGE[poses.age[row]!]!;
 }
 
 /** Whether row `row` is in her seat at a table that has something of hers on it: not on her way there, nor at the counter buying it. */

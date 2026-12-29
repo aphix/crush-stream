@@ -1,4 +1,5 @@
 import { RESIDENT_INT, RESIDENT_INT_STRIDE } from "../../ai/civilians/civilian-constants.ts";
+import { sizeOf } from "../../ai/civilians/crowd-poses.ts";
 import { FACE_HEIGHT_M, HASH16, KIND_LIFE, PULSE_CAPACITY, hash16 } from "../civilian-gaze-constants.ts";
 import { STIMULUS } from "../civilian-gaze.ts";
 import { AskLog, type ThoughtNow } from "./ask-log.ts";
@@ -367,7 +368,7 @@ export class CrowdMinds {
     const point = this.attendPoint;
     if (toward >= 0 && poses !== null) {
       point[resident * 3] = poses.x[toward]!;
-      point[resident * 3 + 1] = poses.feetY[toward]! + FACE_HEIGHT_M;
+      point[resident * 3 + 1] = poses.feetY[toward]! + FACE_HEIGHT_M * sizeOf(poses, toward);
       point[resident * 3 + 2] = poses.z[toward]!;
     } else {
       point[resident * 3] = sit.seenX[0]!;

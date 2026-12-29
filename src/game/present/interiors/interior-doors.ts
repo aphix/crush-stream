@@ -33,6 +33,7 @@ const OPEN_ANGLE = 0.47 * Math.PI;
 const LEAF_THICK = 0.05;
 const STREET_LEAF = 0x3a2a20;
 const BACK_LEAF = 0x6b4a32;
+const STEEL_LEAF = 0x4a5057;
 const VESTIBULE_WALL = 0xd8cfbf;
 /** The painted frame round a back door, proud of the wall as the leaf is: a jamb either side and a lintel this wide and through (m). A street door's is the facade kit's stone. */
 const FRAME = { wide: 0.09, through: 0.08, colour: 0xe6dfcd } as const;
@@ -113,7 +114,7 @@ export class DoorSet {
     this.vestibuleMesh.count = leaves.length;
     this.vestibuleMesh.name = "door-vestibules";
     for (let door = 0; door < leaves.length; door++) {
-      this.leafMesh.setColorAt(door, _color.setHex(leaves[door]!.face === DOOR_FACE.street ? STREET_LEAF : BACK_LEAF));
+      this.leafMesh.setColorAt(door, _color.setHex(leaves[door]!.steel === true ? STEEL_LEAF : leaves[door]!.face === DOOR_FACE.street ? STREET_LEAF : BACK_LEAF));
       this.placeLeaf(door);
       this.showVestibule(door, true);
     }

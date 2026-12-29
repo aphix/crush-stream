@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setImmediate as yieldToLoop } from "node:timers/promises";
 import * as THREE from "three";
 import { TIME_OF_DAY, TIMES_OF_DAY } from "../match/types.ts";
 import { courseDay, sunElevation, sunOffset } from "./engine-world.ts";
@@ -133,6 +134,85 @@ describe("given a sandbox dome (no time of day) with a procedural cover", () => 
     dome.setNight(false);
     expect(horizon()).toBe(SANDBOX_SKY.day.horizon);
     expect(u.uStars!.value).toBe(0);
+  });
+});
+
+describe("given a procedural dome with the moon's map in", () => {
+  /** A dome drawing the procedural sky over a cover of 0.4, its moon's map held. */
+  function nightDome(): { dome: SkyDome; read: (name: string) => unknown } {
+    const dome = new SkyDome();
+    dome.setProcedural(0.4);
+    dome.setDetail("procedural");
+    const { uniforms } = dome["mat"];
+    uniforms.uMoonMap!.value = new THREE.Texture();
+    return { dome, read: (name) => uniforms[name]!.value };
+  }
+
+  // mutation: sed -i 's/u.uMoonMap!.value === null ? 0 : moonShareAt(night)/moonShareAt(night)/' src/game/present/sky-dome.ts
+  it("when the cycle goes from noon to midnight, then the moon's share goes from 0 to 1, and stays 0 while its map is not in: the plain disc in its full tint", () => {
+    const { dome, read } = nightDome();
+    dome.setCycle(0, 0);
+    expect(read("uMoon"), "noon").toBe(0);
+    dome.setCycle(0, 1);
+    expect(read("uMoon"), "midnight").toBe(1);
+    const glow = (read("uDiscTint") as THREE.Vector3).x;
+    dome["mat"].uniforms.uMoonMap!.value = null;
+    dome.setCycle(0, 1);
+    expect(read("uMoon"), "no map").toBe(0);
+    expect((read("uDiscTint") as THREE.Vector3).x, "the plain disc's tint over the moon's glow").toBeGreaterThan(glow);
+  });
+
+  // mutation: sed -i 's/-Math.cos(TURN \* turn));/Math.cos(TURN * turn));/' src/game/present/sky-dome.ts
+  it("when the month turns, then the full moon's light comes from the eye's side, the new one's from behind it, a waxing half's from the right and a waning half's from the left, each from below", () => {
+    const { dome, read } = nightDome();
+    const light = (turn: number): THREE.Vector3 => {
+      dome.setMoon(turn);
+      return (read("uMoonLight") as THREE.Vector3).clone();
+    };
+    expect(light(0.5).z, "full").toBeCloseTo(1, 9);
+    expect(light(0).z, "new").toBeCloseTo(-1, 9);
+    const waxing = light(0.25);
+    const waning = light(0.75);
+    expect(waxing.x > 0.5 && waxing.y < 0, `waxing half (${waxing.x}, ${waxing.y})`).toBe(true);
+    expect(waning.x < -0.5 && waning.y < 0, `waning half (${waning.x}, ${waning.y})`).toBe(true);
+    expect(waxing.length(), "a direction").toBeCloseTo(1, 9);
+  });
+
+  // mutation: sed -i 's/    u.uOvercast!.value = this.overcast;/    u.uOvercast!.value = 0;/' src/game/present/sky-dome.ts
+  it("when the weather covers the sky and clears, then the clouds close and the player's own cover is back, whatever the hour set between", () => {
+    const { dome, read } = nightDome();
+    dome.setCover(1);
+    dome.setCycle(0, 0.5);
+    expect(read("uCover"), "the clouds under an overcast").toBe(1);
+    expect(read("uOvercast"), "the overcast").toBe(1);
+    dome.setCover(0);
+    expect(read("uCover"), "the player's cover").toBe(0.4);
+    expect(read("uOvercast"), "none").toBe(0);
+  });
+});
+
+describe("given a page that decodes pictures", () => {
+  // mutation: sed -i 's/^      void this.loadMoon();//' src/game/present/sky-dome.ts
+  it("when a dome draws its first procedural sky by day, then the moon's map is asked for at once, once, and is in before any dusk", async () => {
+    const real: unknown = Reflect.get(globalThis, "createImageBitmap");
+    Object.assign(globalThis, { createImageBitmap: async () => ({}) });
+    try {
+      const dome = new SkyDome();
+      const loads: string[] = [];
+      const map = new THREE.Texture();
+      Object.assign(dome, { load: async (file: string) => (loads.push(file), map) });
+      dome.setProcedural(0.4);
+      dome.setDetail("procedural");
+      dome.setCycle(0, 0);
+      dome.setDetail("off");
+      dome.setDetail("procedural");
+      expect(loads.join(), "asked for once").toBe("moon");
+      await yieldToLoop();
+      expect(dome["mat"].uniforms.uMoonMap!.value, "held by day").toBe(map);
+    } finally {
+      if (real === undefined) Reflect.deleteProperty(globalThis, "createImageBitmap");
+      else Object.assign(globalThis, { createImageBitmap: real });
+    }
   });
 });
 

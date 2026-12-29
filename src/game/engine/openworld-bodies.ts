@@ -3,10 +3,10 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
-import { isSmall, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
+import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
 import { dressOfRow } from "../present/civilian-dress.ts";
-import type { DriverLook } from "../present/driver-look.ts";
+import { type DriverLook, statureOf } from "../present/driver-look.ts";
 import type { CrowdSight } from "../present/civilian-art.ts";
 import { blankStrike, type FigureStrike } from "../scenes/figure-strike.ts";
 import { PlaceFootprints } from "../world/openworld/place-footprints.ts";
@@ -70,6 +70,8 @@ export type BodyHost = {
   stop(slot: number): void;
   /** The torso's place into `out`; false while nobody is out in the slot. */
   torso(slot: number, out: { x: number; y: number; z: number }): boolean;
+  /** How big the body in `slot` is to a grown-up (`Doll.size`): its torso stands that much of `TORSO_ABOVE_FEET` over its feet. */
+  size(slot: number): number;
   /** Where the body in `slot` walks (x, z) into `out`: its torso's path without the step's sway. */
   path(slot: number, out: { x: number; z: number }): void;
   /** Where the body in `slot` faces (rad) and how fast (m/s) it is asked to go. */
@@ -222,7 +224,7 @@ export class OpenWorldBodies {
     for (let body = 0; body < this.size; body++) {
       if (this.resident[body]! === NOBODY || this.resident[body]! >= this.held.length || this.struckAt[body]! > -Infinity) continue;
       const slot = this.slot[body]!;
-      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET - feet) < 0) continue;
+      if (!this.host.torso(slot, _torso) || punchGap(x, z, dirX, dirZ, _torso.x, _torso.z, _torso.y - TORSO_ABOVE_FEET * this.host.size(slot) - feet) < 0) continue;
       this.host.blow(slot, dirX, 0.3, dirZ, speed);
       return this.resident[body]!;
     }
@@ -455,7 +457,7 @@ export class OpenWorldBodies {
 
   /** Whether civilian `civilian` may have a body: a person (a body is a human dummy) shown, within `radius` of the eye, and, unless `hooked`, walking or standing about, on the street (not on a stoop) and not in a building. The hook (`hooked`) takes her wherever she is drawn and whatever she does: a counter, a seat, a stoop, a room, an arrest. */
   private eligible(poses: CrowdPoses, civilian: number, eyeX: number, eyeZ: number, radius: number, hooked = false): boolean {
-    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || isSmall(poses, civilian)) return false;
+    if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person) return false;
     if (!hooked && !BODY_ACTIVITY.has(poses.activity[civilian]!)) return false;
     const x = poses.x[civilian]!;
     const z = poses.z[civilian]!;
@@ -543,7 +545,7 @@ export class OpenWorldBodies {
     if (followAnchor(this.host, slot, this.target[body]!, this.cap[body]!) !== FOLLOW.restand) return;
     const t = this.target[body]!;
     this.host.stop(slot);
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET, t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(this.looks[body]!), t.z, t.heading, this.looks[body]!, slot, t.vx, t.vz);
     if (started < 0) return this.forget(body);
     this.slot[body] = started;
   }
@@ -554,7 +556,7 @@ export class OpenWorldBodies {
     if (this.count() === this.size && !this.giveUpFor(classOf, eyeX, eyeZ)) return false;
     const slot = this.nextSlot();
     if (slot < 0) return false;
-    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET, t.z, t.heading, look, slot, t.vx, t.vz);
+    const started = this.host.start(t.x, t.y - TORSO_ABOVE_FEET * statureOf(look), t.z, t.heading, look, slot, t.vx, t.vz);
     if (started < 0) return false;
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;

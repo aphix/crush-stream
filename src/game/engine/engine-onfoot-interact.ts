@@ -3,6 +3,7 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { PURPOSE, SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { purposeNow } from "../ai/civilians/civilian-leg.ts";
 import { CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { sizeOf } from "../ai/civilians/crowd-poses.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentFirstName } from "../ai/civilians/civilian-mood.ts";
 import { animalPoses, animalRow } from "../ai/civilians/dog-spot.ts";
@@ -15,7 +16,8 @@ import { ANIMAL_SHAPES, sittingHead } from "../present/animal-figure.ts";
 import { WALK_SPEED } from "../present/walker-locomotion.ts";
 import { wrapAngle } from "../present/walker-math.ts";
 import { HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
-import { SEAT, streetSeats } from "../world/openworld/street-seats.ts";
+import { citySeats, SEAT } from "../world/openworld/street-seats.ts";
+import type { Place } from "../world/openworld/walk-graph.ts";
 import type { Placed } from "../world/placements.ts";
 import type { OnFootArms, WeaponId } from "./engine-onfoot-arms.ts";
 import { LADDER_NEAR, LADDER_REACH, OnFootClimb } from "./engine-onfoot-climb.ts";
@@ -134,6 +136,7 @@ export class OnFootInteract {
   private bestIndex = -1;
   private bestScore = Infinity;
   private seatsOf: readonly Placed[] | null = null;
+  private seatsAt: readonly Place[] | null = null;
   private seats: Float64Array = new Float64Array(0);
   /** Where the taken seat's row starts in `seats`. */
   private seat = 0;
@@ -637,7 +640,7 @@ export class OnFootInteract {
       const dx = _spot.x - _torso.x;
       const dz = _spot.z - _torso.z;
       const gap = hypot2(dx, dz);
-      const chest = poses.feetY[civilian]! + CHEST_HEIGHT;
+      const chest = poses.feetY[civilian]! + CHEST_HEIGHT * (animal ? 1 : sizeOf(poses, civilian));
       const kept = (this.kind === "person" || this.kind === "animal") && this.index === civilian;
       const arc = animal ? (kept ? KEPT_ANIMAL_ARC : ANIMAL_ARC) : kept ? KEPT_ARC : PERSON_ARC;
       if (gap > far || Math.abs(chest - _torso.y) > SAME_FLOOR || dx * aside + dz * ahead < arc * gap) continue;
@@ -705,12 +708,14 @@ export class OnFootInteract {
     return purpose !== PURPOSE.flee && purpose !== PURPOSE.fight;
   }
 
-  /** The street seats' rows, read from the course's placements once. */
+  /** The seats' rows, read from the course's placements and the city's places once. */
   seatRows(): Float64Array {
     const placed = this.host.props();
-    if (this.seatsOf !== placed) {
+    const { places } = this.host.people();
+    if (this.seatsOf !== placed || this.seatsAt !== places) {
       this.seatsOf = placed;
-      this.seats = streetSeats(placed);
+      this.seatsAt = places;
+      this.seats = citySeats(placed, places);
     }
     return this.seats;
   }
@@ -736,7 +741,9 @@ export class OnFootInteract {
       const outZ = seats[row + SEAT.walkZ]! - seats[row + SEAT.standZ]!;
       if (dx * outX + dz * outZ < -SEAT_BEHIND * hypot2(outX, outZ)) continue;
       const prop = seats[row + SEAT.prop]!;
-      if ((prop >= 0 && this.host.propKnocked(prop)) || this.host.people().seatTaken(row / SEAT.FLOATS)) continue;
+      const people = this.host.people();
+      if ((prop >= 0 && this.host.propKnocked(prop)) || people.seatTaken(row / SEAT.FLOATS)) continue;
+      if (people.wallBetween(_torso.x, _torso.y, _torso.z, seats[row + SEAT.hipX]!, _torso.y, seats[row + SEAT.hipZ]!)) continue;
       this.offer("seat", row / SEAT.FLOATS, gap, SEAT_REACH, this.offFacing(seats[row + SEAT.hipX]! - _torso.x, seats[row + SEAT.hipZ]! - _torso.z));
     }
   }

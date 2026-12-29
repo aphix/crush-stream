@@ -7,9 +7,11 @@ import { LOOSE_BODIES } from "../vehicle/part-state.ts";
 
 /** A standing figure's mass (kg): the dummy's (`TOTAL_MASS`), which this layer cannot import; a test pins them equal. */
 export const FIGURE_KG = 101.448;
+/** The share of a grown-up's mass somebody `size` times as tall weighs (`STATURE_OF_AGE`): her body is his, as much smaller every way. */
+export const weightShare = (size: number): number => size * size * size;
 /** A sticking hit that changes a standing man's speed by this much (m/s) knocks him down: the push-recovery research's "fall likely" band. */
 const KNOCK_DV = 1;
-/** A figure's body for a striker to meet: a post of this radius (m: his arms' reach) and this height (m) over the ground. */
+/** A grown-up's body for a striker to meet, anybody else's as much smaller as she is: a post of this radius (m: his arms' reach) and this height (m) over the ground. */
 const BODY_RADIUS = 0.3;
 const BODY_HEIGHT = 1.8;
 /** Feet this far (m) over a car's own ground are on it or going over it: slower than this (m/s) it does not run him down; and this far over it he is on a bridge or a roof above it. */
@@ -65,10 +67,10 @@ export function blankStrike(): FigureStrike {
 
 /**
  * Does a striker of `kg` moving at `v` m/s toward a standing figure (its own velocity at the touch point, along the touch normal) knock
- * him down? The one law for every striker: his speed change if it sticks to him.
+ * him down? The one law for every striker: his speed change if it sticks to him. `size`: how tall he is to a grown-up.
  */
-export function knocksDown(kg: number, v: number): boolean {
-  return (kg * v) / (kg + FIGURE_KG) >= KNOCK_DV;
+export function knocksDown(kg: number, v: number, size = 1): boolean {
+  return (kg * v) / (kg + FIGURE_KG * weightShare(size)) >= KNOCK_DV;
 }
 
 /** `car`'s right and forward unit directions on the ground (x, z), and the ground point (x, z) in its frame: across (along the right) and ahead (along the forward). */
@@ -93,30 +95,31 @@ function inCarFrame(car: DeformableCar, x: number, z: number): void {
 }
 
 /**
- * Does `car` run down a figure standing with his feet at (x, groundY, z)? Its cage's plan box (as crushed) grown by his body's radius
+ * Does `car` run down a figure `size` times a grown-up's height standing with his feet at (x, groundY, z)? Its cage's plan box (as crushed) grown by his body's radius
  * holds him, its origin no higher over the ground than he stands tall, and it knocks him down (`knocksDown`) at its whole mass, with its
  * velocity at his feet along the normal of the grown face he is least inside; a car already over him (landed on him, or a step past
  * its face) meets him at its whole ground speed.
  */
-export function runsDown(car: DeformableCar, x: number, z: number, groundY: number): boolean {
-  if (car.falling || car.vaporized || !car.group.visible || car.group.position.y - groundY > BODY_HEIGHT) return false;
+export function runsDown(car: DeformableCar, x: number, z: number, groundY: number, size = 1): boolean {
+  if (car.falling || car.vaporized || !car.group.visible || car.group.position.y - groundY > BODY_HEIGHT * size) return false;
   const over = groundY - car.group.position.y;
   if (over > ABOVE_CAR || (over > ON_CAR && hypot2(car.velocity.x, car.velocity.z) < ON_CAR_SPEED)) return false;
   inCarFrame(car, x, z);
   const plan = car.cage.fields.planBox;
-  const left = _frame.across - plan[0]! + BODY_RADIUS;
-  const right = plan[1]! + BODY_RADIUS - _frame.across;
-  const rear = _frame.ahead - plan[2]! + BODY_RADIUS;
-  const front = plan[3]! + BODY_RADIUS - _frame.ahead;
+  const radius = BODY_RADIUS * size;
+  const left = _frame.across - plan[0]! + radius;
+  const right = plan[1]! + radius - _frame.across;
+  const rear = _frame.ahead - plan[2]! + radius;
+  const front = plan[3]! + radius - _frame.ahead;
   const inside = Math.min(left, right, rear, front);
   if (inside < 0) return false;
   car.pointVelocity(_at.set(x, groundY, z), _v);
-  if (inside > 2 * BODY_RADIUS) return knocksDown(car.deform.totalMass, hypot2(_v.x, _v.z));
+  if (inside > 2 * radius) return knocksDown(car.deform.totalMass, hypot2(_v.x, _v.z), size);
   const side = inside === left || inside === right;
   const sign = inside === left || inside === rear ? -1 : 1;
   const nx = sign * (side ? _frame.rightX : _frame.fwdX);
   const nz = sign * (side ? _frame.rightZ : _frame.fwdZ);
-  return knocksDown(car.deform.totalMass, _v.x * nx + _v.z * nz);
+  return knocksDown(car.deform.totalMass, _v.x * nx + _v.z * nz, size);
 }
 
 /** How high (m) the feet of a man on his feet stand whose torso's centre is at `torsoY`, the ground under him at `ground`: on it, or, higher than he stands, on or over something (his knees up). */
@@ -168,9 +171,10 @@ export function flyingNear(notes: Float64Array, count: number, x: number, z: num
 /**
  * Does a loose body of `car` (a torn part, a popped wheel) knock down a figure standing with his feet at (x, groundY, z)? Its box (a
  * wheel's disk's) grown by his body's radius holds his axis at its middle's height, and it knocks him down (`knocksDown`) at its mass,
- * with its velocity along the line from the box to him. An asleep one strikes nobody. Asked of the loose bodies from slot `first` on.
+ * with its velocity along the line from the box to him; he is `size` times a grown-up. An asleep one strikes nobody. Asked of the loose bodies from slot `first` on.
  */
-function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number, first: number): boolean {
+function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number, first: number, size: number): boolean {
+  const radius = BODY_RADIUS * size;
   for (let b = first; b < LOOSE_BODIES; b++) {
     const body = car.looseBody(b);
     if (body === null || body.shape.asleep) continue;
@@ -178,14 +182,14 @@ function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number
     const q = body.object.quaternion;
     looseMiddle(body, _at);
     if (hypot2(_at.x - x, _at.z - z) > looseReach(body)) continue;
-    _d.set(x, clamp(_at.y, groundY, groundY + BODY_HEIGHT), z).sub(_at).applyQuaternion(_inv.copy(q).invert());
-    if (Math.abs(_d.x) > half.x + BODY_RADIUS || Math.abs(_d.y) > half.y + BODY_RADIUS || Math.abs(_d.z) > half.z + BODY_RADIUS) continue;
+    _d.set(x, clamp(_at.y, groundY, groundY + BODY_HEIGHT * size), z).sub(_at).applyQuaternion(_inv.copy(q).invert());
+    if (Math.abs(_d.x) > half.x + radius || Math.abs(_d.y) > half.y + radius || Math.abs(_d.z) > half.z + radius) continue;
     _n.set(_d.x - clamp(_d.x, -half.x, half.x), _d.y - clamp(_d.y, -half.y, half.y), _d.z - clamp(_d.z, -half.z, half.z));
     // His axis inside the box: it meets him along its way.
     if (_n.lengthSq() < 1e-12) _n.copy(body.velocity);
     else _n.applyQuaternion(q);
     const length = _n.length();
-    if (length > 0 && knocksDown(car.looseKg(b), body.velocity.dot(_n) / length)) return true;
+    if (length > 0 && knocksDown(car.looseKg(b), body.velocity.dot(_n) / length, size)) return true;
   }
   return false;
 }
@@ -194,14 +198,14 @@ function looseRunsDown(car: DeformableCar, x: number, z: number, groundY: number
 export const RUN_DOWN = { no: 0, byCar: 1, byPart: 2 } as const;
 
 /**
- * What of `car` knocks down a figure standing with his feet at (x, groundY, z): the car (`runsDown`), else a loose body of it from slot
+ * What of `car` knocks down a figure `size` times a grown-up's height standing with his feet at (x, groundY, z): the car (`runsDown`), else a loose body of it from slot
  * `firstLoose` on (`PART_SLOTS`: its wheels only; `LOOSE_BODIES`: none), else nothing. Every figure that only stands is judged by this.
  */
-export function runDownBy(car: DeformableCar, x: number, z: number, groundY: number, firstLoose = 0): number {
+export function runDownBy(car: DeformableCar, x: number, z: number, groundY: number, firstLoose = 0, size = 1): number {
   const dx = car.group.position.x - x;
   const dz = car.group.position.z - z;
-  if (dx * dx + dz * dz <= CAR_REACH_SQUARED && runsDown(car, x, z, groundY)) return RUN_DOWN.byCar;
-  return looseRunsDown(car, x, z, groundY, firstLoose) ? RUN_DOWN.byPart : RUN_DOWN.no;
+  if (dx * dx + dz * dz <= CAR_REACH_SQUARED && runsDown(car, x, z, groundY, size)) return RUN_DOWN.byCar;
+  return looseRunsDown(car, x, z, groundY, firstLoose, size) ? RUN_DOWN.byPart : RUN_DOWN.no;
 }
 
 /** `out` as the launch of the figure `by` knocked down (`runDownBy`'s answer): the car's (`fell`), or none of his own for its loose part to strike (`stood`). */

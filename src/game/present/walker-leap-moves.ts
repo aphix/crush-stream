@@ -1,3 +1,5 @@
+import { PARTS } from "./ragdoll-body.ts";
+
 /** What he does off the ground. */
 export const LEAP = { fall: 0, jump: 1, vault: 2, climb: 3 } as const;
 /** How a frame of it ended: it goes on, he has the ground under his feet, or he comes down as a ragdoll. */
@@ -17,3 +19,7 @@ export const DIP = 0.13;
 export const LAND = 1.06;
 /** His hips are this far (m) under his torso's centre: floors are looked for from there down. */
 export const HIPS = 0.27;
+/** Something he stands on or hangs from that moves takes him along up to this speed (m/s); faster, it throws him off. */
+export const RIDE_MOST = 3;
+/** On his feet his torso's centre is this high (m) over them. */
+export const STANDING = PARTS[0].c[1];

@@ -152,8 +152,11 @@ import { RaceDirector } from "./engine-race.ts";
 import { ReelDirector } from "./engine-highlights.ts";
 import { PodiumDirector } from "./engine-podium.ts";
 import { takeApart } from "../present/let-go.ts";
+import { EngineWeather } from "./engine-weather.ts";
 import { PUDDLES } from "../present/puddles.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import { TrackArt } from "../present/track-art.ts";
+import { FOUNTAIN_TIER } from "../present/fountain-plan.ts";
 import { reliefForTier } from "../present/surface-relief.ts";
 import { EngineGarage } from "./engine-garage.ts";
 import { detTan } from "../kernel/det-tan-core.js";
@@ -677,6 +680,7 @@ export class CrashEngine extends EngineGarage {
     this.race.drivers = (car) => this.driverActor(car);
     this.highlights = this.makeHighlights();
     this.podium = this.makePodium();
+    this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
@@ -817,6 +821,9 @@ export class CrashEngine extends EngineGarage {
   /** A car of the open world that nobody has, or whose player is on foot, has nobody in it (`SeatedDrivers.sync`). */
   private readonly parkedEmpty = (id: number): boolean => this.openWorld.carIsEmpty(id) || this.openWorld.playerAway(id);
 
+  /** The open world's weather, drawn and heard. */
+  private readonly weatherArt: EngineWeather;
+
   private makeOpenWorld(): OpenWorldDirector {
     const eyes = [this.camera];
     const playerCars: DeformableCar[] = [];
@@ -910,10 +917,13 @@ export class CrashEngine extends EngineGarage {
           this.race.onWallHit = recorded;
         };
       },
-      setDayHour: (hour) => {
+      setDayHour: (hour, moon) => {
+        this.stage.sky.setMoon(moon);
         this.stage.setDayHour(hour);
         this.smoke.shade = this.cine.tyreSmoke.shade = this.stage.smokeShade;
       },
+      drawWeather: (now, map) => this.weatherArt.draw(now, map),
+      strikeLightning: (stroke) => this.weatherArt.strike(stroke),
       makeFacades: (map) => {
         const places = map.places.filter((place) => place.doorNode >= 0);
         const kit = new FacadeBays(homeFrontages(places), backFrontages(places));
@@ -1187,6 +1197,10 @@ export class CrashEngine extends EngineGarage {
 
   protected override bustText(): ChaseHud | null {
     return this.openWorld.bustOf(this.race.self);
+  }
+
+  protected override weatherShown(): WeatherChoice {
+    return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
   }
 
   protected override gameMinuteText(): number | null {
@@ -1783,7 +1797,7 @@ export class CrashEngine extends EngineGarage {
 
   /** A shot strikes the dummy in pool slot `slot` at (x, y, z) along the ray, as a showcase click strikes one. */
   private strikeDoll(slot: number, x: number, y: number, z: number, ray: LookRay, speed: number): void {
-    this.ragdolls.pickMesh.posedAt(slot, _p.set(x, y, z));
+    _p.set(x, y, z);
     _n.set(ray.dirX, ray.dirY, ray.dirZ);
     // A walker is felled as a showcase click fells one; a dummy already limp takes the blow alone.
     if (this.ragdolls.walkers[slot]?.active) this.ragdolls.strikeWalker(slot, _p, _n, speed);
@@ -1997,6 +2011,8 @@ export class CrashEngine extends EngineGarage {
       armTops(null);
       lapPart(PART.fx);
       if (this.race.active) this.race.foliageFrame(cars, fxDt, this.fxDensity);
+      const water = this.race.active ? this.race.hydrants : null;
+      if (water?.active) water.frame(fxDt, this.camera.matrixWorld.elements, FOUNTAIN_TIER[this.cine.tier].spray * this.fxDensity, this.stage.smokeShade);
       lapPart(PART.scenery);
       this.fountains.setLook(this.cine.tier, this.fxDensity);
       this.fountains.update(fxDt);
@@ -2081,6 +2097,7 @@ export class CrashEngine extends EngineGarage {
     this.updateCamera(wallDt);
     lapPart(PART.camera);
     this.openWorld.mindsSetting = this.minds;
+    this.openWorld.weatherSetting = this.weather;
     this.openWorld.thoughts.show(this.showThoughts, this.showSociety);
     this.openWorld.frame(wallDt);
     this.poseThings(wallDt);
@@ -2115,6 +2132,7 @@ export class CrashEngine extends EngineGarage {
       const heardCars = this.highlights.playing ? this.highlights.cars() : this.live();
       this.audioEffects.moved[0] = this.highlights.playing || this.net.client ? -1 : this.pace.stepped;
       this.audioEffects.frame(wallDt, simRate, heardCars, this.cine.marks.wheels, this.sparks, this.ragdolls);
+      if (simRate > 0 && this.race.active && this.race.hydrants?.active && this.race.hydrants.spray.mesh.visible) this.audioEffects.hearWater(this.race.hydrants.spray.spouts);
       this.audio.frame(wallDt, heardCars, heard, this.clock.timeScale * this.cine.timeWarp, this.playing && !held, this.ambientScene(), this.cabinEye && !this.highlights.playing, this.cine.marks.describes(heardCars), simRate);
     } else {
       this.audioFeed.clear();
@@ -2128,6 +2146,7 @@ export class CrashEngine extends EngineGarage {
     if (!this.skipDraw) {
       this.scene.sync(this.warmsInFlight === 0);
       lapPart(PART.scenery);
+      this.weatherArt.frame(wallDt * simRate, wallDt, this.cine.tier, this.canvas.height, this.cabinEye, this.watchedCar()?.group ?? null);
       PUDDLES.value = this.cine.tier === "ultra" && this.puddles ? 1 : 0;
       this.aimMirror();
       this.cine.render(this.scene, this.camera, wallDt, this.markFocus());
@@ -2291,7 +2310,7 @@ export class CrashEngine extends EngineGarage {
     if (this.audioOn) this.audioFeed.wall(this.cars[car]!, hit.impulse, hit.contact.x, hit.contact.y, hit.contact.z, "concrete");
   };
 
-  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0 };
+  private readonly ambientNow: AmbientScene = { place: DEFAULT_PLACE, hour: 13, indoors: false, party: 0, rain: 0, sheltered: false };
   /** Footsteps from the walkers' gaits: read each frame with audio on. */
   private readonly footsteps = new FootstepFeed(SLOTS);
   private uiCues!: UiCues;
@@ -2302,6 +2321,8 @@ export class CrashEngine extends EngineGarage {
     const followed = this.followedCar();
     s.indoors = false;
     s.party = this.showOpenWorld ? this.openWorld.partyMusic() : 0;
+    s.rain = this.weatherArt.rain;
+    s.sheltered = this.weatherArt.sheltered;
     if (this.showOpenWorld) {
       s.place = "openworld";
       s.hour = hourOfDay(this.openWorld.gameMinute());

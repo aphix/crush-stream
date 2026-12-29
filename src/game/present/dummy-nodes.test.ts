@@ -171,9 +171,9 @@ const isArmpit = ([a, b, w]: Lanes): boolean => a === TORSO && (b === LEFT_ARM |
 
 /** Whether a face's vertex, by its `print`, lies on an eye or the mouth. */
 function isFeature([u, v]: Lanes): boolean {
-  const { metres, eyeV, eyeX, mouthY } = PAINT_LOOK;
-  const [x, y] = [Math.abs(u! - 0.5) * metres[0]!, (v! - eyeV) * metres[1]!];
-  return (x < 0.025 && Math.abs(y - mouthY) < 0.009) || (Math.abs(x - eyeX) < 0.016 && Math.abs(y) < 0.008);
+  const { metres, originV, eyeX, eyeY, mouthY } = PAINT_LOOK;
+  const [x, y] = [Math.abs(u! - 0.5) * metres[0]!, (v! - originV) * metres[1]!];
+  return (x < 0.025 && Math.abs(y - mouthY) < 0.009) || (Math.abs(x - eyeX) < 0.016 && Math.abs(y - eyeY) < 0.008);
 }
 
 /** The vertices of `mesh`'s slot that are read: every one of the eyes and the mouth, one in so many of the rest of the face, of the armpits, of the forearms a wrap goes on, of the rest of the body and of what is worn. */
@@ -192,7 +192,7 @@ function sampled(mesh: DummyMesh): { vertex: number; held: Record<string, Lanes>
 }
 
 /** Whether the GLSL's `face` is wet at a face's point under the eyes: a lip. */
-const isWetLip = (face: GlslValue | undefined, [, v]: Lanes): boolean => typeof face === "object" && "wet" in face && Number(face.wet) > 0.2 && v! < PAINT_LOOK.eyeV - 0.02 / PAINT_LOOK.metres[1]!;
+const isWetLip = (face: GlslValue | undefined, [, v]: Lanes): boolean => typeof face === "object" && "wet" in face && Number(face.wet) > 0.2 && v! < PAINT_LOOK.originV + (PAINT_LOOK.eyeY - 0.02) / PAINT_LOOK.metres[1]!;
 
 /** Both shaders at every sampled point of `look`: the furthest their places, normals, colours and finishes are apart, and how many points the GLSL painted, haired and wrapped near the eye. */
 function compared(look: DriverLook) {

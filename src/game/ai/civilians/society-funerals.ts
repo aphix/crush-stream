@@ -25,10 +25,11 @@ import { longestWalkOutTicks } from "./society-aisle.ts";
 import { isMourning } from "./society-family.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
 import { walkMetres } from "./society-cars.ts";
+import { VENUE } from "./society-venues.ts";
 
-/** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. */
-const FUNERAL_FROM_HOUR = 11;
-const FUNERAL_LAST_HOUR = 16;
+/** Funerals are held on the hour between these, one at a time, from the day after a death on; each lasts this many game minutes. A walk across the city takes hours of the clock, and there is a service first. */
+const FUNERAL_FROM_HOUR = 13;
+const FUNERAL_LAST_HOUR = 17;
 const FUNERAL_MINUTES = 60;
 /** The family mourns this many game days; this many friends come to the funeral. */
 const MOURNING_DAYS = 2;
@@ -56,9 +57,14 @@ export function digGrave(state: CityState, name: number, bornDay: number, diedDa
   return serial;
 }
 
+/** The tick of `hour` o'clock on game day `day`. */
+function tickOfHour(state: CityState, day: number, hour: number): number {
+  return day * TICKS_PER_GAME_DAY + (hour - state.startHour) * TICKS_PER_GAME_HOUR;
+}
+
 /** The tick of the next free funeral for a death at `tick`: from the next day on, an hour after the last one planned, between the first and the last hour. */
 function nextFuneral(state: CityState, tick: number): number {
-  const morningOf = (day: number): number => day * TICKS_PER_GAME_DAY + (FUNERAL_FROM_HOUR - state.startHour) * TICKS_PER_GAME_HOUR;
+  const morningOf = (day: number): number => tickOfHour(state, day, FUNERAL_FROM_HOUR);
   const last = state.graveCount === 0 ? -1 : state.graves[graveRow(state.graveCount - 1) + GRAVE_FIELD.funeralTick]!;
   const first = morningOf(dayOf(tick, state.startHour) + 1);
   if (last + TICKS_PER_GAME_HOUR <= first) return first;
@@ -94,9 +100,40 @@ function graveWalkTicks(state: CityState, resident: number, graveyard: number): 
 /** Mourners are at the grave this long before the funeral begins, and nobody sets out who would miss more than half of it. */
 export const FUNERAL_LEAD_TICKS = 5 * TICKS_PER_GAME_MINUTE;
 const LATEST_ARRIVAL_TICKS = (FUNERAL_MINUTES / 2) * TICKS_PER_GAME_MINUTE;
+/** They sit in church this long before they walk out to the grave; whoever would have less than the least of it goes straight to the grave. */
+const SERVICE_TICKS = 30 * TICKS_PER_GAME_MINUTE;
+const SERVICE_LEAST_TICKS = 5 * TICKS_PER_GAME_MINUTE;
+/** A walk to church is reckoned this many times as long as its metres take: the lights on the way hold people up for a fifth to three fifths of it (measured over 21 walks). */
+const LIGHTS_ON_THE_WAY = 1.45;
+/** Nobody sets out for a service before this hour. */
+const SERVICE_UP_HOUR = 5;
 
-/** The tick `resident` has to leave `from` at for the funeral she is asked to, or `NEVER_TICK` when there is none she can still get to from `tick` on. */
+/** The tick `resident` has to leave `from` at for the funeral she is asked to: for its service in church if she can get to it, else for the grave; `NEVER_TICK` when there is none she can still get to from `tick` on. */
 export function funeralLeaveTick(state: CityState, resident: number, from: number, tick: number): number {
+  const toService = serviceLeaveTick(state, resident, from, tick);
+  return toService === NEVER_TICK ? graveLeaveTick(state, resident, from, tick) : toService;
+}
+
+/** The church funerals begin in, or none: a city without one, or one that is wrecked, holds them at the grave alone. */
+export function funeralChurch(state: CityState, tick: number): number {
+  const church = state.venues.byVenue[VENUE.church]![0];
+  return church === undefined || state.closedUntilTick[church]! > tick ? NO_PLACE : church;
+}
+
+/** The tick `resident` has to leave `from` at to sit through the service of the funeral she is asked to, or `NEVER_TICK`: she is in church or at the grave already, or would come too late. */
+export function serviceLeaveTick(state: CityState, resident: number, from: number, tick: number): number {
+  const church = funeralChurch(state, tick);
+  if (church === NO_PLACE || from === church || from === state.index.placeByName.get(PLACE_NAMES.graveyard)) return NEVER_TICK;
+  const over = graveLeaveTick(state, resident, church, tick);
+  const metres = over === NEVER_TICK ? -1 : walkMetres(state, from, church);
+  if (metres < 0) return NEVER_TICK;
+  const walk = Math.ceil(((LIGHTS_ON_THE_WAY * metres) / state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!) * DECISION_HZ) + longestWalkOutTicks(state, resident, from);
+  const leaves = Math.max(over - SERVICE_TICKS - walk, tickOfHour(state, dayOf(over, state.startHour), SERVICE_UP_HOUR));
+  return Math.max(tick, leaves) + walk > over - SERVICE_LEAST_TICKS ? NEVER_TICK : leaves;
+}
+
+/** The tick `resident` has to leave `from` at to be at the grave for the funeral she is asked to, or `NEVER_TICK` when there is none she can still get to from `tick` on. */
+export function graveLeaveTick(state: CityState, resident: number, from: number, tick: number): number {
   const begins = funeralOf(state, resident, tick);
   const graveyard = state.index.placeByName.get(PLACE_NAMES.graveyard);
   if (begins === NEVER_TICK || graveyard === undefined || from === graveyard) return NEVER_TICK;

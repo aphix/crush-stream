@@ -36,7 +36,9 @@ import { placeIn, stageResident } from "./society.test-util.ts";
 const PEOPLE = 150;
 /** Seeds whose first days have what the rows look for: a stray taken in on the first, a cat by a dog's way on the second. */
 const TAMING_SEED = 2;
-const CAT_SEED = 2;
+const CAT_SEED = 5;
+/** The cities whose leashes are looked at. */
+const LEASH_CITIES = [CAT_SEED, 1, 3];
 /** The cord as `LeashArt` hangs it. */
 const LEASH_LENGTH = 2.1;
 const CORD_SEGMENTS = 8;
@@ -479,41 +481,46 @@ describe("given a game day of the city as it is drawn", () => {
   });
 
   // mutation: sed -i 's/^    const atDoor = people.activity\[walker\] === ACTIVITY.door;/    const atDoor = false;/' src/game/ai/civilians/dog-spot.ts
+  // mutation: sed -i 's/if (seconds < setsOut || atDoor) this/if (seconds < setsOut || (atDoor \&\& seconds < setsOut + 1)) this/' src/game/ai/civilians/dog-spot.ts
   // mutation: sed -i 's/^const STREETWARD_M = 0.6;/const STREETWARD_M = 0;/' src/game/ai/civilians/dog-spot.ts
   // mutation: sed -i 's/^const LEASH_M = 1.2;/const LEASH_M = 3;/' src/game/ai/civilians/dog-spot.ts
   it("when dogs are walked, one of them past a cat, then they set out at doors, no leash is ever longer than it is or goes through a wall, and it is off her hand while she works the door", () => {
-    const crowd = crowdOf(CAT_SEED);
-    const art = new LeashArt(crowd.dogs.poses.count);
     const doors = map.places.filter((place) => place.doorNode >= 0);
-    const wasHeld = new Uint8Array(crowd.dogs.poses.count);
     let takenUpAtDoor = 0;
     let longest = 0;
+    let inHouse = 0;
     let throughDoor = 0;
     let throughWall = 0;
     let atCat = 0;
     let cords = 0;
-    for (let seconds = FRAME; seconds <= TICKS_PER_GAME_DAY / 2; seconds += FRAME) {
-      crowd.step(seconds, [], true);
-      art.update(crowd.poses, crowd.dogs, FRAME);
-      const { poses, holder } = crowd.dogs;
-      for (let dog = 0; dog < poses.count; dog++) {
-        const isHeld = poses.shown[dog] === 1 && holder[dog]! >= 0;
-        if (isHeld && crowd.dogs["cat"][dog]! >= 0) atCat++;
-        if (isHeld && wasHeld[dog] === 0 && doors.some((place) => Math.hypot(place.doorX - poses.x[dog]!, place.doorZ - poses.z[dog]!) < 3)) takenUpAtDoor++;
-        wasHeld[dog] = isHeld ? 1 : 0;
-      }
-      const crossed = frontsCrossed(art);
-      throughDoor += crossed.door;
-      throughWall += crossed.wall;
-      const matrices = art.mesh.instanceMatrix.array;
-      for (let cord = 0; cord * CORD_SEGMENTS < art.mesh.count; cord++) {
-        let length = 0;
-        for (let segment = 0; segment < CORD_SEGMENTS; segment++) {
-          const at = (cord * CORD_SEGMENTS + segment) * 16;
-          length += Math.sqrt(matrices[at + 8]! ** 2 + matrices[at + 9]! ** 2 + matrices[at + 10]! ** 2);
+    for (const seed of LEASH_CITIES) {
+      const crowd = crowdOf(seed);
+      const art = new LeashArt(crowd.dogs.poses.count);
+      const wasHeld = new Uint8Array(crowd.dogs.poses.count);
+      for (let seconds = FRAME; seconds <= TICKS_PER_GAME_DAY / 2; seconds += FRAME) {
+        crowd.step(seconds, [], true);
+        art.update(crowd.poses, crowd.dogs, FRAME);
+        const { poses, holder } = crowd.dogs;
+        for (let dog = 0; dog < poses.count; dog++) {
+          if (poses.shown[dog] === 1 && isIndoors(poses.x[dog]!, poses.z[dog]!)) inHouse++;
+          const isHeld = poses.shown[dog] === 1 && holder[dog]! >= 0;
+          if (isHeld && seed === CAT_SEED && crowd.dogs["cat"][dog]! >= 0) atCat++;
+          if (isHeld && wasHeld[dog] === 0 && doors.some((place) => Math.hypot(place.doorX - poses.x[dog]!, place.doorZ - poses.z[dog]!) < 3)) takenUpAtDoor++;
+          wasHeld[dog] = isHeld ? 1 : 0;
         }
-        longest = Math.max(longest, length);
-        cords++;
+        const crossed = frontsCrossed(art);
+        throughDoor += crossed.door;
+        throughWall += crossed.wall;
+        const matrices = art.mesh.instanceMatrix.array;
+        for (let cord = 0; cord * CORD_SEGMENTS < art.mesh.count; cord++) {
+          let length = 0;
+          for (let segment = 0; segment < CORD_SEGMENTS; segment++) {
+            const at = (cord * CORD_SEGMENTS + segment) * 16;
+            length += Math.sqrt(matrices[at + 8]! ** 2 + matrices[at + 9]! ** 2 + matrices[at + 10]! ** 2);
+          }
+          longest = Math.max(longest, length);
+          cords++;
+        }
       }
     }
     expect(cords, "leashes drawn").toBeGreaterThan(1000);
@@ -521,7 +528,8 @@ describe("given a game day of the city as it is drawn", () => {
     expect(longest, "the longest leash (m)").toBeLessThanOrEqual(LEASH_LENGTH);
     expect(takenUpAtDoor, "leashes taken up within three metres of a door").toBeGreaterThan(10);
     expect(throughWall, "leashes that go through a wall").toBe(0);
-    expect(throughDoor, "frames in the day one leads through a door").toBeLessThan(60);
+    expect(inHouse, "moments a dog is drawn in a house").toBe(0);
+    expect(throughDoor, "frames in the three days one leads through a door").toBeLessThan(60);
   });
 });
 

@@ -275,6 +275,7 @@ describe("given a raw pad connected before a standard one", () => {
     const raw = { ...pad([0, 0, 0, 0]), index: 0, id: "Raw Pad", mapping: "" };
     const pads: unknown[] = [raw, null];
     vi.stubGlobal("navigator", { getGamepads: () => pads });
+    vi.stubGlobal("document", { hasFocus: () => true });
     try {
       const input = new GamepadInput();
       input.poll();
@@ -283,6 +284,36 @@ describe("given a raw pad connected before a standard one", () => {
       input.poll();
       expect(input.mapped, "the standard pad wins").toBe(true);
       expect(input.label, "no sticks-only note").not.toContain("sticks only");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("given a pad held at full gas while the player's window loses the focus and has it again", () => {
+  // mutation: sed -i 's/ && document.hasFocus() ? navigator/ ? navigator/' src/game/vehicle/gamepad.ts
+  it("when it is polled, then nothing of it is read or shaken without the focus, the screen's own buttons still are, and it is read again with it", () => {
+    let hasFocus = true;
+    let shaken = 0;
+    const held = { ...pad([0, 0, 0, 0], [PAD_BUTTON.south], 0, 1), index: 0, id: "Xbox Controller", mapping: "standard", vibrationActuator: { playEffect: () => (shaken++, Promise.resolve(null)) } };
+    vi.stubGlobal("navigator", { getGamepads: () => [held] });
+    vi.stubGlobal("document", { hasFocus: () => hasFocus });
+    try {
+      const input = new GamepadInput();
+      const south = 1 << PAD_BUTTON.south;
+      const read = (): string => {
+        const { rt, held: down } = input.poll();
+        input.rumble({ weak: 1, strong: 1, ms: 100 });
+        return `gas ${rt}, button ${down & south}, shaken ${shaken}`;
+      };
+      expect(read(), "with the focus").toBe("gas 1, button 1, shaken 1");
+      hasFocus = false;
+      expect(read(), "without it").toBe("gas 0, button 0, shaken 1");
+      input.touch.gas = 1;
+      expect(read(), "without it, a finger on the gas").toBe("gas 1, button 0, shaken 1");
+      input.touch.gas = 0;
+      hasFocus = true;
+      expect(read(), "with it again").toBe("gas 1, button 1, shaken 2");
     } finally {
       vi.unstubAllGlobals();
     }

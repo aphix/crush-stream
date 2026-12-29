@@ -117,14 +117,18 @@ export function frontWallRoom(place: Place): number {
   return 2 * (drawnHalf(place.width) - FACE_MARGIN);
 }
 
+/** The church's board hangs on the bare stone between its window and the buttress at the graveyard's end: this wide, its middle this far (m) from the front's middle. */
+const CHURCH_BOARD = { width: 2.2, across: 6.4 } as const;
+
 /** Whole texels, rounded down: the sign never grows past the wall it was fitted to. */
 function cellWidth(place: Place): number {
-  return Math.floor(Math.min(frontWallRoom(place), SIGN_MAX_WIDTH) * SIGN_PX_PER_METRE);
+  return Math.floor(Math.min(frontWallRoom(place), place.interior === "church" ? CHURCH_BOARD.width : SIGN_MAX_WIDTH) * SIGN_PX_PER_METRE);
 }
 
 function shopSignRect(place: Place): FacadeRect {
   const width = cellWidth(place) / SIGN_PX_PER_METRE;
-  return { ...onFrontFace(place, width, SHOP_SIGN.standoff), y: SHOP_SIGN.bottom + SHOP_SIGN.height / 2, width, height: SHOP_SIGN.height };
+  const over = place.interior === "church" ? { ...place, doorX: place.x + detSin(place.yaw) * CHURCH_BOARD.across, doorZ: place.z + detCos(place.yaw) * CHURCH_BOARD.across } : place;
+  return { ...onFrontFace(over, width, SHOP_SIGN.standoff), y: SHOP_SIGN.bottom + SHOP_SIGN.height / 2, width, height: SHOP_SIGN.height };
 }
 
 function nameHash(name: string): number {

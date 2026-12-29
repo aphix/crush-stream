@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import * as THREE from "three";
 import "../kernel/rapier-node.test-util.ts";
 import { launch, makeCar } from "../contact/crash-scenarios.test-util.ts";
@@ -28,10 +29,10 @@ function struck(guard: number, mps: number) {
 
 /** A ragdoll system whose dummies' world is a worker that only records the throws sent to it (the worker mode of a race course). */
 function systemWithWorker() {
-  const sent: { t: Throw; purse: boolean }[] = [];
+  const sent: { t: Throw; size: number; purse: boolean }[] = [];
   const worker = {
-    throwDummy: (t: Throw, purse: boolean) => {
-      sent.push({ t: { ...t, p: t.p.clone(), v: t.v.clone(), w: t.w.clone() }, purse });
+    throwDummy: (t: Throw, size: number, purse: boolean) => {
+      sent.push({ t: { ...t, p: t.p.clone(), v: t.v.clone(), w: t.w.clone() }, size, purse });
       return FIRST_WORKER_ID + sent.length - 1;
     },
   };
@@ -86,6 +87,19 @@ describe("given a race course's dummies simulated off the main thread and a stan
     expect(ragdolls["dressing"].get(FIRST_WORKER_ID)!.look, "dressed from the civilian's look").toBe(civilian);
     expect(sent[0]!.t.cop, "not the navy uniform the strike's guard index would pick").toBe(false);
     expect(sent[0]!.purse, "a woman's purse").toBe(true);
+  });
+
+  // mutation: sed -i 's/throwDummy(t, statureOf(look), purse,/throwDummy(t, 1, purse,/' src/game/present/ragdoll-throw.ts
+  it("when a child of 7 and then a grown-up are run down, then the worker is told how big each is, and each leaves from where the middle of her own body stood", () => {
+    const { cars, strike } = struck(0, 15);
+    const { ragdolls, sent } = systemWithWorker();
+    const civilian = { woman: true, shirt: 0x3d5a80, pants: 0x1f2430, hair: 0, hat: null, mustache: false, outfit: 0 };
+    ragdolls.throwFigure(strike, cars, { ...civilian, age: 7 });
+    ragdolls.throwFigure(strike, cars, { ...civilian, age: 30 });
+    const child = STATURE_OF_AGE[7]!;
+    expect(sent[0]!.size, "the child's size").toBe(child);
+    expect(sent[1]!.size, "the grown-up's").toBe(1);
+    expect((sent[0]!.t.p.y - strike.y) / (sent[1]!.t.p.y - strike.y), "how high her middle was, to the grown-up's").toBeCloseTo(child, 5);
   });
 
   it("when a figure is thrown with a life of its own (someone run down in the open world, who lies till the ambulance), then the throw carries it, and the next throw without one does not", () => {

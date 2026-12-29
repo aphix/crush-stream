@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { MaterialReferenceNode, MeshStandardNodeMaterial, NodeFrame, NodeMaterial, TextureNode, type Node } from "three/webgpu";
-import { element, stubBrowser } from "../engine/engine-headless.test-util.ts";
+import { stubBrowser } from "../engine/engine-headless.test-util.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { compileHooks } from "../vehicle/car-detail-map.test-util.ts";
@@ -10,7 +10,6 @@ import { applyNodePatches, NodePatch, patchMaterial } from "../vehicle/material-
 import { CardboardBoxes } from "./cardboard-art.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { installNodePatches } from "./webgpu-boot.ts";
-import { buildShader, shaderRenderer } from "./wgsl-build.test-util.ts";
 
 stubBrowser();
 

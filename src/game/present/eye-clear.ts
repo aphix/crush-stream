@@ -6,8 +6,8 @@ import { boxHit, CINE, gatherIn, type Occluder, probeIn, type Sight, solidAt } f
 import { NEAR_BOX, NEAR_PAD, NEAR_X0, NEAR_X1, NEAR_Z0, NEAR_Z1, PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z, RAY, RAY_FROM, RAY_PAD, RAY_T, RAY_TO, RAY_VX, RAY_VY, RAY_VZ, RAY_X, RAY_Y, RAY_Z } from "./sight-scratch.ts";
 import { Spring } from "./spring.ts";
 
-/** Sight-line samples are `STEP` m apart, each `CINE.pad` (half a step) clear of every solid, so a line never slips between two. */
-const STEP = 2 * CINE.pad;
+/** Where no turn round the subject has room at `CINE.pad` (a passage 1 m wide), the line keeps this far (m) off the solids instead: still past the near plane's corners. */
+const NARROW_PAD = 0.2;
 /** The part of a line within this of the subject is the subject's own: it may be touching a wall or a car. */
 const OWN = CINE.stop;
 const BISECT = 6;
@@ -71,6 +71,10 @@ export class EyeClear {
   private pull = 0;
   /** The eased lift (rad) over the cars on the line. */
   private lift = 0;
+  /** How far (m) the line keeps off the scene's solids: `CINE.pad`, or `NARROW_PAD` where that leaves no room. */
+  private pad = CINE.pad;
+  /** The most clear line `searchSwing` found (m). */
+  private room = 0;
   private readonly swing = new Spring();
   private swingTo = 0;
   private cooldown = 0;
@@ -107,6 +111,7 @@ export class EyeClear {
   reset(): void {
     this.pull = 0;
     this.lift = 0;
+    this.pad = CINE.pad;
     this.swing.snap(0);
     this.swingTo = 0;
     this.cooldown = 0;
@@ -154,10 +159,12 @@ export class EyeClear {
     this.aim();
 
     this.need = Math.min(SWING_BELOW, len);
+    this.cooldown -= dt;
+    if (this.pad !== CINE.pad && this.cooldown <= 0) this.widen();
+    const pad = this.pad;
     this.turnAsk = 0;
     this.reach();
-    const straight = this.reached;
-    this.cooldown -= dt;
+    let straight = this.reached;
     if (this.swingTo === 0) {
       if (straight < this.need && this.cooldown <= 0) this.chooseSwing();
     } else if (straight >= len) {
@@ -166,6 +173,11 @@ export class EyeClear {
       this.turnAsk = this.swingTo;
       this.reach();
       if (this.reached < this.need) this.chooseSwing();
+    }
+    if (this.pad !== pad) {
+      this.turnAsk = 0;
+      this.reach();
+      straight = this.reached;
     }
     if (dt === Infinity) this.swing.snap(this.swingTo);
     else this.swing.step(this.swingTo, SWING_OMEGA, dt);
@@ -224,8 +236,30 @@ export class EyeClear {
     return NaN;
   }
 
-  /** The turn (rad) nearest the rig's, on the side it already turned if equal, with at least `need` m of clear line; else the one with most. */
+  /** Back to `CINE.pad` once the line the eye is on has room at it again. */
+  private widen(): void {
+    this.pad = CINE.pad;
+    this.turnAsk = this.swingTo;
+    this.reach();
+    if (this.reached >= this.need) return;
+    this.pad = NARROW_PAD;
+    this.cooldown = SEARCH_RETRY;
+  }
+
+  /** The turn with room (`searchSwing`); where none leaves the subject's own part of the line, the narrow pad's, which may be the rig's own line. */
   private chooseSwing(): void {
+    this.searchSwing();
+    if (this.pad !== CINE.pad || this.room >= OWN) return;
+    this.pad = NARROW_PAD;
+    this.turnAsk = 0;
+    this.reach();
+    if (this.reached >= this.need) this.swingTo = 0;
+    else this.searchSwing();
+    this.cooldown = SEARCH_RETRY;
+  }
+
+  /** The turn (rad) nearest the rig's, on the side it already turned if equal, with at least `need` m of clear line; else the one with most. */
+  private searchSwing(): void {
     const need = this.need;
     const side = this.swingTo < 0 ? -1 : 1;
     let best = -1;
@@ -241,6 +275,7 @@ export class EyeClear {
       const room = Math.max(first, second);
       if (room >= need) {
         this.swingTo = turn;
+        this.room = room;
         return;
       }
       if (room > best) {
@@ -249,6 +284,7 @@ export class EyeClear {
       }
     }
     this.swingTo = bestTurn;
+    this.room = best;
     this.cooldown = SEARCH_RETRY;
   }
 
@@ -353,7 +389,7 @@ export class EyeClear {
     const ux = this.ux;
     const uy = this.uy;
     const uz = this.uz;
-    PROBE[PROBE_PAD] = CINE.pad;
+    PROBE[PROBE_PAD] = this.pad;
     let lo = 0;
     let d = OWN;
     for (;;) {
@@ -379,7 +415,8 @@ export class EyeClear {
         return;
       }
       lo = at;
-      d += STEP;
+      // Each sample is half a step clear of every solid, so a line never slips between two.
+      d += 2 * this.pad;
     }
   }
 

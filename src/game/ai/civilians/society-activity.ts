@@ -5,8 +5,8 @@ import { WALK_AGE } from "./civilian-ages.ts";
 import { dayOf } from "./civilian-clock.ts";
 import {
   ALARM_DELAY_STEPS_PER_SECOND,
-  ASIDE_SECONDS,
   CENTIMETRES_PER_METRE,
+  COMES_OVER_MOST,
   DECISION_HZ,
   DOOR_SPREAD,
   FIGHT_BACK_TICKS,
@@ -37,7 +37,7 @@ import {
 } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
-import { hasLeftStreet, legPose } from "./civilian-leg.ts";
+import { comesOverSeconds, hasLeftStreet, legPose } from "./civilian-leg.ts";
 import { MEAL, readMeal } from "./civilian-meal.ts";
 import { noteNeuroticism } from "./civilian-traits.ts";
 import { ageOf, isOffStreet, type CityState } from "./civilian-state.ts";
@@ -49,15 +49,16 @@ import { isOutOfCar, readOutOfCar } from "./out-of-car.ts";
 import { isAsleep } from "./society-awake.ts";
 import { readRoomAct, readStreetAct, readWalkingAct } from "./society-act-reader.ts";
 import { buyLaneSpot, isStaffIn, StandSpot, standSpotAt } from "./society-seats.ts";
-import { AISLE_WALK, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkAisle, walkOutTicks } from "./society-aisle.ts";
-import { goesByBus, readBusStop } from "./society-bus.ts";
+import { AISLE_WALK, aimWalk, leftSpotAt, planRoom, ROOM, ROOM_END, WALK, walkOutTicks, walkRoom } from "./society-aisle.ts";
+import { goesByBus, readAway, readBusStop } from "./society-bus.ts";
 import { getOutTick, satTick } from "./society-cars.ts";
 import { readCell } from "./society-cells.ts";
 import { readFidget } from "./society-idle.ts";
+import { getsUp, readOpenAir } from "./society-open-air.ts";
 import { paceOnCall, phoneOf } from "./society-phone.ts";
 import { comesFromEasel, isAtEasel } from "./society-easel.ts";
-import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY } from "./society-roof.ts";
-import { VENUE, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
+import { LEFT_EASEL, LEFT_ROOF, readRoofStay, ROOF_STAY, ROOF_WALK_TICKS } from "./society-roof.ts";
+import { VENUE, hasDoor, hasRoomFor, isOutdoorPurpose } from "./society-venues.ts";
 
 /** What one resident is doing at a crowd time, for the crowd to copy into the drawn poses: `placed` says the brain gives their position (seated, at a counter, standing at a door, fighting) and `x`, `z`, `yaw` hold it; else they are on a leg (or inside) and the leg's pose applies. */
 export class ActivityReading {
@@ -449,7 +450,7 @@ function readGraveside(state: CityState, resident: number, place: number, out: A
   const pace = state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   const path = ways[way + MOURNER_WAY.pathMetres]!;
   const whole = path + ways[way + MOURNER_WAY.rowMetres]!;
-  const leaving = scratch.rest * pace < whole;
+  const leaving = scratch.rest < scratch.age && scratch.rest * pace < whole;
   const fromGate = Math.min(whole, (leaving ? scratch.rest : scratch.age) * pace);
   out.placed = true;
   if (fromGate >= whole) {
@@ -510,13 +511,30 @@ function readOutdoor(state: CityState, resident: number, purpose: number, place:
   out.leftSeconds = scratch.rest;
 }
 
+/** A way to the side longer than this (m) is gone on foot, not in a step. */
+const RUNS_OVER = 1.2;
+
 /** Someone at a place who comes from where a fight had her, or to it (`setAside`), is drawn on the way. */
 function stepAside(state: CityState, resident: number, out: ActivityReading): void {
   const since = scratch.clock - intAt(state, resident, RESIDENT_INT.asideTick) / DECISION_HZ;
-  if (since >= ASIDE_SECONDS) return;
-  const share = (1 - Math.max(0, since) / ASIDE_SECONDS) / CENTIMETRES_PER_METRE;
-  out.x += share * intAt(state, resident, RESIDENT_INT.asideX);
-  out.z += share * intAt(state, resident, RESIDENT_INT.asideZ);
+  // Asked of everybody who ever came over, every frame: the way itself only while one may still be on it.
+  if (since >= COMES_OVER_MOST) return;
+  const takes = comesOverSeconds(state, resident);
+  if (since >= takes) return;
+  const wayX = intAt(state, resident, RESIDENT_INT.asideX) / CENTIMETRES_PER_METRE;
+  const wayZ = intAt(state, resident, RESIDENT_INT.asideZ) / CENTIMETRES_PER_METRE;
+  const share = 1 - Math.max(0, since) / takes;
+  out.x += share * wayX;
+  out.z += share * wayZ;
+  const metres = Math.sqrt(wayX * wayX + wayZ * wayZ);
+  if (metres < RUNS_OVER || since < 0 || state.map.places[intAt(state, resident, RESIDENT_INT.place)]!.openAir === undefined) return;
+  // Farther than a step or two in the open: she runs over.
+  out.code = ACTIVITY.none;
+  out.yaw = detAtan2(-wayX, -wayZ);
+  out.speed = metres / takes;
+  out.walked = metres * (1 - share);
+  out.surfaceY = 0;
+  out.fixed = false;
 }
 
 /** Where `spot` of the owner table of `place` is (a customer's standing spot or a clerk's), into `into`. */
@@ -538,34 +556,9 @@ function standAt(state: CityState, place: number, spot: number, out: ActivityRea
   out.surfaceY = standing.surfaceY;
 }
 
-/** The seconds of the walk being read. */
-const walking = new Float64Array(1);
 /** Where she leaves from, and the door. */
 const target = new StandSpot();
 const doorway = new StandSpot();
-
-/** She walks the aisle as `AISLE_WALK` asks, over `walking[0]` seconds: placed, not fixed, at her pace. */
-function walkRoom(aisle: Float32Array, out: ActivityReading): boolean {
-  walkAisle(aisle);
-  out.placed = true;
-  out.fixed = false;
-  out.code = ACTIVITY.none;
-  out.x = AISLE_WALK[WALK.x]!;
-  out.z = AISLE_WALK[WALK.z]!;
-  out.yaw = AISLE_WALK[WALK.yaw]!;
-  out.speed = AISLE_WALK[WALK.length]! / walking[0]!;
-  out.walked = AISLE_WALK[WALK.walked]!;
-  return true;
-}
-
-/** Sets `AISLE_WALK`'s walk from `from` to `to` (heading as `to` faces where no aisle edge gives one); the caller sets the share walked and `walking`. */
-function aimWalk(from: StandSpot, to: StandSpot): void {
-  AISLE_WALK[WALK.yaw] = to.yaw;
-  AISLE_WALK[WALK.fromX] = from.x;
-  AISLE_WALK[WALK.fromZ] = from.z;
-  AISLE_WALK[WALK.toX] = to.x;
-  AISLE_WALK[WALK.toZ] = to.z;
-}
 
 /** A stay in a room with an aisle (`planRoom`): walked in from the door to where she buys, then on to her seat or spot, where she stays (her walk out belongs to leaving: `readLeaving`). False: nothing to draw. */
 function readRoom(state: CityState, resident: number, place: number, worker: boolean, spot: number, out: ActivityReading): boolean {
@@ -577,14 +570,14 @@ function readRoom(state: CityState, resident: number, place: number, worker: boo
   if (atLane < 0) {
     aimWalk(ROOM.from, ROOM.lane);
     AISLE_WALK[WALK.share] = scratch.age / ROOM.walkIn;
-    walking[0] = ROOM.walkIn;
+    AISLE_WALK[WALK.seconds] = ROOM.walkIn;
     return walkRoom(aisle, out);
   }
   if (atLane < ROOM.buy) return readBuying(out);
   if (atEnd < ROOM.walkOn) {
     aimWalk(ROOM.lane, ROOM.end);
     AISLE_WALK[WALK.share] = atEnd / ROOM.walkOn;
-    walking[0] = ROOM.walkOn;
+    AISLE_WALK[WALK.seconds] = ROOM.walkOn;
     return walkRoom(aisle, out);
   }
   const sitting = ROOM.walkIn + ROOM.buy + ROOM.walkOn === 0 ? ACTIVITY_SECONDS.sitDown : 0;
@@ -627,8 +620,21 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
   const left = intAt(state, resident, RESIDENT_INT.leftSpot);
   const ticks = walkOutTicks(state, resident, place, left);
   const since = scratch.clock - (doorTick - ticks) / DECISION_HZ;
-  if (ticks === 0) return;
-  if (left === LEFT_ROOF || left === LEFT_EASEL) {
+  if (ticks === 0) {
+    // At its point already, waiting for company or for a bus.
+    if (state.map.places[place]!.openAir === undefined) return;
+    standAtDoor(state, resident, place, out);
+    out.code = ACTIVITY.idle;
+    return;
+  }
+  const { roofSpots, roofWays } = state.map.places[place]!;
+  if (left <= LEFT_ROOF && roofWays !== undefined && since < ROOF_WALK_TICKS / DECISION_HZ) {
+    scratch.age = ACTIVITY_OPEN_ENDED;
+    scratch.rest = ROOF_WALK_TICKS / DECISION_HZ - Math.max(0, since);
+    readRoofSpot(roofSpots!, roofWays, (LEFT_ROOF - left) * ROOF_SPOT_STRIDE, true, out);
+    return;
+  }
+  if (left <= LEFT_ROOF || left === LEFT_EASEL) {
     out.hidden = true;
     return;
   }
@@ -655,9 +661,9 @@ function readLeaving(state: CityState, resident: number, doorTick: number, out: 
   doorway.x = entry.doorX;
   doorway.z = entry.doorZ;
   doorway.yaw = target.yaw > 0 ? target.yaw - Math.PI : target.yaw + Math.PI;
-  walking[0] = doorTick / DECISION_HZ - (scratch.clock - since) - standing;
+  AISLE_WALK[WALK.seconds] = doorTick / DECISION_HZ - (scratch.clock - since) - standing;
   aimWalk(target, doorway);
-  AISLE_WALK[WALK.share] = (since - standing) / walking[0]!;
+  AISLE_WALK[WALK.share] = (since - standing) / AISLE_WALK[WALK.seconds]!;
   walkRoom(entry.aisle!, out);
 }
 
@@ -691,6 +697,27 @@ function readAtEasel(state: CityState, resident: number, place: number, out: Act
   out.code = ACTIVITY.paint;
   out.sinceSeconds = scratch.age;
   out.leftSeconds = scratch.rest;
+}
+
+/** A stay at a place in the open: on a spot of her own, walked to from the place's point on the walk graph as a seat in a room is from its door. Whoever has none (another place was wrecked under her) stands at that point. */
+function readOnSpot(state: CityState, resident: number, place: number, purpose: number, seconds: number, out: ActivityReading): void {
+  const spot = intAt(state, resident, RESIDENT_INT.seat);
+  if (spot !== NO_SEAT && purpose === PURPOSE.busAway && readAway(state, resident, place, spot, seconds, out)) return;
+  const { age, rest } = scratch;
+  if (spot === NO_SEAT || !readRoom(state, resident, place, false, spot, out)) {
+    standAtDoor(state, resident, place, out);
+    out.code = ACTIVITY.idle;
+    out.sinceSeconds = scratch.age;
+    out.leftSeconds = scratch.rest;
+    return;
+  }
+  if (purpose !== PURPOSE.lookOn && purpose !== PURPOSE.callAmbulance) {
+    readOpenAir(state, resident, place, spot, seconds, out);
+    return;
+  }
+  scratch.age = age;
+  scratch.rest = rest;
+  if (out.code !== ACTIVITY.none && out.code !== ACTIVITY.sitDown && !getsUp(state, resident, seconds, out)) readWatcher(state, resident, purpose, out);
 }
 
 function readIndoors(state: CityState, resident: number, place: number, out: ActivityReading): void {
@@ -739,9 +766,43 @@ function readIndoors(state: CityState, resident: number, place: number, out: Act
   readSitting(state, place, spot, out, ACTIVITY.sit);
 }
 
-function hasDoor(state: CityState, place: number): boolean {
-  const venue = state.venues.venueOf[place]!;
-  return venue !== VENUE.park && venue !== VENUE.transit && venue !== VENUE.other;
+/** She goes over the roof by `ways` between its hatch and the spot whose row (x, z, yaw) starts at `at` in `spots`, `WALK.share` of the way there, or (`back`) to the hatch, in `WALK.seconds`. */
+function walkRoof(ways: Float32Array, spots: Float32Array, at: number, back: boolean, out: ActivityReading): void {
+  doorway.x = ways[0]!;
+  doorway.z = ways[1]!;
+  doorway.yaw = spots[at + 2]!;
+  target.x = spots[at]!;
+  target.z = spots[at + 1]!;
+  target.yaw = spots[at + 2]!;
+  if (back) aimWalk(target, doorway);
+  else aimWalk(doorway, target);
+  walkRoom(ways, out);
+}
+
+/** On a roof, `scratch.age` seconds since she came out of its hatch and `scratch.rest` until she goes in by it (`goesIn`; else she stays on past that): walking to the spot whose row starts at `at`, there, or walking back. */
+function readRoofSpot(spots: Float32Array, ways: Float32Array | undefined, at: number, goesIn: boolean, out: ActivityReading): void {
+  const top = spots[at + 3]!;
+  const walk = ROOF_WALK_TICKS / DECISION_HZ - (top > 0 ? ACTIVITY_SECONDS.standUp : 0);
+  if (ways !== undefined && scratch.age < walk) {
+    AISLE_WALK[WALK.seconds] = walk;
+    AISLE_WALK[WALK.share] = scratch.age / walk;
+    walkRoof(ways, spots, at, false, out);
+  } else if (ways !== undefined && goesIn && scratch.rest < walk) {
+    AISLE_WALK[WALK.seconds] = walk;
+    AISLE_WALK[WALK.share] = 1 - scratch.rest / walk;
+    walkRoof(ways, spots, at, true, out);
+  } else {
+    if (ways !== undefined) scratch.age -= walk;
+    scratch.rest = goesIn ? scratch.rest - walk : ACTIVITY_OPEN_ENDED;
+    readSeatAt(spots, at, out, ACTIVITY.sit);
+    if (top === 0) {
+      out.surfaceY = 0;
+      out.code = ACTIVITY.idle;
+      out.sinceSeconds = scratch.age;
+      out.leftSeconds = scratch.rest;
+    }
+  }
+  out.feetY = spots[at + 4]!;
 }
 
 /** She is up on the roof (`readRoofStay`): in a chair there, or at the parapet; on the inner stairs, up or down, nobody sees her. */
@@ -753,16 +814,9 @@ function readOnRoof(state: CityState, resident: number, place: number, out: Acti
     out.hidden = true;
     return true;
   }
-  const spots = state.map.places[place]!.roofSpots!;
-  const at = ROOF_STAY.spot * ROOF_SPOT_STRIDE;
-  readSeatAt(spots, at, out, ACTIVITY.sit);
-  if (spots[at + 3] === 0) {
-    out.surfaceY = 0;
-    out.code = ACTIVITY.idle;
-    out.sinceSeconds = scratch.age;
-    out.leftSeconds = scratch.rest;
-  }
-  out.feetY = spots[at + 4]!;
+  const { roofSpots, roofWays } = state.map.places[place]!;
+  // At her stay's end she may stay on: her way back is part of her leaving (`readLeaving`).
+  readRoofSpot(roofSpots!, roofWays, ROOF_STAY.spot * ROOF_SPOT_STRIDE, ROOF_STAY.downTick !== intAt(state, resident, RESIDENT_INT.nextDecisionTick), out);
   return true;
 }
 
@@ -823,6 +877,10 @@ function readHand(state: CityState, resident: number, out: ActivityReading): voi
   out.leftSeconds = intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ - scratch.clock;
 }
 
+function opensDoor(state: CityState, place: number): boolean {
+  return hasDoor(state.map.places[place]!, state.venues.venueOf[place]!);
+}
+
 /** Door clips: the first and last `ACTIVITY_SECONDS.door` of a walk that leaves or enters a building. A leg by car is a walk to it, getting in (a clip, standing at it), the drive (nobody is seen), getting out (a clip) and a walk from it. */
 function readWalk(state: CityState, resident: number, out: ActivityReading): void {
   const seconds = scratch.clock;
@@ -863,12 +921,12 @@ function readWalk(state: CityState, resident: number, out: ActivityReading): voi
   const since = seconds - from;
   const toEnd = to - seconds;
   if (to - from <= 2 * doorSeconds) return;
-  if (since < doorSeconds && from === intAt(state, resident, RESIDENT_INT.departTick) / DECISION_HZ && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.fromOutside) === 0 && hasDoor(state, intAt(state, resident, RESIDENT_INT.fromPlace))) {
+  if (since < doorSeconds && from === intAt(state, resident, RESIDENT_INT.departTick) / DECISION_HZ && (intAt(state, resident, RESIDENT_INT.flags) & FLAG.fromOutside) === 0 && opensDoor(state, intAt(state, resident, RESIDENT_INT.fromPlace))) {
     out.code = ACTIVITY.door;
     out.sinceSeconds = since;
     out.leftSeconds = doorSeconds - since;
   // A walk with no dwell after it ended at a shut door (`planLeg`): she does not go in.
-  } else if (toEnd < doorSeconds && to === intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ && intAt(state, resident, RESIDENT_INT.nextDecisionTick) > intAt(state, resident, RESIDENT_INT.arriveTick) && hasDoor(state, intAt(state, resident, RESIDENT_INT.place))) {
+  } else if (toEnd < doorSeconds && to === intAt(state, resident, RESIDENT_INT.arriveTick) / DECISION_HZ && intAt(state, resident, RESIDENT_INT.nextDecisionTick) > intAt(state, resident, RESIDENT_INT.arriveTick) && opensDoor(state, intAt(state, resident, RESIDENT_INT.place))) {
     out.code = ACTIVITY.door;
     out.sinceSeconds = doorSeconds - toEnd;
     out.leftSeconds = toEnd;
@@ -931,6 +989,7 @@ export function readActivity(state: CityState, resident: number, seconds: number
   if (ints[base + RESIDENT_INT.pathCount]! > 0 && tick < ints[base + RESIDENT_INT.departTick]!) {
     readLeaving(state, resident, ints[base + RESIDENT_INT.departTick]!, out);
     standOnOwnFloor(state, ints[base + RESIDENT_INT.fromPlace]!, out);
+    if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
     return;
   }
   const nextTick = ints[base + RESIDENT_INT.nextDecisionTick]!;
@@ -945,7 +1004,9 @@ export function readActivity(state: CityState, resident: number, seconds: number
   scratch.age = seconds - arriveTick / DECISION_HZ;
   scratch.rest = nextTick / DECISION_HZ - seconds;
   const purpose = ints[base + RESIDENT_INT.legPurpose]!;
+  const isOpenAir = state.map.places[place]!.openAir !== undefined;
   if (purpose === PURPOSE.fight) readFight(state, resident, seconds, out);
+  else if (isOpenAir && (!isOutdoorPurpose(purpose) || ints[base + RESIDENT_INT.seat] !== NO_SEAT)) readOnSpot(state, resident, place, purpose, seconds, out);
   else if (isOutdoorPurpose(purpose)) readOutdoor(state, resident, purpose, place, out);
   else if (comesFromEasel(state, resident, place, tick)) return;
   else if (isAsleep(state, resident, tick)) readAsleep(state, resident, place, out);
@@ -956,8 +1017,8 @@ export function readActivity(state: CityState, resident: number, seconds: number
     if (out.placed && !out.abed) readRoomAct(state, resident, place, seconds, out);
   }
   if (out.code === ACTIVITY.idle) {
-    if (isOutdoorPurpose(purpose) && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
-    readFidget(state, resident, seconds, out);
+    if (isOutdoorPurpose(purpose) && !isOpenAir && !hasStoop(state.map.places[place]!)) paceOnCall(state, resident, seconds, out);
+    if (!isOpenAir || tick >= ints[base + RESIDENT_INT.handTick]! || ints[base + RESIDENT_INT.handTick] === NEVER_TICK) readFidget(state, resident, seconds, out);
   }
   if (ints[base + RESIDENT_INT.asideTick] !== 0) stepAside(state, resident, out);
 }

@@ -122,7 +122,7 @@ function wishes(state: CityState, other: number, driver: number, tick: number): 
 
 /** Whether `other` is about with nothing on, near the door `driver` sets out from: she can be asked along. */
 function canCome(state: CityState, other: number, driver: number, tick: number): boolean {
-  if (other === driver || !isDwelling(state, other, tick) || (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) !== 0 || ageOf(state, other, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
+  if (other === driver || !isDwelling(state, other, tick) || intAt(state, other, RESIDENT_INT.legPurpose) === PURPOSE.busAway || (intAt(state, other, RESIDENT_INT.flags) & NOT_FREE) !== 0 || ageOf(state, other, dayOf(tick, state.startHour)) < ALONE_AGE) return false;
   if (intAt(state, other, RESIDENT_INT.groupKind) !== GROUP.none || intAt(state, other, RESIDENT_INT.charge) !== NO_PLACE || intAt(state, other, RESIDENT_INT.guardian) !== NO_PLACE || intAt(state, other, RESIDENT_INT.act) !== 0) return false;
   return intAt(state, other, RESIDENT_INT.fightTick) === NEVER_TICK && !isSweeping(state, other, tick) && isNear(state, intAt(state, other, RESIDENT_INT.place), intAt(state, driver, RESIDENT_INT.fromPlace));
 }
@@ -132,7 +132,7 @@ function lateBy(state: CityState, other: number, driver: number, tick: number): 
   const ready = doorTick(state, other, tick);
   if (intAt(state, other, RESIDENT_INT.place) === intAt(state, driver, RESIDENT_INT.fromPlace) && wish.place === intAt(state, driver, RESIDENT_INT.place)) return ready - intAt(state, driver, RESIDENT_INT.departTick);
   const inNode = state.pathNodes[driver * MAX_PATH_NODES + intAt(state, driver, RESIDENT_INT.driveFirst)]!;
-  const walk = metresBetweenNodes(state, state.index.doorNode[intAt(state, other, RESIDENT_INT.place)]!, inNode);
+  const walk = metresBetweenNodes(state, state.index.doorNode[intAt(state, other, RESIDENT_INT.place)]!, inNode, state.fear);
   if (walk < 0) return Infinity;
   const pace = state.floats[other * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   return ready + Math.ceil((walk / pace) * DECISION_HZ) - (intAt(state, driver, RESIDENT_INT.driveLeaveTick) - boardTicks(state, driver, CAR_IN_TICKS));

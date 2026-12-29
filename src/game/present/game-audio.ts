@@ -44,7 +44,7 @@ const PHONE_VOICES = 3;
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
 /** Where the player is, for the ambient bed: the engine fills one of these each frame. */
-export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number };
+export type AmbientScene = { place: Parameters<AmbientBed["set"]>[0]; hour: number; indoors: boolean; party?: number; rain?: number; sheltered?: boolean };
 /** A UI sound's name. */
 export type UiName = Parameters<UiSound["play"]>[0];
 
@@ -107,7 +107,7 @@ export class GameAudio {
   private uiBus: GainNode | null = null;
   private musicBus: GainBus | null = null;
   private hits: Pick<HitSound, "hit" | "scrape" | "effect" | "frame" | "dispose"> | null = null;
-  private ambient: Pick<AmbientBed, "set" | "frame" | "dispose"> | null = null;
+  private ambient: Pick<AmbientBed, "set" | "setRain" | "thunder" | "frame" | "dispose"> | null = null;
   private steps: StepSound | null = null;
   private ui: Pick<UiSound, "play" | "dispose"> | null = null;
   private motor: Pick<MotorSound, "update" | "playerLevel" | "releaseVoices" | "dispose"> | null = null;
@@ -333,6 +333,7 @@ export class GameAudio {
     this.hits?.frame(dt, at[12]!, at[13]!, at[14]!, rate);
     if (this.steps) this.steps.rate = rate;
     this.ambient?.set(scene.place, scene.hour, this.cameraSpeed, scene.indoors, firstPerson, scene.party);
+    this.ambient?.setRain(scene.rain ?? 0, firstPerson || scene.sheltered === true);
     this.ambient?.frame(dt, rate);
     const now = context.currentTime;
     if (motor.update(dt, cars, this.camera, priority, rate, this.engineLevel === 0, firstPerson)) {
@@ -388,6 +389,11 @@ export class GameAudio {
     const context = this.context;
     if (!context || !this.ui || !this.uiBudget.take(context.currentTime, 1, UI_LIFE_S)) return;
     this.ui.play(name);
+  }
+
+  /** Lightning struck `distance` m off: its thunder comes when its sound does (`AmbientBed.thunder`). */
+  thunder(distance: number): void {
+    this.ambient?.thunder(distance);
   }
 
   /** A gunshot: one short noise burst through a band-pass. */

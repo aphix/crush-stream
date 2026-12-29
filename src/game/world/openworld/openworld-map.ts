@@ -6,6 +6,8 @@ import { LAMP_FROM_CURB } from "./openworld-constants.ts";
 import { lampStations, sidePoint, sidesOf, treeStations } from "./openworld-sides.ts";
 import { roofSolidsOf } from "./openworld-ways-up.ts";
 import type { BlockRef, Geometry, Lots, PathPlan, Side } from "./openworld-layout.ts";
+import { buildParkingSpots, KERB_CANDIDATES, kerbSpotsNear } from "./openworld-parking.ts";
+import { buildRoadNetwork, rightX, rightZ } from "./openworld-roads.ts";
 import { PLACE_KIND, placeRecord, type OpenWorldMap, type Place, type WalkGraph } from "./walk-graph.ts";
 
 /** Two path points closer than this (m) are one node. */
@@ -198,6 +200,28 @@ function attachDoors(builder: GraphBuilder, lots: Lots, rings: readonly Ring[]):
   return doorNodes;
 }
 
+/** From the middle of a car at the kerb to the sidewalk path beside it (m). */
+const KERB_TO_PATH = 3;
+
+/** Gives every place in the open the nodes its visitors' cars stand by (`Place.kerbNodes`): it has no door on a street, and its own point may be deep in the park or the alley. */
+function findKerbNodes(places: readonly Place[], { nodeX, nodeZ }: WalkGraph, geometry: Geometry): void {
+  const spots = buildParkingSpots(buildRoadNetwork(geometry));
+  const near = new Int32Array(KERB_CANDIDATES);
+  for (const place of places) {
+    if (place.openAir === undefined || place.doorNode < 0) continue;
+    const count = kerbSpotsNear(spots, place.doorX, place.doorZ, near);
+    if (count === 0) continue;
+    place.kerbNodes = near.slice(0, count).map((spot) => {
+      const heading = spots.heading[spot]!;
+      const x = spots.x[spot]! + KERB_TO_PATH * rightX(heading);
+      const z = spots.z[spot]! + KERB_TO_PATH * rightZ(heading);
+      let nearest = 0;
+      for (let node = 1; node < nodeX.length; node++) if (hypot2(nodeX[node]! - x, nodeZ[node]! - z) < hypot2(nodeX[nearest]! - x, nodeZ[nearest]! - z)) nearest = node;
+      return nearest;
+    });
+  }
+}
+
 /** The map the open world is built from: places, walk graph, portals. Pure and unseeded: every peer builds the same one from the same layout. */
 export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const geometry = lots.geometry;
@@ -211,6 +235,7 @@ export function buildOpenWorldMap(lots: Lots): OpenWorldMap {
   const stops = lots.places.flatMap((place, index) => (place.kind === PLACE_KIND.transit && doorNodes[index]! >= 0 ? [doorNodes[index]!] : []));
   const places: Place[] = lots.places.map((place, index) => placeRecord(place, doorNodes[index]!));
   const graph = builder.toGraph();
+  findKerbNodes(places, graph, geometry);
   const props = [...fabricProps(lots, graph), ...parkProps(lots)];
   const standing = (prefab: string): Float32Array => Float32Array.from(props.flatMap((prop) => (prop.prefab === prefab ? [prop.x, prop.z] : [])));
   // The street lamps' posts and the street trees, where the course stands them (`furnitureProps`).

@@ -4,7 +4,7 @@ import { clearAside } from "./civilian-aside.ts";
 import { workOutNeeds } from "./civilian-body.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { dayOf, hourOfDay } from "./civilian-clock.ts";
-import { CRIME_KIND, DECISION_HZ, FLAG, NEED, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
+import { CRIME_KIND, DECISION_HZ, FLAG, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_HOUR, TICKS_PER_GAME_MINUTE } from "./civilian-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
 import { placeNow } from "./civilian-leg.ts";
 import { VISIT_BASE } from "./civilian-names.ts";
@@ -16,7 +16,7 @@ import { crimeKindOf } from "./society-crime.ts";
 import { areChildrenAlone, hasTimeBeforeShift, isInAt, isOlderPupil, letGoOfChild, minderAtHome, mindsChildren, NOT_FREE, olderPupilAtHome, smallPupilAtHome, takeHand } from "./society-children.ts";
 import { clearCues } from "./society-cues.ts";
 import { keepDogWalk } from "./society-dog-walks.ts";
-import { funeralLeaveTick, funeralOverTick, isFuneralDay } from "./society-funerals.ts";
+import { funeralChurch, funeralLeaveTick, funeralOverTick, graveLeaveTick, isFuneralDay, serviceLeaveTick } from "./society-funerals.ts";
 import { DROP_OFF_TICKS, FETCH_STAY_TICKS, fetchLeaveTick, SCHOOL_RUN_HOURS, schoolLeaveTick, schoolMorningTicks, schoolDrive, schoolOutTick } from "./society-school.ts";
 import { eatsFirst } from "./society-meals.ts";
 import { releaseSeat } from "./society-seats.ts";
@@ -291,9 +291,16 @@ function staysUntil(state: CityState, resident: number, until: number): void {
   state.ints[base + RESIDENT_INT.nextDecisionTick] = Math.max(state.ints[base + RESIDENT_INT.arriveTick]! + 1, until);
 }
 
-/** A funeral `resident` is asked to and has to set out for now: she walks to the grave, stands there until it is over and is back at the gate as her stay ends. */
+/** A funeral `resident` is asked to and has to set out for now: she sits through its service in church until they walk out to the grave, stands there until it is over and is back at the gate as her stay ends. */
 function attendFuneral(state: CityState, resident: number, tick: number, current: number): boolean {
   if (tick < funeralLeaveTick(state, resident, current, tick)) return false;
+  if (serviceLeaveTick(state, resident, current, tick) !== NEVER_TICK) {
+    const church = funeralChurch(state, tick);
+    const walksOut = graveLeaveTick(state, resident, church, tick);
+    if (!sendResidentTo(state, resident, tick, church, PURPOSE.service, walksOut - tick)) return false;
+    staysUntil(state, resident, walksOut);
+    return true;
+  }
   const graveyard = state.index.placeByName.get(PLACE_NAMES.graveyard)!;
   const over = funeralOverTick(state, resident, graveyard, tick);
   if (!sendResidentTo(state, resident, tick, graveyard, PURPOSE.funeral, over - tick)) return false;

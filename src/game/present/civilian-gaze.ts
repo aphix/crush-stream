@@ -1,5 +1,6 @@
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
 import {
@@ -11,7 +12,7 @@ import {
   EYE_PITCH_LIMIT,
   EYE_RATE,
   EYE_YAW_LIMIT,
-  FACE_HEIGHT_M,
+  FACE_HEIGHTS,
   FOV_COS,
   GAZE_RANGE_M,
   HASH16,
@@ -28,6 +29,7 @@ import {
   LOOK_WORDS,
   LOS_FREE_M,
   LOS_PER_FRAME,
+  OF_ANIMAL,
   PARTNER_GLANCE_FACTOR,
   PITCH_LIMIT,
   PITCH_RATE,
@@ -361,10 +363,10 @@ export class CrowdGaze {
     return true;
   }
 
-  /** The scratch's point is civilian `other`'s face (a cat's or dog's body: `ANIMAL_CHEST_HEIGHT`). */
+  /** The scratch's point is civilian `other`'s face (a cat's or dog's body). */
   private atFace(other: number, poses: CrowdPoses): void {
     this.scratch[SCRATCH.x] = poses.x[other]!;
-    this.scratch[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M : ANIMAL_CHEST_HEIGHT);
+    this.scratch[SCRATCH.y] = poses.feetY[other]! + FACE_HEIGHTS[poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? poses.age[other]! : OF_ANIMAL]!;
     this.scratch[SCRATCH.z] = poses.z[other]!;
   }
 
@@ -414,7 +416,7 @@ export class CrowdGaze {
     const reach = HEAD_YAW_LIMIT + TORSO_YAW_LIMIT + EYE_YAW_LIMIT;
     if (Math.abs(turn) > reach) turn = this.angle[civilian * EASED + YAW]! >= 0 ? reach : -reach;
     out[YAW] = turn;
-    const drop = Math.atan2(poses.feetY[civilian]! + EYE_HEIGHT_M - s[SCRATCH.y]!, across);
+    const drop = Math.atan2(poses.feetY[civilian]! + EYE_HEIGHT_M * STATURE_OF_AGE[poses.age[civilian]!]! - s[SCRATCH.y]!, across);
     out[PITCH] = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, drop));
     return true;
   }

@@ -5,14 +5,17 @@ import { Draft, flightHead, footprintOf, stairBoxes, wallBoxes } from "./interio
 import { roomPlaceOf, roomWindows } from "./facade-windows.ts";
 import { layoutMarket } from "./interior-market.ts";
 import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interior-shop-layouts.ts";
-import { layoutBar, layoutCoffee, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
-import { layoutClub, layoutParlor } from "./interior-night-layouts.ts";
-import { ceilingOver, FURNISHING, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
+import { layoutBar, layoutCoffee, layoutLofts, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
+import { layoutCards, layoutClub, layoutParlor } from "./interior-night-layouts.ts";
+import { layoutChurch, layoutShelter } from "./interior-church-layouts.ts";
+import { ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
+import { seatWays, type PlanSeat, type SeatWay } from "./interior-seat-ways.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
+import { SEAT } from "./street-seats.ts";
 import { AISLE_STRIDE, BED_STRIDE, COUNTER_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS, WAY, type InteriorKind, type Place } from "./walk-graph.ts";
 
-const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
+const LAYOUTS = { rowhome: layoutRowhome, coffee: layoutCoffee, bar: layoutBar, office: layoutOffice, store: layoutStore, school: layoutSchool, station: layoutStation, laundry: layoutLaundry, barber: layoutBarber, pizza: layoutPizza, garage: layoutGarage, club: layoutClub, parlor: layoutParlor, market: layoutMarket, church: layoutChurch, shelter: layoutShelter, lofts: layoutLofts, cards: layoutCards } as const satisfies Record<InteriorKind, (draft: Draft) => void>;
 
 /** What a plan is made from: the place's interior, its facade (the style's windows, and which sides are open), its footprint (m), whether it has a back door and whether a ladder goes up from its top room. */
 type PlanPlace = Pick<Place, "interior" | "style" | "width" | "depth" | "storeys" | "openSides" | "backDoor" | "wayUp" | "hostStoreys" | "sideDoor" | "studio">;
@@ -32,7 +35,7 @@ export function planInterior(place: PlanPlace): InteriorPlan {
   const kind = roomPlace.interior;
   const draft = new Draft(kind, 2 * (drawnHalf(place.width) - STREET_SKIN), 2 * drawnHalf(place.depth), place.hostStoreys ?? place.storeys, roomWindows(roomPlace), place.backDoor === true, place.sideDoor === true);
   if (!isOwnRoom(kind)) {
-    draft.floor(0, draft.sideHole());
+    draft.groundFloor();
     draft.roof();
     for (let level = 0; level < draft.floors.length; level++) draft.envelope(level);
   }
@@ -127,6 +130,48 @@ function seatOffset(piece: Furnishing, index: number, places: number = FURNISHIN
   return (index - (places - 1) / 2) * (piece.width / places);
 }
 
+/** The hips' spot on the `index`th seat of `piece`, in plan metres. */
+function hipsOn(piece: Furnishing, index: number): { deep: number; across: number } {
+  const { seatAhead = 0 } = FURNISHING[piece.kind] as { seatAhead?: number };
+  const [stepDeep, stepAcross] = turnStep(piece.facing);
+  const offset = seatOffset(piece, index);
+  return { deep: piece.deep + stepDeep * seatAhead + (stepDeep === 0 ? offset : 0), across: piece.across + stepAcross * seatAhead + (stepDeep === 0 ? 0 : offset) };
+}
+
+/** A seat of a plan the player may take: the floor under it and its top (m over the ground). */
+type Sit = PlanSeat & { floor: number; top: number };
+/** A plan's seats the player may take, each with its ways in: many houses share a plan. */
+const SITS_OF = new WeakMap<InteriorPlan, { seat: Sit; ways: SeatWay[] }[]>();
+
+/** Every seat of the furniture of `plan` the player may take, in plan metres. */
+function sitsOf(plan: InteriorPlan): Sit[] {
+  return plan.furnishings.flatMap((piece) => {
+    const { seats: count, seatHeight, keptFor } = FURNISHING[piece.kind] as { seats: number; seatHeight: number; keptFor?: string };
+    const [stepDeep, stepAcross] = turnStep(piece.facing);
+    const floor = plan.floors[piece.level]!;
+    return Array.from({ length: keptFor === undefined ? count : 0 }, (_, index) => ({ ...hipsOn(piece, index), stepDeep, stepAcross, piece, level: piece.level, floor, top: floor + seatHeight }));
+  });
+}
+
+/** `Place.sits`: every seat of the furniture the player may take, a row for each way in. */
+function sitRows(plan: InteriorPlan, frame: Frame): Float32Array {
+  let sits = SITS_OF.get(plan);
+  if (sits === undefined) {
+    const seats = sitsOf(plan);
+    sits = seatWays(plan, seats).map((ways, index) => ({ seat: seats[index]!, ways }));
+    SITS_OF.set(plan, sits);
+  }
+  const rows: number[] = [];
+  for (const { seat, ways } of sits) {
+    const { deep, across, stepDeep, stepAcross, floor, top } = seat;
+    const [hipX, hipZ] = [frame.x(deep, across), frame.z(deep, across)];
+    const yaw = detAtan2(frame.x(deep + stepDeep, across + stepAcross) - hipX, frame.z(deep + stepDeep, across + stepAcross) - hipZ);
+    for (const { stand, walk } of ways) rows.push(hipX, hipZ, yaw, top, frame.x(stand.deep, stand.across), frame.z(stand.deep, stand.across), frame.x(walk.deep, walk.across), frame.z(walk.deep, walk.across), -1, floor);
+  }
+  if (rows.length % SEAT.FLOATS !== 0) throw new Error("a seat's row is short");
+  return Float32Array.from(rows);
+}
+
 /** Every sleeper's place in the beds on the floors of `plan` from `lowest` to `highest` (`Place.beds`), the lowest floor's first. */
 function bedRows(plan: InteriorPlan, frame: Frame, lowest: number, highest: number): Float32Array {
   const rows: number[] = [];
@@ -176,7 +221,7 @@ function tableRow(plan: InteriorPlan, piece: Furnishing, deep: number, across: n
 }
 
 /** What the place's interior publishes: every seat (a rowhome's two stoop seats lead: x, z, yaw, height each) and the table before it (`Place.tables`), the customer's and clerk's spots at the counter the plan marks `serves` and the standing spots by it (`Place.standSpots`; null where there is none), and its aisle and standing room (`Place.aisle`, `Place.standRoom`; null where nobody is walked inside). */
-type InteriorSpots = { seats: Float32Array; tables: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
+type InteriorSpots = { seats: Float32Array; sits: Float32Array; tables: Float32Array; stoopSeats: number; beds: Float32Array | null; counter: Float32Array | null; standSpots: Float32Array | null; aisle: Float32Array | null; standRoom: Uint16Array | null; posts: Float32Array | null; stair: Float32Array | null };
 
 /** The police station's holding cells; null in any other place. */
 export function placeCells(place: Place, plan: InteriorPlan): Cell[] | null {
@@ -230,10 +275,7 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   for (const piece of plan.furnishings) {
     const spec = FURNISHING[piece.kind];
     for (let index = 0; index < spec.seats; index++) {
-      const offset = seatOffset(piece, index);
-      const alongDeep = piece.facing === TURN.front || piece.facing === TURN.back;
-      const deep = piece.deep + (alongDeep ? 0 : offset);
-      const across = piece.across + (alongDeep ? offset : 0);
+      const { deep, across } = hipsOn(piece, index);
       rows.push([frame.x(deep, across), frame.z(deep, across), frame.yaw(piece.facing), plan.floors[piece.level]! + spec.seatHeight]);
       tableRows.push(tableRow(plan, piece, deep, across));
     }
@@ -255,9 +297,9 @@ export function interiorSpots(place: Place, plan: InteriorPlan = planOf(place)):
   for (let at = 0; standSpots !== null && at < planStands.length; at += 2) standSpots.set([frame.x(planStands[at]!, planStands[at + 1]!), frame.z(planStands[at]!, planStands[at + 1]!)], at);
   const counter = serving === undefined || sides === null ? null : counterSpots(plan, serving, sides, frame);
   // The beds over a shop are its flats' (`flatBeds`).
-  const beds = plan.kind === "rowhome" ? bedRows(plan, frame, 0, plan.floors.length) : null;
+  const beds = plan.kind === "rowhome" || plan.kind === "shelter" ? bedRows(plan, frame, 0, plan.floors.length) : null;
   const postRows = posts.flatMap((post) => [frame.x(post.deep, post.across), frame.z(post.deep, post.across), frame.yaw(post.facing), post.top]);
-  return { seats, tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
+  return { seats, sits: sitRows(plan, frame), tables, stoopSeats, beds, counter, standSpots, aisle, standRoom: tree === null ? null : Uint16Array.from(tree.room), posts: posts.length === 0 ? null : Float32Array.from(postRows), stair: stairEnds(plan, frame, place.width) };
 }
 
 /** The serving counter's two sides in plan metres (x deep, z across): the customer's spot at its front and the clerk's at its back, each with the way out from the counter and how far the counter runs along from it. */
@@ -384,6 +426,8 @@ export type DoorLeaf = {
   boxX: number;
   boxZ: number;
   vestibule: InteriorSolid;
+  /** A plain steel leaf: the club's, the parlor's and the card room's. */
+  steel?: boolean;
 };
 
 type Doorway = { opening: Opening; face: DoorLeaf["face"] };
@@ -396,10 +440,10 @@ function vestibuleRect(plan: InteriorPlan, { opening, face }: Doorway): { deep0:
   return { deep0, deep1: deep0 + VESTIBULE_DEPTH, across0: opening.centre - half, across1: opening.centre + half };
 }
 
-/** The street level's doorways: every one in the street wall but a side door, whose leaf is the room's behind it; then the back door. */
+/** The street level's doorways: every one in the street wall but a side door to another's room, whose leaf is that room's; then the back door. */
 function doorways(plan: InteriorPlan): Doorway[] {
   const out: Doorway[] = [];
-  const sideDoor = isOwnRoom(plan.kind) ? NaN : sideDoorAcross(plan.width);
+  const sideDoor = isOwnRoom(plan.kind) || hasStairHall(plan.kind) ? NaN : sideDoorAcross(plan.width);
   for (const wall of plan.walls) {
     if (wall.level !== plan.street || !wall.shell || wall.axis !== "across") continue;
     const face = wall.fixed < plan.depth / 2 ? DOOR_FACE.street : DOOR_FACE.back;
@@ -415,13 +459,14 @@ export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)):
   return doorways(plan).map((doorway): DoorLeaf => {
     const { opening, face } = doorway;
     const deep = face === DOOR_FACE.street ? STREET_SKIN + LEAF_INSET : plan.depth + BACK_LEAF_OUT;
-    const hinge = opening.centre - opening.width / 2 + LEAF_GAP;
+    const toLatch = opening.hungRight === true ? -1 : 1;
+    const hinge = opening.centre - toLatch * (opening.width / 2 - LEAF_GAP);
     return {
       hingeX: frame.x(deep, hinge),
       hingeZ: frame.z(deep, hinge),
       floorY,
-      closedX: frame.x(deep, hinge + 1) - frame.x(deep, hinge),
-      closedZ: frame.z(deep, hinge + 1) - frame.z(deep, hinge),
+      closedX: frame.x(deep, hinge + toLatch) - frame.x(deep, hinge),
+      closedZ: frame.z(deep, hinge + toLatch) - frame.z(deep, hinge),
       openX: frame.x(deep + face, hinge) - frame.x(deep, hinge),
       openZ: frame.z(deep + face, hinge) - frame.z(deep, hinge),
       width: opening.width - 2 * LEAF_GAP,
@@ -432,6 +477,7 @@ export function interiorDoors(place: Place, plan: InteriorPlan = planOf(place)):
       boxX: frame.x(drawnHalf(place.depth), opening.centre),
       boxZ: frame.z(drawnHalf(place.depth), opening.centre),
       vestibule: frame.solid({ ...vestibuleRect(plan, doorway), y0: floorY, y1: floorY + opening.top + VESTIBULE_HEADROOM }),
+      steel: isOwnRoom(plan.kind) && plan.kind !== "shelter",
     };
   });
 }

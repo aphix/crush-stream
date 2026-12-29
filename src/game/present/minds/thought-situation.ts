@@ -1,4 +1,3 @@
-import { PURPOSE_LABELS } from "../../ai/civilians/civilian-names.ts";
 import { THINK, THOUGHT, Thought, EVENT_IDS, NEED_IDS, STIMULUS_IDS, isArgOf, thoughtTools, type ToolJson } from "./thought-tools.ts";
 
 /** At most this many stimuli and recent events go into a situation (the nearest and freshest); a short list keeps the prompt short. */
@@ -16,7 +15,6 @@ export class Situation {
   feeling = "";
   hour = 0;
   purpose = -1;
-  walking = false;
   hasWork = false;
   hasCompany = false;
   /** Her most pressing need over the mood's level (-1: none) and its level 0-1. */
@@ -40,7 +38,6 @@ export class Situation {
     this.who = "";
     this.feeling = "";
     this.purpose = -1;
-    this.walking = false;
     this.hasWork = false;
     this.hasCompany = false;
     this.topNeed = -1;
@@ -57,7 +54,6 @@ export class Situation {
     this.feeling = other.feeling;
     this.hour = other.hour;
     this.purpose = other.purpose;
-    this.walking = other.walking;
     this.hasWork = other.hasWork;
     this.hasCompany = other.hasCompany;
     this.topNeed = other.topNeed;
@@ -189,13 +185,17 @@ function thinkingOf(sit: Situation): number {
   return sit.purpose >= 0 ? THINK.plans : THINK.home;
 }
 
-/** The model's prompt for `sit`, one short sentence as Needle reads best (a command-like line, not a story), naming things by the tools' own words. */
+const AND = new Intl.ListFormat("en");
+
+/**
+ * The model's prompt for `sit`, short and in her own words, naming things by the tools' words, each once. No name, age, hour, distance or minutes: Needle repeats every number before
+ * it answers and ran out of tokens inside the call (29 of 65 answers in a report of 28 Dec; 0 of 24 so, against 5 of the same 24 moments).
+ */
 export function situationQuery(sit: Situation): string {
-  const who = `${sit.who}, ${sit.feeling}${sit.purpose >= 0 && sit.walking ? `, on the way to ${PURPOSE_LABELS[sit.purpose]}` : ""}`;
-  const need = sit.topNeed >= 0 ? `, needs ${NEED_IDS[sit.topNeed]}` : "";
-  const around = Array.from({ length: sit.seen }, (_, row) => `a ${STIMULUS_IDS[sit.seenKind[row]!]} ${Math.round(sit.seenMetres[row]!)} m away`);
-  const lately = Array.from({ length: sit.heard }, (_, row) => `the ${EVENT_IDS[sit.heardKind[row]!]} ${Math.round(sit.heardAge[row]!)} minutes ago`);
-  return `${who}${need}, at ${sit.hour}:00${around.length > 0 ? `; sees ${around.join(", ")}` : ""}${lately.length > 0 ? `; heard about ${lately.join(", ")}` : ""}.`;
+  const need = sit.topNeed >= 0 ? ` I need ${NEED_IDS[sit.topNeed]}.` : "";
+  const around = new Set(Array.from({ length: sit.seen }, (_, row) => `a ${STIMULUS_IDS[sit.seenKind[row]!]}`));
+  const lately = Array.from({ length: sit.heard }, (_, row) => `the ${EVENT_IDS[sit.heardKind[row]!]}`);
+  return `I'm ${sit.feeling}.${need}${around.size > 0 ? ` I see ${AND.format(around)}.` : ""}${lately.length > 0 ? ` I heard about ${AND.format(lately)}.` : ""}`;
 }
 
 /** The thought tools narrowed to what fits `sit`. */

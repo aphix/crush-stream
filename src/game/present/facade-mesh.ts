@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
 import { ROOFLINE } from "../world/constants.ts";
 import { FACADE_FACE, faceBands, isOpenStyle, shopGroundOf } from "../world/openworld/facade-windows.ts";
-import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, DEFAULT_STOREYS, ROWHOME_FLOOR_Y, SIDE_DOORWAY, SIDE_FLOOR_Y, sideDoorAcross } from "../world/openworld/interior-kinds.ts";
+import { LAYOUT } from "../world/openworld/openworld-constants.ts";
+import { BACK_DOOR, BAY_WIDTH, BLOCK_HEIGHT, buildingHeight, CHURCH_LEAF, DEFAULT_STOREYS, frontBayWidth, ROWHOME_FLOOR_Y, SHOP_FLOOR_Y, SIDE_DOORWAY, SIDE_FLOOR_Y, sideDoorAcross, streetDoorways, type Opening } from "../world/openworld/interior-kinds.ts";
 import { drawnHalf, LOT_WIDTH } from "../world/openworld/openworld-facade-solids.ts";
 import { BACK_DOORWAY, FACADE_LAYERS, type FacadeStyle, LAYER, ROOF_LAYER, ROOF_TILE_M } from "./facades.ts";
 import { box, type Piece, type SurfaceRegion } from "./prefab-pieces.ts";
@@ -73,14 +74,79 @@ function backDoorway(style: FacadeStyle, index: number, storeys: number): FaceRe
   return { x0: (BACK_DOOR.centre - BACK_DOOR.width / 2) * across, x1: (BACK_DOOR.centre + BACK_DOOR.width / 2) * across, y0: ROWHOME_FLOOR_Y * up, y1: (ROWHOME_FLOOR_Y + BACK_DOOR.top) * up };
 }
 
-/** A front with a side door is two bays wide (m). */
-const SIDE_DOOR_FRONT = 2 * BAY_WIDTH;
+const CHURCH = "church";
+/** A front with a side door is two bays wide (m), the church's three. */
+const frontWithSideDoor = (style: FacadeStyle): number => (style === CHURCH ? frontBayWidth(CHURCH) : 2 * BAY_WIDTH);
 
-/** Where a side door is in its building's street face, whose own right is the plan's left. */
-function sideDoorway(storeys: number): FaceRect {
-  const across = HALF / drawnHalf(SIDE_DOOR_FRONT);
-  const middle = -sideDoorAcross(SIDE_DOOR_FRONT);
-  return { x0: (middle - SIDE_DOORWAY.width / 2) * across, x1: (middle + SIDE_DOORWAY.width / 2) * across, y0: 0, y1: ((SIDE_FLOOR_Y + SIDE_DOORWAY.top) * BLOCK_HEIGHT) / buildingHeight(storeys, true) };
+/** Metres on the street face of a building of `style` with a side door, as block metres: across, up and out of it. */
+function sideDoorScale(style: FacadeStyle, storeys: number): { across: number; up: number; out: number } {
+  return { across: HALF / drawnHalf(frontWithSideDoor(style)), up: BLOCK_HEIGHT / buildingHeight(storeys, isOpenStyle(style) && shopGroundOf(style)), out: HALF / drawnHalf(LAYOUT.houseDepth) };
+}
+
+/** The doorways cut in the street face of a building with a side door, from the viewer's left; that face's own right is the plan's left. A church's own portal is cut here too: no picture has a hole for it. */
+function doorwaysCut(style: FacadeStyle, storeys: number): FaceRect[] {
+  const { across, up } = sideDoorScale(style, storeys);
+  const width = frontWithSideDoor(style);
+  const cut = ({ centre, width: wide, top }: Pick<Opening, "centre" | "width" | "top">, floorY: number): FaceRect => ({ x0: (-centre - wide / 2) * across, x1: (-centre + wide / 2) * across, y0: 0, y1: (floorY + top) * up });
+  const side = cut({ ...SIDE_DOORWAY, centre: sideDoorAcross(width) }, SIDE_FLOOR_Y);
+  if (style !== CHURCH) return [side];
+  const leaves = streetDoorways(CHURCH, width);
+  return [cut({ centre: 0, width: leaves.reduce((sum, leaf) => sum + leaf.width, 0), top: leaves[0]!.top }, SHOP_FLOOR_Y), side].sort((a, b) => a.x0 - b.x0);
+}
+
+/** Half the church portal's opening, how wide its stone surround is and how far that stands out of the wall (m): under a body's half, since nothing solid is there. */
+const PORTAL_HALF = CHURCH_LEAF.width;
+const PORTAL_RING = 0.42;
+const PORTAL_OUT = 0.24;
+/** Its arch springs from the leaves' heads. */
+const PORTAL_SPRING = SHOP_FLOOR_Y + CHURCH_LEAF.top;
+const ARC_POINTS = 7;
+/** The stone over the leaves stands this far out of the wall (m), in this shade of the wall's. */
+const TYMPANUM_OUT = 0.04;
+const TYMPANUM_SHADE = 0xc9bda8;
+const DOOR_STONE = 0xf2ead9;
+/** The patch of the church's ground band that is bare stone, as shares of it, and the metres of portal it is laid over. */
+const STONE_PATCH = { u: 0.72, v: 0.42, uSpan: 0.2, vSpan: 0.5, wide: 3, tall: 4.8 } as const;
+/** The shelter's plain stone frame: its width and how far it stands out (m). */
+const DOOR_FRAME = 0.14;
+const DOOR_FRAME_OUT = 0.07;
+
+/** The right half of the portal's pointed arch, `reach` m outside the opening, from its foot to its point: an arc struck from the far jamb. */
+function arcOf(reach: number): THREE.Vector2[] {
+  const radius = 2 * PORTAL_HALF + reach;
+  const top = Math.acos(PORTAL_HALF / radius);
+  return Array.from({ length: ARC_POINTS }, (_, at) => new THREE.Vector2(-PORTAL_HALF + radius * Math.cos((top * at) / (ARC_POINTS - 1)), PORTAL_SPRING + radius * Math.sin((top * at) / (ARC_POINTS - 1))));
+}
+
+const mirrored = (half: readonly THREE.Vector2[]): THREE.Vector2[] => half.map(({ x, y }) => new THREE.Vector2(-x, y)).reverse();
+const cutStone = (outline: readonly THREE.Vector2[], out: number): THREE.BufferGeometry => new THREE.ExtrudeGeometry(new THREE.Shape([...outline]), { depth: out, bevelEnabled: false });
+const stoneBlock = (x0: number, x1: number, y0: number, y1: number, out: number): THREE.BufferGeometry => new THREE.BoxGeometry(x1 - x0, y1 - y0, out).translate((x0 + x1) / 2, (y0 + y1) / 2, out / 2);
+
+/**
+ * The stonework of the church's two doors in metres on its street face (x from its middle to the viewer's right, y up, z out of the wall): the portal's surround under its pointed arch, the stone over the
+ * leaves and a sill, and a plain frame round the shelter's door, whose middle is at `shelter`; every piece reads the bare stone of the church's own picture.
+ */
+function churchDoorStone(wall: MaterialId, shelter: number): Piece[] {
+  const [inner, outer] = [arcOf(0), arcOf(PORTAL_RING)];
+  const foot = (x: number): THREE.Vector2 => new THREE.Vector2(x, 0);
+  const edge = PORTAL_HALF + PORTAL_RING;
+  const surround = [foot(PORTAL_HALF), foot(edge), ...outer, ...mirrored(outer).slice(1), foot(-edge), foot(-PORTAL_HALF), ...mirrored(inner).reverse().slice(0, -1), ...inner.slice().reverse()];
+  const half = SIDE_DOORWAY.width / 2;
+  const head = SIDE_FLOOR_Y + SIDE_DOORWAY.top;
+  const stones: [THREE.BufferGeometry, number, number][] = [
+    [cutStone(surround, PORTAL_OUT), DOOR_STONE, 0],
+    [cutStone([...inner, ...mirrored(inner).slice(1)], TYMPANUM_OUT), TYMPANUM_SHADE, 0],
+    [stoneBlock(-edge - 0.1, edge + 0.1, -0.1, SHOP_FLOOR_Y, PORTAL_OUT + 0.12), DOOR_STONE, 0],
+    [stoneBlock(shelter - half - DOOR_FRAME, shelter - half, 0, head + DOOR_FRAME, DOOR_FRAME_OUT), DOOR_STONE, shelter],
+    [stoneBlock(shelter + half, shelter + half + DOOR_FRAME, 0, head + DOOR_FRAME, DOOR_FRAME_OUT), DOOR_STONE, shelter],
+    [stoneBlock(shelter - half, shelter + half, head, head + DOOR_FRAME, DOOR_FRAME_OUT), DOOR_STONE, shelter],
+  ];
+  return stones.map(([geometry, shade, middle]): Piece => {
+    const position = geometry.getAttribute("position");
+    const uv = geometry.getAttribute("uv");
+    for (let at = 0; at < uv.count; at++) uv.setXY(at, STONE_PATCH.u + ((position.getX(at) - middle) / STONE_PATCH.wide + 0.5) * STONE_PATCH.uSpan, STONE_PATCH.v + (position.getY(at) / STONE_PATCH.tall) * STONE_PATCH.vSpan);
+    return [geometry, shade, wall, [LAYER.ground, 1, 0]];
+  });
 }
 
 /** The quads of a band, `whole`, reading `u` and `v` over it: one, or, where the doorway `hole` stands on its bottom edge, the wall either side of the hole and over it and the piece in it, marked `BACK_DOORWAY`. */
@@ -95,6 +161,13 @@ function bandQuads(whole: FaceRect, u: readonly [number, number], v: readonly [n
     { geometry: part({ ...whole, x0: hole.x0, x1: hole.x1, y0: hole.y1 }), metres },
     { geometry: part({ ...whole, x0: hole.x0, x1: hole.x1, y1: hole.y1 }), metres: BACK_DOORWAY },
   ];
+}
+
+/** `bandQuads` for a band with several doorways, from left to right: the band is parted midway between them. */
+function cutBand(whole: FaceRect, u: readonly [number, number], v: readonly [number, number], holes: readonly FaceRect[], metres: number): { geometry: THREE.BufferGeometry; metres: number }[] {
+  const uAt = (x: number): number => u[0] + ((x - whole.x0) / (whole.x1 - whole.x0)) * (u[1] - u[0]);
+  const edges = [whole.x0, ...holes.slice(1).map((hole, at) => (holes[at]!.x1 + hole.x0) / 2), whole.x1];
+  return Array.from({ length: Math.max(1, holes.length) }, (_, at) => bandQuads({ ...whole, x0: edges[at]!, x1: edges[at + 1]! }, [uAt(edges[at]!), uAt(edges[at + 1]!)], v, holes[at] ?? null, metres)).flat();
 }
 
 /** The faces a building shares with its neighbours: the two sides, the plan's +across and -across. */
@@ -112,7 +185,8 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
   const turn = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY((index * Math.PI) / 2);
   const region = (layer: number, relief: number): SurfaceRegion => [layer, relief, slab ? 1 : 0];
   const cut = sideDoor && index === STREET_FACE;
-  const doorway = cut ? sideDoorway(storeys) : table === null ? null : backDoorway(style, index, storeys);
+  const back = table === null ? null : backDoorway(style, index, storeys);
+  const doorways = cut ? doorwaysCut(style, storeys) : back === null ? [] : [back];
   const out: Piece[] = [];
   for (const band of bands(style, street, table)) {
     const cornice = band.layer === LAYER.cornice;
@@ -123,7 +197,7 @@ function face(style: FacadeStyle, wall: MaterialId, index: number, slab: boolean
     const [plainU, plainV] = spec.plain as readonly [number, number];
     const across: [number, number] = bare ? [plainU, plainU] : [(x0 + inner / 2) / bay, (x1 + inner / 2) / bay];
     const up: [number, number] = bare ? [plainV, plainV] : [band.v0, band.v1];
-    for (const { geometry, metres } of bandQuads({ x0, x1, y0: band.y0, y1: band.y1 }, across, up, doorway, slab ? 1 : 0)) if (!cut || metres !== BACK_DOORWAY) out.push([turn(geometry), 0xffffff, wall, [bare ? LAYER.floor : band.layer, band.relief, metres]]);
+    for (const { geometry, metres } of cutBand({ x0, x1, y0: band.y0, y1: band.y1 }, across, up, doorways, slab ? 1 : 0)) if (!cut || metres !== BACK_DOORWAY) out.push([turn(geometry), 0xffffff, wall, [bare ? LAYER.floor : band.layer, band.relief, metres]]);
   }
   if (stones) {
     const top = ROOFLINE - FACADE_LAYERS[style].metres.cornice;
@@ -155,5 +229,9 @@ export function buildingPieces(style: FacadeStyle, wall: MaterialId, slab = fals
   const out: Piece[] = [];
   for (let i = 0; i < 4; i++) out.push(...face(style, wall, i, slab, storeys, party, sideDoor));
   out.push(...roofSlab(style, wall, slab));
+  if (sideDoor && style === CHURCH) {
+    const { across, up, out: outward } = sideDoorScale(style, storeys);
+    for (const [geometry, ...rest] of churchDoorStone(wall, -sideDoorAcross(frontWithSideDoor(style)))) out.push([geometry.scale(across, up, outward).translate(0, 0, HALF).rotateY((STREET_FACE * Math.PI) / 2), ...rest]);
+  }
   return out;
 }

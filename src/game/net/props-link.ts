@@ -7,6 +7,8 @@ import type { NetGame, NetRace } from "./net-ports.ts";
 const JOIN_S = 10;
 /** Most messages a guest holds before their draw time comes; each tells the whole state, so the oldest goes first. */
 const MAX_HELD = 16;
+/** What a message says is news of this moment for this long (s) after the host sent it. */
+const FRESH_S = 2;
 
 /** The host's props at host clock `time` (s) as `MSG.props`: the course's id, then which of its props are off their spots, which posts lean (`writeCourseKey`) and where its bins are (`MovedProps`). */
 export function writeProps(w: Writer, race: Pick<NetRace, "courseId" | "writeProps">, time: number): void {
@@ -50,8 +52,11 @@ export class PropsQueue {
   private readonly held: Heard[] = [];
   private newest: Heard | null = null;
   private applied = false;
+  /** The props here have followed the host's without a gap: what the next message changes has only now happened. */
+  private following = false;
 
   clear(): void {
+    this.following = false;
     this.held.length = 0;
     this.newest = null;
     this.applied = false;
@@ -66,7 +71,10 @@ export class PropsQueue {
     const key = readCourseKey(r);
     const moved = readMovedProps(r);
     if (r.off !== r.length) throw new RangeError("props length");
-    if (this.held.length === MAX_HELD) this.held.shift();
+    if (this.held.length === MAX_HELD) {
+      this.held.shift();
+      this.following = false;
+    }
     this.held.push({ time, course, key, moved });
   }
 
@@ -75,18 +83,22 @@ export class PropsQueue {
     while (this.held.length > 0 && this.held[0]!.time <= rt) {
       this.newest = this.held.shift()!;
       this.applied = false;
+      if (rt - this.newest.time > FRESH_S) this.following = false;
     }
     if (this.newest === null) return;
     const race = game.race();
     if (race === null || race.courseId !== this.newest.course || game.reelPlaying()) {
       this.applied = false;
+      this.following = false;
       return;
     }
     if (this.applied) return;
     this.applied = true;
-    if (race.hearProps(this.newest.key, this.newest.moved)) return;
+    const fresh = this.following;
+    this.following = true;
+    if (race.hearProps(this.newest.key, this.newest.moved, fresh)) return;
     // A prop off its spot here stands again there: the host reset his.
     game.clearScene();
-    race.hearProps(this.newest.key, this.newest.moved);
+    race.hearProps(this.newest.key, this.newest.moved, false);
   }
 }

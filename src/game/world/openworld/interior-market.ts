@@ -35,7 +35,7 @@ function layoutStaffFloor(d: Draft, level: number, arrival: Parameters<Parameter
     d.lamp(level, 10, across);
   }
   for (const across of [-2.6, 2.6]) {
-    d.put("desk", level, 2.4, across, toBack);
+    d.put("desk", level, 2.4, across, toStreet);
     d.put("deskChair", level, 1.65, across, toBack);
     d.lamp(level, 2.4, across);
   }

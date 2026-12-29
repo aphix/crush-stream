@@ -17,7 +17,8 @@ import { ACT_FLAG, ANTIC_PACE, CLIMB_TICKS, CUE, isActing, setCue, startAct, tic
 import { befriend } from "./society-day.ts";
 import { orderHome } from "./society-groups.ts";
 import { holdWalk, isDwelling, isFreePerson, isInFight, letGo } from "./society-reactions.ts";
-import { isHourIn, isOutdoorPurpose } from "./society-venues.ts";
+import { rainsAt } from "./society-rain.ts";
+import { isHourIn, isOutOfDoors } from "./society-venues.ts";
 
 /** What a silly act needs within reach: nothing, or one of the street's things. */
 const NEAR = { nothing: 0, bench: 1, post: 2, bin: 3, car: 4 } as const;
@@ -124,6 +125,8 @@ function findSpot(state: CityState, near: number, x: number, z: number, tick: nu
   spot.z = z;
   if (near === NEAR.nothing) return true;
   if (near === NEAR.car) return isCarNear(state, x, z, tick);
+  // Nobody lies or stands on a wet bench.
+  if (near === NEAR.bench && rainsAt(state, tick)) return false;
   const points = near === NEAR.bench ? map.benches : near === NEAR.post ? map.posts : map.bins;
   const at = nearestOf(points, x, z);
   if (at < 0) return false;
@@ -254,7 +257,7 @@ export function applySentHome(state: CityState, resident: number, tick: number):
 export function catchOn(state: CityState, resident: number, tick: number): void {
   if (!isFreePerson(state, resident) || isInFight(state, resident, tick) || intAt(state, resident, RESIDENT_INT.act) !== ACTIVITY.none) return;
   const walking = intAt(state, resident, RESIDENT_INT.pathCount) > 0 && intAt(state, resident, RESIDENT_INT.arriveTick) > tick;
-  if (!walking && !isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose))) return;
+  if (!walking && !isOutOfDoors(state, resident)) return;
   if (walking && intAt(state, resident, RESIDENT_INT.driveLeaveTick) === NEVER_TICK && residentDraws(state.seed, resident, STREAM.antics, tick)() < sillinessOf(state, resident, tick)) setCue(state, resident, CUE.antic, tick + CATCH_ON_TICKS);
   else noteMoment(state, resident, EVENT_CODE.sawAntics, NO_PLACE, tick);
 }

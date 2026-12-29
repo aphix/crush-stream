@@ -14,7 +14,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
  * Real shapes in place of the sprite cards: a bench has a seat and a back, a rack its staple and a bicycle, a street sign two blades the street names are printed on (`street-name-blades.ts`).
  */
 
-const KIT_COLOUR = {
+export const KIT_COLOUR = {
   wood: 0x9b6b3d,
   iron: 0x26332c,
   galvanised: 0x7a8086,

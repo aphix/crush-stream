@@ -178,8 +178,6 @@ export const MIN_TRIP_METRES = 60;
 /** What is left of a trip takes at most this long but for one in thirty: this pace (m/s) over the way left, its lights in it, and this many seconds on top for pulling out, queues and parking. */
 export const TRIP_PACE = 3;
 export const TRIP_SPARE_SECONDS = 60;
-/** A parked car looks this many times for a trip somebody of the city has the time for, a second apart, before it takes one that nobody has. */
-export const NEARER_TRIES = 8;
 /** Bookkeeping passes after the scene starts in which cars appear whether or not an eye sees the space, so the first view is not empty. */
 export const PRIME_PASSES = 12;
 /** The seeded jitter of a kerb car in its space: sideways (m) and in yaw (rad). */

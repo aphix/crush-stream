@@ -4,6 +4,7 @@ import { DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_
 import { residentPick } from "./civilian-draws.ts";
 import { ageOf, type CityState } from "./civilian-state.ts";
 import { isAsleep, isOnAir } from "./society-awake.ts";
+import { rainsInHour } from "./society-rain.ts";
 
 /** Out of a hundred game hours at a house with its hatch open: those in which its first two sit out in the chairs, and those in which one of them stands at the parapet alone (after them). By day one takes a chair in the sun. */
 const EVENING = { from: 18, to: 23, chairs: 55, alone: 75 } as const;
@@ -19,8 +20,12 @@ const FIRST_CHAIR = 0;
 const LOOKOUT = 2;
 
 /** `RESIDENT_INT.leftSpot` of someone who was up on the roof, and of an artist who was at the easel in the top room of her house. */
-export const LEFT_ROOF = -4;
 export const LEFT_EASEL = -5;
+export const LEFT_ROOF = -6;
+/** The most spots a roof has: the least `leftSpot` is `LEFT_ROOF` less one under this. */
+export const ROOF_SPOTS_MOST = 8;
+/** Ticks she takes over the roof from its hatch to her spot, and back: getting up from a chair is in them. */
+export const ROOF_WALK_TICKS = 14;
 /** Where a row of `Place.roofSpots` has the roof's height. */
 const ROOF_HEIGHT = 4;
 /** The inner stairs take a second for each metre of the house. */
@@ -39,6 +44,11 @@ export function easelStairTicks(state: CityState, place: number): number {
   return studio !== true || posts === undefined ? 0 : Math.ceil((posts[3]! - FURNISHING.easel.height) * STAIR_TICKS_A_METRE);
 }
 
+/** `RESIDENT_INT.leftSpot` of `resident`, who is in at `place` and up on its roof at `tick`. */
+export function roofSpotLeft(state: CityState, resident: number, place: number, tick: number): number {
+  return LEFT_ROOF - roofSpotOf(state, resident, place, tick);
+}
+
 /** A stay on a roof as `readRoofStay` found it: her spot, the tick she comes out up there and the tick she goes in again. */
 export const ROOF_STAY = { spot: -1, upTick: 0, downTick: 0 };
 
@@ -50,7 +60,7 @@ export function readRoofStay(state: CityState, resident: number, place: number, 
   if (spot < 0) return false;
   const base = resident * RESIDENT_INT_STRIDE;
   const stairs = roofStairTicks(state, place);
-  const staysOn = state.ints[base + RESIDENT_INT.leftSpot] === LEFT_ROOF && state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place;
+  const staysOn = state.ints[base + RESIDENT_INT.leftSpot]! <= LEFT_ROOF && state.ints[base + RESIDENT_INT.pathCount] === 0 && state.ints[base + RESIDENT_INT.fromPlace] === place;
   let from = state.ints[base + RESIDENT_INT.arriveTick]! - (staysOn ? TICKS_PER_GAME_HOUR : 0);
   let until = state.ints[base + RESIDENT_INT.nextDecisionTick]!;
   if (entry.onRowhomeRoof !== true) {
@@ -84,6 +94,7 @@ function roofSpotOf(state: CityState, resident: number, place: number, tick: num
   const hour = hourOfDay(tick, state.startHour);
   const evening = hour >= EVENING.from && hour < EVENING.to;
   if (isOnAir(state, resident, tick)) return FIRST_CHAIR + bed;
+  if (rainsInHour(state, tick)) return -1;
   const sunny = hour >= SUNNY.from && hour < SUNNY.to;
   const share = evening ? EVENING : sunny ? SUNNY : OTHERWISE;
   const pick = residentPick(state.seed, place, STREAM.roof, tick - ticksIntoHour(tick, state.startHour) + TICKS_PER_GAME_HOUR, HUNDRED);

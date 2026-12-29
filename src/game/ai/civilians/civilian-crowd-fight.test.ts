@@ -183,11 +183,11 @@ describe("given someone on her way to a shop for a short stay who comes back for
 
 describe("given two people who come to blows, on the host's screen, on a guest's, and on a peer's who hears of it only at the end", () => {
   const cases = [
-    // mutation: sed -i 's/^  return intAt(state, resident, RESIDENT_INT.legPurpose) === PURPOSE.fight/  return false/' src/game/ai/civilians/civilian-plan.ts
+    // mutation: sed -i 's/^  if (purpose !== PURPOSE.fight \&\& !(tick/  if (!(tick/' src/game/ai/civilians/civilian-plan.ts
     { it: "when two talking at a door fight until the time is up, then nobody jumps", meeting: talkingAtADoor, ending: "time" },
-    // mutation: sed -i 's/^  if (since >= ASIDE_SECONDS) return;/  if (since < Infinity) return;/' src/game/ai/civilians/society-activity.ts
+    // mutation: sed -i 's/^  if (since >= takes) return;/  if (since < Infinity) return;/' src/game/ai/civilians/society-activity.ts
     { it: "when one of two at a door is knocked out, then nobody jumps", meeting: talkingAtADoor, ending: "knock-out" },
-    // mutation: sed -i 's/RESIDENT_INT.legPurpose) === PURPOSE.fight \&\& drawnAt/RESIDENT_INT.fightTick) !== NEVER_TICK \&\& drawnAt/' src/game/ai/civilians/civilian-plan.ts
+    // mutation: sed -i 's/^  if (purpose !== PURPOSE.fight \&\& !(tick/  if (intAt(state, resident, RESIDENT_INT.fightTick) === NEVER_TICK \&\& !(tick/' src/game/ai/civilians/civilian-plan.ts
     { it: "when the police take one of two at a door and let the other go, then nobody jumps", meeting: talkingAtADoor, ending: "arrest" },
     // mutation: sed -i 's/ += FOUGHT\[2\]! \*/ += 0 */' src/game/ai/civilians/civilian-leg.ts
     { it: "when two waiting at a kerb fight until the time is up, then nobody jumps", meeting: waitingAtAKerb, ending: "time" },

@@ -44,7 +44,7 @@ import { MEDICS } from "./engine-openworld-medics.ts";
 import * as THREE from "three";
 import { RAPIER, THING, thingCode, TetherSet, WORLD } from "../contact/tether.ts";
 import { RemoteCables } from "./openworld-cables.ts";
-import { type CrowdPoses, isSmall } from "../ai/civilians/crowd-poses.ts";
+import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import type { BodyMotion } from "../net/body-codec.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { DRAWN } from "./openworld-shared.ts";
@@ -340,7 +340,7 @@ function worstPoseGap(r: ReturnType<typeof room>): { gap: number; shown: number 
 function personAlone(crowd: CivilianCrowd, walks: boolean | null = null): number {
   const { count, shown, x, z, speed, activity } = crowd.poses;
   const out = Array.from({ length: count }, (_, resident) => resident).filter((resident) => shown[resident] === 1);
-  return out.find((resident) => !crowd.isAnimal(resident) && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && !isSmall(crowd.poses, resident))) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
+  return out.find((resident) => !crowd.isAnimal(resident) && (walks === null || (speed[resident]! > 0 === walks && activity[resident] === ACTIVITY.none && sizeOf(crowd.poses, resident) === 1)) && out.every((other) => other === resident || hypot2(x[other]! - x[resident]!, z[other]! - z[resident]!) > ALONE_M)) ?? -1;
 }
 
 describe("given a host and a guest in a room of the open world, each with the engine's crowd director as its crowd link", () => {

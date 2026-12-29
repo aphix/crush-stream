@@ -3,6 +3,7 @@ import type { SkyMode } from "../present/sky-dome.ts";
 import { SHADOW_LEVELS, type DrawDistance, type RenderScale, type ShadowQuality } from "../present/player-quality.ts";
 import type { SceneId } from "../scenes/scene-id.ts";
 import type { StackConfig } from "../scenes/stack-rig.ts";
+import type { WeatherChoice } from "../world/openworld/weather.ts";
 import type { LabPresetId } from "../scenes/lab.ts";
 import { crushStroke } from "../kernel/physics-core.js";
 import { RENDERER, type RendererKind } from "../kernel/renderer-kind.ts";
@@ -197,6 +198,8 @@ export type CrashHudState = {
   /** Night lighting (H) and wet asphalt (X). */
   night: boolean;
   wet: boolean;
+  /** The open world's weather: auto (the city's own, by its clock) or one held; a guest's is the room's. */
+  weather: WeatherChoice;
   /** The race's sky picture: auto (by FX tier: none on minimal and off), on or off. */
   sky: SkyMode;
   deformMode: "shape" | "lattice";
@@ -394,6 +397,7 @@ export const INITIAL_HUD: CrashHudState = {
   candyStrength: 1,
   night: false,
   wet: false,
+  weather: "auto",
   sky: "auto",
   deformMode: "shape",
   phase: "approach",

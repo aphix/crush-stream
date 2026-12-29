@@ -375,14 +375,14 @@ export class DummyMesh extends THREE.InstancedMesh<THREE.BufferGeometry, THREE.M
   }
 
   /** Point `p` (the mesh's frame) of slot `s`'s pose moved to where it is drawn, by the slot's size. */
-  drawnAt(s: number, p: THREE.Vector3): THREE.Vector3 {
+  private drawnAt(s: number, p: THREE.Vector3): THREE.Vector3 {
     const at = s * SIZED;
     if (this.sized[at] !== 1) p.multiplyScalar(this.sized[at]!).add(_o.fromArray(this.sized, at + 1));
     return p;
   }
 
-  /** Point `p` (the mesh's frame) of slot `s` as drawn moved back to where its pose has it: a blow or a cable on the drawn body meets the physical one there. */
-  posedAt(s: number, p: THREE.Vector3): THREE.Vector3 {
+  /** Point `p` (the mesh's frame) of slot `s` as drawn moved back to where its pose has it. */
+  private posedAt(s: number, p: THREE.Vector3): THREE.Vector3 {
     const at = s * SIZED;
     if (this.sized[at] !== 1) p.sub(_o.fromArray(this.sized, at + 1)).divideScalar(this.sized[at]!);
     return p;

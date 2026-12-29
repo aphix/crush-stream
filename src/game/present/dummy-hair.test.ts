@@ -4,7 +4,7 @@ import { VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { herSkins, VIEWS, viewOf, viewsApart } from "./dummy-hair-view.test-util.ts";
-import { EYES_AT, headAt, measureHead, RIM_AT } from "./dummy-head.ts";
+import { headAt, measureFace, measureHead, RIM_AT } from "./dummy-head.ts";
 import { loft, surfaceZ, type Lofted } from "./dummy-loft.ts";
 import { drawnRows, type Drawn } from "./dummy-pose.test-util.ts";
 import { BUILD, CAPPED, HEAD, ROLE, type Shell } from "./dummy-rig.ts";
@@ -52,8 +52,7 @@ describe("given the people's hair", () => {
   });
 
   it("when she stands, then her hair frames her face past her cheeks on both sides at eye height and ends on her shoulders", () => {
-    const head = measureHead(fits.woman);
-    const eyes = head.chin + EYES_AT * (head.top - head.chin);
+    const eyes = measureFace(fits.woman).eyes.own;
     const hair = hairOf(drawnRows(false, WOMAN).rows);
     const atEyes = hair.filter((row) => Math.abs(row.at.y - eyes) < EYE_BAND);
     expect(Math.max(...atEyes.map((row) => row.at.x)), `it reaches x = ${Math.max(...atEyes.map((row) => row.at.x)).toFixed(3)} m on her left`).toBeGreaterThanOrEqual(FRAME_X);

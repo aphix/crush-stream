@@ -1,3 +1,5 @@
+import { mulberry32 } from "../world/placements.ts";
+
 /**
  * The open world's day as a function of the game hour (0 to 24, the crowd's clock): how dark, how warm, whether the street lamps and the windows are lit, and how high the light stands.
  * Pure numbers; `WorldStage.setDayHour` lights the scene from them. The light's direction is moved only when it has drifted far enough to show (`sunNeedsHop`), the rest of the grade on every
@@ -21,6 +23,13 @@ const LAMPS_ON = { from: 0.35, to: 0.85 } as const;
 /** The sun is up between these hours; it stands highest at their middle. */
 const SUN_UP = { rise: 6, set: 18 } as const;
 
+/** The night's shares the disc in the sky turns from the sun into the moon between, as the light climbs from the evening's low sun to the moon's place. */
+const MOON_COMES = { from: 0.4, to: 0.7 } as const;
+/** A lunar month in the city's days. */
+const MOON_DAYS = 29;
+/** Where in its month (0 new, 0.5 full) a city's moon starts, by its seed: at least 86 % lit, so the first night is well lit. */
+const FIRST_MOON = { from: 0.38, to: 0.52 } as const;
+
 export type DayGrade = {
   /** 0 by day to 1 at the dead of night: the share of the night's darkening, sky and light. The stage scales it by its night depth. */
   night: number;
@@ -34,6 +43,17 @@ export type DayGrade = {
 
 export function makeDayGrade(): DayGrade {
   return { night: 0, warm: 0, lamps: 0, sunHeight: 0 };
+}
+
+/** How much of the disc is the moon's (0 the sun, 1 the moon) at a share `night` of the night. */
+export function moonShareAt(night: number): number {
+  return smooth(night, MOON_COMES.from, MOON_COMES.to);
+}
+
+/** Where in its month the moon of the city `seed` is (0 new, 0.25 waxing half, 0.5 full, 0.75 waning half) `days` city days after its first midnight. */
+export function moonTurnAt(seed: number, days: number): number {
+  const turn = FIRST_MOON.from + (FIRST_MOON.to - FIRST_MOON.from) * mulberry32(seed)() + days / MOON_DAYS;
+  return turn - Math.floor(turn);
 }
 
 /** The game hour wrapped into 0 to 24. */

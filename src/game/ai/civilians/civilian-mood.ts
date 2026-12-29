@@ -44,7 +44,7 @@ import { ageOf, isRunDown, type CityState } from "./civilian-state.ts";
 import { dogName } from "./dog-table.ts";
 import { findLogLine, signCause, signsSeen, signWords } from "./feed-signs.ts";
 import { isAway, offenceText } from "./society-custody.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isOutOfDoors } from "./society-venues.ts";
 import { isExpecting, isMourning } from "./society-family.ts";
 import { topNeed } from "./needs.ts";
 import { GROUP, groupOf } from "./society-groups.ts";
@@ -75,7 +75,7 @@ export function moodOf(state: CityState, resident: number, tick: number): number
   const place = intAt(state, resident, walking ? RESIDENT_INT.fromPlace : RESIDENT_INT.place);
   const code = intAt(state, resident, RESIDENT_INT.moodEvent);
   if (code !== EVENT_CODE.none && tick - intAt(state, resident, RESIDENT_INT.moodTick) < moodHold(code) && moodOfCode(code) !== -1) return moodOfCode(code);
-  const outside = walking || isOutdoorPurpose(intAt(state, resident, RESIDENT_INT.legPurpose));
+  const outside = walking || isOutOfDoors(state, resident);
   if (outside && state.fear[state.index.doorNode[place]!]! * traitOf(state, resident, TRAIT.neuroticism) >= AFRAID_FEAR) return MOOD.afraid;
   workOutNeeds(state, resident, tick, needsNow);
   if (stressOf(state, resident, tick, needsNow) >= STRESS_SHOWS) return traitOf(state, resident, TRAIT.aggression) > traitOf(state, resident, TRAIT.neuroticism) ? MOOD.annoyed : MOOD.worried;

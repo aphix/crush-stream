@@ -51,9 +51,9 @@ class Link {
   readonly sides = [new Side(), new Side()] as const;
 }
 
-/** The distance (m) from `p`, a point in a box's own frame, to the box of half extents `h`. */
-function boxGap(p: THREE.Vector3, h: readonly [number, number, number]): number {
-  return hypot3(Math.max(Math.abs(p.x) - h[0], 0), Math.max(Math.abs(p.y) - h[1], 0), Math.max(Math.abs(p.z) - h[2], 0));
+/** The distance (m) from `p`, a point in a box's own frame, to the box of half extents `size` times `h`. */
+function boxGap(p: THREE.Vector3, h: readonly [number, number, number], size: number): number {
+  return hypot3(Math.max(Math.abs(p.x) - h[0] * size, 0), Math.max(Math.abs(p.y) - h[1] * size, 0), Math.max(Math.abs(p.z) - h[2] * size, 0));
 }
 
 /** `at` (world) in `body`'s own frame into `out`. */
@@ -283,14 +283,17 @@ export class Ropes {
     if (doll === undefined || !doll.live) return false;
     let nearest = Infinity;
     for (let k = 0; k < PARTS.length; k++) {
-      const gap = boxGap(inFrame(doll.bodies[k]!, at, _local), PARTS[k]!.h);
+      const gap = boxGap(inFrame(doll.bodies[k]!, at, _local), PARTS[k]!.h, doll.size);
       if (gap >= nearest) continue;
       nearest = gap;
       side.body = doll.bodies[k]!;
       side.local.copy(_local);
     }
-    const half = PARTS[doll.bodies.indexOf(side.body!)]!.h;
-    side.local.set(THREE.MathUtils.clamp(side.local.x, -half[0], half[0]), THREE.MathUtils.clamp(side.local.y, -half[1], half[1]), THREE.MathUtils.clamp(side.local.z, -half[2], half[2]));
+    const { h } = PARTS[doll.bodies.indexOf(side.body!)]!;
+    const x = h[0] * doll.size;
+    const y = h[1] * doll.size;
+    const z = h[2] * doll.size;
+    side.local.set(THREE.MathUtils.clamp(side.local.x, -x, x), THREE.MathUtils.clamp(side.local.y, -y, y), THREE.MathUtils.clamp(side.local.z, -z, z));
     doll.ropes++;
     return true;
   }

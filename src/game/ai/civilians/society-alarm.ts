@@ -39,7 +39,7 @@ import { nearestPlaceTo } from "./civilian-map-index.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { CUE, startAct } from "./society-cues.ts";
 import { fleeHome, holdWalk, isDwelling, isFreePerson, isInFight, walkFromHere } from "./society-reactions.ts";
-import { isOutdoorPurpose } from "./society-venues.ts";
+import { isOutOfDoors, openAirSpot } from "./society-venues.ts";
 
 /** What a resident can see a hazard from: nowhere (indoors, hurt, held, a named resident, in a car), the street they are walking (their spot is in `state.pose`), or the door they stand out at. */
 const SEES = { nothing: 0, walking: 1, standing: 2 } as const;
@@ -49,10 +49,11 @@ function seeingFrom(state: CityState, resident: number, tick: number): number {
   if (!isFreePerson(state, resident) || isInFight(state, resident, tick)) return SEES.nothing;
   const base = resident * RESIDENT_INT_STRIDE;
   if (isDwelling(state, resident, tick)) {
-    if (!isOutdoorPurpose(state.ints[base + RESIDENT_INT.legPurpose]!)) return SEES.nothing;
+    if (!isOutOfDoors(state, resident)) return SEES.nothing;
     const door = state.map.places[state.ints[base + RESIDENT_INT.place]!]!;
     state.pose.x = door.doorX;
     state.pose.z = door.doorZ;
+    openAirSpot(state, resident, state.pose);
     return SEES.standing;
   }
   return legPose(state, resident, tick / DECISION_HZ, state.pose) ? SEES.walking : SEES.nothing;

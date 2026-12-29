@@ -99,6 +99,11 @@ function stopShort(reach: number, length: number): number {
   return reach >= length ? length : Math.max(0, reach - SKIN);
 }
 
+/** With his head too near a wall for the ball, it starts this far (m) from it at a time, up to as many times, toward the eye first, then to either side, then ahead: (along, across) of the camera's way. */
+const START_STEP = 0.1;
+const START_STEPS = 4;
+const START_WAYS = [1, 0, 0, 1, 0, -1, -1, 0] as const;
+
 /** `now` toward `want`: at once when nearer (a solid came in), eased out over `LET_GO_TIME` otherwise; `want` alone with no `now` yet (NaN). */
 function letGo(now: number, want: number, dt: number): number {
   if (!(now < Infinity) || want <= now) return want;
@@ -123,6 +128,8 @@ export class WalkerView {
   private boom = NaN;
   private readonly eyeY = new Damped();
   private eyeSeeded = false;
+  /** Where the ball sets out from (x, z). */
+  private readonly from = new Float64Array(2);
 
   /** The next view starts where it stands, eased from nothing. */
   reset(): void {
@@ -132,7 +139,7 @@ export class WalkerView {
 
   /**
    * Behind him on `length` m of boom from the pivot (`fx`, `fy`, `fz`) moved `across` m to the camera's right, his torso drawn at (`tx`, `ty`, `tz`):
-   * the ball goes from his head (inside him, so clear) to the pivot, out to the side, then back along the boom, and the eye stands where it stops.
+   * the ball goes from his head (or the nearest free spot, `setsOut`) to the pivot, out to the side, then back along the boom, and the eye stands where it stops.
    */
   shoulder(tx: number, ty: number, tz: number, fx: number, fy: number, fz: number, yaw: number, pitch: number, length: number, across: number, sweep: Sweep, dt: number): void {
     this.eyeSeeded = false;
@@ -140,9 +147,13 @@ export class WalkerView {
     const c = detCos(yaw);
     const cp = detCos(pitch);
     const sp = detSin(pitch);
-    const hx = tx;
     const hy = ty + HEAD_OVER_TORSO;
-    const hz = tz;
+    this.from[0] = tx;
+    this.from[1] = tz;
+    // Touching at its start the ball goes nowhere, whichever way.
+    if (sweep(tx, hy, tz, 0, 1, 0, SKIN) === 0) this.setsOut(tx, hy, tz, s, c, sweep);
+    const hx = this.from[0]!;
+    const hz = this.from[1]!;
     const gx = fx - hx;
     const gy = fy - hy;
     const gz = fz - hz;
@@ -167,8 +178,25 @@ export class WalkerView {
     this.ahead[0] = -bx;
     this.ahead[1] = -sp;
     this.ahead[2] = -bz;
-    this.headGap = hypot3(this.eye[0] - hx, this.eye[1] - hy, this.eye[2] - hz);
+    this.headGap = hypot3(this.eye[0] - tx, this.eye[1] - hy, this.eye[2] - tz);
     this.inHead = this.headGap < HEAD_HIDE;
+  }
+
+  /** `from` = the nearest spot about his head (`hx`, `hy`, `hz`) where the ball is free, on his side of whatever is there; his head itself where there is none. The camera is toward (`s`, `c`). */
+  private setsOut(hx: number, hy: number, hz: number, s: number, c: number, sweep: Sweep): void {
+    for (let step = 1; step <= START_STEPS; step++) {
+      const far = step * START_STEP;
+      for (let way = 0; way < START_WAYS.length; way += 2) {
+        const dx = s * START_WAYS[way]! + c * START_WAYS[way + 1]!;
+        const dz = c * START_WAYS[way]! - s * START_WAYS[way + 1]!;
+        const back = sweep(hx + dx * far, hy, hz + dz * far, -dx, 0, -dz, far);
+        // Going back it is stopped with his head in it, or a wall stands between the two.
+        if (back === 0 || far - back >= CAMERA_RADIUS) continue;
+        this.from[0] = hx + dx * far;
+        this.from[1] = hz + dz * far;
+        return;
+      }
+    }
   }
 
   /** Through his eyes, his torso drawn at (`tx`, `ty`, `tz`): at his head's height, eased, and a little ahead of its centre unless a wall is nearer. */
