@@ -5,7 +5,6 @@ import { BODY_KIND, CABLE_END, CABLE_NO_OWNER, type BodyFrame, type BodyMotion }
 import { TetherArt } from "../present/tether-art.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { activeGround } from "../world/ground.ts";
-import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OpenWorldBodies } from "./openworld-bodies.ts";
 import { DRAWN, type OpenWorldShared } from "./openworld-shared.ts";
 import { idOf, kindOf, personOf } from "./people-index.ts";
@@ -102,7 +101,7 @@ export class RemoteCables {
       return true;
     }
     if (shared.drawnAt(personOf(kind, id, capacity), _spot) === DRAWN.none) return false;
-    this.set.setEnd(slot, end, WORLD, _spot.x, activeGround().heightAt(_spot.x, _spot.z, 0.5) + TORSO_ABOVE_FEET * shared.sizeOf(kind, id), _spot.z);
+    this.set.setEnd(slot, end, WORLD, _spot.x, activeGround().heightAt(_spot.x, _spot.z, 0.5) + shared.torsoOver(kind, id), _spot.z);
     return true;
   }
 

@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
-import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, DOWNED_LIFE_SECONDS, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
+import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constants.ts";
 import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
-import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
-import { ANIMAL_SHAPES, animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
+import { ANIMAL_SHAPES } from "./animal-shapes.ts";
+import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { FAR_DRAW, FEET_Y, SIGHT_RADIUS } from "./civilian-art-constants.ts";
 import type { CrowdSight } from "./civilian-art.ts";
 import { LeashArt } from "./leash-art.ts";
@@ -28,8 +29,20 @@ const TAIL_SWING: Readonly<Record<number, number>> = { [SPECIES.cat]: 0.35, [SPE
 const TAIL_HZ: Readonly<Record<number, number>> = { [SPECIES.cat]: 1, [SPECIES.dog]: 3 };
 /** Figures per species at once: a city of 300 has some thirty dogs, most of them indoors. */
 const ANIMAL_SLOTS = 24;
-/** Animals run down at once, lying where they were struck. */
-const DOWNED_SLOTS = 4;
+/** Bodies of animals down or in the air at once, beside them. */
+const DOWNED_SLOTS = 8;
+/** A body's parts (`Rig`) at the paws' ends (front left, front right, hind left, hind right), and how far (m) under that part's middle its leg ends: a front leg's lower half has a quarter of the leg under it. */
+const LEG_ENDS = [3, 5, 10, 11] as const;
+const HEAD = 1;
+const _trunk = new THREE.Vector3();
+const _end = new THREE.Vector3();
+const _turn = new THREE.Quaternion();
+const _back = new THREE.Quaternion();
+const _partTurn = new THREE.Quaternion();
+const _origin = new THREE.Vector3();
+const _placed = new THREE.Matrix4();
+const _trunkDown = new THREE.Vector3();
+const ONE = new THREE.Vector3(1, 1, 1);
 /** The instance `write` places next: x, y, z, yaw, stride phase, gait, sit, lie, speed (m/s). Scratch the call reads, so no double is boxed to cross it (eight arguments boxed about 3 KB a frame for 32 animals). */
 const PLACE = new Float64Array(9);
 const AT = { x: 0, y: 1, z: 2, yaw: 3, phase: 4, gait: 5, sit: 6, lie: 7, speed: 8 } as const;
@@ -109,7 +122,7 @@ type Kind = { species: number; figures: AnimalFigures; coats: Float32Array; coat
 
 /**
  * The open world's cats and dogs (the crowd's residents of another species, `CrowdPoses`): one instanced draw per species, every shown animal within `FAR_DRAW` that the sight field has seen within
- * `HIDE_GRACE`, standing at the crowd's spot, its legs swung by its stride, sitting and then lying down while still; one run down lies on its side where it was struck. Allocates nothing a frame.
+ * `HIDE_GRACE`, standing at the crowd's spot, its legs swung by its stride, sitting and then lying down while still; one that is down or flung is drawn as its body in the dummies' world is (`bodies`). Allocates nothing a frame.
  */
 export class AnimalArt {
   readonly group = new THREE.Group();
@@ -118,11 +131,8 @@ export class AnimalArt {
   private readonly unseenSeconds: Float32Array;
   private readonly sit: Float32Array;
   private readonly lie: Float32Array;
-  private readonly downedLook = new Uint32Array(DOWNED_SLOTS);
-  private readonly downedX = new Float32Array(DOWNED_SLOTS);
-  private readonly downedZ = new Float32Array(DOWNED_SLOTS);
-  private readonly downedYaw = new Float32Array(DOWNED_SLOTS);
-  private readonly downedUntil = new Float64Array(DOWNED_SLOTS);
+  /** The bodies of the dummies' world: an animal that is down or flung is drawn as its body there lies; null: none. */
+  bodies: (() => DummyMesh) | null = null;
   /** Per resident, until when (this drawing's clock) a hand is on it, whose spot, and whether it likes it; its head's turn (rad) and its tail's share of the full swing as drawn. */
   private readonly petUntil: Float64Array;
   private readonly petX: Float32Array;
@@ -133,7 +143,7 @@ export class AnimalArt {
   private readonly noseDown: Float32Array;
   /** The rows being drawn that sniff at something (1), none among the residents. */
   private sniffs: Uint8Array | null = null;
-  private downedNext = 0;
+  private drawnByBody: Uint8Array | null = null;
   private clock = 0;
   /** How many of the per-animal rows are residents'; the dogs' come after them. */
   private readonly residents: number;
@@ -188,23 +198,11 @@ export class AnimalArt {
     this.petLiked = new Uint8Array(capacity);
     this.headTurn = new Float32Array(capacity);
     this.tailShare = new Float32Array(capacity);
-    this.downedUntil.fill(-Infinity);
   }
 
   /** The figures of species `species` (`SPECIES.cat` or `dog`). */
   figuresOf(species: number): AnimalFigures {
     return this.kinds[species === SPECIES.cat ? 0 : 1]!.figures;
-  }
-
-  /** Animal `strike.guard` (look word `look`) was run down: it lies on its side where it was struck, facing the way it was thrown, for `DOWNED_LIFE_SECONDS`. */
-  knocked(strike: Pick<FigureStrike, "x" | "z" | "vx" | "vz">, look: number): void {
-    const slot = this.downedNext;
-    this.downedNext = (slot + 1) % DOWNED_SLOTS;
-    this.downedLook[slot] = look;
-    this.downedX[slot] = strike.x;
-    this.downedZ[slot] = strike.z;
-    this.downedYaw[slot] = Math.atan2(strike.vx, strike.vz);
-    this.downedUntil[slot] = this.clock + DOWNED_LIFE_SECONDS;
   }
 
   /** Somebody at (x, z) pets animal `resident` for `seconds` (0: lets it be): it sits up; `liked`: it looks at them and its tail goes, else it turns its head away. */
@@ -215,8 +213,8 @@ export class AnimalArt {
     this.petLiked[resident] = liked ? 1 : 0;
   }
 
-  /** A frame: the animals of `poses` and the `dogs` drawn as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last. */
-  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: DogPlacing | null = null): void {
+  /** A frame: the animals of `poses` and the `dogs` drawn as seen from (`eyeX`, `eyeZ`) by the players `sight` stands for, `wallDt` s after the last; whoever `drawn` marks (the residents, then the dogs) is drawn as her body. */
+  update(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight, wallDt: number, dogs: DogPlacing | null = null, drawn: Uint8Array | null = null): void {
     this.eyeX = eyeX;
     this.eyeZ = eyeZ;
     this.clock += wallDt;
@@ -230,6 +228,7 @@ export class AnimalArt {
     for (let at = 0; at < this.kinds.length; at++) this.kinds[at]!.drawn = 0;
     sight.probe.radius = SIGHT_RADIUS;
     this.sniffs = null;
+    this.drawnByBody = drawn;
     this.drawRows(poses, 0, Math.min(poses.count, this.residents), sight);
     if (dogs !== null) {
       this.sniffs = dogs.sniffs;
@@ -237,7 +236,7 @@ export class AnimalArt {
       this.placeNecks(Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents));
       this.leashes.update(poses, dogs, wallDt);
     }
-    this.drawDowned();
+    this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
   }
 
@@ -260,7 +259,7 @@ export class AnimalArt {
       const species = poses.look[row]! >>> LOOK.speciesShift;
       const dx = poses.x[row]! - this.eyeX;
       const dz = poses.z[row]! - this.eyeZ;
-      if (poses.shown[row] === 0 || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
+      if (poses.shown[row] === 0 || (this.drawnByBody !== null && this.drawnByBody[resident] === 1) || (species !== SPECIES.cat && species !== SPECIES.dog) || dx * dx + dz * dz > FAR_DRAW_SQUARED) {
         this.unseenSeconds[resident] = HIDE_GRACE;
         this.bodyState.fill(NaN, resident * LIFT_FLOATS, (resident + 1) * LIFT_FLOATS);
         this.lookLeft[resident] = 0;
@@ -288,7 +287,7 @@ export class AnimalArt {
       PLACE[AT.sit] = this.sit[resident]!;
       PLACE[AT.lie] = this.lie[resident]!;
       this.drawStance(shape, resident);
-      this.write(kind, (poses.look[row]! & LOOK.hashMask) % kind.coatCount, false);
+      this.write(kind, (poses.look[row]! & LOOK.hashMask) % kind.coatCount, null);
     }
   }
 
@@ -333,62 +332,56 @@ export class AnimalArt {
     const petted = this.clock < this.petUntil[resident]!;
     const ease = petted ? this.ease * (2 - this.ease) : this.ease;
     const still = poses.speed[row]! < ANIMAL_STILL_SPEED && (this.sniffs === null || this.sniffs[row] === 0);
-    const lying = still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!;
+    const lying = poses.lying[row] === 1 || (still && !petted && poses.activityClock[row]! >= LIE_AFTER_SECONDS[species]!);
     this.sit[resident] = this.sit[resident]! + ((still && !lying ? 1 : 0) - this.sit[resident]!) * ease;
     this.lie[resident] = this.lie[resident]! + ((lying ? 1 : 0) - this.lie[resident]!) * ease;
   }
 
-  /** The run-down animals still lying, after this frame's living ones. */
-  private drawDowned(): void {
-    for (let slot = 0; slot < DOWNED_SLOTS; slot++) {
-      if (!(this.clock < this.downedUntil[slot]!)) continue;
-      const look = this.downedLook[slot]!;
-      const species = look >>> LOOK.speciesShift;
-      const kind = this.kindOf(species);
-      PLACE[AT.x] = this.downedX[slot]!;
-      PLACE[AT.z] = this.downedZ[slot]!;
-      PLACE[AT.yaw] = this.downedYaw[slot]!;
-      SPOT[AT_X] = PLACE[AT.x]!;
-      SPOT[AT_Z] = PLACE[AT.z]!;
-      this.groundUnder(PAW_RISER_EASE);
-      PLACE[AT.y] = FEET_Y + SPOT[AT_ANSWER]! + ANIMAL_SHAPES[species]!.bodyHalfWidth;
-      PAWS.fill(0);
-      LIFT.fill(0);
-      STANCED.fill(0);
-      for (let paw = 0; paw < GROUND_FLOATS; paw++) STANCED[STANCE.stretch + paw] = 1;
-      PLACE[AT.phase] = 0;
-      PLACE[AT.gait] = 0;
-      PLACE[AT.sit] = 0;
-      PLACE[AT.lie] = 1;
-      TURNS.fill(0);
-      this.write(kind, (look & LOOK.hashMask) % kind.coatCount, true);
+  /** The animals whose bodies are down or in the air, after this frame's others: the figure is held by its trunk, each leg points from its hip to where the body's ends, and the head is turned as the body's is. */
+  private drawBodies(): void {
+    if (this.bodies === null) return;
+    const bodies = this.bodies();
+    PAWS.fill(0);
+    PLACE.fill(0);
+    // Lying takes the paws off the ground; the drop and the folds it brings are taken back out below.
+    PLACE[AT.lie] = 1;
+    LIFT[0] = 0;
+    for (let slot = 0; slot < bodies.count; slot++) {
+      const look = bodies.animalIn(slot);
+      const kind = this.kindOf(look >>> LOOK.speciesShift);
+      if (look === 0 || kind.drawn >= ANIMAL_SLOTS + DOWNED_SLOTS) continue;
+      const shape = ANIMAL_SHAPES[kind.species]!;
+      LIFT[1] = shape.leg - shape.legHalf;
+      bodies.partPose(slot, 0, _trunk, _turn);
+      _back.copy(_turn).conjugate();
+      _origin.set(0, -shape.leg - shape.bodyHalfHeight, 0).applyQuaternion(_turn).add(_trunk);
+      for (let leg = 0; leg < GROUND_FLOATS; leg++) {
+        const isFront = leg < 2;
+        bodies.partPose(slot, LEG_ENDS[leg]!, _end, _partTurn);
+        if (isFront) _end.add(_trunkDown.set(0, -shape.leg / 4, 0).applyQuaternion(_partTurn));
+        _end.sub(_trunk).applyQuaternion(_back);
+        const down = _end.y + shape.bodyHalfHeight;
+        const ahead = _end.z - (isFront ? shape.legZ : -shape.legZ);
+        STANCED[STANCE.angle + leg] = Math.atan2(-ahead, -down) - (isFront ? LIE_FRONT_FOLD : LIE_HIND_FOLD);
+        STANCED[STANCE.stretch + leg] = Math.max(STRETCH_LEAST, Math.min(1, Math.sqrt(down * down + ahead * ahead) / (isFront ? shape.leg : shape.leg - PAW_HEIGHT / 2)));
+      }
+      bodies.partPose(slot, HEAD, _end, _partTurn);
+      _end.set(0, 0, 1).applyQuaternion(_partTurn).applyQuaternion(_back);
+      TURNS[0] = Math.atan2(_end.x, _end.z);
+      TURNS[1] = 0;
+      TURNS[2] = Math.atan2(-_end.y, Math.sqrt(_end.x * _end.x + _end.z * _end.z));
+      this.write(kind, (look & LOOK.hashMask) % kind.coatCount, _turn);
     }
   }
 
-  /** The next instance of `kind` at `PLACE`'s (x, y, z) facing its yaw (on its side when `fallen`), in coat number `coatAt` (the caller reads it from the look word: a cat's or dog's word has its species bits set, past a small integer, so passing it boxed a number a call), in its pose. */
-  private write(kind: Kind, coatAt: number, fallen: boolean): void {
+  /** The next instance of `kind` at `PLACE`'s (x, y, z) facing its yaw (or, `tumbled`, at `_origin` with that turn), in coat number `coatAt` (the caller reads it from the look word: a cat's or dog's word has its species bits set, past a small integer, so passing it boxed a number a call), in its pose. */
+  private write(kind: Kind, coatAt: number, tumbled: THREE.Quaternion | null): void {
     const instance = kind.drawn++;
     const { matrices, poses, coats, accents } = kind.figures;
     const m = instance * MATRIX_FLOATS;
-    const cos = Math.cos(PLACE[AT.yaw]!);
-    const sin = Math.sin(PLACE[AT.yaw]!);
-    // Standing: a turn by `yaw` about y. Fallen: then rolled a quarter onto its side (its x axis is the world's up).
-    matrices[m] = fallen ? 0 : cos;
-    matrices[m + 1] = fallen ? 1 : 0;
-    matrices[m + 2] = fallen ? 0 : -sin;
-    matrices[m + 3] = 0;
-    matrices[m + 4] = fallen ? -cos : 0;
-    matrices[m + 5] = fallen ? 0 : 1;
-    matrices[m + 6] = fallen ? sin : 0;
-    matrices[m + 7] = 0;
-    matrices[m + 8] = sin;
-    matrices[m + 9] = 0;
-    matrices[m + 10] = cos;
-    matrices[m + 11] = 0;
-    matrices[m + 12] = PLACE[AT.x]!;
-    matrices[m + 13] = PLACE[AT.y]!;
-    matrices[m + 14] = PLACE[AT.z]!;
-    matrices[m + 15] = 1;
+    if (tumbled !== null) _placed.compose(_origin, tumbled, ONE);
+    else _placed.makeRotationY(PLACE[AT.yaw]!).setPosition(PLACE[AT.x]!, PLACE[AT.y]!, PLACE[AT.z]!);
+    for (let at = 0; at < MATRIX_FLOATS; at++) matrices[m + at] = _placed.elements[at]!;
     const p = instance * INSTANCE_FLOATS;
     poses[p] = PLACE[AT.phase]!;
     poses[p + 1] = PLACE[AT.gait]!;

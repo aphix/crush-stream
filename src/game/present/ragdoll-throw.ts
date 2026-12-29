@@ -15,6 +15,7 @@ import { NO_RELEASE_SCALE, type ReleaseScale } from "./ragdoll-boxes.ts";
 import type { Shape } from "@dimforge/rapier3d-simd";
 import { BASE_SLOTS, SIGHT_GROUPS, SLOTS, thrownGroups } from "./ragdoll-config.ts";
 import { ARM, blendPose, MASS, PARTS, resize, SHOULDER_Y } from "./ragdoll-body.ts";
+import { rigOfLook, torsoOver } from "./ragdoll-rigs.ts";
 import { HEAD } from "./dummy-rig.ts";
 import { strikeAt } from "./ragdoll-hit.ts";
 import type { Solid } from "./ragdoll-solids.ts";
@@ -49,6 +50,8 @@ const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const BODY_TOUCH = 0.6;
 /** A body is not judged again for this long (s) after a meeting that knocked someone. */
 const BODY_AGAIN = 0.5;
+/** Nobody, however small, is felled by somebody who walks into them: what two grown-ups need (m/s, `knocksDown`). */
+const MEET_LEAST = 2;
 const _leant = new THREE.Vector2();
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
@@ -158,7 +161,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   protected launchRemote(t: Throw, cars: readonly DeformableCar[], dressed: DriverLook | null = null): void {
     const { look, spray } = this.dressingOf(t, dressed);
     const purse = look.woman && !t.cop && !isUnderAge(look);
-    const id = this.remote!.throwDummy(t, statureOf(look), purse, this.lookSeed, cars);
+    const id = this.remote!.throwDummy(t, statureOf(look), purse, this.lookSeed, cars, look.species);
     this.dressing.set(id, { cop: t.cop, look, spray, purse, car: t.car, seed: this.lookSeed });
     this.ride.exit(t.car, hypot2(t.v.x, t.v.z), t.p);
     if (this.sandbox && t.car >= 0) this.onThrow(t.car);
@@ -174,7 +177,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.cars = cars;
     const dress = look ? { cop: false, look } : s.guard >= 0 ? guardDress(s.guard) : { cop: false, look: VIP_LOOK };
     const t = this.figure;
-    t.p.set(s.x, s.y + PARTS[0]!.c[1] * statureOf(dress.look), s.z);
+    t.p.set(s.x, s.y + torsoOver(dress.look), s.z);
     t.q.setFromAxisAngle(Y, detAtan2(s.faceX, s.faceZ));
     t.v.set(s.vx, s.vy, s.vz);
     t.w.set(s.wx, s.wy, s.wz);
@@ -219,7 +222,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (!this.R || !this.world) return -1;
     if (this.mode === "remote") this.takeOver();
     this.mode = "inline";
-    _p.set(at.x, at.y + PARTS[0].c[1] * statureOf(dress.look), at.z);
+    _p.set(at.x, at.y + torsoOver(dress.look), at.z);
     _q.setFromAxisAngle(Y, yaw);
     const placed = this.place(_p, _q, v, NO_MOTION, Infinity, slot, dress);
     if (placed < 0) return placed;
@@ -244,14 +247,14 @@ export abstract class RagdollThrower extends RagdollStepper {
   strikeWalker(slot: number, point: THREE.Vector3, direction: THREE.Vector3, speed: number): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
-    this.walkers[slot]!.struck(strikeAt(d.bodies, point, direction, speed) === HEAD);
+    this.walkers[slot]!.struck(strikeAt(d.bodies, point, direction, speed, d.rig) === HEAD);
   }
 
   /** A blow that does not fell by itself: the part at `point` is struck as `strikeWalker` strikes it, and the walker keeps his feet. */
   blowWalker(slot: number, point: THREE.Vector3, direction: THREE.Vector3, speed: number): void {
     const d = this.dolls[slot];
     if (!d?.live) return;
-    strikeAt(d.bodies, point, direction, speed);
+    strikeAt(d.bodies, point, direction, speed, d.rig);
   }
 
   /** The walker in `slot` staggers to at most `share` of his strength (`Walker.stagger`). */
@@ -262,7 +265,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   private meetClock = 0;
   private readonly metAt = new Float64Array(SLOTS).fill(-Infinity);
 
-  /** Bodies that meet are judged by the one knock law: closing at 2 m/s or more between two of a size (`knocksDown` for the runner's mass and theirs), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
+  /** Bodies that meet are judged by the one knock law: closing at `MEET_LEAST` or more, and hard enough for the one's mass and the other's (`knocksDown`), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
   protected override meetWalkers(dt: number): void {
     this.meetClock += dt;
     const dolls = this.dolls;
@@ -295,7 +298,7 @@ export abstract class RagdollThrower extends RagdollStepper {
         // The slower of the two toward the other is the one run into (a tie: the higher slot).
         const struck = towardB < towardA ? a : b;
         const runner = struck === a ? b : a;
-        if (!knocksDown(FIGURE_KG * weightShare(dolls[runner]!.size), closing, dolls[struck]!.size)) continue;
+        if (closing < MEET_LEAST || !knocksDown(FIGURE_KG * weightShare(dolls[runner]!.size), closing, dolls[struck]!.size)) continue;
         this.metAt[a] = this.meetClock;
         this.metAt[b] = this.meetClock;
         const sign = struck === b ? 1 : -1;
@@ -605,9 +608,10 @@ export abstract class RagdollThrower extends RagdollStepper {
     return this.dolls[slot]?.live === true;
   }
 
-  /** How big slot `slot`'s dummy is to a grown-up (`Doll.size`). */
-  dollSize(slot: number): number {
-    return this.dolls[slot]?.size ?? 1;
+  /** How high (m) the torso of slot `slot`'s dummy is over its feet when it stands. */
+  dollTorsoOver(slot: number): number {
+    const doll = this.dolls[slot];
+    return doll === undefined ? PARTS[0].c[1] : doll.rig.parts[0]!.c[1] * doll.size;
   }
 
   /** Slot `slot`'s dummy is a cable's end. */
@@ -736,7 +740,9 @@ export abstract class RagdollThrower extends RagdollStepper {
     if (dressing === undefined) return;
     this.dressing.delete(id);
     const doll = this.dolls[slot];
-    if (doll !== undefined && doll.size !== statureOf(dressing.look)) resize(doll, statureOf(dressing.look));
+    const size = statureOf(dressing.look);
+    const rig = rigOfLook(dressing.look);
+    if (doll !== undefined && (doll.size !== size || doll.rig !== rig)) resize(doll, size, rig);
     this.mesh.dress(slot, dressing.cop, dressing.look);
     this.mesh.spray(slot, dressing.spray);
     if (dressing.purse) this.purses?.paint(slot, dressing.car, dressing.seed);

@@ -1,4 +1,5 @@
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
+import { SIZE_OF_SPECIES } from "../ai/civilians/crowd-poses.ts";
 import { mulberry32 } from "../world/placements.ts";
 import type { PersonPick } from "../match/look-data.ts";
 import { FACE } from "./dummy-faces.ts";
@@ -30,10 +31,13 @@ export type DriverLook = {
   marks?: number;
   /** Her age in whole years, which her size follows (`statureOf`; by default a grown-up's), and with the marks whether she has the plain body and clothes of whoever is under age (`isUnderAge`). */
   age?: number;
+  /** Not a person's: a cat's or a dog's (`SPECIES`), whose look word `who` has its coat; the rest says nothing then. */
+  species?: number;
 };
 
-/** How tall whoever wears `look` is to a grown-up: the one answer for a figure of the crowd, a body near a player, a ragdoll and somebody in a car seat. */
+/** How big whoever wears `look` is to a grown-up: the one answer for a figure of the crowd, a body near a player, a ragdoll and somebody in a car seat. */
 export function statureOf(look: DriverLook): number {
+  if (look.species) return SIZE_OF_SPECIES[look.species]!;
   return look.age === undefined ? 1 : STATURE_OF_AGE[look.age]!;
 }
 

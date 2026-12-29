@@ -509,13 +509,13 @@ export class LooseProxies {
     // Its middle already in him (stepped in whole): along its way.
     if (near.isInside || _n.lengthSq() < 1e-8) _n.set(this.vel[3 * s]!, this.vel[3 * s + 1]!, this.vel[3 * s + 2]!);
     _n.normalize();
-    const landed = doll.bodies[partAt(doll.bodies, _point)]!;
+    const landed = doll.bodies[partAt(doll.bodies, _point, doll.rig)]!;
     const v = landed.linvel();
     const closing = (this.vel[3 * s]! - v.x) * _n.x + (this.vel[3 * s + 1]! - v.y) * _n.y + (this.vel[3 * s + 2]! - v.z) * _n.z;
     if (closing <= 0) return;
     const momentum = this.kg[s]! * closing;
     // Shared as a grown-up's part would take it: a small child's arm of 200 g would leave at hundreds of m/s.
-    const part = strikeAt(doll.bodies, _point, _n, (momentum * weightShare(doll.size)) / landed.mass());
+    const part = strikeAt(doll.bodies, _point, _n, (momentum * weightShare(doll.size)) / landed.mass(), doll.rig);
     if (doll.driven && knocksDown(this.kg[s]!, this.vel[3 * s]! * _n.x + this.vel[3 * s + 1]! * _n.y + this.vel[3 * s + 2]! * _n.z, doll.size)) this.knock(k, part === HEAD);
   }
 }

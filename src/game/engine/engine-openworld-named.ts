@@ -107,8 +107,8 @@ export class NamedThings {
     _spot.speed = 0;
     const drawn = this.world.shared();
     if (drawn !== null && drawn.drawnAt(person, _spot) !== DRAWN.none) return true;
-    const kind = kindOf(person, table.count);
-    const id = idOf(person, table.count);
+    const kind = kindOf(person, table.bodies);
+    const id = idOf(person, table.bodies);
     if (kind === BODY_KIND.player) return this.playerAt(id);
     const rows = kind === BODY_KIND.civilian ? table : kind === BODY_KIND.cop ? this.world.cops() : this.world.medics();
     if (rows === null || rows.shown[id] === 0) return false;
@@ -139,14 +139,14 @@ export class NamedThings {
   private namePerson(person: number, x: number, y: number, z: number, out: Named): void {
     const table = this.world.crowd();
     if (table === null || person < 0 || !this.personAt(person)) return;
-    const kind = kindOf(person, table.count);
+    const kind = kindOf(person, table.bodies);
     const named = kind === BODY_KIND.civilian ? NAMED.civilian : kind === BODY_KIND.player ? NAMED.player : NAMED.cop;
     const dx = x - _spot.x;
     const dy = y - activeGround().heightAt(_spot.x, _spot.z);
     const dz = z - _spot.z;
     if (!namedFits(named, dx, dy, dz)) return;
     out.kind = named;
-    out.id = named === NAMED.cop ? person - personOf(BODY_KIND.cop, 0, table.count) : idOf(person, table.count);
+    out.id = named === NAMED.cop ? person - personOf(BODY_KIND.cop, 0, table.bodies) : idOf(person, table.bodies);
     out.x = dx;
     out.y = dy;
     out.z = dz;
@@ -163,7 +163,7 @@ export class NamedThings {
     } else if (world.person.along === nearest) {
       this.namePerson(world.person.index, ray.eyeX + ray.dirX * nearest, ray.eyeY + ray.dirY * nearest, ray.eyeZ + ray.dirZ * nearest, out);
     } else if (world.cop.along === nearest) {
-      this.namePerson(personOf(BODY_KIND.cop, world.cop.index, table.count), ray.eyeX + ray.dirX * nearest, ray.eyeY + ray.dirY * nearest, ray.eyeZ + ray.dirZ * nearest, out);
+      this.namePerson(personOf(BODY_KIND.cop, world.cop.index, table.bodies), ray.eyeX + ray.dirX * nearest, ray.eyeY + ray.dirY * nearest, ray.eyeZ + ray.dirZ * nearest, out);
     } else this.nameCar(out);
   }
 
@@ -184,7 +184,7 @@ export class NamedThings {
   /** The hook's reticle lit person `met` (`hookMet`'s number: a civilian, then the cops, then the medics; -1: none) or the dummy in pool slot `slot` (-1: none) at (x, y, z): the person named, nothing when it is neither. */
   nameHook(met: number, slot: number, x: number, y: number, z: number, out: Named): void {
     out.kind = NAMED.nothing;
-    const people = this.world.crowd()?.count ?? 0;
+    const people = this.world.crowd()?.bodies ?? 0;
     const lit = met >= people ? personOf(BODY_KIND.cop, met - people, people) : met;
     this.namePerson(lit >= 0 ? lit : (this.world.bodies()?.personOfSlot(slot) ?? -1), x, y, z, out);
   }
@@ -206,7 +206,7 @@ export class NamedThings {
     }
     const table = world.crowd();
     if (table === null) return false;
-    const person = kind === NAMED.civilian && id < table.count ? id : kind === NAMED.cop && id < FOOT_COP_COUNT + MEDICS_COUNT ? personOf(BODY_KIND.cop, id, table.count) : kind === NAMED.player && id < MAX_CARS ? personOf(BODY_KIND.player, id, table.count) : -1;
+    const person = kind === NAMED.civilian && id < table.bodies ? id : kind === NAMED.cop && id < FOOT_COP_COUNT + MEDICS_COUNT ? personOf(BODY_KIND.cop, id, table.bodies) : kind === NAMED.player && id < MAX_CARS ? personOf(BODY_KIND.player, id, table.bodies) : -1;
     if (person < 0 || !this.personAt(person)) return false;
     out.x = _spot.x + ox;
     out.y = activeGround().heightAt(_spot.x, _spot.z) + oy;

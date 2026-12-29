@@ -1,12 +1,13 @@
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { FOOT_COP_COUNT } from "../ai/openworld-crime/crime-constants.ts";
-import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
+import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { addBodyRecord, BODY_FRAME_MAX, BODY_KIND, BODY_FLAG, BODY_POSTURE, copyBodyFrame, DOING, doingOf, makeBodyFrame, type BodyFrame, type BodyMotion } from "../net/body-codec.ts";
 import { BODIES_SILENT_S } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import { SLOTS } from "../present/ragdoll-config.ts";
+import { RIGS } from "../present/ragdoll-rigs.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
 import { blankStrike, stood, type FigureStrike } from "../scenes/figure-strike.ts";
@@ -92,7 +93,7 @@ export class OpenWorldShared {
     this.dummyOf = new Int16Array(capacity + PEOPLE_EXTRA).fill(-1);
     this.dummySpawn = new Uint32Array(capacity + PEOPLE_EXTRA);
     this.idCounts = Uint16Array.of(capacity, MAX_CARS, FOOT_COP_COUNT, MEDICS_COUNT);
-    this.strides = world.tables.map((table) => new Float32Array(table?.count ?? 0));
+    this.strides = world.tables.map((table) => new Float32Array(table?.bodies ?? 0));
   }
 
   /** The host's frame, heard at wall second `now`. */
@@ -144,7 +145,7 @@ export class OpenWorldShared {
     const strides = this.strides[kind]!;
     for (let at = 0; at < frame.count; at++) {
       const id = frame.id[at]!;
-      if (frame.kind[at] !== kind || (frame.state[at]! & BODY_FLAG.pose) === 0 || id >= table.count) continue;
+      if (frame.kind[at] !== kind || (frame.state[at]! & BODY_FLAG.pose) === 0 || id >= table.bodies) continue;
       recordTarget(frame, at, crowdSeconds - frame.crowdTime, _target);
       const pace = hypot2(_target.vx, _target.vz);
       strides[id] = strides[id]! + pace * wallDt;
@@ -247,7 +248,7 @@ export class OpenWorldShared {
       bodies.releasePerson(person);
     } else if (thrown) {
       if (this.throwDummy(kind, id, person, away)) return;
-    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id))) {
+    } else if (bodies !== null && away <= NEAR_RADIUS && this.world.sight.seen(_target.x, _target.z, 1, _target.y - this.torsoOver(kind, id))) {
       if (kind === BODY_KIND.civilian && this.floorHeld[person] === 0) {
         this.world.floors?.holdFloorAt(_target.x, _target.z);
         this.floorHeld[person] = 1;
@@ -283,9 +284,9 @@ export class OpenWorldShared {
 
   /** Rule 4: a thrown record within `KEEP_RADIUS` of the eye and seen: a dummy is thrown lying at `_target` and recorded for her; false when it could not be (too far, unseen, no slot). */
   private throwDummy(kind: number, id: number, person: number, away: number): boolean {
-    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id))) return false;
+    if (this.world.host === null || away > KEEP_RADIUS || !this.world.sight.seen(_target.x, _target.z, 1, _target.y - this.torsoOver(kind, id))) return false;
     this.world.ports.lookOf(kind, id, _look);
-    const strike = stood(-1, kind === BODY_KIND.civilian ? id : -1, _target.x, _target.y - TORSO_ABOVE_FEET * this.sizeOf(kind, id), _target.z, detSin(_target.heading), detCos(_target.heading), _strike);
+    const strike = stood(-1, kind === BODY_KIND.civilian ? id : -1, _target.x, _target.y - this.torsoOver(kind, id), _target.z, detSin(_target.heading), detCos(_target.heading), _strike);
     const slot = this.world.ports.throwFigure(strike, _look, DOWNED_LIFE_SECONDS);
     if (slot < 0) return false;
     this.threw(person, slot);
@@ -369,10 +370,10 @@ export class OpenWorldShared {
     }
   }
 
-  /** How tall person `id` of kind `kind` is to a grown-up: by her row's age, which both machines have. */
-  sizeOf(kind: number, id: number): number {
+  /** How high (m) the torso of person `id` of kind `kind` stands over her feet: by her row's age and species, which both machines have. */
+  torsoOver(kind: number, id: number): number {
     const table = this.world.tables[kind];
-    return table === null || table === undefined ? 1 : sizeOf(table, id);
+    return table === null || table === undefined ? TORSO_ABOVE_FEET : RIGS[table.look[id]! >>> LOOK.speciesShift]!.parts[0]!.c[1] * sizeOf(table, id);
   }
 
   /** Whether a person of kind `kind` and id `id` exists in this build: a cable that names one past that is a peer's mistake. */
@@ -385,7 +386,7 @@ export class OpenWorldShared {
     const table = this.world.tables[kind];
     if (table === null || table === undefined) return;
     const t = _target;
-    const over = TORSO_ABOVE_FEET * this.sizeOf(kind, id);
+    const over = this.torsoOver(kind, id);
     table.shown[id] = 1;
     table.yaw[id] = t.heading;
     table.speed[id] = hypot2(t.vx, t.vz);

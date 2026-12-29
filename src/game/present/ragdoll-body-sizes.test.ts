@@ -71,7 +71,7 @@ const lowestOf = (doll: Doll): number => {
 };
 
 describe("given people of 3, 7, 14, 30 and 95 run down where they stand by the same sedan at 15 m/s", () => {
-  // mutation: sed -i 's/^    d.joints\[j\]!.setAnchor1(jointIn(j, a, size, _joint));/    void a;/' src/game/present/ragdoll-body.ts
+  // mutation: sed -i 's/^    d.joints\[j\]!.setAnchor1(jointIn(j, a, size, _joint, rig));/    void a;/' src/game/present/ragdoll-body.ts
   it.each(AGES)("when it hits somebody of %i, then she is flung and comes to lie on the street, no part faster than 25 m/s and no joint pulled 1 cm apart on the way", (age) => {
     const car = makeCar();
     launch(car, 0, 0, 0, 0, 15);
@@ -116,7 +116,7 @@ describe("given people of 3, 7, 14, 30 and 95 felled on the flat street", () => 
 });
 
 describe("given a pool slot a small child had", () => {
-  // mutation: sed -i 's/^    if (d.size !== size) resize(d, size);/    if (size < 1) resize(d, size);/' src/game/present/ragdoll-pool.ts
+  // mutation: sed -i 's/^    if (d.size !== size || d.rig !== rig) resize(d, size, rig);/    if (size < 1) resize(d, size, rig);/' src/game/present/ragdoll-pool.ts
   it("when a grown-up takes it, then every box, mass, inertia and joint point of his body is the number the slot was built with, and he falls as he does in a slot no child had", () => {
     const fall = (age: number): number[] => {
       const slot = sys.throwFigure(felled(-1, 0, 0, 0, 0, 1, blankStrike()), [], look(age), 60);

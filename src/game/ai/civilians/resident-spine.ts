@@ -414,6 +414,10 @@ export const LOG_EVENTS = {
   // Getaway
   getaway: { about: "took off in a car with the police behind", mood: M.worried, stress: 0.3 },
   carStolen: { about: "had the car stolen by somebody on the run", mood: M.angry, stress: 0.2 },
+  calledForDog: { about: "called for help for a dog lying hurt", mood: M.worried, stress: 0.05 },
+  dogKnocked: { about: "the dog was knocked down", mood: M.sad, stress: 0.2 },
+  dogBack: { about: "has the dog back from the vet", mood: M.happy, stress: -0.2 },
+  dogLost: { about: "lost the dog", mood: M.sad, stress: 0.3 },
 } as const satisfies Readonly<Record<string, LogRow>>;
 
 /** What a place is to the people who go there. `hours` are the default opening hours [from, to) when the map gives none (null: always open); `meals` the hours [from, to) it cooks in, none for a place with no kitchen; `adults`: nobody under age goes in, as a guest or to work. */

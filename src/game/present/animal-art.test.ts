@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { SPECIES, SPECIES_SPEED } from "../ai/civilians/civilian-constants.ts";
-import { CAT_COAT, DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { CAT_COAT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { createCrowdPoses, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { AnimalArt } from "./animal-art.ts";
-import { ANIMAL_RIG, ANIMAL_SHAPES, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
+import { ANIMAL_RIG, ANIMAL_TURNS, animalGeometry, PART, ROLE } from "./animal-figure.ts";
+import { ANIMAL_SHAPES } from "./animal-shapes.ts";
 import { animalPoint, type AnimalPose, drawnAnimal, drawnSoles, drawnVertices, legGap, strideAt } from "./animal-figure.test-util.ts";
 import { DOOR, STOOP } from "../world/openworld/openworld-facade-solids.ts";
 import { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { Ground, setGround } from "../world/ground.ts";
+import { FRAME_HZ } from "../kernel/constants.ts";
+import { blankStrike, felled } from "../scenes/figure-strike.ts";
 import { FEET_Y } from "./civilian-art-constants.ts";
+import { driverLook } from "./driver-look.ts";
+import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { FRAME_SECONDS, IN_SIGHT, sightWhere } from "./civilian-art.test-util.ts";
 
 /** A person, a cat and a dog on the street, each at its own spot and facing. */
@@ -28,6 +33,9 @@ const SWING_REACH = 0.05;
 /** The sitting haunch's underside stays this near (m) the ground. */
 const HAUNCH_SLACK = 0.02;
 const EPSILON = 1e-6;
+/** A drawn leg swings fore and aft only and is one piece: its paw is at most this far (m) from its body's, whose legs splay and bend; and no point of it is deeper (m) in the ground. */
+const PAW_OFF = 0.12;
+const IN_GROUND = 0.05;
 
 function lookWord(species: number, who: number): number {
   return ((species << LOOK.speciesShift) | who) >>> 0;
@@ -105,18 +113,48 @@ describe("given the open world's cats and dogs on the street", () => {
     expect(Math.min(accents[0]!, accents[1]!, accents[2]!), "white socks").toBeGreaterThan(0.8);
   });
 
-  it("when an animal is run down, then it lies on its side where it was struck until its time is up", () => {
-    const art = new AnimalArt(SPOTS.length);
-    const poses = streetPoses();
-    poses.shown[DOG] = 0;
-    art.knocked({ x: 7, z: 8, vx: 0, vz: 1 }, lookWord(SPECIES.dog, 0));
-    frames(art, poses, 1);
-    const figures = art.figuresOf(SPECIES.dog);
-    expect(figures.mesh.count, "the downed dog").toBe(1);
-    expect(figures.matrices[1], "its side down: its own x is the world's up").toBeCloseTo(1, 6);
-    expect([figures.matrices[12], figures.matrices[14]], "where it was struck").toEqual([7, 8]);
-    frames(art, poses, Math.ceil(DOWNED_LIFE_SECONDS / FRAME_SECONDS) + 1);
-    expect(figures.mesh.count, "gone").toBe(0);
+  // mutation: sed -i 's/^      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, _turn);/      this.write(kind, (look \& LOOK.hashMask) % kind.coatCount, null);/' src/game/present/animal-art.ts
+  it.each([
+    ["cat", SPECIES.cat],
+    ["dog", SPECIES.dog],
+  ])("when a %s is flung and then lies, then it is drawn as its body is: its trunk there and each paw at the end of the body's leg, none of it in the ground", async (_, species) => {
+    const system = await flatSystem();
+    try {
+      const look = { ...driverLook(0, 0), species, who: lookWord(species, 1) };
+      system.setCapacity(8);
+      const slot = system.startWalker(new THREE.Vector3(7, 0, 8), 0.7, { cop: false, look }, 4);
+      const art = new AnimalArt(SPOTS.length);
+      art.bodies = () => system.pickMesh;
+      const figures = art.figuresOf(species);
+      const nobody = createCrowdPoses(SPOTS.length);
+      const run = (seconds: number): void => {
+        for (let frame = 0; frame < seconds * FRAME_HZ; frame++) system.update(FRAME_SECONDS, [], true, true, null);
+        frames(art, nobody, 1);
+      };
+      run(0.5);
+      const strike = felled(-1, 7, 0, 8, 0, 1, blankStrike());
+      system.knockWalker(strike, slot);
+      for (const seconds of [0.25, 3]) {
+        run(seconds);
+        expect(figures.mesh.count, "one figure").toBe(1);
+        const { bodies, rig, size } = system["dolls"][slot]!;
+        const endOf = (part: number): THREE.Vector3 => {
+          const at = bodies[part]!.translation();
+          const q = bodies[part]!.rotation();
+          return new THREE.Vector3(0, -rig.parts[part]!.h[1] * size, 0).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w)).add(new THREE.Vector3(at.x, at.y, at.z));
+        };
+        const off = drawnSoles(figures, species).map((sole, leg) => sole.distanceTo(endOf([3, 5, 10, 11][leg]!)));
+        expect(Math.max(...off), `the farthest paw from its body's (m) after ${seconds} s`).toBeLessThan(PAW_OFF);
+        let lowest = Infinity;
+        drawnVertices(figures, species, (_part, _role, _vertex, point) => void (lowest = Math.min(lowest, point.y)));
+        expect(lowest, `its lowest point (m) after ${seconds} s`).toBeGreaterThan(-IN_GROUND);
+      }
+      system.stopWalker(slot);
+      run(FRAME_SECONDS);
+      expect(figures.mesh.count, "gone with its body").toBe(0);
+    } finally {
+      system.dispose();
+    }
   });
 });
 

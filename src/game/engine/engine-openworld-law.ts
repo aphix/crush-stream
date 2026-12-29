@@ -379,7 +379,7 @@ export class OpenWorldLaw {
     const look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false };
     dressOfRow(poses, strike.guard, look);
     const slot = this.ports.throwFigure(strike, look);
-    if (slot >= 0) this.ports.threw(personOf(kind, strike.guard, this.crowd.poses.count), slot);
+    if (slot >= 0) this.ports.threw(personOf(kind, strike.guard, this.crowd.poses.bodies), slot);
     return slot;
   }
 

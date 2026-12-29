@@ -72,7 +72,7 @@ describe("given a 14-year-old walking by an eye", () => {
 });
 
 describe("given somebody of 3, 7, 14, 30 or 95 walking by an eye", () => {
-  // mutation: sed -i 's/>>> LOOK.speciesShift !== SPECIES.person) return false;/>>> LOOK.speciesShift !== SPECIES.person || poses.age[civilian]! < 13) return false;/' src/game/engine/openworld-bodies.ts
+  // mutation: sed -i 's/^    if (poses.shown\[civilian\] === 0) return false;/    if (poses.shown[civilian] === 0 || poses.age[civilian]! < 13) return false;/' src/game/engine/openworld-bodies.ts
   it.each([3, 7, 14, 30, 95])("when bodies are given out, then somebody of %i has one, which a punch thrown on her own ground reaches and one from a floor up does not", (age) => {
     const { host, poses, bodies, run } = world();
     walker(poses, 0, 3, 0);

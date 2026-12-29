@@ -1,3 +1,5 @@
+import { NEVER_TICK } from "./civilian-constants.ts";
+
 /** One dog in `DogTable.ints`. Its spots are in centimetres, its ticks the crowd's. */
 export const DOG = {
   /** Its coat's word (0: the slot has no dog), and its name (`DOG_NAMES` plus one; 0: nobody has named it). */
@@ -32,6 +34,10 @@ export const DOG = {
   feedUntil: 21,
   /** When it does its business on the walk it is on (`NEVER_TICK`: not this time). */
   messTick: 22,
+  /** When it was knocked down (`NEVER_TICK`: it is well) and where it lay. */
+  hurtTick: 23,
+  knockX: 24,
+  knockZ: 25,
 } as const;
 export const DOG_INTS = Object.keys(DOG).length;
 
@@ -82,6 +88,11 @@ export class DogTable {
 
   isDog(dog: number): boolean {
     return dog >= 0 && dog < this.capacity && this.get(dog, DOG.coat) !== 0;
+  }
+
+  /** One that is about, not lying hurt or with the vet. */
+  isWell(dog: number): boolean {
+    return this.isDog(dog) && this.get(dog, DOG.hurtTick) === NEVER_TICK;
   }
 }
 

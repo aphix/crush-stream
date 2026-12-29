@@ -7,9 +7,9 @@ import { NO_FLOOR } from "../world/ground.ts";
 import { type Carry, HELD, heldItem, isTasted } from "../world/openworld/held-items.ts";
 import { SIP_SHORT } from "./civilian-anim-rig.ts";
 import { raisedAt } from "./hand-grips.ts";
-import { type Doll, PARTS, TOTAL_MASS } from "./ragdoll-body.ts";
+import { type Doll, PARTS, PERSON, TOTAL_MASS } from "./ragdoll-body.ts";
 import { joinUp } from "./ragdoll-joints.ts";
-import { chooseRoute, GETUP_ROUTES, type GetUpRoute, smooth, STAGE, stageAt, standingBearing } from "./walker-getup.ts";
+import { chooseRoute, facingBearing, GETUP_ROUTES, type GetUpRoute, smooth, STAGE, stageAt, standingBearing } from "./walker-getup.ts";
 import { Gait, GAIT } from "./walker-gait.ts";
 import { FootLocks } from "./walker-feet.ts";
 import { EDGE_DROP, TORSO_HEIGHT, WALK_STEP, WalkFloor } from "./walker-floor.ts";
@@ -226,6 +226,12 @@ export class Walker {
   strength = 1;
   /** How big he is to a grown-up (`Doll.size`). */
   private size = 1;
+  /** On four legs: it is held up and moved as he is, but has no gait, no leap and no arms of its own (the crowd's drawing of it walks), and its torso stands this much (m) lower over its feet than his would at its size. */
+  private onPaws = false;
+  get hasGait(): boolean {
+    return !this.onPaws;
+  }
+  private lower = 0;
   /** How much of his torso's lag behind the root (m) his own travel explains: it grows as far as the root moves and is never more than the lag itself. */
   private slack = 0;
   /** Set each frame by the pool: another body stands within reach of him, so a lean can stagger but not fell him (`meetWalkers` decides). */
@@ -355,6 +361,8 @@ export class Walker {
     this.world = world;
     this.doll = doll;
     this.size = this.gait.size = this.floor.size = this.leap.size = doll.size;
+    this.onPaws = doll.rig !== PERSON;
+    this.lower = (TORSO_HEIGHT - doll.rig.parts[0]!.c[1]) * doll.size;
     doll.driven = true;
     const raw = world.impulseJoints.raw;
     doll.fall.end();
@@ -388,7 +396,7 @@ export class Walker {
     this.world!.removeRigidBody(this.anchor!);
     this.feet.detach();
     for (const joint of doll.joints) this.world!.removeImpulseJoint(joint, false);
-    doll.joints = joinUp(this.rapier!, this.world!, doll.bodies, doll.size);
+    doll.joints = joinUp(this.rapier!, this.world!, doll.bodies, doll.size, doll.rig);
     doll.driven = false;
     doll.loose = false;
     doll.fall.end();
@@ -404,7 +412,7 @@ export class Walker {
   /** Off his feet, a ragdoll that goes down as `Fall` has it: a fall, or a blow (`cold`: to his head). Struck again as he lies, he only flops. */
   drop(cold = false): void {
     this.touchAgain();
-    if (this.state !== "down") this.doll?.fall.begin(cold, this.state === "leap" && !cold ? this.leapPose.clock : 0);
+    if (this.state !== "down") this.doll?.fall.begin(cold || this.onPaws, this.state === "leap" && !cold ? this.leapPose.clock : 0);
     this.state = "down";
     this.leaping = false;
     this.limbsPass(false);
@@ -582,7 +590,7 @@ export class Walker {
     this.slotFor = Math.max(0, this.slotFor - step);
     doll.bodies[0]!.wakeUp();
     this.feelHits(doll, step);
-    this.decideState(doll, upright, doll.cur[1]!, step);
+    this.decideState(doll, upright, doll.cur[1]! + this.lower, step);
     if (this.state === "stand") this.leavesGround();
     this.sprinting = false;
     if (this.state === "climb") this.follow(doll, step);
@@ -593,7 +601,7 @@ export class Walker {
     this.steer(step);
     this.driveGimbal(upright);
     this.driveMotors(step);
-    this.feet.update(step, this.gait, this.state === "stand", this.strength);
+    this.feet.update(step, this.gait, this.state === "stand" && !this.onPaws, this.strength);
     this.holdUp(doll);
   }
 
@@ -626,7 +634,8 @@ export class Walker {
       this.loco.speed = this.loco.accel = 0;
       return;
     }
-    this.fall(detSin(yaw) * speed, detCos(yaw) * speed);
+    if (this.onPaws) this.drop();
+    else this.fall(detSin(yaw) * speed, detCos(yaw) * speed);
   }
 
   /** Whether, on his way along `yaw` from (x, z), the slot he hung in is before him and its edge at his toes. */
@@ -812,13 +821,18 @@ export class Walker {
   private beginGetUp(doll: Doll): void {
     doll.fall.end();
     this.state = "getUp";
-    this.route = chooseRoute(doll.cur, 3);
+    this.route = this.onPaws ? "onPaws" : chooseRoute(doll.cur, 3);
     this.stage = 0;
     this.getUpFor = this.stageFor = 0;
-    this.yaw = standingBearing(doll.cur, 3, this.yaw);
+    this.yaw = this.bearing(doll);
     for (let i = 0; i < 4; i++) this.start[i] = doll.cur[3 + i]!;
     this.reference.set(this.start);
     this.setAnchor(this.start);
+  }
+
+  /** The way he will stand facing. */
+  private bearing(doll: Doll): number {
+    return this.onPaws ? facingBearing(doll.cur, 3, this.yaw) : standingBearing(doll.cur, 3, this.yaw);
   }
 
   /** The last stage has run: standing means he walks on from where he stands, anything else is a fall to try again. */
@@ -831,26 +845,28 @@ export class Walker {
     }
     this.drop();
     this.downFor = MIN_LIE;
-    this.yaw = standingBearing(doll.cur, 3, this.yaw);
+    this.yaw = this.bearing(doll);
   }
 
   /** The root starts from where the torso is, standing still on both feet, facing `yaw`. A top less than `under` m (a grown-up's) under his torso's centre is no floor of his but something he was stood up in (a bench, a car's bonnet), which `getOut` has him out of. */
   private enterStand(doll: Doll, yaw: number, under = FALL_HEIGHT): void {
     const at = doll.bodies[0]!.translation();
+    const y = at.y + this.lower;
     this.yaw = yaw;
     this.state = "stand";
     this.loco.reset(yaw);
     this.framesOnFoot = 0;
     this.hopUp = 0;
     this.floor.perch = null;
-    this.floor.reset(at.x, at.y, at.z);
-    const held = this.perches(at.x, at.z, yaw, at.y - under * this.size, at.y - TORSO_HEIGHT * this.size);
-    if (held !== NO_FLOOR) this.floor.reset(at.x, at.y, at.z, held);
+    this.floor.reset(at.x, y, at.z);
+    const held = this.perches(at.x, at.z, yaw, y - under * this.size, y - TORSO_HEIGHT * this.size);
+    if (held !== NO_FLOOR) this.floor.reset(at.x, y, at.z, held);
     // The root first: the gait's floor reads (`groundAt`, `WalkFloor.walled`) ask from it.
     this.anchorPos[0] = at.x;
     this.anchorPos[1] = at.y;
     this.anchorPos[2] = at.z;
-    this.gait.seed(at.x, at.y, at.z, yaw, this.groundAt);
+    this.gait.seed(at.x, y, at.z, yaw, this.groundAt);
+    if (this.onPaws) this.limbsPass(true);
     this.anchorVel.fill(0);
     this.slack = 0;
     this.push.fill(0);
@@ -869,12 +885,17 @@ export class Walker {
     this.getOut(dt, out, at);
     this.loco.update(dt, this.heading, this.stays ? 0 : this.floor.pace(this.anchorPos[0]!, this.anchorPos[2]!, this.loco.yaw, this.command));
     this.staysIn(dt);
-    this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);
+    if (this.onPaws) this.off.fill(0);
+    else this.low.step(dt, this.reach, this.gait.pathX, this.gait.pathZ, this.floor.level, this.loco, this.command, this.off);
     this.gait.pathX += this.off[0]!;
     this.gait.pathZ += this.off[1]!;
     this.gait.update(dt, this.loco, this.groundAt, doll.cur, 3);
     this.heldArm();
     this.punchArm(dt);
+    if (this.onPaws) {
+      this.gait.targets.fill(0);
+      this.gait.rates.fill(0);
+    }
     this.floor.stand(this.gait.planted, this.gait.plant, this.anchorPos[0]!, this.anchorPos[2]!);
     this.moveAnchor(dt, this.gait.anchor);
   }
@@ -1033,13 +1054,14 @@ export class Walker {
     this.loco.speed = Math.min(this.loco.speed, Math.max(0, along) + BLOCKED_MARGIN);
   }
 
-  /** The frame's velocity that takes it to `target`, where his torso's centre is to be, over `dt`, and the push (m/s²) that velocity changes by, which `holdUp` feeds forward. */
+  /** The frame's velocity that takes it to `target`, where his torso's centre is to be (or, on paws, `lower` under it), over `dt`, and the push (m/s²) that velocity changes by, which `holdUp` feeds forward. */
   private moveAnchor(dt: number, target: ArrayLike<number>): void {
     for (let i = 0; i < 3; i++) {
-      const velocity = (target[i]! - this.anchorPos[i]!) / dt;
+      const to = i === 1 ? target[i]! - this.lower : target[i]!;
+      const velocity = (to - this.anchorPos[i]!) / dt;
       this.push[i] = (velocity - this.anchorVel[i]!) / dt;
       this.anchorVel[i] = velocity;
-      this.anchorPos[i] = target[i]!;
+      this.anchorPos[i] = to;
     }
     _linear.x = this.anchorVel[0]!;
     _linear.y = this.anchorVel[1]!;
@@ -1169,7 +1191,7 @@ export class Walker {
     } else {
       // The lift's height is his own, and what pulls him to it by his weight: as far under it, in heights of his, as a grown-up, he is pulled by the same share of it.
       const weight = WEIGHT * weightShare(size);
-      const pull = LIFT_WEIGHT_SHARE * weight + LIFT_STIFFNESS * size * size * (this.stageValues[STAGE.HEIGHT]! * size - doll.cur[1]!) - LIFT_DAMPING * size * size * Math.sqrt(size) * doll.vel[1]!;
+      const pull = LIFT_WEIGHT_SHARE * weight + LIFT_STIFFNESS * size * size * (this.stageValues[STAGE.HEIGHT]! * size - this.lower - doll.cur[1]!) - LIFT_DAMPING * size * size * Math.sqrt(size) * doll.vel[1]!;
       _force.x = _force.z = 0;
       _force.y = Math.max(0, Math.min(LIFT_MAX_WEIGHTS * weight, pull));
     }

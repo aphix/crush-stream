@@ -1,6 +1,6 @@
 import type { ImpulseJoint, RevoluteImpulseJoint, RigidBody, World } from "@dimforge/rapier3d-simd";
 import type { Rapier } from "../kernel/rapier.ts";
-import { ANKLE_TOES_DOWN, ANKLE_TOES_UP, jointIn, JOINTS } from "./ragdoll-body.ts";
+import { ANKLE_TOES_DOWN, ANKLE_TOES_UP, jointIn, PERSON, type Rig } from "./ragdoll-body.ts";
 
 /**
  * The dummy's joints and what each may do (a crash-test dummy's neck does not fold into its chest). Rapier 0.19.3 takes
@@ -44,10 +44,10 @@ const TOUCH = [0, 1, 3];
  */
 const JOINT_GIVE = 4;
 
-/** Build the dummy's joints between `bodies` (`JOINTS` order), `size` times a grown-up's: limits set, contacts between jointed parts on only for `TOUCH`. */
-export function joinUp(R: Rapier, world: World, bodies: readonly RigidBody[], size: number): ImpulseJoint[] {
-  return JOINTS.map(([a, b], j) => {
-    const at = [jointIn(j, a, size, { x: 0, y: 0, z: 0 }), jointIn(j, b, size, { x: 0, y: 0, z: 0 })] as const;
+/** Build the dummy's joints between `bodies` (`JOINTS` order), `size` times `rig`'s: limits set, contacts between jointed parts on only for `TOUCH`. */
+export function joinUp(R: Rapier, world: World, bodies: readonly RigidBody[], size: number, rig: Rig = PERSON): ImpulseJoint[] {
+  return rig.joints.map(([a, b], j) => {
+    const at = [jointIn(j, a, size, { x: 0, y: 0, z: 0 }, rig), jointIn(j, b, size, { x: 0, y: 0, z: 0 }, rig)] as const;
     const limit = LIMITS[j]!;
     const hinge = limit !== null && "hinge" in limit;
     const joint = world.createImpulseJoint(hinge ? R.JointData.revolute(at[0], at[1], { x: 1, y: 0, z: 0 }) : R.JointData.spherical(at[0], at[1]), bodies[a]!, bodies[b]!, true);

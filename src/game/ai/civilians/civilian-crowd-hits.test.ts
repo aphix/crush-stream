@@ -6,7 +6,7 @@ import { activeGround } from "../../world/ground.ts";
 import { tickAt } from "./civilian-clock.ts";
 import { PLACE_NAMES } from "./civilian-cast.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, PURPOSE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
-import { WRECK_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
+import { LOOK, WRECK_LOCKOUT_SECONDS, WRECK_SPEED } from "./civilian-crowd-constants.ts";
 import { buildFixtureMap, placeNamed } from "./civilian-graph.test-util.ts";
 import { historyLines } from "./civilian-mood.ts";
 import type { CivilianCrowd } from "./civilian-crowd.ts";
@@ -83,7 +83,7 @@ describe("given a guest, who hears of a knock a tenth of a second before his clo
       walks: true,
       out: (crowd: CivilianCrowd): number => {
         const { shown, speed } = crowd.poses;
-        const walker = (): number => speed.findIndex((pace, resident) => pace > 0 && shown[resident] === 1 && !crowd.isAnimal(resident));
+        const walker = (): number => speed.findIndex((pace, resident) => pace > 0 && shown[resident] === 1 && crowd.poses.look[resident]! >>> LOOK.speciesShift === SPECIES.person);
         let seconds = stepUntilShown(crowd);
         while (walker() < 0 && seconds < 600) crowd.step((seconds += FRAME_SECONDS), [], false);
         return walker();

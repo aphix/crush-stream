@@ -55,7 +55,7 @@ import { clearCues, CUE, setCue, startAct } from "./society-cues.ts";
 import { freeCell, hasLogged, holdTicks, leaveChildren, letOutAt, offenceOf } from "./society-custody.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { bondOf, FRIEND_BOND } from "./society-friends.ts";
-import { ageOf, markDirty, residentName, type CityState } from "./civilian-state.ts";
+import { ageOf, isDownAt, markDirty, residentName, type CityState } from "./civilian-state.ts";
 import { TRAIT, traitOf } from "./civilian-traits.ts";
 import { fightEndTick } from "./society-activity.ts";
 import { leaveCar } from "./society-outage.ts";
@@ -452,11 +452,12 @@ export function applyPush(state: CityState, subject: number, seconds: number, ti
   startFight(state, victim, other, seconds, tick, bearing, byCar);
 }
 
+const down = { x: 0, z: 0 };
+
 /** A civilian run down in front of someone standing at a door or in the open: the seeded chance that they take on the driver. One who stands there from a fight is no bystander: most likely it was with her. */
 export function applyKnockWitness(state: CityState, knocked: number, seconds: number, tick: number): void {
-  if ((intAt(state, knocked, RESIDENT_INT.flags) & FLAG.hurt) === 0) return;
-  const spotX = intAt(state, knocked, RESIDENT_INT.knockX) / CENTIMETRES_PER_METRE;
-  const spotZ = intAt(state, knocked, RESIDENT_INT.knockZ) / CENTIMETRES_PER_METRE;
+  if (!isDownAt(state, knocked, down)) return;
+  const { x: spotX, z: spotZ } = down;
   let witness = -1;
   let nearest = WITNESS_RADIUS;
   for (let resident = 0; resident < state.capacity; resident++) {

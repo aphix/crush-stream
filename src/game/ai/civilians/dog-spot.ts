@@ -7,8 +7,8 @@ import { ACTIVITY } from "./civilian-activity.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES } from "./civilian-constants.ts";
 import { ANIMAL_STILL_SPEED, LOOK, STRIDE_RADIANS_PER_METRE } from "./civilian-crowd-constants.ts";
 import { LegPose, legPoseAtClock } from "./civilian-leg.ts";
-import type { CityState } from "./civilian-state.ts";
-import type { AnimalPoses, CrowdPoses } from "./crowd-poses.ts";
+import { type CityState, isOffStreet } from "./civilian-state.ts";
+import { type AnimalPoses, createCrowdPoses, type CrowdPoses } from "./crowd-poses.ts";
 import type { CrowdWalkers } from "./crowd-walkers.ts";
 import { DOG, NOBODY, ownerPlayer, STREET } from "./dog-table.ts";
 
@@ -80,7 +80,13 @@ const lane = new Float64Array(2);
 
 /** The dogs of the table as they are drawn: what each is after is read from the rows and the crowd's clock, the same on every machine, and it runs there from where it was last drawn. */
 export class DogPlacing {
+  /** As the drawing reads them: the last rows of the crowd's own. */
   readonly poses: AnimalPoses;
+  /** Where each would be drawn if nothing met it, and what it runs on from; the drawn spot is its body's, where one stands for it (`OpenWorldBodies`). */
+  private readonly x: Float32Array;
+  private readonly z: Float32Array;
+  /** 1 for a dog whose body is off its feet or on a cable: its leash is out of the hand. */
+  readonly loose: Uint8Array;
   /** Per dog, the resident who holds its leash, -1 for none. */
   readonly holder: Int32Array;
   private readonly placed: Uint8Array;
@@ -98,20 +104,26 @@ export class DogPlacing {
   /** The buildings, `WALL_CLEAR` larger than they are. */
   private readonly walls: PlaceFootprints;
 
-  /** For `capacity` dogs in a city of `places`. */
-  constructor(capacity: number, places: readonly Place[] = []) {
+  /** For `capacity` dogs in a city of `places`, drawn in the last rows of `rows`. */
+  constructor(capacity: number, places: readonly Place[] = [], rows: CrowdPoses = createCrowdPoses(0, capacity)) {
     this.walls = new PlaceFootprints(places.filter((place) => place.storeys > 0), WALL_CLEAR);
+    const first = rows.count;
     this.poses = {
       count: capacity,
-      x: new Float32Array(capacity),
-      z: new Float32Array(capacity),
-      yaw: new Float32Array(capacity),
-      speed: new Float32Array(capacity),
-      stride: new Float32Array(capacity),
-      shown: new Uint8Array(capacity),
-      look: new Uint32Array(capacity),
-      activityClock: new Float32Array(capacity),
+      x: rows.x.subarray(first),
+      z: rows.z.subarray(first),
+      yaw: rows.yaw.subarray(first),
+      speed: rows.speed.subarray(first),
+      stride: rows.stride.subarray(first),
+      shown: rows.shown.subarray(first),
+      look: rows.look.subarray(first),
+      activityClock: rows.activityClock.subarray(first),
+      feetY: rows.feetY.subarray(first),
+      lying: rows.lying.subarray(first),
     };
+    this.x = new Float32Array(capacity);
+    this.z = new Float32Array(capacity);
+    this.loose = new Uint8Array(capacity);
     this.holder = new Int32Array(capacity).fill(NOBODY);
     this.placed = new Uint8Array(capacity);
     this.post = new Int32Array(capacity).fill(-1);
@@ -123,7 +135,8 @@ export class DogPlacing {
   /** Every dog out of doors at crowd second `seconds`, beside the people as `people` has them drawn. */
   fill(seconds: number, state: CityState, people: CrowdPoses, walkers: CrowdWalkers, stoops: Stoops | null): void {
     const { dogs } = state;
-    const { shown, look } = this.poses;
+    const { shown, look, x, z, feetY } = this.poses;
+    const tick = Math.floor(seconds * DECISION_HZ);
     const dt = Math.max(0, Math.min(0.25, seconds - this.seconds));
     this.seconds = seconds;
     this.step[0] = dt;
@@ -138,7 +151,7 @@ export class DogPlacing {
       const player = ownerPlayer(owner) < 0 ? -1 : walkers.rowOf(ownerPlayer(owner));
       this.holder[dog] = NOBODY;
       this.sniffs[dog] = 0;
-      if (!isStray && player < 0 && (walker === NOBODY || people.shown[walker] === 0)) {
+      if ((!isStray && player < 0 && (walker === NOBODY || people.shown[walker] === 0)) || isOffStreet(state, people.count + dog, tick)) {
         shown[dog] = 0;
         this.placed[dog] = 0;
         continue;
@@ -148,7 +161,7 @@ export class DogPlacing {
       if (isStray) this.aimStray(state, dog, seconds);
       else if (player >= 0) this.aimAtHeel(dog, walkers.x[player]!, walkers.z[player]!);
       else {
-        if (dogs.get(dog, DOG.leashed) === 1) this.holder[dog] = walker;
+        if (dogs.get(dog, DOG.leashed) === 1 && this.loose[dog] === 0) this.holder[dog] = walker;
         if (looksRound) this.lookRound(state, dog, walker, people);
         this.aimBeside(state, dog, walker, seconds, people);
       }
@@ -156,6 +169,9 @@ export class DogPlacing {
       if (stoops !== null && (isStray || (player < 0 && people.onSpur[walker] === 0))) stoops.keepOut(goalX, goalZ, 0, null, null);
       this.runTo(dog, player >= 0);
       if (this.holder[dog] !== NOBODY) this.holdBack(dog, people);
+      x[dog] = this.x[dog]!;
+      z[dog] = this.z[dog]!;
+      if (stoops !== null) stoops.liftFeet(x, z, feetY, dog);
     }
   }
 
@@ -170,15 +186,15 @@ export class DogPlacing {
 
   /** Near its player at (x, z), on the side it comes from. */
   private aimAtHeel(dog: number, x: number, z: number): void {
-    const backX = this.poses.x[dog]! - x;
-    const backZ = this.poses.z[dog]! - z;
+    const backX = this.x[dog]! - x;
+    const backZ = this.z[dog]! - z;
     const gap = hypot2(backX, backZ);
     const isNear = this.placed[dog] === 1 && gap > 0 && gap <= APPEARS_M;
     goalX[0] = x + (isNear ? (backX / gap) * HEEL_M : HEEL_M);
     goalZ[0] = z + (isNear ? (backZ / gap) * HEEL_M : 0);
     if (!isNear || gap > HEEL_M) return;
-    goalX[0] = this.poses.x[dog]!;
-    goalZ[0] = this.poses.z[dog]!;
+    goalX[0] = this.x[dog]!;
+    goalZ[0] = this.z[dog]!;
   }
 
   /** What is in the way of dog `dog`, and which cat is in reach of its person. */
@@ -297,8 +313,8 @@ export class DogPlacing {
 
   /** To (spotX, spotZ), and once there it stays where it stands with its nose down. */
   private sniffAt(dog: number, spotX: number, spotZ: number, walker: number, people: CrowdPoses): void {
-    const x = this.poses.x[dog]!;
-    const z = this.poses.z[dog]!;
+    const x = this.x[dog]!;
+    const z = this.z[dog]!;
     if (hypot2(spotX - x, spotZ - z) > SNIFF_OFF + SNIFF_NEAR) {
       this.aimShortOf(spotX, spotZ, SNIFF_OFF, walker, people);
       return;
@@ -322,7 +338,8 @@ export class DogPlacing {
 
   /** Toward its goal, the player's own at his pace. */
   private runTo(dog: number, isAtHeel: boolean): void {
-    const { x, z, speed, stride, activityClock } = this.poses;
+    const { speed, stride, activityClock } = this.poses;
+    const { x, z } = this;
     const dt = this.step[0]!;
     const wayX = goalX[0]! - x[dog]!;
     const wayZ = goalZ[0]! - z[dog]!;
@@ -367,7 +384,7 @@ export class DogPlacing {
 
   /** No farther from the hand that holds it than the leash is long, and not in her legs. */
   private holdBack(dog: number, people: CrowdPoses): void {
-    const { x, z } = this.poses;
+    const { x, z } = this;
     const walker = this.holder[dog]!;
     const outX = x[dog]! - people.x[walker]!;
     const outZ = z[dog]! - people.z[walker]!;
