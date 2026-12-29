@@ -38,7 +38,7 @@ const SAME_PLACE_M = 3;
 const ON_SPACE_M = 1.2;
 /** The truck stops with the car behind it, so far off (m): near enough for the cable, far enough to stop before it; to one off the street the cable runs out farther, over the grass. */
 const HOOK_NEAR = 6.5;
-const HOOK_FAR = 24;
+const HOOK_FAR = 30;
 const HOOK_FAR_OFF = 60;
 /** The space it makes for lies so far (m) past the car. */
 const STOP_PAST = 12;
@@ -61,7 +61,7 @@ const LEFT_FOR = 240;
 /** With a car on the hook it gets nowhere, no light being this long (s): it lets the car go. */
 const NOWHERE_SECONDS = 75;
 /** A way that takes longer than this (s) is given up; the few metres into the bay after this long, for another go. */
-const WAY_SECONDS = 300;
+const WAY_SECONDS = 600;
 const IN_SECONDS = 90;
 /** Its own driving off the streets: speed (m/s), the bend's radius out and in, how far it looks along its path, and how near another car or somebody may be before it (m). */
 const BAY_SPEED = 3;
@@ -77,8 +77,8 @@ const HALF_CAR = 0.9;
 /** Where up the lane before the door (m) it takes over from the traffic's driver, and where it waits for the door. */
 const TAKES_OVER = 28;
 const WAITS_AT = 9;
-/** So far (m) round the middle of the bay a player sees what is done to the car there. */
-const BAY_ROOM = 5.5;
+/** So near (m) the middle of the bay, in it or on the sidewalk at the glass, a player sees what is done to the car there. */
+const BAY_ROOM = 14;
 const POINTS = 24;
 
 const TOW = { home: 0, leaves: 1, coming: 2, hooks: 3, homing: 4, enters: 5, resets: 6 } as const;
@@ -142,6 +142,9 @@ export class TowTruck {
     this.approach = before.filter((spot) => spots.x[spot]! < GARAGE_DOOR.x - BEND - WAITS_AT / 2).at(-1)!;
   }
 
+  /** A car is due and there is none for the truck. */
+  isWaiting = false;
+
   /** The engine's index of the truck, -1 while it is in the store. */
   get carIndex(): number {
     return this.handle === null || this.handle.lost ? -1 : this.handle.index;
@@ -174,7 +177,9 @@ export class TowTruck {
       if (x > GARAGE_DOOR.x + BEND + 1) this.comeFor(this.next());
       else if (this.points === 0 && this.desk.door() === 1) this.layOut();
     } else if (this.phase === TOW.coming) {
-      if (this.isPast(handle)) this.begin(TOW.hooks, true);
+      // Not as it goes by on the other side: from there it is a long way round at a tow's pace.
+      const isItsWay = handle.arrived || detCos(handle.car.yaw - this.context.spots.yaw[this.fleet.spotOf(handle.index)]!) > 0.7;
+      if (isItsWay && this.isPast(handle)) this.begin(TOW.hooks, true);
       else if (handle.arrived || this.seconds - this.since > WAY_SECONDS) this.letGo(LEFT_FOR);
     } else if (this.phase === TOW.hooks) this.hook(handle);
     else if (this.phase === TOW.homing) this.goHome(handle);
@@ -182,7 +187,12 @@ export class TowTruck {
       if (this.points === 0 && this.desk.door() === 1) this.layIn(x);
       if (z > GARAGE_DOOR.z + BAY_DEEP - 1 && this.desk.door() === 0) this.begin(TOW.resets, true);
       else if (z < GARAGE_DOOR.z - 3 && this.seconds - this.since > IN_SECONDS) this.begin(TOW.homing, false);
-    } else if (!this.context.sight.near(GARAGE_DOOR.x, GARAGE_DOOR.z + BAY_DEEP / 2 + 0.5, BAY_ROOM)) this.reset(handle);
+    } else if (!this.isWatched()) this.reset(handle);
+  }
+
+  /** Whether a player is in the garage or at its front, whose other bay is glass. */
+  private isWatched(): boolean {
+    return this.context.sight.near(GARAGE_DOOR.x, GARAGE_DOOR.z + BAY_DEEP / 2, BAY_ROOM);
   }
 
   private begin(phase: number, byItself: boolean): void {
@@ -251,8 +261,10 @@ export class TowTruck {
 
   /** The truck stands in the bay, its nose to the door, once there is something to fetch and nobody is in there to see it come from nowhere. */
   private setOut(): void {
-    if (this.next() < 0 || this.desk.door() > 0 || this.context.sight.near(GARAGE_DOOR.x, GARAGE_DOOR.z + BAY_DEEP / 2 + 0.5, BAY_ROOM)) return;
+    this.isWaiting = false;
+    if (this.next() < 0 || this.desk.door() > 0 || this.isWatched()) return;
     const handle = this.fleet.stand(this.driveway[0]!, TOW_TRUCK_COLOUR);
+    this.isWaiting = handle === null;
     if (handle === null) return;
     this.handle = handle;
     handle.tows = true;
@@ -360,6 +372,7 @@ export class TowTruck {
 
   private tow(handle: DrivenCar): void {
     this.driver.hauls[handle.index] = CRAWL_SPEED;
+    this.driver.load[handle.index] = this.target;
     this.begin(TOW.homing, false);
     this.fleet.redirect(handle, this.approach);
   }
@@ -415,7 +428,9 @@ export class TowTruck {
   private unhook(): void {
     if (this.cable >= 0) this.desk.cut(this.cable);
     this.cable = -1;
-    if (this.handle !== null) this.driver.hauls[this.handle.index] = 0;
+    if (this.handle === null) return;
+    this.driver.hauls[this.handle.index] = 0;
+    this.driver.load[this.handle.index] = -1;
   }
 
   /** The truck itself is a wreck, or a player has it: it is a car like any other now. */

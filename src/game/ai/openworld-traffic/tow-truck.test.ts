@@ -3,6 +3,7 @@ import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { GARAGE_DOOR } from "../../world/openworld/garage-bay.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
 import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { buildCityTransit } from "../civilians/city-transit.ts";
 import { GarageDoor } from "./garage-door.ts";
 import { OpenWorldTraffic } from "./openworld-traffic.ts";
 import type { TowDesk } from "./tow-truck.ts";
@@ -30,9 +31,12 @@ class TowCity {
   private tied = -1;
   private length = 0;
 
-  constructor() {
+  /** `services`: the bus and the trash truck keep their timetables, from ten in the morning, with the truck's one car between the three of them. */
+  constructor(services = false) {
     const size = { movers: 9, kerb: 4, patrol: 2, ambulance: 0, service: 1 };
-    this.traffic = new OpenWorldTraffic(map.places, this.field.ports, new ProximitySight(this.field.ports), size, null, null, this.desk());
+    const city = { transit: buildCityTransit(map, 150), startHour: 10, startWeekday: 5, litter: { ints: new Int32Array(2) } };
+    const desk = services ? { city, car: () => {}, out: () => {} } : null;
+    this.traffic = new OpenWorldTraffic(map.places, this.field.ports, new ProximitySight(this.field.ports), size, null, desk, this.desk());
     this.tow = this.traffic.tow!;
     this.repairInStore();
   }
@@ -150,6 +154,30 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
     expect(city.run(3 * IN_LANE_S, () => city.tow.carIndex >= 0), "the truck came for his own car").toBe(Infinity);
     city.field.kept.delete(id);
     expect(city.run(IN_LANE_S + TRIP_S, () => city.isBack(id)), "seconds until the one he left is back").toBeLessThan(IN_LANE_S + TRIP_S);
+  });
+
+  // mutation: sed -i 's/^    this.services?.step(seconds, this.sharesCar \&\& this.tow?.isWaiting === true);/    this.services?.step(seconds);/' src/game/ai/openworld-traffic/openworld-traffic.ts
+  it("when the bus has the one car a phone's city keeps for its services, then it gives that up and the wreck is fetched all the same", () => {
+    const city = new TowCity(true);
+    city.run(3);
+    const bus = city.traffic.services!["duties"].find(({ handle }) => handle !== null);
+    expect(bus, "control: a service is out").toBeDefined();
+    city.wreck(1, LANE_SPOT);
+    expect(city.run(IN_LANE_S + 2 * TRIP_S, () => city.isBack(1)), "seconds until it is back").toBeLessThan(IN_LANE_S + 2 * TRIP_S);
+  });
+
+  // mutation: sed -i 's/ || other.id === this.load\[id\]) continue;/) continue;/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when a tight bend brings the car on its hook before its nose, then the truck does not wait for that to drive on", () => {
+    const { city, id } = cityWith("traffic");
+    city.wreck(id, LANE_SPOT);
+    const driver = city.traffic["movers"]["driver"];
+    const truckIsOff = (): boolean => city.tow.carIndex >= 0 && driver.load[city.tow.carIndex] === id && city.field.cars[city.tow.carIndex]!.speed > 3;
+    expect(city.run(IN_LANE_S + TRIP_S, truckIsOff), "control: it is on its way home").toBeLessThan(IN_LANE_S + TRIP_S);
+    const { group, yaw } = city.field.cars[city.tow.carIndex]!;
+    city.field.cars[id]!.stand(group.position.x + 7 * detSin(yaw), group.position.z + 7 * detCos(yaw), yaw);
+    city.traffic.drive(city.field.cars);
+    city.traffic.inputOf(city.tow.carIndex, STEP_SECONDS);
+    expect(driver["lead"]?.id, "the car it waits for").toBeUndefined();
   });
 
   // mutation: sed -i 's/^      bestInLane = inLane;/      bestInLane = false;/' src/game/ai/openworld-traffic/tow-truck.ts

@@ -112,6 +112,8 @@ export class TrafficDriver {
   private readonly shuffled = new Float64Array(MAX_CARS);
   /** Per car: how fast (m/s) it may go with another on its hook, which a fast bend would throw; 0 with none. */
   readonly hauls = new Float64Array(MAX_CARS);
+  /** Per car: the one on its hook, -1 for none: it comes behind, and in a tight bend it was taken for a car ahead and waited for. */
+  readonly load = new Int16Array(MAX_CARS).fill(-1);
   /** Per car: how long (s) its driver has sat still since the crash that dented it. */
   private readonly shaken = new Float64Array(MAX_CARS);
   /** `leadLimit`'s scratch: the cars and people near one car's look, as indexes. */
@@ -420,7 +422,7 @@ export class TrafficDriver {
     let cars = 0;
     for (let index = 0; index < others.length; index++) {
       const other = others[index]!;
-      if (other.id === id) continue;
+      if (other.id === id || other.id === this.load[id]) continue;
       if (Math.abs(other.x - x) <= radius && Math.abs(other.z - z) <= radius) this.nearCars[cars++] = index;
     }
     const people = this.people;
