@@ -11,9 +11,10 @@ import { type DriverLook, driverLook } from "./driver-look.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { DECAL_FLAT, FABRIC_MAP } from "./dummy-cloth.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
+import { hairEdges } from "./dummy-hair.ts";
 import { provideDummyNodes } from "./dummy-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
+import { ARMPIT_RAISE_TO, BONES_ATTRIBUTE, FLAGS_AT, isDrawn, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, PRINT_ATTRIBUTE, RIGHT_ARM, ROLE, ROW_TEXELS, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE, TORSO } from "./dummy-rig.ts";
 import { applyDolls, DOLL_LOOK, SKIN_SSS } from "./dummy-shader.ts";
 import { faceReliefMap, printMap } from "./dummy-texture.ts";
 import { type GlslValue, glslProgram } from "./glsl-run.test-util.ts";
@@ -242,6 +243,31 @@ describe("given a drunk woman with a black eye, her dummy's GLSL run beside its 
       expect(worst.finish, `${shut} shut: the furthest a roughness, a sheen or a relief is off`).toBeLessThan(OFF.shade);
       if (shut === 1) expect(seen.openEyes, "points of her shut eyes that show the eye").toBe(0);
     }
+  });
+});
+
+describe("given a woman's lofted hair, its GLSL run beside its node graph", () => {
+  // mutation: sed -i 's/const parted = select(v.role.equal(ROLE.LOCKS), partingAt(v.own, pixel.facing), 0);/const parted = float(0);/' src/game/present/dummy-nodes.ts
+  it("when points on her parting and 4 mm beside it are drawn, then both show scalp on it and hair beside it, in one colour", () => {
+    const mesh = standing(PEOPLE["an old heavy woman"]!);
+    const near = SPANS.near;
+    const [glsl, graphs] = [glslOf(mesh, () => near), graphsOf(mesh)];
+    const { part, top } = hairEdges().hers;
+    const { geometry } = mesh;
+    const role = geometry.getAttribute(KINDS_ATTRIBUTE);
+    const flags = mesh["rows"][FLAGS_AT * 4]!;
+    const vertex = Array.from({ length: role.count }, (_, v) => v).find((v) => v >= BODY_VERTICES && role.getX(v) === ROLE.LOCKS && isDrawn(role.getY(v), flags))!;
+    const shades = [0, 0.004].map((off) => {
+      const at = [part + off, top + 0.02, 0.02];
+      const held = Object.fromEntries(ATTRIBUTES.map((name) => [name, Array.from({ length: geometry.getAttribute(name).itemSize }, (_, lane) => geometry.getAttribute(name).getComponent(vertex, lane))]));
+      for (const name of ["position", SHAPE_WOMAN_ATTRIBUTE]) held[name] = held[name]!.map((lane, k) => at[k] ?? lane);
+      const placed = glsl.vertex({ ...held, dolls: SAMPLER.dolls, instanceMatrix: IDENTITY, gl_InstanceID: 0 });
+      const drawn = glsl.fragment({ ...HANDED, vSprayP: held.position!, vSprayN: held.normal!, ...Object.fromEntries(VARYINGS.map((name) => [name, placed(name)!])) });
+      expect(apart(lanes(drawn("diffuseColor")!).slice(0, 3), readAt(graphs.colour, mesh, held, near)), `${off} m off the parting: how far the colours are apart`).toBeLessThan(OFF.shade);
+      return Number(drawn("parted"));
+    });
+    expect(shades[0], "scalp on the parting").toBeGreaterThan(0.9);
+    expect(shades[1], "scalp beside it").toBe(0);
   });
 });
 
