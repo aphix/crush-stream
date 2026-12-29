@@ -6,6 +6,8 @@ import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import { BadRoom, course, GUEST } from "./bad-link.test-util.ts";
+import { repairPortsOf } from "./city-works.test-util.ts";
+import { CityWorks } from "./city-works.ts";
 import { LET_GO } from "./openworld-loads.ts";
 
 type Link = Impairment & { name: string; silentMs: number };
@@ -80,6 +82,38 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
         expect(cleared.mock.calls.length, "scenes cleared").toBe(0);
       });
     }
+
+    // mutation: sed -i 's/^    if (isAway) this.takeAway(i);$//' src/game/engine/engine-race-field.ts
+    // mutation: sed -i 's/^      ports.mend(index, false);$/      void 0;/' src/game/engine/city-works.ts
+    it(`when City Works takes things away and mends them while others fall over ${name}, then the street is the same on both machines each time all is heard, and whole at the end`, async () => {
+      const { r, race, cleared, one, down } = await street(link);
+      const things = [PREFAB.bench, PREFAB.acornLamp, PREFAB.hydrant, PREFAB.litterBin].map(one);
+      const spots = things.map((index) => race.props[index]!);
+      const eyes = { watched: spots[0]! };
+      const isWatched = (x: number, z: number): boolean => hypot2(x - eyes.watched.x, z - eyes.watched.z) < 1;
+      const works = new CityWorks(r.host.city, r.host.city.state.map, repairPortsOf(race), { seen: isWatched, anyoneNear: () => false }, null, 1);
+      let now = r.host.city.crowdSeconds;
+      const crewSteps = (seconds: number): void => {
+        for (let second = 0; second < seconds; second++) works.step((now += 1.01));
+      };
+      for (const [round, watched] of spots.entries()) {
+        eyes.watched = watched;
+        for (const index of things) if (!race.propKnocked(index)) race["flyFrom"](index);
+        crewSteps(1);
+        r.silence(silentMs);
+        for (const index of things) works.book.dueTick[index] = 1;
+        crewSteps(3);
+        r.step(HEARD);
+        expect(things.map((index) => race.propKnocked(index)), `round ${round}: only the one he looks at is down`).toEqual(things.map((_, at) => at === round));
+        expect(down()[1]!.join(), `round ${round}: off their spots, the guest's`).toBe(down()[0]!.join());
+        expect(r.guest.world.race["repairs"][things[round]!], "how often the one that lies stood up, the guest's").toBe(race["repairs"][things[round]!]);
+      }
+      eyes.watched = { ...spots[0]!, x: 1e6 };
+      crewSteps(3);
+      r.step(HEARD);
+      expect(down().map((his) => his.some((isDown) => isDown)), "anything down, host and guest").toEqual([false, false]);
+      expect(cleared.mock.calls.length, "scenes cleared").toBe(0);
+    });
 
     // mutation: sed -i 's/^    return (row >= 0 \&\& this.moved.who\[row\]! < MAX_CARS) || this.host.hooked(i);/    return this.host.hooked(i);/' src/game/engine/engine-race-field.ts
     it(`when the host resets the scene while the guest holds a bin over ${name}, then he holds it still and stands where he stood, his scene is not cleared, and what was clear swings up`, async () => {

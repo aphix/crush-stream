@@ -3,12 +3,16 @@ import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
+import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { stateDigest } from "../ai/civilians/civilian-run.test-util.ts";
 import { legPose } from "../ai/civilians/civilian-leg.ts";
 import { civilianLine } from "../ai/civilians/civilian-mood.ts";
 import { mulberry32 } from "../world/placements.ts";
+import { IDLE_FOOT_ARREST } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { allocatedBytes, untilQuiet } from "../kernel/alloc-sample.test-util.ts";
+import { BODY_KIND, makeBodyFrame } from "../net/body-codec.ts";
 import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
 import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
@@ -17,7 +21,10 @@ import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
 import { makeWorld, type World } from "../world/race-world.test-util.ts";
 import { armSolids } from "../world/surfaces.ts";
-import { CityWorks, type RepairPorts } from "./city-works.ts";
+import { type Lies, repairPortsOf } from "./city-works.test-util.ts";
+import { CityWorks } from "./city-works.ts";
+import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
+import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
 
 afterEach(() => {
   setGround(null);
@@ -29,28 +36,6 @@ const DEPOT = map.places.findIndex((place) => place.name === PLACE_NAMES.cityWor
 /** The city's step (s) in these rows: as long as she walks at once. */
 const STEP = 0.25;
 const DAY_S = TICKS_PER_GAME_DAY / DECISION_HZ;
-
-type Lies = Map<number, { x: number; z: number }>;
-
-function portsOf(w: World, lies: Lies): RepairPorts {
-  const { race } = w;
-  return {
-    count: () => race.props.length,
-    serial: () => race.propsSerial,
-    broken: (out) => race.broken(out),
-    isTakenAway: (index) => race.isTakenAway(index),
-    isHeld: (index) => race.isHeld(index),
-    canStand: (index) => race.canStand(index),
-    takeAway: (index) => race.takeAway(index),
-    mend: (index, swing) => race.mend(index, swing),
-    reachOf: (index) => race.reachOf(index),
-    placeOf: (index, out) => {
-      const spot = race.props[index]!;
-      const lie = lies.get(index) ?? spot;
-      Object.assign(out, { x: spot.x, z: spot.z, lieX: lie.x, lieZ: lie.z, isDown: race.propKnocked(index) });
-    },
-  };
-}
 
 /** `seconds`: the city's clock. `run`: steps it so long (s), or until `each` says so; whether it did. */
 type City = { w: World; crowd: CivilianCrowd; works: CityWorks; lies: Lies; eyes: { watched: boolean }; state: { seconds: number }; run(seconds: number, each?: () => boolean): boolean };
@@ -69,7 +54,7 @@ function city(seed = 5, residents = 300, hour = 10): City {
   crowd.step(0, [], true);
   while (hourOfDay(tickAt(state.seconds), crowd.state.startHour) !== hour || dayOf(tickAt(state.seconds), crowd.state.startHour) < 1) state.seconds += 30;
   crowd.skipThrough(state.seconds);
-  const works = new CityWorks(crowd, map, portsOf(w, lies), { seen: () => eyes.watched, anyoneNear: () => eyes.watched }, null, seed);
+  const works = new CityWorks(crowd, map, repairPortsOf(w.race, lies), { seen: () => eyes.watched, anyoneNear: () => eyes.watched }, null, seed);
   crowd.overlay = (_poses, now) => works.step(now);
   const run = (seconds: number, each?: () => boolean): boolean => {
     for (const end = state.seconds + seconds; state.seconds < end; ) {
@@ -127,7 +112,7 @@ describe("given things knocked off in several cities", () => {
     for (let index = 0; index < w.race.props.length; index += 3) w.race["fell"](index);
     const draws = new Set<string>();
     for (const seed of [1, 2, 3, 4]) {
-      const { book } = new CityWorks(newCrowd(map, 20, seed), map, portsOf(w, new Map()), { seen: () => false, anyoneNear: () => false }, null, seed);
+      const { book } = new CityWorks(newCrowd(map, 20, seed), map, repairPortsOf(w.race), { seen: () => false, anyoneNear: () => false }, null, seed);
       book.read(100);
       const waits = Array.from(book.list.subarray(0, book.count), (index) => (book.dueTick[index]! - 100) / TICKS_PER_GAME_DAY);
       expect(waits.length, "things down").toBeGreaterThan(1000);
@@ -145,7 +130,7 @@ describe("given things knocked off in several cities", () => {
     const [gone, down] = [PREFAB.bench, PREFAB.litterBin].map((prefab) => w.race.props.findIndex((prop) => prop.prefab === prefab)) as [number, number];
     for (const index of [gone, down]) w.race["fell"](index);
     w.race.takeAway(gone);
-    const { book } = new CityWorks(crowd, map, portsOf(w, new Map()), { seen: () => false, anyoneNear: () => false }, null, 5);
+    const { book } = new CityWorks(crowd, map, repairPortsOf(w.race), { seen: () => false, anyoneNear: () => false }, null, 5);
     book.read(700);
     expect(book.isDue(gone, 700), "taken away: due").toBe(true);
     expect(book.isDue(down, 700 + TICKS_PER_GAME_DAY - 1), "lying: not for a day").toBe(false);
@@ -334,7 +319,7 @@ describe("given a worker of City Works out in the street, watched by a player", 
     const { worker } = outOnTheStreet(scene);
     const { crowd, w, state } = scene;
     const at = { x: crowd.poses.x[worker]!, z: crowd.poses.z[worker]! };
-    const works = new CityWorks(crowd, map, portsOf(w, scene.lies), { seen: () => true, anyoneNear: () => true }, null, 5);
+    const works = new CityWorks(crowd, map, repairPortsOf(w.race, scene.lies), { seen: () => true, anyoneNear: () => true }, null, 5);
     crowd.overlay = (_poses, now) => works.step(now);
     crowd.step(state.seconds + STEP, [], true);
     expect(crowd.poses.shown[worker], "drawn").toBe(1);
@@ -354,5 +339,86 @@ describe("given a worker of City Works out in the street, watched by a player", 
     expect(stateDigest(guest.state), "the guest's city").toBe(stateDigest(crowd.state));
     expect([intOf(crowd, worker, RESIDENT_INT.place), intOf(crowd, worker, RESIDENT_INT.legPurpose)], "bound for").toEqual([DEPOT, NEED.work]);
     expect(legPose(crowd.state, worker, state.seconds, crowd.state.pose), "on foot").toBe(true);
+  });
+});
+
+describe("given a host and a guest in one city, and a worker sent out on the host's machine", () => {
+  /** A machine's open world with police, over the course of `race`, the host's repairs its own. */
+  function machine(race: World["race"], now: () => number, isClient: boolean): OpenWorldDirector {
+    const law: OpenWorldPorts["law"] = { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST };
+    const director = new OpenWorldDirector({ ...idleOpenWorldPorts(), tier: () => POPULATION_TIER.desktop, seed: () => 5, livedSeconds: DAY_S, law, now, isClient: () => isClient, repairs: repairPortsOf(race) });
+    director.startOpenWorld(map);
+    return director;
+  }
+
+  // mutation: sed -i 's/^    this.ports.crew?.()?.writePoses(out, crowdPoses);$//' src/game/engine/engine-openworld-law.ts
+  // mutation: sed -i 's/^        this.dressHeard(shared.frame);$//' src/game/engine/engine-openworld-law.ts
+  // mutation: sed -i 's/^      if (authority) ports.crew?.()?.step(crowdSeconds);$//' src/game/engine/engine-openworld-law.ts
+  it("when the guest hears the host's frames, then he sees the same resident at her spot, in her own look, doing the same, and nothing is mended by his machine", () => {
+    const w = makeWorld();
+    w.race.enter(false, true);
+    w.race.showLobby(OPENWORLD_ID);
+    w.race["host"].setCarCount(0);
+    let now = 0;
+    const host = machine(w.race, () => now, false);
+    const guest = machine(w.race, () => now, true);
+    host.frame(STEP);
+    host.setHour(11);
+    host.step(STEP);
+    const { doorX, doorZ } = map.places[DEPOT]!;
+    const bench = w.race.props.findIndex((prop) => prop.prefab === PREFAB.bench && hypot2(prop.x - doorX, prop.z - doorZ) < 120);
+    w.race["fell"](bench);
+    const works = host.works!;
+    for (let step = 0; step < 8; step++) host.step(STEP);
+    works.book.dueTick[bench] = 1;
+    for (let step = 0; step < 1200 && !(works.worker >= 0 && host.city!.poses.activity[works.worker] === ACTIVITY.mend); step++) host.step(STEP);
+    const { worker } = works;
+    expect(worker, "control: she kneels at it on the host's").toBeGreaterThanOrEqual(0);
+    const frame = makeBodyFrame();
+    host.writeBodies(frame);
+    frame.crowdTime = host.crowdTime();
+    expect(Array.from(frame.id).some((id, at) => at < frame.count && id === worker && frame.kind[at] === BODY_KIND.civilian), "her record is sent").toBe(true);
+    guest.hear(host.seed, 0, host.crowdTime(), host.city!.eventLog());
+    // A day and a half to catch up with, a minute of it a frame.
+    for (let step = 0; step < 120; step++) {
+      now += STEP / 10;
+      guest.hear(host.seed, now, host.crowdTime(), host.city!.eventLog());
+      guest.hearBodies(frame);
+      guest.frame(STEP / 10);
+    }
+    const [mine, his] = [host.city!.poses, guest.city!.poses];
+    expect(his.shown[worker], "drawn on the guest's").toBe(1);
+    expect(hypot2(his.x[worker]! - mine.x[worker]!, his.z[worker]! - mine.z[worker]!), "between the two (m)").toBeLessThan(0.3);
+    expect([his.activity[worker], his.look[worker], his.colouring[worker], his.age[worker]], "what she does and looks like").toEqual([ACTIVITY.mend, mine.look[worker], mine.colouring[worker], mine.age[worker]]);
+    expect(guest.works, "a crew on the guest's machine").toBeNull();
+  });
+});
+
+/** Bytes a step: the few numbers V8 boxes when a call is not inlined, and no object. */
+const NEXT_TO_NOTHING = 128;
+
+describe("given a crew at work on a street full of broken things", () => {
+  // mutation: sed -i 's/^    const since = this.seconds;$/    const since = this.seconds; this.trash = Array.from({ length: 64 }, () => ({ now }));/' src/game/engine/city-works.ts
+  it("when it steps for ten seconds, then it allocates next to nothing a step", () => {
+    const scene = city();
+    const { index } = outOnTheStreet(scene);
+    const { works, state } = scene;
+    const from = { x: works["walkers"].x[0]!, z: works["walkers"].z[0]!, seconds: state.seconds };
+    // Every reading is the same ten seconds: her way there, or as much of it as she gets.
+    const again = (): void => {
+      state.seconds = from.seconds;
+      works["nextLook"] = 0;
+      works["walkers"].place(0, from.x, from.z);
+      works["goTo"](index, tickAt(from.seconds));
+    };
+    const tenSeconds = (): void => {
+      for (let step = 0; step < 600; step++) works.step((state.seconds += 1 / 60));
+    };
+    const bytes = untilQuiet(() => {
+      again();
+      return allocatedBytes(tenSeconds) / 600;
+    }, NEXT_TO_NOTHING);
+    expect(works.worker, "control: she is at it still").toBeGreaterThanOrEqual(0);
+    expect(bytes, "bytes a step").toBeLessThan(NEXT_TO_NOTHING);
   });
 });
