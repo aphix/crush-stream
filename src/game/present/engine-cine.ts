@@ -317,26 +317,31 @@ const WIDEN_MAX = 70;
 const WIDEN_RATE = 8;
 
 /**
- * What a held crash cam looks at `t` wall s in: the middle of what is happening now (the first hit until it has landed, each later
+ * What a held crash cam at `eye` looks at `t` wall s in: the middle, as the eye sees them, of what is happening now (the first hit until it has landed, each later
  * impact, half way down to the point its car is judged at (`LaterHits.sink`), or thrown driver from its `from` to its `until`: two drivers thrown a tenth of a second apart are one shot), else `car` (the subject, led).
  * The points it took are left in `_taken`.
  */
-function holdAim(hold: CrashHold, at: THREE.Vector3, t: number, car: THREE.Vector3): THREE.Vector3 {
+function holdAim(hold: CrashHold, eye: THREE.Vector3, at: THREE.Vector3, t: number, car: THREE.Vector3): THREE.Vector3 {
   const l = hold.later;
   _taken.n = 0;
   _aim.set(0, 0, 0);
   const first = t < hold.hit;
   if (first) _taken.pts[_taken.n++] = at;
   let later = 0;
+  let far = 0;
   for (let k = 0; k < l.n; k++) {
     if (t < l.from[k]! || t >= l.until[k]!) continue;
-    _aim.add(l.at[k]!);
-    _aim.y -= l.sink[k]! / 2;
+    // Directions, not places: the middle in metres leaves the nearer of two drivers farther out in the frame than the other.
+    _v.copy(l.at[k]!).sub(eye);
+    _v.y -= l.sink[k]! / 2;
+    const away = _v.length();
+    _aim.addScaledVector(_v, 1 / away);
+    far += away;
     _taken.pts[_taken.n++] = l.at[k]!;
     later++;
   }
   // The hit before them stays in the frame (a point of the lens) but not in the aim's middle: it sat to one side of two drivers thrown from it and pulled the pair to the frame's other edge.
-  if (later > 0) return _aim.divideScalar(later);
+  if (later > 0) return _aim.setLength(far / later).add(eye);
   return first ? _aim.copy(at) : car;
 }
 
@@ -543,18 +548,18 @@ export class CrashCam {
         this.widenSet = false;
         this.aimSet = false;
       }
-      eyeT = cut < 0 ? u : CUTS[cut]!;
-      // The hit itself until it has landed (the reel's moment, framed at the lens's centre), each later impact of the window as it comes, else the car, aimed a little ahead of where it is going.
-      const want = holdAim(hold, this.firstAt, t, leadTarget(hold.target, this.prevTarget, !this.aimSet, wallDt, HOLD_AIM));
-      if (this.aimSet) this.aim.lerp(want, 1 - Math.exp(-wallDt * HOLD_AIM));
-      else this.aim.copy(want);
-      this.aimSet = true;
-      aim = this.aim;
+      if (cut >= 0) eyeT = CUTS[cut]!;
     }
     // No usable eye on this cut (a wall or a building in the way all round, a car's metal at it): the chase / reel camera keeps the shot.
     if (cut < 0 || this.loseToMetal(cut, eyeT) || this.camReach[cut] === 0) return false;
     let fov = crashEye(camera.position, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
     if (hold) {
+      // The hit itself until it has landed (the reel's moment, framed at the lens's centre), each later impact of the window as it comes, else the car, aimed a little ahead of where it is going.
+      const want = holdAim(hold, camera.position, this.firstAt, t, leadTarget(hold.target, this.prevTarget, !this.aimSet, wallDt, HOLD_AIM));
+      if (this.aimSet) this.aim.lerp(want, 1 - Math.exp(-wallDt * HOLD_AIM));
+      else this.aim.copy(want);
+      this.aimSet = true;
+      aim = this.aim;
       // The lens opens (never past `WIDEN_MAX`) to keep every beat of the moment in the frame of the narrowest screen, eased at `WIDEN_RATE`.
       camera.lookAt(aim);
       let need = fov;
