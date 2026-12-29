@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
 import { HOLD_MAX_SECONDS } from "../ai/openworld-auto/auto-constants.ts";
 import { SUBJECT, type SubjectKind } from "../ai/openworld-auto/auto-director.ts";
 import { newAutoPose, OpenWorldScan } from "../ai/openworld-auto/auto-scan.ts";
@@ -132,6 +133,9 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     expect(camera.position.distanceTo(new THREE.Vector3(100, 5, 100)), "one frame after he lets go the camera has moved less than a metre: the shot eases, it does not cut").toBeLessThan(1);
     run(auto, camera, orbit, MANUAL_HOLD_S - 2);
     expect(named(auto), "the subject shortly before the hold is up").toBe(subject);
+    // His fight or his chase is over by now: a story would keep the camera.
+    scene.crowd.poses.activity.fill(ACTIVITY.none);
+    scene.cops.speed.fill(0);
     run(auto, camera, orbit, 4);
     expect(named(auto), "the subject after the hold").not.toBe(subject);
   });

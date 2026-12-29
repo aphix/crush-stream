@@ -1,23 +1,43 @@
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { EVENT_KIND, PURPOSE } from "../civilians/civilian-constants.ts";
 import { MOOD } from "../civilians/civilian-names.ts";
-import { EVENT_KIND } from "../civilians/civilian-constants.ts";
-import { ACTIVITY_INTEREST, AMBULANCE_INTEREST, COP_PATROL_INTEREST, COP_PURSUIT_INTEREST, COP_RUN_SPEED, DRIVER_BASE_INTEREST, DRIVER_FULL_SPEED, DRIVER_SPEED_INTEREST, DRIVER_STOPPED_SPEED, EVENT_INTEREST, EVENT_SECONDS, MOOD_INTEREST, SIREN_INTEREST } from "./auto-constants.ts";
+import { ACTIVITY_INTEREST, AMBULANCE_INTEREST, COP_PATROL_INTEREST, COP_PURSUIT_INTEREST, COP_RUN_SPEED, DRIVER_BASE_INTEREST, DRIVER_FULL_SPEED, DRIVER_SPEED_INTEREST, DRIVER_STOPPED_SPEED, EVENT_HEIGHT, EVENT_WATCH, MOOD_INTEREST, PURPOSE_INTEREST, SIREN_INTEREST } from "./auto-constants.ts";
+
+/** `by`, a table by name, as an array by the names' codes; 0 where it has no entry. */
+function byCode<K extends string>(codes: Readonly<Record<K, number>>, by: Partial<Readonly<Record<K, number>>>): Float64Array {
+  const names = Object.keys(codes) as K[];
+  const out = new Float64Array(1 + Math.max(...names.map((name) => codes[name])));
+  for (const name of names) out[codes[name]] = by[name] ?? 0;
+  return out;
+}
+
+const OF_ACTIVITY = byCode(ACTIVITY, ACTIVITY_INTEREST);
+const OF_MOOD = byCode(MOOD, MOOD_INTEREST);
+const OF_PURPOSE = byCode(PURPOSE, PURPOSE_INTEREST);
+const watched = Object.entries(EVENT_WATCH) as [keyof typeof EVENT_KIND, readonly [number, number]][];
+const OF_EVENT = byCode(EVENT_KIND, Object.fromEntries(watched.map(([kind, [interest]]) => [kind, interest])));
+const EVENT_TIME = byCode(EVENT_KIND, Object.fromEntries(watched.map(([kind, [, seconds]]) => [kind, seconds])));
 
 /** How interesting what a civilian is doing is (0-1), by `ACTIVITY` code. */
 export function activityInterest(activity: number): number {
-  return ACTIVITY_INTEREST[activity] ?? ACTIVITY_INTEREST[ACTIVITY.none];
+  return OF_ACTIVITY[activity]!;
 }
 
 /** How interesting a mood is (0-1), by `MOOD` code. */
 export function moodInterest(mood: number): number {
-  return MOOD_INTEREST[mood] ?? MOOD_INTEREST[MOOD.fine];
+  return OF_MOOD[mood]!;
 }
 
-/** An event `ageSeconds` after it began: its interest falls from the kind's own to nothing over the kind's window; nothing before it began, once it is over, or for a kind that names no subject. */
+/** How interesting what a walk is for is (0-1), by `PURPOSE` code: 0 for one that says nothing of its walker. */
+export function purposeInterest(purpose: number): number {
+  return OF_PURPOSE[purpose]!;
+}
+
+/** An event `ageSeconds` after it began: the kind's own interest for its height, then falling to nothing at the end of its time; nothing before it began, or for a kind that names nobody to follow. */
 export function eventInterest(kind: number, ageSeconds: number): number {
-  const window = EVENT_SECONDS[kind] ?? 0;
-  if (kind === EVENT_KIND.alongside || kind === EVENT_KIND.walker || kind === EVENT_KIND.car || ageSeconds < 0 || ageSeconds >= window) return 0;
-  return EVENT_INTEREST[kind]! * (1 - ageSeconds / window);
+  const seconds = EVENT_TIME[kind]!;
+  if (ageSeconds < 0 || ageSeconds >= seconds) return 0;
+  return OF_EVENT[kind]! * Math.min(1, (1 - ageSeconds / seconds) / (1 - EVENT_HEIGHT));
 }
 
 /** The ambulance by `AMBULANCE` state: its call is the one on screen when it is out, nothing when it is not. */

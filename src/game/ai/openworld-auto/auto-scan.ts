@@ -2,19 +2,20 @@ import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import type { DeformableCar } from "../../vehicle/car.ts";
 import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
-import { CENTIMETRES_PER_METRE, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
+import { CENTIMETRES_PER_METRE, DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
 import type { LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
 import { LOOK } from "../civilians/civilian-crowd-constants.ts";
-import { officerName } from "../civilians/civilian-names.ts";
+import { EVENT_CODE, officerName } from "../civilians/civilian-names.ts";
+import type { CityState } from "../civilians/civilian-state.ts";
 import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
-import { COP_RUN_SPEED, CRIMINAL_INTEREST, GETAWAY_INTEREST, LYING_SHOT, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
+import { CHASED_INTEREST, COP_RUN_SPEED, CRIMINAL_INTEREST, DOWN_INTEREST, GETAWAY_INTEREST, LYING_SHOT, NEWS_INTEREST, NEWS_SECONDS, PERSON_SHOT, PLOT_LEAD_SECONDS, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
-import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
+import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest, purposeInterest } from "./auto-interest.ts";
 
 /** What the scan reads of the open world; each is null (or empty) where the thing is not there. */
 export type AutoWorld = {
@@ -42,6 +43,11 @@ export type AutoWorld = {
 };
 
 const _at = { x: 0, y: 0, z: 0 };
+
+/** What the table calls the theme of a subject that is no civilian, whose own is what she does (`ACTIVITY`). */
+const THEME = 200;
+/** What befalls somebody that is worth a look at her (`LOG_EVENTS`). */
+const NEWS: ReadonlySet<number> = new Set([EVENT_CODE.baby, EVENT_CODE.married, EVENT_CODE.promoted, EVENT_CODE.fired, EVENT_CODE.breakup, EVENT_CODE.wasMugged, EVENT_CODE.carBrokenInto, EVENT_CODE.walkedOut, EVENT_CODE.quarrelled, EVENT_CODE.wonFight, EVENT_CODE.partedFight, EVENT_CODE.wonRace, EVENT_CODE.lostHome, EVENT_CODE.foundHome, EVENT_CODE.raided, EVENT_CODE.tookInDog, EVENT_CODE.stoopWrecked, EVENT_CODE.gotAway]);
 
 /** What a subject does, as the camera films it: standing or sitting, with somebody, on foot, at a run, at the wheel, in a police chase, lying in the street, or a place and no person. */
 export const FILM = { still: 0, pair: 1, walk: 2, run: 3, drive: 4, chase: 5, down: 6, spot: 7 } as const;
@@ -148,16 +154,31 @@ export class OpenWorldScan {
     this.heat.fill(0);
     this.heatFromLog(table, crowd);
     for (let resident = 0; resident < poses.count; resident++) {
-      if (poses.shown[resident] === 0) continue;
+      if (poses.shown[resident] === 0) {
+        if (this.world.strayedAt(false, resident, _at)) table.add(SUBJECT.civilian, resident, Math.max(this.heat[resident]!, DOWN_INTEREST), THEME + SUBJECT.knock);
+        continue;
+      }
       const flags = state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.flags]!;
-      let interest = Math.max(this.heat[resident]!, activityInterest(poses.activity[resident]!), moodInterest(moodOf(state, resident, tick)));
-      if ((flags & FLAG.wanted) !== 0) interest = Math.max(interest, WANTED_INTEREST);
+      const activity = poses.activity[resident]!;
+      const plot = this.plotOf(state, resident, tick);
+      let interest = Math.max(this.heat[resident]!, activityInterest(activity), plot, moodInterest(moodOf(state, resident, tick)));
+      if ((flags & FLAG.wanted) !== 0) interest = Math.max(interest, poses.speed[resident]! >= COP_RUN_SPEED ? CHASED_INTEREST : WANTED_INTEREST);
       else if ((flags & FLAG.criminal) !== 0) interest = Math.max(interest, CRIMINAL_INTEREST);
-      table.add(SUBJECT.civilian, resident, interest);
+      table.add(SUBJECT.civilian, resident, interest, activity);
     }
   }
 
-  /** The log's events in progress: a civilian they name gets their heat; a wreck, a knock and an ambulance call (where the one run down lies) are spots of their own. */
+  /** How interesting (0-1) what `resident` is about to do or doing there is, or what just befell her: nothing one sees on her yet. */
+  private plotOf(state: CityState, resident: number, tick: number): number {
+    const { ints } = state;
+    const base = resident * RESIDENT_INT_STRIDE;
+    const near = ints[base + RESIDENT_INT.arriveTick]! - tick <= PLOT_LEAD_SECONDS * DECISION_HZ;
+    const plot = near ? purposeInterest(ints[base + RESIDENT_INT.legPurpose]!) : 0;
+    const news = NEWS.has(ints[base + RESIDENT_INT.moodEvent]!) && tick - ints[base + RESIDENT_INT.moodTick]! <= NEWS_SECONDS * DECISION_HZ;
+    return news ? Math.max(plot, NEWS_INTEREST) : plot;
+  }
+
+  /** The log's events in progress: a civilian they name gets their heat; a wreck, and the place of a knock or an ambulance call whose body this machine does not have, are spots of their own. */
   private heatFromLog(table: AutoCandidates, crowd: CivilianCrowd): void {
     const log = crowd.eventLog();
     const now = crowd.crowdSeconds;
@@ -166,8 +187,8 @@ export class OpenWorldScan {
       const subject = log[at + 1]!;
       const interest = eventInterest(kind, now - log[at + 2]!);
       if (interest === 0) continue;
-      if (kind === EVENT_KIND.wreck) table.add(SUBJECT.wreck, subject, interest);
-      else if (kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) table.add(SUBJECT.knock, subject, interest);
+      if (kind === EVENT_KIND.wreck) table.add(SUBJECT.wreck, subject, interest, THEME + SUBJECT.wreck);
+      else if ((kind === EVENT_KIND.knock || kind === EVENT_KIND.ambulance) && !this.world.strayedAt(false, subject, _at)) table.add(SUBJECT.knock, subject, interest, THEME + SUBJECT.knock);
       else if (kind !== EVENT_KIND.copDown) this.warm(subject, interest);
       if ((kind === EVENT_KIND.push || kind === EVENT_KIND.fight) && log[at + EVENT_TRIPLE] === EVENT_KIND.alongside) this.warm(log[at + EVENT_TRIPLE + 1]!, interest);
     }
@@ -180,7 +201,7 @@ export class OpenWorldScan {
   private fillCops(table: AutoCandidates, cops: CrowdPoses): void {
     for (let cop = 0; cop < cops.count; cop++) {
       if (cops.shown[cop] === 0) continue;
-      table.add(SUBJECT.cop, cop, copInterest(cops.activity[cop]!, cops.speed[cop]!));
+      table.add(SUBJECT.cop, cop, copInterest(cops.activity[cop]!, cops.speed[cop]!), THEME + SUBJECT.cop);
     }
   }
 
@@ -189,8 +210,8 @@ export class OpenWorldScan {
     for (let index = 0; index < cars.length; index++) {
       if (!this.watchableCar(index)) continue;
       const car = cars[index]!;
-      if (this.world.isGetaway(index)) table.add(SUBJECT.driver, index, GETAWAY_INTEREST);
-      else table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens));
+      if (this.world.isGetaway(index)) table.add(SUBJECT.driver, index, GETAWAY_INTEREST, THEME + SUBJECT.driver);
+      else table.add(SUBJECT.driver, index, index === this.world.ambulanceCar() ? ambulanceInterest(this.world.ambulanceState()) : driverInterest(hypot2(car.velocity.x, car.velocity.z), car.sirens), THEME + SUBJECT.driver);
     }
   }
 

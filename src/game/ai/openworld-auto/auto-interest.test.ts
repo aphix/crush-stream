@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
-import { EVENT_KIND } from "../civilians/civilian-constants.ts";
+import { EVENT_KIND, PURPOSE } from "../civilians/civilian-constants.ts";
 import { MOOD } from "../civilians/civilian-names.ts";
-import { COP_RUN_SPEED, EVENT_SECONDS } from "./auto-constants.ts";
+import { COP_RUN_SPEED, EVENT_WATCH, STORY_INTEREST } from "./auto-constants.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
 import { activityLine } from "../civilians/civilian-activity.ts";
-import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
+import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest, purposeInterest } from "./auto-interest.ts";
 
 const DRIVING_MPS = 12;
 const CRAWL_MPS = 2;
@@ -23,10 +23,12 @@ describe("given what the Auto camera finds interesting", () => {
     expect(moodInterest(MOOD.afraid), "fear").toBeGreaterThan(moodInterest(MOOD.busy));
   });
 
-  it("when a fight begins, then it is at its hottest, falls over its window, and is nothing once it is over or before it began", () => {
-    const window = EVENT_SECONDS[EVENT_KIND.fight]!;
+  // mutation: sed -i 's/^  return OF_EVENT\[kind\]! \* Math.min(1, .*$/  return OF_EVENT[kind]! * (1 - ageSeconds \/ seconds);/' src/game/ai/openworld-auto/auto-interest.ts
+  it("when a fight begins, then it is at its hottest until half its time is over, falls over the rest, and is nothing once it is over or before it began", () => {
+    const window = EVENT_WATCH.fight![1];
     expect(eventInterest(EVENT_KIND.fight, 0), "the moment it begins").toBe(1);
-    expect(eventInterest(EVENT_KIND.fight, window / 2), "half way through its window").toBeCloseTo(0.5, 6);
+    expect(eventInterest(EVENT_KIND.fight, window * 0.49), "just before the half").toBe(1);
+    expect(eventInterest(EVENT_KIND.fight, window * 0.75), "half way through the rest").toBeCloseTo(0.5, 6);
     expect(eventInterest(EVENT_KIND.fight, window), "the end of its window").toBe(0);
     expect(eventInterest(EVENT_KIND.fight, -1), "before it began").toBe(0);
     expect(eventInterest(EVENT_KIND.bust, 0), "a bust").toBeGreaterThan(eventInterest(EVENT_KIND.push, 0));
@@ -62,6 +64,19 @@ describe("given what the Auto camera finds interesting", () => {
     expect(ambulanceInterest(AMBULANCE.coming), "on its way").toBeGreaterThan(ambulanceInterest(AMBULANCE.leaving));
     expect(ambulanceInterest(AMBULANCE.leaving), "driving off").toBeGreaterThan(0);
     expect(ambulanceInterest(AMBULANCE.idle), "none out").toBe(0);
+  });
+
+  // mutation: sed -i 's/ ran: \[0.95, 25\],//' src/game/ai/openworld-auto/auto-constants.ts
+  it("when somebody runs from the police, breaks out of their car, drives off in one or is put out of one, then each is a story from the moment it begins", () => {
+    for (const kind of ["ran", "brokeOut", "getaway", "carStolen", "outOfCar", "fell", "resisted"] as const) expect(eventInterest(EVENT_KIND[kind], 0), kind).toBeGreaterThan(STORY_INTEREST);
+    expect(eventInterest(EVENT_KIND.footChase, 0), "one that names a player and a cop, not a resident").toBe(0);
+  });
+
+  // mutation: sed -i 's/ howl: 0.75,/ howl: 0.1,/' src/game/ai/openworld-auto/auto-constants.ts
+  it("when somebody howls at the moon, wears a bin, sings in the street or stands at a grave, or goes for the parked cars, then each is a story, and a stroll to work is none", () => {
+    for (const doing of ["howl", "wearBin", "sing", "hugPost", "mourn"] as const) expect(activityInterest(ACTIVITY[doing]), doing).toBeGreaterThan(STORY_INTEREST);
+    expect(purposeInterest(PURPOSE.breakIn), "trying the parked cars").toBeGreaterThan(STORY_INTEREST);
+    expect(purposeInterest(PURPOSE.homeward), "on the way home").toBe(0);
   });
 
   it("when words are asked for what a civilian is doing, then a walk has none and a scene has its own", () => {

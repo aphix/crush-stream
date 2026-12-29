@@ -39,7 +39,7 @@ describe("given the real engine in the open world with the Auto camera on, the p
 
   /** The director cuts to (`kind`, `id`) as it would to any subject of its own choosing, and the camera is framed on it. */
   function cutTo(kind: SubjectKind, id: number): void {
-    auto()["director"]["go"](kind, id);
+    auto()["director"]["take"](kind, id);
     rig.run(FRAMED_S);
     expect(subjectText(), "the subject on screen").toBe(`${kind}:${id}`);
   }

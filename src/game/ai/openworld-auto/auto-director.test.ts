@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SCAN_SECONDS } from "./auto-constants.ts";
+import { DULL_HOLD_SECONDS, SCAN_SECONDS } from "./auto-constants.ts";
 import { AutoDirector, type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
 
 const SEED = 21;
@@ -14,7 +14,7 @@ const RUN_S = 600;
 /** More than a scan a second over twenty seconds of nothing is a scan a frame. */
 const MOST_SCANS = 60;
 
-type Subject = { kind: SubjectKind; id: number; interest: number; here: boolean };
+type Subject = { kind: SubjectKind; id: number; interest: number; here: boolean; theme?: number };
 
 /** A world scripted by the row: the subjects now in it, with how interesting each is and whether it can still be watched. */
 class ScriptedScan {
@@ -27,7 +27,7 @@ class ScriptedScan {
 
   fill(table: AutoCandidates): void {
     this.scans++;
-    for (const subject of this.subjects) if (subject.here) table.add(subject.kind, subject.id, subject.interest);
+    for (const subject of this.subjects) if (subject.here) table.add(subject.kind, subject.id, subject.interest, subject.theme ?? subject.id);
   }
 
   watchable(kind: SubjectKind, id: number): boolean {
@@ -51,8 +51,8 @@ function run(director: AutoDirector, scan: ScriptedScan, seconds: number, each: 
   return cuts;
 }
 
-/** One civilian everyone looks at first, and four quiet ones. */
-const crowdOfFive = () => new ScriptedScan([walker(0, 0.9), ...[1, 2, 3, 4].map((id) => walker(id, 0.2))]);
+/** One civilian everyone looks at first, and four quieter ones: nobody with a story. */
+const crowdOfFive = () => new ScriptedScan([walker(0, 0.5), ...[1, 2, 3, 4].map((id) => walker(id, 0.2))]);
 
 describe("given the director over a street of five civilians, one of them more to watch than the rest", () => {
   it(`when ten minutes run, then every subject is held ${HOLD_MIN_SECONDS} to ${HOLD_MAX_SECONDS} seconds before the cut to the next`, () => {
@@ -81,8 +81,22 @@ describe("given the director over a street of five civilians, one of them more t
 });
 
 describe("given the director holding a quiet civilian", () => {
-  it("when a fight breaks out at 2 s, then the camera waits out the minimum hold and cuts to it at once after, not at the end of the hold", () => {
-    const scan = new ScriptedScan([walker(0, 0.2), walker(1, 0.15)]);
+  // mutation: sed -i 's/this.heldFor < DULL_HOLD_SECONDS || this.scanIn > 0/this.heldFor < HOLD_MIN_SECONDS || this.scanIn > 0/' src/game/ai/openworld-auto/auto-director.ts
+  it("when a fight breaks out at 2 s, then the camera is on it within a scan, and one that breaks out in his first second waits until he was no flash", () => {
+    for (const from of [2, 0.2]) {
+      const scan = new ScriptedScan([walker(0, 0.2), walker(1, 0.15)]);
+      const cuts = run(new AutoDirector(CAPACITY, SEED), scan, HOLD_MIN_SECONDS, (now) => {
+        if (now >= from && scan.subjects.length === 2) scan.subjects.push(walker(9, 1));
+      });
+      expect(cuts[1]?.id, `the fight at ${from} s`).toBe(9);
+      expect(cuts[1]!.at, `the fight at ${from} s: when it cut to it (s)`).toBeGreaterThanOrEqual(Math.max(from, DULL_HOLD_SECONDS));
+      expect(cuts[1]!.at, `the fight at ${from} s: when it cut to it (s)`).toBeLessThanOrEqual(Math.max(from, DULL_HOLD_SECONDS) + SCAN_SECONDS + SLACK_S);
+    }
+  });
+
+  // mutation: sed -i 's/ || (this.interestOf(table) >= DULL_INTEREST \&\& this.heldFor < HOLD_MIN_SECONDS)) return false;/) return false;/' src/game/ai/openworld-auto/auto-director.ts
+  it("when a fight breaks out at 2 s and the one on screen is worth watching himself, then the camera waits out his minimum hold and cuts to it at once after, not at the end of the hold", () => {
+    const scan = new ScriptedScan([walker(0, 0.6), walker(1, 0.15)]);
     const director = new AutoDirector(CAPACITY, SEED);
     const cuts = run(director, scan, HOLD_MAX_SECONDS * 2, (now) => {
       if (now >= 2 && scan.subjects.length === 2) scan.subjects.push(walker(9, 1));
@@ -94,7 +108,7 @@ describe("given the director holding a quiet civilian", () => {
   });
 
   it("when nothing on the street is hotter than what is on screen, then the hold runs its length and the cut goes to the best of what is left", () => {
-    const scan = new ScriptedScan([walker(0, 0.9), walker(1, 0.3), walker(2, 0.6), walker(3, 0.4)]);
+    const scan = new ScriptedScan([walker(0, 0.5), walker(1, 0.2), walker(2, 0.45), walker(3, 0.3)]);
     const director = new AutoDirector(CAPACITY, SEED);
     const cuts = run(director, scan, HOLD_MIN_SECONDS * 3);
     expect(cuts[0]!.id, "the first subject: the hottest").toBe(0);
@@ -102,8 +116,35 @@ describe("given the director holding a quiet civilian", () => {
     expect(cuts[1]!.at - cuts[0]!.at, "how long the first was held (s)").toBeGreaterThanOrEqual(HOLD_MIN_SECONDS - SLACK_S);
   });
 
-  it("when the subject on screen is a civilian and a car is nearly as interesting as the best civilian, then it varies and cuts to the car", () => {
-    const scan = new ScriptedScan([walker(0, 0.9), walker(1, 0.6), driver(2, 0.5)]);
+  // mutation: sed -i 's/if (this.interestOf(table) >= STORY_INTEREST \&\& /if (false \&\& /' src/game/ai/openworld-auto/auto-director.ts
+  it("when a fight on screen goes on past the longest hold with only strollers beside it, then the camera stays with it, and leaves once it is over", () => {
+    const fight = walker(0, 0.95);
+    const scan = new ScriptedScan([fight, walker(1, 0.2), walker(2, 0.15)]);
+    const over = HOLD_MAX_SECONDS + 6;
+    const cuts = run(new AutoDirector(CAPACITY, SEED), scan, over + 2, (now) => {
+      if (now >= over) fight.interest = 0.1;
+    });
+    expect(cuts.map((cut) => cut.id), "the fight, then a stroller").toEqual([0, 1]);
+    expect(cuts[1]!.at, "when it left the fight (s)").toBeGreaterThan(over);
+  });
+
+  // mutation: sed -i 's/ \&\& table.interest\[at\]! < STORY_INTEREST) continue;/) continue;/' src/game/ai/openworld-auto/auto-director.ts
+  it("when two fights go on among strollers, then it goes from one to the other and to no stroller", () => {
+    const scan = new ScriptedScan([walker(0, 0.95), walker(1, 0.9), ...[2, 3, 4].map((id) => walker(id, 0.3))]);
+    const cuts = run(new AutoDirector(CAPACITY, SEED), scan, 120);
+    expect(cuts.length, "cuts in two minutes").toBeGreaterThan(3);
+    expect([...new Set(cuts.map((cut) => cut.id))].sort().join(" "), "who was shown").toBe("0 1");
+  });
+
+  // mutation: sed -i 's/^export const SAME_THEME_FACTOR = 0.6;/export const SAME_THEME_FACTOR = 1;/' src/game/ai/openworld-auto/auto-constants.ts
+  it("when a quiet street has eight people walking and one each with a pram, a dog and a broom, a little less to watch, then those three are among the first five shown", () => {
+    const scan = new ScriptedScan([...[0, 1, 2, 3, 4, 5, 6, 7].map((id) => ({ ...walker(id, 0.3), theme: 0 })), ...[8, 9, 10].map((id) => ({ ...walker(id, 0.22), theme: id }))]);
+    const cuts = run(new AutoDirector(CAPACITY, SEED), scan, HOLD_MAX_SECONDS * 5);
+    expect(cuts.slice(0, 5).filter((cut) => cut.id >= 8).length).toBe(3);
+  });
+
+  it("when the subject on screen is a civilian and a car is nearly as interesting as the next one doing the same, then it varies and cuts to the car", () => {
+    const scan = new ScriptedScan([{ ...walker(0, 0.5), theme: 1 }, { ...walker(1, 0.45), theme: 1 }, driver(2, 0.35)]);
     const cuts = run(new AutoDirector(CAPACITY, SEED), scan, HOLD_MAX_SECONDS + 1);
     expect(cuts.map((cut) => cut.id), "the first two subjects").toEqual([0, 2]);
   });
