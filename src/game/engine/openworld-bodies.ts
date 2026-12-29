@@ -1,6 +1,7 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { DOWNED_LIFE_SECONDS } from "../ai/civilians/civilian-crowd-constants.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
+import { DOWNED_LIFE_SECONDS, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { HABITS } from "../ai/civilians/society-idle.ts";
@@ -21,9 +22,14 @@ export const BODY_COUNT = { desktop: 6, phone: 3 } as const;
 const LYING_RESERVE = 4;
 /** The dummies' pool builds its first slots at load: the last of them is the player's walker, and bodies live past them. */
 const FIRST_BODY_SLOT = 4;
+const OWN_PLAYER_SLOT = FIRST_BODY_SLOT - 1;
 /** A civilian within this far (m) of an eye takes a body (a car coming at 13 m/s meets her in two seconds from the camera behind it, and a body wants a few ticks to stand), and one that has one keeps it out to `KEEP_RADIUS`, so a civilian on the edge does not flicker between drawn and body. */
 export const NEAR_RADIUS = 28;
 export const KEEP_RADIUS = 36;
+/** A cat or dog takes one only when a player on foot will be this near (m) it within so long (s), and keeps it so long after: nothing else needs one to meet it, and each costs what a person's does. */
+const TOUCH_M = 0.6;
+const TOUCH_SOON = 0.5;
+const TOUCH_KEEPS = 1;
 /** A civilian this far (m) across the view is looked for when a body is chosen for her. */
 const BODY_SIGHT_RADIUS = 1;
 /** Bodies are chosen this often (s). */
@@ -55,8 +61,10 @@ const POSED_AFTER = 0.5;
 const NOBODY = -1;
 /** A body that was struck lies until the crowd's hospital has her (\`DOWNED_LIFE_SECONDS\`). */
 const LIES_SECONDS = DOWNED_LIFE_SECONDS;
-/** The class of a body that follows no record: this machine's own civilian's, the first given up. */
+/** A body's class in the budget: another player's before anybody's (`OTHER_CLASS` in the shared people comes between), this machine's own civilian's, and a cat's or dog's, the first given up. */
+export const PLAYER_CLASS = 1;
 const OWN_CLASS = 3;
+const ANIMAL_CLASS = 4;
 
 /** What the bodies need of the dummies' world (`RagdollSystem`, through `RagdollBodyHost`): a pool of slots, a walker in each that is held up and steered, and a launch for a strike. */
 export type BodyHost = {
@@ -116,6 +124,11 @@ const _look: DriverLook = { woman: false, shirt: 0, pants: 0, hair: 0, hat: null
 const _motion: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: 0 };
 const _strike = blankStrike();
 
+/** Whether row `row` is a cat's or a dog's. */
+function isAnimal(poses: CrowdPoses, row: number): boolean {
+  return poses.look[row]! >>> LOOK.speciesShift !== SPECIES.person;
+}
+
 /** `to` holds `from`'s look. */
 export function copyLook(from: DriverLook, to: DriverLook): void {
   to.woman = from.woman;
@@ -174,9 +187,11 @@ export class OpenWorldBodies {
   private readonly way: Float64Array;
   private readonly wayCount: Uint8Array;
   private readonly struckAt: Float64Array;
+  /** Per body, until which crowd second a cat's or dog's is kept for the player who came at it (`isTouched`). */
+  private readonly touchedUntil: Float64Array;
   /** Per body, the crowd second the hook's pin on it ends (`stand`). */
   private readonly hookedUntil: Float64Array;
-  /** Per body: 1 while it follows a host's record (`aim`), the class that decides who is given up for whom (1 players, 2 other recorded people, 3 this machine's own), the most it is steered (m/s), where the record puts it and the look it was stood in. */
+  /** Per body: 1 while it follows a host's record (`aim`), the class that decides who is given up for whom (1 players, 2 other recorded people, 3 this machine's own, 4 its cats and dogs), the most it is steered (m/s), where the record puts it and the look it was stood in. */
   private readonly followed: Uint8Array;
   private readonly classOf: Uint8Array;
   private readonly cap: Float32Array;
@@ -206,6 +221,7 @@ export class OpenWorldBodies {
     this.looks = Array.from({ length: size }, () => ({ woman: false, shirt: 0, pants: 0, hair: 0, hat: null, mustache: false }));
     this.struckAt = new Float64Array(size).fill(-Infinity);
     this.hookedUntil = new Float64Array(size).fill(-Infinity);
+    this.touchedUntil = new Float64Array(size).fill(-Infinity);
     host.setCapacity(FIRST_BODY_SLOT + size + LYING_RESERVE);
   }
 
@@ -232,6 +248,12 @@ export class OpenWorldBodies {
       return this.resident[body]!;
     }
     return NOBODY;
+  }
+
+  /** The player's punch along (dirX, dirZ) landed on `civilian`, who has no body: a cat or dog, which has no flinch of its own to play, is stood one if there is one to spare, blown at `speed` and staggered. */
+  flinch(poses: CrowdPoses, civilian: number, dirX: number, dirZ: number, speed: number): void {
+    if (!isAnimal(poses, civilian) || this.count() >= this.size || !this.give(poses, civilian)) return;
+    this.host.blow(this.slotOf(civilian), dirX, 0.3, dirZ, speed);
   }
 
   /** The civilian the body in pool slot `slot` stands for, or -1. */
@@ -415,6 +437,8 @@ export class OpenWorldBodies {
     if (this.recovering[body] === 1) this.noteWay(body, spotX, spotZ);
     else this.wayCount[body] = 0;
     if (lag > (this.recovering[body] === 1 ? REJOIN_LEASH : LEASH) && !kept) return this.release(body);
+    // Not before it is at its spot: it would jump there.
+    if (!kept && lag < STAND_REACH && isAnimal(poses, civilian) && !this.isTouched(body, poses, civilian)) return this.release(body);
     const yaw = poses.yaw[civilian]!;
     const pace = poses.speed[civilian]!;
     if (pace < STILL && lag < STAND_REACH) {
@@ -472,24 +496,56 @@ export class OpenWorldBodies {
     return !this.buildings.inside(poses.x, poses.z, civilian);
   }
 
-  /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any. */
+  /** The nearest eligible civilians this machine's eye sees, without a body, take the free ones, nearest first, while there are any: the people, then the cats and dogs, whose bodies a person takes when there is no other. */
   private fill(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null): void {
     if (sight !== null) sight.probe.radius = BODY_SIGHT_RADIUS;
-    for (let taken = this.count(); taken < this.size; taken++) {
-      let nearest = NOBODY;
-      let nearestDistance = NEAR_RADIUS;
-      for (let civilian = 0; civilian < this.held.length; civilian++) {
-        if (this.bodyOf[civilian]! !== NOBODY || !this.eligible(poses, civilian, eyeX, eyeZ, nearestDistance)) continue;
-        if (sight !== null) {
-          sight.probe.x = poses.x[civilian]!;
-          sight.probe.z = poses.z[civilian]!;
-          if (!sight.seenAtProbe()) continue;
-        }
-        nearestDistance = hypot2(poses.x[civilian]! - eyeX, poses.z[civilian]! - eyeZ);
-        nearest = civilian;
-      }
-      if (nearest === NOBODY || !this.give(poses, nearest)) return;
+    for (;;) {
+      const isFull = this.count() >= this.size;
+      if (isFull && this.toGiveUp(OWN_CLASS, eyeX, eyeZ) === NOBODY) return;
+      let next = this.nearestWithout(poses, eyeX, eyeZ, sight, false);
+      if (next === NOBODY && !isFull) next = this.nearestWithout(poses, eyeX, eyeZ, sight, true);
+      if (next === NOBODY || (isFull && !this.giveUpFor(OWN_CLASS, eyeX, eyeZ)) || !this.give(poses, next)) return;
     }
+  }
+
+  /** The nearest person (or, `animals`, cat or dog a player comes at) who may have a body, has none and is seen, NOBODY for none. */
+  private nearestWithout(poses: CrowdPoses, eyeX: number, eyeZ: number, sight: CrowdSight | null, animals: boolean): number {
+    let nearest = NOBODY;
+    let nearestDistance = NEAR_RADIUS;
+    for (let civilian = 0; civilian < this.held.length; civilian++) {
+      if (this.bodyOf[civilian]! !== NOBODY || isAnimal(poses, civilian) !== animals || !this.eligible(poses, civilian, eyeX, eyeZ, nearestDistance) || (animals && !this.isMetSoon(poses, civilian))) continue;
+      if (sight !== null) {
+        sight.probe.x = poses.x[civilian]!;
+        sight.probe.z = poses.z[civilian]!;
+        if (!sight.seenAtProbe()) continue;
+      }
+      nearestDistance = hypot2(poses.x[civilian]! - eyeX, poses.z[civilian]! - eyeZ);
+      nearest = civilian;
+    }
+    return nearest;
+  }
+
+  /** Whether the cat or dog body `body` stands for is still in a player's way, or was a moment ago. */
+  private isTouched(body: number, poses: CrowdPoses, civilian: number): boolean {
+    if (this.isMetSoon(poses, civilian)) this.touchedUntil[body] = this.seconds + TOUCH_KEEPS;
+    return this.seconds < this.touchedUntil[body]!;
+  }
+
+  /** Whether a player on foot, this machine's own or another whose body stands here, will be at row `row` within `TOUCH_SOON` s, as the two go now. */
+  private isMetSoon(poses: CrowdPoses, row: number): boolean {
+    if (this.host.holds(OWN_PLAYER_SLOT) && this.isComingAt(OWN_PLAYER_SLOT, poses, row)) return true;
+    for (let body = 0; body < this.size; body++) if (this.resident[body]! !== NOBODY && this.classOf[body] === PLAYER_CLASS && this.isComingAt(this.slot[body]!, poses, row)) return true;
+    return false;
+  }
+
+  private isComingAt(slot: number, poses: CrowdPoses, row: number): boolean {
+    if (!this.host.motion(slot, _motion)) return false;
+    const dx = poses.x[row]! - _motion.x;
+    const dz = poses.z[row]! - _motion.z;
+    const gap = hypot2(dx, dz);
+    const pace = poses.speed[row]!;
+    const closing = gap > 0 ? ((_motion.vx - detSin(poses.yaw[row]!) * pace) * dx + (_motion.vz - detCos(poses.yaw[row]!) * pace) * dz) / gap : 0;
+    return gap - closing * TOUCH_SOON < TOUCH_M;
   }
 
   /** Stands a body for civilian \`civilian\` in a free slot; false when there is none, or the world is not up yet. */
@@ -508,7 +564,7 @@ export class OpenWorldBodies {
     const feet = Math.abs(poses.feetY[civilian]! - ground) > ON_STREET ? poses.feetY[civilian]! : ground;
     const started = this.host.start(x, feet, z, yaw, _look, slot, detSin(yaw) * speed, detCos(yaw) * speed);
     if (started < 0) return false;
-    this.seat(body, civilian, started);
+    this.seat(body, civilian, started, isAnimal(poses, civilian) ? ANIMAL_CLASS : OWN_CLASS);
     return true;
   }
 
@@ -528,7 +584,7 @@ export class OpenWorldBodies {
   }
 
   /** Body `body` is `person`'s, standing in pool slot `slot`: this machine's own until `takeFor` has it follow a record. */
-  private seat(body: number, person: number, slot: number): void {
+  private seat(body: number, person: number, slot: number, classOf: number): void {
     this.resident[body] = person;
     this.slot[body] = slot;
     this.downFor[body] = 0;
@@ -536,9 +592,10 @@ export class OpenWorldBodies {
     this.recovering[body] = 0;
     this.wayCount[body] = 0;
     this.hookedUntil[body] = -Infinity;
+    this.touchedUntil[body] = this.seconds + TOUCH_KEEPS;
     this.struckAt[body] = -Infinity;
     this.followed[body] = 0;
-    this.classOf[body] = OWN_CLASS;
+    this.classOf[body] = classOf;
     this.bodyOf[person] = body;
     if (person < this.held.length) this.held[person] = this.drawn[person] = 1;
   }
@@ -565,9 +622,8 @@ export class OpenWorldBodies {
     if (started < 0) return false;
     let body = 0;
     while (this.resident[body]! !== NOBODY) body++;
-    this.seat(body, person, started);
+    this.seat(body, person, started, classOf);
     this.followed[body] = 1;
-    this.classOf[body] = classOf;
     this.cap[body] = cap;
     copyLook(look, this.looks[body]!);
     copyMotion(t, this.target[body]!);
@@ -576,6 +632,14 @@ export class OpenWorldBodies {
 
   /** The body of the highest class number above `classOf` (the farthest from the eye among those) that nothing holds, lies, recovers or has just been struck is let go; whether one was. */
   private giveUpFor(classOf: number, eyeX: number, eyeZ: number): boolean {
+    const chosen = this.toGiveUp(classOf, eyeX, eyeZ);
+    if (chosen === NOBODY) return false;
+    this.release(chosen);
+    return true;
+  }
+
+  /** The body `giveUpFor` lets go, NOBODY when there is none. */
+  private toGiveUp(classOf: number, eyeX: number, eyeZ: number): number {
     let chosen = NOBODY;
     let chosenDistance = -1;
     for (let body = 0; body < this.size; body++) {
@@ -588,9 +652,7 @@ export class OpenWorldBodies {
       chosen = body;
       chosenDistance = distance;
     }
-    if (chosen === NOBODY) return false;
-    this.release(chosen);
-    return true;
+    return chosen;
   }
 
   /** Person `person`'s body follows target `t` as a body of class `classOf`, at most `cap` m/s. */
@@ -679,10 +741,10 @@ export class OpenWorldBodies {
     return slot !== NOBODY && this.host.standing(slot);
   }
 
-  /** Whether person `person`'s body is down, on a cable or not yet back at her spot: nobody has its leash then. */
+  /** Whether person `person`'s body is down, taken by the hook or not yet back at her spot: nobody has its leash then. */
   isAstray(person: number): boolean {
     const body = this.bodyOf[person]!;
-    return body !== NOBODY && (this.recovering[body] === 1 || this.host.roped(this.slot[body]!) || !this.host.standing(this.slot[body]!));
+    return body !== NOBODY && (this.recovering[body] === 1 || this.seconds < this.hookedUntil[body]! || this.host.roped(this.slot[body]!) || !this.host.standing(this.slot[body]!));
   }
 
   /** The person the body in pool slot `slot` stands for, -1 for none. */

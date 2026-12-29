@@ -225,7 +225,7 @@ describe.each(SEEDS.flatMap((seed) => WHO.map(({ name, out }) => ({ name, seed, 
     expect(bodies.torsoOf(who, _torso) && _torso.y, "its middle, carried (m)").toBeGreaterThan(LIFTED);
     expect(bodies.isAstray(who), "in nobody's hand").toBe(true);
     world.ropeCut(0);
-    run(15, () => !bodies.isAstray(who));
+    run(15, () => bodies.standing(who));
     expect(bodies.standing(who), "on its feet again").toBe(true);
     expect(bodies.remove(who), "the crew takes it").toBe(true);
     expect(bodies.slotOf(who), "no body left").toBe(NOBODY);

@@ -262,7 +262,7 @@ describe("given the real engine in the open world, its player on foot with an em
     expect(table().driverOf(target), "who drives the car he rode in").toBe(OTHER);
   });
 
-  // mutation: sed -i 's/^    if (!this.flow.active \&\& !this.outOfTheCar()) return;/    if (!this.flow.active) return;/' src/game/engine/engine-onfoot.ts
+  // mutation: sed -i 's/^    if (!wasOnFoot \&\& !this.outOfTheCar()) return;/    if (!wasOnFoot) return;/' src/game/engine/engine-onfoot.ts
   it("when the police pull him out of the car he drives and lead him off, then he is in custody on the street where his cop leads him, nobody is at the wheel, and his car is left where it stood", () => {
     const own = rig.cars()[0]!;
     const where = own.group.position.clone();
