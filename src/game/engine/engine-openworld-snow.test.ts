@@ -79,20 +79,46 @@ describe("given the city's own arts and lying snow", () => {
     for (const [name, { art, poses, row }] of Object.entries(tables())) expect(printsOver(art, poses, row, name.startsWith("suspect")), `prints of the ${name}`).toBeGreaterThanOrEqual(5);
   });
 
-  // mutation: sed -i 's/^    if (!this.highlights.playing \&\& (this.view.flying .*/    void 0;/' src/game/engine/engine.ts
+  /** Each camera that leaves the car, put up; what it returns takes it down again. */
+  const CAMERAS: Record<string, () => () => void> = {
+    "the free view": () => {
+      rig.engine["view"].enterFree();
+      return () => void rig.engine["view"].leaveFree();
+    },
+    "the Auto camera": () => {
+      rig.engine["openWorld"].setAuto(true);
+      return () => rig.engine["openWorld"].setAuto(false);
+    },
+    "the crash cinematic": () => {
+      Object.defineProperty(rig.engine["cityCine"], "on", { value: true, configurable: true });
+      return () => void Reflect.deleteProperty(rig.engine["cityCine"], "on");
+    },
+    "his own eyes on foot": () => {
+      rig.getOut();
+      return () => rig.getIn();
+    },
+  };
+
+  // mutation: sed -i 's/(this.view.flying || this.autoCamOn/(this.autoCamOn/' src/game/engine/engine.ts
+  // mutation: sed -i 's/this.view.flying || this.autoCamOn ||/this.view.flying ||/' src/game/engine/engine.ts
+  // mutation: sed -i 's/this.autoCamOn || this.cityCine.on ||/this.autoCamOn ||/' src/game/engine/engine.ts
+  // mutation: sed -i 's/this.cityCine.on || this.onFoot.active))/this.cityCine.on))/' src/game/engine/engine.ts
   // mutation: sed -i 's/^    const far = _seen.y < 0 ? .*/    const far = SEEN_AHEAD;/' src/game/present/engine-cine.ts
-  it("when the free view films a street 200 m from his car, then the marks' windows go by the ground it looks at, not by the car", () => {
+  it("when a camera that leaves the car films a street 200 m from it, then the marks' windows go by the ground it looks at; from the wheel they go by the car", () => {
     const { engine } = rig;
-    engine["view"].enterFree();
-    must(engine["view"].flying, "the free view");
-    const { x, z } = rig.cars()[0]!.group.position;
-    const street = new THREE.Vector3(x > 0 ? x - 200 : x + 200, 0, z);
-    engine["camera"].position.set(street.x - 5, 3, street.z);
-    engine["camera"].lookAt(street);
-    engine["camera"].updateMatrixWorld(true);
-    const at = engine["markFocus"]();
-    expect(Math.abs(at.x - street.x), "metres off along the view").toBeLessThan(1);
-    expect(Math.abs(at.z - street.z), "metres off across it").toBeLessThan(1);
+    const car = rig.cars()[engine["seat"].carIndex]!.group.position;
+    for (const [name, putUp] of Object.entries(CAMERAS)) {
+      const takeDown = putUp();
+      const street = new THREE.Vector3(car.x > 0 ? car.x - 200 : car.x + 200, 0, car.z);
+      engine["camera"].position.set(street.x - 5, 3, street.z);
+      engine["camera"].lookAt(street);
+      engine["camera"].updateMatrixWorld(true);
+      const at = engine["markFocus"]();
+      expect(Math.abs(at.x - street.x), `${name}: metres off along the view`).toBeLessThan(1);
+      expect(Math.abs(at.z - street.z), `${name}: metres off across it`).toBeLessThan(1);
+      takeDown();
+      expect(engine["markFocus"](), `${name} taken down: the car again`).toBe(car);
+    }
   });
 
   // mutation: sed -i 's/^      applyMarkMap(mat);/      void mat;/' src/game/present/track-art.ts
