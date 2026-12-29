@@ -46,6 +46,8 @@ export { OPENWORLD_ID };
 type TrackInput = z.input<typeof TrackSchema>;
 type Prop = NonNullable<TrackInput["props"]>[number];
 type Point = { x: number; z: number };
+/** The middles of the four streets a loop runs along. */
+export type StreetLoop = { x0: number; z0: number; x1: number; z1: number };
 
 /** A straight's nodes between its two end points (exclusive): close runs at each end, the rest spread at most `LOOP_STRAIGHT_STEP` apart. */
 function straightBetween(from: Point, to: Point): Point[] {
@@ -66,17 +68,13 @@ function arcPoints(centre: Point, bearing: number): Point[] {
   });
 }
 
-/** The perimeter street's centre line, clockwise from the north straight: rounded corners joined by straights. */
-function loopNodes(geometry: Geometry): Point[] {
-  const edgeX = geometry.streetX[geometry.streetX.length - 1]!;
-  const edgeZ = geometry.streetZ[geometry.streetZ.length - 1]!;
-  const inX = edgeX - LOOP_CORNER_RADIUS;
-  const inZ = edgeZ - LOOP_CORNER_RADIUS;
+/** The loop's centre line, clockwise from the north straight: rounded corners joined by straights. */
+function loopNodes({ x0, z0, x1, z1 }: StreetLoop): Point[] {
   const centres: Point[] = [
-    { x: inX, z: -inZ },
-    { x: inX, z: inZ },
-    { x: -inX, z: inZ },
-    { x: -inX, z: -inZ },
+    { x: x1 - LOOP_CORNER_RADIUS, z: z0 + LOOP_CORNER_RADIUS },
+    { x: x1 - LOOP_CORNER_RADIUS, z: z1 - LOOP_CORNER_RADIUS },
+    { x: x0 + LOOP_CORNER_RADIUS, z: z1 - LOOP_CORNER_RADIUS },
+    { x: x0 + LOOP_CORNER_RADIUS, z: z0 + LOOP_CORNER_RADIUS },
   ];
   const arcs = centres.map((centre, index) => arcPoints(centre, index * QUARTER_TURN));
   const nodes: Point[] = [];
@@ -177,9 +175,14 @@ function spawnOf(geometry: Geometry): NonNullable<TrackInput["survival"]> {
   return { start: seats[0]!, seats, formation };
 }
 
-/** The course's race loop alone, the perimeter street with nothing beside it. */
-export function openWorldLoop(geometry: Geometry): Pick<TrackInput, "id" | "name" | "laps" | "road" | "nodes" | "checkpoints"> {
-  const nodes = loopNodes(geometry);
+/** The loop round all blocks: the perimeter street. */
+function perimeterOf({ streetX, streetZ }: Geometry): StreetLoop {
+  return { x0: streetX[0]!, z0: streetZ[0]!, x1: streetX[streetX.length - 1]!, z1: streetZ[streetZ.length - 1]! };
+}
+
+/** The race loop alone along the four streets of `loop`, the perimeter's by default, with nothing beside it. */
+export function openWorldLoop(geometry: Geometry, loop: StreetLoop = perimeterOf(geometry)): Pick<TrackInput, "id" | "name" | "laps" | "road" | "nodes" | "checkpoints"> {
+  const nodes = loopNodes(loop);
   return {
     id: OPENWORLD_ID,
     name: OPENWORLD_NAME,

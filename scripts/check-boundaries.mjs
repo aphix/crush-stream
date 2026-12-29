@@ -342,7 +342,7 @@ const HOT = {
   "src/game/ai/openworld-traffic/turn-back.ts": ["tend", "patience", "begin", "turnsNear", "drive", "canTurn", "turnRound", "lockThatFits", "backDown", "roll", "fits", "someoneNear", "facesOut", "faces", "pointGap", "bodyGap", "cornersFrom"],
   "src/game/ai/openworld-traffic/shut-streets.ts": ["find", "remember", "isShut", "avoids", "fillAvoided", "shutBy"],
   "src/game/ai/openworld-traffic/getaway-driver.ts": ["isRevving", "hasOwnWay", "lookForCourse", "drive", "isBoxedIn", "roomToPeople", "beginShove", "shove", "dash", "hasRoomAhead", "nearestLine"],
-  "src/game/ai/openworld-traffic/city-course.ts": ["drive", "see"],
+  "src/game/ai/openworld-traffic/city-course.ts": ["drive", "see", "courseAt", "take", "turnOff", "numberCars", "isAlongStreet"],
   "src/game/ai/openworld-traffic/tow-truck.ts": ["step", "watch", "isStray", "isStill", "next", "isInLane", "isPast", "wind", "leastLength", "steer", "isClear", "isInWay"],
   "src/game/ai/openworld-traffic/garage-door.ts": ["step", "isWantedUp", "isDoorwayTaken"],
   "src/game/ai/openworld-traffic/standing-pass.ts": ["tend", "goOn", "passes", "offsetAt", "findLane", "place", "standsForGood", "staysPut", "wayRound", "laneFreeFrom", "junctionsAllow", "carInBox", "sideReach", "offLine", "laneRound", "personOnRoad", "onRoad", "someoneComes", "metresToRed", "inPassLane", "speedBeside", "isDriven", "leave", "isShut", "blocker", "roomToTurn", "clearBehind", "isBehind", "callBehind", "isStill", "cableOnLane", "noteCables"],
