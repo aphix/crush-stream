@@ -33,6 +33,15 @@ describe("given the open world's lobby with the player's car and another's", () 
     expect(hypot2(at(0).x - x, at(0).z - z), "metres from his own spawn").toBeLessThan(30);
   });
 
+  // mutation: sed -i 's/^const ON_SPAWN = 4;/const ON_SPAWN = 6;/' src/game/engine/engine-race-field.ts
+  it("when the other stands on its own spawn beside his, as at the start, then he goes to his own", () => {
+    const own = w.race["lobbySlot"](0);
+    const next = w.race["lobbySlot"](1);
+    w.live()[1]!.spawnFacing(next.x, next.z, next.yaw, 0);
+    w.race.resetLobbyCar(0);
+    expect(hypot2(at(0).x - own.x, at(0).z - own.z), "metres from his own spawn").toBeLessThan(0.01);
+  });
+
   // mutation: sed -i 's/ || this.carDrivesBy(id, sx, sz);/;/' src/game/engine/engine-race-field.ts
   it("when the other drives at the road he is to be put on, then he is put out of its way", () => {
     w.live()[1]!.spawnFacing(FAR, FAR, 0, 0);
