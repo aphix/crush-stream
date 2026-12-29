@@ -593,12 +593,12 @@ export class RaceDirector extends RaceHudLayer {
 
   /** Lobby: car `id` (a peer's request, or this browser's R) back at its spawn, repaired. */
   resetLobbyCar(id: number): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
   }
 
   /** R / D-pad down (this browser), or a netplay peer's request for its car `id` (host). */
   requestRespawn(id = this.self): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
     else if (this.mayAsk(id)) this.session!.requestRespawn(id);
   }
 
@@ -612,7 +612,7 @@ export class RaceDirector extends RaceHudLayer {
    * It works in a no-reset race and refuses where a tap does (a menu is up, spectating) and in Survival. In the lobby it is a tap: there is no damage worth keeping.
    */
   holdReset(id = this.self): void {
-    if (this.free) this.placeLobby(id);
+    if (this.free) this.placeLobby(id, true);
     else if (this.mayAsk(id)) this.session!.holdReset(id);
   }
 
@@ -748,6 +748,7 @@ export class RaceDirector extends RaceHudLayer {
     if (!s) return;
     const cars = this.host.live();
     if (s.phase === "finished") {
+      this.markGhosts(s);
       // Over: a race's patrol goes on (a cop no racer is left to chase goes once unseen), and the recorder for the last thrown driver's hold (`CrashRecorder.over`): the reel goes out when it ends.
       if (!this.survival) this.patrol(dt);
       if (!this.recorder.on) return;
@@ -789,6 +790,7 @@ export class RaceDirector extends RaceHudLayer {
     this.recorder.endStep(cars, dt, shape, lone);
     if (racing) this.stalls(s);
     this.drain();
+    this.markGhosts(s);
     this.bubbleAcc += dt;
     if (this.bubbleAcc >= BUBBLE_EVERY) {
       this.bubbleAcc = 0;
@@ -816,6 +818,7 @@ export class RaceDirector extends RaceHudLayer {
   frame(wallDt: number, replay?: ReelPeople): void {
     if (!this.active) return;
     const s = this.session;
+    if (s !== null && this.mirrored) this.markGhosts(s);
     if (this.art) this.art.setLights(s ? s.lights : 0);
     const grounds = this.art?.grounds;
     if (grounds) {
@@ -839,6 +842,15 @@ export class RaceDirector extends RaceHudLayer {
       this.watchLeader();
     }
     this.followSun();
+  }
+
+  /** The cars just put back pass through the others, on the host that steps them and in a guest's picture. */
+  private markGhosts(s: RaceSession): void {
+    const cars = this.host.live();
+    for (let row = 0; row < s.cars.length; row++) {
+      const car = cars[s.cars[row]!.id];
+      if (car !== undefined) car.ghost = s.phase === "racing" && s.cars[row]!.softSince != null;
+    }
   }
 
   readFinish(): void {

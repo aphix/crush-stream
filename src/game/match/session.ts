@@ -1,9 +1,10 @@
 import { detTan } from "../kernel/det-tan-core.js";
 import { detAtan2, hypot2 } from "../kernel/physics-core.js";
 import { FLEET_HALF } from "../vehicle/car-rig.ts";
+import { meetsSoon, QUIET_SECONDS, type Mover, type RespawnSpot, RespawnSpots, type Surroundings } from "./respawn-spot.ts";
 import { clamp } from "../kernel/scalar.ts";
 import { BUST } from "../ai/constants.ts";
-import { OPEN_REACH, blankPoint, blankProjection, crossGate, inCorridor, pointOn, projectPath, sampleAt, type Projection, type Track, type TrackPath } from "../world/track.ts";
+import { OPEN_REACH, blankProjection, crossGate, inCorridor, projectPath, type Projection, type Track, type TrackPath } from "../world/track.ts";
 import type {
   CarPose,
   CarRecord,
@@ -24,13 +25,16 @@ export const COUNTDOWN = 3;
 export const RESPAWN_DELAY = 3;
 /** Pause for a respawn the driver asked for (stuck, flipped). */
 export const RESPAWN_REQUEST_DELAY = 1.5;
-/** A respawn spot keeps this far (m) from every other car. */
-export const CLEARANCE = 6;
-/** A respawn waits for a car racing down on its spot: braking at this (m/s², the AI guard's budget for a sedan: 0.72 of its 28) it must be able to stop `CLEARANCE` short; within this lane (m) of the spot's line. */
-export const RESPAWN_BRAKE = 20;
-const RESPAWN_LANE = 2.5;
-/** Seconds past its due time a respawn waits for such a car to pass before it drops in anyway. */
+/** Seconds past its due time a respawn waits for a spot nobody is driving at before it drops in on the quietest. */
 const RESPAWN_WAIT = 2;
+/** A car put back passes through the others for this long (s), and on until it is clear of them. */
+const SOFT_SECONDS = 2;
+/** It is over sooner, but not before `SOFT_LEAST` s, for one that has got up this speed (m/s): a city street's. */
+const SOFT_LEAST = 0.5;
+const SOFT_SPEED = 12;
+/** Clear: nobody's middle comes within this (m, the reach of the car pairs' contact and a hand's width) in the next half second. */
+const SOFT_REACH = 5.5;
+const SOFT_AHEAD = 0.5;
 /**
  * After the winner, every other car finishes the next time it crosses the line, classified by laps completed. A car not there by its
  * deadline is DNF: `FINISH_GRACE` after the winner, or `LAP_SLACK` × its own lap pace after its current lap started, whichever is later.
@@ -48,7 +52,6 @@ const TELEPORT = 25;
 const ORDERED_MOUTH_GATES = 2;
 /** A respawn lands at least this far short of the next gate. */
 export const GATE_MARGIN = 3;
-const RESPAWN_TRIES = 12;
 /**
  * Drafting: a racing car in another's wake, a cone opening behind its rear bumper. In the leader's velocity frame, `x` m behind the bumper (the largest hull, `FLEET_HALF`), the follower is in when 0 <= x <= `range` car lengths and its offset from the leader's line is within the leader's half width + x·`fan`.
  * Both must be over `speed` m/s, and the follower's velocity within `align` (cosine) of the leader's, so a car crossing behind does not draft.
@@ -102,6 +105,7 @@ function newRecord(e: Entrant, grid: number, x: number, z: number): CarRecord {
     wrongWay: false,
     missed: false,
     respawnAt: null,
+    softSince: null,
     deaths: 0,
     x,
     z,
@@ -141,11 +145,15 @@ export class RaceSession {
   private readonly proj = blankProjection();
   /** Scratch projection for the gate rules (`onRoad`, `reroute`, the shortcut leave test); `proj` stays the measure's. */
   private readonly back = blankProjection();
-  private readonly pt = blankPoint();
   /** `stretch`'s result (a field, not a returned object: it runs per car per step). */
   private readonly span = { lo: 0, hi: 0, u: 0, at: NaN };
   private readonly io = new Float64Array(IO_COUNT);
-  /** This step's poses, for the respawn's look at the cars about (`unthreatened`). */
+  /** Every car on the course, the police and the traffic too, and its solids, for a respawn's look about; null: the racers alone. */
+  about: Surroundings | null = null;
+  private readonly racers: { cars: Mover[]; solidAt(): boolean } = { cars: [], solidAt: () => false };
+  private readonly spots = new RespawnSpots();
+  private readonly me: Mover = { id: 0, x: 0, z: 0, vx: 0, vz: 0 };
+  /** This step's poses, for the respawn's look at the cars about. */
   private poses: readonly CarPose[] = [];
 
   /** `entrants` in grid order (index 0 on pole). */
@@ -235,6 +243,7 @@ export class RaceSession {
     for (let i = 0; i < this.cars.length; i++) this.stepCar(i, poses[i]!);
     this.drafting(poses, span);
     this.busting(poses, cops, span);
+    this.harden(poses);
     this.sortRank();
     this.settle();
   }
@@ -291,7 +300,8 @@ export class RaceSession {
       const p = poses[i]!;
       let near = false;
       for (let k = 0; k < cops.length && !near; k++) near = hypot2(cops[k]!.x - p.x, cops[k]!.z - p.z) <= BUST.near;
-      if (c.status !== "racing" || !near || hypot2(p.vx, p.vz) * 3.6 >= BUST.kph) {
+      const isFresh = c.softSince != null && this.time - c.softSince < SOFT_SECONDS;
+      if (c.status !== "racing" || !near || isFresh || hypot2(p.vx, p.vz) * 3.6 >= BUST.kph) {
         c.stopped = 0;
         continue;
       }
@@ -408,7 +418,9 @@ export class RaceSession {
       // The wreck still occupies the road and is where the respawn is measured from.
       c.x = pose.x;
       c.z = pose.z;
-      if (this.time >= c.respawnAt! && (this.time >= c.respawnAt! + RESPAWN_WAIT || this.unthreatened(i))) this.respawn(i);
+      if (this.time < c.respawnAt!) return;
+      const spot = this.spot(i);
+      if (spot.quiet >= QUIET_SECONDS || this.time >= c.respawnAt! + RESPAWN_WAIT) this.respawn(i, spot);
       return;
     }
     if (!pose.alive) {
@@ -677,17 +689,21 @@ export class RaceSession {
   }
 
   /** Drop the car back on the road: where it was last on it between the last checkpoint it hit and the first it still owes (`spot`), clear of the others. */
-  private respawn(i: number): void {
+  private respawn(i: number, spot: RespawnSpot): void {
     const c = this.cars[i]!;
-    const spot = this.spot(i);
     c.status = "racing";
     c.respawnAt = null;
+    this.putBack(c, spot, false);
+  }
+
+  private putBack(c: CarRecord, spot: RespawnSpot, keep: boolean): void {
     c.x = spot.x;
     c.z = spot.z;
     c.wrongFor = 0;
     c.wrongWay = false;
     c.seg = spot.k;
-    this.queue.push({ type: "respawn", id: c.id, x: spot.x, z: spot.z, yaw: spot.yaw, seg: c.route < 0 ? spot.k : -1, keep: false });
+    c.softSince = this.time;
+    this.queue.push({ type: "respawn", id: c.id, x: spot.x, z: spot.z, yaw: detAtan2(spot.tx, spot.tz), seg: c.route < 0 ? spot.k : -1, keep });
   }
 
   /** The driver holds reset: back on the road at once, car as it is (host keeps its damage), also in a no-reset race; refused in an endless run and unless racing. */
@@ -695,21 +711,15 @@ export class RaceSession {
     const i = this.cars.findIndex((c) => c.id === id);
     const c = this.cars[i];
     if (!c || this.endless || this.phase !== "racing" || c.status !== "racing") return false;
-    const spot = this.spot(i);
-    c.x = spot.x;
-    c.z = spot.z;
-    c.seg = spot.k;
-    c.wrongFor = 0;
-    c.wrongWay = false;
-    this.queue.push({ type: "respawn", id: c.id, x: spot.x, z: spot.z, yaw: spot.yaw, seg: c.route < 0 ? spot.k : -1, keep: true });
+    this.putBack(c, this.spot(i), true);
     return true;
   }
 
   /**
-   * Where car `i` goes back to: on its path's centreline, `GATE_MARGIN` short of the checkpoint it owes and never behind the last it hit.
-   * Its own spot if on the road between the two, else the last such spot it passed (`CarRecord.safe`), else the checkpoint it last hit. Clear of the other cars.
+   * Where car `i` goes back to (`RespawnSpots`): on its path, `GATE_MARGIN` short of the checkpoint it owes and never behind the last it hit.
+   * Its own spot if on the road between the two, else the last such spot it passed (`CarRecord.safe`), else the checkpoint it last hit.
    */
-  private spot(i: number): { x: number; z: number; yaw: number; k: number } {
+  private spot(i: number): RespawnSpot {
     const c = this.cars[i]!;
     const tr = this.track;
     const L = tr.length;
@@ -724,51 +734,41 @@ export class RaceSession {
       const sp = this.span;
       s = clamp(Number.isNaN(sp.at) ? (c.safe ?? sp.lo) : sp.at, sp.lo, Math.max(sp.lo, sp.hi - GATE_MARGIN));
     }
-    const pt = this.pt;
-    let x = 0;
-    let z = 0;
-    let at = s;
-    for (let t = 0; t < RESPAWN_TRIES; t++) {
-      const back = Math.floor(t / 3) * CLEARANCE;
-      at = path.closed ? s - back : Math.max(0, s - back);
-      pointOn(path, at, pt);
-      const lat = t % 3 === 0 ? 0 : (t % 3 === 1 ? 0.5 : -0.5) * pt.half;
-      x = pt.x + pt.tz * lat;
-      z = pt.z - pt.tx * lat;
-      if (this.clear(i, x, z)) break;
-    }
-    return { x, z, yaw: detAtan2(pt.tx, pt.tz), k: sampleAt(path, at) };
+    this.spots.find(path, s, c.id, this.surroundings());
+    return this.spots.best;
   }
 
-  private clear(i: number, x: number, z: number): boolean {
+  /** What the host says is about, or with no word of it the racers alone. */
+  private surroundings(): Surroundings {
+    if (this.about !== null) return this.about;
+    const { cars } = this.racers;
     for (let j = 0; j < this.cars.length; j++) {
-      if (j === i) continue;
-      const o = this.cars[j]!;
-      const dx = o.x - x;
-      const dz = o.z - z;
-      if (dx * dx + dz * dz < CLEARANCE * CLEARANCE) return false;
+      const c = this.cars[j]!;
+      const mover = (cars[j] ??= { id: c.id, x: 0, z: 0, vx: 0, vz: 0 });
+      mover.x = c.x;
+      mover.z = c.z;
+      mover.vx = this.poses[j]?.vx ?? 0;
+      mover.vz = this.poses[j]?.vz ?? 0;
     }
-    return true;
+    return this.racers;
   }
 
-  /**
-   * No car is racing down on car `i`'s spot faster than it can stop: one within `RESPAWN_LANE` m of the spot's line and ahead of it by less than
-   * `CLEARANCE` plus its braking distance (at `RESPAWN_BRAKE`) would meet the respawned car with nothing left to do (city x4: a racer at 31 m/s, a car put 8.8 m in front of it).
-   */
-  private unthreatened(i: number): boolean {
-    const spot = this.spot(i);
-    for (let j = 0; j < this.cars.length; j++) {
-      const q = this.poses[j];
-      if (j === i || !q || !q.alive || this.cars[j]!.status !== "racing") continue;
-      const v = hypot2(q.vx, q.vz);
-      if (v < 1) continue;
-      const dx = spot.x - q.x;
-      const dz = spot.z - q.z;
-      const ahead = (dx * q.vx + dz * q.vz) / v;
-      const off = Math.abs(dx * q.vz - dz * q.vx) / v;
-      if (ahead > -FLEET_HALF.z && ahead < CLEARANCE + (v * v) / (2 * RESPAWN_BRAKE) && off < RESPAWN_LANE) return false;
+  /** Whoever was put back is solid again once his time is up, or he is at speed, and he is clear of everybody. */
+  private harden(poses: readonly CarPose[]): void {
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i]!;
+      if (c.softSince == null) continue;
+      const p = poses[i]!;
+      const since = this.time - c.softSince;
+      if (since < SOFT_LEAST || (since < SOFT_SECONDS && hypot2(p.vx, p.vz) < SOFT_SPEED)) continue;
+      const { me } = this;
+      me.id = c.id;
+      me.x = p.x;
+      me.z = p.z;
+      me.vx = p.vx;
+      me.vz = p.vz;
+      if (!meetsSoon(me, this.surroundings().cars, SOFT_REACH, SOFT_AHEAD)) c.softSince = null;
     }
-    return true;
   }
 
   /** Position order: finishers by laps then time, then the field by progress, then the out cars (last out first). Ties keep grid order. */
