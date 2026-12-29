@@ -273,7 +273,7 @@ const HOT = {
   "src/game/engine/engine-openworld-car-look.ts": ["met", "rayIntoCar"],
   "src/game/present/openworld-signs.ts": ["update"],
   "src/game/present/openworld-shop-signs.ts": ["update"],
-  "src/game/present/civilian-pose.ts": ["poseCivilian", "offFeet"],
+  "src/game/present/civilian-pose.ts": ["poseCivilian", "offFeet", "standOnStreet", "raise"],
   "src/game/present/dummy-seat.ts": ["readSeat", "readFoot"],
   "src/game/present/civilian-anim-walk.ts": ["readStride", "readStep", "strideLeg", "strideArm", "fillWalk"],
   "src/game/present/civilian-anim-limbs.ts": ["solveTwoBone", "solveLeg", "readFootRise"],

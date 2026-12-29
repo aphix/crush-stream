@@ -50,6 +50,8 @@ export type ActivityPose = {
   /** She walks a stoop's door spur, and the stoops that tell the height of the tread under a foot: her feet stand on the treads (`plantOnTreads`). */
   onSpur: boolean;
   stoops: Stoops | null;
+  /** How high the sidewalk or the road is drawn under her (m, `DrawnFloor`): past the bottom tread her feet are on it. */
+  street: number;
   /** Her gaze (`CrowdGaze`) turns her head, its pitch (down positive) and her torso by these (rad) in place of the clip's turn toward her partner; false: the clip's turn. */
   gazed: boolean;
   gazeYaw: number;
@@ -557,7 +559,7 @@ function readTread(pose: ActivityPose, seated: boolean): void {
   footX[OTHER_HEEL_AT] = footX[ANKLE_AT]! - sine * heelBehind - cosine * aside;
   footZ[OTHER_HEEL_AT] = footZ[ANKLE_AT]! - cosine * heelBehind + sine * aside;
   const ease = seated ? SEATED_EASE_M : scratch[CLIMB]! > NEGLIGIBLE_WEIGHT ? CLIMB_EASE_M : undefined;
-  let highest = 0;
+  let highest = pose.street;
   for (let sample = 0; sample < FOOT_SAMPLES; sample++) {
     pose.stoops!.liftFeet(footX, footZ, footY, sample, ease);
     highest = Math.max(highest, footY[sample]!);

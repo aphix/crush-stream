@@ -12,6 +12,7 @@ import { pillarPieces } from "./track-structures.ts";
 import { flightsOf, isFlight, type Flight } from "../world/stairs.ts";
 import { cellarLids } from "../world/cellars.ts";
 import { isHeadstone } from "../world/openworld/graveyard.ts";
+import { RAILED_FLIGHT, STOOP, STOOP_RAIL } from "../world/openworld/openworld-facade-solids.ts";
 import { FIXED_GROUPS } from "./ragdoll-config.ts";
 import type { FloorBox } from "./walker-floor.ts";
 
@@ -248,6 +249,7 @@ export function courseSolids(track: Track, placed: readonly Placed[]): Solid[] {
   }
   for (let i = 0; i < solid.length; i++) if (isHeadstone(placed[solid[i]!.index]!)) out[walls.length + i]!.post = solid[i]!.index;
   for (const flight of flightsOf(props, placed)) treadSolids(flight, out);
+  for (const flight of flightsOf(solid.filter((c) => placed[c.index]!.style === RAILED_FLIGHT), placed)) railSolids(flight, out);
   _q.identity();
   for (const cellar of track.json.environment.cellars) {
     for (const lid of cellarLids(cellar)) out.push({ ...box((lid.x0 + lid.x1) / 2, -CELLAR_LID / 2, (lid.z0 + lid.z1) / 2, (lid.x1 - lid.x0) / 2, CELLAR_LID / 2, (lid.z1 - lid.z0) / 2), floor: true });
@@ -265,6 +267,23 @@ function treadSolids(flight: Flight, out: Solid[]): void {
     const along = flight.halfLength - (2 * tread - 1) * treadHalf;
     const top = flight.base + riser * tread;
     out.push(box(flight.x + flight.cos * along, (flight.base + top) / 2, flight.z - flight.sin * along, treadHalf, (top - flight.base) / 2, flight.halfWidth));
+  }
+}
+
+/** The iron railings of a front stoop, one along each side of its landing and down the noses of its `flight`, each the thin slanted wall it is drawn as. */
+function railSolids(flight: Flight, out: Solid[]): void {
+  const { tall, inset, postHalf } = STOOP_RAIL;
+  const foot = flight.halfLength;
+  const wall = -flight.halfLength - STOOP.landing;
+  for (const side of [-1, 1]) {
+    const across = side * (flight.halfWidth - inset);
+    for (const [from, fromTop, to, toTop] of [[wall, STOOP.sill, -foot, STOOP.sill], [-foot, STOOP.sill, foot, STOOP.rise]] as const) {
+      const points = new Float32Array(
+        [[from, fromTop], [to, toTop]].flatMap(([along, under]) => [-postHalf, postHalf].flatMap((aside) => [0, tall].flatMap((up) => [flight.x + along! * flight.cos + (across + aside) * flight.sin, flight.base + under! + up, flight.z - along! * flight.sin + (across + aside) * flight.cos]))),
+      );
+      const middle = (from + to) / 2;
+      out.push({ x: flight.x + middle * flight.cos + across * flight.sin, z: flight.z - middle * flight.sin + across * flight.cos, r: (to - from) / 2 + postHalf, make: (R) => R.ColliderDesc.convexHull(points) });
+    }
   }
 }
 
