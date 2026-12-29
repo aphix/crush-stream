@@ -22,11 +22,11 @@ function along(round: Round, away: number): number {
  * it stands off the scalp just over the hairline (`edge`), and how far over the top of the head (`top`).
  */
 type HairStyle = { hairline: Round; edge: Round; top: Round };
-/** The men's (the reference's man and cop): close at a high hairline, lifting to full over the top, sideburns, the ears clear, down to the nape. */
+/** The men's (the reference's man and cop): close at a high hairline (thicker there it overhangs its own edge like a cap), lifting to full over the top, sideburns, the ears clear, down to the nape. */
 const SHORT_HAIR: HairStyle = {
   hairline: [0.82, 0.8, 0.56, 0.64, 0.42, 0.3],
-  edge: [0.006, 0.008, 0.004, 0.008, 0.008, 0.006],
-  top: [0.03, 0.024, 0.018, 0.018, 0.018, 0.016],
+  edge: [0.003, 0.003, 0.003, 0.005, 0.005, 0.004],
+  top: [0.025, 0.018, 0.017, 0.017, 0.018, 0.016],
 };
 /** The president's: a full front swept up and over the brow, the sides combed back over the tops of the ears. */
 const SWEPT_HAIR: HairStyle = {
@@ -154,7 +154,8 @@ function shortHair(fit: Fit, head: Head, style: HairStyle, kinds: number): Shell
       const line = along(style.hairline, away);
       const edge = along(style.edge, away);
       const depth = edge + (along(style.top, away) - edge) * smooth(line + LIFT, 1, share);
-      const clump = CLUMP_DEPTH * Math.sin(CLUMPS * angle + CLUMP_TWIST * (head.top - ring[0]));
+      // None at the hairline: there one clump's side stood up as a step.
+      const clump = CLUMP_DEPTH * smooth(line + RISE / 2, 1, share) * Math.sin(CLUMPS * angle + CLUMP_TWIST * (head.top - ring[0]));
       const sunk = under - TUCK - (under * (1 - SINK_SHARE) - TUCK) * smooth(FACE_AWAY[1], FACE_AWAY[0], away) * smooth(FACE_TOP[1], FACE_TOP[0], share);
       return sunk + (under + depth + clump - sunk) * smooth(line, line + RISE, share);
     });
