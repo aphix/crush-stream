@@ -86,8 +86,8 @@ export const COURSE_LOOK = {
 /** Interior street id prefixes. */
 export const ROUTE_ID = { columnStreet: "street-x", rowStreet: "street-z" } as const;
 
-/** Spawn: 8 seats (a room's most: `ROOM_MAX`) in rows of two abreast heading east, back into the first interior east-west street from its first intersection: the first row's nose, 2.45 m ahead of its centre, stands 0.45 m short of the zebra crossings' bands (crossings 7.6 m behind the centre, ±1.5 m). Shifted 2 m off the street's middle so a pair at 4.5 m spans 6.5 m of the 11 m carriageway. */
-export const SPAWN_BEHIND_CENTRE = 12;
+/** Spawn: 8 seats (a room's most: `ROOM_MAX`) in rows of two abreast heading east, back into the first interior east-west street from its first intersection: 27 m from the first row's nose to the stop bar, so a driver who sets off on a red sees it in time to stop, and the last row stands short of the bus stop. Shifted 2 m off the street's middle so a pair at 4.5 m spans 6.5 m of the 11 m carriageway. */
+export const SPAWN_BEHIND_CENTRE = 40;
 export const SPAWN_LATERAL_SHIFT = 2;
 /** Seats in the start formation: the most a room holds (`ROOM_MAX` in lib/multiplayer/rooms.ts, which the world layer cannot import; a row in the course test pins them equal). */
 export const SPAWN_SEATS = 8;
