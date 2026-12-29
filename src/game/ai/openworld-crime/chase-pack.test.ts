@@ -64,6 +64,19 @@ describe("given a chase of the player that has come to the pack", () => {
     expect(drive(chased(CHASE_STEP.hunt, 1), 12)).toBe(1);
   });
 
+  // mutation: sed -i '/^      if (this.slotOf\[unit\]! >= 0 \&\& !this.patrol.isLeased(this.slotOf\[unit\]!)) this.slotOf\[unit\] = -1;$/d' src/game/ai/openworld-crime/chase-pack.ts
+  it("when the clock jumps on just after the hunting cars were lost, so they are back in the city's pool while their wrecks still count, then the hunt goes on with others", () => {
+    const hunt = chased(CHASE_STEP.hunt);
+    expect(drive(hunt, 8), "control: the pack is out").toBeGreaterThan(2);
+    const street = hunt.run.street!;
+    for (const handle of street.leased) street.gone.add(handle);
+    const before = street.released.length;
+    drive(hunt, 0.3);
+    hunt.run.now += 60;
+    expect(drive(hunt, 12), "cars after him").toBeGreaterThan(0);
+    expect(street.released.length, "control: lost cars were given back").toBeGreaterThan(before);
+  });
+
   it("when the course has no hunters, then the cars that follow him stay on him", () => {
     expect(drive(chased(CHASE_STEP.hunt, Infinity, () => null), 6)).toBeGreaterThan(0);
   });

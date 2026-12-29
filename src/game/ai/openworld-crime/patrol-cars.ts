@@ -280,6 +280,11 @@ export class PatrolCars {
     if (this.mode[slot] === PATROL_MODE.hunting) this.linger(slot, seconds, CAR_LINGER_SECONDS);
   }
 
+  /** Whether slot `slot` has a car. */
+  isLeased(slot: number): boolean {
+    return this.mode[slot] !== PATROL_MODE.free;
+  }
+
   /** Car `slot` as the pack sees it. */
   snapOf(slot: number): AiCar {
     return this.ports.snap(this.handle[slot]!);

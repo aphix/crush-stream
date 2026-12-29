@@ -96,7 +96,11 @@ export class ChasePack {
       view.vx = vx;
       view.vz = vz;
     }
-    for (let unit = 0; unit < UNITS; unit++) if (this.slotOf[unit]! >= 0) this.look(unit);
+    for (let unit = 0; unit < UNITS; unit++) {
+      // A lost car goes back to the city's pool before the brain has done with its wreck.
+      if (this.slotOf[unit]! >= 0 && !this.patrol.isLeased(this.slotOf[unit]!)) this.slotOf[unit] = -1;
+      this.look(unit);
+    }
     while (this.size > most) this.dropFarthest();
     this.brain.most = most;
     this.brain.update(this.clock, dt, this.views, this.hunted, 0, this.world);
