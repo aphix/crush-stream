@@ -80,20 +80,20 @@ export class CopSpacing {
     return true;
   }
 
-  /** Once a grid step, after the cops moved: nobody stands in anybody. Whoever leads somebody goes round the suspects still on their feet; everybody else gives way to him. */
+  /** Once a grid step, after the cops moved: nobody stands in anybody. Whoever leads somebody goes round the suspects and the cops who have hold of one; everybody else gives way to him. */
   keepApart(): void {
     const { cops, walkers } = this;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
-      if (cops.mode[cop] === COP_MODE.escort) this.keepOffSuspects(cop);
-      if (!this.givesWay(cop)) continue;
+      const leads = cops.mode[cop] === COP_MODE.escort;
+      if (!leads && !this.givesWay(cop)) continue;
       for (let other = 0; other < FOOT_COP_COUNT; other++) {
-        if (other === cop || !cops.onStreet(other) || (other > cop && this.givesWay(other)) || Math.abs(walkers.y[other]! - walkers.y[cop]!) > HOLD_HEIGHT) continue;
+        if (other === cop || !cops.onStreet(other) || (leads ? cops.mode[other] !== COP_MODE.grip : other > cop && this.givesWay(other)) || Math.abs(walkers.y[other]! - walkers.y[cop]!) > HOLD_HEIGHT) continue;
         const pace = walkers.speed[other]!;
         this.giveWay(cop, walkers.x[other]!, walkers.z[other]!, PASS_GAP, detSin(walkers.yaw[other]!) * pace, detCos(walkers.yaw[other]!) * pace);
       }
       // Last, so that another cop's elbow never pushes him into the one they stand round.
       this.keepOffSuspects(cop);
-      this.keepOffPlayers(cop);
+      if (!leads) this.keepOffPlayers(cop);
     }
   }
 

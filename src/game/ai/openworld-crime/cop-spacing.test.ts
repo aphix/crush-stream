@@ -76,7 +76,7 @@ describe("given two cops who come for a player on foot from the same side", () =
 });
 
 describe("given two residents in a fight, one of whom gives up and one who fights the cop", () => {
-  // mutation: sed -i 's/^      if (cops.mode\[cop\] === COP_MODE.escort) this.keepOffSuspects(cop);/      void cop;/' src/game/ai/openworld-crime/cop-spacing.ts
+  // mutation: sed -i 's/^      const leads = cops.mode\[cop\] === COP_MODE.escort;/      const leads = false;/' src/game/ai/openworld-crime/cop-spacing.ts
   it("when the first is led off past the other, then no cop walks through anybody who is not in his own hands", () => {
     const FIRST = 1;
     const SECOND = 2;
@@ -102,5 +102,29 @@ describe("given two residents in a fight, one of whom gives up and one who fight
       expect(least, `seed ${seed}: the nearest a cop came to the one who fights`).toBeGreaterThan(FACE_GAP - TURNED);
     }
     expect(led, "control: steps somebody was led off").toBeGreaterThan(0);
+  });
+
+  // mutation: sed -i 's/leads ? cops.mode\[other\] !== COP_MODE.grip : /leads || /' src/game/ai/openworld-crime/cop-spacing.ts
+  it("when both give up and one is led off past the other in her cop's grip, then the one cop does not walk through the other", () => {
+    let passed = 0;
+    for (const seed of SEEDS) {
+      const run = harness([20 + seed, 80, 100 - seed], { seed });
+      run.offences.x[1] = 50 + seed;
+      run.offences.x[2] = 51 + seed;
+      run.offences.wills[1] = 1 + seed;
+      run.offences.wills[2] = 1 + ((seed + 2) % 5);
+      run.offences.startFight(1, 2);
+      const { cops, walkers } = run.scene.foot;
+      for (let step = 0; step < 300; step++) {
+        runFor(run, STEP_SECONDS);
+        const leader = cops.mode.indexOf(COP_MODE.escort);
+        const grips = cops.mode.indexOf(COP_MODE.grip);
+        if (leader < 0 || grips < 0) continue;
+        const gap = cops.gapTo(leader, walkers.x[grips]!, walkers.z[grips]!);
+        if (gap < 2) passed++;
+        expect(gap, `seed ${seed}, step ${step}: between the two cops (m)`).toBeGreaterThan(0.6);
+      }
+    }
+    expect(passed, "control: steps the two were near each other").toBeGreaterThan(5);
   });
 });

@@ -194,7 +194,8 @@ export class OnFootInteract {
     const { ragdolls } = this.host;
     this.rest.end(ragdolls);
     this.grasp = how;
-    this.talk.frame(dt);
+    this.talk.hush();
+    this.setLoadDown();
     this.hands.frame(dt);
     const { walker } = ragdolls;
     if (this.doing !== "grasped" || walker.state !== "stand") this.finish();
@@ -402,12 +403,17 @@ export class OnFootInteract {
     this.finish();
     this.rest.end(this.host.ragdolls);
     this.talk.hush();
+    this.setLoadDown();
+    if (this.host.people().city === null) this.hands.clear();
+  }
+
+  /** What fills both his hands is set down, one the host has yet to give him given back. */
+  private setLoadDown(): void {
     if (this.hands.load.index >= 0) {
       this.hands.setDown();
       // His hands take it the rest of the way down while he still stands at the car's door.
       if (!this.host.ragdolls.walker.active) this.hands.load.land();
     } else if (this.host.guest()) this.host.giveBackLoad();
-    if (this.host.people().city === null) this.hands.clear();
   }
 
   /** What he was doing is over this instant, his own body drawn again. */
