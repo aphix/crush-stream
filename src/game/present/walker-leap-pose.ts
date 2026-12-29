@@ -7,16 +7,16 @@ import type { Leap } from "./walker-leap.ts";
 import { smoothstep } from "./walker-math.ts";
 
 /** His hands go down this far (m) in from an edge and this far (m) to either side. */
-const GRIP_IN = 0.08;
+export const GRIP_IN = 0.08;
 const GRIP_OUT = 0.22;
 /** Leaning on one hand over something he is this far (rad) over to it, and it goes down this far (m) out. */
 const LEAN_ON_HAND = 1;
-const GRIP_OUT_LEANING = 0.32;
+export const GRIP_OUT_LEANING = 0.32;
 /** He leans over to it from this far (m) before its edge to this far. */
 const LEAN_FROM = 1.2;
 const LEAN_BY = 0.55;
 /** The palm's middle rides this far (m) over the top it lies on: half the drawn hand. */
-const PALM_OVER = 0.03;
+export const PALM_OVER = 0.03;
 /** They let go once they are this far (m) behind him. */
 const GRIP_BEHIND = 0.3;
 /** Limbs and lean follow their targets at these rates (1/s), hands that hold on at theirs. */

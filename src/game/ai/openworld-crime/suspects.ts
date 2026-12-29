@@ -10,7 +10,7 @@ import type { FootCops } from "./foot-cops.ts";
 import type { FootWalkers } from "./foot-walkers.ts";
 import type { Getaways } from "./getaways.ts";
 import type { OffenceSource, Walk } from "./offence-source.ts";
-import { beatsCop, breathOf, fallsOver, runPaceOf, WILL } from "./suspect-will.ts";
+import { beatsCop, breathOf, type Edge, fallsOver, nimbleOf, runPaceOf, WILL } from "./suspect-will.ts";
 
 /** What the suspects ask of the law round them. */
 interface SuspectHooks {
@@ -52,6 +52,7 @@ export class Suspects {
   private readonly hooks: SuspectHooks;
   private readonly seed: number;
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
+  private readonly edge: Edge = { age: 0, record: false, atEnd: false };
 
   constructor(parts: { table: CaseTable; walkers: FootWalkers; cops: FootCops; graph: WalkGraph; source: OffenceSource; flight: Flight; fights: FightRules; arrests: Arrests; getaways: Getaways }, hooks: SuspectHooks, seed: number) {
     this.table = parts.table;
@@ -120,6 +121,8 @@ export class Suspects {
     table.since[slot] = seconds;
     table.seenAt[slot] = seconds;
     table.fleeSpeed[slot] = runPaceOf(nerve);
+    this.source.edgeOf(table.resident[slot]!, seconds, this.edge);
+    this.walkers.nimble[FOOT_COP_COUNT + slot] = nimbleOf(this.edge.age, nerve.drunk);
     // One out of a wrecked police car is told as that, not as running too: her feed would bury it.
     if (table.brokeOut[slot] === 0) this.hooks.ran(table.resident[slot]!);
     this.flight.plan(caseIndex, slot, seconds);
@@ -253,6 +256,8 @@ export class Suspects {
       table.spotX[slot] = walkers.x[walker]!;
       table.spotZ[slot] = walkers.z[walker]!;
     }
+    // Over a fence she minds nothing but her feet, and nobody has her till she is down.
+    if (walkers.isOver(walker)) return;
     const pace = table.fleeSpeed[slot]! * breathOf(nerve.fitness, seconds - table.since[slot]!) * CRIME_STEP_SECONDS;
     if (this.getaways.step(caseIndex, slot, pace, seconds)) {
       // Once at the car's door she gets in, also with nobody after her any more.

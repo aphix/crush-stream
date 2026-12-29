@@ -1,13 +1,25 @@
-import { detAtan2, hypot2 } from "../../kernel/physics-core.js";
+import { detAtan2, detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { wrapPi } from "../../kernel/scalar.ts";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import { RUN_STRIDES_PER_SECOND, STRIDE_RADIANS_PER_METRE } from "../civilians/civilian-crowd-constants.ts";
 import type { PathFinder } from "../civilians/walk-path.ts";
-import { MAX_ROUTE_NODES } from "./crime-constants.ts";
+import { COP_PATROL_SPEED, CRIME_STEP_SECONDS, MAX_ROUTE_NODES } from "./crime-constants.ts";
+import { HOP, type Hurdles } from "./hurdles.ts";
 
 /** How many blocked nodes `nearestSeenNode` steps past, nearest first, before it takes the full pass. */
 const SEEN_TRIES = 6;
+/** Somebody who runs looks this far (m) along her way for something low; she takes it within 40 degrees of square (their cosine and sine), as the player does. */
+const LOOK = 4;
+const SQUARE = { cos: 0.766, sin: 0.643 } as const;
+/** Nearer than this (m) before it there is no room to bring her feet up: she steps back first. */
+const ROOM_TO_RISE = 1;
+/** From close by she goes up in no less than this long (s), from a stand this long, and comes down at least this far (m) past it. */
+const RISE_SECONDS = 0.25;
+const STANDING_RISE_SECONDS = 0.75;
+const LANDS_LEAST = 0.5;
+/** She does not come to a stand nearer than this (m) before it. */
+const KEEPS_OFF = 0.2;
 
 /**
  * Cops and suspects as struct-of-arrays walkers on the sidewalk graph: one node route each, walked at a pace. Each grid step keeps where it began (`snapshot`), so the
@@ -31,6 +43,16 @@ export class FootWalkers {
   private readonly fromY: Float64Array;
   /** The roofs somebody up there walks on; none without any. */
   roofs: { holds(x: number, z: number, y: number): boolean } | null = null;
+  /** The low things somebody who runs gets over; none without any. */
+  hurdles: Hurdles | null = null;
+  /** How fast each goes over them, by the pace they run at: 1, or less for a child, the old and the drunk. */
+  readonly nimble: Float64Array;
+  /** Per walker over something: the metres left till she runs on (0: none) now and as the step began, those past its near edge, and how fast (m/s) she goes before that edge and after it. */
+  private readonly hopLeft: Float64Array;
+  private readonly fromHopLeft: Float64Array;
+  private readonly hopPast: Float64Array;
+  private readonly hopRise: Float64Array;
+  private readonly hopPace: Float64Array;
   private readonly fromX: Float64Array;
   private readonly fromZ: Float64Array;
   private readonly fromYaw: Float64Array;
@@ -51,6 +73,12 @@ export class FootWalkers {
     this.fromYaw = new Float64Array(count);
     this.fromStride = new Float64Array(count);
     this.speed = new Float64Array(count);
+    this.nimble = new Float64Array(count).fill(1);
+    this.hopLeft = new Float64Array(count);
+    this.fromHopLeft = new Float64Array(count);
+    this.hopPast = new Float64Array(count);
+    this.hopRise = new Float64Array(count);
+    this.hopPace = new Float64Array(count);
     this.route = new Uint16Array(count * MAX_ROUTE_NODES);
     this.routeCount = new Uint16Array(count);
     this.routeAt = new Uint16Array(count);
@@ -65,6 +93,7 @@ export class FootWalkers {
     this.fromX[walker] = x;
     this.fromZ[walker] = z;
     this.speed[walker] = 0;
+    this.hopLeft[walker] = this.fromHopLeft[walker] = 0;
     this.halt(walker);
   }
 
@@ -75,6 +104,85 @@ export class FootWalkers {
     this.fromY.set(this.y);
     this.fromYaw.set(this.yaw);
     this.fromStride.set(this.stride);
+    this.fromHopLeft.set(this.hopLeft);
+  }
+
+  /** Whether `walker` is over something low, or came down from it in this step: till the next she does nothing else, whatever has become of her chase. */
+  isOver(walker: number): boolean {
+    return this.hopLeft[walker]! > 0 || this.fromHopLeft[walker]! > 0;
+  }
+
+  /** The step of `dt` s of everybody who is over something. */
+  flyOn(dt: number): void {
+    for (let walker = 0; walker < this.hopLeft.length; walker++) if (this.hopLeft[walker]! > 0) this.fly(walker, dt);
+  }
+
+  private fly(walker: number, dt: number): void {
+    const before = Math.max(0, this.hopLeft[walker]! - this.hopPast[walker]!);
+    const rises = Math.min(dt, before / this.hopRise[walker]!);
+    const metres = Math.min(this.hopLeft[walker]!, rises * this.hopRise[walker]! + (dt - rises) * this.hopPace[walker]!);
+    this.hopLeft[walker]! -= metres;
+    if (this.hopLeft[walker]! < 1e-6) this.hopLeft[walker] = 0;
+    this.x[walker]! += detSin(this.yaw[walker]!) * metres;
+    this.z[walker]! += detCos(this.yaw[walker]!) * metres;
+    this.carry(walker, metres, dt);
+  }
+
+  /** Whether something low stands between `walker` and (x, z). */
+  hasHurdleTo(walker: number, x: number, z: number): boolean {
+    const dx = x - this.x[walker]!;
+    const dz = z - this.z[walker]!;
+    const gap = hypot2(dx, dz);
+    return this.hurdles !== null && gap > 0 && this.hurdles.find(this.x[walker]!, this.z[walker]!, dx / gap, dz / gap, gap, true);
+  }
+
+  /** `walker`, at `pace` m/s with `dt` s of her step left, makes for a place `gap` m off along the unit (dirX, dirZ): how far that way is free of anything low. -1 when she runs, it is on her way, and she has spent the step taking off over it or making room for it. */
+  private freeWay(walker: number, dirX: number, dirZ: number, gap: number, pace: number, dt: number): number {
+    const { hurdles } = this;
+    const x = this.x[walker]!;
+    const z = this.z[walker]!;
+    if (hurdles === null || this.y[walker]! > 0 || pace <= COP_PATROL_SPEED || !hurdles.find(x, z, dirX, dirZ, LOOK, true)) return gap;
+    if (gap <= hurdles.near) return Math.min(gap, Math.max(0, hurdles.near - KEEPS_OFF));
+    const { faceX, faceZ } = hurdles;
+    const square = dirX * faceX + dirZ * faceZ;
+    const takesOff = HOP.before + pace * dt;
+    if (hurdles.near * Math.min(1, square / SQUARE.cos) > takesOff) return gap;
+    let wayX = dirX;
+    let wayZ = dirZ;
+    if (square < SQUARE.cos) {
+      const aside = SQUARE.sin / Math.sqrt(1 - square * square);
+      wayX = faceX * SQUARE.cos + (dirX - square * faceX) * aside;
+      wayZ = faceZ * SQUARE.cos + (dirZ - square * faceZ) * aside;
+      // Past its end there is nothing to turn to.
+      if (!hurdles.find(x, z, wayX, wayZ, takesOff, true)) {
+        wayX = dirX;
+        wayZ = dirZ;
+        hurdles.find(x, z, wayX, wayZ, LOOK, true);
+      }
+    }
+    const { near, far } = hurdles;
+    const back = Math.min(ROOM_TO_RISE + 0.01 - near, pace * dt);
+    if (near < ROOM_TO_RISE && this.straightClear(x, z, x - wayX * back, z - wayZ * back)) {
+      this.yaw[walker] = detAtan2(wayX, wayZ);
+      this.x[walker] = x - wayX * back;
+      this.z[walker] = z - wayZ * back;
+      this.carry(walker, back, dt);
+      return -1;
+    }
+    const lands = far + Math.max(LANDS_LEAST, Math.min(HOP.after, gap - far));
+    if (!this.straightClear(x, z, x + wayX * lands, z + wayZ * lands)) return gap;
+    this.yaw[walker] = detAtan2(wayX, wayZ);
+    this.hopLeft[walker] = lands;
+    this.hopPast[walker] = lands - near;
+    const over = pace * this.nimble[walker]!;
+    const rises = Math.max(this.speed[walker]! < pace / 2 ? STANDING_RISE_SECONDS : RISE_SECONDS, near / over);
+    // A hair faster or slower, she is down as a step ends: a walker moves by whole steps.
+    const seconds = rises + (lands - near) / over;
+    const share = seconds / (dt + CRIME_STEP_SECONDS * Math.max(1, Math.round((seconds - dt) / CRIME_STEP_SECONDS)));
+    this.hopPace[walker] = over * share;
+    this.hopRise[walker] = (near / rises) * share;
+    this.fly(walker, dt);
+    return -1;
   }
 
   /** Where `walker` is drawn `share` (0 to 1) of the way through the step after the last one taken. */
@@ -217,6 +325,7 @@ export class FootWalkers {
       const dz = nodeZ[node]! - this.z[walker]!;
       const gap = hypot2(dx, dz);
       if (gap > 0) this.yaw[walker] = detAtan2(dx, dz);
+      if (gap > 0 && this.freeWay(walker, dx / gap, dz / gap, gap, distance / dt, (remaining / distance) * dt) < 0) return;
       if (gap <= remaining) {
         this.x[walker] = nodeX[node]!;
         this.z[walker] = nodeZ[node]!;
@@ -239,7 +348,9 @@ export class FootWalkers {
     const dx = x - this.x[walker]!;
     const dz = z - this.z[walker]!;
     const gap = hypot2(dx, dz);
-    const step = Math.min(gap, distance);
+    const free = gap > 0 ? this.freeWay(walker, dx / gap, dz / gap, gap, distance / dt, dt) : 0;
+    if (free < 0) return;
+    const step = Math.min(free, distance);
     if (gap > 0) {
       this.x[walker]! += (dx / gap) * step;
       this.z[walker]! += (dz / gap) * step;
@@ -250,6 +361,7 @@ export class FootWalkers {
 
   /** Whether `walker` may step to (x, z): nothing solid in between, nor from there to the corner it walks to next; up on the roofs, that one holds it there. */
   canStep(walker: number, x: number, z: number): boolean {
+    if (this.isOver(walker)) return false;
     if (this.y[walker]! > 0) return this.roofs?.holds(x, z, this.y[walker]!) === true;
     if (!this.straightClear(this.x[walker]!, this.z[walker]!, x, z)) return false;
     if (!this.hasRoute(walker)) return true;

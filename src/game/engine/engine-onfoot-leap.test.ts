@@ -86,7 +86,7 @@ describe("given the real engine in the open world, its player on foot on the roa
     }
   });
 
-  // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap-plan.ts
+  // mutation: sed -i 's/^export const WAIST = 1.15;/export const WAIST = 0.4;/' src/game/ai/openworld-crime/hurdles.ts
   it("when he presses Space before a street bench, then he goes over it and stands on its far side, and the bench stands where it stood", () => {
     const { index, x, z, yaw } = beforeBench();
     rig.press("Space");

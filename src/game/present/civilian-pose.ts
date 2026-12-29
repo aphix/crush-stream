@@ -1,8 +1,9 @@
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { atTable, type CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
+import { HOP } from "../ai/openworld-crime/hurdles.ts";
 import type { Geometry } from "../world/openworld/openworld-layout.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import type { Placed } from "../world/placements.ts";
@@ -172,6 +173,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
   pose.street = 0;
   if (floor !== null) standOnStreet(floor);
   pose.clock = poses.activityClock[civilian]!;
+  // Over a fence she is as far into her clip as she is drawn, which is behind her spot.
+  if (isHop(pose.activity)) pose.clock = Math.max(0, pose.clock - Math.sqrt((poses.x[civilian]! - pose.x) ** 2 + (poses.z[civilian]! - pose.z) ** 2) / HOP.pace);
   pose.left = poses.activityLeft[civilian]!;
   pose.surface = poses.surfaceY[civilian]! - pose.y;
   pose.floor = poses.floorY[civilian]! - pose.y;

@@ -122,13 +122,13 @@ export class FootCops {
     this.carHomeZ = z;
   }
 
-  /** The cop of case `caseIndex` of `table` nearest (x, z) (the lower number on a tie), its gap left in `nearestGap`; -1 with none on the street. */
+  /** The cop of case `caseIndex` of `table` nearest (x, z) (the lower number on a tie), its gap left in `nearestGap`; -1 with none on the street and on his feet. */
   nearestOfCase(table: CaseTable, caseIndex: number, x: number, z: number): number {
     let best = -1;
     this.nearestGap = Infinity;
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
-      if (cop < 0 || !this.onStreet(cop)) continue;
+      if (cop < 0 || !this.onStreet(cop) || this.walkers.isOver(cop)) continue;
       const gap = this.gapTo(cop, x, z);
       if (gap >= this.nearestGap) continue;
       this.nearestGap = gap;
@@ -217,7 +217,7 @@ export class FootCops {
 
   /** Whether cop `cop` is on his feet after somebody with free hands. */
   isAfter(cop: number): boolean {
-    return this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof;
+    return (this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof) && !this.walkers.isOver(cop);
   }
 
   x(cop: number): number {
@@ -234,6 +234,7 @@ export class FootCops {
 
   /** One grid step of cop `cop`. */
   step(cop: number, stepIndex: number): void {
+    if (this.walkers.isOver(cop)) return;
     switch (this.mode[cop]) {
       case COP_MODE.patrol:
         this.patrol(cop);

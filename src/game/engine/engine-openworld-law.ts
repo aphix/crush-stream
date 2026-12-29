@@ -15,6 +15,7 @@ import { addHidden, BODY_FLAG, BODY_KIND, type BodyFrame } from "../net/body-cod
 import type { CityWorks } from "./city-works.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
+import type { Hurdles } from "../ai/openworld-crime/hurdles.ts";
 import type { FootArrestPorts, FootDoes, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
 import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
 import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.ts";
@@ -73,6 +74,8 @@ export type LawEnginePorts = {
   traffic(): TrafficApi | null;
   /** The course's solids the patrol cars bend round; null: they drive straight. */
   solids(): Obstacles | null;
+  /** The course's low things a runner and the cops after her get over; none: they run through them. */
+  hurdles?(): Hurdles | null;
   /** Survival's hunters on the city's course; none: a chase stays with the cars that follow. */
   hunters?: MakeHunters;
   /** The player (actor) at the wheel of car `carIndex`, -1 for none. */
@@ -196,7 +199,7 @@ export class OpenWorldLaw {
         footArrest: ports.footArrest,
         // Every peer builds the signals from the layout (the traffic is the host's only), so every peer's cops see the same jaywalkers.
         signals: new TrafficSignals(buildRoadNetwork(openWorldGeometry(LAYOUT))),
-        playerBusted: ports.playerBusted, cars: traffic === null ? null : new TrafficPatrolPorts(traffic, ports.sirens), rides: this.rides, obstacles: ports.solids(), playerBustSeconds: SURVIVAL.bustTime,
+        playerBusted: ports.playerBusted, cars: traffic === null ? null : new TrafficPatrolPorts(traffic, ports.sirens), rides: this.rides, obstacles: ports.solids(), hurdles: ports.hurdles?.() ?? null, playerBustSeconds: SURVIVAL.bustTime,
         lineOfSight: ports.lineOfSight,
       },
       seed,

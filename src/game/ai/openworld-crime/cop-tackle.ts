@@ -55,7 +55,7 @@ export class CopTackles {
     const { cops, walkers } = this;
     if (!cops.isAfter(cop) || body.lies || body.armed || body.speed < RUNS_SPEED || Math.abs(walkers.y[cop]! - body.feet) > HOLD_HEIGHT) return false;
     const ahead = (walkers.x[cop]! - body.x) * body.dirX + (walkers.z[cop]! - body.z) * body.dirZ;
-    return ahead <= 0 && cops.gapTo(cop, body.x, body.z) <= DIVE_FROM;
+    return ahead <= 0 && cops.gapTo(cop, body.x, body.z) <= DIVE_FROM && !walkers.hasHurdleTo(cop, body.x, body.z);
   }
 
   /** He goes for where the runner is by the time he gets there, if the runner keeps on. */

@@ -156,6 +156,7 @@ const ACTS = "ai/civilians/society-act-reader.ts#";
 const FIDGET = "ai/civilians/society-idle.ts#readFidget";
 const LAW: Launch = ["ai/openworld-crime/crime-poses.ts#fillCopPoses"];
 const POLICE_HOLDS: Launch = ["ai/openworld-crime/crime-poses.ts#writeHolds"];
+const HOPS: Launch = ["ai/openworld-crime/hurdles.ts#pose"];
 const LED: Launch = ["ai/openworld-crime/car-boarding.ts#suspectAtDoor"];
 const CROWD_WRITES = "ai/civilians/civilian-crowd.ts#writeActivity";
 
@@ -218,6 +219,9 @@ export const ACTIVITIES = {
   tackle: { about: "a cop diving at somebody who runs", words: "tackling somebody", clip: 1.6, launch: POLICE_HOLDS },
   drag: { about: "a cop dragging somebody off by the arms", words: "dragging somebody off", clip: 0, launch: POLICE_HOLDS },
   mend: { about: "a worker of City Works kneeling at something broken in the street", words: "repairing something", clip: 0, launch: ["engine/city-works.ts#writePose"] },
+  // Hop: a runner and whoever chases her
+  hop: { about: "running over something low, knees up", words: "jumping over something", clip: 0.5, launch: HOPS },
+  vault: { about: "running over a fence, a hand on it", words: "climbing over something", clip: 0.5, launch: HOPS },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

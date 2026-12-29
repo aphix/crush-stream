@@ -46,6 +46,7 @@ import { CrashRecorder } from "./engine-record.ts";
 import { CarDamage, FinalDamage } from "./car-damage.ts";
 import type { CourseMenu } from "../net/net-ports.ts";
 import type { HighlightClip } from "../match/highlights.ts";
+import { Hurdles } from "../ai/openworld-crime/hurdles.ts";
 import type { FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
 import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
@@ -481,6 +482,11 @@ export abstract class RaceField {
       this.obstaclesOf = this.colliders;
     }
     return this.obstacles;
+  }
+
+  /** The loaded course's low things a runner of the open world gets over; null off a course. */
+  courseHurdles(): Hurdles | null {
+    return this.track ? new Hurdles(this.colliders, this.placed, this.knocked) : null;
   }
 
   /** Survival's hunters on the loaded course for the open world's police: `units` cars after `racers` hunted, in a list of their own. Null on a course with no survival anchors. */
