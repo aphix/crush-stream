@@ -165,11 +165,11 @@ export abstract class EngineCore {
   protected sceneId: SceneId = "fleet";
   /** The scene-switch transition (`engine-scenes.ts` drives it): the scene button reads its pending target for the HUD. */
   protected readonly sceneFade = new SceneFade<SceneId>();
-  /** The same black for a player who is struck down by a cop: up till he has come to. */
+  /** The same black for a player who is struck down by a cop: up till he sees again (`isBlind`). */
   protected readonly blackout = new SceneFade<true>();
 
-  /** Whether this machine's player lies struck down. */
-  protected liesOut(): boolean {
+  /** Whether this machine's player sees nothing: what black there is stays. */
+  protected isBlind(): boolean {
     return false;
   }
 

@@ -552,6 +552,7 @@ export class CrashEngine extends EngineGarage {
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
       canBreakOut: () => this.openWorld.canBreakOut(),
       blackOut: () => this.blackout.request(true),
+      isRoomBuilt: (x, z) => this.openWorld.isRoomBuilt(x, z),
       breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
@@ -1307,8 +1308,8 @@ export class CrashEngine extends EngineGarage {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
   }
 
-  protected override liesOut(): boolean {
-    return this.onFoot.isOut;
+  protected override isBlind(): boolean {
+    return this.onFoot.isBlind;
   }
 
   protected override gameMinuteText(): number | null {

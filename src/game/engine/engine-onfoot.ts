@@ -53,8 +53,10 @@ interface OnFootHost extends InteractHost {
   canBreakOut(): boolean;
   /** He does (a guest asks the host). */
   breakOut(): void;
-  /** The screen goes black, and stays so while he lies struck down (`isOut`). */
+  /** The screen goes black, and stays so while he sees nothing (`isBlind`). */
   blackOut(): void;
+  /** Whether the room at (x, z), if any, is there to be seen. */
+  isRoomBuilt(x: number, z: number): boolean;
   /** The player's own look, as the garage dresses him. */
   look(): DriverLook;
   /** The scene's solids the camera keeps its line of sight clear of, or null where there are none. */
@@ -141,6 +143,8 @@ const GRIP_SHOWN = 16;
 /** Struck down by his cop he leaves the blow at this pace (m/s), and lies limp so long (s) before the screen goes black. */
 const BLOW_SPEED = 2.5;
 const LIMP_SECONDS = 1;
+/** Set down by the law he sees nothing till his view stands by him in a room that is built, or for so long (s) at most. */
+const ARRIVE_SECONDS = 3;
 
 const _torso = new THREE.Vector3();
 const _haul: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: BODY_POSTURE.down };
@@ -179,6 +183,8 @@ export class OnFootDirector {
   private isHeld = false;
   /** Seconds since his cop struck him down (`knockedOut`), Infinity while none has. */
   private outFor = Infinity;
+  /** Seconds since the law set him down, until his view has stood by him there once (`aim`), Infinity then. */
+  private arrivingFor = Infinity;
   /** The seats side of his trip: the door, a passenger's seat, what he waits for the host to answer (`OnFootRide`). */
   private readonly ride: OnFootRide;
 
@@ -390,6 +396,11 @@ export class OnFootDirector {
     return this.outFor !== Infinity;
   }
 
+  /** He sees nothing: struck down, or set down where his view has not stood yet. */
+  get isBlind(): boolean {
+    return this.isOut || this.arrivingFor < ARRIVE_SECONDS;
+  }
+
   private goUnder(dt: number): void {
     const was = this.outFor;
     this.outFor += dt;
@@ -440,7 +451,9 @@ export class OnFootDirector {
     // After a ride the car brought to him is the one he last drove, not the one he rode in.
     const car = this.ride.rode ? this.host.drivenCar() : this.flow.car;
     if (this.host.runsCars() && this.host.desk()?.drivenByOther(car) !== true && !this.host.freshCarNear(car, x, z, yaw)) this.host.respawn();
+    this.arrivingFor = 0;
     this.standFree(x, z, yaw, car, held);
+    if (this.isBlind) this.cam.cut();
   }
 
   /** He climbed out of the crashed police car, or the host's law says so, at (x, z) facing `yaw`: he stands there with the controls his again, and his own car stays where he left it. */
@@ -508,6 +521,7 @@ export class OnFootDirector {
   reset(): void {
     this.cell.end();
     this.outFor = Infinity;
+    this.arrivingFor = Infinity;
     this.held(false);
     const desk = this.host.desk();
     desk?.tripEnded();
@@ -767,6 +781,7 @@ export class OnFootDirector {
   frame(wallDt: number): void {
     const flow = this.flow;
     this.refusalLeft = Math.max(0, this.refusalLeft - wallDt);
+    this.arrivingFor += wallDt;
     this.arms.pad(this.host.pad, this.host.touch, this.host.keys.has("Tab"), this.host.available());
     this.arms.frame(wallDt);
     // Led on foot he is in cuffs; on foot otherwise only a cop's grip is his figure's business (below).
@@ -922,6 +937,7 @@ export class OnFootDirector {
     _torso.y -= this.interact.eyeDrop();
     if (this.flow.phase === "entering") this.cam.drawBack(wallDt, _torso, this.host.cars()[this.flow.car]);
     else this.cam.aim(wallDt, _torso, this.arms.aiming, this.armed() && this.arms.heldOut());
+    if (this.arrivingFor < ARRIVE_SECONDS && this.host.isRoomBuilt(_torso.x, _torso.z)) this.arrivingFor = Infinity;
     return true;
   }
 

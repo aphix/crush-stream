@@ -125,9 +125,11 @@ export abstract class EngineScenes extends EngineMinigames {
   /** The black his own view jumps behind (`blink`): 1 at the jump, then back to nothing. */
   private jumpBlack = 0;
 
-  /** His view has jumped (a reset, waking elsewhere, another car): black at once, and back from it in `FADE_SECONDS`. */
+  /** His view has jumped (a reset, waking elsewhere, another car): black at once, and back from it in `FADE_SECONDS` once he sees (`isBlind`). */
   protected blink(): void {
     this.jumpBlack = 1;
+    // This frame is drawn from there already.
+    this.showVeil(1);
   }
 
   /** Seconds until his own car is put elsewhere, which his view goes black before; Infinity when it is not about to be. */
@@ -171,8 +173,9 @@ export abstract class EngineScenes extends EngineMinigames {
     // and a pedal press then drive it, each taking the view off the shot and onto the car. Here, after the input and the switch, before the step and the camera.
     if (this.showLab || this.showGarage || this.showShowcase) this.seat.clear();
     this.cine.post.cel = celStrength(this.celLook, fade.cel);
-    this.blackout.frame(wallDt * BLACKOUT_RATE, true, this.liesOut());
-    this.jumpBlack = Math.max(this.jumpBlack - wallDt / FADE_SECONDS, Math.min(1, 1 - this.jumpIn() / FADE_SECONDS), 0);
+    const isBlind = this.isBlind();
+    this.blackout.frame(wallDt * BLACKOUT_RATE, true, isBlind);
+    this.jumpBlack = Math.max(this.jumpBlack - (isBlind ? 0 : wallDt / FADE_SECONDS), Math.min(1, 1 - this.jumpIn() / FADE_SECONDS), 0);
     this.showVeil(Math.max(fade.black, this.blackout.black, this.jumpBlack));
   }
 

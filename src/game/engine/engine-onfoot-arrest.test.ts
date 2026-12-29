@@ -504,7 +504,7 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(rig.phase(), "back at the wheel").toBe("inCar");
     });
 
-    it("when he is set down with forward and right held and the view held still, then his heading keeps one way off the view's through the camera's blend in from the patrol car, and he walks 45 degrees right of where the camera looks", () => {
+    it("when he has climbed out of a crashed patrol car with forward and right held and the view held still, then his heading keeps one way off the view's through the camera's blend in from the patrol car, and he walks 45 degrees right of where the camera looks", () => {
       busted();
       law().taken(1);
       rig.run(0.3);
@@ -516,7 +516,7 @@ describe("given the real engine on the open world, the player on foot on the par
       const keys = rig.engine["keys"];
       keys.add("KeyW");
       keys.add("KeyD");
-      law().delivered(door().x - ALONG_STREET_M, door().z, Math.PI / 2);
+      law().freed(door().x - ALONG_STREET_M, door().z, Math.PI / 2);
       // The first frame on foot adopts the orbit from the car's camera after he has walked on the one before; the blend runs on from there.
       rig.run(FRAME);
       view["onPointerDown"](press("pointerdown"));

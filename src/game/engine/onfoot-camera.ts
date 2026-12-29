@@ -90,6 +90,8 @@ export class OnFootCamera {
   private readonly armedShare = new Damped();
   private readonly aimShare = new Damped();
   private framed = false;
+  /** The next take-over of the camera is a cut (`cut`). */
+  private cutsIn = false;
   /** The view he has chosen: View and the wheel's (or a pinch's) last notch change it, and nothing else does (`keepZoom`). */
   private mode: OnFootView = "follow";
   /** The zoom count (`ChaseCamera.zoomedTimes`) and the orbit's distance as the last frame left them: a distance that moved without a zoom is not his. */
@@ -117,6 +119,12 @@ export class OnFootCamera {
   /** The next frame takes the camera over afresh (he has just got out). */
   unframe(): void {
     this.framed = false;
+  }
+
+  /** He is somewhere else all at once: the next frame's view stands by him, with no flight there from where the camera was. */
+  cut(): void {
+    this.framed = false;
+    this.cutsIn = true;
   }
 
   /** View (V, T, C, the pad's B): follow, over his shoulder, his eyes, and round again. */
@@ -234,7 +242,8 @@ export class OnFootCamera {
   private begin(torso: THREE.Vector3): void {
     const { view, camera } = this.host;
     this.framed = true;
-    this.blendLeft = BLEND_SECONDS;
+    this.blendLeft = this.cutsIn ? 0 : BLEND_SECONDS;
+    this.cutsIn = false;
     this.baseNear = camera.near;
     this.follow.seed(torso.x, torso.y, torso.z);
     this.walkerView.reset();
