@@ -1,12 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import type { Impairment } from "../net/net-hub.test-util.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { setGround } from "../world/ground.ts";
+import { layOutLots } from "../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { OFF_MENU } from "../world/tracks/index.ts";
 import { BadRoom, course, GUEST } from "./bad-link.test-util.ts";
-import { repairPortsOf } from "./city-works.test-util.ts";
+import { repairPortsOf, skipToHour } from "./city-works.test-util.ts";
 import { CityWorks } from "./city-works.ts";
 import { LET_GO } from "./openworld-loads.ts";
 
@@ -19,6 +22,11 @@ const LINKS: readonly Link[] = [
 ];
 /** Longer (net frames) than anything said on any of the links takes to be heard. */
 const HEARD = 5 * 30;
+
+/** The crew's city, its step (s), and how long (s) a worker kneels before she takes a thing away. */
+const cityMap = buildOpenWorldMap(layOutLots());
+const CREW_STEP = 0.25;
+const FETCHES_FOR = 4;
 
 let room: BadRoom | null = null;
 beforeAll(() => void (OFF_MENU as unknown[]).push(course));
@@ -114,6 +122,37 @@ describe("given a host and a guest on foot, and a bench, a lamp, a hydrant and a
       crewSteps(3);
       r.step(HEARD);
       expect(down().map((his) => his.some((isDown) => isDown)), "anything down, host and guest").toEqual([false, false]);
+      expect(cleared.mock.calls.length, "scenes cleared").toBe(0);
+    });
+
+    // mutation: sed -i 's/^    if (this.atIt < FETCH_S || !this.isStillSo(tick)) return;$/    if (this.atIt < FETCH_S) return;/' src/game/engine/city-works.ts
+    it(`when the host resets the scene the moment before a worker takes a bench away over ${name}, then it stands, drawn and in the way, on both machines, and stays so`, async () => {
+      const { r, race, cleared, one, told } = await street(link);
+      const hosts = toldOf(r.host);
+      const bench = one(PREFAB.bench);
+      const { x, z } = race.props[bench]!;
+      // The room's streets are eight lots with no depot: the crew comes from the whole city.
+      const crowd = newCrowd(cityMap, 300, 5);
+      let now = skipToHour(crowd, 10);
+      const works = new CityWorks(crowd, cityMap, repairPortsOf(race, new Map([[bench, { x: x + 6, z }]])), { seen: () => true, anyoneNear: () => true }, null, 5);
+      crowd.overlay = (_poses, seconds) => works.step(seconds);
+      const crew = (seconds: number, isDone = (): boolean => false): boolean => {
+        for (const end = now + seconds; now < end && !isDone(); ) crowd.step((now += CREW_STEP), [], true);
+        return isDone();
+      };
+      race["flyFrom"](bench);
+      crew(1.5);
+      r.step(HEARD);
+      works.book.dueTick[bench] = 1;
+      expect(crew(400, () => works["isFetching"] && works["atIt"] + CREW_STEP >= FETCHES_FOR), "control: she is about to take it").toBe(true);
+      r.host.net.resetScene();
+      crew(20);
+      r.step(HEARD);
+      expect([hosts, told].map((his) => his.get(bench)?.at(-1)).join(), "the last each engine was told of the bench: host's, guest's").toBe("swings,swings");
+      for (const world of [r.host.world, r.guest.world]) {
+        expect(world.race.propKnocked(bench), "off its spot").toBe(false);
+        expect(world.race.isTakenAway(bench), "taken away").toBe(false);
+      }
       expect(cleared.mock.calls.length, "scenes cleared").toBe(0);
     });
 

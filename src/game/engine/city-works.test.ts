@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
-import { dayOf, hourOfDay, tickAt } from "../ai/civilians/civilian-clock.ts";
-import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, NEED, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
+import { tickAt } from "../ai/civilians/civilian-clock.ts";
+import { DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, NEED, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_DAY } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { POPULATION_TIER } from "../ai/civilians/civilian-crowd-constants.ts";
 import { newCrowd } from "../ai/civilians/civilian-crowd.test-util.ts";
 import { stateDigest } from "../ai/civilians/civilian-run.test-util.ts";
 import { legPose } from "../ai/civilians/civilian-leg.ts";
 import { civilianLine } from "../ai/civilians/civilian-mood.ts";
+import { nodeToward } from "../ai/civilians/crowd-places.ts";
 import { mulberry32 } from "../world/placements.ts";
 import { IDLE_FOOT_ARREST } from "../ai/openworld-crime/crime-fixture.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
@@ -22,7 +23,7 @@ import { buildOpenWorldMap } from "../world/openworld/openworld-map.ts";
 import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
 import { makeWorld, type World } from "../world/race-world.test-util.ts";
 import { armSolids } from "../world/surfaces.ts";
-import { type Lies, repairPortsOf } from "./city-works.test-util.ts";
+import { type Lies, repairPortsOf, skipToHour } from "./city-works.test-util.ts";
 import { CityWorks } from "./city-works.ts";
 import { OpenWorldDirector, type OpenWorldPorts } from "./engine-openworld.ts";
 import { idleOpenWorldPorts } from "./openworld-cull-ports.test-util.ts";
@@ -51,10 +52,7 @@ function city(seed = 5, residents = 300, hour = 10): City {
   const crowd = newCrowd(map, residents, seed);
   const lies: Lies = new Map();
   const eyes = { watched: false };
-  const state = { seconds: 0 };
-  crowd.step(0, [], true);
-  while (hourOfDay(tickAt(state.seconds), crowd.state.startHour) !== hour || dayOf(tickAt(state.seconds), crowd.state.startHour) < 1) state.seconds += 30;
-  crowd.skipThrough(state.seconds);
+  const state = { seconds: skipToHour(crowd, hour) };
   const works = new CityWorks(crowd, map, repairPortsOf(w.race, lies), { seen: () => eyes.watched, anyoneNear: () => eyes.watched }, null, seed);
   crowd.overlay = (_poses, now) => works.step(now);
   const run = (seconds: number, each?: () => boolean): boolean => {
@@ -85,6 +83,23 @@ function brokenNearDepot({ w, works, run }: City, prefab: number | string = PREF
   works.book.dueTick[nearest] = 1;
   return nearest;
 }
+
+/** What becomes of `index`, told in order: `gone`, `swings` up or `stands`, and whether she kneels by it. `lies` says where it lies. */
+function toldOf({ w, crowd, works, lies }: City, index: number): string[] {
+  const told: string[] = [];
+  const spot = w.race.props[index]!;
+  w.onMend = (which, swing) => {
+    const { poses } = crowd;
+    const { worker } = works;
+    const at = swing === null ? lies.get(index)! : spot;
+    const isByHer = worker >= 0 && poses.activity[worker] === ACTIVITY.mend && hypot2(poses.x[worker]! - at.x, poses.z[worker]! - at.z) < 2.5;
+    told.push(`${which === index ? "bench" : which} ${swing === null ? "gone" : swing ? "swings" : "stands"} ${isByHer ? "by her" : "alone"}`);
+  };
+  return told;
+}
+
+/** She has knelt for so long (s) where the thing she fetches lies. */
+const kneelsFor = ({ works }: City, seconds: number) => (): boolean => works["isFetching"] && works["atIt"] >= seconds;
 
 /** A worker out on her way to a broken bench a player watches, `metres` or more from the depot's door. */
 function outOnTheStreet(scene: City, metres = 15): { worker: number; index: number } {
@@ -192,21 +207,53 @@ describe("given a bench knocked across the street before a player's eyes, and it
   // mutation: sed -i 's/ && hypot2(thing.lieX - thing.x, thing.lieZ - thing.z) > FETCH_M;/ \&\& false;/' src/game/engine/city-works.ts
   it("when the worker comes, then she kneels where it lies and it goes, kneels at its spot and it stands up before her, and nothing goes or stands with her away from it", () => {
     const scene = city();
-    const { w, crowd, works, lies, eyes, run } = scene;
+    const { w, works, lies, eyes, run } = scene;
     eyes.watched = true;
-    const told: string[] = [];
     const index = brokenNearDepot(scene);
     const spot = w.race.props[index]!;
-    const lie = { x: spot.x + 6, z: spot.z };
-    lies.set(index, lie);
-    w.onMend = (which, swing) => {
-      const { poses } = crowd;
-      const { worker } = works;
-      const at = swing === null ? lie : spot;
-      told.push(`${which === index ? "bench" : which} ${swing === null ? "gone" : swing ? "swings" : "stands"} ${worker >= 0 && poses.activity[worker] === ACTIVITY.mend && hypot2(poses.x[worker]! - at.x, poses.z[worker]! - at.z) < 2.5 ? "by her" : "alone"}`);
-    };
+    lies.set(index, { x: spot.x + 6, z: spot.z });
+    const told = toldOf(scene, index);
     run(400, () => told.length === 2 && works.worker < 0);
     expect(told.join(), "what happened to it").toBe("bench gone by her,bench swings by her");
+  });
+
+  // mutation: sed -i 's/^    if (this.atIt < FETCH_S || !this.isStillSo(tick)) return;$/    if (this.atIt < FETCH_S) return;/' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^    if (this.atIt < this.nextTry || !this.isStillSo(tick)) return;$/    if (this.atIt < this.nextTry) return;/' src/game/engine/city-works.ts
+  for (const [when, from, isTime] of [
+    ["while she is on her way", 6, ({ works }: City) => () => works.worker >= 0 && works["atIt"] < 0],
+    ["while she kneels to fetch it", 6, (scene: City) => kneelsFor(scene, 2)],
+    ["from beside its spot while she kneels there", 1, ({ works }: City) => () => works["atIt"] >= 2],
+  ] as const) {
+    it(`when somebody carries it 30 m off ${when}, then she goes after it: it is taken where it lies now, by her, and nowhere else`, () => {
+      const scene = city();
+      const { w, works, lies, eyes, run } = scene;
+      eyes.watched = true;
+      const index = brokenNearDepot(scene);
+      const { x, z } = w.race.props[index]!;
+      lies.set(index, { x: x + from, z });
+      const told = toldOf(scene, index);
+      expect(run(200, isTime(scene)), "control: she is at that").toBe(true);
+      lies.set(index, { x: x + 30, z });
+      run(400, () => told.length === 2 && works.worker < 0);
+      expect(told.join(), "what happened to it").toBe("bench gone by her,bench swings by her");
+    });
+  }
+
+  // mutation: sed -i 's/^    if (ports.isHeld(target)) {$/    if (false) {/' src/game/engine/city-works.ts
+  it("when somebody has it in his hands as she gets there, then she does not follow him about, and it is left for later", () => {
+    const scene = city();
+    const { w, works, lies, eyes, run } = scene;
+    eyes.watched = true;
+    const index = brokenNearDepot(scene);
+    const { x, z } = w.race.props[index]!;
+    lies.set(index, { x: x + 6, z });
+    const told = toldOf(scene, index);
+    expect(run(200, () => works.worker >= 0), "control: she comes").toBe(true);
+    w.hooked.add(index);
+    lies.set(index, { x: x + 30, z });
+    expect(run(100, () => works.worker < 0), "she goes back").toBe(true);
+    expect(told.join(), "what happened to it").toBe("");
+    expect(works.book.isDue(index, tickAt(scene.state.seconds)), "due while he has it").toBe(false);
   });
 
   // mutation: sed -i 's/^    if (this.ports.canStand(this.target)) {$/    if (true) {/' src/game/engine/city-works.ts
@@ -290,16 +337,70 @@ describe("given a worker of City Works out in the street, watched by a player", 
     expect(run(200, () => crowd.poses.activity[worker] === ACTIVITY.mend), "she kneels at it").toBe(true);
   });
 
-  /** `hasBody`: what is drawn meanwhile is her body where it lies, not her row's spot. */
-  type Ending = { it: string; befalls: (scene: City, worker: number) => void; shown: number; kinds: readonly number[]; hasBody?: true };
+  /** The bench, bin or hydrant near the depot with the walk node toward the depot farthest away. */
+  function farFromANode({ w }: City): number {
+    const { doorX, doorZ } = map.places[DEPOT]!;
+    const { nodeX, nodeZ } = map.graph;
+    let far = -1;
+    let most = 0;
+    for (const [index, { prefab, x, z }] of w.race.props.entries()) {
+      if ((prefab !== PREFAB.bench && prefab !== PREFAB.litterBin && prefab !== PREFAB.hydrant) || hypot2(x - doorX, z - doorZ) > 120) continue;
+      const node = nodeToward(map, x, z, doorX - x, doorZ - z);
+      const gap = hypot2(nodeX[node]! - x, nodeZ[node]! - z);
+      if (gap <= most) continue;
+      most = gap;
+      far = index;
+    }
+    expect(most, "control: the next node from it (m)").toBeGreaterThan(12);
+    return far;
+  }
+
+  // mutation: sed -i 's/^    this.isGoingBack = true;$/    this.comeOff();/' src/game/engine/city-works.ts
+  // mutation: sed -i 's/ <= pace \* HAND_OVER_S) this.comeOff();/ <= 99) this.comeOff();/' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^  out.yaw = worked ? detAtan2(wayX, wayZ) : /  out.yaw = /' src/game/ai/civilians/out-of-car.ts
+  it("when her last job is done far from any walk node, then she walks off, and into her own row, at a walking pace, and never turns back", () => {
+    const scene = city();
+    const { w, crowd, works, eyes, run } = scene;
+    eyes.watched = true;
+    const index = farFromANode(scene);
+    w.race["fell"](index);
+    run(1.5);
+    works.book.dueTick[index] = 1;
+    expect(run(400, () => !w.race.propKnocked(index)), "control: mended").toBe(true);
+    const { worker } = works;
+    const { poses } = crowd;
+    const pace = Math.max(1.3, crowd.state.floats[worker * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!);
+    const from = { x: poses.x[worker]!, z: poses.z[worker]!, yaw: poses.yaw[worker]! };
+    let fastest = 0;
+    let turns = 0;
+    let off = 0;
+    run(60, () => {
+      if (poses.shown[worker] !== 1) return true;
+      const metres = hypot2(poses.x[worker]! - from.x, poses.z[worker]! - from.z);
+      fastest = Math.max(fastest, metres / STEP);
+      if (off > 0 && Math.cos(poses.yaw[worker]! - from.yaw) < -0.9) turns++;
+      off += metres;
+      Object.assign(from, { x: poses.x[worker]!, z: poses.z[worker]!, yaw: poses.yaw[worker]! });
+      return false;
+    });
+    expect(works.worker, "her own row has her").toBe(-1);
+    expect(off, "how far she got (m)").toBeGreaterThan(12);
+    expect(fastest, "the fastest she goes (m/s): her walk, and at the seam a step aside").toBeLessThan(pace + 0.3);
+    expect(turns, "times she turns round").toBe(0);
+  });
+
+  /** `hasBody`: what is drawn meanwhile is her body where it lies, not her row's spot. `hurries`: she is startled and goes no faster than a jog; else she walks. */
+  type Ending = { it: string; befalls: (scene: City, worker: number) => void; shown: number; kinds: readonly number[]; hasBody?: true; hurries?: true };
+  const WALK = 1.7;
+  const JOG = 3;
   const setInt = (scene: City, worker: number, field: number, value: number): void => void (scene.crowd.state.ints[worker * RESIDENT_INT_STRIDE + field] = value);
   const OUT = EVENT_KIND.outOfCar;
   const endings: readonly Ending[] = [
     { it: "she is shot", befalls: ({ crowd, state }, worker) => crowd.shoot(worker, state.seconds, 1, 0, 3), shown: 0, kinds: [OUT, EVENT_KIND.knock] },
     { it: "a player knocks her out", befalls: ({ crowd, state }, worker) => crowd.knockOut(worker, state.seconds, 1, 0), shown: 0, kinds: [OUT, EVENT_KIND.knock] },
-    { it: "a player punches her", befalls: ({ crowd, state }, worker) => crowd.punched(worker, crowd.poses.x[worker]! + 1, crowd.poses.z[worker]!, state.seconds), shown: 1, kinds: [OUT, EVENT_KIND.push] },
+    { it: "a player punches her", befalls: ({ crowd, state }, worker) => crowd.punched(worker, crowd.poses.x[worker]! + 1, crowd.poses.z[worker]!, state.seconds), shown: 1, kinds: [OUT, EVENT_KIND.push], hurries: true },
     { it: "her body falls", befalls: ({ crowd }, worker) => void crowd.raiseFall(worker, crowd.poses.x[worker]!, crowd.poses.z[worker]!), shown: 1, kinds: [OUT, EVENT_KIND.fell], hasBody: true },
-    { it: "a car crashes beside her", befalls: ({ crowd }, worker) => void crowd.alarm(crowd.poses.x[worker]!, crowd.poses.z[worker]!), shown: 1, kinds: [EVENT_KIND.danger, OUT] },
+    { it: "a car crashes beside her", befalls: ({ crowd }, worker) => void crowd.alarm(crowd.poses.x[worker]!, crowd.poses.z[worker]!), shown: 1, kinds: [EVENT_KIND.danger, OUT], hurries: true },
     { it: "the police want her", befalls: (scene, worker) => { setInt(scene, worker, RESIDENT_INT.flags, FLAG.wanted); setInt(scene, worker, RESIDENT_INT.wantedUntilTick, 1e8); }, shown: 1, kinds: [OUT] },
     { it: "she is taken ill", befalls: (scene, worker) => setInt(scene, worker, RESIDENT_INT.flags, FLAG.injured), shown: 1, kinds: [OUT] },
     { it: "her shift ends", befalls: (scene, worker) => setInt(scene, worker, RESIDENT_INT.nextDecisionTick, tickAt(scene.state.seconds) + 1), shown: 1, kinds: [OUT] },
@@ -311,7 +412,7 @@ describe("given a worker of City Works out in the street, watched by a player", 
   // mutation: sed -i 's/ || this.isFrightened(since)) {/) {/' src/game/engine/city-works.ts
   // mutation: sed -i 's/ \&\& !isWanted(state, resident, tick);/;/' src/game/engine/city-works.ts
   // mutation: sed -i 's/^    if (!this.isOnShift(this.worker, tick) || /    if (/' src/game/engine/city-works.ts
-  // mutation: sed -i 's/^    this.crowd.putOut(resident, how, this.spot, this.way);$//' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^    this.crowd.putOut(resident, how, this.spot, ANY_WAY);$//' src/game/engine/city-works.ts
   for (const ending of endings) {
     it(`when ${ending.it}, then she comes off the work there, her own row takes her on from that spot, and the bench stays for the next one`, () => {
       const scene = city();
@@ -339,7 +440,7 @@ describe("given a worker of City Works out in the street, watched by a player", 
         from = { x: crowd.poses.x[worker]!, z: crowd.poses.z[worker]! };
         return false;
       });
-      if (ending.hasBody !== true) expect(far, "the farthest she moves in a step (m)").toBeLessThan(2);
+      if (ending.hasBody !== true) expect(far / STEP, "the fastest she goes (m/s)").toBeLessThan(ending.hurries === true ? JOG : WALK);
       if (ending.shown === 0) expect(hypot2(intOf(crowd, worker, RESIDENT_INT.knockX) / 100 - at.x, intOf(crowd, worker, RESIDENT_INT.knockZ) / 100 - at.z), "the ambulance's spot from hers (m)").toBeLessThan(0.5);
       expect(w.race.propKnocked(index), "the bench").toBe(true);
     });
@@ -357,6 +458,37 @@ describe("given a worker of City Works out in the street, watched by a player", 
     expect(crowd.poses.shown[worker], "drawn").toBe(1);
     expect(hypot2(crowd.poses.x[worker]! - at.x, crowd.poses.z[worker]! - at.z), "from where she stood (m)").toBeLessThan(1);
   });
+
+  // mutation: sed -i 's/^      this.book.read(tick);$/      void 0;/' src/game/engine/city-works.ts
+  // mutation: sed -i 's/^      if (poses.activity\[resident\] === ACTIVITY.mend) this.goOnWith(.*$/      void 0;/' src/game/engine/city-works.ts
+  for (const [where, isTime] of [
+    ["to fetch it", (scene: City) => kneelsFor(scene, 2)],
+    ["at its spot", ({ works }: City) => () => !works["isFetching"] && works["atIt"] >= 2],
+    ["no more and brings it to its spot", ({ works, w }: City, index: number) => () => w.race.isTakenAway(index) && works["atIt"] < 0],
+  ] as const) {
+    it(`when the host goes as she kneels ${where}, then on the new host's machine she does it to its end, and nobody else is sent for it`, () => {
+      const scene = city();
+      const { w, crowd, lies, eyes, run } = scene;
+      eyes.watched = true;
+      const index = brokenNearDepot(scene);
+      const { x, z } = w.race.props[index]!;
+      lies.set(index, { x: x + 9, z });
+      expect(run(200, isTime(scene, index)), "control: she is at that").toBe(true);
+      const { worker } = scene.works;
+      const works = new CityWorks(crowd, map, repairPortsOf(w.race, lies), { seen: () => true, anyoneNear: () => true }, null, 77);
+      scene.works = works;
+      crowd.overlay = (_poses, now) => works.step(now);
+      const out = new Set<number>();
+      const isGone = w.race.isTakenAway(index);
+      const told = toldOf(scene, index);
+      run(60, () => {
+        if (works.worker >= 0) out.add(works.worker);
+        return !w.race.propKnocked(index);
+      });
+      expect(told.join(), "what happened to it").toBe(isGone ? "bench swings by her" : "bench gone by her,bench swings by her");
+      expect([...out].join(), "who was out").toBe(String(worker));
+    });
+  }
 
   // mutation: sed -i 's/ || how > OUT_HOW.work || / || how > OUT_HOW.fell || /' src/game/ai/civilians/civilian-events.ts
   it("when she is done and a guest's city hears the host's log, then both cities are the same and she is on her way back to work in both", () => {

@@ -195,6 +195,11 @@ export class FootWalkers {
     return this.routeAt[walker]! < this.routeCount[walker]!;
   }
 
+  /** The node `walker` walks to next, or -1 with no route. */
+  nextNode(walker: number): number {
+    return this.hasRoute(walker) ? this.route[walker * MAX_ROUTE_NODES + this.routeAt[walker]!]! : -1;
+  }
+
   /** The last node of the route, or -1 with none. */
   routeEnd(walker: number): number {
     return this.routeCount[walker]! === 0 ? -1 : this.route[walker * MAX_ROUTE_NODES + this.routeCount[walker]! - 1]!;
@@ -248,7 +253,7 @@ export class FootWalkers {
     if (this.y[walker]! > 0) return this.roofs?.holds(x, z, this.y[walker]!) === true;
     if (!this.straightClear(this.x[walker]!, this.z[walker]!, x, z)) return false;
     if (!this.hasRoute(walker)) return true;
-    const next = this.route[walker * MAX_ROUTE_NODES + this.routeAt[walker]!]!;
+    const next = this.nextNode(walker);
     return this.straightClear(x, z, this.graph.nodeX[next]!, this.graph.nodeZ[next]!);
   }
 

@@ -65,8 +65,8 @@ export function readOutOfCar(state: CityState, resident: number, seconds: number
     out.walked = walked;
     return;
   }
-  // Facing the car, and whoever is at it, until she goes and once she is clear of it.
-  out.yaw = detAtan2(-wayX, -wayZ);
+  // Facing the car, and whoever is at it, until she goes and once she is clear of it; from repairs on the way she goes.
+  out.yaw = worked ? detAtan2(wayX, wayZ) : detAtan2(-wayX, -wayZ);
   const lasts = hauled ? ACTIVITY_SECONDS.recoil : GIVES_UP_SECONDS;
   if (worked || since >= lasts) return;
   out.code = hauled ? ACTIVITY.recoil : ACTIVITY.handsUp;

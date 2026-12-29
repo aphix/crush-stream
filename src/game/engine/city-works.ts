@@ -1,6 +1,6 @@
 import { ACTIVITY, ACTIVITY_OPEN_ENDED } from "../ai/civilians/civilian-activity.ts";
 import { tickAt } from "../ai/civilians/civilian-clock.ts";
-import { ALARM_SIGHT, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
+import { ALARM_SIGHT, DECISION_HZ, EVENT_KIND, EVENT_LEAD_TICKS, EVENT_TRIPLE, FLAG, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, STREAM, TICKS_PER_GAME_DAY, TICKS_PER_GAME_HOUR } from "../ai/civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../ai/civilians/civilian-crowd.ts";
 import { residentPick } from "../ai/civilians/civilian-draws.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
@@ -64,6 +64,10 @@ const TRY_EVERY_S = 1;
 /** Streets are this many times as long as the straight line, and a job takes this long (s): what a shift must have left for it. */
 const STREETS_LONGER = 1.5;
 const JOB_S = 40;
+/** She goes over to her own row at a node no farther ahead than she walks in this long (s), so that she need not run there (`readOutOfCar`). */
+const HAND_OVER_S = (EVENT_LEAD_TICKS - 1) / DECISION_HZ;
+/** Her row takes her on from the nearest walk node, whichever way it lies: she need not run there. */
+const ANY_WAY = { x: 0, z: 0 };
 /** After something befell her nobody else goes out for this long (s). */
 const SHAKEN_S = 60;
 /** The longest step (s) she walks at once: a skipped hour does not carry her through the city. */
@@ -133,14 +137,18 @@ export class CityWorks {
   private readonly depot: number;
   private readonly depotX: number;
   private readonly depotZ: number;
+  private readonly depotNode: number;
+  private readonly nodeX: Float32Array;
+  private readonly nodeZ: Float32Array;
   private readonly seed: number;
   /** The worker as the list `writePoseRows` takes. */
   private readonly sent = new Int32Array(1);
   private readonly thing: BrokenThing = { x: 0, z: 0, lieX: 0, lieZ: 0, isDown: false };
   private readonly spot = { x: 0, y: 0, z: 0 };
-  private readonly way = { x: 0, z: 0 };
   private target = NOTHING;
   private isFetching = false;
+  /** Nothing is left for her: she is on her way back to the depot. */
+  private isGoingBack = false;
   private goalX = 0;
   private goalZ = 0;
   private stop = 0;
@@ -163,6 +171,9 @@ export class CityWorks {
     this.depot = map.places.findIndex((place) => place.name === PLACE_NAMES.cityWorks);
     this.depotX = map.places[this.depot]?.doorX ?? 0;
     this.depotZ = map.places[this.depot]?.doorZ ?? 0;
+    this.depotNode = map.places[this.depot]?.doorNode ?? NOTHING;
+    this.nodeX = map.graph.nodeX;
+    this.nodeZ = map.graph.nodeZ;
     this.seconds = crowd.crowdSeconds;
     crowd.befell = (resident, how) => {
       if (resident === this.worker) this.comeOff(how, SHAKEN_S);
@@ -197,9 +208,8 @@ export class CityWorks {
     if (ints[base + RESIDENT_INT.alive] === 0 || (ints[base + RESIDENT_INT.flags]! & (FLAG.hurt | FLAG.custody)) !== 0) return;
     this.spot.x = this.walkers.x[HER]!;
     this.spot.z = this.walkers.z[HER]!;
-    this.way.x = this.depotX - this.spot.x;
-    this.way.z = this.depotZ - this.spot.z;
-    this.crowd.putOut(resident, how, this.spot, this.way);
+    this.isGoingBack = false;
+    this.crowd.putOut(resident, how, this.spot, ANY_WAY);
   }
 
   /** She is a body the others step round. */
@@ -224,8 +234,37 @@ export class CityWorks {
       this.worker = resident;
       this.walkers.place(HER, poses.x[resident]!, poses.z[resident]!);
       this.walkers.yaw[HER] = poses.yaw[resident]!;
+      this.book.read(tick);
+      if (poses.activity[resident] === ACTIVITY.mend) this.goOnWith(this.nearestAtHand(), poses.activityClock[resident]!, tick);
       return;
     }
+  }
+
+  /** The broken thing she kneels at, as the host before this one had it: the nearest of those within her reach. */
+  private nearestAtHand(): number {
+    const { book, ports, thing, walkers } = this;
+    let best = NOTHING;
+    let least = Infinity;
+    for (let at = 0; at < book.count; at++) {
+      const index = book.list[at]!;
+      ports.placeOf(index, thing);
+      const isFetched = this.mustFetch(index);
+      const gap = hypot2((isFetched ? thing.lieX : thing.x) - walkers.x[HER]!, (isFetched ? thing.lieZ : thing.z) - walkers.z[HER]!) - ports.reachOf(index);
+      if (gap > 2 * ARM_M || gap >= least) continue;
+      least = gap;
+      best = index;
+    }
+    return best;
+  }
+
+  /** She has knelt at `index` for `atIt` s and stays there. */
+  private goOnWith(index: number, atIt: number, tick: number): void {
+    if (index === NOTHING) return;
+    this.book.dueTick[index] = Math.max(1, tick);
+    this.goTo(index, tick);
+    if (this.target === NOTHING) return;
+    this.atIt = atIt;
+    this.nextTry = MEND_S;
   }
 
   private isOnShift(resident: number, tick: number): boolean {
@@ -309,13 +348,32 @@ export class CityWorks {
     return this.crowd.state.floats[resident * RESIDENT_FLOAT_STRIDE + RESIDENT_FLOAT.pace]!;
   }
 
+  /** Whether `index`, as `thing` has it, lies too far from its spot to be stood up from there. */
+  private mustFetch(index: number): boolean {
+    const { thing } = this;
+    return thing.isDown && !this.ports.isTakenAway(index) && hypot2(thing.lieX - thing.x, thing.lieZ - thing.z) > FETCH_M;
+  }
+
+  /** Whether her job is still the one she set out for. A thing carried off, pushed on or stood up since is gone to anew; one somebody holds is left for later. */
+  private isStillSo(tick: number): boolean {
+    const { ports, thing, target } = this;
+    if (ports.isHeld(target)) {
+      this.leaveForLater(tick);
+      return false;
+    }
+    ports.placeOf(target, thing);
+    if (this.mustFetch(target) === this.isFetching && (!this.isFetching || hypot2(thing.lieX - this.goalX, thing.lieZ - this.goalZ) <= ARM_M)) return true;
+    this.goTo(target, tick);
+    return false;
+  }
+
   /** Her next job is `index`: to where it lies when that is far from its spot, else to the spot. One no street leads to is left for later. */
   private goTo(index: number, tick: number): void {
     const { ports, thing, walkers } = this;
     const { finder, fear } = this.crowd.state;
     ports.placeOf(index, thing);
     this.target = index;
-    this.isFetching = thing.isDown && !ports.isTakenAway(index) && hypot2(thing.lieX - thing.x, thing.lieZ - thing.z) > FETCH_M;
+    this.isFetching = this.mustFetch(index);
     this.goalX = this.isFetching ? thing.lieX : thing.x;
     this.goalZ = this.isFetching ? thing.lieZ : thing.z;
     this.stop = ports.reachOf(index) + ARM_M;
@@ -336,10 +394,11 @@ export class CityWorks {
       this.comeOff(OUT_HOW.work, SHAKEN_S);
       return;
     }
-    if (this.target === NOTHING || (this.stoodFor < 0 && this.book.dueTick[this.target] === 0)) this.takeNext(tick);
+    if (!this.isGoingBack && (this.target === NOTHING || (this.stoodFor < 0 && this.book.dueTick[this.target] === 0))) this.takeNext(tick);
+    if (this.isGoingBack) this.goBack(dt);
     if (this.worker === NOTHING) return;
     if (this.target !== NOTHING) {
-      if (this.atIt < 0) this.walk(dt);
+      if (this.atIt < 0) this.walk(dt, tick);
       else if (this.isFetching) this.fetch(dt, tick);
       else this.standItUp(dt, tick);
     }
@@ -348,8 +407,23 @@ export class CityWorks {
 
   private takeNext(tick: number): void {
     const next = this.nextJob(this.worker, tick, false);
-    if (next === NOTHING) this.comeOff();
-    else this.goTo(next, tick);
+    if (next !== NOTHING) {
+      this.goTo(next, tick);
+      return;
+    }
+    const { finder, fear } = this.crowd.state;
+    this.target = NOTHING;
+    this.isGoingBack = true;
+    this.walkers.plan(HER, finder, this.depotNode, fear, 1);
+  }
+
+  /** Along her way back until her row can have her at a walk: near enough to the next node, or at the way's end. */
+  private goBack(dt: number): void {
+    const { walkers } = this;
+    const pace = this.paceOf(this.worker);
+    const next = walkers.nextNode(HER);
+    if (next === NOTHING || hypot2(this.nodeX[next]! - walkers.x[HER]!, this.nodeZ[next]! - walkers.z[HER]!) <= pace * HAND_OVER_S) this.comeOff();
+    else walkers.advance(HER, pace * dt, dt);
   }
 
   /** Whether a crash or the like happened in her sight since the last step (`EVENT_KIND.danger`, `wreck`). */
@@ -368,12 +442,13 @@ export class CityWorks {
   }
 
   /** Along her route, then straight to `stop` m from the thing, from whichever side she comes: out of its footprint if she stands in it. */
-  private walk(dt: number): void {
+  private walk(dt: number, tick: number): void {
     const { walkers, goalX, goalZ, stop } = this;
     const awayX = walkers.x[HER]! - goalX;
     const awayZ = walkers.z[HER]! - goalZ;
     const gap = hypot2(awayX, awayZ);
     if (Math.abs(gap - stop) <= STOP_SLACK) {
+      if (!this.isStillSo(tick)) return;
       walkers.halt(HER);
       walkers.carry(HER, 0, dt);
       walkers.face(HER, goalX, goalZ);
@@ -388,11 +463,7 @@ export class CityWorks {
 
   private fetch(dt: number, tick: number): void {
     this.atIt += dt;
-    if (this.atIt < FETCH_S) return;
-    if (this.ports.isHeld(this.target)) {
-      this.leaveForLater(tick);
-      return;
-    }
+    if (this.atIt < FETCH_S || !this.isStillSo(tick)) return;
     this.ports.takeAway(this.target);
     this.goTo(this.target, tick);
   }
@@ -404,7 +475,7 @@ export class CityWorks {
       if (this.stoodFor >= SEE_IT_STAND_S) this.target = NOTHING;
       return;
     }
-    if (this.atIt < this.nextTry) return;
+    if (this.atIt < this.nextTry || !this.isStillSo(tick)) return;
     this.nextTry += TRY_EVERY_S;
     if (this.ports.canStand(this.target)) {
       this.ports.mend(this.target, true);

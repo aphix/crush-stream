@@ -11,6 +11,11 @@ import type { CityState } from "./civilian-state.ts";
 import { nodeToward } from "./crowd-places.ts";
 import { OUT_HOW } from "./out-of-car.ts";
 import { CarsAboard } from "./society-aboard.ts";
+import { fillCommuterFeed } from "./society-commuters.ts";
+import { layOutLots } from "../../world/openworld/openworld-lots.ts";
+import { buildOpenWorldMap } from "../../world/openworld/openworld-map.ts";
+import { PLACE_NAMES } from "../../world/openworld/openworld-programme.ts";
+import { PLACE_KIND } from "../../world/openworld/walk-graph.ts";
 import { ActivityReading, readActivity } from "./society-activity.ts";
 import { newCast, societyMap } from "./society-scenes.test-util.ts";
 import { decideAs, farthestWorkplace, intAt, needsWith, placeIn, stageResident, withoutOtherCars } from "./society.test-util.ts";
@@ -115,6 +120,47 @@ describe("given somebody driving to work who is hauled out of her car in the roa
       expect(there.code, `${seconds} s after: what she does`).toBe(here.code);
     }
   });
+});
+
+describe("given somebody of City Works out on repairs, her car at her work, as her shift ends and her row has her drive home", () => {
+  const city = buildOpenWorldMap(layOutLots());
+  const works = placeIn(city, PLACE_NAMES.cityWorks);
+  const door = city.places[works]!;
+  const home = city.places.findIndex((place) => place.kind === PLACE_KIND.home && place.doorNode >= 0 && hypot2(place.doorX - door.doorX, place.doorZ - door.doorZ) > 200);
+  const CLOSES = 19;
+
+  // `late`: how many ticks after she comes off the work her row plans the trip.
+  // mutation: sed -i 's/^  if (!worked || tick < ints\[base + RESIDENT_INT.arriveTick\]!) leaveCar(.*$/  if (!worked) leaveCar(state, resident, tick);/' src/game/ai/civilians/society-out-of-car.ts
+  // mutation: sed -i 's/leaveCar(state, resident, worked ? tickAt(state.outOfCars.second\[resident\]!) : tick);/leaveCar(state, resident, tick);/' src/game/ai/civilians/society-out-of-car.ts
+  // mutation: sed -i 's/^    if (tick < outOfCars.untilTick\[subject\]! \&\& outOfCars.how\[subject\] === OUT_HOW.work) return true;$//' src/game/ai/civilians/society-commuters.ts
+  for (const late of [0, 3]) {
+    it(`when she comes off the work ${late === 0 ? "that instant" : `${late} ticks before`}, then her car stays where it stands all the while and she walks home`, () => {
+      const cast = newCast(CLOSES, city);
+      const { state, resident } = cast;
+      withoutOtherCars(state, home, [resident]);
+      const off = cast.tick;
+      stageResident(state, resident, { place: works, home, work: works, shiftStart: CLOSES - 8, tick: off + late, dwell: 200, purpose: NEED.work, flags: FLAG.hasCar, carPlace: works, needs: needsWith({ [NEED.rest]: 1 }) });
+      const at = off / DECISION_HZ;
+      const log = [EVENT_KIND.outOfCar, outSubject(resident, OUT_HOW.work), at, EVENT_KIND.spotX, spotSubject(door.doorX + 20), at, EVENT_KIND.spotZ, spotSubject(door.doorZ), at, EVENT_KIND.outWay, door.doorNode, at];
+      if (late > 0) queueEvents(state, off, log);
+      decideAs(state, resident, off + late, 0);
+      if (late === 0) queueEvents(state, off, log);
+      const leaves = intAt(state, resident, RESIDENT_INT.carLeaveTick);
+      expect(intAt(state, resident, RESIDENT_INT.carTo), "control: her row has her drive home").toBe(home);
+      if (late === 0) expect(leaves, "control: her car would be off before her row hears of it").toBeLessThan(off + EVENT_LEAD_TICKS);
+      const legs = { count: 0, resident: new Int32Array(60), fromPlace: new Int32Array(60), toPlace: new Int32Array(60), arriveSeconds: new Float64Array(60) };
+      const parked = { count: 0, resident: new Int32Array(60), place: new Int32Array(60) };
+      for (let tick = off + late; tick < off + 60; tick++) {
+        applyReactionEvents(state, tick);
+        fillCommuterFeed(state, tick, legs, parked);
+        expect(legs.resident.subarray(0, legs.count).includes(resident), `tick ${tick - off}: her car on the road`).toBe(false);
+        expect(parked.place[parked.resident.subarray(0, parked.count).indexOf(resident)], `tick ${tick - off}: where it stands`).toBe(works);
+      }
+      expect(intAt(state, resident, RESIDENT_INT.place), "where she goes").toBe(home);
+      expect(intAt(state, resident, RESIDENT_INT.carOwner), "whose car she goes by").toBe(NO_PLACE);
+      expect(legPose(state, resident, (off + 40) / DECISION_HZ, new LegPose()), "on foot in the street").toBe(true);
+    });
+  }
 });
 
 describe("given a driver who falls out of his car, shot", () => {
