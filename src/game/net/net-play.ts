@@ -651,6 +651,8 @@ export class NetPlay extends NetPlayClient {
 
   /** The peer's car: the one it has, else the lowest free one (Fleet grows the field to fit it). */
   private assign(peer: string): number {
+    // One who has given this host up and is back has dropped the props he was told of meanwhile.
+    this.propsOut.joined(this.now() / 1000);
     let car = this.slots.get(peer);
     if (car === undefined) {
       car = 1;
@@ -665,7 +667,6 @@ export class NetPlay extends NetPlayClient {
       this.syncSeats();
       this.rosterDirty = true;
       this.keyframeDue = true;
-      this.propsOut.joined(this.now() / 1000);
     }
     return car;
   }

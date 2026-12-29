@@ -239,7 +239,7 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
   });
 
   const cooldownCases = [
-    { it: "when two punches come 0.3 s apart, then one is thrown", gap: 0.3, expected: 1 },
+    { it: "when two punches come 0.05 s apart, then one is thrown", gap: 0.05, expected: 1 },
     { it: "when two punches come 0.6 s apart, then both are thrown", gap: 0.6, expected: 2 },
   ] as const;
   for (const testCase of cooldownCases) {
@@ -251,6 +251,35 @@ describe("given a host that hears a guest's acts while the guest stands on foot 
       expect(r.punches.length, "punches thrown").toBe(testCase.expected);
     });
   }
+
+  const lateCases = [
+    // mutation: sed -i 's/PLAYER_PUNCH_COOLDOWN, ACT_BACKLOG_S, ACT_EYE_REACH/PLAYER_PUNCH_COOLDOWN, 0, ACT_EYE_REACH/' src/game/engine/engine-openworld-acts.ts
+    { it: "when three punches made 0.6 s apart come, the first 0.25 s late, then all three are thrown", kind: ACT.punch, comeAt: [0.25, 0.6, 1.2], expected: 3 },
+    // mutation: sed -i 's/HOOK_FIRE_COOLDOWN, ACT_BACKLOG_S, HOOK_EYE_REACH/HOOK_FIRE_COOLDOWN, 0, HOOK_EYE_REACH/' src/game/engine/engine-openworld-acts.ts
+    { it: "when two hook fires held up by one lost message come together, then both are carried out", kind: ACT.hookFire, comeAt: [0.4, 0.4], expected: 2 },
+  ] as const;
+  for (const testCase of lateCases) {
+    it(testCase.it, () => {
+      const r = rig();
+      const start = r.clock.now;
+      for (const at of testCase.comeAt) {
+        r.clock.now = start + at;
+        r.acts.hear(GUEST, actAt(testCase.kind, 0, 0));
+      }
+      expect(r.punches.length + r.hooks.fires.length, "carried out").toBe(testCase.expected);
+    });
+  }
+
+  // mutation: sed -i 's/^    this.busyUntil\[slot\] = start + /    this.busyUntil[slot] = now + /' src/game/engine/engine-openworld-acts.ts
+  it("when punches keep coming twice as fast as he can throw them for six seconds, then no more are thrown than in that time and the allowance", () => {
+    const r = rig();
+    for (let at = 0; at < 20; at++) {
+      r.acts.hear(GUEST, actAt(ACT.punch, 0, 0));
+      r.clock.now += 0.3;
+    }
+    expect(r.punches.length, "punches thrown of twenty").toBeGreaterThanOrEqual(10);
+    expect(r.punches.length, "punches thrown of twenty").toBeLessThanOrEqual(11);
+  });
 
   const gunGapCases = [
     { it: "when two shotgun shots come 0.1 s apart, then one is fired", slot: SHOTGUN_SLOT, gap: 0.1, expected: 1 },
