@@ -15,7 +15,7 @@ import { addBodyRecord, BODY_FLAG, BODY_KIND, type BodyFrame, type BodyMotion } 
 import { CATCH_UP, FASTEST, FOLLOW, followAnchor, SNAP_M, STAND_REACH, STILL } from "./body-follow.ts";
 import { idOf, kindOf, PEOPLE_EXTRA } from "./people-index.ts";
 
-/** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (10 parts, their joints and motors) every step. */
+/** Physical bodies for the civilians near a player, desktop and phone: each costs a ragdoll in the dummies' world (12 parts, their joints and motors) every step. */
 export const BODY_COUNT = { desktop: 6, phone: 3 } as const;
 /** Pool slots kept beyond the bodies for the figures thrown and left lying (a civilian run down far from a body, a driver thrown out). */
 const LYING_RESERVE = 4;
@@ -401,7 +401,9 @@ export class OpenWorldBodies {
       this.recovering[body] = 1;
       this.noteWay(body, spotX, spotZ);
       this.downFor[body] = this.downFor[body]! + dt;
-      if (this.downFor[body]! > RELEASE_DOWN && !kept) return this.release(body);
+      // Its time on the ground begins once the cable has let it go: one carried for long would vanish as it was set down.
+      if (kept) this.downFor[body] = Math.min(this.downFor[body]!, GET_UP_AFTER + dt);
+      if (this.downFor[body]! > RELEASE_DOWN) return this.release(body);
       if (this.downFor[body]! > GET_UP_AFTER) this.host.getUp(slot);
       return;
     }

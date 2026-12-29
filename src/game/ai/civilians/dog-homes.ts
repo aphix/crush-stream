@@ -36,7 +36,7 @@ export function hasDog(state: CityState, home: number): boolean {
 /** From when on somebody at home `home` is asked to walk its dog, `NEVER_TICK` where there is none. */
 export function dogDueTick(state: CityState, home: number): number {
   const dog = dogAt(state, home);
-  return dog === NOBODY ? NEVER_TICK : state.dogs.get(dog, DOG.walkedTick) + WALK_EVERY_TICKS;
+  return !state.dogs.isWell(dog) ? NEVER_TICK : state.dogs.get(dog, DOG.walkedTick) + WALK_EVERY_TICKS;
 }
 
 /** Dog `dog` is resident `owner`'s, and lives where she does. */

@@ -212,7 +212,7 @@ export function eatFromPlayer(state: CityState, subject: number, tick: number): 
   const { dogs } = state;
   const dog = dogOfSubject(subject);
   const who = playerOwner(Math.floor(subject / PLAYER_AT));
-  if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
+  if (!dogs.isWell(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick - dogs.get(dog, DOG.fedTick) < HUNGRY_AFTER_TICKS) return;
   if (!trustsMore(state, dog, who, true, tick)) return;
   dogs.set(dog, DOG.owner, who);
   dogs.set(dog, DOG.name, nameFor(state, dog, tick));
@@ -263,7 +263,7 @@ function letStrayIn(state: CityState, tick: number): void {
 /** Dog `dog` was knocked down at tick `struck` at (x, z): off its leash or out of the hand that fed it, and off the street as anybody knocked down is; its owner hears of it. */
 export function knockDog(state: CityState, dog: number, x: number, z: number, struck: number): void {
   const { dogs } = state;
-  if (!dogs.isDog(dog) || dogs.get(dog, DOG.hurtTick) !== NEVER_TICK) return;
+  if (!dogs.isWell(dog)) return;
   if (dogs.get(dog, DOG.out) !== NOBODY) letGo(state, dog, struck);
   dogs.set(dog, DOG.feeder, NOBODY);
   dogs.set(dog, DOG.hurtTick, struck);
@@ -293,7 +293,7 @@ export function stepDogs(state: CityState, tick: number): void {
   const isWalkTime = isHourIn(hourOfDay(tick, state.startHour), WALK_HOURS[0], WALK_HOURS[1]);
   for (let dog = 0; dog < dogs.capacity; dog++) {
     if (!dogs.isDog(dog)) continue;
-    if (dogs.get(dog, DOG.hurtTick) !== NEVER_TICK) {
+    if (!dogs.isWell(dog)) {
       if (tick >= dogs.get(dog, DOG.hurtTick) + HOSPITAL_TICKS) leaveVet(state, dog, tick);
       continue;
     }

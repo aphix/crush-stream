@@ -50,6 +50,8 @@ const UNTURNED = { x: 0, y: 0, z: 0, w: 1 };
 const BODY_TOUCH = 0.6;
 /** A body is not judged again for this long (s) after a meeting that knocked someone. */
 const BODY_AGAIN = 0.5;
+/** Nobody, however small, is felled by somebody who walks into them: what two grown-ups need (m/s, `knocksDown`). */
+const MEET_LEAST = 2;
 const _leant = new THREE.Vector2();
 const _meetPoint = new THREE.Vector3();
 const _meetDir = new THREE.Vector3();
@@ -263,7 +265,7 @@ export abstract class RagdollThrower extends RagdollStepper {
   private meetClock = 0;
   private readonly metAt = new Float64Array(SLOTS).fill(-Infinity);
 
-  /** Bodies that meet are judged by the one knock law: closing at 2 m/s or more between two of a size (`knocksDown` for the runner's mass and theirs), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
+  /** Bodies that meet are judged by the one knock law: closing at `MEET_LEAST` or more, and hard enough for the one's mass and the other's (`knocksDown`), the one being run into is knocked down and the runner staggers; slower, both keep their feet. */
   protected override meetWalkers(dt: number): void {
     this.meetClock += dt;
     const dolls = this.dolls;
@@ -296,7 +298,7 @@ export abstract class RagdollThrower extends RagdollStepper {
         // The slower of the two toward the other is the one run into (a tie: the higher slot).
         const struck = towardB < towardA ? a : b;
         const runner = struck === a ? b : a;
-        if (!knocksDown(FIGURE_KG * weightShare(dolls[runner]!.size), closing, dolls[struck]!.size)) continue;
+        if (closing < MEET_LEAST || !knocksDown(FIGURE_KG * weightShare(dolls[runner]!.size), closing, dolls[struck]!.size)) continue;
         this.metAt[a] = this.meetClock;
         this.metAt[b] = this.meetClock;
         const sign = struck === b ? 1 : -1;

@@ -108,7 +108,7 @@ export function isInForDog(state: CityState, resident: number, tick: number): bo
 export function isDogWaiting(state: CityState, home: number, tick: number): boolean {
   const { dogs } = state;
   for (let dog = 0; dog < dogs.capacity; dog++) {
-    if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
+    if (dogs.isDog(dog) && dogs.get(dog, DOG.home) === home && dogs.get(dog, DOG.owner) >= 0) return dogs.isWell(dog) && dogs.get(dog, DOG.out) === NOBODY && tick - dogs.get(dog, DOG.walkedTick) >= LONG_INDOORS_TICKS;
   }
   return false;
 }
@@ -353,7 +353,7 @@ function smells(state: CityState, x: number, z: number, tick: number): boolean {
     scent.z = sniffed[at + 1]!;
   }
   for (let dog = 0; dog < dogs.capacity; dog++) {
-    if (!dogs.isDog(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick < dogs.get(dog, DOG.arriveTick)) continue;
+    if (!dogs.isWell(dog) || dogs.get(dog, DOG.owner) !== STREET || dogs.get(dog, DOG.feeder) !== NOBODY || tick < dogs.get(dog, DOG.arriveTick)) continue;
     const strayX = dogs.get(dog, DOG.toX) / CENTIMETRES_PER_METRE;
     const strayZ = dogs.get(dog, DOG.toZ) / CENTIMETRES_PER_METRE;
     const away = hypot2(strayX - x, strayZ - z);

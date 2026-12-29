@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { RagdollSystem } from "./engine-ragdoll.ts";
+import { SPECIES } from "../ai/civilians/civilian-constants.ts";
 import { driverLook } from "./driver-look.ts";
 import { flatSystem } from "./ragdoll-throws.test-util.ts";
 import { WALKER_SLOT } from "./ragdoll-pool.ts";
@@ -179,8 +180,8 @@ describe("given a walker asked to go", () => {
 describe("given a walker and a man standing still 2 m ahead of him", () => {
   const STANDER = 0;
   /** The player walks along +x at `command` toward a man standing at x = 2, for `seconds`. */
-  function meet(command: number, seconds: number): void {
-    system.startWalker(new THREE.Vector3(2, 0, 0), -Math.PI / 2, { cop: false, look: driverLook(1, 0) }, STANDER);
+  function meet(command: number, seconds: number, is: { age?: number; species?: number } = {}): void {
+    system.startWalker(new THREE.Vector3(2, 0, 0), -Math.PI / 2, { cop: false, look: { ...driverLook(1, 0), ...is } }, STANDER);
     frames(system, 1);
     frames(system, seconds, () => {
       system.walker.heading = Math.PI / 2;
@@ -199,6 +200,34 @@ describe("given a walker and a man standing still 2 m ahead of him", () => {
     expect(system["dolls"][WALKER]!.bodies[0]!.translation().x, "his torso's x").toBeGreaterThan(1.5);
     expect(system["dolls"][STANDER]!.bodies[0]!.translation().x, "the man's torso's x").toBeGreaterThan(2.1);
     expect(system.walkers[STANDER]!.state, "the man pushed").toBe("stand");
+  });
+
+  /** How often whoever `is` stands there is felled by him. */
+  function felledAt(command: number, seconds: number, is: { age?: number; species?: number }): number {
+    let felled = 0;
+    const strike = system.strikeWalker.bind(system);
+    system.strikeWalker = (slot, ...blow) => {
+      if (slot === STANDER) felled++;
+      strike(slot, ...blow);
+    };
+    meet(command, seconds, is);
+    return felled;
+  }
+
+  const SMALL = [
+    ["a child of 4", { age: 4 }],
+    ["a cat", { species: SPECIES.cat }],
+    ["a dog", { species: SPECIES.dog }],
+  ] as const;
+
+  // mutation: sed -i 's/^const MEET_LEAST = 2;/const MEET_LEAST = 0;/' src/game/present/ragdoll-throw.ts
+  it.each(SMALL)("when it is %s and he walks into it at 1.4 m/s, then it is not felled, as a man would not be", (_, is) => {
+    expect(felledAt(1.4, 2, is)).toBe(0);
+  });
+
+  // mutation: sed -i 's/^const MEET_LEAST = 2;/const MEET_LEAST = 20;/' src/game/present/ragdoll-throw.ts
+  it.each(SMALL)("when it is %s and he runs into it at 3.5 m/s, then it is knocked down as a man is", (_, is) => {
+    expect(felledAt(3.5, 1.2, is)).toBeGreaterThan(0);
   });
 
   it("when he runs into the man at 3.5 m/s, then the man is knocked down and the runner is on his feet", () => {
