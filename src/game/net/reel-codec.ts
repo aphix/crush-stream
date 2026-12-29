@@ -641,9 +641,10 @@ import { makeSnapshot, MAX_NET_CARS, MSG, NET_VERSION, readEjection, readSnapsho
  * 289: the open world's solids changed: the graveyard's forty headstones stand (`headstoneProps`), a cellar lies under the garage (`cellars`), five businesses have rooms and doorways and two buildings a side door and a stair, so the walls round them (`interiorEnvelope`) and every prop index after the graveyard differ; a clip of 288 or before no longer reads.
  * 290: the open world's solids changed: the church and the flats' street doors are walls with doorways and rooms behind them where a solid block stood, the shelter has a front of its own, and a bench, a bin and a bike rack stand elsewhere, so every prop index after them differs; a clip of 289 or before no longer reads.
  * 291: ice and lying snow on the open world's ground take grip and brakes from every car no AI drives (dry driving is the same to the bit; deep snow leaves 0.35); a car towed by its tail steers after the cable; nobody small is felled by being walked into, only at 2 m/s and more; the card room's table stands elsewhere; bit 16 of a step's pedal byte marks a car just put back, which passes through the others (a clip from before never sets it).
+ * 292: cars an AI drives lose grip and brakes on ice and snow too, and their driven wheels do not spin there (dry driving is the same to the bit).
  * A saved clip also records `NET_VERSION` (its snapshots' layout).
  */
-const REPLAY_VERSION = 291;
+const REPLAY_VERSION = 292;
 /** Bounds a decoder enforces (a clip is ≤ 13 s at ≤ 300 steps/s, ≤ 15 keyframes). */
 const MAX_STEPS = 8192;
 const MAX_KEYS = 64;
