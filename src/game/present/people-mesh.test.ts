@@ -8,7 +8,8 @@ import { headAt, measureHead } from "./dummy-head.ts";
 import { loft, type Lofted } from "./dummy-loft.ts";
 import { drawnRows } from "./dummy-pose.test-util.ts";
 import { BUILD, CAPPED, HEAD, NORMAL_PORTLY_ATTRIBUTE, NORMAL_WOMAN_ATTRIBUTE, ROLE, SHADES, TORSO, type Shell } from "./dummy-rig.ts";
-import { dummyGeometry, seamTwins } from "./dummy-skin.ts";
+import { dummyGeometry } from "./dummy-skin.ts";
+import { seamTwins } from "./dummy-weights.ts";
 import { wearFor } from "./dummy-wear.ts";
 import { gunModel, type GunModelId } from "./weapon-models.ts";
 

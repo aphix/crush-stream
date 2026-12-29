@@ -3,6 +3,7 @@ import { detCos, detSin } from "../kernel/physics-core.js";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BODY_INDEX } from "./dummy-loft.ts";
+import { seamTwins, skinWeights } from "./dummy-weights.ts";
 import { HEAD, LEFT_ARM, RIGHT_ARM, type Fit, type Place } from "./dummy-rig.ts";
 
 /** Cloth laid on a fitted body's skin: each corner has its seat there and moves by that skin's own weights, so whatever lies outside it at rest lies outside it in every pose. */
@@ -23,8 +24,8 @@ const MIDDLE_FROM = 0.06;
 /** Each vertex's own way out of `fit`'s skin, the split vertices of a baked seam taking one between them. */
 function skinNormals(fit: Fit): Float32Array {
   const { rest } = fit;
-  const summed = new Map<string, THREE.Vector3>();
-  const keys = Array.from({ length: BODY_VERTICES }, (_, v) => `${rest[v * 3]},${rest[v * 3 + 1]},${rest[v * 3 + 2]}`);
+  const twin = seamTwins(rest);
+  const out = new Float32Array(BODY_VERTICES * 3);
   const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (let t = 0; t < BODY_INDEX.length; t += 3) {
     a.fromArray(rest, BODY_INDEX[t]! * 3);
@@ -32,14 +33,12 @@ function skinNormals(fit: Fit): Float32Array {
     c.fromArray(rest, BODY_INDEX[t + 2]! * 3).sub(a);
     b.cross(c);
     for (let k = 0; k < 3; k++) {
-      const key = keys[BODY_INDEX[t + k]!]!;
-      const sum = summed.get(key);
-      if (sum === undefined) summed.set(key, b.clone());
-      else sum.add(b);
+      const at = twin[BODY_INDEX[t + k]!]! * 3;
+      a.fromArray(out, at).add(b).toArray(out, at);
     }
   }
-  const out = new Float32Array(BODY_VERTICES * 3);
-  for (const [v, key] of keys.entries()) a.copy(summed.get(key)!).normalize().toArray(out, v * 3);
+  // A twin comes after its first, so each reads a normal already of length 1 or its own sum.
+  for (let v = 0; v < BODY_VERTICES; v++) a.fromArray(out, twin[v]! * 3).normalize().toArray(out, v * 3);
   return out;
 }
 
@@ -60,7 +59,8 @@ function laidTriangles({ rest }: Fit): number[] {
 export class Skin {
   private readonly fit: Fit;
   /** Every build's body is skinned by the man's weights (`paintBody`). */
-  private readonly weights = restFits().man;
+  private readonly neckWeight = restFits().man.neckWeight;
+  private readonly armWeight = skinWeights().arm;
   private readonly normals: Float32Array;
   private readonly triangles: readonly number[];
   /** Their corners, nine numbers each. */
@@ -139,8 +139,8 @@ export class Skin {
     let [head, arm, markX, markY] = [0, 0, 0, 0];
     for (const [k, v] of corners.entries()) {
       out.addScaledVector(new THREE.Vector3().fromArray(this.normals, v * 3), shares[k]!);
-      head += shares[k]! * this.weights.neckWeight[v]!;
-      arm += shares[k]! * this.weights.shoulderWeight[v]!;
+      head += shares[k]! * this.neckWeight[v]!;
+      arm += shares[k]! * this.armWeight[v]!;
       markX += shares[k]! * his[v * 3]!;
       markY += shares[k]! * his[v * 3 + 1]!;
     }

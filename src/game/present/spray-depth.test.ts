@@ -191,6 +191,6 @@ describe("given the dummy's spray depth surface", () => {
       return h;
     };
     const surface = personSpraySurface();
-    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([3573157058, 2755528380]);
+    expect([fnv(surface.depth), fnv(surface.part)]).toEqual([3573157058, 2661369051]);
   });
 });
