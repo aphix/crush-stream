@@ -392,13 +392,14 @@ export class MoverFleet {
     if (best >= 0) this.rerouteFrom(slot, best);
   }
 
-  /** The free space farthest from (themX, themZ) that is at least `FLEE_FAR_METRES` from (x, z), -1 with none. */
-  private farSpace(x: number, z: number, themX: number, themZ: number): number {
+  /** The free space off the outer streets (`anywhere`: on any) farthest from (themX, themZ) that is at least `FLEE_FAR_METRES` from (x, z), -1 with none. */
+  private farSpace(x: number, z: number, themX: number, themZ: number, anywhere = false): number {
     const { spots, taken } = this.context;
+    const { outer } = this.planner;
     let best = -1;
     let bestAway = 0;
     for (let spot = 0; spot < spots.count; spot++) {
-      if (spots.stays[spot] === 1 || taken[spot] === 1 || hypot2(spots.x[spot]! - x, spots.z[spot]! - z) < FLEE_FAR_METRES) continue;
+      if (spots.stays[spot] === 1 || taken[spot] === 1 || (!anywhere && outer[laneOfSpot(spots, spot)] === 1) || hypot2(spots.x[spot]! - x, spots.z[spot]! - z) < FLEE_FAR_METRES) continue;
       const away = hypot2(spots.x[spot]! - themX, spots.z[spot]! - themZ);
       if (away <= bestAway) continue;
       best = spot;
@@ -484,7 +485,7 @@ export class MoverFleet {
     if (slot < 0 || this.kindOf(slot) !== LEASE.ambient || this.context.ports.cars()[this.first + slot]!.style.id !== body) return -1;
     const { spots } = this.context;
     const to = this.farSpace(spots.x[spot]!, spots.z[spot]!, spots.x[spot]!, spots.z[spot]!);
-    this.keepOutOfShut(slot);
+    this.keepOutOfShut(slot, true);
     if (to < 0 || !this.planner.plan(this.routes[slot]!, spot, to)) return -1;
     if (parked < 0) this.standAt(slot, spot, owner === NO_RESIDENT ? NO_COLOUR : residentColour(owner));
     this.takeOff(slot, thief, owner);
@@ -515,7 +516,7 @@ export class MoverFleet {
     if (!this.isLeft(id) || this.leftEmpty[slot] === 0) return false;
     const snap = this.context.snaps[id]!;
     const to = this.farSpace(snap.x, snap.z, snap.x, snap.z);
-    this.keepOutOfShut(slot);
+    this.keepOutOfShut(slot, true);
     if (to < 0 || !this.planner.planFrom(this.routes[slot]!, snap.x, snap.z, snap.yaw, to, false)) return false;
     this.takeOff(slot, thief, this.leftOwner[slot]!);
     this.hookedFor[slot] = 0;
@@ -569,9 +570,10 @@ export class MoverFleet {
     this.stolenFrom[slot] = NO_RESIDENT;
   }
 
-  /** The next trip planned is one of the driver of slot `slot`, who keeps out of the lanes he knows are shut. */
-  private keepOutOfShut(slot: number): void {
+  /** The next trip planned is one of the driver of slot `slot`, who keeps out of the lanes he knows are shut, and, if he `runs`, off the outer streets. */
+  private keepOutOfShut(slot: number, runs = this.stolen[slot] === 1 || this.fleeing[slot] === 1): void {
     this.driver.streets.fillAvoided(this.first + slot, this.seconds, this.planner.avoided);
+    this.planner.shunsOuter = runs;
   }
 
   /** Whether the driver of slot `slot` knows of nothing that shuts the lane of space `spot` before it. */
@@ -720,7 +722,7 @@ export class MoverFleet {
     const handle = this.handles[slot]!;
     handle.onCall = false;
     const { x, z } = this.context.snaps[this.first + slot]!;
-    const far = this.farSpace(x, z, x, z);
+    const far = this.farSpace(x, z, x, z, true);
     handle.lost = false;
     const goes = far >= 0 && this.redirect(handle, far);
     handle.lost = true;

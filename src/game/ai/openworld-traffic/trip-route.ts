@@ -1,6 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { clamp } from "../../kernel/scalar.ts";
-import { HEADING_COUNT, HEADING_DX, HEADING_DZ, laneLength, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import { HEADING_COUNT, HEADING_DX, HEADING_DZ, isOuterLane, laneLength, rightX, rightZ, type RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import { laneOfSpot, type ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { CRUISE_SPEED, LEFT_TURN_SPEED, NOSE_OVERHANG, PARK_SPEED, PARK_SWING, RIGHT_TURN_SPEED, ROUTE_POINTS, ROUTE_SIGNALS, STOP_MARGIN, TURN_PENALTY, TURN_STEPS } from "./traffic-constants.ts";
 import { phaseOfApproach } from "./traffic-lights.ts";
@@ -12,6 +12,8 @@ const SWING_STEPS = 5;
 const AHEAD_MINIMUM = 2 * PARK_SWING + 3;
 /** Lanes a trip chains at most: a corner to corner trip on the 4 x 4 grid with a loop round a block. */
 const LANES_PER_TRIP = 24;
+/** So many metres (m) of other streets somebody on the run drives rather than one length of an outer one: there is nothing there to lose the police in. */
+const OUTER_DETOUR = 400;
 /** Turn codes: the heading step from the lane a car leaves to the lane it takes. */
 const TURN = { straight: 0, right: 1, left: 3 } as const;
 const TURNS = [TURN.straight, TURN.right, TURN.left] as const;
@@ -149,6 +151,10 @@ export class RoutePlanner {
   private chainCount = 0;
   /** Per lane, 1 where the next trip planned keeps out if any other way leads there: its driver knows it is shut. */
   readonly avoided: Uint8Array;
+  /** Whether the next trip planned is somebody's on the run, who takes an outer street only for want of another way (`OUTER_DETOUR`). */
+  shunsOuter = false;
+  /** Per lane, 1 on an outer street. */
+  readonly outer: Uint8Array;
   private readonly start = { along: 0, side: 0 };
   private route: TripRoute = new TripRoute();
 
@@ -161,6 +167,7 @@ export class RoutePlanner {
     this.previous = new Int16Array(this.lanes);
     this.settled = new Uint8Array(this.lanes);
     this.avoided = new Uint8Array(this.lanes);
+    this.outer = Uint8Array.from({ length: this.lanes }, (_, lane) => (isOuterLane(network, Math.floor(lane / HEADING_COUNT), lane % HEADING_COUNT) ? 1 : 0));
   }
 
   /** Writes the route from space `fromSpot` to space `toSpot` into `route`; false when there is none (the same space, or a chain longer than a trip holds). */
@@ -262,7 +269,7 @@ export class RoutePlanner {
         const turn = TURNS[turnIndex]!;
         const target = next * HEADING_COUNT + ((heading + turn) % HEADING_COUNT);
         if (network.neighbour[target]! < 0 || (keepsOut && this.avoided[target] === 1 && target !== goal)) continue;
-        const through = best + laneLength(network, heading) + (turn === TURN.straight ? 0 : TURN_PENALTY);
+        const through = best + laneLength(network, heading) + (turn === TURN.straight ? 0 : TURN_PENALTY) + (this.shunsOuter && this.outer[target] === 1 ? OUTER_DETOUR : 0);
         if (target === start && start === goal) {
           if (through < loopCost) {
             loopCost = through;
