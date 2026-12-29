@@ -12,6 +12,7 @@ import { PART_KIND } from "../vehicle/part-geometry.ts";
 import { statureOf, type DriverLook } from "./driver-look.ts";
 import { ANKLE_Y, JOINTS, PARTS } from "./ragdoll-body.ts";
 import { LEFT_LEG } from "./dummy-rig.ts";
+import { EYES_KEPT } from "./dummy-eyes.ts";
 import { seatedGeometry } from "./dummy-skin.ts";
 import { DummyMesh } from "./ragdoll-mesh.ts";
 
@@ -329,6 +330,7 @@ export class SeatedDrivers {
     const pose = seatedPose(car.style, seat, BEARING.upright, arms, isSunk);
     const into = this.bearings?.shareOf(index, seat) ?? 0;
     const bent = into > 0 ? seatedPose(car.style, seat, this.bearings!.bearingOf(index, seat), arms, isSunk) : pose;
+    this.mesh.keepEyes(s, into > 0 && this.bearings!.bearingOf(index, seat) === BEARING.slumped ? EYES_KEPT.out : EYES_KEPT.awake);
     const frame = car.interior.matrixWorld;
     frame.decompose(_at, _turn, _scale);
     const place = driverSeat(car.style);

@@ -373,7 +373,12 @@ civilian within `FAR_DRAW` of the eye.
   her head is on, so a partner walking round her does not flip her head across.
 - **Eyes** (`eyeYaw`, `eyePitch`, Andrist 2012): they jump at 500 deg/s to a look starting within the head's 67 ms latency, else
   to where the head is going, and are drawn relative to the head as it is, so they hold the target while it turns and end at the
-  share it did not take; within 30 deg across and 20 up or down (the head turns on past its share until the eyes reach). Ahead, they are centred.
+  share it did not take; within 30 deg across and 20 up or down (the head turns on past its share until the eyes reach). With nothing to
+  look at (`aimless`) they wander slowly, up to 6 deg across and 3 up or down, about where the head points.
+- **Blinks** (`DummyEyes`, every `DummyMesh`: civilians near the eye, players, drivers and passengers, thrown dummies): 2 to 6 s apart, 0.15 s
+  each, about one in seven a double one, each a pure draw of the person's number and the dummies' clock, so slow motion slows them too.
+  Asleep the eyes are shut; whoever is down, thrown or slumped in a seat keeps them open and still. How far the lids are shut rides in the
+  row's hair colour texel (its w), which the paint reads anyway; it is written with the head's pose, so no row is sent more often.
 - **Drawn**: a near dummy adds `headYaw`, `headPitch` and `torsoTwist` to the clip's channels before its solves (`applyGaze`) and
   carries the eye turn in its pose row (the orb texels' w, `DummyMesh.eyes`): the fragment warps the face print round each pupil
   (`dollEyes`: a Gaussian 3 by 1.5 texels, the iris moved by a 12 mm eyeball's arc), so the lids stay and the iris moves; the painted
@@ -389,6 +394,7 @@ civilian within `FAR_DRAW` of the eye.
 
 - **Shape** (`personOf`, vertex shader). Weight and strength 0.5 leave the body as the builds have it, and clothes take the same move, so skin does not come through. The trunk thickens about its middle and each leg about its own, mixed by the leg's share of the vertex: one curve from chest to thigh. Sockets and brows are a few millimetres; a child has a larger head, an older person thinner shoulders and a heavier brow. No extra triangles and no extra draw.
 - **Face.** The face picture is 64 texels over 0.2 m, 3.7 mm each, stored over the skin it was taken with so that one picture serves every skin. Where a pixel spans less than that (under `PAINT_GONE`, whole under `PAINT_WHOLE`: about 5 m and 3 m at 1080p, nearer on a phone) `paintFace` draws the features in its place as shapes in metres, each softened over a pixel. Farther off nobody pays for it. Both have each feature where the head has it: `measureFace` reads each build's mouth, nostrils, nose tip, eye sockets and brow ridge off its own mesh, the paint's constants, the eyes' warp, dark glasses and mustaches take their heights from it, each picture is bent onto them as the atlas is built, and a woman's vertices carry a print height of their own because her nose hangs lower than a man's.
+- **Nose.** The baked noses are sculpted once, as the bodies are fitted (`sculptNose`: a few bells of skin on the bridge, tip and wings, before the normals are made, no vertex more). `personOf` then makes each person's own from her nose's draw, up to 18 % wider or narrower and 2 mm longer or shorter; a child's is smaller and turned up, an old one's hangs. The paint lies on the mesh, so its wings and nostrils move with it.
 - **Hairline.** Close by, hair is painted on the scalp under the lofted hair's edge, its own edge in strands (`HAIRLINE_FRAGMENT`).
 - **Marks.** A bruise round the struck eye and, with a bandage, a plaster over the brow; a cast or a bandage on the forearm of the same side, by the forearm's share of each vertex (a print weight under 0), and only where the arm is bare; a drunk's flush and heavy lids, high or low spirits at the corners of the mouth, mourning clothes, a belly.
 

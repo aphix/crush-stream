@@ -284,6 +284,7 @@ const HOT = {
   "src/game/engine/engine-openworld-car-look.ts": ["met", "rayIntoCar"],
   "src/game/present/openworld-signs.ts": ["update"],
   "src/game/present/openworld-shop-signs.ts": ["update"],
+  "src/game/present/dummy-eyes.ts": ["keep", "turn", "advance", "blink", "aim", "step"],
   "src/game/present/civilian-pose.ts": ["poseCivilian", "offFeet", "standOnStreet", "raise"],
   "src/game/present/dummy-seat.ts": ["readSeat", "readFoot"],
   "src/game/present/civilian-anim-walk.ts": ["landsAhead", "readStride", "readStep", "strideLeg", "strideArm", "fillWalk"],
