@@ -132,7 +132,7 @@ describe("given a street sweeper alone in the city and a cup two streets off", (
     return litterKindAt(state, slot) === NO_PIECE;
   }
 
-  // mutation: sed -i '/^  if (!letOut \&\& sweepOn(state, resident, current, tick)) return;/d' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i '/^  if (!letOut \&\& !isFuneralDay(state, resident, tick) \&\& sweepOn(state, resident, current, tick)) return;/d' src/game/ai/civilians/civilian-plan.ts
   it("when he is on his shift, then he goes there and it is gone", () => {
     expect(swept(true)).toBe(true);
   });

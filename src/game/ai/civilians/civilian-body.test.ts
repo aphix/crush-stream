@@ -98,7 +98,7 @@ describe("given someone who goes to bed", () => {
     expect(tired[2] - tired[1], "after seven drinks over three").toBeGreaterThan(0.08);
   });
 
-  // mutation: sed -i '/^  if (wakesHungover(state, resident, tick)) noteEvent/d' src/game/ai/civilians/civilian-plan.ts
+  // mutation: sed -i 's/^  if (wakesHungover(state, resident, tick)) {/  if (false) {/' src/game/ai/civilians/civilian-plan.ts
   it("when they wake after seven drinks, then their log says so and their mood shows it; after none it does not", () => {
     for (const [drunk, hungover] of [[0.7, true], [0, false]] as const) {
       const cast = newCast(BEDTIME);

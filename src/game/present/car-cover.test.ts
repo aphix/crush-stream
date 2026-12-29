@@ -114,7 +114,7 @@ describe("given a car 60 m down the road behind a building, and a camera at the 
     expect(cover.samples - looked, "samples along whole lines").toBe(0);
   });
 
-  // mutation: sed -i 's/if (o === null ? solid(s, x, y, z, step \/ 2, NO_OCCLUDERS) : inside(o, x, y, z, step \/ 2)) return k;/return k;/' src/game/present/spectate-cam.ts
+  // mutation: sed -i 's/if (o === null ? solidAt(s, NO_OCCLUDERS, true) : probeIn(o)) return k;/return k;/' src/game/present/spectate-cam.ts
   const buildings = sightOf(occluder(-14, 20, 0, 10, 5, false, 0, 30), occluder(14, 20, 0, 10, 5, false, 0, 30));
   for (const [solids, street] of [["buildings", buildings], ["hills", { ...sightOf(), ground: new TwoHills() }]] as const) {
     it(`when the eye rides across the street before two ${solids} with a gap between them, then it never takes the car for hidden where a cover asked for the first time sees it, and does take it so behind each`, () => {

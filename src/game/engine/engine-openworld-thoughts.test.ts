@@ -119,7 +119,7 @@ describe("given the thoughts on and one person out", () => {
     expect(rig.view.mind!.title, "beside him").toContain(name);
   });
 
-  // mutation: sed -i 's/headOf(subjectOf(state, poses, resident, tick), minds?.thoughtNow(resident) ?? null)/headOf(subjectOf(state, poses, resident, tick), (minds?.lookAt(resident), minds?.thoughtNow(resident)) ?? null)/' src/game/engine/engine-openworld-thoughts.ts
+  // mutation: sed -i 's/minds?\.thoughtNow(resident) ?? null));/(minds?.lookAt(resident), minds?.thoughtNow(resident)) ?? null));/' src/game/engine/engine-openworld-thoughts.ts
   it("when her label and her mind are shown, then Needle is asked nothing by it; once a look has asked, both say Needle is thinking, and then that the thought is its own", () => {
     rig.view.show(true, true);
     rig.aimed = rig.person;

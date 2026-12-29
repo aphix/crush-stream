@@ -130,7 +130,7 @@ describe("given a cat or dog among the residents, struck off its feet on its way
     expect(hypot2(later.x - stands.x, later.z - stands.z), "metres it has gone since: at a hurt one's pace").toBeLessThan(12);
   });
 
-  // mutation: sed -i 's/return resident < this.poses.count \&\& this.raiseAt(/return this.raiseAt(/' src/game/ai/civilians/civilian-crowd.ts
+  // mutation: sed -i '/^    if (resident >= this\.poses\.count) return false;/d' src/game/ai/civilians/civilian-crowd.ts
   it("when a dog that is no resident falls, then the log has nothing of it and its body is told to run after its row; a resident's fall is in the log", () => {
     const crowd = newCrowd(MAP, 20);
     crowd.step(1, [], true);

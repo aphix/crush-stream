@@ -154,7 +154,7 @@ describe("given a player on foot, arrested, in his cop's patrol car on its way t
     return { run, car: run.scene.foot.table.carOf[0]! - MAX_PATROL_CARS };
   }
 
-  // mutation: sed -i 's/^    return this.arrested \&\& this.caseIndex >= 0 \&\& this.law.arrests.isInWreck(.*/    return this.arrested;/' src/game/ai/openworld-crime/player-law.ts
+  // mutation: sed -i 's/^    return this\.arrested \&\& !this\.isOut \&\& .*isInWreck(.*/    return this.arrested;/' src/game/ai/openworld-crime/player-law.ts
   it("when it has not crashed, then he cannot get out of it; when it has, he can, stands free at its far door and is after that a case for more than one cop", () => {
     const { run, car } = playerAboard();
     const player = run.scene.foot.players[PLAYER]!;

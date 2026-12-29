@@ -516,7 +516,7 @@ describe("given a car of every body with somebody in each seat but the driver's"
       expect(apart.size, "ways to hold the hands").toBe(2);
     });
 
-    // mutation: sed -i 's/^const BOOSTER = { under: 0.75, high: 0.12 } as const;/const BOOSTER = { under: 0.75, high: 0 } as const;/' src/game/present/seated-drivers.ts
+    // mutation: sed -i 's/^const BOOSTER = { under: 0\.75, high: 0\.12 } as const;/const BOOSTER = { under: 0.75, high: 0 } as const;/' src/game/vehicle/seat-body.ts
     test(`when children of four sit in the ${id}, then the top of each one's head shows over the window sill, and it is under the roof`, () => {
       const { car, drivers } = withPassengers(id, CHILD);
       const { toCabin } = seated(CAR_STYLES[id]);

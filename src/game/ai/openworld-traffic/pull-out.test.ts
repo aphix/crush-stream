@@ -229,7 +229,7 @@ describe("given a car told to leave a space where it has no room to roll back or
 describe("given a car told to leave its space and one that keeps it there for good, nobody looking", () => {
   const keeps = { "right ahead and one right behind": [{ along: 5.2 }, { along: -5.2 }], "in the lane beside it, left there by a player": [{ along: 0.5, left: LANE_M }] };
   for (const [where, others] of Object.entries(keeps)) {
-    // mutation: sed -i 's/this.stillFor\[slot\] = speed < STANDING_SPEED ?/this.stillFor[slot] = speed < STANDING_SPEED \&\& this.leaves[slot]! < 0 ?/' src/game/ai/openworld-traffic/mover-fleet.ts
+    // mutation: sed -i 's/^    } else this\.stillFor\[slot\] = this\.stillFor\[slot\]! + passDt;/    } else this.stillFor[slot] = this.leaves[slot]! < 0 ? this.stillFor[slot]! + passDt : 0;/' src/game/ai/openworld-traffic/mover-fleet.ts
     it(`when it stands ${where}, then the car waits for as long as one stuck in a jam does and is then taken away, its space free: nobody waits for ever`, () => {
       const { run, trip, seen } = told(spaces()[0]!, others);
       run(STUCK_SECONDS - 5);

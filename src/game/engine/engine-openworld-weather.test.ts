@@ -180,7 +180,7 @@ describe("given a thunderstorm a host picked and a guest of his", () => {
 });
 
 describe("given a host who picks a weather and a guest in his room", () => {
-  // mutation: sed -i 's/ crowd.raiseEvent(EVENT_KIND.weather, WEATHER_CHOICES.indexOf(picked));/ return;/' src/game/engine/engine-openworld-weather.ts
+  // mutation: sed -i 's/ \&\& crowd\.raiseEvent(EVENT_KIND\.weather, WEATHER_CHOICES\.indexOf(picked))) this\.told = picked;/ \&\& false) this.told = picked;/' src/game/engine/engine-openworld-weather.ts
   it("when the host picks fog, then one event goes out for it, and the guest's sky has it once the city's lead is over", () => {
     const host = new Machine(true);
     const guest = new Machine(false);

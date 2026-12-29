@@ -324,7 +324,7 @@ describe("given the laundry, the barber's, the pizza place, the garage and the m
   /** Of a lone sitter on a chair: a step. */
   const CHAIR_REACH = 1;
 
-  // mutation: sed -i 's/^const BOOTH_ACROSS = 4.45;/const BOOTH_ACROSS = 3.2;/' src/game/world/openworld/interior-shop-layouts.ts
+  // mutation: sed -i 's/^const BOOTHS_ACROSS = \[-4\.45, 3\.4\] as const;/const BOOTHS_ACROSS = [-3.2, 3.2] as const;/' src/game/world/openworld/interior-shop-layouts.ts
   it("when the way from the door is read, then it leads within reach of every seat of the shop floor, to both sides of the counter, and leaves standing room for a dozen", () => {
     for (const kind of ["laundry", "barber", "pizza", "garage", "market"] as const) {
       const place = firstOf(kind);

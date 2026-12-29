@@ -190,7 +190,7 @@ describe("given a car with one of the city's at its wheel, near the player", () 
     expect(world().companyLine(id, false)?.name).toBe(residentFirstName(state, driver));
   });
 
-  // mutation: sed -i 's/^      else if (this.drivers\[car\] === NOBODY) this.drivers\[car\] = this.pick(car);/      else this.drivers[car] = NOBODY;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/^      } else if (isNamedNow) this\.drivers\[car\] = this\.pick(car, traffic\.secondsLeft(car));/      } else this.drivers[car] = NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when the driver of a car that only passes by is hauled out, then he is one of the city's grown-ups, who gets up and walks away", () => {
     const id = aboutCar(rig, AHEAD_M);
     const door = doorOf(id);

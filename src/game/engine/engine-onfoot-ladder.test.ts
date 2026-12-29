@@ -59,7 +59,7 @@ describe("given the real engine in the open world, its player on foot at the lad
   beforeEach(() => rig.freshAtWheel());
   afterAll(() => rig.dispose());
 
-  // mutation: sed -i 's/^  return own - ground < OFF_THE_GROUND ? ground : own;/  return ground;/' src/game/engine/engine-onfoot-hands.ts
+  // mutation: sed -i 's/^    this\.add(way\.topX, way\.top, way\.topZ);/    this.add(way.topX, way.foot, way.topZ);/' src/game/engine/engine-onfoot-climb.ts
   it("when he climbs a wall ladder and two fire escapes from the street, then he stands on each roof, walks about on it, and climbs down to the street again", () => {
     for (const way of [...waysOf(WAY.ladder, 1), ...waysOf(WAY.escape, 2)]) {
       const name = lots.places[way.place]!.name;
@@ -78,7 +78,7 @@ describe("given the real engine in the open world, its player on foot at the lad
     }
   });
 
-  // mutation: sed -i 's/^  return own - ground < OFF_THE_GROUND ? ground : own;/  return ground;/' src/game/engine/engine-onfoot-hands.ts
+  // mutation: sed -i 's/^  return Math\.abs(own - ground) < OFF_THE_GROUND ? ground : own;/  return ground;/' src/game/engine/engine-onfoot-hands.ts
   it("when he goes down a hatch from a roof, then he stands in the top room, and up again on the roof", () => {
     const way = waysOf(WAY.hatch, 1)[0]!;
     standAt(way.topX, way.top, way.topZ, detAtan2(-way.outX, -way.outZ));

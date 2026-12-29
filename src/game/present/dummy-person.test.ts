@@ -51,7 +51,7 @@ describe("given four hundred people's look numbers", () => {
   }
   const everyone = Array.from({ length: PEOPLE }, (_, who) => ({ man: faceOf(who, false), woman: faceOf(who, true), child: faceOf(who, false, CHILD), girl: faceOf(who, true, CHILD), old: faceOf(who, false, OLD) }));
 
-  // mutation: sed -i 's/rows\[face + 3\] = look.woman || !grown ? 0 : stubbleOf(who);/rows[face + 3] = stubbleOf(who);/' src/game/present/dummy-person.ts
+  // mutation: sed -i 's/rows\[face + 3\] = look\.woman || young ? 0 : stubbleOf(who);/rows[face + 3] = stubbleOf(who);/' src/game/present/dummy-person.ts
   it("when their faces are drawn, then only grown men have beards and only grown women make-up, while eyes, brows and freckles differ, and an old man's years are his band's", () => {
     expect(everyone.filter((one) => one.man.beard > 0).length, "bearded men").toBeGreaterThan(PEOPLE / 4);
     expect(everyone.filter((one) => one.woman.makeup > 0).length, "made-up women").toBeGreaterThan(PEOPLE / 4);

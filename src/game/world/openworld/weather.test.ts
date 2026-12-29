@@ -119,7 +119,7 @@ describe("given a month of weather in forty cities", () => {
 });
 
 describe("given a month of the cold and the mild spells of forty cities", () => {
-  // mutation: sed -i 's/^  out.flakes = smooth(.*/  out.flakes = 0;/' src/game/world/openworld/weather.ts
+  // mutation: sed -i 's/^  out\.flakes = flakesAt(out\.cold);/  out.flakes = 0;/' src/game/world/openworld/weather.ts
   // mutation: sed -i 's/^  out.storm \*= 1 - out.flakes;/  void 0;/' src/game/world/openworld/weather.ts
   it("when what falls is read against the cold, then a mild one is all rain on a street without ice, a cold one glazes the street, a colder one is sleet and the coldest all snow with no thunder in it; most cities have some of it within a week", () => {
     const misses = new Misses();
@@ -204,7 +204,7 @@ describe("given a dry street when it begins to rain", () => {
 });
 
 describe("given a weather the player picked", () => {
-  // mutation: sed -i 's/^  if (choice !== "auto") {/  if (choice === "fog") {/' src/game/world/openworld/weather.ts
+  // mutation: sed -i 's/^  if (choice !== "auto") return /  if (choice === "fog") return /' src/game/world/openworld/weather.ts
   it("when any minute of any city is asked, then it is that weather, and its cold is still the hour's", () => {
     const misses = new Misses();
     for (const choice of WEATHER_CHOICES.slice(1)) {

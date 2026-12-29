@@ -73,7 +73,7 @@ describe("given the city's camera on somebody walking an open street", () => {
 });
 
 describe("given the city's camera on somebody by a house wall", () => {
-  // mutation: sed -i 's/^    return !carsBlock(s, this.lines.eye, _aim) .*$/    return true;/' src/game/present/city-film-cam.ts
+  // mutation: sed -i 's/^    return !isInBox(this\.lines\.eye, .*$/    return true;/' src/game/present/city-film-cam.ts
   it("when he leans on it, thin as a room's, then no film shot is taken through it", () => {
     const wall = occluder(0.5, 0, 0, 0.08, 40, false, 0, 4);
     let filmed = 0;

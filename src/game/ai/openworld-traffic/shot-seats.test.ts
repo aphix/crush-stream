@@ -277,7 +277,7 @@ describe("given a car of the traffic on its trip when its driver is shot at", ()
     expect(towed, "towed").toBe(1);
   });
 
-  // mutation: sed -i 's/^    return this.wheels.mode\[slot\] === WHEEL.stop ? this.wheels.braked(input) : input;/    return input;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  // mutation: sed -i '/^    if (this\.wheels\.mode\[slot\] === WHEEL\.stop) return this\.wheels\.braked(input);/d' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when he ducks, then the car stops and waits; driving as ever again it goes on", () => {
     const { field, traffic, clock, id, body } = onTheRoad();
     traffic.takeWheel(id, WHEEL.stop, 0, 0);

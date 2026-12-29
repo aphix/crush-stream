@@ -116,7 +116,7 @@ describe("given a course's hydrants, one of them broken off its foot this moment
     expect(faces, "over the paving, down the curb, over the road").toBe(6);
   });
 
-  // mutation: sed -i 's/^    for (let row = 0; row < MOST; row++) if (this.taken\[row\] === 1) this.end(row);/    void 0;/' src/game/present/hydrant-water.ts
+  // mutation: sed -i 's/^    for (let row = 0; row < MOST; row++) if (this\.whose\[row\]! >= 0) this\.end(row);/    void 0;/' src/game/present/hydrant-water.ts
   it("when the scene is reset while it runs, then water and puddle are gone at once and it can break again", () => {
     const of = water();
     of.burst(0);

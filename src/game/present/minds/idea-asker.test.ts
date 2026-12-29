@@ -111,7 +111,7 @@ async function thinkingCity(): Promise<ThinkingCity> {
 }
 
 describe("given a host's city with the Minds on", () => {
-  // mutation: sed -i 's/^    this.ideaDueAt = this.seconds + IDEA_EVERY_S;/    this.ideaDueAt = 0;/' src/game/present/minds/crowd-minds.ts; and in idea-asker.ts `next`, leave out the `answerIdea` of the filter
+  // mutation: sed -i 's/^    this\.ideaDueAt = this\.seconds + IDEA_EVERY_S;/    this.ideaDueAt = 0;/' src/game/present/minds/crowd-minds.ts
   it("when Needle answers every question at once for 40 minutes, with her best, her second and her last choice in turn, then it has 2 to 6 things to choose from, is asked no more than once in 20 s, nobody refuses its choice, and what she would not have done anyway goes to the city", async () => {
     const city = await thinkingCity();
     const { ideas, log } = city.minds;
