@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_WINDOWS, SnowTracks, TREAD } from "./snow-tracks.ts";
+import { FOOTPRINT, FP, KIND, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_WINDOWS, SnowTracks, TREAD } from "./snow-tracks.ts";
 
 const made: SnowTracks[] = [];
 function newTracks(): SnowTracks {
@@ -22,11 +22,17 @@ function quadOf(tracks: SnowTracks, quad: number): Corner[] {
 }
 
 describe("given the prints of a walker who faces +z, his right hand toward -x", () => {
-  // mutation: sed -i 's/const outX = -dirZ \* side;/const outX = -dirZ;/' src/game/present/snow-tracks.ts
+  // mutation: sed -i 's/const outX = -dirZ \* f\[FP.side\]!;/const outX = -dirZ;/' src/game/present/snow-tracks.ts
   it("when his right and his left foot come down, then each print's outer side is away from the other foot and its toe is ahead", () => {
     const tracks = newTracks();
-    tracks.tread(0, 0, 0, 1, 1);
-    tracks.tread(0, 0, 0, 1, -1);
+    for (const side of [1, -1]) {
+      FOOTPRINT.fill(0);
+      FOOTPRINT[FP.z] = SHOE.middle;
+      FOOTPRINT[FP.dirZ] = FOOTPRINT[FP.deep] = 1;
+      FOOTPRINT[FP.long] = SHOE.long;
+      FOOTPRINT[FP.side] = side;
+      tracks.print(KIND.shoe);
+    }
     for (const [quad, name, out] of [[0, "right", -1], [1, "left", 1]] as const) {
       for (const corner of quadOf(tracks, quad)) {
         expect(Math.sign(corner.x), `${name}: the corner ${corner.across} m across`).toBe(out * Math.sign(corner.across));

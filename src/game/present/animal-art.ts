@@ -4,6 +4,7 @@ import { ANIMAL_STILL_SPEED, CAT_COAT, DOG_COAT, LOOK, STRIDE_RADIANS_PER_METRE 
 import type { AnimalPoses, CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { DogPlacing } from "../ai/civilians/dog-spot.ts";
 import { activeGround, NO_FLOOR } from "../world/ground.ts";
+import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
 import { heightInto, PQ_SIZE, PQ_X, PQ_Y, PQ_Z } from "../world/surfaces.ts";
 import type { Stoops } from "../world/openworld/openworld-stoops.ts";
 import { animalFigures, animalBody, animalLegs, animalPlant, type AnimalFigures, COLOUR_FLOATS, GROUND_FLOATS, INSTANCE_FLOATS, LEG_SWING, LIE_FRONT_FOLD, LIE_HIND_FOLD, LIFT_FLOATS, MATRIX_FLOATS, NECK_FLOATS, neckTop, PAW_HEIGHT, STRETCH_LEAST, STRETCH_MOST, STANCE, STANCE_FLOATS, TURN_FLOATS } from "./animal-figure.ts";
@@ -173,6 +174,8 @@ export class AnimalArt {
   stoops: Stoops | null = null;
   /** How high the street is drawn, set by whoever draws one: no paw is in the sidewalk. */
   floor: DrawnFloor | null = null;
+  /** The paws' prints in lying snow, set by whoever has a map for them. */
+  steps: CrowdSteps | null = null;
 
   /** For a crowd of `residents` and `dogs` that are none. */
   constructor(residents: number, dogs = 0) {
@@ -241,6 +244,25 @@ export class AnimalArt {
     }
     this.drawBodies();
     for (let at = 0; at < this.kinds.length; at++) this.finish(this.kinds[at]!);
+    if (this.steps === null || !this.steps.begin()) return;
+    this.treadSnow(this.steps, poses, 0, Math.min(poses.count, this.residents), drawn);
+    if (dogs !== null) this.treadSnow(this.steps, dogs.poses, this.residents, Math.min(dogs.poses.count, this.unseenSeconds.length - this.residents), drawn);
+  }
+
+  /** The paws of the first `count` rows of `poses`, whose state starts at `first`, seen or not. */
+  private treadSnow(steps: CrowdSteps, poses: AnimalPoses, first: number, count: number, drawn: Uint8Array | null): void {
+    for (let row = 0; row < count; row++) {
+      if (poses.shown[row] === 0 || (drawn !== null && drawn[first + row] === 1)) {
+        steps.stop(first + row);
+        continue;
+      }
+      DRAWN[DRAWN_AT.x] = poses.x[row]!;
+      DRAWN[DRAWN_AT.z] = poses.z[row]!;
+      DRAWN[DRAWN_AT.yaw] = poses.yaw[row]!;
+      DRAWN[DRAWN_AT.stride] = poses.stride[row]!;
+      DRAWN[DRAWN_AT.speed] = poses.speed[row]!;
+      steps.animal(poses, row, first);
+    }
   }
 
   /** Where the leashes of the first `count` dogs end: on their necks as they were just drawn. */

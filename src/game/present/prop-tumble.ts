@@ -11,6 +11,7 @@ import { leanTurn } from "./post-lean.ts";
 import { withAssetAttributes } from "./scenery-assets-art.ts";
 import { prefabParts } from "./prefabs.ts";
 import { drawCell } from "./track-mesh.ts";
+import type { SnowPress } from "./snow-press.ts";
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _along = new THREE.Vector3(0, 0, 1);
@@ -18,6 +19,8 @@ const _q = new THREE.Quaternion();
 const _lean = new THREE.Quaternion();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _half = new THREE.Vector3();
+const _middle = new THREE.Vector3();
 const _rest = new THREE.Matrix4();
 const _by = new THREE.Matrix4();
 
@@ -86,6 +89,8 @@ export class PropTumble {
   private swaying = 0;
   /** What is drawn elsewhere and moves with a post (a street sign's names, a signal's head and lamps). */
   readonly followers: Follower[] = [];
+  /** The snow a knocked prop comes down on, set by whoever has a map for it. */
+  private snow: SnowPress | null = null;
   private readonly plain: THREE.Material;
   private readonly add: (mesh: THREE.InstancedMesh, id: PrefabId, shared: THREE.Material | null, cast: boolean) => void;
   private readonly m4 = new THREE.Matrix4();
@@ -173,6 +178,16 @@ export class PropTumble {
     if (this.lights[this.cell[index]!] === null) this.grow(this.write(index, m), m);
     else this.placeLamp(index, m, first);
     this.follow(index, base, q, true);
+    if (this.snow === null) return;
+    const [w, h, d] = PREFABS[p.prefab].size;
+    _half.set((w * p.sx) / 2, (h * p.sy) / 2, (d * p.sz) / 2);
+    this.snow.touch(index, _middle.set(0, _half.y, 0).applyQuaternion(q).add(base), q, _half, false);
+  }
+
+  /** Whatever is knocked over from now on presses `snow`. */
+  pressInto(snow: SnowPress): void {
+    snow.reset(this.placed.length);
+    this.snow = snow;
   }
 
   /** The lean post `index` is drawn at now (rad, a plan vector) into `out`: where it stands from when it breaks. */
@@ -323,6 +338,7 @@ export class PropTumble {
   hide(index: number): void {
     const p = this.placed[index]!;
     this.endSway(index);
+    this.snow?.lift(index);
     if (!this.moved[index]) this.moved[index] = HIDDEN;
     const nothing = this.m4.compose(_p.set(p.x, p.y, p.z), _q.identity(), _s.set(0, 0, 0));
     this.write(index, nothing);
@@ -342,6 +358,7 @@ export class PropTumble {
   private putBack(index: number): void {
     const was = this.moved[index]!;
     this.moved[index] = 0;
+    this.snow?.lift(index);
     this.endSway(index);
     if (PREFABS[this.placed[index]!.prefab].body !== "knock") this.knockOf[this.cell[index]!]![this.slot[index]!] = -1;
     const meshes = this.write(index, restMatrix(this.placed[index]!, this.poses[index]!, this.m4));

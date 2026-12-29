@@ -11,6 +11,7 @@ import { dressOfRow, isPoliceLook, skinOfLook, writeLinearColour } from "./civil
 import { civilianFigures, type CivilianFigures, writeFigureMatrix } from "./civilian-figure.ts";
 import { WALK_SPEED } from "./walker-locomotion.ts";
 import { PoseSmoothing } from "./civilian-anim-smoothing.ts";
+import { type CrowdSteps, DRAWN, DRAWN_AT } from "./snow-steps.ts";
 import { type DrawnFloor, poseCivilian } from "./civilian-pose.ts";
 import type { DriverLook } from "./driver-look.ts";
 import { drunkOf, mourningDim } from "./dummy-person.ts";
@@ -63,6 +64,8 @@ export class CivilianArt {
   gaze: CrowdGaze | null = null;
   /** Dresses row `row` into `out` in place of her look word (the players' rows are dressed as their cars' drivers are); null: by the look word. */
   dressOf: ((row: number, out: DriverLook) => void) | null = null;
+  /** Her feet's prints in lying snow, set by whoever has a map for them. */
+  steps: CrowdSteps | null = null;
   /** The row drawn exactly where it is put, with no low-pass (-1: none): `PoseSmoothing.steady`. */
   steady = -1;
   private readonly slotCount: number;
@@ -167,6 +170,27 @@ export class CivilianArt {
     for (let chunk = 0; chunk < this.dummies.length; chunk++) this.dummies[chunk]!.visible = this.dummies[chunk]!.count > 0;
     this.drawFigures(poses, count);
     this.nearDrawn = selected;
+    if (this.steps !== null && this.steps.begin()) this.treadSnow(this.steps, poses, count, held);
+  }
+
+  /** Everybody out in the street treads the snow, seen or not: who looks away and back finds her trail. */
+  private treadSnow(steps: CrowdSteps, poses: CrowdPoses, count: number, held: Uint8Array | null): void {
+    for (let civilian = 0; civilian < count; civilian++) {
+      if (poses.shown[civilian] === 0 || poses.look[civilian]! >>> LOOK.speciesShift !== SPECIES.person || (held !== null && held[civilian] === 1)) {
+        steps.stop(civilian);
+        continue;
+      }
+      const near = this.slotOf[civilian]! !== NO_SLOT && civilian !== this.steady;
+      if (near) this.smoothing.drawnInto(civilian, DRAWN);
+      else {
+        DRAWN[DRAWN_AT.x] = poses.x[civilian]!;
+        DRAWN[DRAWN_AT.z] = poses.z[civilian]!;
+        DRAWN[DRAWN_AT.yaw] = poses.yaw[civilian]!;
+        DRAWN[DRAWN_AT.stride] = poses.stride[civilian]!;
+        DRAWN[DRAWN_AT.speed] = poses.speed[civilian]!;
+      }
+      steps.person(poses, civilian, near);
+    }
   }
 
   dispose(): void {
