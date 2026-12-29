@@ -4,7 +4,7 @@ import { DeformableCar } from "../vehicle/car.ts";
 import { paint } from "../vehicle/test-support.ts";
 import { MATERIAL_SNOW } from "../vehicle/material-class.ts";
 import { SNOW_RELIEF } from "../vehicle/snow-relief.ts";
-import { SNOW_MAP_UNIFORMS } from "./snow-tracks.ts";
+import { FOOTPRINT, KIND, SNOW_MAP_UNIFORMS } from "./snow-tracks.ts";
 import { applyMarkMap, SkidMarks, type MarkRenderer } from "./engine-marks.ts";
 import { OFF_MENU, TRACKS } from "../world/tracks/index.ts";
 import { Track } from "../world/track.ts";
@@ -510,6 +510,22 @@ describe("given snow on the street", () => {
       for (let frame = 0; frame < 3; frame++) marks.lie(dummies, walkers, []);
       expect(marks["quads"], name).toBe(prints);
     }
+  });
+
+  // mutation: sed -i 's/ covering(f\[FP.wide\]!);/ f[FP.wide]! + PLAIN.foot;/' src/game/present/snow-tracks.ts
+  // mutation: sed -i 's/^    const pawReach = Math.max(PAW.reach, .*/    const pawReach = PAW.reach;/' src/game/present/snow-tracks.ts
+  it("when a pram's wheel or a paw presses it, narrower than the wide map draws anything, then the fine print covers the wide one and a texel round it", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    for (const [name, kind, wide, long] of [["a wheel", KIND.box, 0.02, 0.13], ["a paw", KIND.paw, 0.04, 0.05]] as const) {
+      const { marks } = settledMarks();
+      FOOTPRINT.set([1, 1, 0, 1, wide, long, 1, 1]);
+      marks.print(kind);
+      const reach = (corners: Float32Array, axis: number): number => Math.max(...[0, 3, 6, 9].map((corner) => Math.abs(corners[corner + axis]! - 1)));
+      // The wide map's corners are x, z, edge; the fine one's x, y, z.
+      for (const [axis, fine, coarse] of [["x", 0, 0], ["z", 2, 1]] as const) expect(reach(marks["fine"]["at"], fine), `${name}, along ${axis} (m)`).toBeGreaterThanOrEqual(reach(marks["pos"], coarse) + 0.0999);
+    }
+    SNOW_RELIEF.value = 0;
   });
 
   // mutation: sed -i 's/^        const loose = car?.looseBody(b) ?? null;/        const loose = null;/' src/game/present/engine-marks.ts

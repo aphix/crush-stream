@@ -7,12 +7,15 @@ import type { CityState } from "../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { funeralEnd, FUNERAL_LEAD_TICKS, graveRow } from "../ai/civilians/society-funerals.ts";
 import { MAT } from "../kernel/material-ids.ts";
-import { tagMaterial } from "../vehicle/material-class.ts";
+import { hypot2 } from "../kernel/physics-core.js";
+import { MATERIAL_SNOW, tagMaterial } from "../vehicle/material-class.ts";
 import { GRAVE_MAX, stoneSpot } from "../world/openworld/graveyard.ts";
 import { SECTOR, type Place } from "../world/openworld/walk-graph.ts";
 import { FAR_DRAW, FEET_Y } from "./civilian-art-constants.ts";
 import type { DrawnFloor } from "./civilian-pose.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
+import type { SnowPress } from "./snow-press.ts";
+import { OFF_GROUND } from "./snow-steps.ts";
 
 /** Prams out at once: more than the babies of the biggest city who are ever out together. */
 const PRAMS = 16;
@@ -20,6 +23,14 @@ const PRAMS = 16;
 const PRAM_AHEAD = 0.8;
 /** The pram comes round a corner over about this long (s): it swings, where her row's heading snaps. */
 const PRAM_TURN_SECONDS = 0.18;
+/** Its wheels (m): their radius and half width, how far off its middle to either side, and the two axles along it. */
+const PRAM_WHEEL = { radius: 0.13, wide: 0.02, side: 0.21, rearAxle: -0.24, frontAxle: 0.3 } as const;
+/** Its front wheels are casters: one turns the way it has gone once that is this far (m), so its line stays thin where the pram swings. */
+const CASTER_TURNS = 0.02;
+/** A wheel further than this (m) from where it was a frame ago was put there, not pushed. */
+const PRAM_JUMP = 1;
+/** Per front wheel: where it was when it last turned (x, z; NaN: not in the street) and the way it went (rad). */
+const WHEEL_ROW = 3;
 const PRAM_CLOTH = 0x27406b;
 const PRAM_METAL = 0x8d9399;
 const PRAM_RUBBER = 0x1b1c1e;
@@ -28,8 +39,9 @@ const BABY_SKIN = 0xd9a98a;
 
 /** A pram about its middle on the ground, pushed toward +z: the hood at the far end, the baby under a blanket with her head in it, the handle 0.95 m up at the near end. */
 function pramPieces(): Piece[] {
-  const wheels = [-1, 1].flatMap((side) => [-0.24, 0.3].map((along): Piece => [cyl(0.13, 0.13, -0.02, 0.02, 12).rotateZ(Math.PI / 2).translate(side * 0.21, 0.13, along), PRAM_RUBBER]));
-  const legs = [-1, 1].flatMap((side) => [-0.24, 0.3].map((along): Piece => [box(0.02, 0.36, 0.02, side * 0.18, 0.31, along), PRAM_METAL]));
+  const { radius, wide, side: aside, rearAxle, frontAxle } = PRAM_WHEEL;
+  const wheels = [-1, 1].flatMap((side) => [rearAxle, frontAxle].map((along): Piece => [cyl(radius, radius, -wide, wide, 12).rotateZ(Math.PI / 2).translate(side * aside, radius, along), PRAM_RUBBER]));
+  const legs = [-1, 1].flatMap((side) => [rearAxle, frontAxle].map((along): Piece => [box(0.02, 0.36, 0.02, side * 0.18, 0.31, along), PRAM_METAL]));
   const arms = [-1, 1].map((side): Piece => [box(0.02, 0.02, 0.36, 0, 0, 0).rotateX(0.95).translate(side * 0.16, 0.82, -0.36), PRAM_METAL]);
   return [
     ...wheels,
@@ -43,6 +55,10 @@ function pramPieces(): Piece[] {
   ];
 }
 
+const _wheel = new THREE.Vector3();
+const _way = new THREE.Quaternion();
+const _wheelHalf = new THREE.Vector3(PRAM_WHEEL.wide, PRAM_WHEEL.radius, PRAM_WHEEL.radius);
+
 /** The babies out in the street: one pram for everyone the crowd has pushing one, none while a cable has her by a body of her own (`held`): no pram goes along with nobody at its handle. */
 class Prams {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -52,6 +68,9 @@ class Prams {
   private readonly feet = new Float32Array(1);
   /** How high the street is drawn: a pram stands as high as whoever pushes it. */
   floor: DrawnFloor | null = null;
+  /** The snow their wheels roll through, set by whoever has a map for it: two keys a civilian. */
+  private snow: SnowPress | null = null;
+  private readonly wheels: Float64Array;
   private frame = 0;
 
   constructor(capacity: number, material: THREE.MeshStandardMaterial) {
@@ -62,6 +81,65 @@ class Prams {
     this.mesh.visible = false;
     this.yaw = new Float32Array(capacity);
     this.outAt = new Int32Array(capacity).fill(-2);
+    this.wheels = new Float64Array(capacity * 2 * WHEEL_ROW).fill(NaN);
+  }
+
+  /** Every pram from now on presses `snow`. */
+  pressInto(snow: SnowPress): void {
+    snow.reset(this.outAt.length * 2);
+    this.snow = snow;
+  }
+
+  /** Civilian `civilian`'s pram is not in the snow: gone, or up on a stoop. */
+  private lift(civilian: number): void {
+    for (let key = civilian * 2; key < civilian * 2 + 2; key++) {
+      this.wheels[key * WHEEL_ROW] = NaN;
+      this.snow!.lift(key);
+    }
+  }
+
+  /** The front wheels of `civilian`'s pram, drawn at float `at` of the matrices, press the snow; the rear ones run in their lines. How deep goes by the ground she walks on, which the drawn street lies over. */
+  private roll(poses: CrowdPoses, civilian: number, at: number): void {
+    const feetY = poses.feetY[civilian]!;
+    if (MATERIAL_SNOW.value === 0 || feetY > OFF_GROUND) {
+      this.lift(civilian);
+      return;
+    }
+    const { wheels } = this;
+    const matrix = this.mesh.instanceMatrix.array;
+    const cos = matrix[at]!;
+    const sin = matrix[at + 8]!;
+    for (let side = 0; side < 2; side++) {
+      const key = civilian * 2 + side;
+      const row = key * WHEEL_ROW;
+      const aside = side === 0 ? -PRAM_WHEEL.side : PRAM_WHEEL.side;
+      const x = matrix[at + 12]! + cos * aside + sin * PRAM_WHEEL.frontAxle;
+      const z = matrix[at + 14]! - sin * aside + cos * PRAM_WHEEL.frontAxle;
+      const dx = x - wheels[row]!;
+      const dz = z - wheels[row + 1]!;
+      const gone = hypot2(dx, dz);
+      const isPushed = gone < PRAM_JUMP;
+      if (!isPushed) this.snow!.lift(key);
+      if (!isPushed || gone >= CASTER_TURNS) {
+        wheels[row] = x;
+        wheels[row + 1] = z;
+        wheels[row + 2] = isPushed ? Math.atan2(dx, dz) : Math.atan2(sin, cos);
+      }
+      _way.y = Math.sin(wheels[row + 2]! / 2);
+      _way.w = Math.cos(wheels[row + 2]! / 2);
+      _wheel.x = x;
+      _wheel.y = feetY + PRAM_WHEEL.radius;
+      _wheel.z = z;
+      this.snow!.touch(key, _wheel, _way, _wheelHalf, true);
+    }
+  }
+
+  /** Whether `civilian` pushes a pram that is drawn: she is shown, by no body of her own, near enough to the eye. */
+  private isOut(poses: CrowdPoses, civilian: number, held: Uint8Array | null, eyeX: number, eyeZ: number): boolean {
+    if (poses.activity[civilian] !== ACTIVITY.pushPram || poses.shown[civilian] === 0 || (held !== null && held[civilian] === 1)) return false;
+    const dx = poses.x[civilian]! - eyeX;
+    const dz = poses.z[civilian]! - eyeZ;
+    return dx * dx + dz * dz <= FAR_DRAW * FAR_DRAW;
   }
 
   update(poses: CrowdPoses, held: Uint8Array | null, eyeX: number, eyeZ: number, wallDt: number): void {
@@ -69,11 +147,11 @@ class Prams {
     const ease = 1 - Math.exp(-wallDt / PRAM_TURN_SECONDS);
     this.frame++;
     let drawn = 0;
-    for (let civilian = 0; civilian < poses.count && drawn < PRAMS; civilian++) {
-      if (poses.activity[civilian] !== ACTIVITY.pushPram || poses.shown[civilian] === 0 || (held !== null && held[civilian] === 1)) continue;
-      const dx = poses.x[civilian]! - eyeX;
-      const dz = poses.z[civilian]! - eyeZ;
-      if (dx * dx + dz * dz > FAR_DRAW * FAR_DRAW) continue;
+    for (let civilian = 0; civilian < poses.count; civilian++) {
+      if (drawn === PRAMS || !this.isOut(poses, civilian, held, eyeX, eyeZ)) {
+        if (this.snow !== null && this.outAt[civilian] === this.frame - 1) this.lift(civilian);
+        continue;
+      }
       const heading = poses.yaw[civilian]!;
       const behind = Math.atan2(Math.sin(heading - this.yaw[civilian]!), Math.cos(heading - this.yaw[civilian]!));
       this.yaw[civilian] = this.outAt[civilian] === this.frame - 1 ? this.yaw[civilian]! + behind * ease : heading;
@@ -92,6 +170,7 @@ class Prams {
       matrix[at + 13] = FEET_Y + this.feet[0]!;
       matrix[at + 14] = poses.z[civilian]! + cos * PRAM_AHEAD;
       matrix[at + 15] = 1;
+      if (this.snow !== null) this.roll(poses, civilian, at);
     }
     this.mesh.count = drawn;
     this.mesh.visible = drawn > 0;
