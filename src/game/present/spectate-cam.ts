@@ -107,6 +107,9 @@ export const CINE = {
   after: 0.8,
   maxShot: 7,
   lose: 140,
+  /** A car that turned off its straight way is looked for every `look` s; behind a solid for `hidden` s it has left the shot. */
+  look: 0.2,
+  hidden: 0.4,
   /** No clear spot: the old shot holds and the pick retries after this many seconds. */
   retry: 0.4,
   /** A search gives up (no clear spot: the old shot holds, or the chase) after this many spots that reached a sight line. */
@@ -830,6 +833,8 @@ export class CineCam extends SpotSearch<Subject> {
   private age = 0;
   private past = 0;
   private wait = 0;
+  private looked = 0;
+  private hidden = 0;
   /** The car `open` read: where it is, its velocity, speed and travel; on a course its place along it, the way it goes and its path sample (-1 off one). */
   private readonly p = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
@@ -849,13 +854,17 @@ export class CineCam extends SpotSearch<Subject> {
   /** Forget the shot; the next `update` picks one. `seed` restarts the pick counter (replays: same seed, same shots). */
   reset(seed = this.picks): void {
     this.has = false;
+    this.hidden = 0;
     this.wait = 0;
     this.cancel();
     this.picks = seed;
   }
 
-  /** Frame `car` from the eye (searching for the next one when due); false while no clear spot was found yet. */
-  update(camera: THREE.PerspectiveCamera, car: Subject, sight: () => Sight, dt: number): boolean {
+  /**
+   * Frame `car` from the eye (searching for the next one when due); false while no clear spot was found yet. `solids`: what may come between
+   * the eye and a car that turned off (a house at a street corner): the shot ends there, and with no clear spot next it is over at once.
+   */
+  update(camera: THREE.PerspectiveCamera, car: Subject, sight: () => Sight, dt: number, solids?: () => Sight | null): boolean {
     const p = car.group.position;
     // A new car or a respawn jump: start over.
     if (this.car !== car || this.last.distanceToSquared(p) > 64) this.reset();
@@ -866,14 +875,26 @@ export class CineCam extends SpotSearch<Subject> {
     const ex = p.x - this.eye.x;
     const ez = p.z - this.eye.z;
     if (this.has && ex * this.tx + ez * this.tz > 0) this.past += dt;
-    const due = !this.has || this.past > CINE.after || this.age > CINE.maxShot || ex * ex + ez * ez > CINE.lose * CINE.lose;
+    this.looked += dt;
+    if (this.has && solids !== undefined && this.looked >= CINE.look) {
+      const s = solids();
+      this.hidden = s !== null && sightLine(s, this.eye.x, this.eye.y, this.eye.z, p.x, p.y + CINE.aimUp, p.z) < 0 ? this.hidden + this.looked : 0;
+      this.looked = 0;
+    }
+    const lost = this.hidden >= CINE.hidden;
+    const due = !this.has || lost || this.past > CINE.after || this.age > CINE.maxShot || ex * ex + ez * ez > CINE.lose * CINE.lose;
     if (due && this.wait <= 0) {
       const got = this.pick(sight(), car, CINE.perFrame);
       if (got === "found") {
         this.has = true;
         this.age = 0;
         this.past = 0;
-      } else if (got === "none") this.wait = CINE.retry;
+        this.hidden = 0;
+        this.looked = 0;
+      } else if (got === "none") {
+        if (lost) this.reset();
+        this.wait = CINE.retry;
+      }
     }
     if (!this.has) return false;
     camera.position.copy(this.eye);

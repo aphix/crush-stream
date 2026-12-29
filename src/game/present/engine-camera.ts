@@ -497,7 +497,7 @@ export class ChaseCamera {
       this.rig = "fixed";
       return true;
     }
-    if (view === "dutch" || (view === "cine" && this.cine.update(this.camera, car, scene.sight, wallDt))) {
+    if (view === "dutch" || (view === "cine" && this.cine.update(this.camera, car, scene.sight, wallDt, scene.fixed))) {
       if (view === "dutch") this.dutch.update(this.camera, car, scene.rivals, wallDt);
       this.drive.release();
       this.rig = "fixed";

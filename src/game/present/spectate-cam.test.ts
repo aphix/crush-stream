@@ -144,6 +144,34 @@ describe("given the trackside cinematic camera (a fixed eye beside the course th
     }
   });
 
+  // mutation: `!this.has || lost || this.past > CINE.after` → `!this.has || this.past > CINE.after` in spectate-cam.ts
+  it("when the car turns off at a street corner behind a house, then the shot ends within a second and the eye sees the car again, or the chase has it", () => {
+    const house = occluder(18, 19, 0, 10, 10, false, 0, 9);
+    const sight: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [house] };
+    const v = 12;
+    for (const seed of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      const car = new DeformableCar({ body: 0x808080, accent: 0x404040, name: "watched" }, scene, null);
+      const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 900);
+      const cine = new CineCam();
+      cine.reset(seed);
+      let hidden = 0;
+      let longest = 0;
+      let shown = 0;
+      for (let t = 0; t < 7; t += FRAME) {
+        const before = v * t - 20;
+        const turned = before > 4;
+        car.spawnFacing(turned ? before - 4 : 0, turned ? 4 : before, turned ? Math.PI / 2 : 0, v);
+        const p = car.group.position;
+        const filmed = cine.update(camera, car, () => sight, FRAME, () => sight);
+        if (filmed) shown++;
+        hidden = filmed && sightLine(sight, camera.position.x, camera.position.y, camera.position.z, p.x, p.y + CINE.aimUp, p.z) < 0 ? hidden + FRAME : 0;
+        longest = Math.max(longest, hidden);
+      }
+      expect(shown * FRAME, `seed ${seed}: s filmed from beside the road`).toBeGreaterThan(3);
+      expect(longest, `seed ${seed}: s with the house before the car`).toBeLessThan(1);
+    }
+  });
+
   it("when the oval search is sliced into budgets of 40 samples, then it lands on the same spot as the whole search picks", () => {
     const track = OVAL;
     const sight = raceSight(track, propsOf(track));
