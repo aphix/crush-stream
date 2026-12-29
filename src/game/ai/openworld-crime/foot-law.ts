@@ -214,6 +214,11 @@ export class FootLaw {
     return actor === this.ports.self() ? this.ports.footArrest : null;
   }
 
+  /** Whether small offences of player `actor` are let pass (`LawPorts.graced`). */
+  graced(actor: number): boolean {
+    return this.ports.graced?.(actor) === true;
+  }
+
   /** The host sets player `actor`'s car on the road near where the law set him down, when he is not this machine's own (whose engine places its own car); nothing on a peer. */
   placeCarOf(actor: number, x: number, z: number, yaw: number): void {
     if (this.authority && actor !== this.ports.self()) this.ports.placeCarNear(actor, x, z, yaw);

@@ -57,6 +57,22 @@ describe("the player on foot is a subject of the law", () => {
     expect(driving.scene.footChaseOf(strip()), "he is in a car").toBe(false);
   });
 
+  // mutation: sed -i '/^    if (this.law.graced(this.actor)) this.stoppedWalk = this.walks;/d' src/game/ai/openworld-crime/player-law.ts
+  it("is let across against the signal when he was set down just now, to the far kerb though his grace ends on the way; his next walk across counts", () => {
+    const run = onCrossing();
+    let graced = true;
+    run.scene["ports"].graced = () => graced;
+    runFor(run, 1);
+    graced = false;
+    runFor(run, 2);
+    expect(run.scene.footChaseOf(strip()), "still on the walk he began").toBe(false);
+    run.scene.setFoot(true, 20, 0, 1, 0, 0);
+    runFor(run, 1);
+    run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0);
+    runFor(run, 1);
+    expect(run.scene.footChaseOf(strip()), "the next walk").toBe(true);
+  });
+
   it("a client judges nobody's walker: only the host and the solo player do", () => {
     const run = onCrossing({ authority: false });
     runFor(run, 3);

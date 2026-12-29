@@ -97,6 +97,8 @@ export type LawEnginePorts = {
   ownActor(): number;
   /** The host puts actor `actor`'s car fresh on the road nearest (x, z), facing `yaw`: where the law sets a released player down. False where there is no clear spot. */
   placeCarNear(actor: number, x: number, z: number, yaw: number): boolean;
+  /** Player `actor` was just set down (`PlayerGrace`): small offences of his start no chase. */
+  graced?(actor: number): boolean;
   /** What the engine does for this machine's own player once the cops have him (his walker led to a patrol car and the station, then set down): the host's own, or a guest's by the host's events. */
   footArrest: FootArrestPorts;
   /** The engine's cars, which run the foot cops down as they do civilians. */
@@ -181,6 +183,7 @@ export class OpenWorldLaw {
         driverOut: (carIndex, pulled) => ports.driverOut(carIndex, pulled ? OUT_HOW.pulled : OUT_HOW.fled) >= 0,
         hunters: ports.hunters ?? null,
         self: () => ports.ownActor(),
+        graced: (actor) => ports.graced?.(actor) === true,
         // A released player's car goes near the drop-off, or back to its spawn when no clear spot is found there.
         placeCarNear: (actor, x, z, yaw) => {
           const placed = ports.placeCarNear(actor, x, z, yaw);
@@ -339,7 +342,9 @@ export class OpenWorldLaw {
     for (let at = 0; at + EVENT_TRIPLE <= log.length; at += EVENT_TRIPLE) {
       if (log[at] !== EVENT_KIND.walker || log[at + 2]! <= this.shoveSeconds || this.shovesAhead.has(log[at + 2]!)) continue;
       this.shoveSeconds = log[at + 2]!;
-      if (authority) this.scene.playerShoved(this.shoveSeconds, this.shoverOf(log, at));
+      if (!authority) continue;
+      const actor = this.shoverOf(log, at);
+      if (this.ports.graced?.(actor) !== true) this.scene.playerShoved(this.shoveSeconds, actor);
     }
   }
 

@@ -371,6 +371,7 @@ export class CrimeScene {
   /** A car ran a red light at (x, z). A cop who saw it (in range and in sight past the buildings, on foot or in a car) sends a patrol car after it; true when one was sent. */
   reportRedLight(carIndex: number, x: number, z: number): boolean {
     if (this.patrol === null) return false;
+    if (this.ports.graced?.(this.ports.driverActor(carIndex)) === true) return false;
     if (!this.law.copSees(x, z, RED_LIGHT_SIGHT) && !this.patrol.sees(x, z, RED_LIGHT_SIGHT, this.ports.lineOfSight)) return false;
     return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.alone, this.law.seconds);
   }
