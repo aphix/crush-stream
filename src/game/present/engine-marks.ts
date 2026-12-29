@@ -177,6 +177,8 @@ const FADES_TO_EMPTY = 255;
 const TRACKS_KEEP = 4;
 /** The stamps go into the map in one draw on this frame counted from one that ran a sim step: each draw rebuilds the map's mips, and a screen faster than the sim must not ask for more of them. */
 const DRAW_EVERY_FRAMES = 2;
+/** The snow's fine window is round the point this far (m) from the eye toward what it watches, or round that where it is nearer: the ground before the lens keeps its shape however far off the car is. Under half the smaller window (`SNOW_WINDOWS`). */
+const FINE_AHEAD = 9;
 /** In snow something always presses it: half as often. */
 const SNOW_DRAW_EVERY_FRAMES = 4;
 /** Frames of every wheel's stamp the buffers hold: a 240 Hz screen can wait two frames for a step and draws on the one after it, with one to spare. */
@@ -585,10 +587,10 @@ export class SkidMarks {
 
   /**
    * Draw the queued stamps and the periodic fade into the map; call once per frame before the main render, with the ground
-   * position the shot watches (`focusX`, `focusZ`), which the window follows. Stamps wait for a frame with a sim step and go in one
+   * position the shot watches (`focusX`, `focusZ`), which the window follows; the snow's fine one stays by the eye (`eyeX`, `eyeZ`, `FINE_AHEAD`). Stamps wait for a frame with a sim step and go in one
    * `render()` on the next; a fade, a wipe, a window step or a buffer with no room for another frame never waits.
    */
-  flush(renderer: MarkRenderer | GpuMarkRenderer, wallDt: number, focusX: number, focusZ: number): void {
+  flush(renderer: MarkRenderer | GpuMarkRenderer, wallDt: number, focusX: number, focusZ: number, eyeX = this.afoot ? this.footX : focusX, eyeZ = this.afoot ? this.footZ : focusZ): void {
     const { rt, stepped } = this;
     this.stepped = true;
     if (!rt || !this.on) return;
@@ -605,7 +607,10 @@ export class SkidMarks {
     const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     const fineX = fineRect.x;
     const fineZ = fineRect.y;
-    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, this.afoot ? this.footX : focusX, this.afoot ? this.footZ : focusZ);
+    const towardX = (this.afoot ? this.footX : focusX) - eyeX;
+    const towardZ = (this.afoot ? this.footZ : focusZ) - eyeZ;
+    const ahead = FINE_AHEAD / Math.max(FINE_AHEAD, hypot2(towardX, towardZ));
+    const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, eyeX + towardX * ahead, eyeZ + towardZ * ahead);
     if (!wiped && !fade && !fineMoved && this.quads === 0) return;
     const full = this.quads + this.wheels.slip.length * (MATERIAL_SNOW.value > 0 ? 2 : 1) > this.cap;
     if (!wiped && !fade && !fineMoved && !full) {

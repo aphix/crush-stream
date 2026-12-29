@@ -498,6 +498,25 @@ describe("given snow on the street", () => {
     marks.dispose();
   });
 
+  // mutation: sed -i 's/^const FINE_AHEAD = 9;/const FINE_AHEAD = 900;/' src/game/present/engine-marks.ts
+  it("when the camera films the car from 40 m off, then the snow before the lens is in the fine window; from 5 m off, the window is round the car", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    const { marks, renderer } = settledMarks();
+    /** How far (m) a point `ahead` m from an eye `off` m beside the car, toward it, is inside the fine window. */
+    const inside = (off: number, ahead: number) => {
+      marks.flush(renderer, WALL_DT, ...FOCUS, FOCUS[0] + off, FOCUS[1]);
+      const { x, y, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
+      const atX = (FOCUS[0] + off - ahead - x) * z;
+      const atZ = (FOCUS[1] - y) * z;
+      return Math.min(atX, 1 - atX, atZ, 1 - atZ) / z;
+    };
+    expect(inside(40, 3), "3 m before the lens").toBeGreaterThan(1);
+    expect(inside(40, 15), "15 m before it").toBeGreaterThan(1);
+    expect(inside(5, 5), "the car itself").toBeGreaterThan(8);
+    marks.dispose();
+  });
+
   // mutation: sed -i 's/^const SNOW_DRAW_EVERY_FRAMES = 4;/const SNOW_DRAW_EVERY_FRAMES = 1;/' src/game/present/engine-marks.ts
   it("when something presses it every frame, then the map is drawn every fourth frame; when nothing does, not at all", () => {
     MATERIAL_SNOW.value = 1;
