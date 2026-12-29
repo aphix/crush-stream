@@ -25,6 +25,9 @@ const TORSO_UP = 1;
 /** A dummy's chest stands this high over its ground (m). */
 const CHEST_UP = 1.2;
 const EYE_UP = 0.3;
+/** A walker covers 2 m/s: this far (m) off, he does not reach a dummy in the two seconds a row stands them up in and a shot. The street is clear for that within this long (s). */
+const CLEAR_OF_PEOPLE_M = 6;
+const CLEAR_WITHIN_S = 60;
 
 // One engine for the file: a second `CrashEngine` in the same process never resolves `ready`.
 let rig: OnFootRig;
@@ -101,6 +104,14 @@ function dummyAhead(from: THREE.Vector3, away: THREE.Vector3, metres: number, sl
   return slot;
 }
 
+/** Play goes on until none of the city's people is near enough to any of `spots` to walk into a dummy stood there: one who does nudges it out of the line of fire. */
+function waitForNobodyNear(spots: readonly { x: number; z: number }[]): void {
+  const { poses } = rig.engine["openWorld"].city!;
+  const isClear = (): boolean => !Array.from({ length: poses.count }, (_, resident) => resident).some((resident) => poses.shown[resident] === 1 && spots.some((spot) => hypot2(poses.x[resident]! - spot.x, poses.z[resident]! - spot.z) < CLEAR_OF_PEOPLE_M));
+  for (let waited = 0; waited < CLEAR_WITHIN_S && !isClear(); waited += 0.5) rig.run(0.5);
+  expect(isClear(), "the sidewalk is clear of people").toBe(true);
+}
+
 /** The guest on foot 1.5 m beside the host's walker, with a dummy 8 m in front of him along `away` and another 6 m behind him; their pool slots. */
 function guestWithDummies(): { guest: ActorPlace; away: THREE.Vector3; front: number; back: number } {
   const { torso, away } = hostOnFoot();
@@ -108,6 +119,7 @@ function guestWithDummies(): { guest: ActorPlace; away: THREE.Vector3; front: nu
   const side = new THREE.Vector3(-away.z, 0, away.x);
   const guest: ActorPlace = { x: torso.x + side.x * 1.5, y: ground + TORSO_UP, z: torso.z + side.z * 1.5, heading: 0, velocityX: 0, velocityZ: 0 };
   const spot = new THREE.Vector3(guest.x, 0, guest.z);
+  waitForNobodyNear([8, -6].map((metres) => ({ x: spot.x + away.x * metres, z: spot.z + away.z * metres })));
   const front = dummyAhead(spot, away, 8);
   const back = dummyAhead(spot, away, -6, 1);
   guestStandsAt(guest);
