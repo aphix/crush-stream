@@ -58,7 +58,7 @@ function layStamp(marks: SkidMarks): void {
 describe("given a car thrown sideways over the road", () => {
   /** The most any wheel of it slips, as its marks, smoke and squeal read it, over a street with this much `ice`. */
   function slipOn(ice: number): number {
-    FLAT_GROUND.setFrost(ice);
+    FLAT_GROUND.setFrost(ice, 0);
     const car = new DeformableCar(paint(), new THREE.Scene());
     car.spawnFacing(0, 0, 0, 0);
     car.velocity.set(12, 0, 0);
@@ -70,7 +70,7 @@ describe("given a car thrown sideways over the road", () => {
     marks.update(cars, 1 / FRAME_HZ);
     car.group.position.x += 0.2;
     marks.update(cars, 1 / FRAME_HZ);
-    FLAT_GROUND.setFrost(0);
+    FLAT_GROUND.setFrost(0, 0);
     return Math.max(...marks.wheels.slip);
   }
 

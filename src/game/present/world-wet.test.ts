@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { stubBrowser } from "../engine/engine-headless.test-util.ts";
-import { MATERIAL_ICE, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
 import { MAT, MATERIALS, type MaterialId } from "../kernel/material-ids.ts";
 import { SURFACE_IDS } from "../world/catalog.ts";
 import { cellMaterial } from "./track-mesh.ts";
@@ -145,6 +145,39 @@ describe("given a world surface shaded by its material kind (asphalt, soil, wood
       expect(wet.share >= testCase.expectedMinShare && wet.share > dry.share + 0.15, `share ${dry.share} -> ${wet.share}`).toBeTruthy();
     });
   }
+});
+
+describe("given a world surface shaded by its material kind when snow lies", () => {
+  /** The snow a surface of `materialClass` holds (0 to 1) under `snow`, its own normal's up component `up`, where the drifts lie by `noise`: by the shader's own text. */
+  function whiteness(materialClass: MaterialId, snow: number, up: number, noise: number): number {
+    const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), materialClass));
+    expect(shader.uniforms.materialSnow, "the shared uniform object").toBe(MATERIAL_SNOW);
+    const { fragmentShader } = shader;
+    must(fragmentShader.includes("if (materialSnow > 0.0) {"), "the branch a clear frame does not take");
+    must(fragmentShader.includes("dot(normalize(nonPerturbedNormal)"), "the surface's own normal, not its relief's");
+    const edge = /materialSnowK = smoothstep\(materialDrift, materialDrift \+ ([\d.]+), materialSnow \* materialWetShare \* MATERIAL_SNOW\[materialClass\] \* materialUp\);/.exec(fragmentShader);
+    must(edge, "the drifts' edge");
+    const { from, to } = upLine(fragmentShader);
+    const held = tableOf(fragmentShader, "MATERIAL_SNOW")[MATERIALS[materialClass][1]]! * Number(shader.uniforms.materialWetShare?.value);
+    const drift = (1 - Number(edge[1])) * noise;
+    return step(drift, drift + Number(edge[1]), snow * held * step(from, to, up));
+  }
+
+  // mutation: sed -i 's/dark: 0.15, snow: 1 }/dark: 0.15, snow: 0 }/' src/game/vehicle/material-class.ts
+  // mutation: sed -i 's/ id === MAT.GUN_STEEL ? 0 : 1): T {/ 1): T {/' src/game/vehicle/material-class.ts
+  it("when it is deep, then roofs, lawns, sidewalks and benches are white all over and the road all but bare patches; walls, rooms, glass and a gun in a hand are not", () => {
+    for (const materialClass of [MAT.BUILDING_ROOF, MAT.WINDOW_SILL, MAT.PATCH_GRASS, MAT.CONCRETE, MAT.BENCH_MAPLE]) expect(whiteness(materialClass, 1, 1, 1), MATERIALS[materialClass][0]).toBe(1);
+    expect(whiteness(MAT.ROAD_ASPHALT, 1, 1, 0.3), "the road in a drift").toBe(1);
+    expect(whiteness(MAT.ROAD_ASPHALT, 1, 1, 1), "the road where it blew clear").toBe(0);
+    for (const materialClass of [MAT.BUILDING_WALL, MAT.PATCH_GRASS]) expect(whiteness(materialClass, 1, 0, 0.3), `${MATERIALS[materialClass][0]} upright`).toBe(0);
+    for (const materialClass of [MAT.INDOOR_CONCRETE, MAT.WINDOW_PANE, MAT.GUN_STEEL]) expect(whiteness(materialClass, 1, 1, 0.3), MATERIALS[materialClass][0]).toBe(0);
+  });
+
+  it("when half of it has melted, then a sidewalk is white in the drifts and bare between them; when none lies, then nothing is white", () => {
+    expect(whiteness(MAT.CONCRETE, 0.5, 1, 0.2), "in a drift").toBe(1);
+    expect(whiteness(MAT.CONCRETE, 0.5, 1, 0.8), "between them").toBe(0);
+    expect(whiteness(MAT.CONCRETE, 0, 1, 0), "with none").toBe(0);
+  });
 });
 
 /** A lit world material's effective dry and wet state, off the program its compile hook builds. */

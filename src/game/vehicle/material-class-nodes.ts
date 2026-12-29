@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { abs, attribute, cameraViewMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, cameraViewMatrix, cameraWorldMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, If, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, property, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
 import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
-import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
+import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
 import { instanceScale, materialProperty } from "./node-parts.ts";
 import { isLightingBuilder, normalBeforeLayers } from "./car-look-stack.ts";
 
@@ -44,6 +44,7 @@ const TABLES = {
   smooth: (id) => MATERIAL_TUNE[id].detail.smooth,
   wetOf: (id) => MATERIAL_TUNE[id].wet,
   dark: (id) => MATERIAL_TUNE[id].dark,
+  snowOf: (id) => MATERIAL_TUNE[id].snow,
 } as const satisfies Record<string, (family: MaterialFamily) => number>;
 
 type Column = keyof typeof TABLES;
@@ -77,6 +78,7 @@ const shared = once(() => {
   return {
     wet: followNumber(MATERIAL_WET),
     ice: followNumber(MATERIAL_ICE),
+    snow: followNumber(MATERIAL_SNOW),
     grain: followNumber(MATERIAL_GRAIN),
     detailReady: followNumber(MATERIAL_DETAIL_READY),
     strength: followNumber(MATERIAL_STRENGTH),
@@ -182,11 +184,44 @@ function normalBeforeGrain(): Node<"vec3"> {
   return normalBeforeLayers();
 }
 
+/** The surface's own normal in view space, with no map's relief. */
+function plainNormal({ doubleSided }: Tag): Node<"vec3"> {
+  return doubleSided ? normalViewGeometry.mul(faceDirection) : normalViewGeometry;
+}
+
+/** How far a surface of this normal faces the sky: what rain and snow reach. */
+function facesSky(normal: Node<"vec3">): Node<"float"> {
+  const skyInView = normalize(cameraViewMatrix.mul(vec4(UP)).xyz);
+  return smoothstep(SURFACE_CONSTANTS.wetUpFrom, SURFACE_CONSTANTS.wetUpTo, dot(normalize(normal), skyInView));
+}
+
 /** How wet this fragment is: the Wet toggle, this material's share, the family's wetness, and how far the surface faces the sky. */
 function wetness(graph: SurfaceGraph): Node<"float"> {
-  const skyInView = normalize(cameraViewMatrix.mul(vec4(UP)).xyz);
-  const faceUp = smoothstep(SURFACE_CONSTANTS.wetUpFrom, SURFACE_CONSTANTS.wetUpTo, dot(normalize(normalBeforeGrain()), skyInView));
-  return graph.k.wet.mul(graph.wetShare).mul(graph.pick("wetOf")).mul(faceUp);
+  return graph.k.wet.mul(graph.wetShare).mul(graph.pick("wetOf")).mul(facesSky(normalBeforeGrain()));
+}
+
+/** How deep the snow on this fragment is (0 to 1), by the surface's own normal: a photograph's bumps speckle it. */
+function snowDepth({ k, pick, wetShare }: SurfaceGraph, normal: Node<"vec3">): Node<"float"> {
+  return k.snow.mul(wetShare).mul(pick("snowOf")).mul(facesSky(normal));
+}
+
+/** How much of this fragment is snow, once `layIceAndSnow` has worked it out. */
+const snowed = property("float", "materialSnowK");
+
+/** The ice's pale tint, then the snow, over the colour every patch has settled on; thin snow lies in drifts. Nothing of the snow runs while none lies. */
+function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">): void {
+  const { k } = graph;
+  const { iceColour, icePales, snowLook, snowDrifts } = SURFACE_CONSTANTS;
+  diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...iceColour), k.ice.mul(wet).mul(icePales)));
+  snowed.assign(0);
+  // Taken outside the branch: three keeps the normal in a variable, which everything after reads whether snow lies or not.
+  const normal = plainNormal(tag).toVar();
+  If(k.snow.greaterThan(0), () => {
+    const world = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar();
+    const drift = noise(world.mul(snowDrifts.fine)).mul(snowDrifts.fineShare).add(noise(world.mul(snowDrifts.broad)).mul(snowDrifts.broadShare)).mul(1 - snowDrifts.edge).toVar();
+    snowed.assign(smoothstep(drift, drift.add(snowDrifts.edge), snowDepth(graph, normal)));
+    diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...snowLook.colour), snowed));
+  });
 }
 
 /** The grain's perturbed normal plus the detail map's tilt (no normal map of its own), or, with one, the family's share of its relief. */
@@ -194,8 +229,7 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   const { k, pick } = graph;
   const before = normalBeforeGrain();
   if (tag.hasNormalMap) {
-    const flat = tag.doubleSided ? normalViewGeometry.mul(faceDirection) : normalViewGeometry;
-    return select(graph.family.equal(graph.ownFamily), before, normalize(mix(flat, before, pick("relief"))));
+    return select(graph.family.equal(graph.ownFamily), before, normalize(mix(plainNormal(tag), before, pick("relief"))));
   }
   const freq = pick("freq");
   const q0 = dFdx(positionView);
@@ -209,6 +243,13 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   return select(k.grain.greaterThan(0), grained, before);
 }
 
+/** `shaped` with its grain and relief filled by the snow on it, as deep as it lies: the drifts are not asked, since a normal may be wanted before the colour is. */
+function snowedNormal(graph: SurfaceGraph, tag: Tag, shaped: Node<"vec3">): Node<"vec3"> {
+  const normal = plainNormal(tag).toVar();
+  const bare = shaped.toVar();
+  return select(graph.k.snow.greaterThan(0), normalize(mix(bare, normal, snowDepth(graph, normal).mul(SURFACE_CONSTANTS.snowLook.fills))), bare);
+}
+
 /** Scales the specular the lights give by the family's shares, after the lights and the environment are in (`lights_fragment_end` of the GLSL). */
 function scaleSpecular(builder: unknown, graph: SurfaceGraph, roughness: Node<"float">, wet: Node<"float">): void {
   if (!isLightingBuilder(builder)) throw new Error("the lighting builder carries no reflected light");
@@ -218,7 +259,7 @@ function scaleSpecular(builder: unknown, graph: SurfaceGraph, roughness: Node<"f
   const envShare = mix(mix(pick("env"), float(1), glossy), float(1), wet);
   const { reflectedLight } = builder.context;
   reflectedLight.directSpecular.mulAssign(share(pick("direct")));
-  reflectedLight.indirectSpecular.mulAssign(share(envShare));
+  reflectedLight.indirectSpecular.mulAssign(share(envShare).mul(float(1).sub(snowed.mul(SURFACE_CONSTANTS.snowLook.dulls))));
 }
 
 /**
@@ -231,17 +272,24 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const graph = surfaceGraph(tag);
   const wet = wetness(graph);
   const dryRoughness = graph.dryRoughness(materialRoughness);
-  const roughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), wet);
+  const { snowLook } = SURFACE_CONSTANTS;
+  const bareRoughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), wet);
+  const roughness = mix(bareRoughness, snowLook.roughness, snowed);
   const colorFactor = graph.tint.mul(float(1).sub(graph.pick("dark").mul(wet)));
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
     stockDiffuse(builder);
     diffuseColor.rgb.mulAssign(colorFactor);
-    diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...SURFACE_CONSTANTS.iceColour), graph.k.ice.mul(wet).mul(SURFACE_CONSTANTS.icePales)));
+  };
+  // Not with the colour: a patch made later may still replace that (the sidewalk's bricks).
+  const stockVariants = node.setupVariants.bind(node);
+  node.setupVariants = (builder) => {
+    layIceAndSnow(graph, tag, wet);
+    stockVariants(builder);
   };
   node.roughnessNode = roughness;
-  node.metalnessNode = materialMetalness.mul(float(1).sub(wet));
-  node.normalNode = surfaceNormal(graph, tag);
+  node.metalnessNode = materialMetalness.mul(float(1).sub(wet)).mul(float(1).sub(snowed));
+  node.normalNode = snowedNormal(graph, tag, surfaceNormal(graph, tag));
   const stockModel = node.setupLightingModel.bind(node);
   node.setupLightingModel = () => {
     const model = stockModel();

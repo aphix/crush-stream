@@ -3,7 +3,7 @@ import { detAtan2, detCos, detSin } from "../kernel/physics-core.js";
 import { applyMarkMap } from "./engine-marks.ts";
 import { groundMaterial, groundMesh } from "../scenes/ground-stack.ts";
 import { tagSurface } from "./ultra/surface-tag.ts";
-import { MATERIAL_ICE, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
+import { MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_WET, tagMaterial } from "../vehicle/material-class.ts";
 import { WHEEL_SHADOW_LAYER } from "../vehicle/wheel-batch.ts";
 import { MAT } from "../kernel/material-ids.ts";
 import { ACORN_LAMP } from "../world/street-kit.ts";
@@ -738,6 +738,7 @@ export class WorldStage {
     // Wet is a satin sheen on the dry albedo, not the old mirror whose glare band lit the ground 35 % over dry: the classed shaders read this one uniform.
     MATERIAL_WET.value = this.wet ? 1 : (this.weather?.wet ?? 0);
     MATERIAL_ICE.value = this.weather === null || this.weather.wet === 0 ? 0 : this.weather.ice / this.weather.wet;
+    MATERIAL_SNOW.value = this.weather?.snow ?? 0;
     this.groundMat.roughness = GROUND_ROUGHNESS;
     this.groundMat.metalness = GROUND_METALNESS;
   }
