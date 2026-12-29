@@ -141,10 +141,10 @@ function followHips(wear: Lofted, first: number, settle: number): void {
   }
 }
 
-/** The wear vertices from `first` on, hung about the neck (`Shell.skinned`), are skinned between the torso and the head by `share` of the vertex's height and its distance from the centre line. */
-function followNeck(wear: Lofted, first: number, share: (y: number, out: number) => number): void {
+/** The wear vertices from `first` on, hung about the neck (`Shell.skinned`), are skinned between the torso and the head by `share` of the vertex's height, its distance from the centre line and how far ahead it is. */
+function followNeck(wear: Lofted, first: number, share: (y: number, out: number, z: number) => number): void {
   for (let v = first; v < wear.position.length / 3; v++) {
-    const [a, b, weight] = blendOf(TORSO, HEAD, share(wear.position[v * 3 + 1]!, Math.abs(wear.position[v * 3]!)));
+    const [a, b, weight] = blendOf(TORSO, HEAD, share(wear.position[v * 3 + 1]!, Math.abs(wear.position[v * 3]!), wear.position[v * 3 + 2]!));
     wear.bones[v * 3] = a;
     wear.bones[v * 3 + 1] = b;
     wear.bones[v * 3 + 2] = weight;

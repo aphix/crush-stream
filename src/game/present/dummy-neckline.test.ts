@@ -21,6 +21,8 @@ const FAR_SHARE = 0.25;
 /** Jacket and shirt cloth end at the shirt collar's top, at most this far over it and this far under it (m). */
 const OVER_COLLAR = 0.001;
 const UNDER_COLLAR = 0.01;
+/** Behind this (m ahead of the rig's middle) a suit's shirt collar is at least so deep (m). */
+const [BEHIND_Z, LEAF_DEPTH] = [-0.08, 0.025];
 /** At every bearing of that half of his neck (degrees from the first on) the cloth reaches at least this high (m): the shirt V stands before the front, and behind the collar covers down to 1.451. */
 const CLOTH_REACH = [
   { side: "in front of", from: 0, least: 1.43 },
@@ -142,7 +144,9 @@ describe("given a man in a shirt collar", () => {
       const ends = neckColumns(figure, BEARING_STEP).map((column) => ({ bearing: column.bearing, top: highestCloth([column], shader, scoop) }));
       const cloth = Math.max(...ends.map(({ top }) => top));
       expect(cloth - collarTop, "the highest cloth over the collar's top (m)").toBeLessThan(OVER_COLLAR);
-      expect(collarTop - cloth, "the highest cloth under the collar's top (m): no gap of skin").toBeLessThan(UNDER_COLLAR);
+      // A suit's shirt collar is a leaf some 3 cm deep, a uniform's a ring whose top the cloth reaches.
+      const covers = testCase.cop ? collarTop : Math.max(...collared.filter(({ at }) => at.z < BEHIND_Z).map(({ at }) => at.y - LEAF_DEPTH));
+      expect(covers - cloth, "the highest cloth under what the collar covers (m): no gap of skin").toBeLessThan(UNDER_COLLAR);
       for (const { side, from, least } of CLOTH_REACH) {
         const lowest = ends.filter(({ bearing }) => bearing >= from && bearing < from + 180).reduce((a, b) => (b.top < a.top ? b : a));
         expect(lowest.top, `the lowest the cloth ends ${side} his neck (m), at ${lowest.bearing} degrees round it`).toBeGreaterThan(least);

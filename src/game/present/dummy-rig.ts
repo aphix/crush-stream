@@ -154,7 +154,13 @@ export type Shell = { x: number; sides: number; kinds: number; bone: number; shi
   skinned?: "hips" | "neck" | "hair";
   /** Bands whose top ring is at or under this height (m) are left open at the front (and the back with `ventBack`): a jacket's front opening, so no edge spans the two legs. */
   ventBelow?: number;
-  ventBack?: boolean };
+  ventBack?: boolean;
+  /** Where every corner of every ring stands, for cloth that is no stack of level sections (a lapel); the rings then say their roles alone, and it is a strip: its last side is not joined to its first. */
+  places?: readonly (readonly Place[])[];
+  /** The only rings the coarse loft keeps, when it is not to choose them by their sections. */
+  coarseRings?: readonly number[] };
+/** A corner of a shell laid on the skin: where it stands, and the bone the skin under it shares with the torso with that bone's share. */
+export type Place = readonly [x: number, y: number, z: number, bone: number, share: number];
 /** A vertex's print (u, v, atlas cell, weight): the slot's face row is cell -1, less the v a woman has there; weight 0 shows no print. */
 export const NO_PRINT = [0, 0, -1, 0] as const;
 

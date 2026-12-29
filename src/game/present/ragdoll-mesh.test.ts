@@ -343,7 +343,10 @@ describe("given the dummy skinned to the ten rigid parts", () => {
       expect(at.distanceTo(standing), `vertex ${i} is ${at.distanceTo(standing)} m off`).toBeLessThan(1e-5);
       moved++;
     }
-    expect(moved, `${moved} vertices checked`).toBeGreaterThan(mesh.geometry.getAttribute("position").count / 2);
+    const [kinds, flags] = [mesh.geometry.getAttribute(KINDS_ATTRIBUTE), mesh["rows"][FLAGS_AT * 4]!];
+    const his = Array.from({ length: kinds.count }, (_, v) => v).filter((v) => isDrawn(kinds.getY(v), flags));
+    expect(his.length, "his body and what he wears").toBeGreaterThan(BODY_VERTICES);
+    expect(moved, "vertices checked: every one his look draws").toBe(his.length);
   });
 });
 

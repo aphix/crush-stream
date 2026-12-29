@@ -1,8 +1,9 @@
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { HAND_LENGTH } from "./dummy-fit.ts";
-import { armOf, BELT_BOTTOM, BELT_OUT, BELT_TOP, fitted, FOOTPRINT_AT, hangingFit, legOf, LIMB_SIDES, SUIT_HANG, TORSO_SIDES, torsoOf, trouserHem, TUCK, UNIFORM_HANG, type Take } from "./dummy-garments.ts";
+import { HAND_LENGTH, restFits } from "./dummy-fit.ts";
+import { armOf, BELT_BOTTOM, BELT_OUT, BELT_TOP, fitted, FOOTPRINT_AT, hangingFit, legOf, LIMB_SIDES, seam, SUIT_HANG, TORSO_SIDES, torsoOf, trouserHem, TUCK, UNIFORM_HANG, type Take } from "./dummy-garments.ts";
 import { box, BOX_SIDES, surfaceY, surfaceZ, TUBE_SIDES } from "./dummy-loft.ts";
 import { BACK_FADE_WIDTH, BUILD, smooth, DRESS_SHOES, LEFT_ARM, LEFT_FOOT, LEFT_LEG, POLICE, RIGHT_ARM, RIGHT_FOOT, RIGHT_LEG, ROLE, SUITED, TORSO, UNIFORM, type Decal, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { lapelOutline, suitNeck } from "./dummy-lapel.ts";
 import { PRINT_CELL } from "./dummy-texture.ts";
 
 import { detCos, detSin } from "../kernel/physics-core.js";
@@ -47,24 +48,11 @@ const PATCH_SIZE = [0.012, 0.07, 0.05] as const;
 const PATCH_PROUD = 0.002;
 
 /**
- * A shirt collar: rings dropping under the neck's section at `COLLAR_AT` (m), each wider by the neck's half width plus these
- * (drop, widen, in front, behind). Behind, only its top stands out of the back neckline, the rest under the back, as a
- * collar shows a band over a jacket's. A suit's stays at the neck's own depth in front (any more and its lower rings poke through the chest as white teeth round the lapels' white V, which is painted); a uniform
- * shirt's hugs the neck there, its points marks on the chest under it (`UNIFORM_DECALS`).
+ * A uniform shirt's collar: rings dropping under the neck's section at `COLLAR_AT` (m), each wider by the neck's half width plus these (drop, widen, in front, behind).
+ * Behind, only its top stands out of the back neckline; its points are marks on the chest under it (`UNIFORM_DECALS`).
  */
 const COLLAR_AT = 1.47;
 type CollarShape = readonly (readonly [drop: number, widen: number, front: number, behind: number])[];
-const SUIT_COLLAR: CollarShape = [
-  [0, 0.012, 0.012, 0.012],
-  [0.035, 0.03, 0, 0],
-  [0.07, 0.065, 0, 0],
-];
-/** The portly man's: his neck starts 2 cm higher, and his back runs down from it without a bulge, so the rings a man's back hides hung 15 mm outside his jacket, a white patch 7 cm down it. They turn in under it, and are narrow: his neck is deeper than wide, so with his head turned a wider ring stood out over his shoulders as grey tips. */
-const PORTLY_SUIT_COLLAR: CollarShape = [
-  [-0.01, 0.002, 0.012, -0.006],
-  [0.02, 0.005, 0, -0.045],
-  [0.07, 0.05, 0, -0.05],
-];
 const UNIFORM_COLLAR: CollarShape = [
   [0, 0.012, 0.012, 0.012],
   [0.035, 0.03, 0.012, 0],
@@ -313,34 +301,6 @@ function openingPanel(fit: Fit, kinds: number): Shell {
   return { ...fitted(fit, below, steps, { bone: TORSO, kinds, sides: TORSO_SIDES }), nearOnly: true };
 }
 
-/**
- * The shirt's V between the lapels, as one flat-fronted tube of four sides: its two front corners run down the V's straight edges (from `V_TOP` m, `V_HALF_WIDTH` out to each side, to a point at `V_POINT`),
- * each ring `V_PROUD` over the chest's most forward body across its width, so the edge against the jacket is a polygon edge, not painted texels.
- */
-const V_TOP = 1.455;
-const V_POINT = 1.1;
-const V_HALF_WIDTH = 0.085;
-const V_PROUD = 0.004;
-/** The V's ring heights (m), closer together where the chest falls away fastest under the collar. */
-const V_HEIGHTS = [V_TOP, 1.42, 1.38, 1.33, 1.26, 1.18, V_POINT] as const;
-/** A four-sided ring's front corners stand this share (sin 45 degrees) of its half width and depth out from its middle. */
-const CORNER = Math.SQRT1_2;
-const V_DEPTH = 0.02;
-/** Where across the V's half width the chest's front is read for a ring: a man's chest is read at three, a bust rounds out between them, so hers at five. */
-const V_SAMPLES = [0, 0.5, 1] as const;
-const WOMAN_V_SAMPLES = [0, 0.25, 0.5, 0.75, 1] as const;
-/** Her V's rings: more of them over her bust (a straight edge between two rings chords under a bust 19 mm at the man's heights), the bust's top and bottom 3 cm from rings of its own; and it stands 2 mm prouder (her bust moves under it). */
-const WOMAN_V_HEIGHTS = [V_TOP, 1.385, 1.295, 1.265, 1.235, 1.15, V_POINT] as const;
-const WOMAN_V_PROUD = 0.006;
-function shirtV(fit: Fit, kinds: number, heights: readonly number[] = V_HEIGHTS, proud = V_PROUD, samples: readonly number[] = V_SAMPLES): Shell {
-  const rings = heights.map((y): Ring => {
-    const half = Math.max(0.0005, (V_HALF_WIDTH * (y - V_POINT)) / (V_TOP - V_POINT));
-    const front = Math.max(...samples.map((share) => surfaceZ(fit, half * share, y))) + proud;
-    return [y, half / CORNER, V_DEPTH, front - CORNER * V_DEPTH, COLLAR];
-  });
-  return { x: 0, sides: BOX_SIDES, kinds, bone: TORSO, rings };
-}
-
 /** A suit's white shirt cuff on each wrist, under the jacket sleeve's end. */
 function shirtCuffs(fit: Fit, kinds: number): Shell[] {
   const wrist = fit.fingertipY + HAND_LENGTH;
@@ -371,12 +331,11 @@ export function uniformWear(build: number, fit: Fit): Shell[] {
     const kinds = build | UNIFORM;
     shells.push(...dutyKit(hung, kinds), badge(hung, kinds), shoulderPatch(hung, kinds | POLICE), collar(hung, kinds, UNIFORM_COLLAR), blouse(hung, kinds), ...epaulettes(hung, kinds));
   }
-  // Her suit clings (no hang): the V sits on her own body, and with no collar over it stays on the torso (bent with the neck, her skin comes out over it as she looks up and round).
-  if (build === BUILD.WOMAN) shells.push(shirtV(fit, build | SUITED, WOMAN_V_HEIGHTS, WOMAN_V_PROUD, WOMAN_V_SAMPLES));
+  if (build === BUILD.WOMAN) shells.push(...suitNeck(build, fit)); // Her suit clings: no hang.
   else {
     const hung = hangingFit(fit, SUIT_HANG);
     const kinds = build | SUITED;
-    shells.push(collar(hung, kinds, build === BUILD.PORTLY ? PORTLY_SUIT_COLLAR : SUIT_COLLAR), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), { ...shirtV(hung, kinds), skinned: "neck" }, ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
+    shells.push(...suitNeck(build, hung), tie(hung, kinds), ...jacketSkirt(hung, kinds, build === BUILD.PORTLY ? 0 : 1), openingPanel(hung, kinds), ...shirtCuffs(hung, kinds), ...dressShoes(fit, hung, build | DRESS_SHOES));
   }
   return shells;
 }
@@ -428,17 +387,16 @@ export const UNIFORM_DECALS: readonly Decal[] = [
   ...PLACKET_BUTTONS.map((y) => front(-0.0045, 0.0045, y - 0.0045, y + 0.0045, BUTTON)),
 ];
 
-/**
- * A suit: the lapels (a raised, faintly darker V from the shoulders to the button, its outer edge a seam), the white shirt's V
- * between them (its shade undoing theirs, its raised edges their inner edge), a welt pocket, the jacket's opening under the
- * button above its skirt, and its two buttons. The shirt's V itself is the `shirtV` shell, on a woman as on a man.
- */
-const LAPEL_SHADE = 0.88;
-export const SUIT_DECALS: readonly Decal[] = [
-  front(-0.16, 0.16, 1.03, 1.44, { raise: 0.0015, shade: LAPEL_SHADE, taper: 0 }),
-  front(-0.16, 0.16, 1.03, 1.44, { edge: 0.004, raise: -0.0008, shade: 0.5, taper: 0 }),
+/** The shade a lapel's edge throws on the jacket under it. */
+const LAPEL_EDGE_SHADE = 0.72;
+
+/** A suit's own marks on the body it hangs on (`hung`): the shade along its lapels' edges, a welt pocket, the jacket's opening under the button above its skirt, and its two buttons; the lapels and the shirt's front are shells (`suitNeck`). */
+const suitDecals = (hung: Fit): readonly Decal[] => [
+  ...[1, -1].flatMap((side) => seam("+z", lapelOutline(hung).map(([x, y]) => [side * x, y] as const), LAPEL_EDGE_SHADE)),
   front(0.075, 0.145, 1.27, 1.28, STITCH),
   front(-0.0015, 0.0015, 1.0, 1.09, STITCH),
   front(-0.006, 0.006, 1.079, 1.091, BUTTON),
   front(-0.006, 0.006, 1.014, 1.026, BUTTON),
 ];
+export const SUIT_DECALS = suitDecals(hangingFit(restFits().man, SUIT_HANG));
+export const WOMAN_SUIT_DECALS = suitDecals(restFits().woman);

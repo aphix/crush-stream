@@ -1,6 +1,6 @@
 import { detCos, detSin } from "../kernel/physics-core.js";
 import { bodyIndex } from "./dummy-bodies.ts";
-import { printAt, type Fit, type Ring, type Shell } from "./dummy-rig.ts";
+import { printAt, TORSO, type Fit, type Place, type Ring, type Shell } from "./dummy-rig.ts";
 import { ankleShare } from "./dummy-fit.ts";
 
 /** Wear as lofted shells: rings of cross-sections joined into a closed skin riding one bone, seated on the fitted body's surface. */
@@ -104,7 +104,7 @@ export function loft(shell: Shell, mesh: Lofted): void {
   let step = whole ? 1 : Math.max(1, Math.floor(sides / COARSE_SIDES));
   while (sides % step !== 0) step--;
   const last = shell.rings.length - 1;
-  const keep = shell.rings.map((ring, r) => whole || r === 0 || r === last || ring[4] !== shell.rings[r - 1]![4] || ring[4] !== shell.rings[r + 1]![4]);
+  const keep = shell.rings.map((ring, r) => shell.coarseRings !== undefined ? shell.coarseRings.includes(r) : whole || r === 0 || r === last || ring[4] !== shell.rings[r - 1]![4] || ring[4] !== shell.rings[r + 1]![4]);
   for (let r = 1, kept = 0; r < last; r++) {
     const [a, b] = [shell.rings[kept]!, shell.rings[r]!];
     if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) + Math.abs(a[3] - b[3]) >= COARSE_RING_GAP) keep[r] = true;
@@ -112,10 +112,11 @@ export function loft(shell: Shell, mesh: Lofted): void {
   }
   const phase = Math.PI / sides;
   // The side pair that straddles x = 0 at the front (k + 0.5 turns of 2 pi / sides: sides / 4 - 1 and sides / 4) and at the back.
-  const ventCuts = shell.ventBelow === undefined ? [] : shell.ventBack === true ? [sides / 4 - 1, (3 * sides) / 4 - 1] : [sides / 4 - 1];
+  const ventCuts = shell.places !== undefined ? [sides - 1] : shell.ventBelow === undefined ? [] : shell.ventBack === true ? [sides / 4 - 1, (3 * sides) / 4 - 1] : [sides / 4 - 1];
   const kept = shell.coarseSides ?? Array.from({ length: sides / step }, (_, i) => i * step);
+  const strip = kept.slice(1).map((side, i): [number, number] => [kept[i]!, side]);
   const around = kept.map((side, i): [number, number] => [side, kept[(i + 1) % kept.length]!]);
-  const vented = ventedPairs(sides, step, ventCuts);
+  const vented = shell.places === undefined ? ventedPairs(sides, step, ventCuts) : strip;
   const addVertex = (y: number, x: number, z: number, role: number): number => {
     const foot = shell.shin === undefined ? 1 : ankleShare(y);
     if (foot >= 1) mesh.bones.push(shell.bone, shell.bone, 0);
@@ -126,8 +127,15 @@ export function loft(shell: Shell, mesh: Lofted): void {
     mesh.position.push(x, y, z);
     return mesh.position.length / 3 - 1;
   };
-  const rings = shell.rings.map(([y, halfWidth, halfDepth, middleZ, role, frontShare = 1, radii, across = 0]) =>
+  const addPlace = ([x, y, z, bone, share]: Place, role: number): number => {
+    const vertex = addVertex(y, x, z, role);
+    const skinned = share <= 0 ? [TORSO, TORSO, 0] : share >= 1 ? [bone, bone, 0] : [TORSO, bone, share];
+    for (let k = 0; k < 3; k++) mesh.bones[vertex * 3 + k] = skinned[k]!;
+    return vertex;
+  };
+  const rings = shell.rings.map(([y, halfWidth, halfDepth, middleZ, role, frontShare = 1, radii, across = 0], r) =>
     Array.from({ length: sides }, (_, k) => {
+      if (shell.places !== undefined) return addPlace(shell.places[r]![k]!, role);
       const angle = phase + (2 * Math.PI * k) / sides;
       const toFront = detSin(angle);
       const frontScale = toFront > 0 ? (shell.frontPower === undefined ? frontShare : 1 + (frontShare - 1) * toFront ** shell.frontPower) : 1;
@@ -140,7 +148,7 @@ export function loft(shell: Shell, mesh: Lofted): void {
     const role = shell.rings[r + 1]![4];
     // Where the ring above differs, the band gets its own copy of it: every triangle is one role at all three corners, so its colour stops at the ring.
     const top = shell.rings[r]![4] === role ? rings[r]! : rings[r]!.map((vertex) => addVertex(mesh.position[vertex * 3 + 1]!, mesh.position[vertex * 3]!, mesh.position[vertex * 3 + 2]!, role));
-    const open = shell.ventBelow !== undefined && shell.rings[r]![0] <= shell.ventBelow;
+    const open = shell.places !== undefined || (shell.ventBelow !== undefined && shell.rings[r]![0] <= shell.ventBelow);
     for (let k = 0; k < sides; k++) {
       if (open && ventCuts.includes(k)) continue;
       const [a, b, c, d] = [top[k]!, top[(k + 1) % sides]!, rings[r + 1]![(k + 1) % sides]!, rings[r + 1]![k]!];
@@ -149,7 +157,7 @@ export function loft(shell: Shell, mesh: Lofted): void {
     }
     // A coarse band runs from the last kept ring to the next; a role change keeps both its rings, so a span between two is one role.
     if (keep[r]) upper = top;
-    if (!keep[r + 1] || shell.nearOnly === true) continue;
+    if (!keep[r + 1] || shell.nearOnly === true || keep.indexOf(true) > r) continue;
     for (const [k, next] of open ? vented : around) {
       const [a, b, c, d] = [upper[k]!, upper[next]!, rings[r + 1]![next]!, rings[r + 1]![k]!];
       addTriangle(mesh.coarse, mesh.position, a, b, d);
