@@ -619,4 +619,5 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   handsUp: HANDS_UP,
   tackle: TACKLE,
   drag: DRAG,
+  mend: KNEEL,
 };

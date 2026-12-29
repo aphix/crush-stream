@@ -37,7 +37,7 @@ describe("given a host whose cop climbs a ladder after a player on a roof, and a
 
     const frame = makeBodyFrame();
     frame.crowdTime = host.now;
-    OpenWorldLaw.prototype.writePoses.call({ scene: host.scene } as never, frame, createCrowdPoses(CAPACITY));
+    OpenWorldLaw.prototype.writePoses.call({ scene: host.scene, ports: {} } as never, frame, createCrowdPoses(CAPACITY));
     const heard = makeBodyFrame();
     const writer = new Writer(2048);
     writeBodyFrame(writer, frame);

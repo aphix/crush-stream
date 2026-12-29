@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { GROUP } from "./society-groups.ts";
 import { firstMismatch } from "../../kernel/compare-arrays.test-util.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../../vehicle/car-seats.ts";
 import { layOutLots } from "../../world/openworld/openworld-lots.ts";
@@ -145,6 +146,8 @@ function quietCity(hour: number): { state: CityState; tick: number; owner: numbe
   const tick = (24 + hour - state.startHour) * TICKS_PER_GAME_HOUR;
   while (state.nextTick < tick) computeTick(state, state.nextTick);
   for (let other = state.cast.length; other < state.capacity; other++) if (intAt(state, other, RESIDENT_INT.alive) === 1) stageResident(state, other, { place: NEXT_DOOR, tick, nextDecision: tick + 2 * TICKS_PER_GAME_DAY });
+  // Who was out with friends that day is out with nobody now.
+  for (let other = 0; other < state.capacity; other++) state.ints[other * RESIDENT_INT_STRIDE + RESIDENT_INT.groupKind] = GROUP.none;
   return { state, tick, owner: benchOwner(state) };
 }
 

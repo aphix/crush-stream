@@ -27,7 +27,7 @@ export class StreetShouts {
     if (outs.heard === this.heard) return;
     this.heard = outs.heard;
     const resident = outs.newest;
-    if (resident < 0 || outs.how[resident] === OUT_HOW.fell || crowd.crowdSeconds - outs.second[resident]! > FRESH_S || hypot2(outs.x[resident]! - x, outs.z[resident]! - z) > EARSHOT_M) return;
+    if (resident < 0 || outs.how[resident] === OUT_HOW.fell || outs.how[resident] === OUT_HOW.work || crowd.crowdSeconds - outs.second[resident]! > FRESH_S || hypot2(outs.x[resident]! - x, outs.z[resident]! - z) > EARSHOT_M) return;
     this.say(residentFirstName(crowd.state, resident), outLine(nerveOf(crowd.state, resident, false, _nerve), outs.how[resident] === OUT_HOW.pulled));
   }
 

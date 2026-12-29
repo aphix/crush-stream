@@ -11,7 +11,8 @@ import { OUT_HOW } from "../ai/civilians/out-of-car.ts";
 import type { MakeHunters } from "../ai/openworld-crime/chase-pack.ts";
 import { CrimeScene } from "../ai/openworld-crime/crime-scene.ts";
 import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from "../ai/openworld-crime/crime-constants.ts";
-import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
+import { addHidden, BODY_FLAG, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
+import type { CityWorks } from "./city-works.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
 import type { FootArrestPorts, FootDoes, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
@@ -101,6 +102,8 @@ export type LawEnginePorts = {
   graced?(actor: number): boolean;
   /** What the engine does for this machine's own player once the cops have him (his walker led to a patrol car and the station, then set down): the host's own, or a guest's by the host's events. */
   footArrest: FootArrestPorts;
+  /** The crew that mends the street, which draws its worker before the law looks at anybody; null on a guest. */
+  crew?(): CityWorks | null;
   /** The engine's cars, which run the foot cops down as they do civilians. */
   cars(): readonly DeformableCar[];
 };
@@ -208,6 +211,7 @@ export class OpenWorldLaw {
     this.unlisten = traffic?.onRedLightRun((carIndex, x, z) => void this.scene.reportRedLight(carIndex, x, z)) ?? null;
     this.art = ports.makeArt(FOOT_COP_COUNT);
     crowd.overlay = (poses, crowdSeconds, authority) => {
+      if (authority) ports.crew?.()?.step(crowdSeconds);
       this.hearCopDowns();
       this.hearSpared();
       this.hearFootEvents(authority);
@@ -224,6 +228,7 @@ export class OpenWorldLaw {
       }
       if (heard) {
         const dt = Math.max(0, crowdSeconds - this.lastOverlay);
+        this.dressHeard(shared.frame);
         shared.poseRows(shared.frame, BODY_KIND.civilian, poses, false, crowdSeconds, dt);
         shared.poseRows(shared.frame, BODY_KIND.cop, this.scene.copPoses, true, crowdSeconds, dt);
         this.scene.markHeardCops();
@@ -234,8 +239,18 @@ export class OpenWorldLaw {
     };
   }
 
-  /** Host: the foot cops, the people in their hands and the civilians drawn by nobody written into `out` as pose records and the hidden list (`MSG.bodies`). */
+  /** Guest: whoever the host draws and her row here does not was perhaps never drawn on this machine: she gets her own look. */
+  private dressHeard(frame: BodyFrame): void {
+    const { shown, count } = this.crowd.poses;
+    for (let at = 0; at < frame.count; at++) {
+      const id = frame.id[at]!;
+      if (frame.kind[at] === BODY_KIND.civilian && (frame.state[at]! & BODY_FLAG.pose) !== 0 && id < count && shown[id] === 0) this.crowd.dress(id);
+    }
+  }
+
+  /** Host: the foot cops, the people in their hands, the worker on street repairs and the civilians drawn by nobody written into `out` as pose records and the hidden list (`MSG.bodies`). */
   writePoses(out: BodyFrame, crowdPoses: CrowdPoses): void {
+    this.ports.crew?.()?.writePoses(out, crowdPoses);
     writePoseRows(out, BODY_KIND.cop, this.scene.copPoses, null, 0);
     const { table, climbs } = this.scene.foot;
     for (let at = 0; at < out.count; at++) if (out.kind[at] === BODY_KIND.cop) out.vel[3 * at + 1] = climbs.paceOf(out.id[at]!);
@@ -275,8 +290,9 @@ export class OpenWorldLaw {
     for (let at = 0; at < copStrikes.length; at++) this.throwDressed(copStrikes[at]!, BODY_KIND.cop, this.scene.copPoses);
   }
 
-  /** Before each crowd step: every foot cop on the street is a body the civilians step round (he gives no way and shoves nobody), where he was drawn last. */
+  /** Before each crowd step: every foot cop on the street, and the worker on repairs, is a body the civilians step round (he gives no way and shoves nobody), where he was drawn last. */
   feedCops(walkers: CrowdWalkers): void {
+    this.ports.crew?.()?.feed(walkers);
     const poses = this.scene.copPoses;
     for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
       if (poses.shown[cop] === 0 || poses.feetY[cop]! > OVERHEAD) continue;

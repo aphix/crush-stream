@@ -4,8 +4,8 @@ import { DECISION_HZ } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
 import type { ActivityReading } from "./society-activity.ts";
 
-/** How somebody comes out of a car (`OpenWorldDirector.putOut`): hauled out by a player, out by herself and away, or fallen out (shot). */
-export const OUT_HOW = { pulled: 0, fled: 1, fell: 2 } as const;
+/** How somebody comes out of a car (`OpenWorldDirector.putOut`): hauled out by a player, out by herself and away, or fallen out (shot). `work`: out of no car, but from repairs in the street (`CityWorks.comeOff`). */
+export const OUT_HOW = { pulled: 0, fled: 1, fell: 2, work: 3 } as const;
 
 /** One who was hauled out is on the ground, and gets up, for this long (s); one who gave the car up by herself stands with her hands in the air for this long. */
 const HAULED_SECONDS = 2.4;
@@ -51,7 +51,8 @@ export function readOutOfCar(state: CityState, resident: number, seconds: number
   const far = hypot2(wayX, wayZ);
   const since = seconds - outs.second[resident]!;
   const hauled = outs.how[resident] === OUT_HOW.pulled;
-  const stands = hauled ? HAULED_SECONDS : GIVES_UP_SECONDS;
+  const worked = outs.how[resident] === OUT_HOW.work;
+  const stands = worked ? 0 : hauled ? HAULED_SECONDS : GIVES_UP_SECONDS;
   const pace = Math.max(LEAST_PACE, far / (outs.untilTick[resident]! / DECISION_HZ - outs.second[resident]! - stands));
   const walked = Math.min(far, Math.max(0, since - stands) * pace);
   const share = far > 0 ? walked / far : 0;
@@ -67,7 +68,7 @@ export function readOutOfCar(state: CityState, resident: number, seconds: number
   // Facing the car, and whoever is at it, until she goes and once she is clear of it.
   out.yaw = detAtan2(-wayX, -wayZ);
   const lasts = hauled ? ACTIVITY_SECONDS.recoil : GIVES_UP_SECONDS;
-  if (since >= lasts) return;
+  if (worked || since >= lasts) return;
   out.code = hauled ? ACTIVITY.recoil : ACTIVITY.handsUp;
   out.sinceSeconds = since;
   out.leftSeconds = lasts - since;

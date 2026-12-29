@@ -217,6 +217,7 @@ export const ACTIVITIES = {
   // Takedown
   tackle: { about: "a cop diving at somebody who runs", words: "tackling somebody", clip: 1.6, launch: POLICE_HOLDS },
   drag: { about: "a cop dragging somebody off by the arms", words: "dragging somebody off", clip: 0, launch: POLICE_HOLDS },
+  mend: { about: "a worker of City Works kneeling at something broken in the street", words: "repairing something", clip: 0, launch: ["engine/city-works.ts#writePose"] },
 } as const satisfies Readonly<Record<string, ActivityRow>>;
 
 /**

@@ -46,6 +46,7 @@ import { type Bonnets, CrowdPlacing, keepOverlaidOut, liftWalkers, type DriverDo
 import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 import { DogPlacing } from "./dog-spot.ts";
+import { OUT_HOW } from "./out-of-car.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { keepOffScreens } from "../../world/openworld/street-screens.ts";
 
@@ -71,6 +72,8 @@ export class CivilianCrowd {
   bonnets: Bonnets | null = null;
   /** The rowhomes' stoops: a civilian walking out of or into a door on one is lifted to its step (`feetY`), the same on every peer. None set, the ground is flat. */
   stoops: Stoops | null = null;
+  /** Host: something befell `resident`, told before it enters the log: one who is out on street repairs comes off them there, `how` (`OUT_HOW`). */
+  befell: ((resident: number, how: number) => void) | null = null;
   /** What the society says each resident is doing: its own reader, set by a test that needs one the brain does not give yet. */
   activityReader: typeof readActivity = readActivity;
   /** Who is in danger of a car and who is down awaiting an ambulance; its `onAmbulanceCall` is called on the host. */
@@ -242,7 +245,9 @@ export class CivilianCrowd {
 
   /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. Whether it is in the log: a client's call does nothing, nor one for a dog that is no resident, whose row goes with whoever has it and whose body runs after it. */
   raiseFall(resident: number, x: number, z: number): boolean {
-    return resident < this.poses.count && this.raiseAt(EVENT_KIND.fell, resident, x, z);
+    if (resident >= this.poses.count) return false;
+    this.befell?.(resident, OUT_HOW.work);
+    return this.raiseAt(EVENT_KIND.fell, resident, x, z);
   }
 
   /** The host's event `kind` with subject `subject` at (x, z): it and its spot go into the log; false for a client. */
@@ -264,6 +269,11 @@ export class CivilianCrowd {
     this.log.logHostEvent(EVENT_KIND.outWay, nodeToward(this.map, spot.x, spot.z, away.x, away.z), this.seconds);
     this.log.postBatch();
     this.placing.standOut(resident, this.seconds, this.remote.state, this.poses, spot.y, this.activityReader);
+  }
+
+  /** `resident` is drawn where her row does not have her: `CrowdPlacing.dress`. */
+  dress(resident: number): void {
+    this.placing.dress(resident, this.seconds, this.state, this.poses);
   }
 
   /** Host: `resident`, just put out of a car (`putOut`), is down there: a knock like a car's, thrown by `strike`; `thrown`: she lies there already and no figure is thrown for her. */
@@ -486,7 +496,10 @@ export class CivilianCrowd {
   private raiseBearingPush(victim: number, x: number, z: number, seconds: number, party: number): void {
     // A dog of the table has no row that could turn on anybody.
     if (victim >= this.poses.count || !this.mayPush(victim, NOT_A_CIVILIAN, seconds)) return;
-    const turns = detAtan2(x - this.separation.brainX[victim]!, z - this.separation.brainZ[victim]!) / (2 * Math.PI);
+    this.befell?.(victim, OUT_HOW.work);
+    const { separation, poses } = this;
+    const placed = separation.present[victim] === 1;
+    const turns = detAtan2(x - (placed ? separation.brainX : poses.x)[victim]!, z - (placed ? separation.brainZ : poses.z)[victim]!) / (2 * Math.PI);
     this.log.logHostEvent(EVENT_KIND.push, victim, seconds);
     this.log.logHostEvent(party, Math.round(turns * WALKER_BEARING_STEPS) & (WALKER_BEARING_STEPS - 1), seconds);
   }
@@ -606,6 +619,7 @@ export class CivilianCrowd {
   }
 
   private knockDown(resident: number, seconds: number, strike: FigureStrike, by = NOT_A_CIVILIAN): void {
+    this.befell?.(resident, OUT_HOW.fell);
     this.aftermath.knockedDown(resident, seconds, this.poses);
     this.poses.shown[resident] = 0;
     this.struck.push(strike);

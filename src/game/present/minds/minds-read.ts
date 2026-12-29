@@ -1,10 +1,12 @@
 import { dayOf, hourOfDay } from "../../ai/civilians/civilian-clock.ts";
-import { EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { EVENT_KIND, EVENT_TRIPLE, MOOD_NEED_LEVEL, NO_PLACE, RESIDENT_INT, RESIDENT_INT_STRIDE, TICKS_PER_GAME_HOUR } from "../../ai/civilians/civilian-constants.ts";
+import { outSubject } from "../../ai/civilians/civilian-events.ts";
 import { purposeNow } from "../../ai/civilians/civilian-leg.ts";
 import { moodOf, residentNameText } from "../../ai/civilians/civilian-mood.ts";
 import { MOOD_WORDS } from "../../ai/civilians/civilian-names.ts";
 import { ageOf, type CityState, type WeighedOption } from "../../ai/civilians/civilian-state.ts";
 import type { CrowdPoses } from "../../ai/civilians/crowd-poses.ts";
+import { OUT_HOW } from "../../ai/civilians/out-of-car.ts";
 import { workOutNeeds } from "../../ai/civilians/civilian-body.ts";
 import { groupOf } from "../../ai/civilians/society-groups.ts";
 import { topNeed } from "../../ai/civilians/needs.ts";
@@ -59,7 +61,9 @@ function hearLately(sit: Situation, events: Float64Array, crowdSeconds: number):
     const age = crowdSeconds - events[at + 2]!;
     if (age > NEWS_MINUTES) return;
     const kind = events[at]!;
-    if (age >= 0 && REMARKABLE[kind] === 1) sit.hear(kind, age);
+    // Nobody was in a car who only stops her repairs in the street.
+    const isPlain = kind === EVENT_KIND.outOfCar && events[at + 1]! >= outSubject(0, OUT_HOW.work);
+    if (age >= 0 && REMARKABLE[kind] === 1 && !isPlain) sit.hear(kind, age);
   }
 }
 

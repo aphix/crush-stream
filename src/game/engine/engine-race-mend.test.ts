@@ -92,7 +92,7 @@ describe("given a bench, a lamp and a bin off their spots in the host's open wor
     expect(leaves(0.5, 12, false), "he is on a roof over it").toBe("000");
   });
 
-  // mutation: sed -i 's/^    if ((row >= 0 \&\& this.moved.who\[row\]! < MAX_CARS) || this.host.hooked(i)) return false;/    if (row >= 0 || this.host.hooked(i)) return false;/' src/game/engine/engine-race-field.ts
+  // mutation: sed -i 's/^    return (row >= 0 \&\& this.moved.who\[row\]! < MAX_CARS) || this.host.hooked(i);/    return row >= 0 || this.host.hooked(i);/' src/game/engine/engine-race-field.ts
   it("when the room is reset with the bin in a player's hands and a hook on the bench, then both stay as they are, and a bin that only lies somewhere stands and has no row", () => {
     const { w, things } = knockedOver();
     const [bench, , bin] = things;

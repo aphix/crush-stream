@@ -38,6 +38,7 @@ export const SECTOR = {
   cards: "cardRoom",
   redLamp: "redLamp",
   shelter: "shelter",
+  works: "works",
 } as const;
 
 /** Which interior a place has: one builder per kind, all from one shared furniture kit. */

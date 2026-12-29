@@ -713,10 +713,35 @@ export abstract class RaceField {
     if (row >= 0) this.moved.remove(row);
   }
 
+  /** Every prop that is off its spot or leaning, by number, into `out`; how many. */
+  broken(out: Int32Array): number {
+    const { knocked } = this;
+    const { posts } = this.solids;
+    let count = 0;
+    for (let i = 0; i < knocked.length; i++) if (knocked[i] === 1) out[count++] = i;
+    if (posts !== null) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && knocked[posts.prop[slot]!] === 0) out[count++] = posts.prop[slot]!;
+    return count;
+  }
+
+  isTakenAway(i: number): boolean {
+    return (this.repairs[i]! & TAKEN_AWAY) !== 0;
+  }
+
+  /** Whether prop `i` is in somebody's hands or on a hook. */
+  isHeld(i: number): boolean {
+    const row = this.moved.find(i);
+    return (row >= 0 && this.moved.who[row]! < MAX_CARS) || this.host.hooked(i);
+  }
+
+  /** How far (m) prop `i` reaches from its middle while it stands. */
+  reachOf(i: number): number {
+    for (let at = 0; at < this.colliders.length; at++) if (this.colliders[at]!.index === i) return this.colliders[at]!.r;
+    return 0;
+  }
+
   /** Whether prop `i` can stand on its spot: it is in nobody's hands and on no hook, and no car, body or player on foot is there. */
   canStand(i: number): boolean {
-    const row = this.moved.find(i);
-    if ((row >= 0 && this.moved.who[row]! < MAX_CARS) || this.host.hooked(i)) return false;
+    if (this.isHeld(i)) return false;
     return !this.colliders.some((c) => c.index === i && (this.carOn(c) || this.host.someoneAt((x, y, z, lies) => inTheWay(c, x, y, z, lies))));
   }
 

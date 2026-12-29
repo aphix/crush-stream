@@ -112,7 +112,7 @@ function noteOutOfCar(state: CityState, events: ArrayLike<number>, at: number, r
   const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
   const node = partyAt(events, at + 3 * EVENT_TRIPLE, EVENT_KIND.outWay, seconds);
   const how = Math.floor(events[at + 1]! / OUT_HOW_UNIT);
-  if (x < 0 || z < 0 || node < 0 || node >= state.index.nodeCount || how > OUT_HOW.fell || !isResident(state, resident)) return -1;
+  if (x < 0 || z < 0 || node < 0 || node >= state.index.nodeCount || how > OUT_HOW.work || !isResident(state, resident)) return -1;
   const { outOfCars } = state;
   outOfCars.second[resident] = seconds;
   outOfCars.untilTick[resident] = reactionTick;

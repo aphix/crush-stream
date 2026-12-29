@@ -245,7 +245,7 @@ export class SightField {
   }
 
   /** Whether some player could see a thing of `radius` m at (x, z) if he looked that way: the host has no guest's camera, only where he is. */
-  private somePlayerCouldSee(x: number, z: number, radius: number): boolean {
+  somePlayerCouldSee(x: number, z: number, radius: number): boolean {
     this.askAbout(x, z, radius, THING_TOP_M);
     for (let player = 0; player < this.playerCount; player++) if (!this.hiddenFrom(MAX_EYES + player)) return true;
     return false;
