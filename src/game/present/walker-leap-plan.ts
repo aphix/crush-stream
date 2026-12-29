@@ -1,13 +1,13 @@
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
+import { WAIST } from "../ai/openworld-crime/hurdles.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { WALK_STEP } from "./walker-floor.ts";
 import { DIP, HANDS, HANDS_FROM, JUMP, LAND, LEAP, RIDE_MOST, RUNNING, STANDING } from "./walker-leap-moves.ts";
 import { wrapAngle } from "./walker-math.ts";
 import type { Reach } from "./walker-reach.ts";
 
-/** Heights (m) over his feet: what is lower is a step; his waist, the most he vaults; his chest, the most he gets up on with one hand; where his fingers reach with a hop, the most he gets up on at all. */
+/** Heights (m) over his feet: what is lower is a step; his waist (`WAIST`), the most he vaults; his chest, the most he gets up on with one hand; where his fingers reach with a hop, the most he gets up on at all. */
 export const STEP_OVER = 0.35;
-const WAIST = 1.15;
 const CHEST = 1.4;
 const FINGERS = 2.3;
 /** He goes over nothing deeper (m) than this from a stand and at a run (a car's hood), and not where the ground beyond lies more than this under his feet. */
@@ -36,8 +36,8 @@ export const HOP_ON = 2.2;
 const LADEN = 0.6;
 
 /** His torso's centre passes this far (m) over a top with his knees up, and over one he leans on with a hand, low enough for the arm to reach it. */
-const OVER = 0.8;
-const OVER_ON_HAND = 0.56;
+export const OVER = 0.8;
+export const OVER_ON_HAND = 0.56;
 /** His torso with his knees up reaches this far (m) up and down from its centre; under him this much (m) stays free over a top. */
 const TUCKED = 0.55;
 const FREE_UNDER = 0.13;

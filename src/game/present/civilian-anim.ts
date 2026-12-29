@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_SECONDS, type ActivityName, isHop, isSittingOrRising } from "../ai/civilians/civilian-activity.ts";
 import { CAR_DOOR, carDoorOpennessOf, type DoorPoint, HELD_DOORS, type HeldDoor } from "../ai/civilians/civilian-car-door.ts";
 import { ARM, armChannel, CHANNEL, CHANNELS, EXPRESSIVE, LEG, legChannel, LOWER_BODY, MIRROR_CHANNEL, MIRROR_SIGN, sideSign } from "./civilian-anim-channels.ts";
 import { CLIPS, EAR } from "./civilian-anim-clips.ts";
@@ -291,7 +291,7 @@ function fillPersonal(code: number, pose: ActivityPose): void {
     scratch[AMPLITUDE] = RECOIL_AMPLITUDE.calm + (RECOIL_AMPLITUDE.jumpy - RECOIL_AMPLITUDE.calm) * pose.nerve;
     return;
   }
-  const own = isAtCarDoor(code) ? 0 : 1;
+  const own = isAtCarDoor(code) || isHop(code) ? 0 : 1;
   // A clip of a set length keeps its clock for the old too: its owner ends it on time. The beat is everybody's.
   scratch[PACE] = CLIP_BEAT[code]! > 0 ? 1 : 1 + own * PACE_SPREAD * manner[MANNER.brisk]! - (CLIP_SECONDS[code] === 0 ? OLD_PACE * manner[MANNER.old]! : 0);
   // A sleeper's turned as far back as her bed lets her.

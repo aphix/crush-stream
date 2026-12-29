@@ -1,4 +1,4 @@
-import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
+import { ACTIVITY, ACTIVITY_OPEN_ENDED, ACTIVITY_SECONDS, isHop } from "../civilians/civilian-activity.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
 import { CAR_STYLES } from "../../vehicle/car-variants.ts";
 import { carDoorSpot, type DoorSpot } from "../civilians/civilian-car-door.ts";
@@ -74,12 +74,29 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
     else if (mode === SUBJECT_MODE.fighting) writeBlow(law, slot, true, poses, resident);
     else writeArrestActivity(law, slot, suspectActivity(mode), poses, resident);
     standOnStoop(poses, resident, stoops);
+    if (walkers.isOver(walker)) writeHop(law, walker, poses, resident);
   }
+}
+
+/** Walker `walker`, pose `index`, is drawn over what she runs over. */
+function writeHop(law: FootLaw, walker: number, poses: CrowdPoses, index: number): void {
+  poses.yaw[index] = law.walkers.yaw[walker]!;
+  law.walkers.hurdles!.pose(poses, index);
+}
+
+/** A guest's pose `index`, over something in the host's record, is drawn over it as on the host; with nothing there here, running on. */
+function hopHeard(law: FootLaw, poses: CrowdPoses, index: number): void {
+  if (law.walkers.hurdles?.pose(poses, index) !== true) poses.activity[index] = ACTIVITY.none;
 }
 
 /** A guest drew the host's poses over `crowdPoses` and `copPoses` (`OpenWorldShared.poseRows`): the cops and the suspects the law draws stand at the height of the stoop under them as on the host, from the spots the records gave. */
 export function liftHeard(law: FootLaw, crowdPoses: CrowdPoses, copPoses: CrowdPoses, stoops: Stoops | null): void {
   liftHeardCops(law, copPoses, stoops);
+  liftHeardSuspects(law, crowdPoses, stoops);
+  for (let row = 0; row < crowdPoses.count; row++) if (crowdPoses.shown[row] === 1 && isHop(crowdPoses.activity[row]!)) hopHeard(law, crowdPoses, row);
+}
+
+function liftHeardSuspects(law: FootLaw, crowdPoses: CrowdPoses, stoops: Stoops | null): void {
   if (stoops === null) return;
   const { table } = law;
   for (let slot = 0; slot < table.resident.length; slot++) {
@@ -169,7 +186,9 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     if (up > 0) poses.feetY[cop] = up;
     else if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
     else poses.feetY[cop] = 0;
+    poses.floorY[cop] = PATROL_DOOR.floorY;
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
+    if (walkers.isOver(cop)) writeHop(law, cop, poses, cop);
   }
   for (let slot = 0; slot < table.mode.length; slot++) {
     const mode = table.mode[slot]!;
@@ -210,6 +229,8 @@ function holdRungs(law: FootLaw, poses: CrowdPoses, cop: number): void {
 function liftHeardCops(law: FootLaw, poses: CrowdPoses, stoops: Stoops | null): void {
   for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
     if (poses.shown[cop] === 0) continue;
+    poses.floorY[cop] = PATROL_DOOR.floorY;
+    if (isHop(poses.activity[cop]!)) hopHeard(law, poses, cop);
     if (poses.activity[cop] === ACTIVITY.climb) holdRungs(law, poses, cop);
     else if (poses.feetY[cop]! <= HOLD_HEIGHT && stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
   }

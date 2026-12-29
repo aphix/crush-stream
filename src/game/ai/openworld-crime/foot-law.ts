@@ -311,6 +311,7 @@ export class FootLaw {
   /** One grid step. */
   advance(): void {
     this.walkers.snapshot();
+    this.walkers.flyOn(CRIME_STEP_SECONDS);
     this.stepIndex++;
     this.seconds = this.stepIndex * CRIME_STEP_SECONDS;
     if (this.stepIndex % POLL_EVERY_STEPS === 0) this.poll();

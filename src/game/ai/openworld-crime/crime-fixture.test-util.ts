@@ -9,6 +9,7 @@ import { carDoorSpot } from "../civilians/civilian-car-door.ts";
 import type { ArrestCars } from "./arrests.ts";
 import type { MakeHunters } from "./chase-pack.ts";
 import { CrimeScene, type CrimePorts } from "./crime-scene.ts";
+import type { Hurdles } from "./hurdles.ts";
 import { FakeStreet } from "./crime-street.test-util.ts";
 import type { FootArrestPorts, LineOfSight, Nerve, Spot, Walk } from "./offence-source.ts";
 import { blankNerve, CASE_KIND } from "./case-table.ts";
@@ -292,8 +293,8 @@ export type Harness = {
 /** A building standing across the street between these x (m): it blocks every sight line that passes it. */
 export type Wall = { minX: number; maxX: number };
 
-/** `map` and `sight`: another city than the line's (`station` and `wall` are the line's). */
-export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters; map?: OpenWorldMap; sight?: LineOfSight };
+/** `hurdles`: the low things a runner gets over; `map` and `sight`: another city than the line's (`station` and `wall` are the line's). */
+export type HarnessOptions = { seed?: number; withCars?: boolean; authority?: boolean; wall?: Wall; station?: boolean; rides?: ArrestCars; self?: number; hunters?: MakeHunters; map?: OpenWorldMap; sight?: LineOfSight; hurdles?: Hurdles };
 
 /** Sight lines along the line city past `wall`. */
 function sightPast(wall: Wall): LineOfSight {
@@ -401,6 +402,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     cars: street,
     rides: options.rides ?? null,
     obstacles: null,
+    hurdles: options.hurdles ?? null,
     playerBustSeconds: 12,
     lineOfSight: options.sight ?? (options.wall === undefined ? null : sightPast(options.wall)),
   };

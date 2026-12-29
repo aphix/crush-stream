@@ -108,6 +108,16 @@ export function breathOf(fitness: number, seconds: number): number {
   return seconds < BREATH_SECONDS + BREATH_FITNESS * fitness ? 1 : WINDED;
 }
 
+/** A child and the old get over a fence at these shares of the pace they run at, and one as drunk as can be at so much less of hers. */
+const CHILD_HOPS = 0.65;
+const OLD_HOPS = 0.5;
+const DRUNK_HOPS = 0.5;
+
+/** The share of her running pace somebody `age` years old and `drunk` (0 to 1) goes over something low at. */
+export function nimbleOf(age: number, drunk: number): number {
+  return (age < ADULT_AGE ? CHILD_HOPS : age >= OLD_AGE ? OLD_HOPS : 1) * (1 - DRUNK_HOPS * drunk);
+}
+
 /** A runner as drunk as can be falls over in about this share of the seconds she runs: at half that, one run in two does not outlast fifteen seconds. */
 const FALL_PER_SECOND = 0.09;
 

@@ -137,7 +137,7 @@ describe("given something up to his waist before a runner", () => {
     { it: "a car's bonnet", blocks: [across(EDGE, 1.6, 0.95)], hand: true },
   ];
   for (const { it: what, blocks, hand } of things)
-    // mutation: sed -i 's/^const WAIST = 1.15;/const WAIST = 0.4;/' src/game/present/walker-leap-plan.ts
+    // mutation: sed -i 's/^export const WAIST = 1.15;/export const WAIST = 0.4;/' src/game/ai/openworld-crime/hurdles.ts
     it(`when he leaps at ${what}, then he is over it at a run, ${hand ? "a hand on it, " : ""}and runs on beyond`, async () => {
       const c = await onCourse(blocks);
       c.goTo(EDGE - 1.3, RUN_SPEED);

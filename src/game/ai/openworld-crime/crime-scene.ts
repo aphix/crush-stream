@@ -17,6 +17,7 @@ import { fillCopPoses, liftHeard, newCopPoses, overlaySuspects } from "./crime-p
 import { CRIME_HZ, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRID_EPSILON, HEARD_COP_DOWN_LATE_SECONDS, HEARD_FOOT_LATE_SECONDS, HEAT_CARS, HEAT_KNOCKS, HEAT_SECONDS, MAX_STEPS_PER_CALL, PATROL_SLOTS, RED_LIGHT_SIGHT } from "./crime-constants.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { FootLaw } from "./foot-law.ts";
+import type { Hurdles } from "./hurdles.ts";
 import type { CrossingSignals, FootDoes, LawPorts, LineOfSight, OffenceSource, Spot } from "./offence-source.ts";
 import { WILL } from "./suspect-will.ts";
 import { PatrolCars, type PatrolCarPorts } from "./patrol-cars.ts";
@@ -34,6 +35,8 @@ export interface CrimePorts extends LawPorts {
   rides: ArrestCars | null;
   /** The course's solids the patrol cars bend round; null: they drive straight at their aim. */
   obstacles: Obstacles | null;
+  /** The course's low things a runner and the cops after her get over; absent: they run through them. */
+  hurdles?: Hurdles | null;
   /** Seconds a human is held slow beside a patrol car before the bust (Survival's hold). */
   playerBustSeconds: number;
   /** The sight lines between people past the course's buildings; null: open ground, every line clear. */
@@ -101,6 +104,7 @@ export class CrimeScene {
     this.sparedAt = new Float64Array(source.residentCount).fill(-1);
     this.sparedDue = new Float64Array(source.residentCount).fill(-1);
     this.law = new FootLaw(map, source, ports, { opened: (caseIndex, x, z) => this.patrol?.dispatchToScene(caseIndex, x, z, this.law.seconds), closed: (caseIndex) => this.patrol?.finishCase(caseIndex, this.law.seconds), cars: () => this.patrol, rides: () => this.patrol ?? ports.rides, copBeaten: (cop, dirX, dirZ) => this.beatCop(cop, dirX, dirZ), droveOff: (caseIndex, resident, carIndex, alone) => this.chases.takeToCar(caseIndex, resident, carIndex, alone, this.law.seconds) }, seed, { lineOfSight: ports.lineOfSight, signals: ports.signals, otherCopsSee: (x, z, range) => this.patrol?.sees(x, z, range, ports.lineOfSight) ?? false }, ports.playerBustSeconds);
+    this.law.walkers.hurdles = ports.hurdles ?? null;
     this.patrol = ports.cars === null ? null : new PatrolCars(ports.cars, { arrived: (caseIndex, x, z) => this.law.carCopArrived(caseIndex, x, z), busted: (resident, carIndex, seconds) => this.bustDriver(resident, carIndex, seconds), delivered: (slot) => this.law.carDelivered(slot), crashed: (slot, copHurt, seconds) => this.law.arrests.crashed(slot, copHurt, seconds), hunt: (slot, self, cars, dt) => this.pack!.drive(slot, self, cars, dt), yields: (resident) => !this.chases.runsByCar(resident) && this.law.driverYields(resident) }, ports.obstacles, ports.playerBustSeconds, seed);
     this.pack = this.patrol === null || ports.cars === null || ports.hunters === null ? null : new ChasePack(this.patrol, ports.hunters, ports.cars);
     this.chases = new Chases(this.law, this.patrol, this.pack, ports, ports.lineOfSight);
