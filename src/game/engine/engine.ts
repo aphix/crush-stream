@@ -232,8 +232,8 @@ const _bp = new THREE.Vector3();
 /** The live cars' groups and the nearest hit for a bullet's car pick (`pickCar`): refilled each shot, so a shot allocates nothing of its own. */
 const _carGroups: THREE.Object3D[] = [];
 const _carHit = new RayNearest();
-/** The radio's work lamp: how far (m) it lights and how bright, enough to make out who sits under it; tuned from shots. */
-const WORK_LAMP = { reach: 5, intensity: 4.5 } as const;
+/** The radio's work lamp: how far (m) it lights and how bright, enough to make out who sits 4 m off in a night's rain; tuned from shots. */
+const WORK_LAMP = { reach: 10, intensity: 7 } as const;
 /** No cars: the showcase's set outside its scene. */
 const NO_CARS: readonly DeformableCar[] = [];
 const NO_SOLIDS: readonly Occluder[] = [];
