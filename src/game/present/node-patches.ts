@@ -8,6 +8,7 @@ import { provideGroundNodes } from "./ground-nodes.ts";
 import { providePointQuads } from "./point-quad-nodes.ts";
 import { provideRainNodes } from "./rain-nodes.ts";
 import { provideSkyNodes } from "./sky-nodes.ts";
+import { provideSmokeNodes } from "./smoke-nodes.ts";
 import { provideSnowLampNodes } from "./snow-lamp-nodes.ts";
 import { provideUltraNodes } from "./ultra/ultra-nodes.ts";
 
@@ -24,5 +25,6 @@ export function provideNodePatches(): void {
   provideUltraNodes();
   provideRainNodes();
   provideSnowLampNodes();
+  provideSmokeNodes();
   providePointQuads();
 }

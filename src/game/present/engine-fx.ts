@@ -7,6 +7,7 @@ import { uploadRange } from "../vehicle/buffer-store.ts";
 import { landOn } from "../vehicle/loose-step.ts";
 import { disposeQuads, pointAttribute, type PointQuads, type PointSet, showQuads, standPoints } from "../vehicle/point-quads.ts";
 import { activeGround } from "../world/ground.ts";
+import { fadeNearEye } from "./smoke-fade.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
 import { MAT } from "../kernel/material-ids.ts";
 
@@ -590,7 +591,7 @@ export class TireSmokeSystem {
       side: THREE.DoubleSide,
       forceSinglePass: true,
     });
-    this.mesh = new THREE.InstancedMesh(geo, mat, n);
+    this.mesh = new THREE.InstancedMesh(geo, fadeNearEye(mat), n);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.matrices = float32Of(this.mesh.instanceMatrix);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
