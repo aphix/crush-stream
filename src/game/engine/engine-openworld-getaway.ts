@@ -17,7 +17,7 @@ type GetawayWorld = {
 /** The cars suspects get away in: the traffic's, and whoever sits in one comes out of it as for a player who takes it. */
 export function getawayPorts(world: GetawayWorld): GetawayPorts {
   return {
-    findCar: (resident, x, z, bold, isClear, except) => world.traffic()?.carToTake(resident, x, z, bold, isClear, except) ?? -1,
+    findCar: (resident, x, z, bold, isClear) => world.traffic()?.carToTake(resident, x, z, bold, isClear) ?? -1,
     holdCar: (car, out) => {
       const traffic = world.traffic();
       if (traffic === null || !traffic.canTake(car, true)) return false;
