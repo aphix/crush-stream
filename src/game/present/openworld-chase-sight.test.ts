@@ -139,7 +139,8 @@ describe("given the open world's course, its crossings painted on the road", () 
       for (const node of room.standRoom ?? []) spots.push([room.aisle![node * AISLE_STRIDE]!, room.aisle![node * AISLE_STRIDE + 1]!]);
       const plan = planInterior(room);
       const { shots, behind, nearest } = shotsOf(spots, plan.floors[plan.room]!, wallsOf(room));
-      expect(shots, `${room.name}: control: shots`).toBeGreaterThan(200);
+      // The card room and the shelter have seats and spots alone, no floor to stand about on.
+      expect(shots, `${room.name}: control: shots`).toBeGreaterThan((room.standRoom?.length ?? 0) > 0 ? 300 : 60);
       expect(behind, `${room.name}: shots through a wall`).toBe(0);
       expect(nearest, `${room.name}: metres from the nearest eye to its subject`).toBeGreaterThan(1);
     }

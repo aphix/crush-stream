@@ -171,10 +171,10 @@ function stepIn(state: CityState, resident: number, anchor: number, distance: nu
   return true;
 }
 
-/** Where `resident` is out of doors at `place` at `tick`, into `drawn`: on her spot of a place in the open, else at its door, as for one who has gone from there. */
+/** Where `resident` is out of doors at `place` at `tick`, into `drawn`: on her spot in the open or her stoop, else at its door, as for one who has gone from there. */
 function standsAt(state: CityState, resident: number, place: number, tick: number): void {
   const isThere = isDwelling(state, resident, tick) && intAt(state, resident, RESIDENT_INT.place) === place;
-  if (isThere && state.map.places[place]!.openAir !== undefined && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
+  if (isThere && isOutOfDoors(state, resident) && drawnAt(state, resident, tick / DECISION_HZ, drawn)) return;
   drawn.x = state.index.placeX[place]!;
   drawn.z = state.index.placeZ[place]!;
 }

@@ -61,6 +61,7 @@ function fightsWithABystander(count: number, { map, door, seat, elsewhere }: Sce
 
 describe("given two hundred fights at a house, each in front of somebody who sits out at the next one", () => {
   // mutation: sed -i 's/^const PART_METRES = 4;/const PART_METRES = 40;/' src/game/ai/civilians/society-reactions.ts
+  // mutation: sed -i 's/^  if (isThere \&\& isOutOfDoors(state, resident) \&\& drawnAt(/  if (isThere \&\& false \&\& drawnAt(/' src/game/ai/civilians/society-reactions.ts
   it("when it begins, then nobody comes over to part the two, through both front steps, though some join in", () => {
     const map = buildOpenWorldMap(layOutLots());
     const houses = map.places.flatMap((place, at) => (place.kind === PLACE_KIND.home && place.host === undefined && place.doorNode >= 0 ? [at] : []));
