@@ -635,12 +635,15 @@ export function aheadPoints(s: Sight, tx: number, ty: number, tz: number, vx: nu
  * `start` (or `begin`), then `run` with a budget of samples until it answers. A line is never cut short, and a call goes
  * past its budget only by the first line it runs (at most `LINE_SAMPLES`). No allocation.
  */
-/** Floats a lump of leaves takes in `Sight.leaves`, how far (m) its leaves hang out of it, and how far (m) before a still eye there may be none. */
+/**
+ * Floats a lump of leaves takes in `Sight.leaves`, the share of a lump's radii within which its leaves cover a lens, and how far (m) before a still eye that is asked too. Read off a crash's shots at a
+ * street tree: from 0.68 of the radii out the leaves only fringe the picture, at 0.19 they are all of it; refusing the fringe too left the crash cam the low far spots only.
+ */
 const LEAF_FLOATS = 5;
-const LEAF_OVERHANG = 0.6;
-const LEAVES_BEFORE = 4;
+const LEAF_CORE = 0.6;
+const LEAVES_BEFORE = 1;
 
-/** Whether an eye at `eye` looking at `target` has leaves round it or within `LEAVES_BEFORE` m of its lens. */
+/** Whether an eye at `eye` looking at `target` stands deep in leaves, or has them so `LEAVES_BEFORE` m before its lens. */
 function inLeaves(s: Sight, eye: Vec3, target: Vec3): boolean {
   const { leaves } = s;
   if (leaves === undefined) return false;
@@ -649,8 +652,8 @@ function inLeaves(s: Sight, eye: Vec3, target: Vec3): boolean {
   const dz = target.z - eye.z;
   const far = hypot3(dx, dy, dz) || 1;
   for (let at = 0; at < leaves.length; at += LEAF_FLOATS) {
-    const across = leaves[at + 3]! + LEAF_OVERHANG;
-    const up = leaves[at + 4]! + LEAF_OVERHANG;
+    const across = leaves[at + 3]! * LEAF_CORE;
+    const up = leaves[at + 4]! * LEAF_CORE;
     const x = eye.x - leaves[at]!;
     const z = eye.z - leaves[at + 2]!;
     if (Math.abs(x) > across + LEAVES_BEFORE || Math.abs(z) > across + LEAVES_BEFORE) continue;
