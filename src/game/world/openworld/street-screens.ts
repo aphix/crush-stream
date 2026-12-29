@@ -4,6 +4,8 @@ import type { Placed } from "../placements.ts";
 
 /** Whoever walks along a screen keeps her middle this far (m) off it: about half her width. */
 const KEEP = 0.2;
+/** A screen whose middle is farther off (m, along x) is out of reach: past the longest half (2.12 m) and any push of a neighbor's. */
+const REACH = 5;
 /** Floats a screen: its middle, the way its face looks (cosine and sine of its yaw), half its thickness and half its length (m). */
 const SCREEN = { x: 0, z: 1, cos: 2, sin: 3, halfThick: 4, halfLong: 5, FLOATS: 6 } as const;
 
@@ -34,6 +36,7 @@ export function screensOf(props: readonly Pick<Placed, "prefab" | "x" | "z" | "y
 export function keepOffScreens(screens: Float64Array, xs: Float32Array, zs: Float32Array, at: number, ownX: Float32Array, ownZ: Float32Array): void {
   for (let row = 0; row < screens.length; row += SCREEN.FLOATS) {
     const dx = xs[at]! - screens[row + SCREEN.x]!;
+    if (dx > REACH || dx < -REACH) continue;
     const dz = zs[at]! - screens[row + SCREEN.z]!;
     const cos = screens[row + SCREEN.cos]!;
     const sin = screens[row + SCREEN.sin]!;
