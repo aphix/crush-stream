@@ -9,7 +9,7 @@ import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_POR
 
 /**
  * The WebGPU graphs of the skid-mark map (`engine-marks.ts`): the ground's darkening by the map, and the stamp, fade and wipe draws that fill it.
- * The map is a render target; WebGPU samples one with its rows flipped, so a stamp written at clip y = 2v - 1 is read back at uv v.
+ * The map is a render target: here its first row is at clip y 1 and is read at uv v 0, so what is read at v is written at clip y 1 - 2v, the other way up from WebGL's.
  */
 
 /** What the marks do to the colour (`applyMarkMap`): rubber's black and its share, the rut's darkening, the torn turf's colour and share. */
@@ -81,7 +81,8 @@ function stampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   const inside = varying(positionGeometry.xy.sub(rect.xy).mul(rect.zw));
   const period = floor(rect.xy.mul(rect.zw)).add(vec2(float(instanceIndex.bitAnd(1)), float(instanceIndex.shiftRight(1))));
   const material = withDrawState(new NodeMaterial(), source);
-  material.vertexNode = vec4(positionGeometry.xy.mul(rect.zw).sub(period).mul(2).sub(1), 0, 1);
+  const clip = positionGeometry.xy.mul(rect.zw).sub(period).mul(2).sub(1);
+  material.vertexNode = vec4(clip.x, clip.y.negate(), 0, 1);
   material.fragmentNode = Fn(() => {
     If(inside.x.lessThan(0).or(inside.y.lessThan(0)).or(inside.x.greaterThanEqual(1)).or(inside.y.greaterThanEqual(1)), () => {
       Discard();
