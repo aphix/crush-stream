@@ -441,6 +441,11 @@ export abstract class RagdollPool {
     return slot >= 0 && this.torso(slot, p, null);
   }
 
+  /** Whether `isThere` says so of the torso (m) of a dummy that is out; `lies`: no walker holds him up. */
+  someoneAt(isThere: (x: number, y: number, z: number, lies: boolean) => boolean): boolean {
+    return this.dolls.some((d) => d.live && isThere(d.cur[0]!, d.cur[1]!, d.cur[2]!, !d.driven));
+  }
+
   /** The slot of the driver a crash threw out of car `car`, who lies there for `life` more seconds (none given: for as long as he would); -1 when none is about. */
   thrownSlot(car: number, life?: number): number {
     for (let s = 0; s < this.dolls.length; s++) {
@@ -644,9 +649,10 @@ export abstract class RagdollPool {
     return slot;
   }
 
-  /** Nothing was out: the stepping starts afresh (no leftover from an earlier throw shifts the first step) and the proxies jump to the cars. */
+  /** Nothing was out: the stepping starts afresh (no leftover from an earlier throw shifts the first step), the proxies jump to the cars, and what stands again is solid: nobody is in its way. */
   protected wake(): void {
     if (this.live > 0 || this.props.count > 0) return;
+    this.props.harden(this.dolls, Infinity);
     this.acc = this.tick = 0;
     this.proxies.teleport = true;
   }

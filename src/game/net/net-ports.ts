@@ -8,6 +8,7 @@ import type { BodyFrame, FootRecord } from "./body-codec.ts";
 import type { VehicleClassId } from "../vehicle/vehicle-classes.ts";
 import type { DerbyNetState, GameKind, LobbyGate, Writer } from "./codec.ts";
 import type { CourseKey } from "./course-key.ts";
+import type { Repairs } from "./props-link.ts";
 import type { MovedProps } from "./moved-props.ts";
 import type { Reel } from "../match/highlights.ts";
 import type { NetPeer } from "./transport.ts";
@@ -37,10 +38,10 @@ export interface NetRace {
   advanceClock(dt: number): void;
   /** Moves when a prop of the course is knocked, leans or stands up again, or a bin is carried, let go of or comes to rest. */
   readonly propsSerial: number;
-  /** Host: which props are off their spots, which posts lean (`writeCourseKey`) and where the bins are (`MovedProps.write`), into `w`. */
+  /** Host: which props are off their spots, which posts lean (`writeCourseKey`), where the bins are (`MovedProps.write`) and what was mended or taken away (`writeRepairs`), into `w`. */
   writeProps(w: Writer): void;
-  /** Client: the course's props go where the host's are, a newly knocked one flying from the car that met it. False, and nothing done, when one off its spot here stands there: clear the scene, then ask again. `fresh`: what is news here has only now happened there. */
-  hearProps(key: CourseKey, moved: MovedProps, fresh: boolean): boolean;
+  /** Client: the course's props go where the host's are, one by one: a newly knocked one flies from the car that met it, one that stands there again stands up here. `fresh`: what is news here has only now happened there. */
+  hearProps(key: CourseKey, moved: MovedProps, fresh: boolean, repairs: Repairs): void;
   showLobby(trackId: string): void;
   seatLobby(self: number): void;
   command(cmd: RaceCommand): void;
@@ -134,7 +135,7 @@ export interface NetGame {
   startDerby(field: number): void;
   /** Host, lobby: car `i` put back at a Havana spawn, repaired and upright (a new peer's car included); in the open world a seated peer's on the road nearest to him. */
   resetLobbyCar(i: number): void;
-  /** Host, lobby: the whole scene reset (props, debris, every car back at its spawn, repaired); in the open world the players' cars only, each near where it is. */
+  /** Host, lobby: the whole scene reset (props, debris, every car back at its spawn, repaired); in the open world the players' cars, each near where it is, and every prop whose spot is clear. */
   resetLobbyScene(): void;
   /** Client: car `i` vaporizes (the local smoke burst) or comes back, as the host's flag says (fleet disc edge). */
   setVaporized(i: number, on: boolean): void;

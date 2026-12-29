@@ -120,4 +120,36 @@ describe("given the open world's course drawn with its traffic signals", () => {
       expect(moves(before, drawn(), post).length, `${kind} standing again: pieces out of place`).toBe(0);
     }
   });
+
+  // mutation: sed -i 's/^    for (let k = 0; k < this.followers.length; k++) this.followers\[k\]!(index, nothing, true);/    void 0;/' src/game/present/prop-tumble.ts
+  it("when they lie broken, are taken away and stand up one by one, then each is nowhere, swings up and ends as it stood, its head, names and light with it, and those not yet mended are not drawn there", () => {
+    const lying = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+    const posts = firstPosts();
+    const before = drawn();
+    for (const { index } of posts) {
+      const { x, y, z } = placed[index]!;
+      art.props.place(index, new THREE.Vector3(x + 3, y + 0.1, z), lying);
+      art.props.hide(index);
+    }
+    /** How many scales in `kind`'s meshes, the lamps' dark heads left out, are nothing. */
+    const nowhere = (kind: string): number => drawn().filter((now) => now.kind === kind && now.stride === 16 && before.some(({ mesh }) => mesh === now.mesh)).reduce((sum, { at }) => sum + at.filter((scale, n) => n % 16 === 5 && scale === 0).length, 0);
+    for (const { kind, index } of posts) {
+      expect(nowhere(kind), `${kind} taken away: pieces drawn as nothing`).toBeGreaterThan(kind === SIGNAL ? ON_SIGNAL - 1 : 0);
+      art.props.standUp(index, true);
+      expect(moves(before, drawn(), placed[index]!).some((move) => move.kind === kind), `${kind} on its way up`).toBe(true);
+      for (let f = 0; f < 1.5 * FRAME_HZ; f++) art.props.frame(1 / FRAME_HZ);
+      expect(art.props["sways"].size, `${kind}: still moving`).toBe(0);
+      expect(moves(before, drawn(), placed[index]!).filter((move) => move.kind === kind).length, `${kind}: pieces out of place`).toBe(0);
+    }
+  });
+
+  // mutation: sed -i 's/^    if (dead === undefined) return;/    return;/' src/game/present/prop-tumble.ts
+  it("when two lamps are broken and one is mended, then its dark head is gone and the other's is there", () => {
+    const [lamp, other] = [...placed.entries()].filter(([, p]) => p.prefab === PREFAB.acornLamp).map(([index]) => index).filter((index, _, all) => art.props["cell"][index] === art.props["cell"][all[0]!]);
+    for (const index of [lamp!, other!]) art.props.place(index, new THREE.Vector3(placed[index]!.x, 0.1, placed[index]!.z), new THREE.Quaternion());
+    const dead = art.props["deadHeads"].get(art.props["cell"][lamp!]!)!;
+    art.props.standUp(lamp!, false);
+    expect([lamp!, other!].map((index) => dead.instanceMatrix.array[art.props["slot"][index]! * 16 + 5]), "how tall each dark head is drawn").toEqual([0, 1]);
+    art.props.reset();
+  });
 });

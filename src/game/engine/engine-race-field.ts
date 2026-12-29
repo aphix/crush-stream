@@ -13,6 +13,7 @@ import { postOf, SIGNAL_POST_STYLE } from "../world/posts.ts";
 import { type CourseKey, LEAN_ROW, MAX_LEANS, writeCourseKey } from "../net/course-key.ts";
 import type { Writer } from "../net/codec.ts";
 import { MovedProps } from "../net/moved-props.ts";
+import { type Repairs, TAKEN_AWAY, writeRepairs } from "../net/props-link.ts";
 import { armSolids, Surface } from "../world/surfaces.ts";
 import { wallColliders } from "../world/track-sections.ts";
 import { RaceBrain } from "../ai/race-ai.ts";
@@ -32,6 +33,7 @@ import type { ViewDistance } from "../present/player-quality.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
 import { raceSight, sightLine, sightPosts, type Sight } from "../present/spectate-cam.ts";
+import { inTheWay } from "../present/ragdoll-props.ts";
 import { parseTrack, type TrackJson } from "../world/track-schema.ts";
 import { SCENERY_ARM, type SceneryArm } from "../world/constants.ts";
 import { Track, blankPoint, blankProjection, pointOn } from "../world/track.ts";
@@ -46,7 +48,7 @@ import type { CourseMenu } from "../net/net-ports.ts";
 import type { HighlightClip } from "../match/highlights.ts";
 import type { FreeDrivers } from "../ai/openworld-traffic/openworld-traffic.ts";
 import { type RoadSpot, roadSpotNear, solidNear } from "../world/road-spot.ts";
-import { punchGap } from "../ai/civilians/civilian-contact.ts";
+import { carGap, punchGap } from "../ai/civilians/civilian-contact.ts";
 import type { LookRay } from "../ai/civilians/civilian-look.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { MAT, type MaterialId } from "../kernel/material-ids.ts";
@@ -94,6 +96,14 @@ interface RaceHost {
   heard(car: number, impulse: number, x: number, z: number, index: number, knocked: boolean): void;
   /** Knockable prop or broken post `index` knocked off its spot by car `car` at (vx, vy, vz) m/s, a post hit `at` m over its foot: drawn flying and tumbling (cosmetic; headless: nothing). */
   knockProp(index: number, car: number, vx: number, vy: number, vz: number, at?: number): void;
+  /** Prop `index` stands on its spot again, drawn swinging up there (`swing`) or at once (headless: nothing). */
+  mendProp(index: number, swing: boolean): void;
+  /** Prop `index`, off its spot, is drawn no more and in nobody's reach (headless: nothing). */
+  takePropAway(index: number): void;
+  /** Whether `isThere` says so of the torso (m) of a body or a player on foot (headless: nobody); `lies`: he is not on his feet. */
+  someoneAt(isThere: (x: number, y: number, z: number, lies: boolean) => boolean): boolean;
+  /** Whether prop `index` is on a hook's cable, or the first end somebody holds. */
+  hooked(index: number): boolean;
   /** The course's art (null headless: rules, AI, contacts and physics run without it), and the dummies' world dressed under the same bench scenery `arm`. */
   buildArt(track: Track, placed: readonly Placed[], drawn: readonly Placed[], arm: SceneryArm): TrackArt | null;
   /** The course's art has left the scene: dispose it (WebGPU: once no compile in flight still holds its batches; headless: nothing built it). */
@@ -167,6 +177,11 @@ const _c = new THREE.Vector3();
 const _roadPt = blankPoint();
 
 const NONE_MOVED = new MovedProps();
+const NO_REPAIRS: Repairs = new Map();
+/** A prop needs this much room (m) from a car's body to stand up, read this often (m) along its longer side; no car is taller (m) than this. */
+const CAR_CLEAR = 0.15;
+const CAR_READ = 0.4;
+const CAR_TALL = 2.5;
 /** A guest's prop flies from the nearest car drawn within this far (m) of it, a post as hit this high (m) over its foot. */
 const KNOCKER_NEAR = 5;
 const BUMPER_UP = 0.5;
@@ -354,6 +369,8 @@ export abstract class RaceField {
   protected walls: PropCollider[] = [];
   protected solids: Surface = solidsOf([], []);
   protected knocked = new Uint8Array(0);
+  /** Per prop, how often it stood up again and whether it is taken away (`Repairs`): a guest who missed a mend tells by it that the prop fell a second time. */
+  private repairs = new Uint8Array(0);
   protected session: RaceSession | null = null;
   /** NPC world traffic (courses with `traffic`); its cars follow the racers in car index order. */
   protected traffic: TrafficBrain | null = null;
@@ -654,9 +671,79 @@ export abstract class RaceField {
 
   /** Every knocked prop back on its spot for the rules (a race start, each highlight clip; the drawn ones go back with the scene's `clear`). */
   resetProps(): void {
+    for (let i = 0; i < this.knocked.length; i++) if (this.knocked[i] === 1) this.countMend(i);
     this.knocked.fill(0);
     this.solids.standPosts();
     this.propsMoved();
+  }
+
+  private countMend(i: number): void {
+    this.repairs[i] = (this.repairs[i]! + 2) & ~TAKEN_AWAY;
+  }
+
+  /** Prop `i`, off its spot or leaning, stands there whole again, the same on host and guest; `swing`: drawn swinging up. A host asks `canStand` first. */
+  mend(i: number, swing = true): void {
+    const { solids } = this;
+    const slot = solids.posts?.slotOf(i) ?? -1;
+    if (this.knocked[i] === 1) this.countMend(i);
+    else if (slot < 0 || !solids.posts!.leans(slot)) return;
+    this.knocked[i] = 0;
+    if (slot >= 0) {
+      solids.posts!.leanTo(slot, 0, 0, 0);
+      solids.fellPost(slot, true);
+      if (solids.rasterShort) solids.rasterBuilt = false;
+    }
+    this.dropRow(i);
+    this.host.mendProp(i, swing);
+    this.hydrants?.mend(i);
+    this.propsMoved();
+  }
+
+  /** Prop `i`, off its spot, in nobody's hands and on no hook, is taken away: down, drawn no more and in nobody's reach until `mend`. */
+  takeAway(i: number): void {
+    this.repairs[i] = this.repairs[i]! | TAKEN_AWAY;
+    // Its row would have the bin brought back to where it lay.
+    this.dropRow(i);
+    this.host.takePropAway(i);
+    this.propsSerial++;
+  }
+
+  private dropRow(i: number): void {
+    const row = this.moved.find(i);
+    if (row >= 0) this.moved.remove(row);
+  }
+
+  /** Whether prop `i` can stand on its spot: it is in nobody's hands and on no hook, and no car, body or player on foot is there. */
+  canStand(i: number): boolean {
+    const row = this.moved.find(i);
+    if ((row >= 0 && this.moved.who[row]! < MAX_CARS) || this.host.hooked(i)) return false;
+    return !this.colliders.some((c) => c.index === i && (this.carOn(c) || this.host.someoneAt((x, y, z, lies) => inTheWay(c, x, y, z, lies))));
+  }
+
+  private carOn(c: PropCollider): boolean {
+    const isWide = c.hx >= c.hz;
+    const long = Math.max(c.hx, c.hz);
+    const alongX = isWide ? detCos(c.yaw) : detSin(c.yaw);
+    const alongZ = isWide ? -detSin(c.yaw) : detCos(c.yaw);
+    const reads = Math.ceil(long / CAR_READ);
+    for (const car of this.host.live()) {
+      const { y } = car.group.position;
+      if (car.stored || car.vaporized || y > c.top || y + CAR_TALL < c.base) continue;
+      for (let read = -reads; read <= reads; read++) {
+        const out = (long * read) / reads;
+        if (carGap(car, c.x + alongX * out, c.z + alongZ * out) < Math.min(c.hx, c.hz) + CAR_CLEAR) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Every prop that is off its spot, taken away or leaning stands up again, but those that cannot now (`canStand`). */
+  mendAll(): void {
+    const { posts } = this.solids;
+    for (let i = 0; i < this.knocked.length; i++) {
+      const slot = posts?.slotOf(i) ?? -1;
+      if ((this.knocked[i] === 1 || (slot >= 0 && posts!.leans(slot))) && this.canStand(i)) this.mend(i);
+    }
   }
 
   /** `told` hears of every post of the course that is broken (its number among the props) or stands again. */
@@ -716,26 +803,43 @@ export abstract class RaceField {
   writeProps(w: Writer): void {
     writeCourseKey(w, this.knocked, this.solids.posts);
     this.moved.write(w);
+    writeRepairs(w, this.knocked, this.repairs);
   }
 
   /** `NetRace.hearProps`. */
-  hearProps({ knocked, leans }: CourseKey, moved = NONE_MOVED, fresh = false): boolean {
+  hearProps({ knocked, leans }: CourseKey, moved = NONE_MOVED, fresh = false, repairs = NO_REPAIRS): void {
     const n = this.knocked.length;
     // Another build's course: nothing of it fits here.
-    if (knocked.length !== (n + 7) >> 3) return true;
-    for (let i = 0; i < n; i++) if (this.knocked[i] === 1 && !holds(knocked, i)) return false;
+    if (knocked.length !== (n + 7) >> 3) return;
     const { posts } = this.solids;
-    // A full list leaves leaning posts out: one missing from it says nothing.
-    if (posts !== null && leans.length < MAX_LEANS * LEAN_ROW) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) return false;
-    for (let i = 0; i < n; i++) if (holds(knocked, i) && this.knocked[i] === 0 && (PREFABS[this.placed[i]!.prefab].body === "knock" || (posts?.slotOf(i) ?? -1) >= 0)) {
-      // One the table has is put where it says: no car sent it.
-      if (moved.find(i) >= 0) this.fell(i);
-      else this.flyFrom(i);
-      if (fresh) this.hydrants?.burst(i);
+    for (let i = 0; i < n; i++) {
+      const here = this.repairs[i]!;
+      const there = repairs.get(i) ?? 0;
+      const isDown = holds(knocked, i);
+      // Down on both, yet it stood there in between: from its spot it falls again.
+      const stood = here !== there && (here | TAKEN_AWAY) !== there;
+      if (this.knocked[i] === 1 && (!isDown || stood)) this.mend(i, fresh && !isDown);
+      if (isDown) this.hearDown(i, there, fresh, moved);
     }
+    // A full list leaves leaning posts out: one missing from it says nothing.
+    if (posts !== null && leans.length < MAX_LEANS * LEAN_ROW) for (let slot = 0; slot < posts.count; slot++) if (posts.leans(slot) && !holds(knocked, posts.prop[slot]!) && !named(leans, posts.prop[slot]!)) this.mend(posts.prop[slot]!, fresh);
     this.leanTo(leans, false);
     this.moved.copy(moved);
-    return true;
+  }
+
+  /** Client: prop `i` is off its spot on the host, `word` its `Repairs` there. */
+  private hearDown(i: number, word: number, fresh: boolean, moved: MovedProps): void {
+    if (PREFABS[this.placed[i]!.prefab].body !== "knock" && (this.solids.posts?.slotOf(i) ?? -1) < 0) return;
+    const isAway = (word & TAKEN_AWAY) !== 0;
+    if (this.knocked[i] === 0) {
+      // One the table has is put where it says, and one taken away is nowhere: no car sent it.
+      if (isAway || moved.find(i) >= 0) this.fell(i);
+      else this.flyFrom(i);
+      if (fresh && !isAway) this.hydrants?.burst(i);
+    }
+    if (word === this.repairs[i]) return;
+    this.repairs[i] = word;
+    if (isAway) this.takeAway(i);
   }
 
   /** Client: prop `i` was knocked on the host: it flies as the nearest car drawn here would send it, or topples where it stood when none is near (a guest who joined after). */
@@ -960,6 +1064,7 @@ export abstract class RaceField {
     this.solids = solidsOf(this.walls, this.colliders);
     armSolids(this.solids);
     this.knocked = new Uint8Array(this.placed.length);
+    this.repairs = new Uint8Array(this.placed.length);
     this.propsMoved();
     // The race's own sky and fog stand before its art lights the scene (`WorldStage.look` recolours them, so they must not be the sandbox's, kept whole for `exit`); the time of day recolours them after.
     const env = tr.json.environment;

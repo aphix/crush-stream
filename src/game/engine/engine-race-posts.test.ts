@@ -65,19 +65,29 @@ describe("given the oval in play and one of its lamp posts", () => {
 });
 
 describe("given a guest's oval whose lamp post is off its spot or leans", () => {
-  it("when the host's props are heard with that post standing upright, then he answers that his scene must be cleared first and changes nothing; with it as it is here, that all is done", () => {
+  // mutation: sed -i 's/^    else if (slot < 0 || !solids.posts!.leans(slot)) return;/    else return;/' src/game/engine/engine-race-field.ts
+  it("when the host's props are heard with that post standing upright, then it alone stands upright here, solid, and the other that is down there is left", () => {
     const w = makeWorld();
     w.race.showLobby("oval");
     const lamp = loneLamp(w);
-    const upright = { knocked: new Uint8Array(bitOf(w, 0).length), leans: new Float32Array(0) };
-    const leaning = { ...upright, leans: Float32Array.of(lamp.index, 0.25, 0, 0.25) };
-    const broken = { ...upright, knocked: bitOf(w, lamp.index) };
-    expect(w.race.hearProps(leaning), "a lean heard").toBe(true);
-    expect(w.race.hearProps(upright), "it leans here, not there").toBe(false);
-    expect(w.race.hearProps(broken), "broken since").toBe(true);
-    expect(w.race.hearProps(upright), "it is broken here, standing there").toBe(false);
-    expect(w.race.propKnocked(lamp.index), "nothing changed").toBe(true);
-    expect(w.race.hearProps(broken), "as it is here").toBe(true);
+    const posts = w.race["solids"].posts!;
+    const slot = posts.slotOf(lamp.index);
+    const other = posts.prop[slot === 0 ? 1 : 0]!;
+    const mended: string[] = [];
+    w.onMend = (index, swing) => void mended.push(`${index} ${swing}`);
+    const upright = { knocked: bitOf(w, other), leans: new Float32Array(0) };
+    const broken = { ...upright, knocked: bitOf(w, other).map((bits, at) => bits | bitOf(w, lamp.index)[at]!) };
+    w.race.hearProps({ ...upright, leans: Float32Array.of(lamp.index, 0.25, 0, 0.25) });
+    expect(posts.leans(slot), "a lean heard").toBe(true);
+    w.race.hearProps(upright, undefined, true);
+    expect(posts.leans(slot), "it leans there no more").toBe(false);
+    w.race.hearProps(broken);
+    expect(w.race.courseObstacles()!.blocked(lamp.x, lamp.z), "in the way, broken").toBe(false);
+    w.race.hearProps(broken);
+    w.race.hearProps(upright);
+    expect(w.race.courseObstacles()!.blocked(lamp.x, lamp.z), "in the way, standing again").toBe(true);
+    expect([w.race.propKnocked(lamp.index), w.race.propKnocked(other)], "off their spots: the lamp, the other").toEqual([false, true]);
+    expect(mended.join(), "stood up, and whether it swung").toBe(`${lamp.index} true,${lamp.index} false`);
   });
 });
 
@@ -93,7 +103,7 @@ describe("given a guest's open world and a host's message that two bins are off 
     knocked[struck! >> 3]! |= 1 << (struck! & 7);
     const moved = new MovedProps();
     moved.who[moved.add(held!)] = 2;
-    expect(w.race.hearProps({ knocked, leans: new Float32Array(0) }, moved), "heard with nothing to clear").toBe(true);
+    w.race.hearProps({ knocked, leans: new Float32Array(0) }, moved);
     return { w, held: held!, struck: struck!, flown };
   }
 
@@ -118,7 +128,7 @@ describe("given a guest's open world and a host's message that two bins are off 
 });
 
 describe("given a guest's open world with more posts leaning than a message holds", () => {
-  it("when the host's props are heard, their list full and some that lean here not on it, then nothing asks for his scene to be cleared and each leans on", () => {
+  it("when the host's props are heard, their list full and some that lean here not on it, then none stands up and each leans on", () => {
     const w = makeWorld();
     w.race.showLobby(OPENWORLD_ID);
     const posts = w.race["solids"].posts!;
@@ -129,7 +139,7 @@ describe("given a guest's open world with more posts leaning than a message hold
     w.race.writeProps(wire);
     const key = readCourseKey(new Reader().reset(wire.done()));
     expect(key.leans.length / LEAN_ROW, "control: posts in the message").toBe(MAX_LEANS);
-    expect(w.race.hearProps(key), "heard with nothing to clear").toBe(true);
+    w.race.hearProps(key);
     expect(Array.from({ length: posts.count }, (_, slot) => slot).filter((slot) => posts.leans(slot)).length, "posts that lean").toBe(MAX_LEANS + 1);
   });
 });

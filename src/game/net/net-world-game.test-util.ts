@@ -1,3 +1,4 @@
+import { OPENWORLD_ID } from "../world/openworld/openworld-constants.ts";
 import type { World } from "../world/race-world.test-util.ts";
 import { NO_CAR_PICK, NO_PERSON_PICK, PERSON_SPRAY, SPRAY_PALETTE } from "../match/look-data.ts";
 import { CAR_SPRAY } from "../vehicle/spray-box.ts";
@@ -37,8 +38,12 @@ export function worldGame(w: World, name: string, crowd: () => CrowdLink | null 
     derbyLobby: () => {},
     startDerby: () => {},
     resetLobbyCar: (i) => w.race.resetLobbyCar(i),
-    // The engine's `randomizeAndReset`: the clear count moves, then the director puts its lobby back.
+    // The engine's: in the open world `resetRoom` (its cars left out), elsewhere `randomizeAndReset` (the clear count moves, then the director puts its lobby back).
     resetLobbyScene: () => {
+      if (w.race["track"]?.id === OPENWORLD_ID) {
+        w.race.mendAll();
+        return;
+      }
       log.gen = (log.gen + 1) & 127;
       w.race.reset();
     },
