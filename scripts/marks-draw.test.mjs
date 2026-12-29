@@ -3,8 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MAT } from "../src/game/kernel/material-ids.ts";
 import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
-import { loadHeadlessGl, NO_CONTEXT } from "./headless-gl.mjs";
-import { nodeRenderer } from "./node-gl.mjs";
+import { bothHalves } from "./node-gl.mjs";
 
 const SIDE = 96;
 /** The ground looked down on (m): its picture's bottom row is at +z. */
@@ -13,15 +12,9 @@ const RUBBER = 0;
 const PRESSED = 3;
 const FRAMES = 5;
 /** @type {Record<string, { renderer: any; gl: any; frame: () => void }>} */
-const halves = {};
+let halves;
 
-beforeAll(async () => {
-  halves["node graphs"] = await nodeRenderer(SIDE);
-  const gl = (await loadHeadlessGl())(SIDE, SIDE, { createWebGL2Context: true, antialias: false, alpha: false });
-  if (gl === null) throw new Error(`marks-draw: ${NO_CONTEXT}`);
-  const canvas = { width: SIDE, height: SIDE, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => gl };
-  halves.GLSL = { renderer: new THREE.WebGLRenderer({ canvas, context: gl }), gl, frame: () => {} };
-});
+beforeAll(async () => void (halves = await bothHalves(SIDE)));
 afterEach(() => void (MATERIAL_SNOW.value = 0));
 
 /** The brightness of the ground at x 0 and each z of `at`, after `stamps` laid (z from, z to) in `channel` and the shot's focus moved through `focuses`. */
