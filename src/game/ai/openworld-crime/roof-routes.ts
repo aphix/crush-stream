@@ -38,8 +38,11 @@ export class RoofRoutes {
   private readonly hop: Int16Array;
   /** Per roof: a way down is reached from it. */
   private readonly hasWay: Uint8Array;
+  /** Per way, where a cop in the street takes it: the foot of the ladder, or the front door of a house with a hatch. */
+  private readonly footX: Float64Array;
+  private readonly footZ: Float64Array;
 
-  constructor(map: Pick<OpenWorldMap, "ways" | "roofs">) {
+  constructor(map: Pick<OpenWorldMap, "ways" | "roofs" | "places">) {
     this.ways = map.ways ?? [];
     this.solids = map.roofs ?? [];
     const roofs = this.solids.length;
@@ -48,6 +51,9 @@ export class RoofRoutes {
     for (let roof = 0; roof < roofs; roof++) this.spread(roof);
     this.hasWay = new Uint8Array(roofs);
     for (let roof = 0; roof < roofs; roof++) this.hasWay[roof] = this.ways.some((way) => this.leads(roof, way.roof)) ? 1 : 0;
+    const feet = this.ways.map((way) => (way.kind === WAY.hatch ? { x: map.places[way.place]!.doorX, z: map.places[way.place]!.doorZ } : wayPoint(way, 0, LADDER.climber)));
+    this.footX = Float64Array.from(feet, ({ x }) => x);
+    this.footZ = Float64Array.from(feet, ({ z }) => z);
   }
 
   /** One crosses from roof `a` to roof `b` in the middle of where they touch, if they do. */
@@ -145,17 +151,10 @@ export class RoofRoutes {
     return this.solids[roof]!.roof.top;
   }
 
-  /** Where a cop in the street takes way `at`: the foot of the ladder, or the front door of a house with a hatch (`doors`: the city's places). */
-  footOf(at: number, doors: readonly { doorX: number; doorZ: number }[], out: Spot): void {
-    const way = this.ways[at]!;
-    if (way.kind === WAY.hatch) {
-      out.x = doors[way.place]!.doorX;
-      out.z = doors[way.place]!.doorZ;
-      return;
-    }
-    const foot = wayPoint(way, 0, LADDER.climber);
-    out.x = foot.x;
-    out.z = foot.z;
+  /** Where a cop in the street takes way `at`, into `out`. */
+  footOf(at: number, out: Spot): void {
+    out.x = this.footX[at]!;
+    out.z = this.footZ[at]!;
   }
 
   /** Whether a cop on a roof with his feet at `y` can stand at (x, z): over that roof or one he steps to, and clear of what stands on it. */

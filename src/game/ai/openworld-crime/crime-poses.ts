@@ -6,7 +6,7 @@ import { colouringOf } from "../civilians/civilian-descent.ts";
 import { officerDescent } from "../civilians/civilian-names.ts";
 import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
+import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, HOLD_HEIGHT, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import { climbClock, onLadder } from "../../world/openworld/openworld-ways-up.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -79,8 +79,8 @@ export function overlaySuspects(law: FootLaw, poses: CrowdPoses, share: number, 
 
 /** A guest drew the host's poses over `crowdPoses` and `copPoses` (`OpenWorldShared.poseRows`): the cops and the suspects the law draws stand at the height of the stoop under them as on the host, from the spots the records gave. */
 export function liftHeard(law: FootLaw, crowdPoses: CrowdPoses, copPoses: CrowdPoses, stoops: Stoops | null): void {
+  liftHeardCops(law, copPoses, stoops);
   if (stoops === null) return;
-  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (copPoses.shown[cop] === 1) stoops.liftFeet(copPoses.x, copPoses.z, copPoses.feetY, cop);
   const { table } = law;
   for (let slot = 0; slot < table.resident.length; slot++) {
     const resident = table.resident[slot]!;
@@ -186,10 +186,24 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
 
 /** The cops on a ladder, hands and feet on its rungs. */
 function writeClimbs(law: FootLaw, poses: CrowdPoses): void {
-  const { climbs, cops } = law;
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (law.cops.mode[cop] === COP_MODE.climb) holdRungs(law, poses, cop);
+}
+
+/** Cop `cop` is drawn climbing by how high he hangs, if he does. */
+function holdRungs(law: FootLaw, poses: CrowdPoses, cop: number): void {
+  const { ways } = law.climbs.routes;
+  for (let at = 0; at < ways.length; at++) {
+    if (!onLadder(ways[at]!, poses.x[cop]!, poses.feetY[cop]!, poses.z[cop]!)) continue;
+    writeOn(poses, cop, ACTIVITY.climb, climbClock(ways[at]!, poses.feetY[cop]!));
+    return;
+  }
+}
+
+/** A guest's cops from the host's records: each in the street stands on the stoop under him, one on a ladder has his hands on its rungs (a record's clock is too short a count for them). */
+function liftHeardCops(law: FootLaw, poses: CrowdPoses, stoops: Stoops | null): void {
   for (let cop = 0; cop < FOOT_COP_COUNT; cop++) {
-    if (cops.mode[cop] !== COP_MODE.climb) continue;
-    const way = climbs.routes.ways[climbs.way[cop]!]!;
-    if (onLadder(way, poses.x[cop]!, poses.feetY[cop]!, poses.z[cop]!)) writeOn(poses, cop, ACTIVITY.climb, climbClock(way, poses.feetY[cop]!));
+    if (poses.shown[cop] === 0) continue;
+    if (poses.activity[cop] === ACTIVITY.climb) holdRungs(law, poses, cop);
+    else if (poses.feetY[cop]! <= HOLD_HEIGHT && stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
   }
 }

@@ -199,7 +199,7 @@ describe("given a player on foot on a roof with the police after him", () => {
 });
 
 describe("given a cop on a ladder", () => {
-  // mutation: sed -i 's/^      if (over < KICKED) this.kicked(cop, body);/      void body;/' src/game/ai/openworld-crime/cop-climbs.ts
+  // mutation: sed -i 's/^      if (body.feet - walkers.y\[cop\]! < KICKED) this.kicked(cop, body);/      void body;/' src/game/ai/openworld-crime/cop-climbs.ts
   it("when the player comes down on him, then the cop is kicked off it and falls from there", () => {
     const chase = new RoofChase(wayUp(WAY.ladder, "rowhome").way, 2);
     const { walkers } = chase.run.scene.foot;

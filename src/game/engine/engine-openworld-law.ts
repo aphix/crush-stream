@@ -234,7 +234,8 @@ export class OpenWorldLaw {
   /** Host: the foot cops, the people in their hands and the civilians drawn by nobody written into `out` as pose records and the hidden list (`MSG.bodies`). */
   writePoses(out: BodyFrame, crowdPoses: CrowdPoses): void {
     writePoseRows(out, BODY_KIND.cop, this.scene.copPoses, null, 0);
-    const { table } = this.scene.foot;
+    const { table, climbs } = this.scene.foot;
+    for (let at = 0; at < out.count; at++) if (out.kind[at] === BODY_KIND.cop) out.vel[3 * at + 1] = climbs.paceOf(out.id[at]!);
     writePoseRows(out, BODY_KIND.civilian, crowdPoses, table.resident, MAX_SUBJECTS);
     for (let at = 0; at < MAX_SUBJECTS; at++) {
       const resident = table.resident[at]!;

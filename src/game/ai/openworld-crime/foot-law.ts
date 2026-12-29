@@ -123,7 +123,7 @@ export class FootLaw {
     });
     const routes = new RoofRoutes(map);
     this.walkers.roofs = routes;
-    this.climbs = new CopClimbs(this.cops, this.walkers, routes, map.places, this.players, (cop, body) => {
+    this.climbs = new CopClimbs(this.cops, this.walkers, routes, this.players, (cop, body) => {
       if (this.authority) hooks.copBeaten(cop, body.dirX, body.dirZ);
     });
     this.tackles = new CopTackles(this.cops, this.walkers);

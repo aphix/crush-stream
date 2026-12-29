@@ -41,17 +41,15 @@ export class CopClimbs {
   private readonly outAt = new Float64Array(FOOT_COP_COUNT);
   private readonly cops: FootCops;
   private readonly walkers: FootWalkers;
-  private readonly doors: readonly { doorX: number; doorZ: number }[];
   private readonly players: readonly { readonly body: FootBody }[];
   private readonly kicked: (cop: number, body: FootBody) => void;
   private readonly spot: Spot = { x: 0, z: 0 };
 
   /** `kicked`: a cop on a ladder is kicked off it by the player of `body`, who comes down it. */
-  constructor(cops: FootCops, walkers: FootWalkers, routes: RoofRoutes, doors: readonly { doorX: number; doorZ: number }[], players: readonly { readonly body: FootBody }[], kicked: (cop: number, body: FootBody) => void) {
+  constructor(cops: FootCops, walkers: FootWalkers, routes: RoofRoutes, players: readonly { readonly body: FootBody }[], kicked: (cop: number, body: FootBody) => void) {
     this.cops = cops;
     this.walkers = walkers;
     this.routes = routes;
-    this.doors = doors;
     this.players = players;
     this.kicked = kicked;
   }
@@ -67,6 +65,11 @@ export class CopClimbs {
     this.wants[cop] = roof;
   }
 
+  /** How fast (m/s, up positive) cop `cop` goes on the rungs, 0 off them: what carries him between two of the host's records. */
+  paceOf(cop: number): number {
+    return this.cops.mode[cop] !== COP_MODE.climb || this.playerOver(cop) >= 0 ? 0 : this.rises[cop] === 1 ? COP_CLIMB_SPEED : -COP_CLIMB_SPEED;
+  }
+
   /** The way `rank` ways from the nearest of (x, z) that serves roof `roof`, -1 when there are not so many. */
   wayFor(roof: number, x: number, z: number, rank = 0): number {
     let after = -1;
@@ -76,7 +79,7 @@ export class CopClimbs {
       let bestGap = Infinity;
       for (let at = 0; at < this.routes.ways.length; at++) {
         if (!this.routes.serves(this.routes.ways[at]!, roof)) continue;
-        this.routes.footOf(at, this.doors, this.spot);
+        this.routes.footOf(at, this.spot);
         // Two ways as far as each other are told apart by a hair of their number.
         const gap = hypot2(this.spot.x - x, this.spot.z - z) + at * 1e-6;
         if (gap <= after || gap >= bestGap) continue;
@@ -90,7 +93,7 @@ export class CopClimbs {
 
   /** Where way `way` is taken in the street, into `out`. */
   footOf(way: number, out: Spot): void {
-    this.routes.footOf(way, this.doors, out);
+    this.routes.footOf(way, out);
   }
 
   /** Cop `cop` in the street makes for way `way` to get to roof `roof`, and goes up it once he is there. */
@@ -168,8 +171,12 @@ export class CopClimbs {
 
   private climb(cop: number, seconds: number): void {
     const { walkers, path } = this;
-    if (this.isBlocked(cop)) {
+    const over = this.playerOver(cop);
+    if (over >= 0) {
       walkers.speed[cop] = 0;
+      // One who comes down on him kicks him off.
+      const { body } = this.players[over]!;
+      if (body.feet - walkers.y[cop]! < KICKED) this.kicked(cop, body);
       return;
     }
     const way = this.routes.ways[this.way[cop]!]!;
@@ -200,17 +207,16 @@ export class CopClimbs {
     }
   }
 
-  /** Whether a player hangs on the ladder over cop `cop`: he waits under him, and is kicked off by one who comes down on him. */
-  private isBlocked(cop: number): boolean {
+  /** The player who hangs on the ladder over cop `cop`, -1 for none: he waits under him. */
+  private playerOver(cop: number): number {
     const { walkers } = this;
     for (let actor = 0; actor < this.players.length; actor++) {
       const { body } = this.players[actor]!;
       const over = body.feet - walkers.y[cop]!;
       if (!body.present || over <= 0 || over > UNDER || this.rises[cop] === 0 || this.cops.gapTo(cop, body.x, body.z) > SAME_LADDER) continue;
-      if (over < KICKED) this.kicked(cop, body);
-      return true;
+      return actor;
     }
-    return false;
+    return -1;
   }
 
   /** On the roofs: to where he aims on the roof he makes for, by the crossings between; or to the nearest way down. */
