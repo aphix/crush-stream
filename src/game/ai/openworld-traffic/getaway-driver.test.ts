@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { SHOVE } from "./getaway-driver.ts";
 import type { OpenWorldTraffic } from "./openworld-traffic.ts";
+import { DENTED_SPEED } from "./traffic-constants.ts";
 import { Clock, FakeField, type KinematicCar, makeTraffic, runSeconds, STEP_SECONDS, stepField } from "./traffic-world.test-util.ts";
 
 const FAR = 1500;
@@ -93,6 +94,48 @@ describe("given two empty cars somebody on the run could have", () => {
     field.cars[POLICE]!.stand(x, z + 5.5, 0);
     expect(pick(), "with the nearer one boxed in ahead").toBe(other);
   });
+});
+
+describe("given a stolen car that has been hit", () => {
+  // mutation: sed -i 's/^    const minds = self.crashed \&\& this.onTheRun\[id\] === 0;/    const minds = self.crashed;/' src/game/ai/openworld-traffic/traffic-driver.ts
+  it("when it is dented, then she neither sits there shaken nor drives like somebody who minds the dent", () => {
+    const { field, traffic, clock, car } = stolen();
+    car.crashed = true;
+    let top = 0;
+    runSeconds(field, traffic, clock, 10, () => void (top = Math.max(top, car.speed)));
+    expect(top, "her best speed (m/s)").toBeGreaterThan(1.5 * DENTED_SPEED);
+  });
+
+  // mutation: sed -i 's/^    if (revs || !alive) return FOOT_DOWN;/    if (revs) return FOOT_DOWN;/' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when its engine is dead, then she gets no more out of it, not a rev and not a shove", () => {
+    const { field, traffic, clock, car } = stolen();
+    car.deform.drivetrainAlive = false;
+    const { x, z } = car.group.position;
+    runSeconds(field, traffic, clock, 6);
+    expect(car.gridRev, "the revs").toBe(0);
+    expect(wayFrom(car, x, z), "how far it got (m)").toBeLessThan(0.1);
+  });
+
+  const WAYS_OUT: Record<string, (run: Getaway) => void> = {
+    "the police have lost her": ({ traffic, id }) => traffic.endEvade(id),
+    "she parks": ({ traffic, id }) => traffic["movers"]["park"](id - traffic["movers"].first),
+    "she gets out": ({ traffic, id }) => void traffic.abandon(id),
+    "it is put away": ({ traffic, id }) => traffic["movers"].bringBack(id),
+    "a player takes it": ({ field, traffic, clock, id }) => {
+      field.seats.add(id);
+      runSeconds(field, traffic, clock, 1);
+    },
+  };
+  for (const [way, leave] of Object.entries(WAYS_OUT)) {
+    // mutation: sed -i 's/^\( *\)this.driver.onTheRun\[\(.*\)\] = 0;$//' src/game/ai/openworld-traffic/mover-fleet.ts
+    it(`when ${way}, then whoever drives a car of that number next minds a dent again`, () => {
+      const run = stolen();
+      const { onTheRun } = run.traffic["driver"];
+      expect(onTheRun[run.id], "control: she is on the run").toBe(1);
+      leave(run);
+      expect(onTheRun[run.id]).toBe(0);
+    });
+  }
 });
 
 describe("given somebody on the run at the wheel of a stolen car", () => {

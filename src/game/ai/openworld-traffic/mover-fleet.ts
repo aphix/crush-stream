@@ -304,9 +304,10 @@ export class MoverFleet {
     const { ports, snaps } = this.context;
     const id = this.first + slot;
     const car = ports.cars()[id]!;
-    const revs = this.getaway.isRevving(slot, this.seconds);
+    const { alive } = snaps[id]!;
+    const revs = alive && this.getaway.isRevving(slot, this.seconds);
     car.gridRev = stepGridRev(car.gridRev, revs ? 1 : 0, dt);
-    if (revs) return FOOT_DOWN;
+    if (revs || !alive) return FOOT_DOWN;
     // With nobody after her any more she waits in traffic like anyone.
     const patience = this.seconds >= this.mannerUntil[slot]! ? Infinity : this.chaser[slot]! >= 0 ? SHOVE.chased : SHOVE.free;
     const own = this.getaway.drive(slot, snaps[id]!, snaps, this.classes[slot]!, patience, this.seconds, dt);
@@ -341,6 +342,7 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || this.kindOf(slot) !== LEASE.ambient || heldByHuman(this.context, carId)) return false;
     if (this.stolen[slot] === 1 && this.chaser[slot]! < 0) this.behave(carId, MANNER.bolts, STOLEN_BOLTS_SECONDS);
     this.chaser[slot] = chaserId;
+    this.driver.onTheRun[carId] = 1;
     return true;
   }
 
@@ -350,6 +352,7 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size) return;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
+    this.driver.onTheRun[carId] = 0;
     if (this.stolen[slot] === 1) this.mannerUntil[slot] = 0;
   }
 
@@ -541,6 +544,7 @@ export class MoverFleet {
     this.classes[slot] = classStats(carClass(this.context.ports.cars()[this.first + slot]!));
     this.behave(this.first + slot, MANNER.bolts, STOLEN_BOLTS_SECONDS);
     this.getaway.begin(slot, this.seconds);
+    this.driver.onTheRun[this.first + slot] = 1;
   }
 
   /** The car somebody drove off in is nobody's getaway any more: its owner, who had none meanwhile, has it again where he parks next. */
@@ -952,6 +956,7 @@ export class MoverFleet {
     this.dueAt[slot] = Infinity;
     this.chaser[slot] = -1;
     this.fleeing[slot] = 0;
+    this.driver.onTheRun[this.first + slot] = 0;
     this.context.standing[this.spot[slot]!] = STANDING.mover;
     this.handles[slot]!.arrived = true;
     if (this.role[slot] === ROLE.commuter) this.context.residentSpot[this.resident[slot]!] = this.spot[slot]!;
@@ -1187,6 +1192,7 @@ export class MoverFleet {
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;
     this.mannerUntil[slot] = 0;
+    this.driver.onTheRun[this.first + slot] = 0;
     this.driver.streets.forget(this.first + slot);
   }
 

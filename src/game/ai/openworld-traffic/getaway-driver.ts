@@ -17,9 +17,9 @@ const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 
 const DASH_LEAVES = 0.3;
 /**
  * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `rolls` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
- * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
+ * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there and within `straight` rad of the street's line, where a route begins. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
  */
-export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, seconds: 8 } as const;
+export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, straight: 0.2, seconds: 8 } as const;
 const QUARTER_TURN = Math.PI / 2;
 
 /** What she is doing at the wheel. */
@@ -149,7 +149,7 @@ export class GetawayDriver {
   /** She has not got on for a while, and nobody on foot is the reason. */
   private isBoxedIn(slot: number, self: AiCar, patience: number, dt: number): boolean {
     const isOn = hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.moved;
-    if (isOn || this.roomToPeople(self, self.yaw) < PERSON_GAP) {
+    if (isOn || this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP) {
       this.atX[slot] = self.x;
       this.atZ[slot] = self.z;
       this.stood[slot] = 0;
@@ -180,7 +180,8 @@ export class GetawayDriver {
 
   /** One push of car `self`: over nobody on foot, whatever else is in the way. */
   private shove(slot: number, self: AiCar, cls: ClassStats, seconds: number): DriveInput | null {
-    if (hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.out) {
+    const isOut = hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.out;
+    if (isOut && Math.abs(wrapPi(this.street[slot]! - self.yaw)) < SHOVE.straight) {
       this.does[slot] = DOES.drives;
       this.stood[slot] = 0;
       this.lost[slot] = 1;
@@ -193,12 +194,14 @@ export class GetawayDriver {
       out.brake = 1;
       return out;
     }
-    if (seconds >= this.pushUntil[slot]!) {
+    // Ahead she pushes on for as long as it gets her anywhere.
+    const goesOn = this.push[slot] === 1 && hypot2(self.vx, self.vz) > SHOVE.speed / 2;
+    if (seconds >= this.pushUntil[slot]! && !goesOn) {
       this.push[slot] = -this.push[slot]!;
       this.pushUntil[slot] = seconds + (this.push[slot] === 1 ? SHOVE.ahead : SHOVE.rolls);
     }
     const way = this.push[slot]!;
-    const side = since < SHOVE.seconds / 2 ? this.side[slot]! : -this.side[slot]!;
+    const side = isOut ? 0 : since < SHOVE.seconds / 2 ? this.side[slot]! : -this.side[slot]!;
     const turn = clamp(wrapPi(this.street[slot]! + side * SHOVE.off - self.yaw) * (SHOVE.turn / SHOVE.off), -SHOVE.turn, SHOVE.turn);
     this.driver.exit.stroke(self, cls, way, way === 1 ? self.yaw : self.yaw + Math.PI, SHOVE.speed, turn, out);
     return out;
