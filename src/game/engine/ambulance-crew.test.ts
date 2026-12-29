@@ -72,7 +72,7 @@ describe("given an ambulance that loads for somebody lying past the car before i
           throughDoors++;
           expect(along, "how far in he is seen (m)").toBeLessThan(AMBULANCE_BOX.back + 0.45);
           expect(Math.abs(across), "off the middle of the doors (m)").toBeLessThan(AMBULANCE_BOX.hinge - 0.3);
-          expect(poses.feetY[medic], "his feet, on the floor of it (m)").toBeGreaterThan(0.5);
+          expect(poses.feetY[medic], "his feet, on the floor of it (m)").toBeGreaterThan(0.3);
         }
         const inSedan = Math.abs(across) < CAR_STYLES.sedan.dims.width / 2 && Math.abs(along - 5.5) < CAR_STYLES.sedan.dims.wheelbase / 2 + 0.5;
         expect(inSedan, `medic ${medic} in the sedan at ${across.toFixed(2)}, ${along.toFixed(2)}`).toBe(false);

@@ -6,6 +6,7 @@ import type { DeformableCar } from "../vehicle/car.ts";
 import type { SirenLamps } from "../vehicle/car-core.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { CANVAS_WHITE, canvasTexture } from "./lab-art.ts";
+import { CAR_STYLES } from "../vehicle/car-variants.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 
 /** Half the width (m) of the bodies put on the pickup's bed: a little over its walls'. */
@@ -124,47 +125,97 @@ function towBody(): Piece[] {
 }
 
 /**
- * The ambulance's box (m, car frame): half its width, its back face and its roof, and its two back doors, each a leaf hinged `hinge` out from the middle, from `low` to `high`. `band` is the red stripe round it all.
- * The proportions are a Type III's (a square box on a van's cab, higher and a little wider than it), as short as the pickup's bed under it.
+ * The ambulance's box (m, car frame): half its width, its back face, its face over the cab, its roof and how low its sides come; its two back doors, each a leaf hinged `hinge` out from the middle, from `low` to `high`; and the red `band` round it.
+ * The proportions are a Type III's: a square box a little wider than the van's cab before it and a third higher, down to the rocker with the wheel cut out of it. It is as long as the pickup lets it be.
  */
-export const AMBULANCE_BOX = { half: 0.93, back: -2.4, top: 2.48, hinge: 0.7, low: 0.62, high: 2.24, band: [1.16, 1.34] } as const;
+export const AMBULANCE_BOX = { half: 0.95, back: -2.55, front: -0.57, top: 2.28, sill: 0.42, hinge: 0.68, low: 0.6, high: 2, band: [0.93, 1.1] } as const;
+/** The rear wheel's cut-out: its middle along the car and up, and its radius (m). */
+const ARCH = { z: -CAR_STYLES.pickup.dims.wheelbase / 2, y: CAR_STYLES.pickup.dims.wheel.radius, radius: 0.49, lip: 0.09, sides: 8 } as const;
+/** What lies on a face of the box stands this proud of it (m). */
+const PROUD = 0.014;
 const RESCUE_RED = 0xc4242b;
 const LENS_RED = 0x7a1418;
 const LENS_BLUE = 0x1c2f7a;
 const RED_FLASH = 0xff1810;
 const BLUE_FLASH = 0x2848ff;
-/** Where the box has its flashing lights: over the cab, and over the back doors. A red one on the left and a blue one on the right of each. */
-const FLASHERS = [[2.55, 0.02], [2.55, -2.26]] as const;
+const LAMP_WHITE = 0xd9dde0;
+const AMBER = 0xc9851f;
+const KICK_PLATE = 0x9da2a6;
+/** The box's flashing lamps on one side of it, red on the left and blue on the right: [out from the middle, up, along], and whether each is on the side's face or on the front's or the back's; the last two light the street. */
+const FLASHERS = [
+  { x: AMBULANCE_BOX.half, y: 2.12, z: -0.76, onSide: true },
+  { x: AMBULANCE_BOX.half, y: 2.12, z: -2.36, onSide: true },
+  { x: 0.74, y: 2.13, z: AMBULANCE_BOX.front, onSide: false },
+  { x: 0.74, y: 2.13, z: AMBULANCE_BOX.back, onSide: false },
+] as const;
+const STREET_LAMPS = 2;
 
-/** A box ambulance: a square patient box over the bed that reaches out over the cab, its side door on the kerb side (-x), a dark way in at the back behind the two doors. */
+/** A lens of each of `FLASHERS` on side `side`, `more` m larger all round than the dark one. */
+function flasherLenses(side: number, more = 0): THREE.BufferGeometry[] {
+  return FLASHERS.map(({ x, y, z, onSide }) => box((onSide ? 0.05 : 0.27) + more, 0.17 + more, (onSide ? 0.27 : 0.05) + more, side * x, y, z));
+}
+
+/** A flat piece on the box: on its side `side` (1 the left), or, with `side` 0, on its back; `at` along it (on the back: across), from y0 to y1. */
+function flat(side: number, at: number, wide: number, y0: number, y1: number, colour: number, material: MaterialId, proud = PROUD): Piece {
+  const { half, back } = AMBULANCE_BOX;
+  const plane = new THREE.PlaneGeometry(wide, y1 - y0);
+  const placed = side === 0 ? plane.rotateY(Math.PI).translate(at, (y0 + y1) / 2, back - proud) : plane.rotateY((side * Math.PI) / 2).translate(side * (half + proud), (y0 + y1) / 2, at);
+  return [placed, colour, material];
+}
+
+/** A box ambulance: a square patient box over the bed and down its sides to the rocker, its side door on the kerb side (-x), a dark way in at the back behind the two doors, lamps along its brow all round. */
 function ambulanceBody(): Piece[] {
-  const { half, back, top, hinge, low, high, band } = AMBULANCE_BOX;
-  const side = (x: number, z0: number, z1: number, y0: number, y1: number, colour: number, material: MaterialId, thick = 0.02): Piece => [box(thick, y1 - y0, z1 - z0, x, (y0 + y1) / 2, (z0 + z1) / 2), colour, material];
-  const lights = FLASHERS.flatMap(([y, z]): Piece[] => [
-    [box(1.62, 0.05, 0.17, 0, y - 0.055, z), STEEL, MAT.PAINTED_METAL],
-    [box(0.5, 0.1, 0.13, 0, y, z), BUS_WHITE, MAT.PLASTIC],
-    ...[1, -1].map((x): Piece => [box(0.46, 0.11, 0.14, x * 0.54, y, z), x > 0 ? LENS_RED : LENS_BLUE, MAT.PLASTIC]),
-  ]);
+  const { half, back, front, top, sill, hinge, low, high, band } = AMBULANCE_BOX;
+  const foot = Math.asin((sill - ARCH.y) / ARCH.radius);
+  const arch = Array.from({ length: ARCH.sides + 1 }, (_, at): readonly [number, number] => {
+    const turn = Math.PI - foot - (at * (Math.PI - 2 * foot)) / ARCH.sides;
+    return [ARCH.z + Math.cos(turn) * ARCH.radius, ARCH.y + Math.sin(turn) * ARCH.radius];
+  });
+  const long = -0.62 - back;
+  const middle = back + long / 2;
+  const lengths = [1, -1].flatMap((side): Piece[] => {
+    const lip = new THREE.RingGeometry(ARCH.radius, ARCH.radius + ARCH.lip, ARCH.sides, 1, foot, Math.PI - 2 * foot).rotateY((side * Math.PI) / 2);
+    return [
+      flat(side, middle, long, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(side, (front + back) / 2, front - back - 0.06, top - 0.045, top - 0.02, STEEL, MAT.PAINTED_METAL),
+      [lip.translate(side * (half + 4 * PROUD), ARCH.y, ARCH.z), KICK_PLATE, MAT.PAINTED_METAL],
+      // The compartment behind the wheel, and the white scene lights beside the flashing ones.
+      flat(side, -2.16, 0.6, 0.82, 0.845, STEEL, MAT.PAINTED_METAL),
+      flat(side, -2.16, 0.6, 0.5, 0.525, STEEL, MAT.PAINTED_METAL),
+      flat(side, -2.4, 0.1, 0.63, 0.72, HOPPER, MAT.PLASTIC),
+      flat(side, -1.07, 0.25, 2.04, 2.2, LAMP_WHITE, MAT.GLASS),
+      flat(side, -2.05, 0.25, 2.04, 2.2, LAMP_WHITE, MAT.GLASS),
+    ];
+  });
+  const kerb = -1;
   return [
-    hull([[-0.62, 0.8], [-0.62, 1.74], [0.3, 1.74], [0.36, 1.84], [0.2, top], [back, top], [back, low - 0.04], [-2.17, low - 0.04], [-2.17, 0.8]], BUS_WHITE, MAT.PAINTED_METAL, half),
-    bothSides(back - 0.008, -0.63, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL, half),
-    // The way in, and the step under it.
+    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - 0.05], [front - 0.05, top], [back + 0.05, top], [back, top - 0.05], [back, sill], ...arch], BUS_WHITE, MAT.PAINTED_METAL, half),
+    // The way in, the plate and the step under it, and what is on the back beside and over the doors.
     [box(2 * hinge, high - low, 0.02, 0, (low + high) / 2, back - 0.004), HOPPER, MAT.RUBBER],
-    [box(1.5, 0.06, 0.2, 0, 0.53, back - 0.02), STEEL, MAT.PAINTED_METAL],
-    [box(0.1, 0.24, 0.02, 0.82, 0.86, back - 0.004), RESCUE_RED, MAT.PLASTIC],
-    [box(0.1, 0.24, 0.02, -0.82, 0.86, back - 0.004), RESCUE_RED, MAT.PLASTIC],
-    // The side door: its frame, its window over the stripe, its handle.
-    side(-half, -1.27, -0.74, 0.84, 2.1, STEEL, MAT.PAINTED_METAL),
-    side(-half, -1.25, -0.76, 0.86, 2.08, BUS_WHITE, MAT.PAINTED_METAL, 0.03),
-    side(-half, -1.25, -0.76, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL, 0.036),
-    side(-half, -1.17, -0.84, 1.46, 1.98, GLASS, MAT.GLASS, 0.036),
-    side(-half, -1.21, -1.11, 1.06, 1.1, HOPPER, MAT.PLASTIC, 0.06),
-    side(half, -1.17, -0.84, 1.46, 1.98, GLASS, MAT.GLASS, 0.03),
-    ...lights,
+    flat(0, 0, 2 * half - 0.02, sill + 0.01, low - 0.01, KICK_PLATE, MAT.PAINTED_METAL),
+    [box(1.5, 0.05, 0.22, 0, sill, back - 0.1), STEEL, MAT.PAINTED_METAL],
+    ...[1, -1].flatMap((side): Piece[] => [
+      flat(0, side * (half + hinge) / 2, half - hinge, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
+      flat(0, side * 0.82, 0.18, 1.7, 1.84, AMBER, MAT.PLASTIC),
+      flat(0, side * 0.82, 0.16, 0.68, 0.84, RESCUE_RED, MAT.PLASTIC),
+      flat(0, side * 0.36, 0.24, 2.05, 2.21, LAMP_WHITE, MAT.GLASS),
+      [box(0.03, 0.5, 0.03, side * 0.76, 1.4, back - 0.05), STEEL, MAT.PAINTED_METAL],
+      [new THREE.PlaneGeometry(0.24, 0.1).translate(side * 0.36, 2.13, front + PROUD), LAMP_WHITE, MAT.GLASS],
+    ]),
+    // The side door: its frame, its window, its handle and the rail beside it.
+    flat(kerb, -1.0, 0.56, 0.9, 1.97, STEEL, MAT.PAINTED_METAL),
+    flat(kerb, -1.0, 0.52, 0.92, 1.95, BUS_WHITE, MAT.PAINTED_METAL, 2 * PROUD),
+    flat(kerb, -1.0, 0.52, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL, 3 * PROUD),
+    flat(kerb, -1.0, 0.36, 1.42, 1.84, GLASS, MAT.GLASS, 3 * PROUD),
+    flat(kerb, -1.19, 0.09, 1.22, 1.3, HOPPER, MAT.PLASTIC, 3 * PROUD),
+    [box(0.03, 0.55, 0.03, -half - 0.04, 1.45, -0.68), STEEL, MAT.PAINTED_METAL],
+    ...lengths,
+    // Last: a siren's light comes from their vertices (`sirenLamps`).
+    ...[1, -1].flatMap((side) => flasherLenses(side).map((lens): Piece => [lens, side > 0 ? LENS_RED : LENS_BLUE, MAT.PLASTIC])),
   ];
 }
 
-/** Back door `side` (1: the left one, by the car), shut: a leaf with the stripe on it, a window and a handle. */
+/** Back door `side` (1: the left one, by the car), shut: a leaf with the band on it, a window and a handle. */
 function ambulanceDoor(side: number): Piece[] {
   const { back, hinge, low, high, band } = AMBULANCE_BOX;
   const at = back - 0.035;
@@ -173,8 +224,8 @@ function ambulanceDoor(side: number): Piece[] {
   return [
     [box(wide, high - low, 0.035, middle, (low + high) / 2, at), BUS_WHITE, MAT.PAINTED_METAL],
     [box(wide, band[1] - band[0], 0.053, middle, (band[0] + band[1]) / 2, at), RESCUE_RED, MAT.PAINTED_METAL],
-    [box(0.42, 0.44, 0.043, middle, 1.88, at), GLASS, MAT.GLASS],
-    [box(0.05, 0.2, 0.07, side * 0.075, 1.02, at), HOPPER, MAT.PLASTIC],
+    [box(0.4, 0.4, 0.053, middle, 1.69, at), GLASS, MAT.GLASS],
+    [box(0.05, 0.16, 0.07, side * 0.075, 0.78, at), HOPPER, MAT.PLASTIC],
   ];
 }
 
@@ -221,20 +272,25 @@ function decal([left, low, right, top]: readonly [number, number, number, number
   return plane;
 }
 
-/** The lettering on the box: the word and the star on both sides, the word over the back doors, and mirrored over the windshield, for who has it behind him. */
+/** The lettering on the box: the star with the word under it on both sides (behind the side door, or in the middle), and the word mirrored over the cab, for who has it behind him. */
 function boxLettering(): THREE.BufferGeometry[] {
-  const { half, back, top, high } = AMBULANCE_BOX;
+  const { half, back, front } = AMBULANCE_BOX;
   const sides = [1, -1].flatMap((side) => {
     const turn = (side * Math.PI) / 2;
-    const out = side * (half + 0.006);
-    return [decal(WORD, 1.36, 0.27).rotateY(turn).translate(out, 2.29, -1.5), decal(STAR, 0.56, 0.56).rotateY(turn).translate(out, 1.72, -1.82)];
+    const out = side * (half + PROUD);
+    const [middle, wide] = side > 0 ? [(back + front) / 2, 1.5] : [-1.9, 1.16];
+    return [decal(WORD, wide, wide / 5.4).rotateY(turn).translate(out, 1.27, middle), decal(STAR, 0.58, 0.58).rotateY(turn).translate(out, 1.71, middle)];
   });
-  const lean = Math.atan2(0.16, top - 1.84);
-  return [...sides, decal(WORD, 1.1, 0.19).rotateY(Math.PI).translate(0, (high + top) / 2, back - 0.006), decal(WORD, 1.6, 0.36, true).rotateX(-lean).translate(0, 2.16, 0.286)];
+  return [...sides, decal(WORD, 1.5, 0.27, true).translate(0, 1.87, front + PROUD)];
 }
 
-/** The star on back door `side`, under its window. */
-const doorLettering = (side: number): THREE.BufferGeometry => decal(STAR, 0.26, 0.26).rotateY(Math.PI).translate((side * AMBULANCE_BOX.hinge) / 2, 1.5, AMBULANCE_BOX.back - 0.062);
+/** Its half of the word on back door `side`, under its window. */
+function doorLettering(side: number): THREE.BufferGeometry {
+  const [left, low, right, top] = WORD;
+  const half = (left + right) / 2;
+  const { back } = AMBULANCE_BOX;
+  return decal(side > 0 ? [left, low, half, top] : [half, low, right, top], 0.56, 0.21).rotateY(Math.PI).translate(side * 0.284, 1.3, back - 0.062);
+}
 
 /** The back doors swing this far (rad) at this rate (rad/s). */
 const DOORS_OPEN = 1.95;
@@ -328,9 +384,8 @@ type Shelled = Pick<DeformableCar, "group" | "crashed" | "deform"> & Partial<Pic
 const NO_CAR = -1;
 /** A flashing light's glow: this many times its color. */
 const FLASH_GAIN = 3;
-/** The box lens's vertices: a light's are its foot, its middle, then the red and the blue lens. */
-const BOX_VERTICES = 36;
-const FLASHER_VERTICES = 4 * BOX_VERTICES;
+/** The vertices of a lens, which is a box. */
+const LENS_VERTICES = 36;
 /** The doors swing on by no more than this (s) in a frame, however far the clock went. */
 const SWING_STEP = 0.1;
 
@@ -370,10 +425,11 @@ export class ServiceShells {
     });
     this.bends = this.shells.map((mesh, service) => [bendsOf(mesh, service === AMBULANCE_SHELL ? ambulance.leaves : [])]);
     const ambulanceShell = this.shells[AMBULANCE_SHELL]!;
-    const lenses = ambulance.leaves[0]!.from - FLASHERS.length * FLASHER_VERTICES;
-    this.sirenLamps = { mesh: ambulanceShell, lenses: FLASHERS.flatMap((_, light) => [2, 3].map((part) => [lenses + light * FLASHER_VERTICES + part * BOX_VERTICES, BOX_VERTICES] as const)) };
+    const lenses = ambulance.leaves[0]!.from - 2 * FLASHERS.length * LENS_VERTICES;
+    const lensOf = (lamp: number, blue: number) => [lenses + (blue * FLASHERS.length + FLASHERS.length - STREET_LAMPS + lamp) * LENS_VERTICES, LENS_VERTICES] as const;
+    this.sirenLamps = { mesh: ambulanceShell, lenses: Array.from({ length: 2 * STREET_LAMPS }, (_, lens) => lensOf(lens >> 1, lens % 2)) };
     this.flashes = [RED_FLASH, BLUE_FLASH].map((colour, blue) => {
-      const lit = mergeGeometries(FLASHERS.map(([y, z]) => box(0.48, 0.13, 0.16, blue === 0 ? 0.54 : -0.54, y, z).toNonIndexed()))!;
+      const lit = mergeGeometries(flasherLenses(blue === 0 ? 1 : -1, 0.02).map((lens) => lens.toNonIndexed()))!;
       const mesh = new THREE.Mesh(lit, tagMaterial(new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: FLASH_GAIN }), MAT.PLASTIC));
       mesh.visible = false;
       ambulanceShell.add(mesh);

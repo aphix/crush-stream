@@ -32,11 +32,11 @@ const KNEEL_SECONDS = 6;
 /** They see to whoever it is from where they have come to by then (s). */
 const GO_MOST = 25;
 /** Behind the car (m, its own frame): where they stand clear of the open doors, and set out from and line up. */
-const CLEAR = -4.9;
+const CLEAR = AMBULANCE_BOX.back - 2.5;
 /** For somebody ahead of the back doors they go out past the open doors first, to here on her side (m to it, and ahead of the middle). */
-const PAST_DOORS = { across: 1.8, along: -3.9 } as const;
+const PAST_DOORS = { across: 1.8, along: AMBULANCE_BOX.back - 1.5 } as const;
 /** The step up into the box: from here to here (m behind the car's middle) it climbs to its floor. */
-const STEP = { from: -3.05, to: -2.6, floor: 0.52 } as const;
+const STEP = { from: AMBULANCE_BOX.back - 0.65, to: AMBULANCE_BOX.back - 0.2, floor: 0.36 } as const;
 /** A body is wholly inside from here on, and one lying with his middle here. */
 const INSIDE = AMBULANCE_BOX.back + 0.42;
 const LAID = AMBULANCE_BOX.back + 0.9;
