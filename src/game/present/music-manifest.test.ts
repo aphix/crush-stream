@@ -94,15 +94,18 @@ describe("given a manifest served by the music folder", () => {
 });
 
 describe("given the soundtrack manifest shipped with the game", () => {
-  it("when it is loaded, then it validates with the four soundtrack files", async () => {
+  it("when it is loaded, then it validates with the 30 songs of the live site, the four NCS releases among them", async () => {
     const { outcome } = await load(REFERENCE);
     const tracks = (await outcome) as (typeof TRACK)[];
-    expect(tracks.map((t) => t.file).join()).toBe("aspyer-overdrive.mp3,luke-alexander-ride-with-me.mp3,syntact-ego.mp3,manshn-code.mp3");
+    expect(tracks.length).toBe(30);
+    expect(tracks.filter((t) => t.artist !== "JXHNSXNT").map((t) => t.file).sort().join()).toBe("aspyer-overdrive.mp3,luke-alexander-ride-with-me.mp3,manshn-code.mp3,syntact-ego.mp3");
   });
   for (const track of REFERENCE.tracks as (typeof TRACK)[]) {
-    it(`when ${track.file} is credited, then its first line names the song in the NCS format and its second line NoCopyrightSounds`, () => {
-      expect(track.attribution[0]).toBe(`Song: ${track.artist} - ${track.title} [NCS Release]`);
-      expect(track.attribution[1]).toBe("Music provided by NoCopyrightSounds");
+    const own = track.artist === "JXHNSXNT";
+    it(`when ${track.file} is credited, then its first line names the song and its second line ${own ? "the artist" : "NoCopyrightSounds"}`, () => {
+      const [song, by] = track.attribution as [string, string];
+      expect(song.startsWith(`Song: ${track.artist} - ${track.title} ${own ? "(from " : "[NCS Release]"}`)).toBe(true);
+      expect(by).toBe(own ? "Made for Crush Stream by JXHNSXNT (ScuffedEpoch)" : "Music provided by NoCopyrightSounds");
     });
   }
   it("when Syntact is credited, then it has no Watch link (the source attribution's was cut off)", () => {
