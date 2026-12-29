@@ -82,6 +82,22 @@ describe("given a camera 60 m up looking down at a building 30 m ahead", () => {
   });
 });
 
+describe("given a host who looks down the street and a guest who stands behind the building, whose camera the host does not have", () => {
+  const field = new SightField([BUILDING], IDS);
+  field.update([street], [{ group: { position: { x: 0, z: 60 } } }]);
+  const car = field.claim(1);
+
+  // mutation: sed -i 's/ || (byGuests \&\& this.somePlayerCouldSee(x, z, radius))//' src/game/present/openworld-sight.ts
+  it("when a car stands behind the building with the guest, then it counts as seen where guests are asked about, and not where they are not", () => {
+    expect(field.observe(car, 0, 50, CAR_M, 0, true), "asked for the guest too").toBe(true);
+    expect(field.observe(car, 0, 50, CAR_M, 0), "asked for the host alone").toBe(false);
+  });
+
+  it("when a car stands behind the host, the building between it and the guest, then neither sees it", () => {
+    expect(field.observe(car, 0, -20, PERSON_M, 0, true), "seen by either").toBe(false);
+  });
+});
+
 describe("given a person behind a building, observed once a frame by a camera on the street", () => {
   const person = 0;
 

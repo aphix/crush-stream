@@ -22,6 +22,8 @@ const RAY_STAMP_LIMIT = 0x40000000;
 const NEVER_SEEN = -1;
 /** Players a field reads: every seated car, and one walker out of his. */
 const MAX_PLAYERS = MAX_CARS + 1;
+/** A player's camera stands about this far (m) over his car's or his walker's middle. */
+const PLAYER_EYE_M = 1.5;
 
 /** Which face of a box a query looks through: its local +x (a building's front, the street) or -x (its back). */
 export const FACE = { front: 1, back: -1 } as const;
@@ -109,9 +111,10 @@ export class SightField {
   private cellSolid = new Int32Array(0);
 
   private eyeCount = 0;
-  private readonly eyeX = new Float64Array(MAX_EYES);
-  private readonly eyeY = new Float64Array(MAX_EYES);
-  private readonly eyeZ = new Float64Array(MAX_EYES);
+  /** The local eyes, then every player's own from `MAX_EYES` on: where he is, whichever way he looks. */
+  private readonly eyeX = new Float64Array(MAX_EYES + MAX_PLAYERS);
+  private readonly eyeY = new Float64Array(MAX_EYES + MAX_PLAYERS);
+  private readonly eyeZ = new Float64Array(MAX_EYES + MAX_PLAYERS);
   private readonly planeX = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly planeZ = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
   private readonly planeConstant = new Float64Array(MAX_EYES * FRUSTUM_PLANES);
@@ -210,6 +213,9 @@ export class SightField {
       this.playerX[player] = position.x;
       this.playerY[player] = position.y ?? 0;
       this.playerZ[player] = position.z;
+      this.eyeX[MAX_EYES + player] = position.x;
+      this.eyeY[MAX_EYES + player] = this.playerY[player]! + PLAYER_EYE_M;
+      this.eyeZ[MAX_EYES + player] = position.z;
     }
   }
 
@@ -233,9 +239,16 @@ export class SightField {
     return this.someEyeSees();
   }
 
-  /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. `at`: the second it is on the caller's own clock, which it then asks `unseenFor` by. */
-  observe(id: number, x: number, z: number, radius: number, at = this.now): boolean {
-    return this.recordSighting(id, this.seen(x, z, radius), at);
+  /** `seen`, and the id's clock: its first look starts its grace, a sighting restarts it. `at`: the second it is on the caller's own clock, which it then asks `unseenFor` by. `byGuests`: somewhere a player could see it from where he is counts too. */
+  observe(id: number, x: number, z: number, radius: number, at = this.now, byGuests = false): boolean {
+    return this.recordSighting(id, this.seen(x, z, radius) || (byGuests && this.somePlayerCouldSee(x, z, radius)), at);
+  }
+
+  /** Whether some player could see a thing of `radius` m at (x, z) if he looked that way: the host has no guest's camera, only where he is. */
+  private somePlayerCouldSee(x: number, z: number, radius: number): boolean {
+    this.askAbout(x, z, radius, THING_TOP_M);
+    for (let player = 0; player < this.playerCount; player++) if (!this.hiddenFrom(MAX_EYES + player)) return true;
+    return false;
   }
 
   /** `observe` of the probe's `x`, `z` and `radius`. */

@@ -195,18 +195,20 @@ export class TetherSet {
     return false;
   }
 
-  /** Whether a cable that tows car `car` (`pullsCar`) leads it from the front, not a load behind it: then where its other end is now, in `out`. */
-  leadsCar(car: number, cars: readonly DeformableCar[], out: THREE.Vector3): boolean {
+  /** Which way a cable that tows car `car` (`pullsCar`) pulls it: 1 from the front, -1 from behind only (a load behind it, or one towed by its tail), 0 for none; then where that cable's other end is now, in `out`. */
+  leadOf(car: number, cars: readonly DeformableCar[], out: THREE.Vector3): number {
     const body = cars[car];
-    if (this.count === 0 || body === undefined) return false;
+    if (this.count === 0 || body === undefined) return 0;
+    let lead = 0;
     for (let slot = 0; slot < MAX_TETHERS; slot++) {
       for (let end = 0; end < 2; end++) {
         if (!this.tows(slot, end, car) || !this.anchor(slot, 1 - end, cars, out)) continue;
         const { x, z } = body.group.position;
-        if ((out.x - x) * detSin(body.yaw) + (out.z - z) * detCos(body.yaw) > 0) return true;
+        if ((out.x - x) * detSin(body.yaw) + (out.z - z) * detCos(body.yaw) > 0) return 1;
+        lead = -1;
       }
     }
-    return false;
+    return lead;
   }
 
   /** Cable `slot` tows car `car` by its end `end`. */
@@ -248,6 +250,11 @@ export class TetherSet {
 
   length(slot: number): number {
     return this.rows[slot * ROW + R_LENGTH]!;
+  }
+
+  /** A winch other than the hook's own has wound cable `slot` in to `length` m: gently, where the retract would throw a car. */
+  wind(slot: number, length: number): void {
+    this.rows[slot * ROW + R_LENGTH] = length;
   }
 
   /** Cable `slot` as the host's frame has it, for drawing only: alive, `length` m long, tension `strain` of a strength of 1. */

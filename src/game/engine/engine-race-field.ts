@@ -126,7 +126,7 @@ interface RaceHost {
   /** Car `i` is towed by the hook's cable. */
   roped(i: number): boolean;
   /** Car `i` is towed from the front, not pulling a load behind it: then where the cable that leads it goes, in `out`. */
-  led(i: number, out: THREE.Vector3): boolean;
+  led(i: number, out: THREE.Vector3): number;
   /** Whether this browser runs the cars (solo, or a room's host): a guest draws the host's and records nothing. */
   runsCars(): boolean;
 }

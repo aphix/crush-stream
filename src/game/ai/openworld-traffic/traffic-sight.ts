@@ -6,8 +6,8 @@ export type TrafficSight = {
   readonly hideGrace: number;
   /** Reserves `count` consecutive ids for this caller; returns the first. */
   claim(count: number): number;
-  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so, at second `at` (default: the field's own wall clock). */
-  observe(id: number, x: number, z: number, radius: number, at?: number): boolean;
+  /** Whether any local eye sees a body of `radius` m at (x, z); stamps the id as seen when so, at second `at` (default: the field's own wall clock). `byGuests`: also when any player could see it from where he is, whichever way he looks. */
+  observe(id: number, x: number, z: number, radius: number, at?: number, byGuests?: boolean): boolean;
   /** Seconds from when `id` was last seen to `at`, on the clock it was observed by (0 before it was ever observed). Traffic counts in crowd seconds: by the wall clock a slow machine put a car away at an earlier crowd second than a fast one. */
   unseenFor(id: number, at?: number): number;
   reset(id: number): void;

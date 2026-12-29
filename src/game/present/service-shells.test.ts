@@ -31,4 +31,16 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     expect(frame(0, 1), "car 0 is the bus and car 1 the truck").toBe("on 0 drawn, on 1 drawn");
     expect(frame(NONE, 1), "no car is the bus").toBe("waiting hidden, on 1 drawn");
   });
+
+  // mutation: sed -i 's/this.lamps\[lamp\]!.visible = lamp === lit;/this.lamps[lamp]!.visible = true;/' src/game/present/service-shells.ts
+  it("when a car is the garage's tow truck, then its body is on that car, and its two lamps are lit in turn", () => {
+    const seen = new Set<string>();
+    for (let tenth = 0; tenth < 20; tenth++) {
+      shells.update(cars, Int32Array.of(NONE, NONE, 0), tenth / 10);
+      seen.add(shells["lamps"].map(({ visible }) => (visible ? "lit" : "dark")).join(" "));
+    }
+    expect(cars[0]!.group.getObjectByName("service-tow")?.visible, "on car 0").toBe(true);
+    expect([...seen].sort().join(", ")).toBe("dark lit, lit dark");
+    shells.update(cars, Int32Array.of(NONE, NONE, NONE));
+  });
 });

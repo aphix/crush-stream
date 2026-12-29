@@ -1,5 +1,6 @@
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { FLEET_HALF } from "../../vehicle/car-rig.ts";
+import { isOnDriveway } from "../../world/openworld/garage-bay.ts";
 import type { ParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import type { Seat } from "../../world/openworld/openworld-spawn.ts";
 import { KERB_JITTER_SIDE, KERB_JITTER_YAW } from "./traffic-constants.ts";
@@ -19,7 +20,7 @@ function boxesMeet(ax: number, az: number, ahx: number, ahz: number, bx: number,
 
 /**
  * The parking spaces no kerb car may stand in: one whose car, wherever its nudge puts it, would stand within a door's clearance of either front door's exit of any of `seats`, or would touch a seat's car.
- * `masks[space]` is set to 1 for such a space; the count is returned. Built once from the layout. A seat and a space face along an axis, so boxes stand for the cars.
+ * Nor one before the garage's roller door. `masks[space]` is set to 1 for such a space; the count is returned. Built once from the layout. A seat and a space face along an axis, so boxes stand for the cars.
  */
 export function maskSeatSpaces(spots: ParkingSpots, seats: readonly Seat[], masks: Uint8Array): number {
   let count = 0;
@@ -27,6 +28,7 @@ export function maskSeatSpaces(spots: ParkingSpots, seats: readonly Seat[], mask
     const alongX = Math.abs(detSin(spots.yaw[space]!)) > 0.5;
     const halfX = (alongX ? FLEET_HALF.footHalfL : FLEET_HALF.x) + KERB_SLACK;
     const halfZ = (alongX ? FLEET_HALF.x : FLEET_HALF.footHalfL) + KERB_SLACK;
+    if (isOnDriveway(spots.x[space]!, spots.z[space]!, FLEET_HALF.footHalfL)) masks[space] = 1;
     for (let at = 0; at < seats.length && masks[space] === 0; at++) {
       const seat = seats[at]!;
       const forwardX = detSin(seat.yaw);

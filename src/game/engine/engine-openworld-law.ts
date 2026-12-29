@@ -458,6 +458,11 @@ export class OpenWorldLaw {
     return this.scene.foot.arrests.riderOf(carIndex);
   }
 
+  /** See `PatrolCars.modeOf`. */
+  patrolModeOf(carIndex: number): string | null {
+    return this.scene.patrol?.modeOf(carIndex) ?? null;
+  }
+
   /** The pursuit strip's numbers for player `actor` on foot into `out`: see `PlayerLaw.chaseOf`. */
   footChaseOf(out: ChaseHud, actor = this.ports.ownActor()): boolean {
     return this.scene.footChaseOf(out, actor);

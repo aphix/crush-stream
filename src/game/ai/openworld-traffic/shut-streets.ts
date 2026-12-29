@@ -56,6 +56,11 @@ export class ShutStreets {
     return false;
   }
 
+  /** The car that shut lane `lane`, -1 for none. */
+  shutBy(lane: number): number {
+    return this.by[lane]!;
+  }
+
   /** Whether the driver of car `id` keeps out of lane `lane`. */
   avoids(id: number, lane: number, seconds: number): boolean {
     return seconds < this.remembered[id * this.lanes + lane]!;

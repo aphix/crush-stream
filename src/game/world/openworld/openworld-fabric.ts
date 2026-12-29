@@ -41,7 +41,8 @@ import { BAY, homeFrontages } from "./openworld-facade-solids.ts";
 import { STREETS_X, STREETS_Z } from "./openworld-programme.ts";
 import { HEADING_DX, HEADING_DZ } from "./openworld-roads.ts";
 import { serviceKerbs } from "./openworld-transit.ts";
-import { lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "./openworld-sides.ts";
+import { DRIVEWAY, hasGarage, isOnDriveway } from "./garage-bay.ts";
+import { KERB_STRIP, lampStations, sidePoint, sidesOf, treeStations, type BlockSide } from "./openworld-sides.ts";
 import { PLACE_KIND, type WalkGraph } from "./walk-graph.ts";
 
 /** A course prop as the schema takes it: a street kit prefab, a scenery asset on its generic prefab, or a box of invisible wall. */
@@ -140,10 +141,11 @@ function cornerProps(lots: Lots): FabricProp[] {
 /** A face's furniture strip: what already stands along it, as pairs of (from, to) along the face (m). */
 type Lane = { side: BlockSide; taken: number[] };
 
-function laneOf(side: BlockSide): Lane {
+function laneOf(side: BlockSide, keepsDriveway: boolean): Lane {
   const lane: Lane = { side, taken: [] };
   for (const along of lampStations(side)) lane.taken.push(along - LAMP_CLEARANCE, along + LAMP_CLEARANCE);
   for (const along of treeStations(side)) lane.taken.push(along - TREE_CROWN_CLEARANCE, along + TREE_CROWN_CLEARANCE);
+  if (keepsDriveway && side.alongX && isOnDriveway((DRIVEWAY.x0 + DRIVEWAY.x1) / 2, sidePoint(side, 0, KERB_STRIP).z)) lane.taken.push(DRIVEWAY.x0, DRIVEWAY.x1);
   return lane;
 }
 
@@ -234,7 +236,8 @@ function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: Fabr
 
 /** Bus stops first (their shelter is the widest piece), then the businesses' kits, the stops out in the streets and a hydrant per face, round lamps and street trees. */
 function frontageProps(lots: Lots, random: () => number): FabricProp[] {
-  const lanes = lots.blocks.map((block) => sidesOf(block, lots.geometry).map(laneOf));
+  const keepsDriveway = hasGarage(lots);
+  const lanes = lots.blocks.map((block) => sidesOf(block, lots.geometry).map((side) => laneOf(side, keepsDriveway)));
   const props: FabricProp[] = [];
   for (const [index, place] of lots.places.entries()) if (place.kind === PLACE_KIND.transit) standKit(lanes, lots, index, props);
   for (const [index, place] of lots.places.entries()) if (place.kind !== PLACE_KIND.transit) standKit(lanes, lots, index, props);

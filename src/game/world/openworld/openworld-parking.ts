@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import { hash01, wrapPi } from "../../kernel/scalar.ts";
+import { isOnDriveway } from "./garage-bay.ts";
 import { blockOnRight, HEADING_COUNT, HEADING_DX, HEADING_DZ, HEADING_YAW, laneLength, rightX, rightZ, type RoadNetwork } from "./openworld-roads.ts";
 
 /** One parked car per 6.0 m of kerb, and 6 m clear of a junction's box (a car's length of sight line at the corner). */
@@ -98,7 +99,8 @@ export function buildParkingSpots(network: RoadNetwork): ParkingSpots {
       spots.junction[spot] = junction;
       spots.heading[spot] = heading;
       spots.along[spot] = along;
-      spots.stays[spot] = hash01(spot, STAYING_CARS_SEED) < EMPTY_SPACE_SHARE ? 0 : 1;
+      // Before the garage's roller door nobody parks: not empty for anyone, and the traffic stands none there either (`maskSeatSpaces`).
+      spots.stays[spot] = hash01(spot, STAYING_CARS_SEED) < EMPTY_SPACE_SHARE && !isOnDriveway(spots.x[spot]!, spots.z[spot]!, PARKING_SPACE / 2) ? 0 : 1;
     }
   }
   buildGrid(spots);

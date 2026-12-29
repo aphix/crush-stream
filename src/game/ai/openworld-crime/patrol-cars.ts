@@ -337,6 +337,12 @@ export class PatrolCars {
     return hypot2(car.vx, car.vz) < CAR_STANDING_SPEED;
   }
 
+  /** For a player's report: what the police have car `id` for (`PATROL_MODE`), null when it is none of theirs. */
+  modeOf(id: number): string | null {
+    for (let slot = 0; slot < this.mode.length; slot++) if (this.mode[slot] !== PATROL_MODE.free && this.carIndexOf(slot) === id) return Object.keys(PATROL_MODE)[this.mode[slot]!]!;
+    return null;
+  }
+
   /** Car `slot`'s place in the engine's list of cars. */
   carIndexOf(slot: number): number {
     return this.ports.carIndex(this.handle[slot]!);

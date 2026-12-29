@@ -17,6 +17,7 @@ import { MAX_CARS } from "../scenes/fleet.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { MAX_SEATS, SEAT_DRIVER } from "../vehicle/car-seats.ts";
+import { PLACE_NAMES } from "../world/openworld/openworld-programme.ts";
 
 const NOBODY = -1;
 /** By car, who drives it about town when nobody had time for it: a driver without a name. */
@@ -114,8 +115,9 @@ export class CarPeople {
     for (let car = 0; car < MAX_CARS; car++) {
       const owner = traffic.cityOwnerOf(car);
       const isNamedNow = this.drivers[car] === NOBODY || (asksAgain && this.about(car) === NOBODY && traffic.isUnwatched(car));
-      if (!traffic.goesAbout(car)) this.drivers[car] = NOBODY;
-      else if (isNamedNow) this.drivers[car] = this.pick(car, traffic.secondsLeft(car));
+      const tows = traffic.tow?.carIndex === car;
+      if (!tows && !traffic.goesAbout(car)) this.drivers[car] = NOBODY;
+      else if (isNamedNow) this.drivers[car] = tows ? this.garageHand() : this.pick(car, traffic.secondsLeft(car));
       const driver = this.drivers[car]!;
       if (traffic.isStolen(car)) {
         const thief = traffic.occupantAt(car, SEAT_DRIVER);
@@ -239,6 +241,17 @@ export class CarPeople {
       if (left > most && canDriveAbout(state, resident, poses, tick, left) && this.drivers.indexOf(resident) === -1) most = left;
     }
     return most;
+  }
+
+  /** Who drives the garage's tow truck: one of its people who is at work there and in nobody's sight; `NAMELESS`, a night driver, when none is. */
+  private garageHand(): number {
+    const { state } = this.crowd!;
+    const garage = state.index.placeByName.get(PLACE_NAMES.garage);
+    for (let resident = 0; resident < state.capacity; resident++) {
+      const at = resident * RESIDENT_INT_STRIDE;
+      if (state.ints[at + RESIDENT_INT.work] === garage && state.ints[at + RESIDENT_INT.place] === garage && this.namedAbout(resident) >= 0) return resident;
+    }
+    return NAMELESS;
   }
 
   /** Who drives car `carIndex` about town from now on, for `seconds`: anybody of the city who has time for it, from a seeded start; `NAMELESS` when nobody has. */

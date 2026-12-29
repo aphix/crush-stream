@@ -7,7 +7,7 @@ import { laneOfSpot } from "../../world/openworld/openworld-parking.ts";
 import { HEADING_DX, HEADING_DZ } from "../../world/openworld/openworld-roads.ts";
 import { FLIPPED_UP_Y } from "../../vehicle/constants.ts";
 import { carClass, classStats, type ClassStats } from "../../vehicle/vehicle-classes.ts";
-import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PARK_LOOK, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
+import { BOOKKEEPING_SECONDS, COMMUTER_HOLD_SECONDS, DWELL_SECONDS, FOLLOW_GAP, FORGOTTEN_SECONDS, FREE_SELF_SECONDS, KERB_BESIDE, KERB_KEEP, MANNER, MIN_TRIP_METRES, OFF_SPACE_M, PARK_LOOK, PATH_REACH, PRIME_PASSES, PULL_OUT_GAP, SHUT_SHORT_OF, SIGHT_RADIUS, STANDING_SPEED, STUCK_SECONDS, TOW_SECONDS, TRAFFIC_SEED, TRIP_PACE, TRIP_SPARE_SECONDS } from "./traffic-constants.ts";
 import { AMBULANCE_COLOUR } from "./traffic-constants.ts";
 import { FLEE_FAR_METRES, FLEE_NOTICE_METRES, FLEE_REPLAN_METRES } from "./traffic-constants.ts";
 import { WAY_OUT } from "./pull-out.ts";
@@ -29,6 +29,9 @@ export class DrivenCar {
   onCall = false;
   /** The car has come to the space it was sent to and stands in it. */
   arrived = false;
+  /** The tow truck, whose own cable is no reason to be cleared; and the car it is after, -1 for none: a street that one shuts is where it goes. */
+  tows = false;
+  fetches = -1;
   /** The car is not (or no longer) the owner's: not leased yet, towed, or a peer took its id. */
   lost = true;
   private readonly ports: TrafficPorts;
@@ -47,7 +50,10 @@ const MOVER = { free: 0, parked: 1, driving: 2 } as const;
 /** What a slot is leased as: ambient traffic and residents' cars (any slot but the last few), an ambulance, a patrol cruiser, or a service of the city's (the bus, the rubbish truck). */
 export const LEASE = { ambient: 0, ambulance: 1, patrol: 2, service: 3 } as const;
 type LeaseKind = (typeof LEASE)[keyof typeof LEASE];
-const ROLE = { ambient: 0, commuter: 1, leased: 2 } as const;
+/** `retired`: its owner is done with it while somebody could see it go, and it drives off to be put away elsewhere. */
+const ROLE = { ambient: 0, commuter: 1, leased: 2, retired: 3 } as const;
+/** A car on a trip that is no farther (m) than this from where it came to stand has not got on, however it shuffles. */
+const SAME_PLACE_M = 3;
 /** No paint of its own choosing: the car stands as the fleet painted it. */
 const NO_COLOUR = -1;
 /** No resident: the car is nobody's. */
@@ -127,6 +133,11 @@ export class MoverFleet {
   private readonly leftEmpty: Uint8Array;
   /** Per slot, whose car was left in the road by whoever drove it (`abandon`), -1 for any other. */
   private readonly leftOwner: Int32Array;
+  /** Per slot, the crowd second its car was left standing as nobody's (`leave`). */
+  private readonly leftAt: Float64Array;
+  /** Per slot, where its car on a trip came to stand: `stillFor` counts from there. */
+  private readonly stoodX: Float64Array;
+  private readonly stoodZ: Float64Array;
   /** Per slot, 1 for a car somebody on the run drove off in, until it is put away or a player has it, and whose it was (-1: nobody's). */
   private readonly stolen: Uint8Array;
   private readonly stolenFrom: Int32Array;
@@ -171,6 +182,9 @@ export class MoverFleet {
     this.hookedFor = new Float64Array(size);
     this.leftEmpty = new Uint8Array(size);
     this.leftOwner = new Int32Array(size).fill(NO_RESIDENT);
+    this.leftAt = new Float64Array(size);
+    this.stoodX = new Float64Array(size);
+    this.stoodZ = new Float64Array(size);
     this.stolen = new Uint8Array(size);
     this.stolenFrom = new Int32Array(size).fill(NO_RESIDENT);
     this.keptUntil = new Float64Array(size);
@@ -356,13 +370,38 @@ export class MoverFleet {
     const old = this.routes[slot]!;
     this.routes[slot] = this.spareRoute;
     this.spareRoute = old;
+    this.driver.newRoute(this.first + slot);
+    this.makeFor(slot, toSpot);
+    return true;
+  }
+
+  /** The car on a trip is on its way to space `toSpot` now, not to the one it had. */
+  private makeFor(slot: number, toSpot: number): void {
     const { taken } = this.context;
     taken[this.spot[slot]!] = 0;
     taken[toSpot] = 1;
     this.spot[slot] = toSpot;
-    this.stillFor[slot] = 0;
     this.handles[slot]!.arrived = false;
-    this.driver.newRoute(this.first + slot);
+  }
+
+  /** As `rerouteFrom`, and where no route begins, for the car stands across the street, its driver first turns it along that (`TurnBack.straighten`). */
+  private findWay(slot: number, toSpot: number): boolean {
+    if (this.rerouteFrom(slot, toSpot)) return true;
+    const snap = this.context.snaps[this.first + slot]!;
+    if (this.handles[slot]!.driver !== null || hypot2(snap.vx, snap.vz) >= STANDING_SPEED || !this.driver.back.straighten(snap, this.seconds)) return false;
+    this.makeFor(slot, toSpot);
+    return true;
+  }
+
+  /** The parked car, pushed out of its space, sets off from where it stands for space `toSpot`; false (it stays) when there is no way. */
+  private goFromHere(slot: number, toSpot: number): boolean {
+    const { standing } = this.context;
+    const from = this.spot[slot]!;
+    this.driver.forget(this.first + slot);
+    if (!this.findWay(slot, toSpot)) return false;
+    if (standing[from] === STANDING.mover) standing[from] = STANDING.none;
+    this.stillFor[slot] = 0;
+    this.beginTrip(slot);
     return true;
   }
 
@@ -497,7 +536,7 @@ export class MoverFleet {
     const { streets } = this.driver;
     const { snaps, spots } = this.context;
     const lane = this.driver.laneAhead(id, this.routes[slot]!);
-    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds)) return false;
+    if (lane < 0 || streets.avoids(id, lane, this.seconds) || !streets.isShut(lane, snaps, this.seconds) || (this.handles[slot]!.tows && streets.shutBy(lane) === this.handles[slot]!.fetches)) return false;
     const spot = this.spot[slot]!;
     if (laneOfSpot(spots, spot) === lane && spots.along[spot]! < streets.along(lane) - SHUT_SHORT_OF) return false;
     streets.remember(id, lane, this.seconds);
@@ -574,8 +613,9 @@ export class MoverFleet {
     if (slot < 0 || slot >= this.size || handle.lost || this.state[slot] === MOVER.free) return false;
     if (toSpot === this.spot[slot]) return true;
     const { taken, spots } = this.context;
-    if (toSpot < 0 || toSpot >= spots.count || (this.kindOf(slot) !== LEASE.service && (spots.stays[toSpot] === 1 || taken[toSpot] === 1)) || this.dragged(slot)) return false;
-    if (this.state[slot] !== MOVER.parked) return this.rerouteFrom(slot, toSpot);
+    if (toSpot < 0 || toSpot >= spots.count || (this.kindOf(slot) !== LEASE.service && (spots.stays[toSpot] === 1 || taken[toSpot] === 1)) || (this.dragged(slot) && !handle.tows)) return false;
+    if (this.state[slot] !== MOVER.parked) return this.findWay(slot, toSpot);
+    if (this.offSpace(slot, this.spot[slot]!)) return this.goFromHere(slot, toSpot);
     this.keepOutOfShut(slot);
     if (!this.planner.plan(this.spareRoute, this.spot[slot]!, toSpot)) return false;
     const old = this.routes[slot]!;
@@ -585,21 +625,38 @@ export class MoverFleet {
     return true;
   }
 
-  /** The owner is done with the car: it goes on as ambient traffic from where it is; a patrol car, an ambulance or a service car is put away. */
-  despawn(handle: DrivenCar): void {
+  /** The owner is done with the car: it goes on as ambient traffic from where it is; a patrol car, an ambulance or a service car is put away, or drives off first where somebody could see it go; not `atOnce`, as when the clock was moved by hand. */
+  despawn(handle: DrivenCar, atOnce = false): void {
     const slot = handle.index - this.first;
     if (slot < 0 || slot >= this.size || handle.lost) return;
     handle.lost = true;
     handle.driver = null;
     if (this.kindOf(slot) !== LEASE.ambient) {
       this.context.ports.sirens(this.first + slot, false);
-      this.shelve(slot);
+      if (atOnce || this.context.ports.roped(this.first + slot) || this.isUnwatched(this.first + slot)) this.shelve(slot);
+      else this.seeOff(slot);
       return;
     }
     this.role[slot] = ROLE.ambient;
     this.resident[slot] = NO_RESIDENT;
     this.urgent[slot] = 0;
     if (this.state[slot] === MOVER.parked) this.readyAt[slot] = this.seconds + this.dwell(slot);
+  }
+
+  /** The car on duty no more drives to the space farthest from where it is, and is put away as soon as nobody sees it. */
+  private seeOff(slot: number): void {
+    this.role[slot] = ROLE.retired;
+    this.urgent[slot] = 0;
+    this.dueAt[slot] = Infinity;
+    if (isWreck(this.context.ports.cars()[this.first + slot]!)) return;
+    const handle = this.handles[slot]!;
+    handle.onCall = false;
+    const { x, z } = this.context.snaps[this.first + slot]!;
+    const far = this.farSpace(x, z, x, z);
+    handle.lost = false;
+    const goes = far >= 0 && this.redirect(handle, far);
+    handle.lost = true;
+    if (!goes) this.readyAt[slot] = this.seconds + this.dwell(slot);
   }
 
   private tend(slot: number, passDt: number): void {
@@ -612,9 +669,9 @@ export class MoverFleet {
       return;
     }
     const state = this.state[slot];
-    if (state !== MOVER.free || this.hookedFor[slot]! > 0) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS, this.seconds);
+    if (state !== MOVER.free || this.hookedFor[slot]! > 0) this.context.sight.observe(this.context.sightBase + slot, car.group.position.x, car.group.position.z, SIGHT_RADIUS, this.seconds, ports.hasGuest());
     if (state !== MOVER.free && ports.roped(id)) {
-      this.hookedFor[slot] = this.hookedFor[slot]! + passDt;
+      if (!this.handles[slot]!.tows) this.hookedFor[slot] = this.hookedFor[slot]! + passDt;
       this.wreckedFor[slot] = 0;
       this.stillFor[slot] = 0;
       // The law and the ambulance wait for one no longer than for a car in a jam, then it is nobody's.
@@ -638,8 +695,12 @@ export class MoverFleet {
   private fill(slot: number, car: TrafficCar, id: number): void {
     const { ports } = this.context;
     if (car.group.visible || !car.stored) {
-      // One that was nobody's on the hook stands until it is off it and nobody is near to see it go.
-      if (this.hookedFor[slot]! > 0 && (ports.roped(id) || ports.ridden(id) || this.seconds < this.keptUntil[slot]! || !this.unseenAndFar(slot, car))) return;
+      // One that is nobody's stands until it is off the hook and nobody is near to see it go.
+      if (this.hookedFor[slot]! > 0) {
+        if (ports.roped(id)) this.leftAt[slot] = this.seconds;
+        if (ports.roped(id) || ports.ridden(id) || this.seconds < this.keptUntil[slot]!) return;
+        if (!this.unseenAndFar(slot, car) && this.seconds - this.leftAt[slot]! < FORGOTTEN_SECONDS) return;
+      }
       this.hookedFor[slot] = 0;
       this.leftOwner[slot] = NO_RESIDENT;
       this.giveBack(slot);
@@ -707,7 +768,13 @@ export class MoverFleet {
   private tendParked(slot: number, car: TrafficCar, passDt: number): void {
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     if (this.wreckedFor[slot]! > TOW_SECONDS) {
-      this.tow(slot);
+      this.giveUp(slot);
+      return;
+    }
+    if (this.tendPushedOut(slot, car, passDt)) return;
+    if (this.role[slot] === ROLE.retired) {
+      if (this.unseenAndFar(slot, car)) this.shelve(slot);
+      else if (this.seconds >= this.readyAt[slot]!) this.seeOff(slot);
       return;
     }
     if (this.seconds < this.readyAt[slot]! || this.seconds < this.keptUntil[slot]! || this.context.ports.ridden(this.first + slot)) return;
@@ -737,14 +804,43 @@ export class MoverFleet {
     this.launch(slot, destination);
   }
 
+  /** A sound car on duty, or one that goes about town, that something pushed out of its space does not stay in the road: after `FREE_SELF_SECONDS` its driver takes it back to a space. True while the car stands so. */
+  private tendPushedOut(slot: number, car: TrafficCar, passDt: number): boolean {
+    if (this.role[slot] === ROLE.commuter || this.handles[slot]!.driver !== null || this.wreckedFor[slot]! > 0 || !this.offSpace(slot, this.spot[slot]!)) {
+      this.stillFor[slot] = 0;
+      return false;
+    }
+    this.stillFor[slot] = hypot2(car.velocity.x, car.velocity.z) < STANDING_SPEED ? this.stillFor[slot]! + passDt : 0;
+    if (this.stillFor[slot]! > FREE_SELF_SECONDS && !this.goFromHere(slot, this.spot[slot]!)) this.stillFor[slot] = 0;
+    return true;
+  }
+
   private tendDriving(slot: number, car: TrafficCar, passDt: number): void {
     const id = this.first + slot;
+    // Pushed out of the space it waits in for a gap, it is in the street: it would ask for room beside that space for good.
+    if (this.leaves[slot]! >= 0 && !this.context.ports.roped(id) && this.offSpace(slot, this.leaves[slot]!)) {
+      this.quitSpace(slot);
+      this.findWay(slot, this.spot[slot]!);
+    }
     this.wreckedFor[slot] = isWreck(car) ? this.wreckedFor[slot]! + passDt : 0;
     const speed = hypot2(car.velocity.x, car.velocity.z);
-    this.stillFor[slot] = speed < STANDING_SPEED ? this.stillFor[slot]! + passDt : 0;
-    // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and only one who has no room for that either is towed. Where no eye sees it the jam is cleared.
-    if (this.wreckedFor[slot]! > TOW_SECONDS || (this.stillFor[slot]! > STUCK_SECONDS && this.unseenAndFar(slot, car)) || this.driver.back.isStuck(id, this.context.snaps[id]!, this.seconds)) {
+    const { x, z } = car.group.position;
+    if (hypot2(x - this.stoodX[slot]!, z - this.stoodZ[slot]!) > SAME_PLACE_M) {
+      this.stoodX[slot] = x;
+      this.stoodZ[slot] = z;
+      this.stillFor[slot] = 0;
+    } else this.stillFor[slot] = this.stillFor[slot]! + passDt;
+    if (this.wreckedFor[slot]! > TOW_SECONDS) {
+      this.giveUp(slot);
+      return;
+    }
+    // Nobody who stands in a jam is taken away in view: he turns back (`TurnBack`), and one who has no room for that either goes on trying. Where no eye sees it the jam is cleared.
+    if (this.stillFor[slot]! > STUCK_SECONDS && !this.handles[slot]!.tows && this.unseenAndFar(slot, car)) {
       this.tow(slot);
+      return;
+    }
+    if (this.role[slot] === ROLE.retired && this.unseenAndFar(slot, car)) {
+      this.shelve(slot);
       return;
     }
     // First, also for one that flees or is chased: it stands on its brake until it has a new way.
@@ -759,7 +855,12 @@ export class MoverFleet {
     // The swing into its space is laid for whoever stands behind that one now, not for who did when it set off, until it looks into it.
     if (this.driver.remaining(id, this.routes[slot]!) > PARK_LOOK) this.planner.layPullIn(this.routes[slot]!, this.spot[slot]!, carBehind(this.context, this.spot[slot]!, id));
     if (this.seconds > this.dueAt[slot]! && !this.context.ports.roped(id) && this.unseenAndFar(slot, car) && !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);
-    else if (!this.driver.arrived(id, this.routes[slot]!, speed)) return;
+    // Whoever else drives it is on no route: how near its end the traffic's driver last was says nothing of where the car is now.
+    else if (this.handles[slot]!.driver !== null || !this.driver.arrived(id, this.routes[slot]!, speed)) return;
+    else if (this.offSpace(slot, this.spot[slot]!)) {
+      this.findWay(slot, this.spot[slot]!);
+      return;
+    }
     this.park(slot);
   }
 
@@ -782,13 +883,14 @@ export class MoverFleet {
     this.context.standing[this.spot[slot]!] = STANDING.mover;
     this.handles[slot]!.arrived = true;
     if (this.role[slot] === ROLE.commuter) this.context.residentSpot[this.resident[slot]!] = this.spot[slot]!;
-    this.readyAt[slot] = this.role[slot] === ROLE.ambient ? this.seconds + this.dwell(slot) : this.role[slot] === ROLE.commuter ? this.seconds + COMMUTER_HOLD_SECONDS : Infinity;
+    this.readyAt[slot] = this.role[slot] === ROLE.ambient || this.role[slot] === ROLE.retired ? this.seconds + this.dwell(slot) : this.role[slot] === ROLE.commuter ? this.seconds + COMMUTER_HOLD_SECONDS : Infinity;
   }
 
   /** The parked car is told to leave its space for the route planned into `destination`: it goes once its way is clear. */
   private launch(slot: number, destination: number): void {
     this.leaves[slot] = this.spot[slot]!;
     this.waitsFrom[slot] = this.seconds;
+    this.stillFor[slot] = 0;
     if (this.role[slot] === ROLE.commuter) this.context.residentSpot[this.resident[slot]!] = -1;
     this.setOff(slot, destination);
   }
@@ -797,12 +899,15 @@ export class MoverFleet {
   private setOff(slot: number, destination: number): void {
     this.context.taken[destination] = 1;
     this.spot[slot] = destination;
+    this.driver.forget(this.first + slot);
+    this.beginTrip(slot);
+  }
+
+  private beginTrip(slot: number): void {
     this.state[slot] = MOVER.driving;
     this.trips[slot]!++;
-    this.stillFor[slot] = 0;
     this.dueAt[slot] = Infinity;
     this.handles[slot]!.arrived = false;
-    this.driver.forget(this.first + slot);
     this.driver.back.temper[this.first + slot] = this.temper(slot);
   }
 
@@ -895,6 +1000,13 @@ export class MoverFleet {
     return -1;
   }
 
+  /** For a player's report, in words: whose pool car `id` is, what it does and for how long (s) it has stood where it is or hung on a cable; null for a car of no slot. */
+  holdOf(id: number): { lease: string; state: string; stood: number; hooked: number } | null {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return null;
+    return { lease: Object.keys(LEASE)[this.kindOf(slot)]!, state: this.isLeft(id) ? "left" : Object.keys(MOVER)[this.state[slot]!]!, stood: this.stillFor[slot]!, hooked: this.hookedFor[slot]! };
+  }
+
   /** The space pool car `id` stands in or drives to, -1 when it is none of this fleet's or is free. */
   spotOf(id: number): number {
     const slot = id - this.first;
@@ -911,11 +1023,42 @@ export class MoverFleet {
   abandon(id: number): boolean {
     const slot = id - this.first;
     if (slot < 0 || slot >= this.size || (this.state[slot] !== MOVER.driving && !this.isStolenParked(id))) return false;
+    this.leaveEmpty(slot);
+    return true;
+  }
+
+  /** The car stays where it stands with nobody in it, still known as whose it was. */
+  private leaveEmpty(slot: number): void {
     const owner = this.stolen[slot] === 1 ? this.stolenFrom[slot]! : this.resident[slot]!;
     this.leave(slot);
     this.leftOwner[slot] = owner;
     this.leftEmpty[slot] = 1;
-    return true;
+  }
+
+  /** The wreck goes no farther: put away where nobody sees it, else it stands there empty, nobody's (`fill`). */
+  private giveUp(slot: number): void {
+    if (this.isUnwatched(this.first + slot)) this.tow(slot);
+    else this.leaveEmpty(slot);
+  }
+
+  /** Whether pool car `id` stands where it does not belong: nobody's, pushed out of its space, or on a trip and not getting on. */
+  isAstray(id: number): boolean {
+    const slot = id - this.first;
+    if (slot < 0 || slot >= this.size) return false;
+    if (this.state[slot] === MOVER.parked) return this.offSpace(slot, this.spot[slot]!);
+    return this.state[slot] === MOVER.driving ? this.stillFor[slot]! > STUCK_SECONDS : this.isLeft(id);
+  }
+
+  /** The tow truck takes pool car `id`: whoever had it on a trip or a beat has it no more. */
+  hookUp(id: number): void {
+    const slot = id - this.first;
+    if (slot >= 0 && slot < this.size && this.state[slot] !== MOVER.free) this.leaveEmpty(slot);
+  }
+
+  /** Pool car `id`, fetched, is back in the store, whole. */
+  bringBack(id: number): void {
+    const slot = id - this.first;
+    if (slot >= 0 && slot < this.size) this.tow(slot);
   }
 
   /** The engine id of the car standing parked for resident `resident`, -1 when none does. */
@@ -939,7 +1082,7 @@ export class MoverFleet {
       if (this.state[slot] === MOVER.free) {
         if (free < 0) free = slot;
         if (matches && freeMatch < 0) freeMatch = slot;
-      } else if (this.state[slot] === MOVER.parked && this.role[slot] === ROLE.ambient) {
+      } else if (this.state[slot] === MOVER.parked && this.role[slot] === ROLE.ambient && this.isOutOfSight(slot)) {
         if (ambient < 0) ambient = slot;
         if (matches && ambientMatch < 0) ambientMatch = slot;
       }
@@ -980,6 +1123,13 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && car !== undefined && this.unseenAndFar(slot, car);
   }
 
+  /** No eye sees the car of slot `slot` and no player is right beside it: a trip that needs a car may take it, parked, to where the trip begins. */
+  private isOutOfSight(slot: number): boolean {
+    const { sight, sightBase, ports } = this.context;
+    const { x, z } = ports.cars()[this.first + slot]!.group.position;
+    return !sight.near(x, z, KERB_BESIDE) && sight.unseenFor(sightBase + slot, this.seconds) >= sight.hideGrace;
+  }
+
   /** No eye sees the car and no player is near it. */
   private unseenAndFar(slot: number, car: TrafficCar): boolean {
     const { sight, sightBase } = this.context;
@@ -1006,7 +1156,9 @@ export class MoverFleet {
     this.leftEmpty[slot] = this.state[slot] === MOVER.parked ? 1 : 0;
     this.release(slot);
     this.driver.forget(this.first + slot);
+    this.wreckedFor[slot] = 0;
     this.hookedFor[slot] = STUCK_SECONDS;
+    this.leftAt[slot] = this.seconds;
   }
 
   private tow(slot: number): void {
@@ -1014,10 +1166,11 @@ export class MoverFleet {
     this.wreckedFor[slot] = 0;
   }
 
-  /** A peer took the car's id: it is theirs, not traffic's; the slot waits for the id to come free, and its car is put away then. */
+  /** A peer took the car's id: it is theirs, not traffic's; the slot waits for the id to come free, and its car stands there as nobody's then. */
   private handOverToHuman(slot: number): void {
+    this.leftAt[slot] = this.seconds;
     if (this.state[slot] === MOVER.free) return;
-    this.release(slot);
-    this.driver.forget(this.first + slot);
+    this.leave(slot);
+    this.leftEmpty[slot] = 1;
   }
 }
