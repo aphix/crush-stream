@@ -1,20 +1,31 @@
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED } from "./crime-constants.ts";
+import { CAR_COP, COPS_PER_CASE, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
+import { RoofCustody } from "./roof-custody.ts";
 import type { FootLaw } from "./foot-law.ts";
-import type { CrossingSignals, FootArrestPorts, FootBody, Spot, Walk } from "./offence-source.ts";
+import type { CrossingSignals, FootArrestPorts, FootBody, FootDoes, Spot, Walk } from "./offence-source.ts";
+import { HOLD, PlayerHold } from "./player-hold.ts";
 
 /** Out of a wrecked police car he stands in the street once his machine has said so, within this long (s): a guest's word is a round trip away. */
 const STANDS_WITHIN_SECONDS = 4;
+/** Nobody walks up to a drawn gun: they stop this far (m) from it, inside the hold's reach. */
+const GUN_OFF = 2.7;
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
  * (or creeps, under `FOOT_HOLD_SPEED`) runs the bust hold. Only the host judges and raises the events; every peer's copy opens and leads the same chase and arrest from them, and the engine hears it on his own machine only.
  */
 export class PlayerLaw {
-  readonly body: FootBody = { present: false, x: 0, z: 0, dirX: 0, dirZ: 1, speed: 0 };
+  readonly body: FootBody = { present: false, x: 0, z: 0, feet: 0, dirX: 0, dirZ: 1, speed: 0, lies: false, strains: false, leaps: false, armed: false };
+  /** The cops' hold of him. */
+  readonly hold: PlayerHold;
+  /** Up there: the roof he was last on (-1: none known), and the way down of an arrest there. */
+  private roof = -1;
+  private readonly custody: RoofCustody;
+  /** Where the police in the street go for him: to him, or to where he has to come down. */
+  readonly street: Spot = { x: 0, z: 0 };
   private readonly law: FootLaw;
   private readonly crossings: CrossingWatch;
   private readonly signals: CrossingSignals | null;
@@ -23,7 +34,6 @@ export class PlayerLaw {
   private readonly walk: Walk = { x: 0, z: 0, dirX: 0, dirZ: 1 };
   private readonly door: Spot = { x: 0, z: 0 };
   private caseIndex = -1;
-  private heldFor = 0;
   /** The crossing walks he has begun, and the one he was stopped on (one walk across is stopped once). */
   private onCrossing = false;
   private walks = 0;
@@ -40,10 +50,12 @@ export class PlayerLaw {
     this.crossings = crossings;
     this.signals = signals;
     this.bustSeconds = bustSeconds;
+    this.hold = new PlayerHold(law, this.body, bustSeconds, actor);
+    this.custody = new RoofCustody(law, this.body);
   }
 
   /** Where the player on foot stands now, from the engine; `present` false while he is in a car or is not this peer's. */
-  set(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number): void {
+  set(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, feet: number, does: FootDoes): void {
     const { body } = this;
     body.present = present;
     body.x = x;
@@ -51,6 +63,34 @@ export class PlayerLaw {
     body.dirX = dirX;
     body.dirZ = dirZ;
     body.speed = speed;
+    body.feet = feet;
+    body.lies = does.lies;
+    body.strains = does.strains;
+    body.leaps = does.leaps;
+    body.armed = does.armed;
+    this.findStreet();
+  }
+
+  private findStreet(): void {
+    const { body, street } = this;
+    if (this.isUp && this.law.wayDownFrom(body.x, body.z, street)) return;
+    street.x = body.x;
+    street.z = body.z;
+  }
+
+  /** Whether he is higher than a cop in the street can lay hands on him. */
+  get isUp(): boolean {
+    return this.body.present && this.body.feet > HOLD_HEIGHT;
+  }
+
+  /** Up there: whether a cop sees him, or is on his way up after him. */
+  isSeenUp(): boolean {
+    const { table, cops, climbs } = this.law;
+    for (let index = 0; index < COPS_PER_CASE && this.caseIndex >= 0; index++) {
+      const cop = table.copAt(this.caseIndex, index);
+      if (cop >= 0 && climbs.isUp(cop) && !cops.isAfter(cop)) return true;
+    }
+    return this.law.copSeesPlayer(this.body);
   }
 
   /** The engine's calls for his arrest: his own machine's only. */
@@ -78,6 +118,8 @@ export class PlayerLaw {
     if (this.arrested) return -1;
     this.body.x = x;
     this.body.z = z;
+    this.body.feet = 0;
+    this.findStreet();
     return this.caseIndex >= 0 || this.open(seconds, -1, CHASE_STEP.alone) ? this.caseIndex : -1;
   }
 
@@ -110,7 +152,7 @@ export class PlayerLaw {
   /** He shoved someone at crowd second `seconds`: a cop who sees it comes for him. */
   shoved(seconds: number): void {
     const { body } = this;
-    if (!body.present || !this.law.authority || this.caseIndex >= 0 || !this.law.copSeesSpot(body.x, body.z)) return;
+    if (!body.present || !this.law.authority || this.caseIndex >= 0 || !this.law.copSeesPlayer(body)) return;
     this.open(seconds, this.law.cops.nearestFree(body.x, body.z), CHASE_STEP.alone);
   }
 
@@ -125,9 +167,10 @@ export class PlayerLaw {
   /** One grid step of his chase `caseIndex`: the cops aim where he is and the hold runs while one stands beside him and he is slow; it ends in his arrest, his escape or his getting into a car (the cars are after him then). In custody: the cop's lead of him. */
   step(caseIndex: number, seconds: number): void {
     const { body } = this;
-    const { table, cops } = this.law;
+    const { table } = this.law;
     if (this.arrested) {
-      this.stepCustody(table.slotOf(caseIndex, 0));
+      if (this.custody.active) this.stepRoofCustody(caseIndex, seconds);
+      else this.stepCustody(table.slotOf(caseIndex, 0));
       return;
     }
     // Just out of the wreck he stands in the street only once his machine has said so.
@@ -136,24 +179,103 @@ export class PlayerLaw {
       this.close();
       return;
     }
+    const { street } = this;
     const slot = table.slotOf(caseIndex, 0);
-    table.spotX[slot] = body.x;
-    table.spotZ[slot] = body.z;
-    let nearest = Infinity;
-    let nearestCop = -1;
+    if (this.isUp) this.aimUp(caseIndex, seconds);
+    else {
+      this.roof = -1;
+      for (let index = 0; index < COPS_PER_CASE; index++) this.aimCop(caseIndex, index, body.x, body.z);
+    }
+    table.spotX[slot] = street.x;
+    table.spotZ[slot] = street.z;
+    const holder = this.hold.step(caseIndex, seconds);
+    if (holder >= 0) this.arrest(caseIndex, slot, holder, seconds);
+  }
+
+  /** Cop number `index` of the case, in the street or on the roofs, comes up to him at (x, z), and stops short of him; one on the roofs comes down when he is not up there. */
+  private aimCop(caseIndex: number, index: number, x: number, z: number): void {
+    const { body } = this;
+    const { cops, table, climbs, spacing } = this.law;
+    const cop = table.copAt(caseIndex, index);
+    if (cop < 0) return;
+    climbs.goFor(cop, this.roof);
+    if (cops.isAfter(cop)) spacing.aimRound(caseIndex, index, cop, x, z, body.armed ? GUN_OFF : body.speed > FOOT_HOLD_SPEED ? 0 : STAND_OFF);
+  }
+
+  /** He is up on a roof: one cop goes up after him by the way that is nearest that cop, the others wait where he may come down, each at another way while there are ways. With none, all wait below him. */
+  private aimUp(caseIndex: number, seconds: number): void {
+    const { body, street } = this;
+    const { table, cops, climbs, spacing } = this.law;
+    const on = climbs.routes.roofOf(body.x, body.feet, body.z);
+    if (on >= 0) this.roof = on;
+    const climber = this.climberOf(caseIndex);
+    const taken = climber < 0 ? -1 : climbs.isUp(climber) ? climbs.way[climber]! : climbs.wayFor(this.roof, cops.x(climber), cops.z(climber));
+    let rank = 0;
+    street.x = body.x;
+    street.z = body.z;
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
-      if (cop < 0 || !cops.onStreet(cop)) continue;
-      cops.aimX[cop] = body.x;
-      cops.aimZ[cop] = body.z;
-      const gap = cops.gapTo(cop, body.x, body.z);
-      if (gap >= nearest) continue;
-      nearest = gap;
-      nearestCop = cop;
+      if (cop < 0) continue;
+      if (climbs.isUp(cop)) this.aimCop(caseIndex, index, body.x, body.z);
+      else if (cop === climber) climbs.send(cop, taken, this.roof, seconds);
+      else if (cops.isAfter(cop)) {
+        let way = climbs.wayFor(this.roof, body.x, body.z, rank++);
+        if (way === taken && way >= 0) way = climbs.wayFor(this.roof, body.x, body.z, rank++);
+        if (way < 0) way = taken;
+        if (way >= 0) climbs.footOf(way, street);
+        spacing.aimRound(caseIndex, index, cop, street.x, street.z, STAND_OFF);
+      }
     }
-    this.heldFor = nearest <= FOOT_HOLD_REACH && body.speed < FOOT_HOLD_SPEED ? this.heldFor + CRIME_STEP_SECONDS : 0;
-    if (this.heldFor < this.bustSeconds || !this.law.authority) return;
-    this.arrest(caseIndex, slot, nearestCop, seconds);
+    if (taken >= 0) climbs.footOf(taken, street);
+  }
+
+  /** The cop who is up after him or goes up next: the one nearest a way to his roof; -1 when nothing leads there. */
+  private climberOf(caseIndex: number): number {
+    const { table, cops, climbs } = this.law;
+    let best = -1;
+    let bestGap = Infinity;
+    for (let index = 0; index < COPS_PER_CASE; index++) {
+      const cop = table.copAt(caseIndex, index);
+      if (cop < 0) continue;
+      if (climbs.isUp(cop)) return cop;
+      if (!cops.isAfter(cop)) continue;
+      const way = climbs.wayFor(this.roof, cops.x(cop), cops.z(cop));
+      if (way < 0) continue;
+      climbs.footOf(way, this.street);
+      const gap = cops.gapTo(cop, this.street.x, this.street.z);
+      if (gap >= bestGap) continue;
+      bestGap = gap;
+      best = cop;
+    }
+    return best;
+  }
+
+  /** Cuffed on a roof: once he and his cop are in the street he is led off as anybody. */
+  private stepRoofCustody(caseIndex: number, seconds: number): void {
+    const { table, walkers, arrests } = this.law;
+    const slot = table.slotOf(caseIndex, 0);
+    if (table.mode[slot] === SUBJECT_MODE.free) {
+      this.custody.end();
+      this.close();
+      return;
+    }
+    if (!this.custody.step(this.engine)) return;
+    walkers.place(this.law.walkerOf(slot), this.custody.street.x, this.custody.street.z);
+    arrests.escort(caseIndex, slot, seconds);
+  }
+
+  /** At the authority: he strikes out while a cop has hold of him, and is loose: the cop he had in his neck, -1 for none. */
+  strikesOut(seconds: number): number {
+    const cop = this.law.authority ? this.hold.hands[0]! : -1;
+    if (cop >= 0) this.hold.breakLoose(seconds);
+    return cop;
+  }
+
+  /** The host's word that cop `cop` has hold of him, or that he is loose (-1): here too. */
+  hearGrip(cop: number, seconds: number): void {
+    if (this.arrested || this.caseIndex < 0) return;
+    if (cop < 0) this.hold.breakLoose(seconds);
+    else if (this.enlist(cop)) this.hold.take(cop, seconds);
   }
 
   /** The host's word that the cops are after him, cop `cop` first (-1: none yet, which this peer's own calling fills as the host's does): the same chase opens here, from where he stands on this machine. */
@@ -203,11 +325,17 @@ export class PlayerLaw {
     this.engine?.busted(seconds);
     this.law.ladder.close(RUNG.player + this.actor);
     this.arrested = true;
-    this.heldFor = 0;
+    this.hold.end();
+    this.hold.heldFor = 0;
     table.holder[slot] = cop;
     table.carOf[slot] = -1;
     table.tookDown[slot] = 0;
-    arrests.escort(caseIndex, slot, seconds);
+    if (!this.isUp || !this.custody.begin(cop, this.roof)) {
+      arrests.escort(caseIndex, slot, seconds);
+      return;
+    }
+    table.mode[slot] = SUBJECT_MODE.gripped;
+    this.law.walkers.place(this.law.walkerOf(slot), this.custody.street.x, this.custody.street.z);
   }
 
   /** Once a grid step in custody: the engine is told where his cop leads him, then that a patrol car has him aboard; the case ends once the law has set him down. */
@@ -230,6 +358,14 @@ export class PlayerLaw {
     this.engine?.taken(this.law.carIndexOf(table.carOf[slot]!));
   }
 
+  /** The cop who leads him off along the street while he lies: he drags him; -1 for none. */
+  get draggedBy(): number {
+    if (!this.arrested || !this.body.lies || this.caseIndex < 0) return -1;
+    const { table } = this.law;
+    const slot = table.slotOf(this.caseIndex, 0);
+    return table.mode[slot] === SUBJECT_MODE.escorted ? table.holder[slot]! : -1;
+  }
+
   /** Whether he sits, arrested, in a police car that has come to stand after a crash: he can climb out. */
   canBreakOut(): boolean {
     return this.arrested && this.caseIndex >= 0 && this.law.arrests.isInWreck(this.law.table.slotOf(this.caseIndex, 0));
@@ -246,7 +382,6 @@ export class PlayerLaw {
     const walker = this.law.walkerOf(slot);
     this.arrested = false;
     this.taken = false;
-    this.heldFor = 0;
     this.outAt = seconds;
     table.mode[slot] = SUBJECT_MODE.free;
     this.law.ladder.open(RUNG.player + this.actor, CHASE_STEP.backup);
@@ -272,8 +407,9 @@ export class PlayerLaw {
       if (cop >= 0 && cops.onStreet(cop)) count++;
     }
     out.cops = Math.max(1, count);
-    out.hold = Math.min(1, this.heldFor / this.bustSeconds);
-    out.left = Math.max(0, this.bustSeconds - this.heldFor);
+    const { heldFor } = this.hold;
+    out.hold = Math.min(1, heldFor / this.bustSeconds);
+    out.left = Math.max(0, this.bustSeconds - heldFor);
     return true;
   }
 
@@ -284,11 +420,10 @@ export class PlayerLaw {
     const { table, cops } = this.law;
     const slot = table.slotOf(caseIndex, 0);
     table.setActor(caseIndex, this.actor);
-    table.spotX[slot] = this.body.x;
-    table.spotZ[slot] = this.body.z;
+    table.spotX[slot] = this.street.x;
+    table.spotZ[slot] = this.street.z;
     this.caseIndex = caseIndex;
     this.law.ladder.open(RUNG.player + this.actor, step);
-    this.heldFor = 0;
     if (cop >= 0) {
       cops.assign(cop, caseIndex);
       table.setCop(caseIndex, 0, cop);
@@ -300,7 +435,9 @@ export class PlayerLaw {
   private close(): void {
     const caseIndex = this.caseIndex;
     this.caseIndex = -1;
-    this.heldFor = 0;
+    if (this.hold.kind !== HOLD.none) this.engine?.held(false);
+    this.hold.end();
+    this.hold.heldFor = 0;
     this.arrested = false;
     this.taken = false;
     this.law.closeCase(caseIndex);

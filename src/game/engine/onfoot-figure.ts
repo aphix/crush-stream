@@ -4,16 +4,15 @@ import { STRIDE_RADIANS_PER_METRE } from "../ai/civilians/civilian-crowd-constan
 import { detAtan2, detSin, hypot2 } from "../kernel/physics-core.js";
 import { KNEEL_DROP } from "../present/civilian-anim-clips.ts";
 import { HIP_Y } from "../present/civilian-anim-rig.ts";
-import { CLIMB_CYCLE } from "../present/civilian-anim-clips-climb.ts";
 import { RUN_SPEED, WALK_SPEED } from "../present/walker-locomotion.ts";
 import { smoothstep, wrapAngle } from "../present/walker-math.ts";
 import { HELD, isWeapon } from "../world/openworld/held-items.ts";
-import { onLadder, rungBaseOf, type WayUp } from "../world/openworld/openworld-ways-up.ts";
+import { climbClock, onLadder, type WayUp } from "../world/openworld/openworld-ways-up.ts";
 import { SEAT } from "../world/openworld/street-seats.ts";
 import type { FigurePose } from "./openworld-players.ts";
 
 /** A seat's are `stepIn` to `stepOut`; a clip is knelt or bought through, then he straightens. */
-type Phase = "none" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten" | "climb";
+type Phase = "none" | "stepIn" | "sitDown" | "seated" | "rise" | "stepOut" | "clip" | "straighten" | "climb" | "grasped";
 
 /** He has turned to the seat within this far (rad). Tuned by feel. */
 export const FACED = 0.2;
@@ -128,15 +127,33 @@ export class ActFigure {
     pose.feetY = feet;
     pose.left = ACTIVITY_OPEN_ENDED;
     pose.activity = on ? ACTIVITY.climb : ACTIVITY.none;
-    pose.clock = on ? (feet - rungBaseOf(way)) / CLIMB_CYCLE.rise + CLIMB_CYCLE.ahead : 0;
+    pose.clock = on ? climbClock(way, feet) : 0;
     pose.speed = on || step === 0 ? 0 : WALK_SPEED;
+    pose.stride += step * STRIDE_RADIANS_PER_METRE;
+  }
+
+  /** A cop has him by the hands, or leads him off `cuffed`: he is drawn wherever his body stands, `dt` s on. */
+  grasp(cuffed: boolean, x: number, feet: number, z: number, yaw: number, dt: number): void {
+    const { pose } = this;
+    const activity = cuffed ? ACTIVITY.cuffed : ACTIVITY.cuffing;
+    const step = this.phase === "grasped" ? hypot2(x - pose.x, z - pose.z) : 0;
+    pose.clock = this.phase === "grasped" && pose.activity === activity ? pose.clock + dt : 0;
+    this.phase = "grasped";
+    this.sunk = 0;
+    pose.activity = activity;
+    pose.left = ACTIVITY_OPEN_ENDED;
+    pose.x = x;
+    pose.z = z;
+    pose.yaw = yaw;
+    pose.feetY = feet;
+    pose.speed = dt > 0 ? step / dt : 0;
     pose.stride += step * STRIDE_RADIANS_PER_METRE;
   }
 
   /** The way out: back up and off the seat, or up off his knee. */
   leave(): void {
     const { pose } = this;
-    if (this.phase === "climb") this.end();
+    if (this.phase === "climb" || this.phase === "grasped") this.end();
     else if (this.phase === "stepIn") this.phase = "stepOut";
     else if (this.phase === "sitDown" || this.phase === "seated") {
       pose.clock = this.phase === "seated" ? SIT_TO : Math.min(pose.clock, SIT_TO);
@@ -180,7 +197,7 @@ export class ActFigure {
     } else if (this.phase === "straighten") {
       pose.left -= dt * STRAIGHTEN_RATE;
       if (pose.left <= 0) this.end();
-    } else if (this.phase !== "none" && this.phase !== "climb") this.stepSeat();
+    } else if (this.phase !== "none" && this.phase !== "climb" && this.phase !== "grasped") this.stepSeat();
   }
 
   private stepSeat(): void {

@@ -1,9 +1,7 @@
 import { LADDER } from "../world/openworld/openworld-roofs.ts";
+import { CLIMB_CYCLE } from "../world/openworld/openworld-ways-up.ts";
 import { CHANNEL, MAIN, OTHER } from "./civilian-anim-channels.ts";
 import { armPart, BLEND, type ClipSpec, hold, legPart, loop, PLANTED_THROUGHOUT, type TrackSpec } from "./civilian-anim-tracks.ts";
-
-/** One turn of the climb lifts him two rungs (m), so each hand and foot takes every other one; its clock is a turn a second and starts this many turns in, so it counts up however far under the top he hangs. */
-export const CLIMB_CYCLE = { rise: 2 * LADDER.rung, ahead: 64 } as const;
 
 /** The share of a turn a limb holds its rung; the rest it goes up to the one after next. */
 const HOLDS = 0.6;

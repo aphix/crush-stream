@@ -16,8 +16,10 @@ export type OtherCopsSee = (x: number, z: number, range: number) => boolean;
 /** What the cops perceive with: the sight lines between people (null: open ground, every line clear), the crossings' signals (null: no signals, nobody jaywalks) and what the patrol cars see. */
 export type LawSenses = { lineOfSight: LineOfSight | null; signals: CrossingSignals | null; otherCopsSee: OtherCopsSee | null };
 
-/** The player on foot: where he stands, the way he faces (a unit vector on the ground) and how fast he moves (m/s); `present` false while he is in a car or is not this peer's to judge. */
-export type FootBody = { present: boolean; x: number; z: number; dirX: number; dirZ: number; speed: number };
+/** What a player on foot does that the law asks after: he lies or gets up, pulls at the hands that hold him, is in a leap, has a gun in his hand. */
+export type FootDoes = { lies: boolean; strains: boolean; leaps: boolean; armed: boolean };
+/** The player on foot: where he stands, his feet's height over the street (m), the way he faces (a unit vector on the ground), how fast he moves (m/s) and what he does; `present` false while he is in a car or is not this peer's to judge. */
+export type FootBody = FootDoes & { present: boolean; x: number; z: number; feet: number; dirX: number; dirZ: number; speed: number };
 
 /** The signals the zebra crossings obey. */
 export interface CrossingSignals {
@@ -67,6 +69,12 @@ export interface OffenceSource {
 export interface FootArrestPorts {
   /** He was held slow beside a cop long enough, at crowd second `seconds`: the cop has him, and his walker is the cop's to lead. */
   busted(seconds: number): void;
+  /** A cop has laid hands on him, or he is loose again: held, his walker only pulls. */
+  held(on: boolean): void;
+  /** Arrested on a roof he climbs down way `way` of the city (`OpenWorldMap.ways`) by himself, his cop behind him. */
+  climbsDown(way: number): void;
+  /** He goes down through the house he has climbed into: out of sight till he is led again. */
+  goesIn(): void;
   /** Where the cop leads him now: his walker goes there, on the way to a patrol car or to the station. */
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */
@@ -119,6 +127,10 @@ export interface LawPorts {
   footChased(actor: number, cop: number, seconds: number): void;
   /** Foot cop `cop` has player `actor` on foot in custody at crowd second `seconds`: the host's event, which every other peer's law takes the same arrest from. */
   footArrested(actor: number, cop: number, seconds: number): void;
+  /** A cop who dived at him brings player `actor` down: his body leaves at (vx, vy, vz) m/s. */
+  footFelled(actor: number, vx: number, vy: number, vz: number): void;
+  /** Foot cop `cop` has hold of player `actor` on foot from crowd second `seconds`, or he is loose again (-1): the host's event, for his own machine and every other law. */
+  footGripped(actor: number, cop: number, seconds: number): void;
   /** The chase of player `actor`, on foot or in a car, is on step `step` of the ladder (`CHASE_STEP`, `none`: over) from crowd second `seconds`: the host's word, for his own strip. */
   chaseStep(actor: number, step: number, seconds: number): void;
   /** The player (actor) at the wheel of car `carIndex` of the engine's list, -1 for none. */

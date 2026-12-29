@@ -2,7 +2,7 @@ import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
 import type { Arrests } from "./arrests.ts";
 import { CASE_KIND, type CaseTable, INDOORS, SUBJECT_MODE } from "./case-table.ts";
-import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FACE_GAP, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, JAYWALK_STOP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
+import { BUST_REACH, COPS_PER_CASE, CRIME_HZ, CRIME_STEP_SECONDS, CRIME_STREAM, FALLEN_SECONDS, FIND_CHANCE, FLEE_GIVE_UP_SECONDS, FLEE_REPLAN_STEPS, FOOT_COP_COUNT, HAIL_REACH, HIDE_ARRIVE, HIDE_SEARCH_REACH, JAYWALK_GIVE_UP_SECONDS, JAYWALK_STOP_SECONDS, LONE_SECONDS, NEAR_COPS_REACH, SEARCH_SECONDS, SLIP_SECONDS, STARTLED_SECONDS, STRUGGLE_SECONDS, TALK_SECONDS, UNSEEN_SECONDS } from "./crime-constants.ts";
 import { crimeDraw } from "./crime-draw.ts";
 import type { FightRules } from "./fight-rules.ts";
 import type { Flight } from "./flight.ts";
@@ -106,14 +106,6 @@ export class Suspects {
       table.will[slot] = this.source.willOf(resident, table.kind[caseIndex]!, nerve, this.copsNear(caseIndex, table.spotX[slot]!, table.spotZ[slot]!), crimeDraw(this.seed, CRIME_STREAM.will, resident, table.offenceTick[caseIndex]!));
     }
     return table.will[slot]!;
-  }
-
-  /** Where a cop of the case stands to face a suspect in mode `mode` at (x, z) from (copX, copZ), into `out`: an arm and a bit off one who talks or fights, on her for any other. */
-  facingSpot(mode: number, x: number, z: number, copX: number, copZ: number, out: { x: number; z: number }): void {
-    const gap = hypot2(copX - x, copZ - z);
-    const off = (mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) && gap > 0 ? FACE_GAP / gap : 0;
-    out.x = x + (copX - x) * off;
-    out.z = z + (copZ - z) * off;
   }
 
   /** The suspect of subject slot `slot` takes to her heels: running from the police is an offence of its own, so from here on it is a criminal they are after, whatever she was stopped for. */

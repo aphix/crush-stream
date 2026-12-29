@@ -3,6 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import * as THREE from "three";
 import { stationOf } from "../ai/openworld-crime/arrests.ts";
 import type { FootArrestPorts } from "../ai/openworld-crime/offence-source.ts";
+import { ACTIVITY } from "../ai/civilians/civilian-activity.ts";
+import { DOING } from "../net/body-codec.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { planBlocks } from "../world/openworld/openworld-blocks.ts";
 import { layOutLots } from "../world/openworld/openworld-lots.ts";
@@ -541,5 +543,80 @@ describe("given the real engine on the open world, the player on foot on the par
       expect(Math.max(...offView.map((v) => Math.abs(wrapAngle(v - offView[0]!)))), "heading against the view (rad)").toBeLessThan(1e-6);
       expect(Math.abs(Math.atan2(right, ahead) - Math.PI / 4), `his way right of the camera's forward: ${((Math.atan2(right, ahead) * 180) / Math.PI).toFixed(1)} degrees`).toBeLessThan(DIAGONAL_TOLERANCE);
     });
+  });
+
+  // mutation: sed -i 's/^    this.steer.isHeld = on;/    void on;/' src/game/engine/engine-onfoot.ts
+  it("when a cop has hold of him, then he is drawn with his hands behind him and W only strains, which the law hears; loose again he is in his own body and runs", () => {
+    rig.getOut();
+    const onFoot = rig.engine["onFoot"];
+    const does = { lies: false, strains: false, leaps: false, armed: false };
+    law().held(true);
+    rig.run(0.5);
+    expect(onFoot.interact.figure()?.activity, "his figure").toBe(ACTIVITY.cuffing);
+    expect(onFoot.interact.does(), "what the others see him in").toBe(DOING.grasped);
+    onFoot.does(does);
+    expect(does.strains, "he stands still").toBe(false);
+    const stood = rig.torso();
+    rig.engine["keys"].add("KeyW");
+    rig.run(1);
+    onFoot.does(does);
+    expect(does.strains, "he pulls").toBe(true);
+    expect(rig.torso().distanceTo(stood), "how far a second of it took him").toBeLessThan(1);
+    law().held(false);
+    rig.run(1);
+    rig.engine["keys"].delete("KeyW");
+    expect(onFoot.interact.figure(), "his own body").toBe(null);
+    expect(rig.torso().distanceTo(stood), "and he runs").toBeGreaterThan(2);
+  });
+
+  // mutation: sed -i 's/^    else if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);/    else if (isLed) void GRASP;/' src/game/engine/engine-onfoot.ts
+  it("when he is led off, then he is drawn in cuffs, and once he is set down in his own body", () => {
+    const from = busted();
+    law().led(from.x + LED_M, from.z);
+    rig.run(1);
+    expect(rig.engine["onFoot"].interact.figure()?.activity, "led").toBe(ACTIVITY.cuffed);
+    law().freed(from.x, from.z, 0);
+    rig.run(0.3);
+    expect(rig.engine["onFoot"].interact.figure(), "free").toBe(null);
+  });
+
+  /** A cop's dive has him on the ground with the cop over him, and W is held. */
+  function pinned(): void {
+    rig.getOut();
+    law().held(true);
+    rig.engine["openWorld"]["ports"].law!.fells!(0, 0, 1.5, 4);
+    rig.engine["keys"].add("KeyW");
+    rig.run(3);
+  }
+
+  // mutation: sed -i 's/^    if (!this.isHeld || walker.up) walker.ask();/    walker.ask();/' src/game/engine/engine-onfoot-steer.ts
+  it("when a cop's dive brings him down, then he lies and struggles under the cop however long W is held, and gets up once he is loose", () => {
+    const does = { lies: false, strains: false, leaps: false, armed: false };
+    pinned();
+    rig.engine["onFoot"].does(does);
+    expect(does.lies, "he lies").toBe(true);
+    expect(does.strains, "and struggles").toBe(true);
+    expect(rig.walker().state, "down").toBe("down");
+    law().held(false);
+    rig.run(4);
+    rig.engine["keys"].delete("KeyW");
+    expect(rig.walker().state, "loose, he is on his feet").toBe("stand");
+  });
+
+  // mutation: sed -i 's/^    else if (this.steer.haul(_haul)) followAnchor(bodyHost, WALKER_SLOT, _haul, 0);/    else void followAnchor;/' src/game/engine/engine-onfoot.ts
+  it("when he is taken off lying and still struggles, then he is dragged after the cop on his back, and led on his feet once he gives up", () => {
+    pinned();
+    law().busted(0);
+    const from = rig.torso();
+    for (let metre = 0; metre < 5; metre += 0.1) {
+      law().led(from.x + metre, from.z);
+      rig.run(0.1);
+    }
+    expect(rig.walker().up, "he lies still").toBe(false);
+    expect(rig.torso().x - from.x, "metres he was dragged").toBeGreaterThan(3);
+    rig.engine["keys"].delete("KeyW");
+    rig.run(4);
+    expect(rig.walker().state, "on his feet").toBe("stand");
+    expect(rig.engine["onFoot"].interact.figure()?.activity, "in cuffs").toBe(ACTIVITY.cuffed);
   });
 });

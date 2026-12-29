@@ -530,6 +530,37 @@ const KNEEL: ClipSpec = {
   ],
 };
 
+/** A dive at somebody who runs: arms out ahead, flat on the street, then up by one knee. */
+const TACKLE: ClipSpec = {
+  blendIn: 0.08,
+  blendOut: 0.3,
+  tracks: [
+    track(CHANNEL.torsoPitch, 0, 0.3, 0.25, 1.35, 0.9, 1.45, 1.35, 0.5, 1.6, 0.15),
+    track(CHANNEL.pelvisDrop, 0, 0, 0.15, 0.1, 0.4, 0.72, 0.9, 0.76, 1.3, KNEEL_DROP, 1.6, 0.05),
+    track(CHANNEL.headPitch, 0, 0, 0.25, -0.7, 0.9, -0.6, 1.5, 0),
+    ...bothArms("swing", (channel) => track(channel, 0, -0.4, 0.2, -2.6, 0.9, -2.3, 1.3, -0.6, 1.6, 0)),
+    ...bothArms("elbow", (channel) => track(channel, 0, -0.6, 0.2, -0.15, 0.9, -0.6, 1.3, -0.7, 1.6, ARM_REST_ELBOW)),
+    track(legPart(MAIN, "swing"), 0, 0.3, 0.3, 1.3, 0.95, 1.4, 1.25, -0.9, 1.6, 0),
+    track(legPart(MAIN, "knee"), 0, 0.4, 0.3, 0.1, 0.95, 0.1, 1.25, 1.5, 1.6, 0.1),
+    track(legPart(OTHER, "swing"), 0, -0.3, 0.3, 1.2, 0.95, 1.4, 1.3, 0.3, 1.6, 0),
+    track(legPart(OTHER, "knee"), 0, 0.2, 0.3, 0.3, 0.95, 0.15, 1.3, 1.4, 1.6, 0.1),
+  ],
+};
+
+/** He walks bent forward, both hands low behind him with the arms of the one he drags. */
+const DRAG: ClipSpec = {
+  blendIn: BLEND.usual,
+  blendOut: BLEND.usual,
+  stands: true,
+  tracks: [
+    hold(CHANNEL.torsoPitch, 0.42),
+    hold(CHANNEL.headPitch, -0.3),
+    ...bothArms("swing", (channel) => hold(channel, 0.55)),
+    ...bothArms("out", (channel) => hold(channel, 0.08)),
+    ...bothArms("elbow", (channel) => hold(channel, -0.1)),
+  ],
+};
+
 /** A flinch from a danger: a start back and up on her heels with both hands flung up and the head round to it, the arm nearest it highest, then the hands coming down and the body settling while she still looks. */
 const RECOIL: ClipSpec = {
   blendIn: 0.04,
@@ -576,4 +607,6 @@ export const CLIPS: Readonly<Partial<Record<ActivityName, ClipSpec>>> = {
   carInLed: CAR_IN_LED,
   carOutLed: CAR_OUT_LED,
   handsUp: HANDS_UP,
+  tackle: TACKLE,
+  drag: DRAG,
 };

@@ -28,7 +28,7 @@ function streetOf(run: Harness): FakeStreet {
 
 /** A crime at x = 20 with a cop standing on it and a police station down the street: the cuffs go on at the first poll. */
 function arrestWithStation(): Harness {
-  const run = harness([CRIME_X, 0, 0], { station: true });
+  const run = harness([CRIME_X, 5, 0], { station: true });
   run.offences.x[CRIMINAL] = CRIME_X;
   run.offences.commitCrime(CRIMINAL);
   return run;

@@ -21,6 +21,14 @@ const OUT_OF_HATCH = 0.36;
 /** One way up. `out` points from the wall (a hatch's: from the ladder's plane) to the climber, `side` along the wall to the landings; `foot`, `landings` and `top` are heights (m), `topX`, `topZ` where he stands off its top. `skip`: a hatch's climber goes from the one height to the other with nothing between, the dark under the roof. */
 export type WayUp = { kind: WayKind; roof: number; place: number; x: number; z: number; outX: number; outZ: number; sideX: number; sideZ: number; foot: number; top: number; landings: readonly number[]; topX: number; topZ: number; skip?: { from: number; to: number } };
 
+/** Whoever climbs steps off the ladder onto the roof with his feet this far (m) under it. */
+export const OFF_BELOW_TOP = 0.3;
+/** One turn of the climbing clip lifts him two rungs (m), so each hand and foot takes every other one; its clock is a turn a second and starts this many turns in, so it counts up however far under the top he hangs. */
+export const CLIMB_CYCLE = { rise: 2 * LADDER.rung, ahead: 64 } as const;
+
+/** The clip's clock for somebody on the ladder of `way` with his feet at `feet` m. */
+export const climbClock = (way: Pick<WayUp, "kind" | "foot" | "top">, feet: number): number => (feet - rungBaseOf(way)) / CLIMB_CYCLE.rise + CLIMB_CYCLE.ahead;
+
 const WAYS_SEED = 0x1adde6;
 /** The share of houses with a way up, of the buildings on a lane with one on that wall, and of the shops with one. */
 const HOUSE_SHARE = 0.2;

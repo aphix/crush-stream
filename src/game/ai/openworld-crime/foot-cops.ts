@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import type { PathFinder } from "../civilians/walk-path.ts";
 import { CAR_COP, COPS_PER_CASE, CAR_COP_BACK_REACH, COP_PATROL_SPEED, COP_REPLAN_STEPS, COP_RUN_SPEED, CRIME_HZ, CRIME_STEP_SECONDS, ESCORT_SPEED, CRIME_STREAM, FOOT_COP_COUNT, PATROL_COPS, PATROL_LEG_MAX, PATROL_LEG_MIN, PATROL_PAUSE_SECONDS, PATROL_PAUSE_SPAN, PATROL_RECENT, PATROL_TRIES, STRAIGHT_APPROACH } from "./crime-constants.ts";
 import type { CaseTable } from "./case-table.ts";
@@ -9,7 +10,10 @@ import type { FootWalkers } from "./foot-walkers.ts";
 /** A corner this much (m) nearer to the aim than the cop is, is still worth walking to. */
 const CORNER_SLACK = 0.1;
 
-export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7 } as const;
+/** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
+const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
+
+export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7, tackle: 8, climb: 9, roof: 10, inside: 11 } as const;
 
 /** The foot cops: walkers 0 .. FOOT_COP_COUNT - 1. The ones on patrol wander the sidewalks on seeded turns; a case calls the nearest free ones, who run to what they are aimed at. */
 export class FootCops {
@@ -35,6 +39,8 @@ export class FootCops {
   /** Per cop: where his beat starts, and the crowd second a car's knock leaves him off the street until. */
   private readonly beatNode = new Int32Array(FOOT_COP_COUNT);
   private readonly downUntil = new Float64Array(FOOT_COP_COUNT);
+  /** Per cop: the crowd second until which he is still finding his feet after somebody shook him off. */
+  private readonly dazedUntil = new Float64Array(FOOT_COP_COUNT);
   /** Per cop: how far (m) from his aim he leaves the sidewalk graph and closes in straight. */
   private readonly straightReach = new Float64Array(FOOT_COP_COUNT).fill(STRAIGHT_APPROACH);
 
@@ -81,7 +87,7 @@ export class FootCops {
 
   /** Whether cop `cop` is out on the street: not in his car, not down from a car's knock. */
   onStreet(cop: number): boolean {
-    return this.mode[cop] !== COP_MODE.off && this.mode[cop] !== COP_MODE.down && this.mode[cop] !== COP_MODE.riding;
+    return this.mode[cop] !== COP_MODE.off && this.mode[cop] !== COP_MODE.down && this.mode[cop] !== COP_MODE.riding && this.mode[cop] !== COP_MODE.inside;
   }
 
   /** Cop `cop` goes back to patrol; the car's cop runs back to where it stepped out, to its car. A cop down stays down. */
@@ -89,6 +95,12 @@ export class FootCops {
     this.caseOf[cop] = -1;
     if (this.mode[cop] === COP_MODE.down) return;
     this.walkers.halt(cop);
+    // Up on the roofs, or on his way there, he comes down first (`CopClimbs`).
+    if (this.mode[cop] === COP_MODE.climb || this.mode[cop] === COP_MODE.inside) return;
+    if (this.walkers.y[cop]! > 0) {
+      this.mode[cop] = COP_MODE.roof;
+      return;
+    }
     if (cop !== CAR_COP) this.mode[cop] = COP_MODE.patrol;
     else if (this.onStreet(cop)) this.mode[cop] = COP_MODE.returning;
   }
@@ -130,6 +142,26 @@ export class FootCops {
     this.mode[cop] = COP_MODE.grip;
     this.walkers.halt(cop);
     this.walkers.speed[cop] = 0;
+  }
+
+  /** Cop `cop` dives at whoever he is after (`CopTackles`). */
+  tackle(cop: number): void {
+    this.mode[cop] = COP_MODE.tackle;
+    this.walkers.halt(cop);
+  }
+
+  /** Somebody shook cop `cop` off at crowd second `seconds`. */
+  daze(cop: number, seconds: number): void {
+    this.dazedUntil[cop] = seconds + DAZED_SECONDS;
+  }
+
+  isDazed(cop: number, seconds: number): boolean {
+    return seconds < this.dazedUntil[cop]!;
+  }
+
+  /** How long (s) ago cop `cop`, dazed still, was shaken off. */
+  dazedFor(cop: number, seconds: number): number {
+    return DAZED_SECONDS - (this.dazedUntil[cop]! - seconds);
   }
 
   /** A car ran cop `cop` down: he is off the street until crowd second `until`, his case's work dropped. */
@@ -174,7 +206,26 @@ export class FootCops {
 
   /** Cop `cop` runs again for its case. */
   resume(cop: number): void {
-    this.mode[cop] = COP_MODE.respond;
+    this.mode[cop] = this.walkers.y[cop]! > 0 ? COP_MODE.roof : COP_MODE.respond;
+  }
+
+  /** Cop `cop` is down from the roofs: he runs for his case, or walks his beat. */
+  backOnStreet(cop: number): void {
+    if (this.caseOf[cop]! >= 0) this.resume(cop);
+    else this.release(cop);
+  }
+
+  /** Whether cop `cop` is on his feet after somebody with free hands. */
+  isAfter(cop: number): boolean {
+    return this.mode[cop] === COP_MODE.respond || this.mode[cop] === COP_MODE.roof;
+  }
+
+  x(cop: number): number {
+    return this.walkers.x[cop]!;
+  }
+
+  z(cop: number): number {
+    return this.walkers.z[cop]!;
   }
 
   gapTo(cop: number, x: number, z: number): number {
@@ -188,7 +239,8 @@ export class FootCops {
         this.patrol(cop);
         break;
       case COP_MODE.respond:
-        this.run(cop, stepIndex, COP_RUN_SPEED);
+        if (this.isDazed(cop, stepIndex * CRIME_STEP_SECONDS)) this.walkers.speed[cop] = 0;
+        else this.run(cop, stepIndex, COP_RUN_SPEED);
         break;
       case COP_MODE.escort:
         this.run(cop, stepIndex, ESCORT_SPEED);
@@ -200,6 +252,7 @@ export class FootCops {
         if (this.gapTo(cop, this.carHomeX, this.carHomeZ) <= CAR_COP_BACK_REACH) this.mode[cop] = COP_MODE.off;
         break;
       case COP_MODE.grip:
+      case COP_MODE.tackle:
         this.walkers.speed[cop] = 0;
         this.walkers.face(cop, this.aimX[cop]!, this.aimZ[cop]!);
         break;

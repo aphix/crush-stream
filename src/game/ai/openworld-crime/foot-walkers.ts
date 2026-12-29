@@ -16,6 +16,8 @@ const SEEN_TRIES = 6;
 export class FootWalkers {
   readonly x: Float64Array;
   readonly z: Float64Array;
+  /** The feet's height over the street (m): 0 but for a cop on a ladder or a roof. */
+  readonly y: Float64Array;
   readonly yaw: Float64Array;
   /** The stride's phase (rad, a whole stride per 2π): the civilians' per metre at a walk, never faster than `RUN_STRIDES_PER_SECOND`. */
   readonly stride: Float64Array;
@@ -26,6 +28,9 @@ export class FootWalkers {
   private readonly route: Uint16Array;
   private readonly routeCount: Uint16Array;
   private readonly routeAt: Uint16Array;
+  private readonly fromY: Float64Array;
+  /** The roofs somebody up there walks on; none without any. */
+  roofs: { holds(x: number, z: number, y: number): boolean } | null = null;
   private readonly fromX: Float64Array;
   private readonly fromZ: Float64Array;
   private readonly fromYaw: Float64Array;
@@ -37,6 +42,8 @@ export class FootWalkers {
     this.clear = clear;
     this.x = new Float64Array(count);
     this.z = new Float64Array(count);
+    this.y = new Float64Array(count);
+    this.fromY = new Float64Array(count);
     this.yaw = new Float64Array(count);
     this.stride = new Float64Array(count);
     this.fromX = new Float64Array(count);
@@ -49,10 +56,12 @@ export class FootWalkers {
     this.routeAt = new Uint16Array(count);
   }
 
-  /** Stands `walker` at (x, z) at once: the drawing does not slide it there. */
-  place(walker: number, x: number, z: number): void {
+  /** Stands `walker` at (x, z), its feet `y` m over the street, at once: the drawing does not slide it there. */
+  place(walker: number, x: number, z: number, y = 0): void {
     this.x[walker] = x;
     this.z[walker] = z;
+    this.y[walker] = y;
+    this.fromY[walker] = y;
     this.fromX[walker] = x;
     this.fromZ[walker] = z;
     this.speed[walker] = 0;
@@ -63,6 +72,7 @@ export class FootWalkers {
   snapshot(): void {
     this.fromX.set(this.x);
     this.fromZ.set(this.z);
+    this.fromY.set(this.y);
     this.fromYaw.set(this.yaw);
     this.fromStride.set(this.stride);
   }
@@ -74,6 +84,10 @@ export class FootWalkers {
 
   drawnZ(walker: number, share: number): number {
     return this.fromZ[walker]! + (this.z[walker]! - this.fromZ[walker]!) * share;
+  }
+
+  drawnY(walker: number, share: number): number {
+    return this.fromY[walker]! + (this.y[walker]! - this.fromY[walker]!) * share;
   }
 
   drawnYaw(walker: number, share: number): number {
@@ -227,6 +241,24 @@ export class FootWalkers {
       this.yaw[walker] = detAtan2(dx, dz);
     }
     this.carry(walker, step, dt);
+  }
+
+  /** Whether `walker` may step to (x, z): nothing solid in between, nor from there to the corner it walks to next; up on the roofs, that one holds it there. */
+  canStep(walker: number, x: number, z: number): boolean {
+    if (this.y[walker]! > 0) return this.roofs?.holds(x, z, this.y[walker]!) === true;
+    if (!this.straightClear(this.x[walker]!, this.z[walker]!, x, z)) return false;
+    if (!this.hasRoute(walker)) return true;
+    const next = this.route[walker * MAX_ROUTE_NODES + this.routeAt[walker]!]!;
+    return this.straightClear(x, z, this.graph.nodeX[next]!, this.graph.nodeZ[next]!);
+  }
+
+  /** `walker` steps aside to (x, z) in this step of `dt` s, facing as it does: its feet go as far as it moves. */
+  shift(walker: number, x: number, z: number, dt: number): void {
+    const metres = hypot2(x - this.x[walker]!, z - this.z[walker]!);
+    this.x[walker] = x;
+    this.z[walker] = z;
+    this.stride[walker]! += metres * STRIDE_RADIANS_PER_METRE;
+    this.speed[walker] = Math.max(this.speed[walker]!, metres / dt);
   }
 
   /** Turns `walker` to face (x, z). */
