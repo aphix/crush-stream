@@ -352,6 +352,22 @@
     }
   },
   {
+    "name": "activity_hop",
+    "description": "running over something low, knees up (a 0.5 s clip). Read by ai/openworld-crime/hurdles.ts#pose.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
     "name": "activity_howl",
     "description": "howling at the moon. Read by ai/civilians/society-act-reader.ts#readStreetAct.",
     "parameters": {
@@ -802,6 +818,22 @@
   {
     "name": "activity_tossLitter",
     "description": "dropping something into a bin (a 1.3 s clip). Read by ai/civilians/society-activity.ts#readActivity.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "resident": {
+          "type": "integer",
+          "description": "The resident's index in the city."
+        }
+      },
+      "required": [
+        "resident"
+      ]
+    }
+  },
+  {
+    "name": "activity_vault",
+    "description": "running over a fence, a hand on it (a 0.5 s clip). Read by ai/openworld-crime/hurdles.ts#pose.",
     "parameters": {
       "type": "object",
       "properties": {
