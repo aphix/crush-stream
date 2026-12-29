@@ -3,8 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MAT } from "../src/game/kernel/material-ids.ts";
 import { applyMarkMap, applySnowTracks, SkidMarks } from "../src/game/present/engine-marks.ts";
 import { MATERIAL_SNOW, tagMaterial } from "../src/game/vehicle/material-class.ts";
-import { loadHeadlessGl, NO_CONTEXT } from "./headless-gl.mjs";
-import { nodeRenderer } from "./node-gl.mjs";
+import { bothHalves } from "./node-gl.mjs";
 
 const SIDE = 96;
 /** The ground looked down on (m): its picture's bottom row is at +z. */
@@ -13,15 +12,9 @@ const RUBBER = 0;
 const PRESSED = 3;
 const FRAMES = 5;
 /** @type {Record<string, { renderer: any; gl: any; frame: () => void }>} */
-const halves = {};
+let halves;
 
-beforeAll(async () => {
-  halves["node graphs"] = await nodeRenderer(SIDE);
-  const gl = (await loadHeadlessGl())(SIDE, SIDE, { createWebGL2Context: true, antialias: false, alpha: false });
-  if (gl === null) throw new Error(`marks-draw: ${NO_CONTEXT}`);
-  const canvas = { width: SIDE, height: SIDE, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => gl };
-  halves.GLSL = { renderer: new THREE.WebGLRenderer({ canvas, context: gl }), gl, frame: () => {} };
-});
+beforeAll(async () => void (halves = await bothHalves(SIDE)));
 afterEach(() => void (MATERIAL_SNOW.value = 0));
 
 /** The brightness of the ground at x 0 and each z of `at`, after `stamps` laid (z from, z to) in `channel` and the shot's focus moved through `focuses`. */
@@ -40,7 +33,7 @@ function drawn({ renderer, gl, frame }, { ground = applyMarkMap, channel, stamps
   marks.setResolution(256);
   marks.setBounds(-200, -200, 200, 200);
   marks.flush(renderer, 0.001, 0, 0);
-  for (const [from, to] of stamps) marks["queue"](0, 0, from, 0, to, 0.8, channel, 1);
+  for (const [wheel, [from, to]] of stamps.entries()) marks["queue"](wheel, 0, from, 0, to, 0.8, channel, 1);
   for (const focus of focuses) {
     for (let f = 0; f < FRAMES; f++) {
       frame();
@@ -73,9 +66,12 @@ for (const half of ["GLSL", "node graphs"]) {
     });
 
     // mutation: sed -i 's/rt.scissor.set(x, y, w, h);/rt.scissor.set(x, rt.height - y - h, w, h);/' src/game/present/engine-marks.ts
-    it("when the shot goes on 10 m along z and more is laid, then what lies behind it is still there", () => {
-      const [first] = drawn(halves[half], { channel: RUBBER, stamps: [[1, 3]], at: [2] });
-      expect(drawn(halves[half], { channel: RUBBER, stamps: [[1, 3]], focuses: [0, 5, 10, 0], at: [2] })[0], "the mark after the window went and came back").toBe(first);
+    it("when the shot goes 12.5 m along z and comes back, then the mark the window kept is still there and the one it left behind is gone", () => {
+      const stamps = [[1, 3], [-4, -2]];
+      const at = [2, -3, 0];
+      const [kept, left, bare] = drawn(halves[half], { channel: RUBBER, stamps, at });
+      expect([kept, left].every((mark) => mark < 0.7 * bare), "control: both are drawn before it goes").toBe(true);
+      expect(drawn(halves[half], { channel: RUBBER, stamps, focuses: [0, 12.5, 0], at }), "the one kept, the one left, bare ground").toEqual([kept, bare, bare]);
     });
   });
 }

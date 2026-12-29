@@ -2,16 +2,14 @@ import * as THREE from "three";
 import { abs, attribute, cameraViewMatrix, cameraWorldMatrix, clamp, cross, dFdx, dFdy, diffuseColor, dot, Fn, faceDirection, float, floor, fract, If, int, inverseSqrt, length, materialMetalness, materialRoughness, max, min, mix, normalGeometry, normalize, normalViewGeometry, positionGeometry, positionView, property, select, sign, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, vec2, vec3, vec4 } from "three/tsl";
 import { MeshStandardNodeMaterial, type Node, type NodeMaterial } from "three/webgpu";
 import { once } from "../kernel/scalar.ts";
-import { MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
+import { MAT, MATERIALS, type MaterialFamily } from "../kernel/material-ids.ts";
 import { MATERIAL_ATTRIBUTE, MATERIAL_DETAIL, MATERIAL_DETAIL_READY, MATERIAL_GRAIN, MATERIAL_ICE, MATERIAL_SNOW, MATERIAL_STRENGTH, MATERIAL_TUNE, MATERIAL_WET, SURFACE_CONSTANTS, SURFACE_NODE_PATCH, hasDetail, surfaceTable } from "./material-class.ts";
-import { instanceScale, materialProperty } from "./node-parts.ts";
+import { instanceScale, latticeHash, materialProperty } from "./node-parts.ts";
+import { SNOW_RELIEF, SNOW_SHADE } from "./snow-relief.ts";
+import { snowNormal, snowShade, snowSurface, type SnowTracks } from "./snow-relief-nodes.ts";
 import { isLightingBuilder, normalBeforeLayers } from "./car-look-stack.ts";
 
 const UP = new THREE.Vector4(0, 1, 0, 0);
-/** The lattice hash's constants, those of the GLSL `materialHash`: the scale and offset of the point, and the spread that makes its products cover [0, 1). */
-const NOISE_HASH_SCALE = 0.3183099;
-const NOISE_HASH_OFFSET = 0.1;
-const NOISE_HASH_SPREAD = 17;
 /** The tangent normal's z never falls under this (squared), so the frame's normalisation stays finite where the tilt is steep. */
 const MIN_TANGENT_Z = 0.05;
 /** The least roughness a surface keeps (the GLSL's `clamp` floor): a perfect mirror's highlight is a fireflies source. */
@@ -79,6 +77,7 @@ const shared = once(() => {
     wet: followNumber(MATERIAL_WET),
     ice: followNumber(MATERIAL_ICE),
     snow: followNumber(MATERIAL_SNOW),
+    snowRelief: followNumber(SNOW_RELIEF),
     grain: followNumber(MATERIAL_GRAIN),
     detailReady: followNumber(MATERIAL_DETAIL_READY),
     strength: followNumber(MATERIAL_STRENGTH),
@@ -100,18 +99,12 @@ const vertexClass = Fn((builder) => (builder.geometry.hasAttribute(MATERIAL_ATTR
 /** The object's own scale: an instance's matrix columns' lengths, else 1. */
 const objectScale = Fn((builder) => (builder.object instanceof THREE.InstancedMesh ? instanceScale() : vec3(1)))();
 
-/** Hash of a lattice point, `materialHash` of the GLSL. */
-function hash(p: Node<"vec3">): Node<"float"> {
-  const q = fract(p.mul(NOISE_HASH_SCALE).add(NOISE_HASH_OFFSET)).mul(NOISE_HASH_SPREAD);
-  return fract(q.x.mul(q.y).mul(q.z).mul(q.x.add(q.y).add(q.z)));
-}
-
 /** One octave of lattice value noise, `materialNoise` of the GLSL. */
 function noise(x: Node<"vec3">): Node<"float"> {
   const cell = floor(x);
   const local = fract(x);
   const f = local.mul(local).mul(float(3).sub(local.mul(2)));
-  const corner = (dx: number, dy: number, dz: number) => hash(cell.add(vec3(dx, dy, dz)));
+  const corner = (dx: number, dy: number, dz: number) => latticeHash(cell.add(vec3(dx, dy, dz)));
   const along = (dy: number, dz: number) => mix(corner(0, dy, dz), corner(1, dy, dz), f.x);
   return mix(mix(along(0, 0), along(1, 0), f.y), mix(along(0, 1), along(1, 1), f.y), f.z);
 }
@@ -208,24 +201,36 @@ function snowDepth({ k, pick, wetShare }: SurfaceGraph, normal: Node<"vec3">): N
 /** How much of this fragment is snow, once `layIceAndSnow` has worked it out. */
 const snowed = property("float", "materialSnowK");
 
-/** Where the snow on a ground is trodden or driven away (0 to 1), by the node material of whoever keeps its tracks; asked only while snow lies. */
-export const SNOW_TRODDEN = new WeakMap<NodeMaterial, () => Node<"float">>();
+/** What is pressed into the snow of a ground, by its node material; asked only while snow lies. */
+export const SNOW_TRACKS = new WeakMap<NodeMaterial, SnowTracks>();
+
+/** `snowSurface` of one material: made at the first ask, which may be the normal's or the colour's. */
+function reliefOf(graph: SurfaceGraph, tag: Tag, tracks: SnowTracks | undefined): Node<"vec4"> {
+  const { k, family, pick } = graph;
+  const onRoad = family.equal(MAT.ASPHALT);
+  const depth = snowDepth(graph, plainNormal(tag));
+  const world = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar();
+  return snowSurface(world, depth.div(select(onRoad, pick("snowOf"), float(1))), onRoad, k.snow, k.snowRelief, tracks).toVar();
+}
 
 /** The ice's pale tint, then the snow, over the colour every patch has settled on; thin snow lies in drifts. Nothing of the snow runs while none lies. */
-function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">, trodden: (() => Node<"float">) | undefined): void {
+function layIceAndSnow(graph: SurfaceGraph, tag: Tag, wet: Node<"float">, relief: Node<"vec4">, tracks: SnowTracks | undefined): void {
   const { k } = graph;
   const { iceColour, icePales, snowLook, snowDrifts } = SURFACE_CONSTANTS;
   diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...iceColour), k.ice.mul(wet).mul(icePales)));
   snowed.assign(0);
   // Taken outside the branch: three keeps the normal in a variable, which everything after reads whether snow lies or not.
   const normal = plainNormal(tag).toVar();
-  If(k.snow.greaterThan(0), () => {
+  const lies = relief.toVar();
+  If(k.snowRelief.greaterThan(0), () => {
+    snowed.assign(lies.z);
+  }).ElseIf(k.snow.greaterThan(0), () => {
     const world = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar();
     const drift = noise(world.mul(snowDrifts.fine)).mul(snowDrifts.fineShare).add(noise(world.mul(snowDrifts.broad)).mul(snowDrifts.broadShare)).mul(1 - snowDrifts.edge).toVar();
     snowed.assign(smoothstep(drift, drift.add(snowDrifts.edge), snowDepth(graph, normal)));
-    if (trodden !== undefined) snowed.mulAssign(float(1).sub(trodden().mul(snowLook.trodden)));
-    diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(...snowLook.colour), snowed));
+    if (tracks !== undefined) snowed.mulAssign(float(1).sub(tracks.trodden().mul(snowLook.trodden)));
   });
+  diffuseColor.rgb.assign(mix(diffuseColor.rgb, mix(vec3(...snowLook.colour), vec3(...SNOW_SHADE.packed), lies.w), snowed).mul(snowShade));
 }
 
 /** The grain's perturbed normal plus the detail map's tilt (no normal map of its own), or, with one, the family's share of its relief. */
@@ -247,11 +252,15 @@ function surfaceNormal(graph: SurfaceGraph, tag: Tag): Node<"vec3"> {
   return select(k.grain.greaterThan(0), grained, before);
 }
 
-/** `shaped` with its grain and relief filled by the snow on it, as deep as it lies: the drifts are not asked, since a normal may be wanted before the colour is. */
-function snowedNormal(graph: SurfaceGraph, tag: Tag, shaped: Node<"vec3">): Node<"vec3"> {
+/** `shaped` under the snow's own relief, or without that with its grain filled by the snow on it, as deep as it lies: the drifts are not asked, since a normal may be wanted before the colour is. */
+function snowedNormal(graph: SurfaceGraph, tag: Tag, shaped: Node<"vec3">, relief: Node<"vec4">): Node<"vec3"> {
   const normal = plainNormal(tag).toVar();
   const bare = shaped.toVar();
-  return select(graph.k.snow.greaterThan(0), normalize(mix(bare, normal, snowDepth(graph, normal).mul(SURFACE_CONSTANTS.snowLook.fills))), bare);
+  const { snow, snowRelief } = graph.k;
+  const lies = relief.toVar();
+  // Weighed, not chosen by the pixel: the grain's screen steps may sit in no branch a quad's lanes could split.
+  const filled = snowDepth(graph, normal).mul(SURFACE_CONSTANTS.snowLook.fills).mul(step(snowRelief, 0));
+  return select(snow.greaterThan(0), normalize(mix(mix(bare, normal, filled), snowNormal(normalize(normal), lies.xy), lies.z)), bare);
 }
 
 /** Scales the specular the lights give by the family's shares, after the lights and the environment are in (`lights_fragment_end` of the GLSL). */
@@ -278,7 +287,9 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   const dryRoughness = graph.dryRoughness(materialRoughness);
   const { snowLook } = SURFACE_CONSTANTS;
   const bareRoughness = mix(dryRoughness, min(dryRoughness, mix(float(SURFACE_CONSTANTS.wetRoughness), float(SURFACE_CONSTANTS.iceRoughness), graph.k.ice)), wet);
-  const roughness = mix(bareRoughness, snowLook.roughness, snowed);
+  // The tracks' keeper may come after this patch: asked for when the graph is built.
+  const relief = once(() => reliefOf(graph, tag, SNOW_TRACKS.get(node)));
+  const roughness = mix(bareRoughness, mix(float(snowLook.roughness), float(SNOW_SHADE.packedRoughness), Fn(() => relief().w)()), snowed);
   const colorFactor = graph.tint.mul(float(1).sub(graph.pick("dark").mul(wet)));
   const stockDiffuse = node.setupDiffuseColor.bind(node);
   node.setupDiffuseColor = (builder) => {
@@ -288,12 +299,12 @@ function tagMaterialNodes(node: NodeMaterial, source: THREE.Material): void {
   // Not with the colour: a patch made later may still replace that (the sidewalk's bricks).
   const stockVariants = node.setupVariants.bind(node);
   node.setupVariants = (builder) => {
-    layIceAndSnow(graph, tag, wet, SNOW_TRODDEN.get(node));
+    layIceAndSnow(graph, tag, wet, relief(), SNOW_TRACKS.get(node));
     stockVariants(builder);
   };
   node.roughnessNode = roughness;
   node.metalnessNode = materialMetalness.mul(float(1).sub(wet)).mul(float(1).sub(snowed));
-  node.normalNode = snowedNormal(graph, tag, surfaceNormal(graph, tag));
+  node.normalNode = snowedNormal(graph, tag, surfaceNormal(graph, tag), Fn(() => relief())());
   const stockModel = node.setupLightingModel.bind(node);
   node.setupLightingModel = () => {
     const model = stockModel();

@@ -184,7 +184,7 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     }
   });
 
-  // mutation: sed -i 's/    layIceAndSnow(graph, tag, wet);/    void 0;/; s/^    diffuseColor.rgb.mulAssign(colorFactor);/&\n    layIceAndSnow(graph, tag, wet);/' src/game/vehicle/material-class-nodes.ts
+  // mutation: sed -i 's/    layIceAndSnow(graph, tag, wet, relief(), SNOW_TRACKS.get(node));/    void 0;/; s/^    diffuseColor.rgb.mulAssign(colorFactor);/&\n    layIceAndSnow(graph, tag, wet, relief(), SNOW_TRACKS.get(node));/' src/game/vehicle/material-class-nodes.ts
   it("when snow lies on a sidewalk of bricks, then it is laid over the bricks' own colour, in a branch a frame without snow does not take", () => {
     const renderer = shaderRenderer(element());
     installNodePatches(renderer.library);
@@ -204,8 +204,8 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     expect(branchedImplicitReads(fragment), "reads in a branch").toEqual([]);
   });
 
-  // mutation: sed -i 's/^    if (trodden !== undefined) .*/    void 0;/' src/game/vehicle/material-class-nodes.ts
-  it("when a trodden sidewalk is built, then the mark map is read for the snow and only inside its branch", () => {
+  // mutation: sed -i 's/^    if (tracks !== undefined) snowed.*/    void 0;/' src/game/vehicle/material-class-nodes.ts
+  it("when a trodden sidewalk is built, then the mark map is read for flat snow inside that snow's branch and nowhere before it", () => {
     const renderer = shaderRenderer(element());
     installNodePatches(renderer.library);
     const paving = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), MAT.CONCRETE);
@@ -214,8 +214,8 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     const node = renderer.library.fromMaterial(paving);
     must(node instanceof NodeMaterial, "a node material");
     const { fragment } = buildShader(renderer, new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 4), paving), node, litScene(renderer));
-    const branch = /materialSnowK = 0\.0;[^{}]*if \( \( object\.nodeUniform\d+ > 0\.0 \) \) \{([^}]*)\}/.exec(fragment);
-    must(branch, "the branch the snow is laid in");
+    const branch = /materialSnowK = 0\.0;[^{}]*if \( \( object\.nodeUniform\d+ > 0\.0 \) \) \{[^{}]*\} else \{[^{}]*if \( \( object\.nodeUniform\d+ > 0\.0 \) \) \{([^}]*)\}/.exec(fragment);
+    must(branch, "the branch flat snow is laid in, for a tier without its relief");
     expect(branch[1]!.match(/textureSample\(/g)?.length, "reads of the map inside it").toBe(1);
     expect(fragment.slice(0, branch.index).includes("v_positionWorld.xz * object"), "reads of it before").toBe(false);
     expect(branchedImplicitReads(fragment), "reads in a branch the frame does not decide").toEqual([]);

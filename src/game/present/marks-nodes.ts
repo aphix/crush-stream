@@ -1,10 +1,12 @@
 import * as THREE from "three";
-import { abs, attribute, clamp, Discard, Fn, float, floor, If, instanceIndex, mix, positionGeometry, positionWorld, reference, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
+import { abs, attribute, clamp, Discard, Fn, float, floor, fract, If, instanceIndex, length, max, min, mix, positionGeometry, positionWorld, reference, select, sin, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from "three/tsl";
 import { NodeMaterial, type Node } from "three/webgpu";
-import { SNOW_TRODDEN } from "../vehicle/material-class-nodes.ts";
+import { SNOW_TRACKS } from "../vehicle/material-class-nodes.ts";
+import type { SnowTracks } from "../vehicle/snow-relief-nodes.ts";
 import { carLookOf } from "../vehicle/car-look-stack.ts";
 import { STREET } from "../vehicle/street-node.ts";
 import { puddleNodes } from "./puddle-nodes.ts";
+import { KIND, SHOE, SNOW_MAP_UNIFORMS, SNOW_ON_ATTRIBUTE, SNOW_STAMP_PORT, TOUCH_TEXELS, TREAD } from "./snow-tracks.ts";
 import { MARK_FADE_PORT, MARK_INK_ATTRIBUTE, MARK_MAP_NODE_PATCH, MARK_STAMP_PORT, MARK_WIPE_PORT, markMapUniforms, SNOW_TRACKS_NODE_PATCH } from "./engine-marks.ts";
 
 /**
@@ -18,20 +20,41 @@ const INK = { rubber: [0.004, 0.004, 0.005], rubberShare: 0.95, rutShare: 0.55, 
 const DARKEN = { rubber: 0.92, rut: 0.5, turf: 0.4, direct: 0.8, diffuse: 0.5 } as const;
 /** The stamp's edge fades out from this share of the strip's half width. */
 const EDGE_FROM = 0.45;
-/** Reads the mark map's texel at world xz, zero outside the window. */
-function markReader(): () => Node<"vec4"> {
+/** 1 inside a window, 0 outside. */
+function within(at: Node<"vec2">): Node<"float"> {
+  return step(0, at.x).mul(step(at.x, 1)).mul(step(0, at.y)).mul(step(at.y, 1));
+}
+
+/** The wide map's texel at world xz, zero outside the window, and what of the snow it and the fine map (`snow-tracks.ts`) say is pressed. */
+function markReader(): { marks: () => Node<"vec4">; tracks: SnowTracks } {
   const map = texture(markMapUniforms.uMarkMap.value);
+  const fineMap = texture(SNOW_MAP_UNIFORMS.uSnowMap.value);
+  const fineRect = uniform(new THREE.Vector4());
+  const texel = uniform(0.1);
   const rect = uniform(new THREE.Vector4());
   // The map is replaced when the tier or the course changes and the window moves every frame: both are read as they stand.
   rect.onFrameUpdate(() => {
     rect.value.copy(markMapUniforms.uMarkRect.value);
     map.value = markMapUniforms.uMarkMap.value;
+    fineRect.value.copy(SNOW_MAP_UNIFORMS.uSnowRect.value);
+    fineMap.value = SNOW_MAP_UNIFORMS.uSnowMap.value;
+    texel.value = SNOW_MAP_UNIFORMS.snowTexel.value;
   });
-  return () => {
-    const world = positionWorld.xz;
-    const inside = world.sub(rect.xy).mul(rect.zw);
-    const within = step(0, inside.x).mul(step(inside.x, 1)).mul(step(0, inside.y)).mul(step(inside.y, 1));
-    return map.sample(world.mul(rect.zw)).mul(within);
+  const marks = () => map.sample(positionWorld.xz.mul(rect.zw)).mul(within(positionWorld.xz.sub(rect.xy).mul(rect.zw)));
+  // A window of no size: there is no fine map.
+  const inFine = (at: Node<"vec2">) => within(at.sub(fineRect.xy).mul(fineRect.zw)).mul(step(1e-6, fineRect.z));
+  return {
+    marks,
+    tracks: {
+      trodden: () => marks().a,
+      tread: (at, dx, dy) => {
+        const fine = fineMap.sample(at.mul(fineRect.zw)).grad(dx.mul(fineRect.zw), dy.mul(fineRect.zw)).mul(inFine(at)).toVar();
+        const coarse = map.sample(at.mul(rect.zw)).grad(dx.mul(rect.zw), dy.mul(rect.zw)).a.mul(within(at.sub(rect.xy).mul(rect.zw)));
+        return vec2(max(fine.x, coarse.mul(float(1).sub(fine.z))), fine.y);
+      },
+      touched: (at) => fineMap.sample(at.mul(fineRect.zw)).grad(vec2(texel.mul(TOUCH_TEXELS).mul(fineRect.z), 0), vec2(0, texel.mul(TOUCH_TEXELS).mul(fineRect.w))).z.mul(inFine(at)).greaterThan(0),
+      texel,
+    },
   };
 }
 
@@ -41,8 +64,9 @@ function markMapNodes(node: NodeMaterial, source: THREE.Material): void {
   puddleNodes(node, source);
   const look = carLookOf(node);
   const rank = look.beginPatch();
-  const marks = markReader()();
-  SNOW_TRODDEN.set(node, () => marks.a);
+  const read = markReader();
+  const marks = read.marks();
+  SNOW_TRACKS.set(node, { ...read.tracks, trodden: () => marks.a });
   look.add(look.mapColours, rank, (colour) => {
     const rubbered = mix(colour, vec3(...INK.rubber), marks.r.mul(INK.rubberShare));
     return mix(rubbered.mul(float(1).sub(marks.g.mul(INK.rutShare))), vec3(...INK.turf), marks.b.mul(INK.turfShare));
@@ -75,21 +99,58 @@ function withDrawState(node: NodeMaterial, source: THREE.ShaderMaterial): NodeMa
  * A fragment outside the window is dropped.
  */
 function stampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
-  const rect = reference("value", "vec4", source.uniforms.uRect);
   const ink = varying(attribute(MARK_INK_ATTRIBUTE, "vec4"));
   const edge = varying(positionGeometry.z);
-  const inside = varying(positionGeometry.xy.sub(rect.xy).mul(rect.zw));
+  return intoWindow(source, positionGeometry.xy, () => ink.mul(float(1).sub(smoothstep(EDGE_FROM, 1, abs(edge)))));
+}
+
+/** What `drawn` gives, drawn where the ground (x z) `ground` lies in the map's window. */
+function intoWindow(source: THREE.ShaderMaterial, ground: Node<"vec2">, drawn: () => Node<"vec4">): NodeMaterial {
+  const rect = reference("value", "vec4", source.uniforms.uRect);
+  const inside = varying(ground.sub(rect.xy).mul(rect.zw));
   const period = floor(rect.xy.mul(rect.zw)).add(vec2(float(instanceIndex.bitAnd(1)), float(instanceIndex.shiftRight(1))));
   const material = withDrawState(new NodeMaterial(), source);
-  const clip = positionGeometry.xy.mul(rect.zw).sub(period).mul(2).sub(1);
+  const clip = ground.mul(rect.zw).sub(period).mul(2).sub(1);
   material.vertexNode = vec4(clip.x, clip.y.negate(), 0, 1);
   material.fragmentNode = Fn(() => {
     If(inside.x.lessThan(0).or(inside.y.lessThan(0)).or(inside.x.greaterThanEqual(1)).or(inside.y.greaterThanEqual(1)), () => {
       Discard();
     });
-    return ink.mul(float(1).sub(smoothstep(EDGE_FROM, 1, abs(edge))));
+    return drawn();
   })();
   return material;
+}
+
+/** `treadAt` of `snow-tracks.ts`: a tyre's strip. */
+function treadAt(on: Node<"vec2">, lugged: Node<"float">): Node<"vec2"> {
+  const side = abs(on.x);
+  const row = fract(on.y.div(TREAD.pitch).add(side.mul(TREAD.lean)));
+  const lug = smoothstep(0, 0.14, row).mul(float(1).sub(smoothstep(0.56, 0.7, row))).mul(smoothstep(0.008, 0.02, side));
+  const under = float(1).sub(smoothstep(TREAD.half - 0.01, TREAD.half + TREAD.wall, side));
+  const crumbs = sin(on.y.mul(23).add(sin(on.y.mul(9.1)).mul(2)).add(step(0, on.x).mul(2.4))).mul(0.3).add(0.7);
+  const rim = smoothstep(TREAD.half, TREAD.half + TREAD.crest, side).mul(float(1).sub(smoothstep(TREAD.half + TREAD.brow, TREAD.reach - 0.01, side)));
+  return vec2(under.mul(mix(float(TREAD.gap), float(1), lug.mul(lugged))), rim.mul(crumbs));
+}
+
+/** `shoeAt` of `snow-tracks.ts`: a shoe's print. */
+function shoeAt(on: Node<"vec2">): Node<"vec2"> {
+  const pad = ([x, z, halfX, halfZ]: readonly number[]) => length(on.sub(vec2(x!, z!)).div(vec2(halfX!, halfZ!))).sub(1);
+  const heel = pad(SHOE.heel);
+  const ball = pad(SHOE.ball);
+  const [waistX, waistZ, waistHalfX, waistHalfZ] = SHOE.waist;
+  const waist = abs(on.sub(vec2(waistX, waistZ))).sub(vec2(waistHalfX, waistHalfZ));
+  const pastWaist = max(waist.x, waist.y);
+  const bars = smoothstep(0.1, 0.3, abs(fract(on.y.div(SHOE.bar)).sub(0.5)).mul(2)).mul(0.2).add(0.8);
+  const pads = max(float(1).sub(smoothstep(-0.15, 0.2, heel)), float(1).sub(smoothstep(-0.12, 0.12, ball)).mul(bars));
+  const sole = max(pads, float(1).sub(smoothstep(-0.006, 0.006, pastWaist)).mul(SHOE.arch));
+  const off = min(min(heel.mul(SHOE.heel[2]), ball.mul(SHOE.ball[2])), pastWaist);
+  return vec2(sole, smoothstep(0.002, 0.014, off).mul(float(1).sub(smoothstep(0.02, 0.06, off))).mul(smoothstep(0.1, 0.3, on.y).mul(0.45).add(0.55)));
+}
+
+/** The fine window's stamp: a tyre's strip or a shoe's print, its x z in the position's x and z, and where on it a corner is and what it is. */
+function snowStampMaterial(source: THREE.ShaderMaterial): NodeMaterial {
+  const on = varying(attribute(SNOW_ON_ATTRIBUTE, "vec3"));
+  return intoWindow(source, positionGeometry.xz, () => vec4(select(on.z.greaterThan((KIND.tread + KIND.shoe) / 2), shoeAt(on.xy), treadAt(on.xy, on.z)), 1, 0));
 }
 
 /** A triangle over the whole map (`position` is already in clip space) that draws `amount`: the fade's step, or a wipe's all of it. */
@@ -103,11 +164,9 @@ function coverMaterial(source: THREE.ShaderMaterial, amount: Node<"vec4">): Node
 /** Gives the mark map's ground patch and its stamp, fade and wipe materials their node graphs; called when the WebGPU path boots. */
 export function provideMarkNodes(): void {
   MARK_MAP_NODE_PATCH.provide(markMapNodes);
-  SNOW_TRACKS_NODE_PATCH.provide((node) => {
-    const read = markReader();
-    SNOW_TRODDEN.set(node, () => read().a);
-  });
+  SNOW_TRACKS_NODE_PATCH.provide((node) => void SNOW_TRACKS.set(node, markReader().tracks));
   MARK_STAMP_PORT.provide(stampMaterial);
+  SNOW_STAMP_PORT.provide(snowStampMaterial);
   MARK_FADE_PORT.provide((source) => coverMaterial(source, reference("value", "vec4", source.uniforms.uFade)));
   MARK_WIPE_PORT.provide((source) => coverMaterial(source, vec4(1)));
 }
