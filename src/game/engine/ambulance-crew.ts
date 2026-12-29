@@ -8,6 +8,7 @@ import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { wrapPi } from "../kernel/scalar.ts";
 import { OFF_THE_STREET } from "../present/roof-floors.ts";
 import { AMBULANCE_BOX } from "../present/service-shells.ts";
+import { STRETCHER_STANDS } from "../present/stretcher-art.ts";
 import type { DeformableCar } from "../vehicle/car.ts";
 import { MEDICS, type OpenWorldMedics } from "./engine-openworld-medics.ts";
 
@@ -32,18 +33,18 @@ const KNEEL_SECONDS = 6;
 /** They see to whoever it is from where they have come to by then (s). */
 const GO_MOST = 25;
 /** Behind the car (m, its own frame): where they stand clear of the open doors, and set out from and line up. */
-const CLEAR = -4.9;
+const CLEAR = AMBULANCE_BOX.back - 2.5;
 /** For somebody ahead of the back doors they go out past the open doors first, to here on her side (m to it, and ahead of the middle). */
-const PAST_DOORS = { across: 1.8, along: -3.9 } as const;
+const PAST_DOORS = { across: 1.8, along: AMBULANCE_BOX.back - 1.5 } as const;
 /** The step up into the box: from here to here (m behind the car's middle) it climbs to its floor. */
-const STEP = { from: -3.05, to: -2.6, floor: 0.52 } as const;
+const STEP = { from: AMBULANCE_BOX.back - 0.65, to: AMBULANCE_BOX.back - 0.17, up: 0.36 } as const;
 /** A body is wholly inside from here on, and one lying with his middle here. */
 const INSIDE = AMBULANCE_BOX.back + 0.42;
 const LAID = AMBULANCE_BOX.back + 0.9;
 /** How far (m) either side of the middle they come out. */
 const ABREAST = 0.32;
 /** Somebody carried: how high (m) from the street up, and from her middle to each of the two. */
-const LITTER = { low: 0.05, high: 0.88, ends: 1.22 } as const;
+const LITTER = { low: STRETCHER_STANDS, high: 0.96, ends: 1.22 } as const;
 /** She has lain there by then (s): she does not lie down in their hands. */
 const LAIN_SECONDS = 5;
 /** The one behind, held up at a car's corner, gets round it this much faster than the one ahead goes. */
@@ -430,5 +431,5 @@ function cameInAt(was: number, now: number, edge: number): number {
 
 /** How high (m) somebody's feet are `along` the ambulance (m ahead of its middle), at its back. */
 function floorAt(along: number): number {
-  return STEP.floor * Math.max(0, Math.min(1, (along - STEP.from) / (STEP.to - STEP.from)));
+  return STEP.up * Math.max(0, Math.min(1, (along - STEP.from) / (STEP.to - STEP.from)));
 }

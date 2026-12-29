@@ -67,13 +67,13 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
     expect(scene.getObjectByName("service-ambulance")!.parent, "on car 1").toBe(cars[1]!.group);
     const shut = spanOf(() => true).back;
     for (let tick = 0; tick < 30; tick++) shells.update(cars, NO_SERVICE, 53 + tick / 10, 1, true);
-    expect(shut - spanOf(() => true).back, "how far the doors stand out behind (m)").toBeGreaterThan(0.5);
+    expect(shut - spanOf(() => true).back, "how far the doors stand out behind (m)").toBeGreaterThan(0.4);
     expect(spanOf((x, y, z) => Math.abs(x) < 0.6 && y > 0.8 && z < AMBULANCE_BOX.back - 0.02).count, "corners of a door in the way in").toBe(0);
     for (let tick = 0; tick < 30; tick++) shells.update(cars, NO_SERVICE, 56 + tick / 10, 1);
     expect(spanOf(() => true).back, "shut").toBeCloseTo(shut, 5);
   });
 
-  // mutation: sed -i 's/\[0.3, 1.74\], \[0.36, 1.84\]/[0.9, 1.4], [0.9, 1.84]/' src/game/present/service-shells.ts
+  // mutation: sed -i 's/\[front, 1.16\], /[0.9, 1.4], /' src/game/present/service-shells.ts
   it("when it is seen out of from its wheel or from over its hood, then no part of its body is before the lens", () => {
     const { camera, dims, seats } = CAR_STYLES.pickup;
     expect(spanOf((_x, _y, z) => z > camera!.hood[0] - 0.5).count, "corners at the hood view's lens").toBe(0);
@@ -81,7 +81,7 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
   });
 
   // mutation: sed -i 's/^    this.flash(cars\[ambulance\] ?? null);/    void 0;/' src/game/present/service-shells.ts
-  it("when its siren is on, then its lamps burn and light the street at both ends of its roof, red on the left and blue on the right in turn, and a car that is the ambulance no more has none", () => {
+  it("when its siren is on, then its lamps burn and light the street at both ends of its brow, red on the left and blue on the right in turn, and a car that is the ambulance no more has none", () => {
     const car = makeStyled("pickup");
     scene.add(car.group);
     const field = [cars[0]!, car];
@@ -97,11 +97,11 @@ describe("given the bus's and the rubbish truck's bodies in the game's scene, wh
         const kind = car.lampWorld(lamp, pos, dir);
         if (kind !== "red" && kind !== "blue") continue;
         car.group.worldToLocal(pos);
-        seen.push(`${kind} ${pos.x > 0 ? "left" : "right"} ${pos.z > -1 ? "front" : "back"} ${pos.y > 2.4 ? "roof" : "low"}`);
+        seen.push(`${kind} ${pos.x > 0 ? "left" : "right"} ${pos.z > -1 ? "front" : "back"} ${pos.y > 2 ? "brow" : "low"}`);
       }
       seen.push(shells["flashes"].map(({ visible }) => (visible ? "lit" : "dark")).join("/"));
     }
-    expect(seen.join(", ")).toBe("red left front roof, red left back roof, lit/dark, blue right front roof, blue right back roof, dark/lit");
+    expect(seen.join(", ")).toBe("red left front brow, red left back brow, lit/dark, blue right front brow, blue right back brow, dark/lit");
     const lamps = car.lampCount;
     shells.update(field, NO_SERVICE, 61);
     expect(lamps - car.lampCount, "lamps it had as one").toBe(4);

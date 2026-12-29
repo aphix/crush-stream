@@ -10,8 +10,8 @@ const SNAP_SECONDS = 0.18;
 /** A frame this long (s) or longer is taken as this long: after a stall the snap does not vanish at once. */
 const LONGEST_FRAME_SECONDS = 0.1;
 /** The drawn spot closes on the brain's with this time constant (s), the drawn facing on its yaw with the other: the walk is the brain's seen through a short low-pass, so a 10 Hz brain does not step her. */
-const POS_TAU = 0.18;
-const YAW_TAU = 0.12;
+export const POS_TAU = 0.18;
+export const YAW_TAU = 0.12;
 /** The drawn spot is never further than this (m) behind the brain's as she walks; a gap past `TELEPORT` (m) is a jump, not a walk, and is taken at once. */
 export const MAX_LAG = 0.3;
 /** What the brain's spot moves in a frame past this speed (m/s, over any runner's) is no pace: a neighbour's push that begins or ends. She may be that much further behind, and makes it up at `CATCH_UP` m/s: within `MAX_LAG` at once, she was drawn up to 0.8 m aside in one frame. */

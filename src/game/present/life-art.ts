@@ -16,6 +16,7 @@ import type { DrawnFloor } from "./civilian-pose.ts";
 import { box, cyl, painted, type Piece } from "./prefab-pieces.ts";
 import type { SnowPress } from "./snow-press.ts";
 import { OFF_GROUND } from "./snow-steps.ts";
+import { Stretchers } from "./stretcher-art.ts";
 
 /** Prams out at once: more than the babies of the biggest city who are ever out together. */
 const PRAMS = 16;
@@ -355,11 +356,13 @@ export class LifeArt {
   readonly group = new THREE.Group();
   private readonly material = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.03 }), MAT.GENERIC);
   readonly prams: Prams;
+  readonly stretchers: Stretchers;
   private readonly graves: Graves | null;
 
   constructor(capacity: number, places: readonly Place[]) {
     this.prams = new Prams(capacity, this.material);
-    this.group.add(this.prams.mesh);
+    this.stretchers = new Stretchers(this.material);
+    this.group.add(this.prams.mesh, this.stretchers.mesh);
     const plot = places.find((place) => place.sector === SECTOR.burial);
     this.graves = plot === undefined ? null : new Graves(plot, this.material);
     if (this.graves !== null) this.group.add(this.graves.group);
@@ -368,6 +371,7 @@ export class LifeArt {
   /** Once a frame, after the crowd's step at decision tick `tick`; `held`: the civilians a body stands for. */
   update(poses: CrowdPoses, held: Uint8Array | null, state: CityState, tick: number, eyeX: number, eyeZ: number, wallDt: number): void {
     this.prams.update(poses, held, eyeX, eyeZ, wallDt);
+    this.stretchers.update(poses, held, eyeX, eyeZ, wallDt);
     this.graves?.update(state, tick);
   }
 
@@ -375,6 +379,8 @@ export class LifeArt {
     this.group.removeFromParent();
     this.prams.mesh.geometry.dispose();
     this.prams.mesh.dispose();
+    this.stretchers.mesh.geometry.dispose();
+    this.stretchers.mesh.dispose();
     this.graves?.dispose();
     this.material.dispose();
   }
