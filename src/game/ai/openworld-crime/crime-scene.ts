@@ -372,9 +372,9 @@ export class CrimeScene {
     return this.chases.wantDriver(carIndex, x, z, CHASE_STEP.backup, now);
   }
 
-  /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces and how fast he moves. Only the host judges him; every peer's copy follows the host's events. */
-  setFoot(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, actor = this.ports.self()): void {
-    this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed);
+  /** Player `actor` (a car index; default this machine's own player) on foot, from the engine: where he stands, which way he faces, how fast he moves and his feet's height (m). Only the host judges him; every peer's copy follows the host's events. */
+  setFoot(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, actor = this.ports.self(), feet = 0): void {
+    this.law.players[actor]?.set(present, x, z, dirX, dirZ, speed, feet);
   }
 
   /** Player `actor` on foot shoved a civilian at crowd second `seconds`. */

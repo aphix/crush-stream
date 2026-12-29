@@ -42,6 +42,8 @@ export const RED_LIGHT_SIGHT = 60;
 /** The player on foot is held by a cop within this many metres of him while he moves slower than this (m/s): standing, or creeping: the bust hold of a car held slow beside a chasing cop, on foot. */
 export const FOOT_HOLD_REACH = 3;
 export const FOOT_HOLD_SPEED = 1;
+/** Nobody is held by a cop whose feet are farther than this (m) over or under his own: more than a stoop, less than any landing. */
+export const HOLD_HEIGHT = 1.5;
 /** A chase or arrest of a player the host told of this long (s) or more after it happened is history: a peer joining late opens none of it. */
 export const HEARD_FOOT_LATE_SECONDS = 45;
 /** The player on foot faces the way he last moved at over this speed (m/s); standing still he keeps his last facing. */

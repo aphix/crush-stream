@@ -77,6 +77,27 @@ describe("the player on foot is a subject of the law", () => {
     expect(out.left, "and starts again from all of it").toBe(BUST_SECONDS);
   });
 
+  // mutation: sed -i 's/^export const HOLD_HEIGHT = 1.5;/export const HOLD_HEIGHT = 99;/' src/game/ai/openworld-crime/crime-constants.ts
+  it("given he stands still higher than a cop reaches, when a cop stands right under him in the street for twenty seconds, then the hold never starts and he is not busted; a car's roof high it does", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const run = onCrossing({ seed });
+      const out = strip();
+      run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0, 0, 7);
+      let nearest = Infinity;
+      for (let second = 0; second < 20; second++) {
+        runFor(run, 1);
+        nearest = Math.min(nearest, Math.abs(run.scene.foot.walkers.x[0]! - PLAYER_X));
+        expect(run.scene.footChaseOf(out), `seed ${seed}: they are after him still`).toBe(true);
+        expect(out.hold, `seed ${seed}: the hold through the height`).toBe(0);
+      }
+      expect(nearest, `seed ${seed}: control: a cop came to stand under him`).toBeLessThan(3);
+      run.scene.setFoot(true, PLAYER_X, 0, 1, 0, 0, 0, 1.4);
+      runFor(run, 2);
+      run.scene.footChaseOf(out);
+      expect(out.hold, `seed ${seed}: down in reach the hold runs`).toBeGreaterThan(0);
+    }
+  });
+
   it("held the whole hold, he is busted once: the engine is told, and the chase is over", () => {
     const run = onCrossing();
     runFor(run, 30);

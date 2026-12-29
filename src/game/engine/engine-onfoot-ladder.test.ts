@@ -120,8 +120,8 @@ describe("given the real engine in the open world, its player on foot at the lad
     }
   });
 
-  // mutation: sed -i 's/^const OUT_OF_REACH = 3.3;/const OUT_OF_REACH = 99;/' src/game/engine/engine-openworld-law.ts
-  it("when he is on a roof, then the law is told he is where he has to come down, and on the move, so no cop holds him through the wall", () => {
+  // mutation: sed -i 's/      const feet = place.y - TORSO_ABOVE_FEET;/      const feet = 0;/' src/game/engine/engine-openworld-law.ts
+  it("when he is on a roof, then the law is told how high he stands, and has the cops in the street wait where he has to come down", () => {
     const way = waysOf(WAY.ladder, 1)[0]!;
     standAt(way.topX, way.top, way.topZ, 0);
     const law = rig.engine["openWorld"]["law"]!;
@@ -131,7 +131,8 @@ describe("given the real engine in the open world, its player on foot at the lad
     told.mockRestore();
     const foot = { x: 0, z: 0 };
     wayDown(lots, way.topX, way.topZ, foot);
-    expect(hypot2(own[1] - foot.x, own[2] - foot.z), "where the law looks for him (m from the foot)").toBeLessThan(0.01);
-    expect(own[5], "how fast it has him go (m/s)").toBeGreaterThan(3);
+    expect(Math.abs(own[7]! - way.top), "how high it has his feet (m from the roof)").toBeLessThan(ON_FLOOR);
+    const { street } = law["scene"].foot.players[rig.engine["openWorld"]["ports"].ownActor()]!;
+    expect(hypot2(street.x - foot.x, street.z - foot.z), "where the street waits for him (m from the foot)").toBeLessThan(0.01);
   });
 });

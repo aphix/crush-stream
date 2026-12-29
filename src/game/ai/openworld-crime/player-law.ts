@@ -1,6 +1,6 @@
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED } from "./crime-constants.ts";
+import { CAR_COP, CRIME_STEP_SECONDS, COPS_PER_CASE, FOOT_HOLD_REACH, FOOT_HOLD_SPEED, HOLD_HEIGHT } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
 import type { FootLaw } from "./foot-law.ts";
@@ -14,7 +14,9 @@ const STANDS_WITHIN_SECONDS = 4;
  * (or creeps, under `FOOT_HOLD_SPEED`) runs the bust hold. Only the host judges and raises the events; every peer's copy opens and leads the same chase and arrest from them, and the engine hears it on his own machine only.
  */
 export class PlayerLaw {
-  readonly body: FootBody = { present: false, x: 0, z: 0, dirX: 0, dirZ: 1, speed: 0 };
+  readonly body: FootBody = { present: false, x: 0, z: 0, feet: 0, dirX: 0, dirZ: 1, speed: 0 };
+  /** Where the police in the street go for him: to him, or to where he has to come down. */
+  readonly street: Spot = { x: 0, z: 0 };
   private readonly law: FootLaw;
   private readonly crossings: CrossingWatch;
   private readonly signals: CrossingSignals | null;
@@ -43,7 +45,7 @@ export class PlayerLaw {
   }
 
   /** Where the player on foot stands now, from the engine; `present` false while he is in a car or is not this peer's. */
-  set(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number): void {
+  set(present: boolean, x: number, z: number, dirX: number, dirZ: number, speed: number, feet: number): void {
     const { body } = this;
     body.present = present;
     body.x = x;
@@ -51,6 +53,20 @@ export class PlayerLaw {
     body.dirX = dirX;
     body.dirZ = dirZ;
     body.speed = speed;
+    body.feet = feet;
+    this.findStreet();
+  }
+
+  private findStreet(): void {
+    const { body, street } = this;
+    if (this.isUp && this.law.wayDownFrom(body.x, body.z, street)) return;
+    street.x = body.x;
+    street.z = body.z;
+  }
+
+  /** Whether he is higher than a cop in the street can lay hands on him. */
+  get isUp(): boolean {
+    return this.body.feet > HOLD_HEIGHT;
   }
 
   /** The engine's calls for his arrest: his own machine's only. */
@@ -78,6 +94,8 @@ export class PlayerLaw {
     if (this.arrested) return -1;
     this.body.x = x;
     this.body.z = z;
+    this.body.feet = 0;
+    this.findStreet();
     return this.caseIndex >= 0 || this.open(seconds, -1, CHASE_STEP.alone) ? this.caseIndex : -1;
   }
 
@@ -136,16 +154,18 @@ export class PlayerLaw {
       this.close();
       return;
     }
+    const { street } = this;
     const slot = table.slotOf(caseIndex, 0);
-    table.spotX[slot] = body.x;
-    table.spotZ[slot] = body.z;
+    table.spotX[slot] = street.x;
+    table.spotZ[slot] = street.z;
     let nearest = Infinity;
     let nearestCop = -1;
     for (let index = 0; index < COPS_PER_CASE; index++) {
       const cop = table.copAt(caseIndex, index);
       if (cop < 0 || !cops.onStreet(cop)) continue;
-      cops.aimX[cop] = body.x;
-      cops.aimZ[cop] = body.z;
+      cops.aimX[cop] = street.x;
+      cops.aimZ[cop] = street.z;
+      if (this.isUp) continue;
       const gap = cops.gapTo(cop, body.x, body.z);
       if (gap >= nearest) continue;
       nearest = gap;
@@ -284,8 +304,8 @@ export class PlayerLaw {
     const { table, cops } = this.law;
     const slot = table.slotOf(caseIndex, 0);
     table.setActor(caseIndex, this.actor);
-    table.spotX[slot] = this.body.x;
-    table.spotZ[slot] = this.body.z;
+    table.spotX[slot] = this.street.x;
+    table.spotZ[slot] = this.street.z;
     this.caseIndex = caseIndex;
     this.law.ladder.open(RUNG.player + this.actor, step);
     this.heldFor = 0;

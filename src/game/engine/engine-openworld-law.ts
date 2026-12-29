@@ -29,7 +29,7 @@ import { dressOfRow } from "../present/civilian-dress.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightField } from "../present/openworld-sight.ts";
 import type { FigureStrike } from "../scenes/figure-strike.ts";
-import { wayDown } from "../world/openworld/openworld-ways-up.ts";
+import { TORSO_ABOVE_FEET } from "./body-follow.ts";
 import type { OpenWorldMap } from "../world/openworld/walk-graph.ts";
 import * as THREE from "three";
 
@@ -41,11 +41,8 @@ export type ActorPlace = { x: number; y: number; z: number; heading: number; vel
 /** A player whose torso is this far (m) over the ground a car stands on, within `ON_CAR_M` of its middle, is up on it. */
 const ON_CAR_UP = 1.6;
 const ON_CAR_M = 1.8;
-/** Whoever has his torso this high (m) is up a ladder or on a roof, over anybody standing on a car: no cop climbs after him, they wait where he has to come down. */
-const OUT_OF_REACH = 3.3;
-/** The pace (m/s) the law is told of him up there: nobody holds him, however still he stands. */
-const NOT_HELD_PACE = 9;
-const _down = { x: 0, z: 0 };
+/** One who lies has his torso as low as somebody in the first steps of a cellar: down to this far (m) under his feet's place he is on the street. */
+const LIES_LOW = 1.2;
 /** Somebody this near (m) sees him play the fool, one of them every so often (s). */
 const FOOL_SEEN_M = 14;
 const FOOL_EVERY_S = 8;
@@ -106,7 +103,6 @@ export type LawEnginePorts = {
  */
 export class OpenWorldLaw {
   private readonly scene: CrimeScene;
-  private readonly map: OpenWorldMap;
   private readonly crowd: CivilianCrowd;
   private readonly ports: LawEnginePorts;
   private readonly art: CopArt;
@@ -129,7 +125,6 @@ export class OpenWorldLaw {
   private lastOverlay = 0;
 
   constructor(map: OpenWorldMap, crowd: CivilianCrowd, ports: LawEnginePorts, seed: number) {
-    this.map = map;
     this.crowd = crowd;
     this.ports = ports;
     // A law made over a city already under way answers no shove its log has.
@@ -287,8 +282,8 @@ export class OpenWorldLaw {
         facingX[actor] = place.velocityX / speed;
         facingZ[actor] = place.velocityZ / speed;
       }
-      const up = there && place.y > OUT_OF_REACH && wayDown(this.map, place.x, place.z, _down);
-      this.scene.setFoot(there, up ? _down.x : place.x, up ? _down.z : place.z, facingX[actor]!, facingZ[actor]!, up ? NOT_HELD_PACE : there ? speed : 0, actor);
+      const feet = place.y - TORSO_ABOVE_FEET;
+      this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor, feet < 0 && feet > -LIES_LOW ? 0 : feet);
     }
   }
 

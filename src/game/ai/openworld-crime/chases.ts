@@ -8,6 +8,7 @@ import { CAR_SIGHT, COP_SIGHT, CRIME_HZ, DRIVER_CHASE_SECONDS, FOOT_COP_COUNT, M
 import type { FootLaw } from "./foot-law.ts";
 import type { LineOfSight } from "./offence-source.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
+import type { PlayerLaw } from "./player-law.ts";
 
 /** Police cars after one driver before the pack takes over: one, then a second. */
 const CARS_AT = [0, 1, 2, 2, 2] as const;
@@ -160,7 +161,7 @@ export class Chases {
     const player = this.law.players[actor]!;
     if (asks) this.lookForStolen(actor, seconds);
     if (this.ladder.step[rung] !== CHASE_STEP.none) {
-      const there = player.body.present ? this.onFoot(player.body) : this.atWheel(this.carDrivenBy(actor));
+      const there = player.body.present ? this.onFoot(player) : this.atWheel(this.carDrivenBy(actor));
       this.ladder.tick(rung, there && this.isSeen(), dt);
       if (there) this.addQuarry(rung);
       if (player.body.present) this.goOnFoot(actor, seconds);
@@ -276,12 +277,12 @@ export class Chases {
     return this.ports.carOfActor(actor);
   }
 
-  /** Into `at`: the player on foot at `body`. */
-  private onFoot(body: { x: number; z: number; dirX: number; dirZ: number; speed: number }): boolean {
+  /** Into `at`: the player on foot, where the street has him. */
+  private onFoot({ body, street }: PlayerLaw): boolean {
     const { at } = this;
     at.car = -1;
-    at.x = body.x;
-    at.z = body.z;
+    at.x = street.x;
+    at.z = street.z;
     at.yaw = detAtan2(body.dirX, body.dirZ);
     at.vx = body.dirX * body.speed;
     at.vz = body.dirZ * body.speed;

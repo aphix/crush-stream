@@ -16,8 +16,8 @@ export type OtherCopsSee = (x: number, z: number, range: number) => boolean;
 /** What the cops perceive with: the sight lines between people (null: open ground, every line clear), the crossings' signals (null: no signals, nobody jaywalks) and what the patrol cars see. */
 export type LawSenses = { lineOfSight: LineOfSight | null; signals: CrossingSignals | null; otherCopsSee: OtherCopsSee | null };
 
-/** The player on foot: where he stands, the way he faces (a unit vector on the ground) and how fast he moves (m/s); `present` false while he is in a car or is not this peer's to judge. */
-export type FootBody = { present: boolean; x: number; z: number; dirX: number; dirZ: number; speed: number };
+/** The player on foot: where he stands, his feet's height over the street (m), the way he faces (a unit vector on the ground) and how fast he moves (m/s); `present` false while he is in a car or is not this peer's to judge. */
+export type FootBody = { present: boolean; x: number; z: number; feet: number; dirX: number; dirZ: number; speed: number };
 
 /** The signals the zebra crossings obey. */
 export interface CrossingSignals {

@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { FigureStrike } from "../../scenes/figure-strike.ts";
+import { wayDown } from "../../world/openworld/openworld-ways-up.ts";
 import type { OpenWorldMap, WalkGraph } from "../../world/openworld/walk-graph.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { FIGHT_PLAYER, NEVER_TICK, PLAYER_ACTORS, playerSubject } from "../civilians/civilian-constants.ts";
@@ -55,6 +56,7 @@ export class FootLaw {
   /** The runners who go for a car. */
   readonly getaways: Getaways;
   private readonly facing: Spot = { x: 0, z: 0 };
+  private readonly map: OpenWorldMap;
   private readonly graph: WalkGraph;
   private readonly lineOfSight: LineOfSight | null;
   private readonly signals: CrossingSignals | null;
@@ -78,6 +80,7 @@ export class FootLaw {
     this.walkers = new FootWalkers(map.graph, FOOT_COP_COUNT + MAX_SUBJECTS, senses.lineOfSight);
     this.cops = new FootCops(this.walkers, map.graph, finder, seed);
     this.table = new CaseTable(source.residentCount);
+    this.map = map;
     this.graph = map.graph;
     this.source = source;
     this.seed = seed;
@@ -155,6 +158,11 @@ export class FootLaw {
   /** The foot walker of subject slot `slot`. */
   walkerOf(slot: number): number {
     return FOOT_COP_COUNT + slot;
+  }
+
+  /** Where somebody over (x, z) has to come down to the street, into `out`; false with no way down in the city. */
+  wayDownFrom(x: number, z: number, out: Spot): boolean {
+    return wayDown(this.map, x, z, out);
   }
 
   /** Whether a foot cop out on the street within `range` m of (x, z) sees it. */
