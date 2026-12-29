@@ -1,5 +1,5 @@
 import { ALARM_DELAY_JITTER_SHARE, ALARM_DELAY_MAX_SECONDS, ALARM_DELAY_MIN_SECONDS, SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import { STATURE_OF_AGE } from "../ai/civilians/civilian-ages.ts";
 import type { CrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import { TRAIT, traitOfLook } from "../ai/civilians/civilian-traits.ts";
@@ -12,7 +12,7 @@ import {
   EYE_PITCH_LIMIT,
   EYE_RATE,
   EYE_YAW_LIMIT,
-  FACE_HEIGHT_M,
+  FACE_HEIGHTS,
   FOV_COS,
   GAZE_RANGE_M,
   HASH16,
@@ -29,6 +29,7 @@ import {
   LOOK_WORDS,
   LOS_FREE_M,
   LOS_PER_FRAME,
+  OF_ANIMAL,
   PARTNER_GLANCE_FACTOR,
   PITCH_LIMIT,
   PITCH_RATE,
@@ -73,10 +74,6 @@ const SALT = { react: 11, jitter: 12, hold: 13 } as const;
 /** Someone knocked down draws looks at this salience while they lie. */
 const DOWN_SALIENCE = 1;
 const NO_PENDING = -1;
-
-/** How high (m) over her feet somebody's face is, by her age, and after the ages an animal's chest: one table, as V8 boxes a choice between two doubles, 16 bytes a call. */
-const OF_ANIMAL = STATURE_OF_AGE.length;
-const FACE_HEIGHTS = Float32Array.of(...STATURE_OF_AGE.map((size) => size * FACE_HEIGHT_M), ANIMAL_CHEST_HEIGHT);
 
 /**
  * Where the drawn civilians look, each frame, on the main thread: local presentation, never the brain's or the wire's. Each person re-chooses every 8 frames

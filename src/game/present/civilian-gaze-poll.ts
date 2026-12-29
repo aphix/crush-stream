@@ -1,7 +1,7 @@
 import { type CrowdPoses, sizeOf } from "../ai/civilians/crowd-poses.ts";
 import { FRAME_HZ } from "../kernel/constants.ts";
 import { SPECIES } from "../ai/civilians/civilian-constants.ts";
-import { ANIMAL_CHEST_HEIGHT, LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
+import { LOOK } from "../ai/civilians/civilian-crowd-constants.ts";
 import {
   ATTRACT_M,
   CAR_BRUSH_M,
@@ -15,7 +15,7 @@ import {
   CAR_MISS_M,
   DOWN_URGENCY,
   EYE_HEIGHT_M,
-  FACE_HEIGHT_M,
+  FACE_HEIGHTS,
   FOV_COS,
   NOTICE_FLOOR,
   GLANCE_DISTANCE_M,
@@ -27,6 +27,7 @@ import {
   HASH16,
   hash16,
   KIND_RANGE,
+  OF_ANIMAL,
   PASSER_AHEAD_COS,
   PASSER_M,
   PASSER_SHARE,
@@ -180,7 +181,7 @@ function considerPasser(chooser: LookChooser, civilian: number, poses: CrowdPose
   s[SCRATCH.urgency] = PASSER_URGENCY;
   s[SCRATCH.x] = poses.x[other]!;
   // A passing cat or dog is looked at where it is, at its body, not at a face's height.
-  s[SCRATCH.y] = poses.feetY[other]! + (poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? FACE_HEIGHT_M * sizeOf(poses, other) : ANIMAL_CHEST_HEIGHT);
+  s[SCRATCH.y] = poses.feetY[other]! + FACE_HEIGHTS[poses.look[other]! >>> LOOK.speciesShift === SPECIES.person ? poses.age[other]! : OF_ANIMAL]!;
   s[SCRATCH.z] = poses.z[other]!;
 }
 
