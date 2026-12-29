@@ -228,17 +228,23 @@ export class CrimeScene {
         this.footChaseDue[actor] = -1;
         player.hearChase(this.footChaseCop[actor]!, chaseDue);
       }
-      const gripDue = this.footGripDue[actor]!;
-      if (gripDue >= 0 && this.law.seconds >= gripDue) {
-        this.footGripDue[actor] = -1;
-        player.hearGrip(this.footGripCop[actor]!, gripDue);
-      }
+      // A grip said after the arrest is the blow that ends it: in the order the host said them.
+      const isBlow = this.footArrestDue[actor]! >= 0 && this.footGripDue[actor]! >= this.footArrestDue[actor]!;
+      if (!isBlow) this.applyDueGrip(actor);
       const arrestDue = this.footArrestDue[actor]!;
       if (arrestDue >= 0 && this.law.seconds >= arrestDue) {
         this.footArrestDue[actor] = -1;
         player.hearArrest(this.footArrestCop[actor]!, arrestDue);
       }
+      if (isBlow) this.applyDueGrip(actor);
     }
+  }
+
+  private applyDueGrip(actor: number): void {
+    const due = this.footGripDue[actor]!;
+    if (due < 0 || this.law.seconds < due) return;
+    this.footGripDue[actor] = -1;
+    this.law.players[actor]!.hearGrip(this.footGripCop[actor]!, due);
   }
 
   /** The cops run down since the last call (the host's own hits, a client's heard ones): the engine throws them dressed as police. */

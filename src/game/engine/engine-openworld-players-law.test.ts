@@ -29,7 +29,7 @@ const strip = () => ({ cops: 0, hold: 0, left: 0 });
 /** What the host's own engine is told of its own player's arrest. */
 function recordingArrest(heard: { calls: number }): FootArrestPorts {
   const heardOne = (): void => void heard.calls++;
-  return { held: () => {}, climbsDown: () => {}, goesIn: () => {}, busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne, freed: heardOne };
+  return { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: heardOne, led: heardOne, taken: heardOne, delivered: heardOne, freed: heardOne };
 }
 
 /** A solo host with two players on foot, the guest standing where the victim is drawn and a foot cop five metres from him; the crowd stepped once so its log can take a shove. `settled`: both players' grace after being set down is over. `clearSpot`: whether a clear spot is found for a released player's car; `resets` takes each car sent back to its spawn. */
@@ -52,7 +52,7 @@ function hostWithTwoOnFoot(heard: { calls: number }, clearSpot = true, resets: n
       broughtTo.push(actor);
       return clearSpot;
     },
-    law: { solids: () => null, playerBusted: (car) => void resets.push(car), sirens: () => {}, lineOfSight: () => true, footArrest: recordingArrest(heard) },
+    law: { solids: () => null, playerBusted: (car) => void resets.push(car), sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: recordingArrest(heard) },
   });
   director.startOpenWorld(map);
   director.frame(FRAME_SECONDS);

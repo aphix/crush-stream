@@ -211,8 +211,8 @@ export class FootCops {
 
   /** Cop `cop` is down from the roofs: he runs for his case, or walks his beat. */
   backOnStreet(cop: number): void {
-    if (this.caseOf[cop]! >= 0) this.resume(cop);
-    else this.release(cop);
+    this.resume(cop);
+    if (this.caseOf[cop]! < 0) this.release(cop);
   }
 
   /** Whether cop `cop` is on his feet after somebody with free hands. */

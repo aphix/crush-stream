@@ -1,9 +1,11 @@
+import { detAtan2 } from "../../kernel/physics-core.js";
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { CASE_KIND, SUBJECT_MODE } from "./case-table.ts";
-import { CAR_COP, COPS_PER_CASE, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
+import { CAR_COP, COPS_PER_CASE, FACE_GAP, FOOT_HOLD_SPEED, HOLD_HEIGHT, STAND_OFF } from "./crime-constants.ts";
 import { CHASE_STEP, DEED, RUNG } from "./chase-ladder.ts";
 import type { CrossingWatch } from "./crossing-watch.ts";
 import { RoofCustody } from "./roof-custody.ts";
+import { COP_MODE } from "./foot-cops.ts";
 import type { FootLaw } from "./foot-law.ts";
 import type { CrossingSignals, FootArrestPorts, FootBody, FootDoes, Spot, Walk } from "./offence-source.ts";
 import { HOLD, PlayerHold } from "./player-hold.ts";
@@ -12,6 +14,9 @@ import { HOLD, PlayerHold } from "./player-hold.ts";
 const STANDS_WITHIN_SECONDS = 4;
 /** Nobody walks up to a drawn gun: they stop this far (m) from it, inside the hold's reach. */
 const GUN_OFF = 2.7;
+/** The cop who strikes him down does so from this far (m) behind him; so long (s) after it he is at the station: his own screen is black by then, and everybody else has seen the cop bend over him. */
+const KNOCK_FROM = 0.75;
+const OUT_SECONDS = 1.7;
 
 /**
  * One player on foot (actor `actor`, a car index) under the law, like a resident but with no row or drawing of the law's (his walker is where he is). An offence a cop sees sets the foot cops on him, and a cop beside him while he stands
@@ -43,6 +48,8 @@ export class PlayerLaw {
   private taken = false;
   /** The crowd second he climbed out of a wrecked police car. */
   private outAt = -Infinity;
+  /** The crowd second his cop struck him down (`knockOut`), Infinity while none has. */
+  private knockedAt = Infinity;
 
   constructor(law: FootLaw, crossings: CrossingWatch, signals: CrossingSignals | null, bustSeconds: number, actor: number) {
     this.law = law;
@@ -170,7 +177,8 @@ export class PlayerLaw {
     const { body } = this;
     const { table } = this.law;
     if (this.arrested) {
-      if (this.custody.active) this.stepRoofCustody(caseIndex, seconds);
+      if (this.isOut) this.stepOut(table.slotOf(caseIndex, 0), seconds);
+      else if (this.custody.active) this.stepRoofCustody(caseIndex, seconds);
       else this.stepCustody(table.slotOf(caseIndex, 0));
       return;
     }
@@ -251,6 +259,51 @@ export class PlayerLaw {
     return best;
   }
 
+  /** His cop has struck him down (`knockOut`). */
+  get isOut(): boolean {
+    return this.knockedAt !== Infinity;
+  }
+
+  /** How long (s) ago that was at crowd second `seconds`, and who did it. */
+  outFor(seconds: number): number {
+    return seconds - this.knockedAt;
+  }
+
+  get outBy(): number {
+    return this.isOut && this.caseIndex >= 0 ? this.law.table.holder[this.law.table.slotOf(this.caseIndex, 0)]! : -1;
+  }
+
+  /** His arrest cannot be finished as it goes (a stage over its time, no way down, no car): at the authority his cop strikes him down, and he comes to where a finished one leaves him. False on any other machine, which waits for the host's word, and with nobody arrested. */
+  knockOut(seconds: number): boolean {
+    if (!this.law.authority || !this.arrested || this.caseIndex < 0) return false;
+    if (this.isOut) return true;
+    this.goUnder(seconds);
+    this.law.raiseGrip(this.actor, this.outBy, seconds);
+    return true;
+  }
+
+  private goUnder(seconds: number): void {
+    const { body } = this;
+    const { table, cops, walkers, climbs } = this.law;
+    this.knockedAt = seconds;
+    this.engine?.knockedOut();
+    const cop = table.holder[table.slotOf(this.caseIndex, 0)]!;
+    if (cop < 0 || !body.present || cops.mode[cop] === COP_MODE.riding || cops.mode[cop] === COP_MODE.down) return;
+    // Whoever is stuck elsewhere is at his side for it.
+    const floor = this.isUp ? body.feet : 0;
+    if (climbs.isUp(cop) !== this.isUp || cops.gapTo(cop, body.x, body.z) > FACE_GAP || Math.abs(walkers.y[cop]! - floor) > HOLD_HEIGHT) walkers.place(cop, body.x - body.dirX * KNOCK_FROM, body.z - body.dirZ * KNOCK_FROM, floor);
+    cops.grip(cop);
+    cops.aimX[cop] = body.x;
+    cops.aimZ[cop] = body.z;
+  }
+
+  private stepOut(slot: number, seconds: number): void {
+    if (this.outFor(seconds) < OUT_SECONDS) return;
+    this.knockedAt = Infinity;
+    this.custody.end();
+    this.law.arrests.cutShort(slot, seconds);
+  }
+
   /** Cuffed on a roof: once he and his cop are in the street he is led off as anybody. */
   private stepRoofCustody(caseIndex: number, seconds: number): void {
     const { table, walkers, arrests } = this.law;
@@ -260,7 +313,11 @@ export class PlayerLaw {
       this.close();
       return;
     }
-    if (!this.custody.step(this.engine)) return;
+    const isDown = this.custody.step(this.engine);
+    if (this.custody.isStuck) {
+      if (this.knockOut(seconds)) return;
+      this.custody.cutDown(this.engine);
+    } else if (!isDown) return;
     walkers.place(this.law.walkerOf(slot), this.custody.street.x, this.custody.street.z);
     arrests.escort(caseIndex, slot, seconds);
   }
@@ -274,7 +331,12 @@ export class PlayerLaw {
 
   /** The host's word that cop `cop` has hold of him, or that he is loose (-1): here too. */
   hearGrip(cop: number, seconds: number): void {
-    if (this.arrested || this.caseIndex < 0) return;
+    if (this.caseIndex < 0) return;
+    // Of one in custody already it says that his cop has struck him down.
+    if (this.arrested) {
+      if (cop >= 0 && !this.isOut) this.goUnder(seconds);
+      return;
+    }
     if (cop < 0) this.hold.breakLoose(seconds);
     else if (this.enlist(cop)) this.hold.take(cop, seconds);
   }
@@ -331,8 +393,17 @@ export class PlayerLaw {
     table.holder[slot] = cop;
     table.carOf[slot] = -1;
     table.tookDown[slot] = 0;
-    if (!this.isUp || !this.custody.begin(cop, this.roof)) {
+    this.law.walkers.yaw[this.law.walkerOf(slot)] = detAtan2(this.body.dirX, this.body.dirZ);
+    if (!this.isUp) {
       arrests.escort(caseIndex, slot, seconds);
+      return;
+    }
+    if (!this.custody.begin(cop, this.roof)) {
+      if (!this.knockOut(seconds)) arrests.escort(caseIndex, slot, seconds);
+      else {
+        table.mode[slot] = SUBJECT_MODE.gripped;
+        this.law.walkers.place(this.law.walkerOf(slot), this.body.x, this.body.z);
+      }
       return;
     }
     table.mode[slot] = SUBJECT_MODE.gripped;
@@ -369,7 +440,7 @@ export class PlayerLaw {
 
   /** Whether he sits, arrested, in a police car that has come to stand after a crash: he can climb out. */
   canBreakOut(): boolean {
-    return this.arrested && this.caseIndex >= 0 && this.law.arrests.isInWreck(this.law.table.slotOf(this.caseIndex, 0));
+    return this.arrested && !this.isOut && this.caseIndex >= 0 && this.law.arrests.isInWreck(this.law.table.slotOf(this.caseIndex, 0));
   }
 
   /** At the authority: he climbs out of it, if he can. */
@@ -391,6 +462,12 @@ export class PlayerLaw {
 
   /** His custody is over (the patrol car brought him to the station, the cop walked him to its door, or a car ran the cop down): his machine's engine sets him down where his cop stood with him, and on the host the car of a player who is not its own is put there too. */
   deliver(slot: number, letGo = false): void {
+    this.knockedAt = Infinity;
+    // Up on a roof, or on its ladder, he is free where he is.
+    if (this.custody.active) {
+      this.engine?.letGo();
+      return;
+    }
     const { walkers } = this.law;
     const walker = this.law.walkerOf(slot);
     const { x, z, yaw } = { x: walkers.x[walker]!, z: walkers.z[walker]!, yaw: walkers.yaw[walker]! };

@@ -75,6 +75,10 @@ export interface FootArrestPorts {
   climbsDown(way: number): void;
   /** He goes down through the house he has climbed into: out of sight till he is led again. */
   goesIn(): void;
+  /** His arrest cannot be finished as it goes, and his cop strikes him down: he goes limp, sees black, and is set down by `delivered`, as at the end of any arrest. */
+  knockedOut(): void;
+  /** His cop has gone down on the roof with him, or on its ladder: he is free where his body is, his own car left alone. */
+  letGo(): void;
   /** Where the cop leads him now: his walker goes there, on the way to a patrol car or to the station. */
   led(x: number, z: number): void;
   /** Patrol car `carIndex` (the engine's list) has him aboard: he is off the street. */

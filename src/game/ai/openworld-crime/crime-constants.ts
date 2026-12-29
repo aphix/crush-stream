@@ -90,6 +90,10 @@ export const ESCORT_MIN_DISTANCE = 6;
 /** With a police station: the car there, she is led to it for at most this long (s), which is the way to the crossing and back when it stands across the street, then walked to the station's door; a walk that has not come to the door in this long (s) ends there anyway: the city's longest, 550 m corner to corner, takes 460 s. */
 export const CAR_BOARD_SECONDS = 130;
 export const STATION_ESCORT_SECONDS = 600;
+/** A player is walked in only from within `RIDE_FROM` m, and for at most this long (s): a way round some blocks at `ESCORT_SPEED`. */
+export const PLAYER_WALKED_SECONDS = 180;
+/** A player's ride that has not ended so long (s) after `CONVEY_GIVE_UP_SECONDS` does not end by itself. */
+export const RIDE_SLACK_SECONDS = 20;
 /** Cuffed farther than this (m, straight) from the station's door she rides: about a block and a half, a hundred seconds at the escort's walk. Nearer, they walk. */
 export const RIDE_FROM = 120;
 /** The two wait for a car called to them this long (s): most come within a minute, one that has to go round some blocks and find a space in two. */

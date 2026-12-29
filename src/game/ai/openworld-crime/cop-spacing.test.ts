@@ -105,17 +105,17 @@ describe("given two residents in a fight, one of whom gives up and one who fight
   });
 
   // mutation: sed -i 's/leads ? cops.mode\[other\] !== COP_MODE.grip : /leads || /' src/game/ai/openworld-crime/cop-spacing.ts
-  it("when both give up and one is led off past the other in her cop's grip, then the one cop does not walk through the other", () => {
+  it("when the first gives up and is led off past the other, who fought, in her cop's grip, then the one cop does not walk through the other", () => {
     let passed = 0;
     for (const seed of SEEDS) {
       const run = harness([20 + seed, 80, 100 - seed], { seed });
       run.offences.x[1] = 50 + seed;
-      run.offences.x[2] = 51 + seed;
-      run.offences.wills[1] = 1 + seed;
-      run.offences.wills[2] = 1 + ((seed + 2) % 5);
+      run.offences.x[2] = 53 + seed;
+      run.offences.wills[1] = WILL.givesUp;
+      run.offences.wills[2] = WILL.fights;
       run.offences.startFight(1, 2);
       const { cops, walkers } = run.scene.foot;
-      for (let step = 0; step < 300; step++) {
+      for (let step = 0; step < 600; step++) {
         runFor(run, STEP_SECONDS);
         const leader = cops.mode.indexOf(COP_MODE.escort);
         const grips = cops.mode.indexOf(COP_MODE.grip);

@@ -267,7 +267,7 @@ export type Harness = {
   /** Each grip of a player on foot the host told of (-1: he is loose), and what his own machine heard of it. */
   grips: { actor: number; cop: number; seconds: number }[];
   footHeld: boolean[];
-  /** The ways down his own machine was told to climb, and `GOES_IN` for a walk down the stairs of a house. */
+  /** The ways down his own machine was told to climb, `GOES_IN` for a walk down the stairs of a house, `LET_GO` for his freedom up there, and `KNOCKED_OUT`. */
   footClimbs: number[];
   /** Each player a cop brought down, and the way his body left (m/s). */
   felled: { actor: number; vx: number; vz: number }[];
@@ -359,6 +359,8 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       held: (on) => void footHeld.push(on),
       climbsDown: (way) => void footClimbs.push(way),
       goesIn: () => void footClimbs.push(GOES_IN),
+      letGo: () => void footClimbs.push(LET_GO),
+      knockedOut: () => void footClimbs.push(KNOCKED_OUT),
       busted: (seconds) => void footBusts.push(seconds),
       led: (x, z) => void footLed.push({ x, z }),
       taken: (carIndex) => void footTaken.push(carIndex),
@@ -408,6 +410,8 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
 }
 
 export const GOES_IN = -1;
+export const LET_GO = -2;
+export const KNOCKED_OUT = -3;
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */
 export const KERB_CAR_OFFSET = 3.2;
@@ -429,7 +433,7 @@ export function kerbCar(parked: { x: number }): ArrestCars {
 }
 
 /** The player's arrest ports for a harness that does not look at them. */
-export const IDLE_FOOT_ARREST: FootArrestPorts = { held: () => {}, climbsDown: () => {}, goesIn: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} };
+export const IDLE_FOOT_ARREST: FootArrestPorts = { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} };
 
 /** Runs the harness `seconds` more: each step the crowd's poses are written where the society stands the residents (the crowd's own step), the street's cars drive, then the law steps. */
 export function runFor(harnessed: Harness, seconds: number): void {

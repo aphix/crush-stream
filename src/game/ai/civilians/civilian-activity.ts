@@ -25,7 +25,7 @@ export function isSittingOrRising(code: number): boolean {
 export const ACTIVITY_OPEN_ENDED = 1e9;
 
 /**
- * Where an arrest's two stand (m), both facing the suspect's way: while `cuffing`/`arresting` the cop is `cuffBehind` behind her back;
- * while `cuffed`/`escorting` she walks `escortAhead` ahead of him and `escortAcross` to his right (-x), where his right hand holds her arm.
+ * Where an arrest's two stand (m): while `cuffing`/`arresting` the cop is `cuffBehind` behind her back and `cuffAside` to her left (+x), turned to her, so his head is clear of hers;
+ * while, both facing her way, `cuffed`/`escorting` she walks `escortAhead` ahead of him and `escortAcross` to his right (-x), where his right hand holds her arm.
  */
-export const ARREST = { cuffBehind: 0.5, escortAhead: 0.35, escortAcross: 0.38 } as const;
+export const ARREST = { cuffBehind: 0.5, cuffAside: 0.32, escortAhead: 0.35, escortAcross: 0.38 } as const;

@@ -356,6 +356,11 @@ export class Walker {
     return this.up ? this.loco.yaw : this.yaw;
   }
 
+  /** The way he faces, or the way his head points as he lies. */
+  get pointing(): number {
+    return this.state === "down" && this.doll !== null ? this.bearing(this.doll) : this.facing;
+  }
+
   /** `facing` into `out`, for who asks every frame: handed back by a call it is boxed. */
   facesInto(out: { yaw: number }): void {
     if (this.up) out.yaw = this.loco.yaw;

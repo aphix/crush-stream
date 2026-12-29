@@ -36,9 +36,10 @@ describe("given a suspect who gives up", () => {
     runFor(run, 0.2);
     expect(run.poses.activity[SUSPECT], "what she is drawn doing").toBe(ACTIVITY.handsUp);
     expect(Math.sin(run.poses.yaw[SUSPECT]!), "she faces west, where he comes from").toBeLessThan(-0.9);
+    runUntil(run, 20, () => modeOf(run) === SUBJECT_MODE.gripped);
+    expect(footX(run, SUSPECT_WALKER), "where she was cuffed").toBeCloseTo(60, 1);
     runUntil(run, 20, () => run.busts.length > 0);
     expect(bustedResidents(run)).toBe(String(SUSPECT));
-    expect(footX(run, SUSPECT_WALKER), "where she was cuffed").toBeCloseTo(60, 1);
     expect(run.rans, "the host's word that somebody ran").toHaveLength(0);
   });
 
@@ -160,7 +161,7 @@ describe("given somebody who gives up where no corner is near, in the middle of 
 });
 
 describe("given cops who have lost sight of a runner behind a building", () => {
-  // mutation: sed -i 's/    else if (!this.hooks.chased(caseIndex, table.seenAt\[slot\] === seconds) || seconds/    else if (seconds/' src/game/ai/openworld-crime/suspects.ts
+  // mutation: sed -i 's/ else if ((!this.hooks.chased(caseIndex, table.seenAt\[slot\] === seconds) \&\& !runsOn) || seconds/ else if (seconds/' src/game/ai/openworld-crime/suspects.ts
   it("when nobody sees her on the chase's last step, then she is lost to them ten seconds later, long before a run is given up", () => {
     // The wall ends where she runs from corner to corner; the cops, knocked down, never come round it, and she is lost before she has reached the alley at the street's end to hide in.
     const run = wanted(WILL.runs, 70, 55, { fitness: 0 }, { wall: { minX: 72, maxX: 74 } });
@@ -177,7 +178,7 @@ describe("given cops who have lost sight of a runner behind a building", () => {
 });
 
 describe("given somebody stopped for crossing against the signal who runs", () => {
-  // mutation: sed -i 's/    if (table.kind\[caseIndex\] === CASE_KIND.jaywalk) table.kind\[caseIndex\] = CASE_KIND.crime;//' src/game/ai/openworld-crime/suspects.ts
+  // mutation: sed -i 's/^    if (this.table.kind\[caseIndex\] === CASE_KIND.jaywalk) this.table.kind\[caseIndex\] = CASE_KIND.crime;//' src/game/ai/openworld-crime/suspects.ts
   it("when she takes to her heels, then the one cop runs after her, a second is called when that takes long, and, caught, she is arrested for that and not for the crossing", () => {
     const run = harness([55, 50, 0], { station: true });
     run.signals.against = true;

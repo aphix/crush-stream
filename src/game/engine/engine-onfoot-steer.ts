@@ -31,7 +31,7 @@ const ARRIVE_SPEED = 0.5;
 /** Led by the law he walks at `WALK_SPEED` (a hair over the cop's escort pace) to where his cop leads him, and stands once within this far (m) of it. */
 const LED_REACH = 0.5;
 /** The middle of somebody dragged by the arms trails this far (m) behind the spot he would be led at. */
-const HAUL_ARMS = 1.1;
+const HAUL_ARMS = 1.5;
 /** In a cop's grip he gets no farther than this pace (m/s), and a push of so much (0 to 1) is a hard pull. */
 const STRAIN_SPEED = 0.6;
 const PULLS_HARD = 0.5;

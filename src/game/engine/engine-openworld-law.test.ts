@@ -26,7 +26,7 @@ function idleTrafficPorts(): NonNullable<OpenWorldPorts["traffic"]> {
 
 /** The police's engine ports with no course solids, nobody to bust and no light bars. */
 function idleLawPorts(): NonNullable<OpenWorldPorts["law"]> {
-  return { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST };
+  return { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST };
 }
 
 /** The first person the crowd shows walking (not standing at a place, where the crowd does not move her), or -1. */
@@ -237,7 +237,7 @@ describe("given the player on foot in the open world", () => {
   it("when a cop holds him the whole hold, then the engine's ports hear the arrest, his cop leading him, and where he is set down", () => {
     const heard = { busted: 0, led: 0, delivered: 0 };
     const { director, crowd } = playerWithCop({
-      held: () => {}, climbsDown: () => {}, goesIn: () => {},
+      held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {},
       busted: () => void heard.busted++,
       led: () => void heard.led++,
       taken: () => {},
@@ -277,7 +277,7 @@ describe("given the host's own player on foot beside a cop while the crowd is st
     const walker = { x: START_X, z: START_X };
     const heard = { busts: 0 };
     const { director } = directorWith({
-      law: { ...idleLawPorts(), footArrest: { held: () => {}, climbsDown: () => {}, goesIn: () => {}, busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
+      law: { ...idleLawPorts(), footArrest: { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
       actorPlace: (actor, out) => {
         out.x = walker.x;
         out.z = walker.z;

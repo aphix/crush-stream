@@ -541,6 +541,7 @@ export class CrashEngine extends EngineGarage {
       racing: () => this.race.active,
       companyLine: (car) => this.openWorld.companyLine(car, this.isThreat(this.ownCar())),
       canBreakOut: () => this.openWorld.canBreakOut(),
+      blackOut: () => this.blackout.request(true),
       breakOut: () => (this.net.client ? this.desk.askBreakOut() : this.openWorld.breakOut(this.ownCar())),
       look: () => ownLook(this.looks.mine.person),
       sight: () => this.chaseSight(true),
@@ -1069,6 +1070,8 @@ export class CrashEngine extends EngineGarage {
           held: (isHeld) => this.onFoot.held(isHeld),
           climbsDown: (way) => this.onFoot.climbsDown(way),
           goesIn: () => this.onFoot.goesIn(),
+          letGo: () => this.onFoot.letGo(),
+          knockedOut: () => this.onFoot.knockedOut(),
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),
@@ -1278,6 +1281,10 @@ export class CrashEngine extends EngineGarage {
 
   protected override weatherShown(): WeatherChoice {
     return this.showOpenWorld && this.net.client ? this.openWorld.roomWeather() : this.weather;
+  }
+
+  protected override liesOut(): boolean {
+    return this.onFoot.isOut;
   }
 
   protected override gameMinuteText(): number | null {
@@ -1695,7 +1702,7 @@ export class CrashEngine extends EngineGarage {
     out.x = _actorMotion.x;
     out.y = _actorMotion.y;
     out.z = _actorMotion.z;
-    out.heading = this.ragdolls.walker.facing;
+    out.heading = this.ragdolls.walker.pointing;
     out.velocityX = _actorMotion.vx;
     out.velocityZ = _actorMotion.vz;
     return true;
