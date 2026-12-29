@@ -177,20 +177,27 @@ function spawnOf(geometry: Geometry): NonNullable<TrackInput["survival"]> {
   return { start: seats[0]!, seats, formation };
 }
 
-/** The open world as a course (`TrackSchema` input): the perimeter street as the road loop, the interior streets as car-free routes, a building per lot, lamps and trees, the street fabric (crossings, manholes, hydrants, furniture), the park's dressing and an invisible wall round the play area. */
-export function openWorldCourse(lots: Lots): TrackInput {
-  const geometry = lots.geometry;
+/** The course's race loop alone, the perimeter street with nothing beside it. */
+export function openWorldLoop(geometry: Geometry): Pick<TrackInput, "id" | "name" | "laps" | "road" | "nodes" | "checkpoints"> {
   const nodes = loopNodes(geometry);
-  const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
-  const parkTrees = parkTreeProps(lots);
   return {
     id: OPENWORLD_ID,
     name: OPENWORLD_NAME,
-    blurb: OPENWORLD_BLURB,
     laps: 1,
     road: { width: geometry.carriageway, surface: SURFACE.asphalt, runoff: [0, 0], runoffSurface: SURFACE.concrete, wall: [false, false], raceMarks: false },
     nodes,
     checkpoints: Array.from({ length: LOOP_CHECKPOINTS }, (_, index) => ({ node: Math.floor((index * nodes.length) / LOOP_CHECKPOINTS) })),
+  };
+}
+
+/** The open world as a course (`TrackSchema` input): the perimeter street as the road loop, the interior streets as car-free routes, a building per lot, lamps and trees, the street fabric (crossings, manholes, hydrants, furniture), the park's dressing and an invisible wall round the play area. */
+export function openWorldCourse(lots: Lots): TrackInput {
+  const geometry = lots.geometry;
+  const fabric = fabricProps(lots, buildOpenWorldMap(lots).graph);
+  const parkTrees = parkTreeProps(lots);
+  return {
+    ...openWorldLoop(geometry),
+    blurb: OPENWORLD_BLURB,
     props: [...buildingProps(lots), ...streetProps(lots), ...fabric, ...parkProps(lots), ...graveyardProps(lots), ...signalPoleProps(buildRoadNetwork(geometry)), ...wallProps(geometry), ...facadeSolidProps(lots), ...interiorEnvelopeProps(lots), ...garageDoorProps(lots), ...roofSlabProps(roofsOf(lots)), ...headstoneProps(lots), ...stoopGreeneryProps(lots, fabric), ...parkTrees.trees, ...parkTrees.boxwood],
     scenery: { biome: BIOME.city, off: ["frontage", "verge", "islands"], roadDecals: [], paving: PAVING.brick },
     traffic: { count: 0, lanes: [], routes: streetRoutes(geometry) },

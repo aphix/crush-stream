@@ -154,7 +154,7 @@ export class PullOut {
   }
 
   /** Whether a car stands by the kerb ahead, nearer than an ordinary swing out clears it. */
-  private isBoxedAhead(self: AiCar, yaw: number, others: readonly AiCar[]): boolean {
+  isBoxedAhead(self: AiCar, yaw: number, others: readonly AiCar[]): boolean {
     const sin = detSin(yaw);
     const cos = detCos(yaw);
     for (let index = 0; index < others.length; index++) {

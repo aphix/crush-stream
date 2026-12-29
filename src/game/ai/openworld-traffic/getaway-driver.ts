@@ -1,0 +1,241 @@
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
+import { clamp, wrapPi } from "../../kernel/scalar.ts";
+import { chargeBoost, clearDrive, idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
+import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
+import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
+import type { AiCar } from "../derby-ai.ts";
+import { CourseDriver } from "./city-course.ts";
+import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
+import type { TrafficDriver } from "./traffic-driver.ts";
+import { clearAhead } from "./traffic-sight.ts";
+
+/** She revs it up this long (s) before she lets the clutch go: long enough to be heard as one, short of what a cop needs to the door. */
+const REV_SECONDS = 0.7;
+/** She burns her tires away until she does `done` m/s, `seconds` at most: no faster than `turning` m/s with the wheel over by `over` or more or where her driver brakes for a corner, and not with a car less than `room` m ahead within `beside` m of her line. */
+const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 2 } as const;
+/** The nitro she keeps for later. */
+const DASH_LEAVES = 0.3;
+/**
+ * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `back` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
+ * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
+ */
+export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, back: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, seconds: 8 } as const;
+const QUARTER_TURN = Math.PI / 2;
+
+/** What she is doing at the wheel. */
+const DOES = { drives: 0, course: 1, shoves: 2, givesUp: 3 } as const;
+const NOBODY = -1;
+
+/**
+ * How whoever drives off in a stolen car drives where no driver of traffic would: she revs it, burns her tires, has the race's brain once she is on the city's course, shoves her way out when she is boxed in, and gives the car
+ * up when that does not help. State per traffic slot.
+ */
+export class GetawayDriver {
+  private readonly driver: TrafficDriver;
+  private readonly network: RoadNetwork;
+  private readonly course: CourseDriver;
+  /** Whose run the course's brain drives: one at a time, a second one is driven along the streets. */
+  private onCourse = NOBODY;
+  private readonly does: Uint8Array;
+  private readonly revsUntil: Float64Array;
+  private readonly dashLeft: Float64Array;
+  private readonly meter: Float64Array;
+  /** Per slot: where she last got on, how long (s) she has stood there, and whether she needs a new way from where she is. */
+  private readonly atX: Float64Array;
+  private readonly atZ: Float64Array;
+  private readonly stood: Float64Array;
+  private readonly lost: Uint8Array;
+  /** Per slot, while she shoves: since when, the way she pushes now (1 ahead, -1 back) and until when, the street's yaw the way she faces, and the side its middle is on (1 left, -1 right). */
+  private readonly shovesFrom: Float64Array;
+  private readonly push: Int8Array;
+  private readonly pushUntil: Float64Array;
+  private readonly street: Float64Array;
+  private readonly side: Int8Array;
+  private readonly out: DriveInput = idleDrive();
+
+  /** The police cars are cars `policeFrom` up to `policeEnd`. */
+  constructor(size: number, driver: TrafficDriver, network: RoadNetwork, policeFrom: number, policeEnd: number) {
+    this.driver = driver;
+    this.network = network;
+    this.course = new CourseDriver(policeFrom, policeEnd);
+    this.does = new Uint8Array(size);
+    this.revsUntil = new Float64Array(size);
+    this.dashLeft = new Float64Array(size);
+    this.meter = new Float64Array(size);
+    this.atX = new Float64Array(size);
+    this.atZ = new Float64Array(size);
+    this.stood = new Float64Array(size);
+    this.lost = new Uint8Array(size);
+    this.shovesFrom = new Float64Array(size);
+    this.push = new Int8Array(size);
+    this.pushUntil = new Float64Array(size);
+    this.street = new Float64Array(size);
+    this.side = new Int8Array(size);
+  }
+
+  /** She is at the wheel of slot `slot`'s car from crowd second `seconds` on. */
+  begin(slot: number, seconds: number): void {
+    this.end(slot);
+    this.revsUntil[slot] = seconds + REV_SECONDS;
+    this.dashLeft[slot] = DASH.seconds;
+    this.meter[slot] = 1;
+  }
+
+  /** She is out of it. */
+  end(slot: number): void {
+    if (this.onCourse === slot) this.leaveCourse(slot);
+    this.does[slot] = DOES.drives;
+    this.revsUntil[slot] = 0;
+    this.dashLeft[slot] = 0;
+    this.stood[slot] = 0;
+    this.lost[slot] = 0;
+  }
+
+  isRevving(slot: number, seconds: number): boolean {
+    return seconds < this.revsUntil[slot]!;
+  }
+
+  /** Whether she drives by no route: on the course, or shoving. */
+  hasOwnWay(slot: number): boolean {
+    return this.does[slot] !== DOES.drives;
+  }
+
+  /** Whether she has given the car up and is about to get out. */
+  hasGivenUp(slot: number): boolean {
+    return this.does[slot] === DOES.givesUp;
+  }
+
+  /** Whether the route she has does not begin where she is; `found`: she has one again. */
+  isLost(slot: number): boolean {
+    return this.lost[slot] === 1;
+  }
+
+  found(slot: number): void {
+    this.lost[slot] = 0;
+  }
+
+  /** The race's brain has the car in slot `slot` as soon as it is on the course and at speed, and only while she `flees`. */
+  lookForCourse(slot: number, self: AiCar, cars: readonly AiCar[], cls: ClassStats, flees: boolean): void {
+    if (!flees && this.onCourse === slot) this.leaveCourse(slot);
+    if (!flees || this.does[slot] !== DOES.drives || this.onCourse !== NOBODY || !this.course.enter(self, cars, cls, this.meter[slot]!)) return;
+    this.onCourse = slot;
+    this.does[slot] = DOES.course;
+    this.dashLeft[slot] = 0;
+  }
+
+  private leaveCourse(slot: number): void {
+    this.meter[slot] = this.course.meter;
+    this.course.leave();
+    this.onCourse = NOBODY;
+    this.does[slot] = DOES.drives;
+    this.lost[slot] = 1;
+  }
+
+  /** One step of car `self` by her own way, who takes standing for `patience` s for being boxed in; null: she follows her route. */
+  drive(slot: number, self: AiCar, cars: readonly AiCar[], cls: ClassStats, patience: number, seconds: number, dt: number): DriveInput | null {
+    if (this.does[slot] === DOES.givesUp) {
+      const out = clearDrive(this.out);
+      out.brake = 1;
+      return out;
+    }
+    if (this.does[slot] !== DOES.shoves && this.isBoxedIn(slot, self, patience, dt)) this.beginShove(slot, self, seconds);
+    if (this.does[slot] === DOES.shoves) return this.shove(slot, self, cls, seconds);
+    if (this.does[slot] !== DOES.course) return null;
+    const input = this.course.drive(self, cars, dt);
+    if (input === null) this.leaveCourse(slot);
+    return input;
+  }
+
+  /** She has not got on for a while, and nobody on foot is the reason. */
+  private isBoxedIn(slot: number, self: AiCar, patience: number, dt: number): boolean {
+    const isOn = hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.moved;
+    if (isOn || this.roomToPeople(self, self.yaw) < PERSON_GAP) {
+      this.atX[slot] = self.x;
+      this.atZ[slot] = self.z;
+      this.stood[slot] = 0;
+      return false;
+    }
+    this.stood[slot] = this.stood[slot]! + dt;
+    return this.stood[slot]! > patience;
+  }
+
+  private roomToPeople(self: AiCar, yaw: number): number {
+    const { people, walkers } = this.driver;
+    return clearAhead(walkers, null, self.x, self.z, yaw, clearAhead(people, people?.shown ?? null, self.x, self.z, yaw, 2 * PERSON_GAP, PERSON_REACH), PERSON_REACH);
+  }
+
+  private beginShove(slot: number, self: AiCar, seconds: number): void {
+    if (this.onCourse === slot) this.leaveCourse(slot);
+    this.driver.exit.forget(self.id);
+    this.does[slot] = DOES.shoves;
+    this.shovesFrom[slot] = seconds;
+    this.push[slot] = 1;
+    this.pushUntil[slot] = seconds + SHOVE.ahead;
+    const street = Math.round(self.yaw / QUARTER_TURN) * QUARTER_TURN;
+    this.street[slot] = street;
+    const { junctionX, junctionZ } = this.network;
+    const toMiddle = nearestLine(junctionX, self.x) * detCos(street) - nearestLine(junctionZ, self.z) * detSin(street);
+    this.side[slot] = toMiddle >= 0 ? 1 : -1;
+  }
+
+  /** One push of car `self`: over nobody on foot, whatever else is in the way. */
+  private shove(slot: number, self: AiCar, cls: ClassStats, seconds: number): DriveInput | null {
+    if (hypot2(self.x - this.atX[slot]!, self.z - this.atZ[slot]!) > SHOVE.out) {
+      this.does[slot] = DOES.drives;
+      this.stood[slot] = 0;
+      this.lost[slot] = 1;
+      return null;
+    }
+    const out = clearDrive(this.out);
+    const since = seconds - this.shovesFrom[slot]!;
+    if (since > SHOVE.seconds) {
+      this.does[slot] = DOES.givesUp;
+      out.brake = 1;
+      return out;
+    }
+    if (seconds >= this.pushUntil[slot]!) {
+      this.push[slot] = -this.push[slot]!;
+      this.pushUntil[slot] = seconds + (this.push[slot] === 1 ? SHOVE.ahead : SHOVE.back);
+    }
+    const way = this.push[slot]!;
+    const side = since < SHOVE.seconds / 2 ? this.side[slot]! : -this.side[slot]!;
+    const turn = clamp(wrapPi(this.street[slot]! + side * SHOVE.off - self.yaw) * (SHOVE.turn / SHOVE.off), -SHOVE.turn, SHOVE.turn);
+    this.driver.exit.stroke(self, cls, way, way === 1 ? self.yaw : self.yaw + Math.PI, SHOVE.speed, turn, out);
+    return out;
+  }
+
+  /** Her first seconds away along her route, whose driver asks for `input`: foot down and nitro on, her tires screaming, wherever there is room for it. */
+  dash(slot: number, self: AiCar, cars: readonly AiCar[], input: DriveInput, dt: number): DriveInput {
+    if (this.dashLeft[slot]! <= 0) return input;
+    this.dashLeft[slot] = this.dashLeft[slot]! - dt;
+    const along = self.vx * detSin(self.yaw) + self.vz * detCos(self.yaw);
+    if (input.brake > 0 && along > DASH.turning) return input;
+    if (along >= DASH.done) this.dashLeft[slot] = 0;
+    if (this.roomToPeople(self, self.yaw) < 2 * PERSON_GAP || !hasRoomAhead(self, cars)) return input;
+    const pushes = along < (Math.abs(input.steer) > DASH.over ? DASH.turning : DASH.done);
+    input.brake = 0;
+    if (pushes) input.throttle = 1;
+    input.boost = pushes && this.meter[slot]! > DASH_LEAVES;
+    this.meter[slot] = chargeBoost(this.meter[slot]!, input.boost, dt);
+    return input;
+  }
+}
+
+function hasRoomAhead(self: AiCar, cars: readonly AiCar[]): boolean {
+  const sin = detSin(self.yaw);
+  const cos = detCos(self.yaw);
+  for (let index = 0; index < cars.length; index++) {
+    const dx = cars[index]!.x - self.x;
+    const dz = cars[index]!.z - self.z;
+    const ahead = dx * sin + dz * cos;
+    if (ahead > 0 && ahead < DASH.room && Math.abs(dx * cos - dz * sin) < DASH.beside) return false;
+  }
+  return true;
+}
+
+/** From `at` to the nearest of the streets' middles `lines` (m). */
+function nearestLine(lines: Float32Array, at: number): number {
+  let nearest = Infinity;
+  for (let index = 0; index < lines.length; index++) if (Math.abs(lines[index]! - at) < Math.abs(nearest)) nearest = lines[index]! - at;
+  return nearest;
+}

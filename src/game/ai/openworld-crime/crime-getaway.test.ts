@@ -50,6 +50,30 @@ describe("given a suspect on the run who goes for a car", () => {
     expect(highest(run), "the step it comes to").toBe(CHASE_STEP.hunt);
   });
 
+  // mutation: sed -i 's/^    this.refused\[slot\] = this.table.getawayCar\[slot\]!;$//' src/game/ai/openworld-crime/getaways.ts
+  it("when the car she got into will not start, then she runs to the next one and drives off in that", () => {
+    const { run, car } = staged(125, 95);
+    const next = run.street!.parkCar(80, 0, WEST);
+    run.street!.stalls.add(car);
+    runUntil(run, 60, () => run.droveOffs.length > 0);
+    expect(run.droveOffs.map((ride) => `${ride.resident} in ${ride.car}`).join(", ")).toBe(`${SUSPECT} in ${next}`);
+  });
+
+  // mutation: sed -i 's/^    if (cop >= 0 \&\& this.cops.nearestGap <= BUST_REACH) {/    if (false) {/' src/game/ai/openworld-crime/suspects.ts
+  it("when a cop is at the door while she is still getting in, then he has her and the car stays", () => {
+    const { run } = staged(115, 90);
+    const { table, walkers } = run.scene.foot;
+    const boarding = (): number => table.boardedAt.findIndex((at, slot) => table.resident[slot] === SUSPECT && at < Infinity);
+    runUntil(run, 60, () => boarding() >= 0);
+    const slot = boarding();
+    expect(slot, "control: she is getting in").toBeGreaterThanOrEqual(0);
+    const at = run.scene.foot.walkerOf(slot);
+    walkers.place(0, walkers.x[at]! + 0.5, walkers.z[at]!);
+    runUntil(run, 20, () => run.busts.length > 0);
+    expect(bustedResidents(run)).toBe(String(SUSPECT));
+    expect(run.droveOffs, "cars taken").toHaveLength(0);
+  });
+
   // mutation: sed -i 's/^    if (cop >= 0 \&\& this.cops.nearestGap <= BUST_REACH) {/    if (false) {/' src/game/ai/openworld-crime/suspects.ts
   it("when the cop catches up with her before the door, then she is arrested on foot and the car stays where it is", () => {
     const { run, car } = staged(106, 60);
