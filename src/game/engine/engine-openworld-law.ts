@@ -89,10 +89,10 @@ export type LawEnginePorts = {
   playerBusted(carIndex: number, seconds: number): void;
   /** Where actor `actor` (a car index) stands on foot into `out`; false while he is in a car (on the host, from the moment he has a seat in one), or is not known on this machine. */
   actorPlace(actor: number, out: ActorPlace): boolean;
-  /** What actor `actor` on foot does that the law asks after, into `out`; none: he stands or walks and holds no gun. */
-  actorDoes?(actor: number, out: FootDoes): void;
+  /** What actor `actor` on foot does that the law asks after, into `out`. */
+  actorDoes(actor: number, out: FootDoes): void;
   /** Player `actor` on foot is thrown down, his body leaving at (vx, vy, vz) m/s: this machine's own at once, another's by his record. */
-  fells?(actor: number, vx: number, vy: number, vz: number): void;
+  fells(actor: number, vx: number, vy: number, vz: number): void;
   /** The actor (car index) this machine's own player is. */
   ownActor(): number;
   /** The host puts actor `actor`'s car fresh on the road nearest (x, z), facing `yaw`: where the law sets a released player down. False where there is no clear spot. */
@@ -164,7 +164,7 @@ export class OpenWorldLaw {
         },
         getaway: ports.getaway,
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
-        footFelled: (actor, vx, vy, vz) => ports.fells?.(actor, vx, vy, vz),
+        footFelled: (actor, vx, vy, vz) => ports.fells(actor, vx, vy, vz),
         footGripped: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footGrip, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
@@ -288,11 +288,13 @@ export class OpenWorldLaw {
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
       const there = this.ports.actorPlace(actor, place);
       const speed = hypot2(place.velocityX, place.velocityZ);
-      if (there && speed > FACING_SPEED) {
-        facingX[actor] = place.velocityX / speed;
-        facingZ[actor] = place.velocityZ / speed;
+      if (there) {
+        this.ports.actorDoes(actor, does);
+        // Standing, or lying, he faces where his body has him, not the way he went last.
+        const goes = speed > FACING_SPEED && !does.lies;
+        facingX[actor] = goes ? place.velocityX / speed : detSin(place.heading);
+        facingZ[actor] = goes ? place.velocityZ / speed : detCos(place.heading);
       }
-      if (there) this.ports.actorDoes?.(actor, does);
       const feet = place.y - TORSO_ABOVE_FEET;
       this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor, feet < 0 && feet > -LIES_LOW ? 0 : feet, does);
     }

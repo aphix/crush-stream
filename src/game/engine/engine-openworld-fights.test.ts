@@ -34,7 +34,7 @@ function comeToBlows({ driving = false, chased = false, guest = false }): boolea
       out.z = doorZ;
       return !driving && actor === 0;
     },
-    law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: IDLE_FOOT_ARREST },
+    law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: IDLE_FOOT_ARREST },
   });
   director.startOpenWorld(map);
   if (guest) director.hear(0, now, 1, new Float64Array(0));

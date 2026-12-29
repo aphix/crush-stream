@@ -302,7 +302,7 @@ const HOT = {
   "src/game/ai/openworld-crime/chase-ladder.ts": ["add", "tick", "hideLeft"],
   "src/game/ai/openworld-crime/chases.ts": ["step", "stepPlayer", "stepDriver", "goOnFoot", "keepCar", "sendCars", "addRunner", "addQuarry", "lookForStolen", "onFoot", "atWheel", "isSeen", "goOnBeside", "runsByCar"],
   "src/game/ai/openworld-crime/cop-climbs.ts": ["isUp", "goFor", "wayFor", "send", "begin", "lay", "step", "climb", "paceOf", "playerOver", "overRoofs", "headDown", "wayDown", "walkOver", "settle"],
-  "src/game/ai/openworld-crime/roof-routes.ts": ["serves", "crossing", "roofOf", "under", "footOf", "holds", "overEdge"],
+  "src/game/ai/openworld-crime/roof-routes.ts": ["isOnward", "serves", "crossing", "roofOf", "under", "footOf", "holds", "overEdge"],
   "src/game/ai/openworld-crime/cop-tackle.ts": ["divedFor", "step", "isClose", "takeOff", "dive"],
   "src/game/ai/openworld-crime/player-hold.ts": ["step", "stepTackles", "isDown", "nearestCop", "dropLost", "stepHeld", "bearingOf", "moveIn"],
   "src/game/ai/openworld-crime/cop-spacing.ts": ["aimRound", "findTaken", "isFree", "keepApart", "givesWay", "keepOffPlayers", "keepOffSuspects", "giveWay", "standAt"],

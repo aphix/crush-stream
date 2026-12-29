@@ -5,11 +5,13 @@ import { ACTIVITY } from "../civilians/civilian-activity.ts";
 import { PAIR_SECONDS } from "./car-boarding.ts";
 import { CaseTable, CASE_PHASE, SUBJECT_MODE } from "./case-table.ts";
 import { BESIDE_COP, CAR_LINGER_SECONDS, CONVEY_GIVE_UP_SECONDS, ESCORT_ARRIVE, ESCORT_SECONDS, ESCORT_SPEED, FOOT_HOLD_REACH, MAX_PATROL_CARS } from "./crime-constants.ts";
-import { harness, kerbCar, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
+import { harness, kerbCar, KNOCKED_OUT, runFor, runUntil, STATION_X, type Harness } from "./crime-fixture.test-util.ts";
 import type { FakeStreet } from "./crime-street.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 
 const PLAYER_X = 65;
+/** Near enough to the station to be walked there. */
+const NEAR_X = 95;
 /** The station's door on the line city, and the least a cop takes to walk a prisoner from the player's spot to it (s). */
 const walkSeconds = (fromX: number): number => (STATION_X - fromX - ESCORT_ARRIVE) / ESCORT_SPEED;
 /** The longest any stage of the custody takes in these rows (s). */
@@ -168,7 +170,7 @@ describe("given the player on foot and his cop who have just got into the cop's 
 });
 
 describe("given the player on foot in the cop's patrol car, which finds no way to the station", () => {
-  it("when he has been let out of it again, then he is led on foot and set down at the station's door after a walk's time, not where the car stood", () => {
+  it("when he has been let out of it again, then nobody walks him so far: his cop strikes him down, and he is set down at the station's door, not where the car stood", () => {
     const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     untilMode(run, SUBJECT_MODE.boarding);
@@ -178,10 +180,8 @@ describe("given the player on foot in the cop's patrol car, which finds no way t
     runFor(run, PAIR_SECONDS.boarding);
     expect(run.scene.foot.table.mode[0], "getting out again").toBe(SUBJECT_MODE.alighting);
     expect(run.footLed, "aboard till then: led nowhere").toHaveLength(ledBefore);
-    const outAt = run.now;
-    untilDelivered(run, 2 * walkSeconds(PLAYER_X));
-    expect(run.footLed.length, "led on foot again").toBeGreaterThan(ledBefore);
-    expect(run.now - outAt, "after a walk's time").toBeGreaterThan(walkSeconds(PLAYER_X + FOOT_HOLD_REACH));
+    untilDelivered(run, PAIR_SECONDS.alighting + 2.5);
+    expect(run.footClimbs.at(-1), "struck down").toBe(KNOCKED_OUT);
     expect(run.footDelivered[0]!.x, "at the station's door").toBeGreaterThanOrEqual(STATION_X - ESCORT_ARRIVE - BESIDE_COP);
   });
 });
@@ -237,15 +237,19 @@ describe("given the patrol car that has the player on foot, come to the station"
   });
 });
 
-describe("given the player on foot held by a cop where the police have no cars", () => {
+describe("given the player on foot held by a cop near the station, where the police have no cars", () => {
   it("when the cop walks him to the station's door, then nobody takes him by car, and he is set down at the door after a walk's time, with no shortcut", () => {
-    const run = standingBeforeCop({ station: true, homeCars: 0 });
+    const run = harness([NEAR_X - 25, 0, 0], { station: true });
+    run.scene.setFoot(true, NEAR_X, 0, 1, 0, 0);
+    runFor(run, 0.1);
+    run.scene.playerFought(run.now);
     untilBusted(run);
     const heldAt = run.now;
-    untilDelivered(run, 2 * walkSeconds(PLAYER_X));
-    expect(run.now - heldAt, "after the walk's time at the least").toBeGreaterThan(walkSeconds(PLAYER_X + FOOT_HOLD_REACH));
+    untilDelivered(run, 2 * walkSeconds(NEAR_X));
+    expect(run.now - heldAt, "after the walk's time at the least").toBeGreaterThan(walkSeconds(NEAR_X + FOOT_HOLD_REACH));
     expect(run.footTaken, "never aboard a car").toHaveLength(0);
-    expect(run.footLed.length, "led all the way").toBeGreaterThan(walkSeconds(PLAYER_X + FOOT_HOLD_REACH) * 5);
+    expect(run.footClimbs, "never struck").toHaveLength(0);
+    expect(run.footLed.length, "led all the way").toBeGreaterThan(walkSeconds(NEAR_X + FOOT_HOLD_REACH) * 5);
     expect(run.footDelivered[0]!.x, "at the station's door").toBeGreaterThanOrEqual(STATION_X - ESCORT_ARRIVE - BESIDE_COP);
     expect(run.footDelivered[0]!.letGo, "brought there").toBe(false);
   });
@@ -264,7 +268,7 @@ describe("given the player on foot held by a cop on a map with no police station
 
 describe("given the player on foot being led away by his cop", () => {
   it("when a car runs his cop down on the way, then he is set down where he stood with the cop and the case closes", () => {
-    const run = standingBeforeCop({ station: true, homeCars: 0 });
+    const run = standingBeforeCop({ station: true, homeCars: 3 });
     untilBusted(run);
     runFor(run, 3);
     const { table, cops } = run.scene.foot;

@@ -171,7 +171,7 @@ function room({ bodies = false, guests = 1, law = false }: RoomOptions = {}) {
       // With `law`: the police are on, and each machine knows where its own player stands from his path and every other as the host has him.
       ...(law
         ? {
-            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, footArrest: { held: () => {}, climbsDown: () => {}, goesIn: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
+            law: { solids: () => null, playerBusted: () => {}, sirens: () => {}, lineOfSight: () => true, actorDoes: () => {}, fells: () => {}, footArrest: { held: () => {}, climbsDown: () => {}, goesIn: () => {}, letGo: () => {}, knockedOut: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
             ownActor: () => slot,
             actorPlace: (actor: number, out: ActorPlace): boolean => {
               if (actor !== slot) return director.playerPlace(actor, out);

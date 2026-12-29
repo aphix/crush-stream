@@ -165,6 +165,14 @@ export abstract class EngineCore {
   protected sceneId: SceneId = "fleet";
   /** The scene-switch transition (`engine-scenes.ts` drives it): the scene button reads its pending target for the HUD. */
   protected readonly sceneFade = new SceneFade<SceneId>();
+  /** The same black for a player who is struck down by a cop: up till he has come to. */
+  protected readonly blackout = new SceneFade<true>();
+
+  /** Whether this machine's player lies struck down. */
+  protected liesOut(): boolean {
+    return false;
+  }
+
   /** This run's random picks (the spawns of the seeded scenes) all derive from it; the share URL carries it. */
   protected sceneSeed = 0;
   /** A seed the next resets reuse instead of rolling one (a pasted URL's); `EngineShare` clears it once applied. */

@@ -53,6 +53,8 @@ interface OnFootHost extends InteractHost {
   canBreakOut(): boolean;
   /** He does (a guest asks the host). */
   breakOut(): void;
+  /** The screen goes black, and stays so while he lies struck down (`isOut`). */
+  blackOut(): void;
   /** The player's own look, as the garage dresses him. */
   look(): DriverLook;
   /** The scene's solids the camera keeps its line of sight clear of, or null where there are none. */
@@ -136,6 +138,10 @@ const HELD_TEXT = "A cop has you: pull away, jump or punch to get loose";
 /** The steps the bar of a fight for a wheel is told in: the HUD hears of whole ones only. */
 const GRIP_SHOWN = 16;
 
+/** Struck down by his cop he leaves the blow at this pace (m/s), and lies limp so long (s) before the screen goes black. */
+const BLOW_SPEED = 2.5;
+const LIMP_SECONDS = 1;
+
 const _torso = new THREE.Vector3();
 const _haul: BodyMotion = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, posture: BODY_POSTURE.down };
 const _spot = new THREE.Vector3();
@@ -169,6 +175,8 @@ export class OnFootDirector {
   readonly cell = new OnFootCell();
   /** A cop has laid hands on him: he can only strain, leap or strike out. */
   private isHeld = false;
+  /** Seconds since his cop struck him down (`knockedOut`), Infinity while none has. */
+  private outFor = Infinity;
   /** The seats side of his trip: the door, a passenger's seat, what he waits for the host to answer (`OnFootRide`). */
   private readonly ride: OnFootRide;
 
@@ -364,6 +372,36 @@ export class OnFootDirector {
     this.host.ragdolls.stopWalker();
   }
 
+  /** His arrest cannot be finished as it goes: his cop strikes him down, and he lies limp till the screen is black (`goUnder`) and the law has set him down (`deliver`). */
+  knockedOut(): void {
+    if (this.flow.phase !== "arrested" || this.isOut) return;
+    this.outFor = 0;
+    this.interact.release();
+    const { ragdolls } = this.host;
+    if (!ragdolls.walkerTorso(_torso)) return;
+    const { facing } = ragdolls.walker;
+    ragdolls.strikeWalker(WALKER_SLOT, _torso, _forward.set(detSin(facing), 0, detCos(facing)), BLOW_SPEED);
+  }
+
+  /** Struck down by his cop, and not come to yet. */
+  get isOut(): boolean {
+    return this.outFor !== Infinity;
+  }
+
+  private goUnder(dt: number): void {
+    const was = this.outFor;
+    this.outFor += dt;
+    if (was < LIMP_SECONDS && this.outFor >= LIMP_SECONDS) this.host.blackOut();
+  }
+
+  /** Nobody has him any more: he is free where his body is. */
+  letGo(): void {
+    if (this.flow.phase !== "arrested") return;
+    this.outFor = Infinity;
+    if (!this.ride.waiting) this.giveUpSeat();
+    this.flow.released();
+  }
+
   /** His cop leads him to (x, z): his walker walks there until a patrol car takes him; let out again of one that found no way, he stands there first. */
   lead(x: number, z: number): void {
     if (this.flow.phase === "arrested" && !this.host.ragdolls.walker.active) {
@@ -410,6 +448,7 @@ export class OnFootDirector {
 
   /** The law's cops have him no more: he stands at (x, z) facing `yaw`, or in the cell he is `held` in; `car` is the one that is his. */
   private standFree(x: number, z: number, yaw: number, car: number, held: HeldIn | null = null): void {
+    this.outFor = Infinity;
     this.flow.car = car;
     this.ride.rode = false;
     if (held === null ? this.standOut(x, z, yaw, car) : this.standOut(held.x, held.z, held.yaw, car, held.y)) {
@@ -439,6 +478,7 @@ export class OnFootDirector {
     this.ride.reset();
     if (this.flow.active) this.flow.car = 0;
     if (seat.carIndex >= 0) seat.carIndex = 0;
+    this.held(false);
     if (this.flow.phase !== "arrested") return;
     const walking = ragdolls.walkerTorso(_torso);
     const at = walking ? _torso : viewed.group.position;
@@ -465,6 +505,7 @@ export class OnFootDirector {
    */
   reset(): void {
     this.cell.end();
+    this.outFor = Infinity;
     this.held(false);
     const desk = this.host.desk();
     desk?.tripEnded();
@@ -715,7 +756,7 @@ export class OnFootDirector {
     this.arms.pad(this.host.pad, this.host.touch, this.host.keys.has("Tab"), this.host.available());
     this.arms.frame(wallDt);
     // Led on foot he is in cuffs; on foot otherwise only a cop's grip is his figure's business (below).
-    const isLed = flow.phase === "arrested" && this.cell.index < 0 && this.host.ragdolls.walker.active;
+    const isLed = flow.phase === "arrested" && this.cell.index < 0 && !this.isOut && this.host.ragdolls.walker.active;
     const climbs = isLed && this.interact.comesDown(wallDt);
     if (climbs) this.steer.unseed();
     else if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);
@@ -737,7 +778,8 @@ export class OnFootDirector {
     }
     const { ragdolls } = this.host;
     if (flow.phase === "arrested") {
-      if (climbs) return;
+      if (this.isOut) this.goUnder(wallDt);
+      if (climbs || this.isOut) return;
       if (this.cell.index < 0) this.led();
       else {
         if (this.host.available()) this.steer.walk(wallDt, false);

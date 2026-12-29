@@ -8,6 +8,7 @@ import type { Spot } from "./offence-source.ts";
 const GAP = 0.35;
 const STEPS_UP = 1.2;
 const DROPS = 3;
+const NO_WAY = 255;
 const STEP_IN = 0.5;
 /** Points along a side of a roof tried for a neighbour. */
 const SIDE_POINTS = 8;
@@ -36,6 +37,8 @@ export class RoofRoutes {
   private readonly crossZ: number[] = [];
   /** The crossing to take first from one roof (row) to get to another (column), -1 for no way there. */
   private readonly hop: Int16Array;
+  /** How many crossings that way takes, `NO_WAY` for none. */
+  private readonly hops: Uint8Array;
   /** Per roof: a way down is reached from it. */
   private readonly hasWay: Uint8Array;
   /** Per way, where a cop in the street takes it: the foot of the ladder, or the front door of a house with a hatch. */
@@ -48,6 +51,7 @@ export class RoofRoutes {
     const roofs = this.solids.length;
     for (let a = 0; a < roofs; a++) for (let b = 0; b < roofs; b++) if (a !== b) this.join(a, b);
     this.hop = new Int16Array(roofs * roofs).fill(-1);
+    this.hops = new Uint8Array(roofs * roofs).fill(NO_WAY);
     for (let roof = 0; roof < roofs; roof++) this.spread(roof);
     this.hasWay = new Uint8Array(roofs);
     for (let roof = 0; roof < roofs; roof++) this.hasWay[roof] = this.ways.some((way) => this.leads(roof, way.roof)) ? 1 : 0;
@@ -92,12 +96,14 @@ export class RoofRoutes {
     const { from, to, hop } = this;
     const row = start * this.solids.length;
     const queue = [start];
+    this.hops[row + start] = 0;
     for (let at = 0; at < queue.length; at++) {
       const roof = queue[at]!;
       for (let edge = 0; edge < from.length; edge++) {
         const next = to[edge]!;
         if (from[edge] !== roof || next === start || hop[row + next] !== -1) continue;
         hop[row + next] = roof === start ? edge : hop[row + roof]!;
+        this.hops[row + next] = this.hops[row + roof]! + 1;
         queue.push(next);
       }
     }
@@ -106,6 +112,12 @@ export class RoofRoutes {
   /** Whether one gets from roof `a` to roof `b` over the roofs. */
   leads(a: number, b: number): boolean {
     return a === b || this.hop[a * this.solids.length + b]! >= 0;
+  }
+
+  /** Whether somebody on roof `a` who goes for roof `goal` gets no farther from it by stepping onto roof `b`. */
+  isOnward(a: number, b: number, goal: number): boolean {
+    const roofs = this.solids.length;
+    return a === b || this.hops[b * roofs + goal]! <= (a < 0 ? NO_WAY - 1 : this.hops[a * roofs + goal]!);
   }
 
   /** Whether a cop goes up `way` for somebody on roof `roof`: it leads there, and he gets down again. */

@@ -120,6 +120,8 @@ export class FootLaw {
       },
       breakOf: (slot, copHurt) => this.breakOf(slot, copHurt),
       brokeOut: (slot) => this.brokeOut(slot),
+      cannotFinish: (slot) => this.table.isPlayerSlot(slot) && this.players[this.table.actorOfSlot(slot)]!.knockOut(this.seconds),
+      isOut: (slot) => this.table.isPlayerSlot(slot) && this.players[this.table.actorOfSlot(slot)]!.isOut,
     });
     const routes = new RoofRoutes(map);
     this.walkers.roofs = routes;

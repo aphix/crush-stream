@@ -294,9 +294,21 @@ describe("given an arrest: a suspect cuffed, the cop who holds her and walks her
     expect(gap(done, cuffed).angle).toBeLessThan(TIGHT);
   });
 
-  it("when the cop behind her works the cuffs, then each of his hands is on her wrist on its side", () => {
+  /** The cop who cuffs her, where the law stands him, `clock` s into it. */
+  const cuffer = (clock: number, variant = 0) => clipAt("arresting", clock, { x: ARREST.cuffAside, z: -ARREST.cuffBehind, yaw: Math.atan2(-ARREST.cuffAside, ARREST.cuffBehind), variant });
+
+  // mutation: sed -i 's/cuffBehind: 0.5, cuffAside: 0.32,/cuffBehind: 0.3, cuffAside: 0.1,/' src/game/ai/civilians/civilian-activity.ts
+  it.each([0, 1])("when the cop of handedness %i takes hold of her and the cuffs go on, then he stands upright and their heads are never nearer than 0.45 m", (variant) => {
+    for (let clock = 0; clock <= 3; clock += 0.05) {
+      const cop = cuffer(clock, variant);
+      for (const suspect of [clipAt("cuffing", Math.min(clock, ACTIVITY_SECONDS.cuffing)), clipAt("cuffed", clock)]) expect(cop.centres[HEAD]!.distanceTo(suspect.centres[HEAD]!), `head to head at ${clock.toFixed(2)} s (m)`).toBeGreaterThan(0.45);
+      expect(leaning(cop, TORSO).y, `his back at ${clock.toFixed(2)} s`).toBeGreaterThan(0.995);
+    }
+  });
+
+  it("when the cop half behind her works the cuffs, then each of his hands is on her wrist on its side", () => {
     const suspect = clipAt("cuffed", 3);
-    const cop = clipAt("arresting", 0.6, { z: -ARREST.cuffBehind });
+    const cop = cuffer(0.6);
     for (const side of [MINUS_X, PLUS_X]) expect(handTip(cop, side).distanceTo(wrist(suspect, side)), `hand ${side}`).toBeLessThan(0.04);
   });
 

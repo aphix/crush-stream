@@ -5,13 +5,15 @@ import { overRoof } from "../../world/openworld/openworld-roofs.ts";
 import type { WayUp } from "../../world/openworld/openworld-ways-up.ts";
 import { WAY } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "../civilians/civilian-activity.ts";
+import { CAR_AWAITED, stationOf } from "./arrests.ts";
 import { HOLD_HEIGHT } from "./crime-constants.ts";
-import { GOES_IN, harness, runFor, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
+import { GOES_IN, harness, kerbCar, KNOCKED_OUT, LET_GO, runFor, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
 import { COP_MODE } from "./foot-cops.ts";
 import { HOLD } from "./player-hold.ts";
 import { realMap } from "./real-map.test-util.ts";
 
 const real = realMap();
+const station = stationOf(real.map)!;
 const ways = real.map.ways!;
 const roofs = real.map.roofs!;
 /** He stands so far (m) in over the roof from where one steps off the way up. */
@@ -43,7 +45,7 @@ class RoofChase {
 
   constructor(way: WayUp, seed: number, cops = 1) {
     this.way = way;
-    this.run = harness([], { map: real.map, sight: real.sight, seed });
+    this.run = harness([], { map: real.map, sight: real.sight, seed, rides: { ...kerbCar({ x: 0 }), carForArrest: () => CAR_AWAITED } });
     const at = onRoofBy(way);
     this.x = at.x;
     this.z = at.z;
@@ -198,6 +200,32 @@ describe("given a player on foot on a roof with the police after him", () => {
   });
 });
 
+describe("given a cop left up on a roof", () => {
+  // mutation: sed -i 's/^      if (over >= 0 \&\& goal >= 0 \&\& !this.routes.isOnward(on, over, goal)) continue;/      void over;/' src/game/ai/openworld-crime/cop-climbs.ts
+  it("when he goes down from any metre of a roof somebody can climb, then he is in the street within 20 s: he never steps onto one that leads nowhere", () => {
+    const { climbs, walkers, cops } = harness([], { map: real.map, sight: real.sight }).scene.foot;
+    let tried = 0;
+    let left = 0;
+    for (const [at, { roof }] of roofs.entries()) {
+      if (climbs.wayDown(at, roof.x, roof.z) < 0) continue;
+      for (let out = -roof.halfDepth; out <= roof.halfDepth; out++) {
+        for (let along = -roof.halfWidth; along <= roof.halfWidth; along++) {
+          const x = roof.x + roof.cos * out + roof.sin * along;
+          const z = roof.z - roof.sin * out + roof.cos * along;
+          if (!climbs.routes.holds(x, z, roof.top) || climbs.routes.under(x, roof.top, z) !== at) continue;
+          tried++;
+          walkers.place(0, x, z, roof.top);
+          cops.mode[0] = COP_MODE.roof;
+          for (let step = 0; step < 200 && climbs.isUp(0); step++) climbs.step(0, step * STEP_SECONDS);
+          if (climbs.isUp(0)) left++;
+        }
+      }
+    }
+    expect(tried, "control: places tried").toBeGreaterThan(1000);
+    expect(left, "places he is still up from").toBe(0);
+  });
+});
+
 describe("given a cop on a ladder", () => {
   // mutation: sed -i 's/^      if (body.feet - walkers.y\[cop\]! < KICKED) this.kicked(cop, body);/      void body;/' src/game/ai/openworld-crime/cop-climbs.ts
   it("when the player comes down on him, then the cop is kicked off it and falls from there", () => {
@@ -229,6 +257,57 @@ describe("given a player cuffed on a roof", () => {
     } else if (run.footClimbs.length > 0) chase.feet = Math.max(way.foot, chase.feet - 1.3 * STEP_SECONDS);
     chase.stand();
   }
+
+  /** What may hold an arrest up on a roof, and how long (s) the law lets it. */
+  const HELD_UP = [
+    { it: "he never gets to the ladder", limit: () => 25, stuck: () => {} },
+    { it: "he never comes down the ladder", limit: (way: WayUp) => way.top - way.foot + 8, stuck: (chase: RoofChase) => Object.assign(chase, { x: chase.way.topX, z: chase.way.topZ }) },
+    { it: "his cop never comes down after him", limit: (way: WayUp) => way.top + 8, stuck: (chase: RoofChase, cop: number, from: { x: number; z: number }) => {
+      Object.assign(chase, chase.run.footClimbs.length === 0 ? { x: chase.way.topX, z: chase.way.topZ } : { feet: chase.way.foot });
+      chase.run.scene.foot.walkers.place(cop, from.x, from.z, chase.way.top);
+    } },
+  ];
+
+  // mutation: sed -i 's/^    if (this.custody.isStuck) {/    if (false) {/' src/game/ai/openworld-crime/player-law.ts
+  it.each(HELD_UP)("when $it, then within two seconds of that stage's limit his cop has struck him down and he is at the station, once, and the cop comes down by himself", ({ limit, stuck }) => {
+    for (const seed of [1, 2]) {
+      const chase = new RoofChase(wayUp(WAY.ladder, "rowhome").way, seed);
+      const { run, way } = chase;
+      chase.until(60, () => run.footBusts.length > 0);
+      const cop = run.arrested[0]!.cop;
+      const { walkers, cops, players } = run.scene.foot;
+      const from = { x: walkers.x[cop]!, z: walkers.z[cop]! };
+      const took = chase.until(120, () => run.footDelivered.length > 0, () => {
+        if (!run.footClimbs.includes(KNOCKED_OUT)) stuck(chase, cop, from);
+        chase.stand();
+      });
+      expect(took, `seed ${seed}: seconds`).toBeLessThan(limit(way) + 2.5);
+      expect(took, `seed ${seed}: the stage had its time`).toBeGreaterThan(limit(way));
+      expect(run.footClimbs.filter((said) => said === KNOCKED_OUT), `seed ${seed}: struck down once`).toHaveLength(1);
+      const { x, z, letGo } = run.footDelivered[0]!;
+      expect(hypot2(x - station.x, z - station.z), `seed ${seed}: from the station's door (m)`).toBeLessThan(0.1);
+      expect(letGo, `seed ${seed}: brought there`).toBe(false);
+      run.scene.setFoot(true, x, z, 1, 0, 0, 0, 0);
+      runFor(run, 25);
+      expect(run.footDelivered, `seed ${seed}: set down once`).toHaveLength(1);
+      expect(players[0]!["arrested"], `seed ${seed}: in nobody's hands`).toBe(false);
+      expect(walkers.y[cop], `seed ${seed}: his cop's feet`).toBe(0);
+      expect(cops.mode[cop], `seed ${seed}: his cop`).toBe(COP_MODE.patrol);
+    }
+  });
+
+  // mutation: sed -i 's/^      this.engine?.letGo();/      void 0;/' src/game/ai/openworld-crime/player-law.ts
+  it("when somebody puts his cop down up there, then he is free where he stands, not set down in the street", () => {
+    const chase = new RoofChase(wayUp(WAY.escape, "rowhome").way, 1);
+    const { run } = chase;
+    chase.until(60, () => run.footBusts.length > 0);
+    runFor(run, 1);
+    run.scene.foot.knockCop(run.arrested[0]!.cop, run.now);
+    runFor(run, 1);
+    expect(run.footClimbs.join(","), "what his machine was told").toBe(String(LET_GO));
+    expect(run.footDelivered, "set down nowhere").toHaveLength(0);
+    expect(run.scene.foot.players[0]!["arrested"], "in nobody's hands").toBe(false);
+  });
 
   // mutation: sed -i 's/^      engine?.climbsDown(this.way);/      void engine;/' src/game/ai/openworld-crime/roof-custody.ts
   it.each([{ kind: WAY.escape, it: "a fire escape" }, { kind: WAY.hatch, it: "a hatch" }])("when $it is the way down, then he climbs down it, his cop after him, and he is led off from its foot", ({ kind }) => {
