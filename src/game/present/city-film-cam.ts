@@ -9,7 +9,7 @@ import { ShotCam, type Shot } from "./shot-cam.ts";
 import { aheadPoints, carsBlock, CINE, gather, lensFor, type Occluder, probeIn, setFov, type Sight, sightLine, SpotSearch } from "./spectate-cam.ts";
 import { PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z } from "./sight-scratch.ts";
 
-type TakeName = "near" | "side" | "low" | "long" | "high" | "ahead";
+type TakeName = "near" | "side" | "low" | "long" | "high" | "ahead" | "beyond" | "far" | "flank";
 /** A film spot: the eye this far (m) ahead of the subject plus `lead` s of its travel, `side` m off its line and `up` m over the ground, its lens showing `half` m above and below the aim. */
 type Take = { name: TakeName; along: number; lead: number; side: number; up: number; half: number };
 /** What is filmed while the subject does one thing: its spots, and how long (s) one is held. */
