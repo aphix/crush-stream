@@ -28,15 +28,15 @@ beforeAll(async () => {
 
 /** The rain of `amount` drawn for an eye at (x, y, 0) in black air: how many pixels it lights and the draws it took. `stops`: it stopped after its last frame. */
 function drawn({ x, y = EYE, amount = 1, light = DAY, placed = [], stops = false }) {
-  const cover = new RainCover(100, 100, [ROOF], placed);
+  const cover = new RainCover(100, 100, [ROOF], [], placed);
   const rain = new Rain(cover);
   const scene = new THREE.Scene().add(rain.mesh);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   camera.position.set(x, y, 0);
   camera.updateMatrixWorld();
-  rain.set(amount, 0);
+  rain.set(amount, 0, 0);
   for (let frame = 0; frame < 2; frame++) rain.frame(camera, FRAME, "high", false, 0.007, false, light);
-  if (stops) rain.set(0, 0);
+  if (stops) rain.set(0, 0, 0);
   renderer.render(scene, camera);
   const draws = renderer.info.render.calls;
   const pixels = new Uint8Array(4 * SIDE * SIDE);

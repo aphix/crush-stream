@@ -103,12 +103,14 @@ describe("given the real engine in the open world, the hook in hand and a civili
     // She stands: seated, her chest is below the sight line.
     poses.activity[c] = ACTIVITY.idle;
     const eye = new THREE.Vector3(house!.x - EYE_FROM_CHEST_M, floor + CHEST_HEIGHT, house!.z);
-    expect(rig.engine["ragdolls"]["boxList"].length, "control: no house's floors held yet").toBe(0);
+    // A shop near him may be held for the physics as he stands: what counts is what lies under her.
+    const floorsUnderHer = (): number => rig.engine["ragdolls"]["boxList"].filter((box) => box.x0 < house!.x && box.x1 > house!.x && box.z0 < house!.z && box.z1 > house!.z).length;
+    expect(floorsUnderHer(), "control: her house's floors are not held yet").toBe(0);
     fire(eye, new THREE.Vector3(house!.x, floor + CHEST_HEIGHT, house!.z));
     expect(rig.engine.tether.hud()?.pending, "the first fire holds something").toBe(true);
     const slot = world["bodies"]!.slotOf(c);
     expect(slot, "it is her: a body stands for her").toBeGreaterThanOrEqual(0);
-    expect(rig.engine["ragdolls"]["boxList"].length, "the house's floors are held").toBeGreaterThan(0);
+    expect(floorsUnderHer(), "the house's floors are held").toBeGreaterThan(0);
     fire(eye, new THREE.Vector3(house!.x, floor, house!.z - GROUND_AHEAD_M));
     rig.run(0.2);
     expect(rig.engine["ragdolls"].dollRoped(slot), "a rope holds her body").toBe(true);

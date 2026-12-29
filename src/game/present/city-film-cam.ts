@@ -8,16 +8,20 @@ import { ShotCam, type Shot } from "./shot-cam.ts";
 import { aheadPoints, carsBlock, CINE, gather, lensFor, type Occluder, probeIn, setFov, type Sight, sightLine, SpotSearch } from "./spectate-cam.ts";
 import { PROBE, PROBE_PAD, PROBE_X, PROBE_Y, PROBE_Z } from "./sight-scratch.ts";
 
+type TakeName = "near" | "side" | "low" | "long" | "high" | "ahead";
 /** A film spot: the eye this far (m) ahead of the subject plus `lead` s of its travel, `side` m off its line and `up` m over the ground, its lens showing `half` m above and below the aim. */
-type Take = { name: string; along: number; lead: number; side: number; up: number; half: number };
+type Take = { name: TakeName; along: number; lead: number; side: number; up: number; half: number };
 /** What is filmed while the subject does one thing: its spots, and how long (s) one is held. */
 type Coverage = { takes: readonly Take[]; hold: number };
+
+/** A lens showing this much (m) above and below the aim has somebody standing in it from head to foot. */
+const WHOLE_BODY = 1.3;
 
 const STILL: Coverage = {
   hold: 8,
   takes: [
     { name: "near", along: 2.3, lead: 0, side: 1.9, up: 1.4, half: 0.8 },
-    { name: "side", along: 0.3, lead: 0, side: 4, up: 1.3, half: 1.3 },
+    { name: "side", along: 0.3, lead: 0, side: 4, up: 1.3, half: WHOLE_BODY },
     { name: "low", along: 1.8, lead: 0, side: 2.6, up: 0.6, half: 1.2 },
     { name: "long", along: 13, lead: 0, side: 9, up: 1.8, half: 1.4 },
     { name: "high", along: 3, lead: 0, side: 5, up: 5, half: 2.6 },
@@ -27,8 +31,8 @@ const STILL: Coverage = {
 const PAIR: Coverage = {
   hold: 6,
   takes: [
-    { name: "side", along: 0.6, lead: 0, side: 3.8, up: 1.4, half: 1.3 },
-    { name: "low", along: 1.4, lead: 0, side: 3.2, up: 0.6, half: 1.3 },
+    { name: "side", along: 0.6, lead: 0, side: 3.8, up: 1.4, half: WHOLE_BODY },
+    { name: "low", along: 1.4, lead: 0, side: 3.2, up: 0.6, half: WHOLE_BODY },
     { name: "near", along: -1.6, lead: 0, side: 1.7, up: 1.7, half: 1 },
     { name: "long", along: 5, lead: 0, side: 14, up: 1.8, half: 1.5 },
     { name: "high", along: 1, lead: 0, side: 5.5, up: 5, half: 2.6 },
@@ -37,7 +41,7 @@ const PAIR: Coverage = {
 const WALK: Coverage = {
   hold: 6,
   takes: [
-    { name: "ahead", along: 3, lead: 4, side: 2.3, up: 1.6, half: 1.3 },
+    { name: "ahead", along: 3, lead: 4, side: 2.3, up: 1.6, half: WHOLE_BODY },
     { name: "side", along: 0, lead: 3, side: 5, up: 1.4, half: 1.6 },
     { name: "low", along: 1, lead: 3.5, side: 2.4, up: 0.6, half: 1.5 },
     { name: "long", along: 16, lead: 3, side: 6, up: 1.7, half: 1.7 },
@@ -155,7 +159,7 @@ function lineOf(pose: AutoPose, out: THREE.Vector2): THREE.Vector2 {
 class CitySpots extends SpotSearch<AutoPose> {
   take: Take = STILL.takes[0]!;
   private coverage: Coverage = STILL;
-  private last = "";
+  private last: TakeName | "" = "";
   /** The side of the subject's line the spots stand on: 0 for either. */
   private line = 0;
   private readonly isNear: (x: number, z: number, within: number) => boolean;

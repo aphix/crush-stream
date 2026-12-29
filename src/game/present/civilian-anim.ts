@@ -766,7 +766,7 @@ const TABLE_HAND = { over: 0.008, past: 0.02 } as const;
 /** Arm `arm`, in her chair at a table, has what she holds standing on it: from where it is carried as she sits down to it. */
 function restOnTable(pose: ActivityPose, arm: number): void {
   const seated = channels[CHANNEL.seat]!;
-  const palm = pose.tableUp + overTable(pose.held) - heldItem(pose.held).grip[1];
+  const palm = pose.tableUp + overTable(pose.held)[pose.held]! - heldItem(pose.held).grip[1];
   channels[arm + ARM.handY] = channels[arm + ARM.handY]! + seated * (palm + TABLE_HAND.over - channels[arm + ARM.handY]!);
   channels[arm + ARM.handZ] = channels[arm + ARM.handZ]! + seated * (pose.tableAhead + TABLE_HAND.past - channels[arm + ARM.handZ]!);
 }

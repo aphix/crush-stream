@@ -6,8 +6,10 @@ import { makeDotTexture } from "./engine-fx.ts";
 /** A spout's numbers in `WaterSpray.spouts`: its foot (m), how high its column stands (0 none, 1 full), how long it has run (s), and how many numbers that is. */
 export const SPOUT = { x: 0, y: 1, z: 2, flow: 3, age: 4, size: 5 } as const;
 
-/** A full column's height (m), the share of it that it breathes up and down, and how far its head sways (m). */
-const COLUMN = { height: 7, breath: 0.06, sway: 0.45 } as const;
+/** A full column's height (m), and the share of it that it breathes up and down. */
+const COLUMN = { height: 7, breath: 0.06 } as const;
+/** How far (m) a full column's head sways. */
+const HEAD_SWAY = 0.45;
 /** What a spout's quads are, each kind living `life` s over and over: the water going up, the drops falling back, the mist off the head, the splash round the foot. */
 const PARTS = [
   { quads: 34, life: 1.2, place: rise },
@@ -145,8 +147,8 @@ export class WaterSpray {
       if (flow <= 0) continue;
       const age = spouts[at + SPOUT.age]!;
       _spout[HEIGHT] = COLUMN.height * flow * (1 + COLUMN.breath * Math.sin(2.3 * age + at));
-      _spout[SWAY_X] = COLUMN.sway * flow * Math.sin(1.1 * age + at);
-      _spout[SWAY_Z] = COLUMN.sway * flow * Math.cos(0.83 * age + at);
+      _spout[SWAY_X] = HEAD_SWAY * flow * Math.sin(1.1 * age + at);
+      _spout[SWAY_Z] = HEAD_SWAY * flow * Math.cos(0.83 * age + at);
       _spout[FADE] = Math.min(1, 4 * flow);
       quads = this.fill(at, quads, eye, share);
       _one.center.set(spouts[at + SPOUT.x]!, spouts[at + SPOUT.y]! + COLUMN.height / 2, spouts[at + SPOUT.z]!);

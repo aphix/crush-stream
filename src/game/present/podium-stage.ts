@@ -61,19 +61,21 @@ function unlettered(): THREE.CanvasTexture {
 /** A trophy cup centred at (`cx`, `cy`), `s` px tall: bowl, two handles, stem and foot. */
 function drawCup(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, paint: string): void {
   const u = s / 10;
+  const rim = 3.2 * u;
+  const handleFoot = 2.6 * u;
   ctx.fillStyle = paint;
   ctx.strokeStyle = paint;
   ctx.lineWidth = u * 0.7;
   ctx.beginPath();
-  ctx.moveTo(cx - 3.2 * u, cy - 5 * u);
-  ctx.lineTo(cx + 3.2 * u, cy - 5 * u);
-  ctx.bezierCurveTo(cx + 3.2 * u, cy + 1.5 * u, cx + 1.8 * u, cy + 2.5 * u, cx, cy + 2.5 * u);
-  ctx.bezierCurveTo(cx - 1.8 * u, cy + 2.5 * u, cx - 3.2 * u, cy + 1.5 * u, cx - 3.2 * u, cy - 5 * u);
+  ctx.moveTo(cx - rim, cy - 5 * u);
+  ctx.lineTo(cx + rim, cy - 5 * u);
+  ctx.bezierCurveTo(cx + rim, cy + 1.5 * u, cx + 1.8 * u, cy + 2.5 * u, cx, cy + 2.5 * u);
+  ctx.bezierCurveTo(cx - 1.8 * u, cy + 2.5 * u, cx - rim, cy + 1.5 * u, cx - rim, cy - 5 * u);
   ctx.fill();
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(cx + side * 3.2 * u, cy - 4 * u);
-    ctx.bezierCurveTo(cx + side * 6.2 * u, cy - 4.5 * u, cx + side * 5.8 * u, cy + 0.2 * u, cx + side * 2.6 * u, cy + 0.6 * u);
+    ctx.moveTo(cx + side * rim, cy - 4 * u);
+    ctx.bezierCurveTo(cx + side * 6.2 * u, cy - 4.5 * u, cx + side * 5.8 * u, cy + 0.2 * u, cx + side * handleFoot, cy + 0.6 * u);
     ctx.stroke();
   }
   ctx.fillRect(cx - 0.45 * u, cy + 2.5 * u, 0.9 * u, 2 * u);

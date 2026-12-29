@@ -369,6 +369,8 @@ export function leftSpotOf(state: CityState, resident: number, place: number, ti
 
 /** Where she is in `place`, one in the open, part way to her spot at `tick`: the nearest she can stand at, or `LEFT_DOOR` nearer its door. An alley is so long that half way is from neither end. */
 function leftOnTheWay(state: CityState, resident: number, place: number, tick: number): number {
+  // The tick she comes she is at its door; her way there is not to be read any more, the next one's nodes may lie over it (`planLeg`).
+  if (tick === intAt(state, resident, RESIDENT_INT.arriveTick) && intAt(state, resident, RESIDENT_INT.pathCount) > 0) return LEFT_DOOR;
   if (!drawnAt(state, resident, (tick - 1 / 2) / DECISION_HZ, fought)) return LEFT_DOOR;
   const { x, z } = fought;
   const spot = spotNear(state, resident, place, x, z);
