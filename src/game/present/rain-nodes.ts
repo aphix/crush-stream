@@ -28,11 +28,11 @@ function rainMaterial(source: THREE.ShaderMaterial): NodeMaterial {
   material.vertexNode = Fn(() => {
     const flake = fract(drop.x.mul(RAIN.draw[0]).add(drop.z.mul(RAIN.draw[1]))).lessThan(flakes.x).toVar();
     const splash = drop.w.lessThan(0).and(flake.not()).toVar();
-    const sway = sin(view.x.mul(RAIN.sway[1]).add(drop.y).mul(2 * Math.PI)).mul(RAIN.sway[0] / RAIN.box[0]);
+    const sway = sin(view.x.mul(RAIN.sway[1]).add(drop.y).mul(2 * Math.PI)).mul(RAIN.sway[0] / RAIN.flakeBox[0]);
     const carried = select(flake, reference("value", "vec3", uDrifted).add(vec3(sway, 0, 0)), reference("value", "vec3", uFallen));
     const turn = view.x.mul(RAIN.splashHz).add(drop.y).toVar();
     const age = fract(turn).toVar();
-    const box = select(splash, vec3(...RAIN.splashBox), vec3(...RAIN.box)).toVar();
+    const box = select(splash, vec3(...RAIN.splashBox), select(flake, vec3(...RAIN.flakeBox), vec3(...RAIN.box))).toVar();
     const hop = floor(turn);
     const start = select(splash, vec3(drop.x.add(hop.mul(RAIN.hop[0])), 0, drop.z.add(hop.mul(RAIN.hop[1]))), drop.xyz.add(carried));
     const low = middle.sub(box.mul(0.5)).toVar();

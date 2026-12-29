@@ -24,13 +24,15 @@ const STREAK_MAX = 1.2;
 const CUT_SPEED = 90;
 /** The splashes' clock wraps (s), so the shader's float keeps its precision. */
 const CLOCK_WRAP_S = 600;
-/** Nothing falls nearer the eye than this (m): in the open, and from inside a car, whose cabin is dry. */
-const NEAR = { open: 0.4, cabin: 2.2 } as const;
+/** Nothing falls nearer the eye than this (m): in the open, among flakes (a near one is a white square), and from inside a car, whose cabin is dry. */
+const NEAR = { open: 0.4, flakes: 1.2, cabin: 2.2 } as const;
 
 /** What both shaders of the rain share. `box`, `splashBox`: the block of drops (m) that goes with the eye. */
 export const RAIN = {
   box: [20, 11, 20],
   splashBox: [16, 1, 16],
+  /** Flakes are hardly seen farther off, so as many fill a smaller block. */
+  flakeBox: [16, 9, 16],
   /** Half a streak's width (m); a far one is widened to a pixel and dimmed to match. */
   halfWidth: 0.005,
   /** Half a snowflake's width (m), and what it sways to either side (m) and how often a second (whole times in the clock's wrap). */
@@ -89,8 +91,8 @@ void main() {
   bool splash = drop.w < 0.0 && !flake;
   float turn = uView.x * ${glsl(RAIN.splashHz)} + drop.y;
   float age = fract(turn);
-  vec3 box = splash ? ${glsl(...RAIN.splashBox)} : ${glsl(...RAIN.box)};
-  vec3 start = splash ? vec3(drop.x + floor(turn) * ${glsl(RAIN.hop[0])}, 0.0, drop.z + floor(turn) * ${glsl(RAIN.hop[1])}) : drop.xyz + (flake ? uDrifted + vec3(sin(6.2831853 * (uView.x * ${glsl(RAIN.sway[1])} + drop.y)) * ${glsl(RAIN.sway[0] / RAIN.box[0])}, 0.0, 0.0) : uFallen);
+  vec3 box = splash ? ${glsl(...RAIN.splashBox)} : flake ? ${glsl(...RAIN.flakeBox)} : ${glsl(...RAIN.box)};
+  vec3 start = splash ? vec3(drop.x + floor(turn) * ${glsl(RAIN.hop[0])}, 0.0, drop.z + floor(turn) * ${glsl(RAIN.hop[1])}) : drop.xyz + (flake ? uDrifted + vec3(sin(6.2831853 * (uView.x * ${glsl(RAIN.sway[1])} + drop.y)) * ${glsl(RAIN.sway[0] / RAIN.flakeBox[0])}, 0.0, 0.0) : uFallen);
   vec3 low = uMiddle - 0.5 * box;
   vec3 at = low + box * fract(start - low / box);
   ivec2 cell = clamp(ivec2(floor((at.xz - uCoverRect.xy) * uCoverRect.z)), ivec2(0), textureSize(uCover, 0) - 1);
@@ -134,9 +136,8 @@ const BEAM_SHINE = 1.6;
 const _ahead = new THREE.Vector3();
 const _run = new THREE.Vector3();
 
-/** `offset`, a share of the block, moved on by `dt` seconds at `velocity`. */
-function carry(offset: THREE.Vector3, velocity: THREE.Vector3, dt: number): void {
-  const { box } = RAIN;
+/** `offset`, a share of the block `box`, moved on by `dt` seconds at `velocity`. */
+function carry(offset: THREE.Vector3, velocity: THREE.Vector3, box: readonly [number, number, number], dt: number): void {
   offset.set((offset.x + (velocity.x * dt) / box[0]) % 1, (offset.y + (velocity.y * dt) / box[1]) % 1, (offset.z + (velocity.z * dt) / box[2]) % 1);
 }
 
@@ -211,8 +212,8 @@ export class Rain {
     const eye = uEye.value.setFromMatrixPosition(camera.matrixWorld);
     camera.getWorldDirection(_ahead).setY(0).normalize();
     uMiddle.value.copy(eye).addScaledVector(_ahead, AHEAD);
-    carry(uFallen.value, this.fall, dt);
-    carry(uDrifted.value, this.drift, dt);
+    carry(uFallen.value, this.fall, RAIN.box, dt);
+    carry(uDrifted.value, this.drift, RAIN.flakeBox, dt);
     if (dt > 0) {
       _run.copy(eye).sub(this.eyeWas).divideScalar(dt);
       if (_run.length() > CUT_SPEED) _run.set(0, 0, 0);
@@ -223,7 +224,7 @@ export class Rain {
       uFlakes.value.y = RAIN.flakeShine * RAIN.flake * Math.sqrt(flake / Math.max(trail, flake));
     }
     this.eyeWas.copy(eye);
-    uView.value.set((uView.value.x + dt) % CLOCK_WRAP_S, inCabin ? NEAR.cabin : NEAR.open, pixel, 0);
+    uView.value.set((uView.value.x + dt) % CLOCK_WRAP_S, inCabin ? NEAR.cabin : uFlakes.value.x > 0 ? NEAR.flakes : NEAR.open, pixel, 0);
     uSky.value.copy(light.sky);
     uLamp.value.copy(LAMP_COLOUR).multiplyScalar(LAMP_SHINE * light.lamps);
     if (light.beam === null) uBeamAt.value.w = 0;
