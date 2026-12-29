@@ -62,11 +62,18 @@ describe("given a wheel that rolls through snow round a bend", () => {
   });
 });
 
+/** The fine window of `tracks` round (x, z). */
+function placeAt(tracks: SnowTracks, relief: number, x: number, z: number): boolean {
+  tracks.round[0] = x;
+  tracks.round[1] = z;
+  return tracks.place(relief);
+}
+
 describe("given the fine window by the snow's relief", () => {
   // mutation: sed -i 's/^    if (relief === 0) {/    if (relief < 0) {/' src/game/present/snow-tracks.ts
   it("when there is no relief (Low, a phone), then no map is made and the ground reads none", () => {
     const tracks = newTracks();
-    expect(tracks.place(0, 3, 4), "nothing moved").toBe(false);
+    expect(placeAt(tracks, 0, 3, 4), "nothing moved").toBe(false);
     expect(tracks.rt, "no map").toBe(null);
     expect(SNOW_MAP_UNIFORMS.uSnowRect.value.z, "a window of no size").toBe(0);
   });
@@ -77,10 +84,10 @@ describe("given the fine window by the snow's relief", () => {
       const tracks = newTracks();
       const { size, texel } = SNOW_WINDOWS[relief];
       const reach = size * texel;
-      tracks.place(relief, 0.1, 0.1);
+      placeAt(tracks, relief, 0.1, 0.1);
       tracks.needsClear = false;
-      expect(tracks.place(relief, 0.2, 0.3), `relief ${relief}: inside its step`).toBe(false);
-      expect(tracks.place(relief, 0.2 + reach / 4, 0.3), `relief ${relief}: two steps on`).toBe(true);
+      expect(placeAt(tracks, relief, 0.2, 0.3), `relief ${relief}: inside its step`).toBe(false);
+      expect(placeAt(tracks, relief, 0.2 + reach / 4, 0.3), `relief ${relief}: two steps on`).toBe(true);
       const { x } = SNOW_MAP_UNIFORMS.uSnowRect.value;
       const [behind, ahead] = [0.2 + reach / 4 - x, x + reach - (0.2 + reach / 4)];
       expect(Math.min(behind, ahead), `relief ${relief}: snow round him (m)`).toBeGreaterThan(reach / 3);

@@ -277,8 +277,13 @@ export class SnowTracks {
     this.on[at + 2] = kind;
   }
 
-  /** The window round (x, z) as `SNOW_RELIEF` has it now, its map made on the first ask; whether it is another than it was. 0: there is none. */
-  place(relief: number, x: number, z: number): boolean {
+  /** What the window is to be round (x, z). */
+  readonly round = new Float64Array(2);
+
+  /** The window round `round` as `SNOW_RELIEF` has it now, its map made on the first ask; whether it is another than it was. 0: there is none. */
+  place(relief: number): boolean {
+    const x = this.round[0]!;
+    const z = this.round[1]!;
     const rect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     if (relief === 0) {
       if (rect.z > 0) {

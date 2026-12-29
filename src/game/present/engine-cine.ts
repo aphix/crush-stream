@@ -80,8 +80,8 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _eye = new THREE.Vector3();
 const _foot = new THREE.Vector3();
 const _seen = new THREE.Vector3();
-/** A view along the ground looks at a point this far (m) ahead. */
-const SEEN_AHEAD = 30;
+/** A view along the ground looks at a point this far (m) ahead: on a phone the marks' map reaches 51 m round it, and whoever turns about sees his own trail. */
+const SEEN_AHEAD = 10;
 /** The hit holds still: `camUsable`'s target velocity for a crash-cam eye. */
 const STILL = { x: 0, y: 0, z: 0 };
 /** Impact-axis turns (cos, sin) tried in order for a clear crash cam: as hit, reversed, then the quarter turns. */

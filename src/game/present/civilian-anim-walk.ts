@@ -115,11 +115,16 @@ const FACE_LEVEL = 0.6;
 const ARM_LAG = 0.035;
 const ELBOW_LAG = 0.05;
 
-/** How far (m) ahead of her hips a grown-up's ankle is as the foot lands at `pace` (m/s), whatever her manner. */
-export function landsAhead(pace: number): number {
+/** What `landsAhead` is asked and answers, in slots: a double that crosses a call is boxed. */
+export const LANDS = new Float64Array(2);
+export const LANDS_AT = { pace: 0, ahead: 1 } as const;
+
+/** How far (m) ahead of her hips a grown-up's ankle is as the foot lands at the pace (m/s) in `LANDS`, whatever her manner. */
+export function landsAhead(): void {
+  const pace = LANDS[LANDS_AT.pace]!;
   const run = Math.max(0, Math.min(1, (pace / WALK_SPEED - 1) / (FULL_RUN - 1)));
   const stride = Math.max(WALK_STRIDE * (SLOW_STRIDE + (1 - SLOW_STRIDE) * Math.min(1, pace / WALK_SPEED)), pace / RUN_STRIDES_PER_SECOND);
-  return Math.min(LONGEST_STRIDE, stride) * (FIGURES.underHip[0] + (FIGURES.underHip[1] - FIGURES.underHip[0]) * run);
+  LANDS[LANDS_AT.ahead] = Math.min(LONGEST_STRIDE, stride) * (FIGURES.underHip[0] + (FIGURES.underHip[1] - FIGURES.underHip[0]) * run);
 }
 
 /** The step being posed: the share of the stride since the foot landed in; its ankle ahead of the hip (m), its turn over its toes (rad) and its lift over the ground (m) out; the stride's length (m), how much of it there is, down to none as she comes to a stand, and how much of that a shorter stride leaves the arms; the stride's phase (rad). */
