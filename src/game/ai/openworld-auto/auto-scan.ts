@@ -4,14 +4,14 @@ import { PLATFORM_CAMERA } from "../../vehicle/car-styles/platform.ts";
 import { tickAt } from "../civilians/civilian-clock.ts";
 import { DECISION_HZ, EVENT_KIND, EVENT_TRIPLE, FLAG, RESIDENT_INT, RESIDENT_INT_STRIDE } from "../civilians/civilian-constants.ts";
 import type { CivilianCrowd } from "../civilians/civilian-crowd.ts";
-import type { LookText } from "../civilians/civilian-look.ts";
+import { chestY, type LookText } from "../civilians/civilian-look.ts";
 import { buildingLines, civilianLine, historyLines, moodOf, residentNameText } from "../civilians/civilian-mood.ts";
 import { LOOK } from "../civilians/civilian-crowd-constants.ts";
 import { EVENT_CODE, officerName } from "../civilians/civilian-names.ts";
 import { type CityState, isDownAt } from "../civilians/civilian-state.ts";
 import { DOG, dogName } from "../civilians/dog-table.ts";
 import { offenceOf, offenceText } from "../civilians/society-custody.ts";
-import { chestOver, type CrowdPoses } from "../civilians/crowd-poses.ts";
+import { isPerson, sizeOf, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
 import { CHASED_INTEREST, COP_RUN_SPEED, CRIMINAL_INTEREST, DOWN_INTEREST, GETAWAY_INTEREST, LYING_SHOT, NEWS_INTEREST, NEWS_SECONDS, PERSON_SHOT, PLOT_LEAD_SECONDS, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
@@ -54,13 +54,15 @@ const NEWS: ReadonlySet<number> = new Set([EVENT_CODE.baby, EVENT_CODE.married, 
 export const FILM = { still: 0, pair: 1, walk: 2, run: 3, drive: 4, chase: 5, down: 6, spot: 7 } as const;
 export type FilmDoing = (typeof FILM)[keyof typeof FILM];
 
-/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them); how it moves (m/s), what it does and its car. */
-export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number; vx: number; vz: number; doing: FilmDoing; car: DeformableCar | null };
+/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them, its head over them); how it moves (m/s), what it does and its car. */
+export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number; headUp: number; vx: number; vz: number; doing: FilmDoing; car: DeformableCar | null };
 
 export function newAutoPose(): AutoPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0, vx: 0, vz: 0, doing: FILM.still, car: null };
+  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0, headUp: 0, vx: 0, vz: 0, doing: FILM.still, car: null };
 }
 
+/** A grown-up's eyes are this far (m) over the chest. */
+const HEAD_OVER_CHEST = 0.32;
 /** Slower than this (m/s) somebody on foot stands. */
 const STANDING_SPEED = 0.3;
 
@@ -239,7 +241,9 @@ export class OpenWorldScan {
     out.doing = speed >= COP_RUN_SPEED ? FILM.run : speed >= STANDING_SPEED ? FILM.walk : poses.partner[index]! >= 0 ? FILM.pair : FILM.still;
     out.back = PERSON_SHOT.back;
     out.height = PERSON_SHOT.height;
-    out.aimUp = chestOver(poses, index);
+    out.aimUp = chestY(poses, index) - out.y;
+    // An animal's head is as good as its trunk: it carries it in front, not over it.
+    out.headUp = out.aimUp + (isPerson(poses, index) ? HEAD_OVER_CHEST * sizeOf(poses, index) : 0);
     return true;
   }
 
@@ -257,6 +261,7 @@ export class OpenWorldScan {
     out.back = LYING_SHOT.back;
     out.height = LYING_SHOT.height;
     out.aimUp = LYING_SHOT.aimUp;
+    out.headUp = out.aimUp;
     return true;
   }
 
@@ -298,6 +303,7 @@ export class OpenWorldScan {
     out.back = shot.dist;
     out.height = shot.height;
     out.aimUp = shot.aimUp;
+    out.headUp = out.aimUp;
     return true;
   }
 
@@ -332,6 +338,7 @@ export class OpenWorldScan {
     out.back = SPOT_SHOT.back;
     out.height = SPOT_SHOT.height;
     out.aimUp = SPOT_SHOT.aimUp;
+    out.headUp = out.aimUp;
   }
 
   private copText(cop: number): LookText | null {

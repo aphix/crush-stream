@@ -42,7 +42,7 @@ export class ThrownFilm {
 
   constructor(host: ThrownFilmHost) {
     this.host = host;
-    this.cam = new CityFilmCam(LOW_FIRST, (x, z, within) => host.isSomebodyNear(x, z, within), true);
+    this.cam = new CityFilmCam(LOW_FIRST, (x, z, within) => host.isSomebodyNear(x, z, within), undefined, true);
   }
 
   /** The body in `slot`, thrown from car `car`, is the subject from the next frame on, and no other one is. */

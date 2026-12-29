@@ -78,6 +78,9 @@ export const DRIVER_SPEED_INTEREST = 0.16;
 export const DRIVER_FULL_SPEED = 20;
 /** A car under this speed (m/s) is parked or stopped at a light: not worth following. */
 export const DRIVER_STOPPED_SPEED = 0.5;
+/** Somebody nowhere to be seen in the room they are in is passed over for this long (s), and this many of them are remembered. */
+export const PASS_SECONDS = 20;
+export const PASSED_SUBJECTS = 16;
 /** Where the camera stands round a person or an animal (m), aimed at the chest: behind, and over the feet. */
 export const PERSON_SHOT = { back: 3.6, height: 1.9 } as const;
 /** Where it stands round somebody who lies in the street, or gets up from it: over his torso, wherever that is. */

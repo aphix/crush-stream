@@ -34,7 +34,7 @@ function seatedShare(poses: Pick<CrowdPoses, "activity" | "activityClock">, figu
 }
 
 /** Where figure `figure`'s chest is (m): a person's over her feet, as high as she is tall, or, as she sits (blended through the clips that sit her down and get her up), over her seat's top; a cat's or dog's body. */
-function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "age" | "activity" | "activityClock" | "surfaceY">, figure: number): number {
+export function chestY(poses: Pick<CrowdPoses, "feetY" | "look" | "age" | "activity" | "activityClock" | "surfaceY">, figure: number): number {
   const share = seatedShare(poses, figure);
   return (1 - share) * (poses.feetY[figure]! + chestOver(poses, figure)) + share * (poses.surfaceY[figure]! + SEATED_CHEST_HEIGHT * sizeOf(poses, figure));
 }

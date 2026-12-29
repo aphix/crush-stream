@@ -19,6 +19,7 @@ import { fieldOff } from "../kernel/compare-arrays.test-util.ts";
 import { DeformableCar } from "../vehicle/car.ts";
 import { FLAT_GROUND } from "../world/ground.ts";
 import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
+import type { RoomsAt } from "../present/city-film-cam.ts";
 
 const SEED = 33;
 const FRAME_S = 1 / 30;
@@ -45,7 +46,7 @@ function shownResidents(crowd: CivilianCrowd): number[] {
 type Fleet = { cars: DeformableCar[]; resident: Map<number, number>; yours: Set<number>; ambulance: { car: number; state: number }; lying?: Map<number, { x: number; y: number; z: number }> };
 
 /** The Auto camera over `crowd` and `fleet`'s cars, no foot cops. */
-function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } }): OpenWorldAuto {
+function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } }, roomsAt?: RoomsAt): OpenWorldAuto {
   const world: AutoWorld = {
     crowd: () => crowd,
     cops: () => null,
@@ -60,7 +61,7 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
     isPlayerCar: (carIndex) => fleet.yours.has(carIndex),
     peerName: () => null,
   };
-  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.bodies ?? SIZES.residents }, SEED);
+  const auto = new OpenWorldAuto(world, { ...SIZES, residents: crowd?.poses.bodies ?? SIZES.residents }, SEED, roomsAt);
   auto.begin();
   return auto;
 }
@@ -96,6 +97,61 @@ describe("given the Auto camera over a crowd that is out on the fixture map", ()
     expect(out.length, "civilians out").toBeGreaterThan(3);
     expect(auto.subject?.kind, "the kind of subject").toBe(SUBJECT.civilian);
     expect(auto.subject?.id, "the subject: the one fighting").toBe(fighter);
+  });
+});
+
+describe("given the Auto camera and somebody in a closet with no room for it", () => {
+  /** The best subject of two people out, in a closet; the other in the open. */
+  function closeted() {
+    const crowd = morning();
+    const [inside, outside] = shownResidents(crowd).filter((_, at) => at < 2) as [number, number];
+    crowd.poses.shown.fill(0);
+    for (const who of [inside, outside]) crowd.poses.shown[who] = 1;
+    crowd.poses.activity[inside] = ACTIVITY.swing;
+    const { x, z } = { x: crowd.poses.x[inside]!, z: crowd.poses.z[inside]! };
+    const walls = [occluder(x + 0.6, z, 0, 0.1, 0.7, false, -1, 3), occluder(x - 0.6, z, 0, 0.1, 0.7, false, -1, 3), occluder(x, z + 0.6, 0, 0.7, 0.1, false, -1, 3), occluder(x, z - 0.6, 0, 0.7, 0.1, false, -1, 3), occluder(x, z, 0, 0.7, 0.7, false, 2.6, 3)];
+    const auto = autoOver(crowd, undefined, (atX, _y, atZ) => (Math.abs(atX - x) < 5 && Math.abs(atZ - z) < 5 ? walls : []));
+    const orbit: AutoOrbit = { held: () => false, aim() {}, orbit() {}, release() {}, lens: () => 50 };
+    const frame = (): void => {
+      auto.step(FRAME_S);
+      auto.aim(new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500), OPEN, FRAME_S, orbit);
+    };
+    crowd.poses.x[outside] = x + 40;
+    return { auto, frame, inside, outside };
+  }
+
+  // mutation: sed -i 's/^    for (let tries = 0; this.cam.blind \&\& tries < BLIND_TRIES/    for (let tries = 0; false \&\& tries < BLIND_TRIES/' src/game/engine/engine-openworld-auto.ts
+  it("when he is the best subject, then the camera is on the other in the same frame and does not come back to him for the next ten seconds", () => {
+    const { auto, frame, outside } = closeted();
+    for (let seconds = 0; seconds < 10; seconds += FRAME_S) {
+      frame();
+      expect(auto.subject?.id, `on screen at ${seconds.toFixed(1)} s`).toBe(outside);
+    }
+  });
+
+  // mutation: sed -i 's/if (this.kind === NONE || this.manual) return false;/if (this.kind === NONE) return false;/' src/game/ai/openworld-auto/auto-director.ts
+  it("when the player picked him by name, then the camera stays with him all the same", () => {
+    const { auto, frame, inside } = closeted();
+    auto.watch(inside);
+    for (let seconds = 0; seconds < 3; seconds += FRAME_S) frame();
+    expect(auto.subject?.id).toBe(inside);
+  });
+});
+
+describe("given somebody in a seat", () => {
+  // mutation: sed -i 's/^    out.aimUp = chestY(poses, index) - out.y;/    out.aimUp = 1.3;/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when the camera asks where to look, then it is at the chest of one who sits, a quarter of a metre and more under a standing one's, the head a little over it", () => {
+    const crowd = morning();
+    const she = shownResidents(crowd)[0]!;
+    const auto = autoOver(crowd);
+    const [stands, sits] = [newAutoPose(), newAutoPose()];
+    crowd.poses.activity[she] = ACTIVITY.none;
+    auto["scan"].poseOf(SUBJECT.civilian, she, stands);
+    crowd.poses.activity[she] = ACTIVITY.sit;
+    crowd.poses.surfaceY[she] = crowd.poses.feetY[she]! + 0.46;
+    auto["scan"].poseOf(SUBJECT.civilian, she, sits);
+    expect(stands.aimUp - sits.aimUp, "metres the aim is lower").toBeGreaterThan(0.25);
+    expect(sits.headUp - sits.aimUp, "metres from chest to head").toBeCloseTo(stands.headUp - stands.aimUp, 6);
   });
 });
 

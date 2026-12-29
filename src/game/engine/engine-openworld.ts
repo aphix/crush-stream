@@ -66,6 +66,7 @@ import type { SightPlayer } from "../present/openworld-sight.ts";
 import { OpenWorldLaw, type ActorPlace, type LawEnginePorts } from "./engine-openworld-law.ts";
 import { OpenWorldCulling, type OpenWorldCullPorts } from "./engine-openworld-cull.ts";
 import { type AutoOrbit, OpenWorldAuto } from "./engine-openworld-auto.ts";
+import { RoomSolids } from "../present/room-solids.ts";
 import { SHOT } from "../ai/openworld-traffic/shot-seats.ts";
 import type { SeatTable } from "../scenes/seat-table.ts";
 import { CarPeople } from "./engine-openworld-car-people.ts";
@@ -2194,6 +2195,7 @@ export class OpenWorldDirector {
 
   /** The Auto camera over this crowd: its cars (the traffic's drivers), its foot cops and the viewers' own cars left out. */
   private makeAuto(crowd: CivilianCrowd, seed: number): OpenWorldAuto {
+    const rooms = new RoomSolids(this.map!);
     const auto = new OpenWorldAuto(
       {
         crowd: () => this.crowd,
@@ -2211,6 +2213,7 @@ export class OpenWorldDirector {
       },
       { residents: crowd.poses.bodies, cops: FOOT_COP_COUNT, cars: MAX_CARS, events: EVENT_LOG_CAPACITY },
       seed,
+      (x, y, z) => rooms.at(x, y, z),
     );
     if (this.autoWanted) auto.begin();
     return auto;

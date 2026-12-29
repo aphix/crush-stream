@@ -8,7 +8,7 @@ import { layoutBarber, layoutGarage, layoutLaundry, layoutPizza } from "./interi
 import { layoutBar, layoutCoffee, layoutLofts, layoutOffice, layoutRoofLadder, layoutRowhome, layoutSchool, layoutStation, layoutStore } from "./interior-layouts.ts";
 import { layoutCards, layoutClub, layoutParlor } from "./interior-night-layouts.ts";
 import { layoutChurch, layoutShelter } from "./interior-church-layouts.ts";
-import { ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
+import { ceilingOver, FURNISHING, hasStairHall, isOwnRoom, MATTRESS_TOP, OPENING, PARTITION, PARTY_WALL, SHELL_WALL, SHOPFRONT, SIDE_DOORWAY, sideDoorAcross, SLEEPERS, STOOP_SEAT_HEIGHT, STOOP_SEAT_OUT, STOOP_SEAT_SPREAD, STREET_SKIN, streetDoorways, TURN, type Box, type Furnishing, type FurnishingKind, type InteriorPlan, type Opening, type Turn, type Wall } from "./interior-kinds.ts";
 import { cellsOf, type Cell } from "./openworld-cells.ts";
 import { seatWays, type PlanSeat, type SeatWay } from "./interior-seat-ways.ts";
 import { drawnHalf } from "./openworld-facade-solids.ts";
@@ -100,19 +100,30 @@ function planOf(place: PlanPlace): InteriorPlan {
   return planInterior(place);
 }
 
-/** Every solid of the place's interior in world metres: wall runs beside each opening, slabs with their stairwells, stair treads and the furniture that blocks. */
-export function interiorSolids(place: Place, plan: InteriorPlan = planOf(place)): InteriorSolid[] {
+const isInTheWay = (piece: Furnishing): boolean => FURNISHING[piece.kind].solid;
+
+/** Every solid of the place's interior in world metres: wall runs beside each opening, slabs with their stairwells, stair treads and the furniture that blocks (`counts`). */
+export function interiorSolids(place: Place, plan: InteriorPlan = planOf(place), counts: (piece: Furnishing) => boolean = isInTheWay): InteriorSolid[] {
   const frame = new Frame(place);
   const boxes: Box[] = [];
   for (const wall of plan.walls) boxes.push(...wallBoxes(wall, plan.floors[wall.level]!, ceilingOver(plan.floors, plan.topCeiling, wall.level)));
   for (const slab of plan.slabs) boxes.push({ ...slab.rect, y0: slab.y0, y1: slab.y1 });
   for (const flight of plan.stairs) boxes.push(...stairBoxes(flight, plan.floors[flight.level]!));
   for (const piece of plan.furnishings) {
-    if (!FURNISHING[piece.kind].solid) continue;
+    if (!counts(piece)) continue;
     const y0 = plan.floors[piece.level]! + piece.lift;
     boxes.push({ ...footprintOf(piece), y0, y1: y0 + piece.height });
   }
   return boxes.map((box) => frame.solid(box));
+}
+
+/** Bars one sees through, and what a walker passes but an eye does not see past. */
+const SEEN_THROUGH: Partial<Record<FurnishingKind, true>> = { bars: true, rail: true };
+const HIDES: Partial<Record<FurnishingKind, true>> = { plant: true, drape: true };
+
+/** Every solid of the place's interior that hides what is behind it from an eye, in world metres. */
+export function sightSolids(place: Place): InteriorSolid[] {
+  return interiorSolids(place, undefined, (piece) => (isInTheWay(piece) && !SEEN_THROUGH[piece.kind]) || HIDES[piece.kind] === true);
 }
 
 /** The walls round another's stair in a building's shop (`Draft.wallOffSideStrip`): with the outer walls on its ground floor, but thin, and only as high as the shop. */
