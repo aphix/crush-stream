@@ -7,7 +7,7 @@ import type { Building, Lots } from "./openworld-layout.ts";
 import { parkProps } from "./openworld-park.ts";
 import { PLAZA_RADIUS, STATUE_AT } from "./openworld-plaza.ts";
 import { BENCH_TOP, SEAT, streetSeats } from "./street-seats.ts";
-import { AISLE_STRIDE, PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
+import { AISLE_STRIDE, NO_SHORTCUTS, PLACE_KIND, SECTOR, type Place } from "./walk-graph.ts";
 
 /**
  * Where people are at the places with no room: the park, its court, the garden and the yards, the alleys, the graveyard and the bus stop. Each has a table of spots of its own (`Place.seats`, a top of 0 for one she stands at), what each
@@ -171,20 +171,20 @@ function graveyardSpots(graveyard: Place): Spot[] {
   }));
 }
 
-/** The bus stop's shelter, from its middle (`Place.doorX`) and its back panel's line (`Place.doorZ`): the bench's seats along it and out from the panel, those who stand past its west end, and the way round either end, by the curb at the east one. */
-const SHELTER = { bench: [-1.05, -0.35, 0.35, 1.05], benchOut: 0.33, benchTop: BENCH_TOP, beforeBench: 0.85, end: 2.55, inside: 1.6, behind: 0.5, curb: 1.35 } as const;
+/** The bus stop's shelter, from its middle (`Place.x`) and its back panel's line (`Place.z`): the bench's seats along it and out from the panel, those who stand past its west end, and the way round either end, off the curb round the post at the east one. */
+const SHELTER = { bench: [-1.05, -0.35, 0.35, 1.05], benchOut: 0.33, benchTop: BENCH_TOP, beforeBench: 0.85, end: 2.55, inside: 1.6, curb: 1.45 } as const;
 const STOP_LINE = { from: -3.1, before: 0.6, along: [0, 1.5, 2.3, 3.1, 3.9] } as const;
 
 function busStopSpots(stop: Place): Spot[] {
-  const at = (along: number, out: number): Point => [stop.doorX + along, stop.doorZ - out];
-  const eastEnd = [at(0, -SHELTER.behind), at(SHELTER.end, -SHELTER.behind), at(SHELTER.end, SHELTER.curb), at(SHELTER.inside, SHELTER.beforeBench)];
+  const at = (along: number, out: number): Point => [stop.x + along, stop.z - out];
+  const eastEnd = [[stop.x + SHELTER.end, stop.doorZ] as const, at(SHELTER.end, SHELTER.curb), at(SHELTER.inside, SHELTER.curb), at(SHELTER.inside, SHELTER.beforeBench)];
   const bench = SHELTER.bench.map((along): Spot => {
     const [x, z] = at(along, SHELTER.benchOut);
     return { x, z, yaw: NORTH, top: SHELTER.benchTop, like: OPEN_AIR.pair, way: [...eastEnd, at(along, SHELTER.beforeBench)] };
   });
   const line = STOP_LINE.along.map((along) => {
     const x = STOP_LINE.from - along;
-    return standing(...at(x, STOP_LINE.before), NORTH, 0, [at(0, -SHELTER.behind), at(x, -SHELTER.behind)]);
+    return standing(...at(x, STOP_LINE.before), NORTH, 0, [[stop.x + x, stop.doorZ]]);
   });
   return [...bench, ...line];
 }
@@ -204,7 +204,7 @@ function spotsOf(lots: Lots, place: Place): Spot[] | null {
 
 /** The ways to `spots` from the door as one tree (`Place.aisle`): what two ways share of their beginning is walked by both. */
 function waysTo(place: Place, spots: readonly Spot[]): Float32Array {
-  const nodes = [place.doorX, place.doorZ, -1, 0];
+  const nodes = [place.doorX, place.doorZ, -1, place.kind === PLACE_KIND.transit ? NO_SHORTCUTS : 0];
   const known = new Map<string, number>();
   for (const { way } of spots) {
     let from = 0;

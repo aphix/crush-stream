@@ -288,13 +288,16 @@ function layPark(layout: Layout, plan: BlockPlan, blockIndex: number): void {
   layout.places.push({ kind: PLACE_KIND.hangout, name: PLACE_NAMES.parkCourt, doorNode: -1, doorX: courtDoor![0], doorZ: courtDoor![1], yaw: 0, x: (court!.x0 + court!.x1) / 2, z: (court!.z0 + court!.z1) / 2, width: court!.x1 - court!.x0, depth: court!.z1 - court!.z0, storeys: 0, style: NO_STYLE, sector: SECTOR.recreation });
 }
 
-/** The bus stop stands on the clear path's curb edge of C1's north face, on Moore St at 10th. */
+/** Whoever comes to the bus stop's shelter comes to a point this far (m) behind its back panel. */
+const BEHIND_SHELTER = 0.5;
+
+/** The bus stop's shelter stands at the clear path's curb edge of C1's north face, on Moore St at 10th: that edge is the place's `z`. */
 function layBusStop(layout: Layout, plans: readonly BlockPlan[], geometry: Geometry): void {
   const blockIndex = plans.findIndex((plan) => isBlock(BUS_STOP, plan));
   const lot = plans[blockIndex]!.lots.find((candidate) => candidate.face === "north" && candidate.index === BUS_STOP.at)!;
-  const doorZ = lot.lineZ - geometry.sidewalkFrontage - geometry.sidewalkClear;
+  const z = lot.lineZ - geometry.sidewalkFrontage - geometry.sidewalkClear;
   layout.links.push({ place: layout.places.length, block: blockIndex, side: "north" });
-  layout.places.push({ kind: PLACE_KIND.transit, name: BUS_STOP.name, doorNode: -1, doorX: lot.x, doorZ, yaw: lot.yaw, x: lot.x, z: doorZ, width: lot.width, depth: geometry.sidewalkFurniture, storeys: 0, style: NO_STYLE, sector: SECTOR.transit });
+  layout.places.push({ kind: PLACE_KIND.transit, name: BUS_STOP.name, doorNode: -1, doorX: lot.x, doorZ: z + BEHIND_SHELTER, yaw: lot.yaw, x: lot.x, z, width: lot.width, depth: geometry.sidewalkFurniture, storeys: 0, style: NO_STYLE, sector: SECTOR.transit });
 }
 
 /**

@@ -1,4 +1,4 @@
-import { AISLE_STRIDE, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
+import { AISLE_STRIDE, NO_SHORTCUTS, SEAT_STRIDE, STAND_COLUMNS, STAND_SPOTS } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY, ACTIVITY_SECONDS } from "./civilian-activity.ts";
 import { DECISION_HZ, NO_SEAT, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE } from "./civilian-constants.ts";
 import type { CityState } from "./civilian-state.ts";
@@ -91,7 +91,7 @@ export function walkAisle(aisle: Float32Array): void {
   const acrossX = toX - AISLE_WALK[WALK.fromX]!;
   const acrossZ = toZ - AISLE_WALK[WALK.fromZ]!;
   const across = Math.sqrt(acrossX * acrossX + acrossZ * acrossZ);
-  if (across <= ACROSS) {
+  if (across <= ACROSS && aisle[AISLE_STRIDE - 1] !== NO_SHORTCUTS) {
     // Facing as she will stand there: a step or two back or aside from the counter.
     AISLE_WALK[WALK.length] = across;
     AISLE_WALK[WALK.walked] = AISLE_WALK[WALK.share]! * across;

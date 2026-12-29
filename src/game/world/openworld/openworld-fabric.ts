@@ -28,6 +28,7 @@ import {
   QUARTER_TURN,
   SHELTER_WALL,
   SLIDE_STEP,
+  STOP_CURB,
   STOP_CURB_REACH,
   STOP_KIT,
   STOP_SHELTER_REACH,
@@ -205,12 +206,19 @@ function standKit(lanes: readonly (readonly Lane[])[], lots: Lots, index: number
   if (!isBusStop && (place.storeys === 0 || place.host !== undefined)) return;
   const lane = lanes[link.block]!.find((candidate) => candidate.side.side === link.side)!;
   const door = lane.side.alongX ? place.doorX : place.doorZ;
-  for (const [slot, item] of kit.entries()) standItem(lane, item, door + item.offset, isBusStop && slot === 0 ? lane.side.length : KIT_SLIDE, lots.geometry, props);
+  for (const [slot, item] of kit.entries()) {
+    const slide = isBusStop && slot === 0 ? lane.side.length : KIT_SLIDE;
+    if (!standItem(lane, item, door + item.offset, slide, lots.geometry, props) && item.eitherSide) standItem(lane, item, door - item.offset, slide, lots.geometry, props);
+  }
 }
 
-/** The sign and the bench of each bus stop out in the streets, on the face its kerb belongs to; the one at the bus stop's own shelter has that. */
-function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: FabricProp[]): void {
+/** A bus stop out in the streets: the face its kerb belongs to, where along it the standing bus's middle is (m), and which way the bus heads along it. */
+type StreetStop = { lane: Lane; along: number; ahead: number };
+
+/** The bus stops out in the streets, all but the one at the bus stop's own shelter. */
+function streetStops(lanes: readonly (readonly Lane[])[], lots: Lots): StreetStop[] {
   const { bus, spots } = serviceKerbs();
+  const stops: StreetStop[] = [];
   for (const spot of bus) {
     const x = spots.x[spot]!;
     const z = spots.z[spot]!;
@@ -229,19 +237,21 @@ function standStops(lanes: readonly (readonly Lane[])[], lots: Lots, props: Fabr
     }
     if (nearest === null) continue;
     const heading = spots.heading[spot]!;
-    const ahead = HEADING_DX[heading]! + HEADING_DZ[heading]!;
-    for (const item of STOP_KIT) standItem(nearest, item, (nearest.side.alongX ? x : z) + ahead * item.offset, STOP_SLIDE, lots.geometry, props);
+    stops.push({ lane: nearest, along: nearest.side.alongX ? x : z, ahead: HEADING_DX[heading]! + HEADING_DZ[heading]! });
   }
+  return stops;
 }
 
-/** Bus stops first (their shelter is the widest piece), then the businesses' kits, the stops out in the streets and a hydrant per face, round lamps and street trees. */
+/** Bus stops first (their shelter is the widest piece), then the businesses' kits, the signs and benches of the stops out in the streets and a hydrant per face: round lamps and street trees, and off the curb where people get on and off the bus. */
 function frontageProps(lots: Lots, random: () => number): FabricProp[] {
   const keepsDriveway = hasGarage(lots);
   const lanes = lots.blocks.map((block) => sidesOf(block, lots.geometry).map((side) => laneOf(side, keepsDriveway)));
   const props: FabricProp[] = [];
+  const stops = streetStops(lanes, lots);
+  for (const { lane, along } of stops) lane.taken.push(along - STOP_CURB, along + STOP_CURB);
   for (const [index, place] of lots.places.entries()) if (place.kind === PLACE_KIND.transit) standKit(lanes, lots, index, props);
   for (const [index, place] of lots.places.entries()) if (place.kind !== PLACE_KIND.transit) standKit(lanes, lots, index, props);
-  standStops(lanes, lots, props);
+  for (const { lane, along, ahead } of stops) for (const item of STOP_KIT) standItem(lane, item, along + ahead * item.offset, STOP_SLIDE, lots.geometry, props);
   for (const faces of lanes) {
     for (const lane of faces) {
       const preferred = lane.side.start + lane.side.length * (HYDRANT_SHARE.min + (HYDRANT_SHARE.max - HYDRANT_SHARE.min) * random());

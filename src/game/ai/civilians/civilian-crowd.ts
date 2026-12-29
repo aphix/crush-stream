@@ -47,6 +47,7 @@ import { CrowdWalkers } from "./crowd-walkers.ts";
 import { createCrowdPoses, sizeOf, type CrowdPoses } from "./crowd-poses.ts";
 import { DogPlacing } from "./dog-spot.ts";
 import type { Stoops } from "../../world/openworld/openworld-stoops.ts";
+import { keepOffScreens } from "../../world/openworld/street-screens.ts";
 
 /** Changes the crowd's poses after its own placing: the poses, the crowd time, whether this crowd is the host's. */
 type CrowdOverlay = (poses: CrowdPoses, crowdSeconds: number, authority: boolean) => void;
@@ -374,10 +375,12 @@ export class CivilianCrowd {
     const { x, z, shown, onSpur } = this.poses;
     const { laneWalking, doorStanding, wayX, wayZ, spurLeft } = this.placing;
     const stoops = this.stoops;
+    const { screens } = this.map;
     for (let resident = 0; resident < separation.capacity; resident++) {
       if (shown[resident] === 0) continue;
       x[resident] = separation.drawX[resident]!;
       z[resident] = separation.drawZ[resident]!;
+      if (screens !== undefined && separation.fixed[resident] === 0) keepOffScreens(screens, x, z, resident, separation.brainX, separation.brainZ);
       if (stoops === null) continue;
       if (laneWalking[resident] === 1) stoops.keepOut(x, z, resident, wayX, wayZ);
       else if (doorStanding[resident] === 1) {

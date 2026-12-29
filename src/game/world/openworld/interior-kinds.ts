@@ -89,7 +89,7 @@ export const FURNISHING = {
   stool: { ...SEAT, ...size(0.4, 0.4, 0.7), seatHeight: 0.7 },
   chair: { ...SEAT, ...size(0.45, 0.45, 0.9), seatHeight: 0.46, seatAhead: 0.04 },
   deskChair: { ...SEAT, ...size(0.55, 0.55, 0.95), seatHeight: 0.5 },
-  plant: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(0.45, 0.45, 1.2) },
+  plant: { ...BARE, ...size(0.45, 0.45, 1.2) },
   lamp: { ...LIGHT, ...size(0.45, 0.45, 0.3) },
   screen: { ...LIGHT, ...size(1, 0.05, 0.6) },
   blackboard: { solid: false, seats: 0, seatHeight: 0, glow: false, ...size(3.4, 0.05, 1.2) },

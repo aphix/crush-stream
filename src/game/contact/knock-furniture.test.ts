@@ -20,6 +20,7 @@ const KNOCKABLES: readonly { prefab: PrefabId; knockSpeed: number }[] = [
   { prefab: PREFAB.bench, knockSpeed: KNOCKABLE.bench.knockSpeed },
   { prefab: PREFAB.newsBox, knockSpeed: KNOCKABLE.newsBox.knockSpeed },
   { prefab: PREFAB.bikeRack, knockSpeed: KNOCKABLE.bikeRack.knockSpeed },
+  { prefab: PREFAB.cafeSet, knockSpeed: KNOCKABLE.cafeSet.knockSpeed },
 ];
 
 /** A car at the origin launched along +z at `speed` m/s at `prefab` lying across its way, over `RUN_S` s through `propContact`: the props knocked loose, and how far the car got. */

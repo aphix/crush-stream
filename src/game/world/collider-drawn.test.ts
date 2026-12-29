@@ -69,6 +69,10 @@ const KIND_TOL: Partial<Record<PrefabId, number>> = {
   "park-bench": 0.02,
   "bike-rack": 0.3,
   pavilion: 0.06,
+  // The parasol's cone in one circle over its lower half.
+  "cafe-set": 0.15,
+  // Boxes as drawn: float noise only.
+  "bus-shelter": 0.001,
   // A fence section's one box over its two rails and three posts: the box's sides and ends stand up to a rail's gap (0.14 m) off the drawn tube.
   "hoop-fence": 0.15,
   // The street kit's posts: 8-sided shafts inside their circles, a bollard's cap narrowing 0.01 m, a hydrant's circle a hand outside its barrel, a meter's cap narrowing 0.02 m.

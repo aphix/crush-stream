@@ -1,6 +1,7 @@
 import { detAtan2, detCos, detSin } from "../../kernel/physics-core.js";
 import { PREFAB } from "../constants.ts";
 import type { Placed } from "../placements.ts";
+import { CAFE_CHAIR_OUT } from "../street-kit.ts";
 import { STOOP_SEAT_OUT } from "./interior-kinds.ts";
 import { HIPS_BACK } from "./interior-seat-ways.ts";
 import { STOOP } from "./openworld-facade-solids.ts";
@@ -14,7 +15,7 @@ export const BENCH_TOP = 0.48;
 /** A bench (m, its front along its local +x): its seat runs to 0.245, a standing body clears it at 0.45. */
 const BENCH = { hip: 0.03, walk: 0.45, along: 0.4, height: BENCH_TOP } as const;
 /** A café chair (m): its middle, the gap before the table where he stands, and the way in from either end, clear of the set's 0.55 m half depth by a body turned sideways. */
-const CHAIR = { hip: 0.62, stand: 0.47, walk: 0.9, height: 0.47 } as const;
+const CHAIR = { hip: CAFE_CHAIR_OUT, stand: 0.47, walk: 0.9, height: 0.47 } as const;
 /** The bus shelter's bench (m): its middle seat and one either side; its board runs to -0.17 of the open front. */
 const SHELTER = { hip: -0.27, walk: 0.35, along: 0.75, height: 0.475 } as const;
 /** The plaza ring (m from its middle): its stone runs to 5.75. */
@@ -69,7 +70,7 @@ export function streetSeats(placed: readonly Piece[]): number[] {
       for (const side of [-SHELTER.along, 0, SHELTER.along]) pushSeat(out, prop, -1, SHELTER.height, [SHELTER.hip, side], [SHELTER.hip + HIPS_BACK, side], [SHELTER.walk, side]);
     } else if (prop.prefab === PREFAB.cafeSet) {
       for (const side of [-1, 1]) {
-        for (const way of [-CHAIR.walk, CHAIR.walk]) pushSeat(out, prop, -1, CHAIR.height, [0, side * CHAIR.hip], [0, side * CHAIR.stand], [way, side * CHAIR.stand]);
+        for (const way of [-CHAIR.walk, CHAIR.walk]) pushSeat(out, prop, index, CHAIR.height, [0, side * CHAIR.hip], [0, side * CHAIR.stand], [way, side * CHAIR.stand]);
       }
     } else if (prop.prefab === PREFAB.plaza) {
       for (const angle of plazaSeatAngles()) {

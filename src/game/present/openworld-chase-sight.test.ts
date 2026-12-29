@@ -43,6 +43,9 @@ function chaseOf(x: number, z: number, yaw: number) {
   return { subject, eye, rigEye: eye.clone() };
 }
 
+/** (x, z) at a chest's height (m). */
+const at3 = ([x, z]: readonly [number, number]): [number, number, number] => [x, 1.3, z];
+
 describe("given the open world's course, its crossings painted on the road", () => {
   it("when the solids the cameras keep clear of are read, then no crossing's paint stands up as one", () => {
     const standing = crossings.filter((prop) => solid(sight, prop.x, prop.y + OVER_PAINT_M, prop.z, 0));
@@ -156,6 +159,35 @@ describe("given the open world's course, its crossings painted on the road", () 
       expect(behind, `${name}: shots through a wall`).toBe(0);
       expect(nearest, `${name}: metres from the nearest eye to its subject`).toBeGreaterThan(3.6);
     }
+  });
+
+  // mutation: sed -i 's/^  \[PREFAB.busShelter\]: postSpec(STREET_KIT.busShelter, MAT.GANTRY_STEEL, shelterPlan(), /  [PREFAB.busShelter]: postSpec(STREET_KIT.busShelter, MAT.GANTRY_STEEL, [], /' src/game/world/catalog.ts
+  it("when somebody stands in the bus shelter or just behind it, facing any way, then no glass, bench or roof is between them and the eye, and the shelter's own middle is open to it", () => {
+    const shelter = placed.find((prop) => prop.prefab === PREFAB.busShelter)!;
+    const pieces = sight.occ.filter((o) => (o.x - shelter.x) ** 2 + (o.z - shelter.z) ** 2 < 2.5 ** 2 && o.y1 - o.y0 < 2.45);
+    const at = (ahead: number, across: number): [number, number] => [shelter.x + ahead * detCos(shelter.yaw) + across * detSin(shelter.yaw), shelter.z - ahead * detSin(shelter.yaw) + across * detCos(shelter.yaw)];
+    const step = new THREE.Vector3();
+    let shots = 0;
+    let behind = 0;
+    for (const [x, z] of [at(0.2, 0), at(0.2, 1.2), at(0.2, -1.2), at(-1, 0), at(-1, 1.5)]) {
+      const subject = new THREE.Vector3(x, 1.3, z);
+      for (let facing = 0; facing < 16; facing++) {
+        const yaw = (facing * Math.PI) / 8 + 0.1;
+        const eye = new THREE.Vector3(x - detSin(yaw) * 3.6, 1.9, z - detCos(yaw) * 3.6);
+        new EyeClear().apply(sight, [], subject, eye, Infinity);
+        shots++;
+        for (let part = 0.02; part < 1; part += 0.005) {
+          step.lerpVectors(subject, eye, part);
+          if (!pieces.some((o) => inside(o, step.x, step.y, step.z, 0))) continue;
+          behind++;
+          break;
+        }
+      }
+    }
+    expect(pieces.length, "the shelter's pieces the cameras know").toBeGreaterThanOrEqual(5);
+    expect(solid(sight, ...at3(at(-0.5, 0)), 0), "its glass").toBe(true);
+    expect(solid(sight, ...at3(at(0.3, 0)), 0), "its middle").toBe(false);
+    expect(behind, `of ${shots} shots, through it`).toBe(0);
   });
 
   it("when a drawn building stands on the chase line, then the eye still moves off the rig's spot inside it", () => {
