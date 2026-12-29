@@ -160,7 +160,7 @@ describe("given the course's props in the tagged vertex-coloured material the ga
   });
 
   it("when a post, a bin, a cone and a prop no car moves are built for the upscaler, then the three that move read last frame's four columns over what the still one reads, and none reads more than 16 inputs", () => {
-    const stands = DRAWN.find((id) => !movable(id))!;
+    const stands = DRAWN.find((id) => !movable(id) && inPlain(id).length > 0)!;
     const still = inputsOf(inPlain(stands)[0]!);
     for (const id of [PREFAB.acornLamp, PREFAB.litterBin, PREFAB.cone]) {
       const inputs = inputsOf(inPlain(id)[0]!);
