@@ -158,7 +158,7 @@ const linear = (colour: readonly number[]): string => `vec3(${colour.map(f).join
 /** The ground's color, normal and roughness under it: all come from that one height. */
 export const SNOW_RELIEF_FRAGMENT = /* glsl */ `
     float snowShade;
-    vec4 snowLies = snowSurface(materialWorld, materialClass == ${MAT.ASPHALT} ? materialLevel / MATERIAL_SNOW[${MAT.ASPHALT}] : materialLevel, materialClass == ${MAT.ASPHALT} ? 1.0 : 0.0, snowShade);
+    vec4 snowLies = snowSurface(materialWorld, materialSnowClass == ${MAT.ASPHALT} ? materialLevel / MATERIAL_SNOW[${MAT.ASPHALT}] : materialLevel, materialSnowClass == ${MAT.ASPHALT} ? 1.0 : 0.0, snowShade);
     materialSnowK = snowLies.z;
     vec3 snowNormal = normalize(nonPerturbedNormal - (viewMatrix * vec4(snowLies.x, 0.0, snowLies.y, 0.0)).xyz);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(${linear(SNOW_LOOK.colour)}, ${linear(SNOW_SHADE.packed)}, snowLies.w), materialSnowK) * snowShade;

@@ -262,7 +262,12 @@ if (materialSnow > 0.0) {
   // The surface's own way, not its relief's: a photograph's bumps speckle the snow.
   float materialUp = smoothstep(${glslFloat(WET_UP_FROM)}, ${glslFloat(WET_UP_TO)}, dot(normalize(nonPerturbedNormal), normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
   vec3 materialWorld = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-  float materialLevel = materialSnow * materialWetShare * MATERIAL_SNOW[materialClass] * materialUp;
+#ifdef SNOW_OF_ROAD
+  int materialSnowClass = ${MAT.ASPHALT};
+#else
+  int materialSnowClass = materialClass;
+#endif
+  float materialLevel = materialSnow * materialWetShare * MATERIAL_SNOW[materialSnowClass] * materialUp;
   if (snowRelief > 0.0) {${SNOW_RELIEF_FRAGMENT}
   } else {
   float materialDrift = ${glslFloat(1 - SNOW_DRIFTS.edge)} * (${glslFloat(SNOW_DRIFTS.fineShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.fine)}) + ${glslFloat(SNOW_DRIFTS.broadShare)} * materialNoise(materialWorld * ${glslFloat(SNOW_DRIFTS.broad)}));

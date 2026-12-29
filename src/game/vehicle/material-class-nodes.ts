@@ -132,13 +132,13 @@ function frameNormal(q0: Node<"vec3">, q1: Node<"vec3">, st0: Node<"vec2">, st1:
   return tangent.mul(scale).mul(tangentNormal.x).add(bitangent.mul(scale).mul(tangentNormal.y)).add(surface.mul(tangentNormal.z));
 }
 
-/** How the source material is tagged, read off it: what three's cache key keeps apart (a normal map, the sides). Its family and wetness are read per material at draw time. */
-type Tag = { hasNormalMap: boolean; doubleSided: boolean; frontOnly: boolean };
+/** How the source material is tagged, read off it: what three's cache key keeps apart (a normal map, the sides, whether its snow is a road's). Its family and wetness are read per material at draw time. */
+type Tag = { hasNormalMap: boolean; doubleSided: boolean; frontOnly: boolean; roadSnow: boolean };
 
 function tagOf(source: THREE.Material): Tag | null {
   const id: unknown = source.userData.materialClass;
   if (typeof id !== "number" || !(source instanceof THREE.MeshStandardMaterial)) return null;
-  return { hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide, frontOnly: source.side === THREE.FrontSide };
+  return { hasNormalMap: source.normalMap !== null, doubleSided: source.side === THREE.DoubleSide, frontOnly: source.side === THREE.FrontSide, roadSnow: source.userData.roadSnow === true };
 }
 
 /** The nodes every output of one tagged material reads: its family, the detail map's texel, the colour tint and the dry roughness. */
@@ -149,10 +149,13 @@ function surfaceGraph(tag: Tag) {
   const ownFamily = int(familyOfId(int(materialProperty("userData.materialClass", "float"))));
   const family = select(vertexId.greaterThan(0), int(familyOfId(vertexId)), ownFamily);
   const wetShare = materialProperty("userData.wetShare", "float");
-  const pick = (column: Column): Node<"float"> => {
+  const pickOf = (of: Node<"int">, column: Column): Node<"float"> => {
     const at = COLUMNS.indexOf(column);
-    return k.tables.element(family.mul(SLOTS_PER_FAMILY).add(Math.floor(at / LANES.length)))[LANES[at % LANES.length]!];
+    return k.tables.element(of.mul(SLOTS_PER_FAMILY).add(Math.floor(at / LANES.length)))[LANES[at % LANES.length]!];
   };
+  const pick = (column: Column): Node<"float"> => pickOf(family, column);
+  const snowFamily = tag.roadSnow ? int(MAT.ASPHALT) : family;
+  const snowShare = pickOf(snowFamily, "snowOf");
   // One varying, not the position and the instance matrix's four columns: the interstage limit is 16 locations.
   const point = varying(positionGeometry.mul(objectScale));
   const objectAxis = abs(normalGeometry);
@@ -167,7 +170,7 @@ function surfaceGraph(tag: Tag) {
   const tintBlend = tag.hasNormalMap ? blend.mul(SURFACE_CONSTANTS.photographTintShare) : blend;
   const tint = mix(float(1), detail.b.mul(2), min(pick("luma").mul(k.strength), 1).mul(detailOn)).mul(mix(float(1), pick("tint"), tintBlend));
   const dryRoughness = (base: Node<"float">) => clamp(base.mul(mix(float(1), pick("smooth"), blend)).add(float(0.5).sub(detail.b).mul(2).mul(pick("rough")).mul(detailOn).mul(k.strength)), MIN_ROUGHNESS, 1);
-  return { k, family, ownFamily, wetShare, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
+  return { k, family, ownFamily, snowFamily, snowShare, wetShare, pick, point, detail, detailDx, detailDy, tint, dryRoughness };
 }
 
 type SurfaceGraph = ReturnType<typeof surfaceGraph>;
@@ -194,8 +197,8 @@ function wetness(graph: SurfaceGraph): Node<"float"> {
 }
 
 /** How deep the snow on this fragment is (0 to 1), by the surface's own normal: a photograph's bumps speckle it. */
-function snowDepth({ k, pick, wetShare }: SurfaceGraph, normal: Node<"vec3">): Node<"float"> {
-  return k.snow.mul(wetShare).mul(pick("snowOf")).mul(facesSky(normal));
+function snowDepth({ k, snowShare, wetShare }: SurfaceGraph, normal: Node<"vec3">): Node<"float"> {
+  return k.snow.mul(wetShare).mul(snowShare).mul(facesSky(normal));
 }
 
 /** How much of this fragment is snow, once `layIceAndSnow` has worked it out. */
@@ -206,11 +209,11 @@ export const SNOW_TRACKS = new WeakMap<NodeMaterial, SnowTracks>();
 
 /** `snowSurface` of one material: made at the first ask, which may be the normal's or the colour's. */
 function reliefOf(graph: SurfaceGraph, tag: Tag, tracks: SnowTracks | undefined): Node<"vec4"> {
-  const { k, family, pick } = graph;
-  const onRoad = family.equal(MAT.ASPHALT);
+  const { k, snowFamily, snowShare } = graph;
+  const onRoad = snowFamily.equal(MAT.ASPHALT);
   const depth = snowDepth(graph, plainNormal(tag));
   const world = cameraWorldMatrix.mul(vec4(positionView, 1)).xyz.toVar();
-  return snowSurface(world, depth.div(select(onRoad, pick("snowOf"), float(1))), onRoad, k.snow, k.snowRelief, tracks).toVar();
+  return snowSurface(world, depth.div(select(onRoad, snowShare, float(1))), onRoad, k.snow, k.snowRelief, tracks).toVar();
 }
 
 /** The ice's pale tint, then the snow, over the colour every patch has settled on; thin snow lies in drifts. Nothing of the snow runs while none lies. */

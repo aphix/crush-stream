@@ -5,6 +5,7 @@ import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { NodePatch, patchMaterial } from "../vehicle/material-seam.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
 import { tagMaterial } from "../vehicle/material-class.ts";
+import { applyRoadSnow } from "./engine-marks.ts";
 import type { PrefabId } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import type { Placed } from "../world/placements.ts";
@@ -221,7 +222,9 @@ function makeMaterial(family: AssetFamily, full: boolean, onGround: boolean): TH
   live.add(material);
   material.addEventListener("dispose", () => live.delete(material));
   tagMaterial(material, SPRITE_CLASS);
-  return onGround ? groundMaterial(material, GROUND_LEVEL.decal) : material;
+  if (!onGround) return material;
+  applyRoadSnow(material);
+  return groundMaterial(material, GROUND_LEVEL.decal);
 }
 
 // Tiles: a patch of ground drawn from the family's tile arrays, the tile repeating by its size in metres.
@@ -310,6 +313,7 @@ function makeTileMaterial(family: AssetFamily, full: boolean): THREE.MeshStandar
     material.normalScale.set(scale, scale);
   });
   material.addEventListener("dispose", stop);
+  applyRoadSnow(material);
   return groundMaterial(material, GROUND_LEVEL.decal);
 }
 

@@ -88,6 +88,19 @@ export function applySnowTracks(material: THREE.MeshStandardMaterial): void {
   });
 }
 
+/** What lies flat on the ground in a material of its own (a crossing's stripes, a lane's line, a manhole cover): the snow on it is the road's under it, tracks and all, whatever its class holds. */
+export function applyRoadSnow(material: THREE.MeshStandardMaterial): void {
+  material.userData.roadSnow = true;
+  patchMaterial(material, {
+    glsl: (shader) => {
+      readSnowTracks(shader);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\n#define SNOW_OF_ROAD");
+    },
+    key: (previous) => `${previous()}|road snow`,
+    node: SNOW_TRACKS_NODE_PATCH,
+  });
+}
+
 /** Patch a ground / road MeshStandardMaterial to darken by the mark map, sampled at its world xz. */
 export function applyMarkMap(material: THREE.MeshStandardMaterial): void {
   patchMaterial(material, {

@@ -9,7 +9,7 @@ import { SURFACE_CONSTANTS, tagMaterial } from "../vehicle/material-class.ts";
 import { applyNodePatches } from "../vehicle/material-seam.ts";
 import { GROUND_LEVEL } from "../scenes/constants.ts";
 import { groundMaterial } from "../scenes/ground-stack.ts";
-import { applySnowTracks } from "./engine-marks.ts";
+import { applyRoadSnow, applySnowTracks } from "./engine-marks.ts";
 import { BRICK, dressPaving, layBrick } from "./ground-relief.ts";
 import { provideNodePatches } from "./node-patches.ts";
 import { LeafMaterial, leafDepth, NatureMaterial } from "./nature-look.ts";
@@ -222,6 +222,24 @@ describe("given the terrain, ground-layer, paving, water and spark materials on 
     expect(branch[1]!.match(/textureSample\(/g)?.length, "reads of the map inside it").toBe(1);
     expect(fragment.slice(0, branch.index).includes("v_positionWorld.xz * object"), "reads of it before").toBe(false);
     expect(branchedImplicitReads(fragment), "reads in a branch the frame does not decide").toEqual([]);
+  });
+
+  // mutation: replace `tag.roadSnow ? int(MAT.ASPHALT) : family` by `family` in src/game/vehicle/material-class-nodes.ts
+  it("when paint lies on a trodden road, then its graph reads the tracks and takes the road's family for its snow, which a slab's does not", () => {
+    const renderer = shaderRenderer(element());
+    installNodePatches(renderer.library);
+    const built = (snowOf: (material: THREE.MeshStandardMaterial) => void): string => {
+      const paint = tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), MAT.PLASTIC);
+      snowOf(paint);
+      const node = renderer.library.fromMaterial(paint);
+      must(node instanceof NodeMaterial, "a node material");
+      return buildShader(renderer, new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 4), paint), node, litScene(renderer)).fragment;
+    };
+    const paint = built(applyRoadSnow);
+    const slab = built(applySnowTracks);
+    expect(paint, "unlike a slab's").not.toBe(slab);
+    expect(paint.match(/textureSampleGrad\(/g)?.length, "reads of the tracks").toBe(slab.match(/textureSampleGrad\(/g)?.length);
+    expect(branchedImplicitReads(paint), "reads in a branch the frame does not decide").toEqual([]);
   });
 
   // mutation: sed -i 's/  return groundX.mul(right).add(groundY.mul(down)).mul(seen).div(turns.add(float(1).sub(seen)));/  return select(seen.greaterThan(0), groundX.mul(right).add(groundY.mul(down)).div(turns), vec2(0));/' src/game/present/snow-lamp-nodes.ts

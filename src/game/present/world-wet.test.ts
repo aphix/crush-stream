@@ -8,6 +8,8 @@ import { cellMaterial } from "./track-mesh.ts";
 import { applyMarkMap } from "./engine-marks.ts";
 import { WorldStage } from "./engine-world.ts";
 import { makePrefabMaterials, raceTextures } from "./prefabs.ts";
+import { assetParts } from "./scenery-assets-art.ts";
+import { PREFAB } from "../world/constants.ts";
 import { GarageArt } from "./garage-art.ts";
 import { ShowcaseArt } from "./showcase-art.ts";
 import { must } from "../kernel/must.test-util.ts";
@@ -151,17 +153,20 @@ describe("given a world surface shaded by its material kind (asphalt, soil, wood
 
 describe("given a world surface shaded by its material kind when snow lies", () => {
   /** The snow a surface of `materialClass` holds (0 to 1) under `snow`, its own normal's up component `up`, where the drifts lie by `noise`: by the shader's own text. */
-  function whiteness(materialClass: MaterialId, snow: number, up: number, noise: number): number {
-    const shader = compile(tagMaterial(new THREE.MeshStandardMaterial(), materialClass));
+  const whiteness = (materialClass: MaterialId, snow: number, up: number, noise: number): number => whitenessOf(tagMaterial(new THREE.MeshStandardMaterial(), materialClass), snow, up, noise);
+
+  function whitenessOf(material: THREE.MeshStandardMaterial, snow: number, up: number, noise: number): number {
+    const shader = compile(material);
     expect(shader.uniforms.materialSnow, "the shared uniform object").toBe(MATERIAL_SNOW);
     const { fragmentShader } = shader;
     must(fragmentShader.includes("if (materialSnow > 0.0) {"), "the branch a clear frame does not take");
     must(fragmentShader.includes("dot(normalize(nonPerturbedNormal)"), "the surface's own normal, not its relief's");
-    must(fragmentShader.includes("float materialLevel = materialSnow * materialWetShare * MATERIAL_SNOW[materialClass] * materialUp;"), "how deep it lies");
+    must(fragmentShader.includes("float materialLevel = materialSnow * materialWetShare * MATERIAL_SNOW[materialSnowClass] * materialUp;"), "how deep it lies");
     const edge = /materialSnowK = smoothstep\(materialDrift, materialDrift \+ ([\d.]+), materialLevel\);/.exec(fragmentShader);
     must(edge, "the drifts' edge");
     const { from, to } = upLine(fragmentShader);
-    const held = tableOf(fragmentShader, "MATERIAL_SNOW")[MATERIALS[materialClass][1]]! * Number(shader.uniforms.materialWetShare?.value);
+    const snowClass = fragmentShader.includes("#define SNOW_OF_ROAD") ? MAT.ROAD_ASPHALT : (material.userData.materialClass as MaterialId);
+    const held = tableOf(fragmentShader, "MATERIAL_SNOW")[MATERIALS[snowClass][1]]! * Number(shader.uniforms.materialWetShare?.value);
     const drift = (1 - Number(edge[1])) * noise;
     return step(drift, drift + Number(edge[1]), snow * held * step(from, to, up));
   }
@@ -192,6 +197,15 @@ describe("given a world surface shaded by its material kind when snow lies", () 
     expect(asks(road), "the street").toBe(true);
     expect(asks(slab), "the slabs").toBe(true);
     expect(asks(tagMaterial(new THREE.MeshStandardMaterial(), MAT.BUILDING_ROOF)), "a roof").toBe(false);
+  });
+
+  // mutation: remove `  applyRoadSnow(material);` from makeMaterial in src/game/present/scenery-assets-art.ts
+  it("when it lies on a crossing, then its stripes hold what the road under them holds, drift by drift, and are trodden with it", () => {
+    stubBrowser();
+    const [stripes] = assetParts(PREFAB.assetDecal, "ground", makePrefabMaterials(raceTextures(), true));
+    must(stripes?.material instanceof THREE.MeshStandardMaterial, "the stripes' material");
+    for (const snow of [0.3, 0.6, 1]) for (let noise = 0; noise <= 1; noise += 0.1) expect(whitenessOf(stripes.material, snow, 1, noise), `snow ${snow}, noise ${noise.toFixed(1)}`).toBe(whiteness(MAT.ROAD_ASPHALT, snow, 1, noise));
+    expect(compile(stripes.material).fragmentShader, "asks what is pressed into it").toContain("#define SNOW_TRACKS");
   });
 
   it("when half of it has melted, then a sidewalk is white in the drifts and bare between them; when none lies, then nothing is white", () => {

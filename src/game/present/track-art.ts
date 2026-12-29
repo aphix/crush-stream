@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { detAtan2 } from "../kernel/physics-core.js";
 import { PROXY_MIN_INSTANCES, ShadowProxy } from "./shadow-proxy.ts";
-import { applyMarkMap } from "./engine-marks.ts";
+import { applyMarkMap, applyRoadSnow } from "./engine-marks.ts";
 import type { WorldStage } from "./engine-world.ts";
 import { GROUND_PAINT_PREFABS, PARKED_PREFABS, PREFABS, SURFACE_IDS, SURFACES, type PrefabId, type SurfaceId } from "../world/catalog.ts";
 import type { Placed } from "../world/placements.ts";
@@ -155,6 +155,7 @@ export class TrackArt {
         let mat = sharedMarkMat.get(layer.level);
         if (!mat) {
           mat = groundMaterial(tagMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }), MAT.PLASTIC), layer.level);
+          applyRoadSnow(mat);
           sharedMarkMat.set(layer.level, mat);
         }
         if (!layer.m.empty) this.add(groundMesh(layer.m.geometry(layer.smooth), mat, layer.level), { kind: layer.kind }, false);
