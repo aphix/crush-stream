@@ -208,7 +208,7 @@ describe("given two neighbours talking at a door, the player down the street and
     expect(raisedBy(crowd, fightsSeenFrom(doorX, doorZ, 30)), "whom the next two seconds set on each other").toHaveLength(0);
   });
 
-  // mutation: sed -i 's/^      if (angry <= bestAngry) continue;/      if (best >= 0) continue;/' src/game/ai/civilians/street-fights.ts
+  // mutation: sed -i 's/^      if (temper <= worst) continue;/      if (best >= 0) continue;/' src/game/ai/civilians/street-fights.ts
   it("when two calm neighbours stand at one door and an angry one at the next, then the angry one's pair fights", () => {
     // The second door is 60 m west of the first: he stands between them.
     const { pairs, raised } = neighbours([{ place: FIRST_DOOR }, { place: SECOND_DOOR, moodEvent: EVENT_CODE.stoopWrecked }], -30);

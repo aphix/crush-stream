@@ -251,7 +251,7 @@ describe("given three of a household, one with a car", () => {
     expect([intAt(state, other, RESIDENT_INT.carOwner), intAt(state, other, RESIDENT_INT.driveFirst)].join("/"), "car owner and node they get in at for the second").toBe([NO_PLACE, NO_INDEX].join("/"));
   });
 
-  // mutation: sed -i 's/^  return tick >= ints\[base + RESIDENT_INT.driveLeaveTick\]! \&\& /  return /' src/game/ai/civilians/society-aboard.ts
+  // mutation: sed -i 's/return tick >= satTick(state, resident) \&\& /return /' src/game/ai/civilians/society-aboard.ts
   it("when one with no car drives the household's, then she sits at its wheel from the tick it leaves until it is parked, and its owner never does", () => {
     const { cast, owner, driver } = household();
     const { state } = cast;

@@ -97,7 +97,7 @@ function walkCrosses({ aisle, stair }: Place, solids: readonly { x0: number; x1:
 }
 
 describe("given the aisle of every shop, coffee shop, bar and office of the neighbourhood with a serving counter", () => {
-  // mutation: sed -i 's/^  if (across <= ACROSS) {/  if (across < 0) {/' src/game/ai/civilians/society-aisle.ts
+  // mutation: sed -i 's/^  if (across <= ACROSS \&\& .*{$/  if (across < 0) {/' src/game/ai/civilians/society-aisle.ts
   it("when a buying lane and a standing spot or seat 1.7 m or less from it are walked between, then she goes straight across, and nothing stands in the way", () => {
     const found: string[] = [];
     let pairs = 0;

@@ -18,7 +18,7 @@ const MAX_DARK_CM2 = { quarterL: 110, archRL: 180 };
 const MIN_DARK_CM2 = 20;
 
 describe("given a white sedan with one side panel barely loose", () => {
-  // mutation: sed -i 's/ - vPrimerTone.y \* (1.0 - smoothstep(${WHOLLY_DARK}, vPrimerTone.x))//' src/game/vehicle/car-materials.ts
+  // mutation: sed -i 's/ - vPrimerTone\.y \* (1\.0 - smoothstep(${WHOLLY_DARK\.join(", ")}, vPrimerTone\.x))//' src/game/vehicle/car-materials.ts
   it("when its flank is drawn, then the dark under-panel shows in the opened shut line alone, not over the skin beside the panel", async () => {
     const game = await openGame();
     const port = new ViewPort(game, SIZE, SIZE);

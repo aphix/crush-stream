@@ -98,7 +98,7 @@ describe("given two cities living four days", () => {
     expect(shared.filter((trip) => trip.some(({ home }) => home !== trip[0]!.home)).length, "trips of two households").toBeGreaterThan(0);
   });
 
-  // mutation: sed -i 's/ ageOf(state, resident, dayOf(tick, state.startHour)) >= ADULT_AGE \&\& drunkOf(state, resident, tick) < SOBER_ENOUGH;/ true;/' src/game/ai/civilians/society-cars.ts
+  // mutation: sed -i 's/ ageOf(state, resident, dayOf(tick, state\.startHour)) >= ADULT_AGE \&\& drunkOf(state, resident, tick) < SOBER_ENOUGH/ true/' src/game/ai/civilians/society-cars.ts
   it("when each trip's people are read, then one grown-up sober drives, each of the rest has a seat of her own in that car, and no child under ten sits in front", () => {
     for (const trip of trips) {
       const seats = trip.map(({ seat }) => seat);

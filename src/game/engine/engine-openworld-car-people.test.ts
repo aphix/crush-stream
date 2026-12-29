@@ -427,7 +427,7 @@ describe("given a host's city and a guest's, and one who joins later", () => {
     }
   });
 
-  // mutation: sed -i 's/ \&\& isUnseenInside(crowd.state, resident, crowd.poses.shown, tickAt(crowd.crowdSeconds)) ? resident : NOBODY;/ ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
+  // mutation: sed -i 's/ (isUnseenInside(crowd\.state, resident, .*this\.isOnTow(resident)) ? resident : NOBODY;/ true ? resident : NOBODY;/' src/game/engine/engine-openworld-car-people.ts
   it("when one who drives about town is put out on the host, then the wheel is nobody's on both machines at once, and she is on the street on both", () => {
     for (let car = 0; car < ABOUT; car++) parked.add(FIRST_POOL + car);
     let seconds = host.crowd.crowdSeconds;

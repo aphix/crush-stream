@@ -127,7 +127,7 @@ describe("given the open world on a pinned seed that has run for different lengt
     }
   });
 
-  // mutation: sed -i 's/!sight.near(x, z, KERB_KEEP) \&\& sight.unseenFor(sightId, this.seconds)/!sight.near(x, z, KERB_KEEP) \&\& sight.unseenFor(sightId, sight.now)/; s/sight.observe(sightId, x, z, SIGHT_RADIUS, this.seconds)/sight.observe(sightId, x, z, SIGHT_RADIUS)/' src/game/ai/openworld-traffic/kerb-cars.ts
+  // mutation: sed -i 's/sight\.unseenFor(sightId, this\.seconds)/sight.unseenFor(sightId)/; s/SIGHT_RADIUS, this\.seconds, ports\.hasGuest())/SIGHT_RADIUS, undefined, ports.hasGuest())/' src/game/ai/openworld-traffic/kerb-cars.ts
   it("when he is set down far up the road on a machine that keeps up and on one that gives up three quarters of its sim time, then at the same city second the same cars stand in the same places, those he left put away", () => {
     const home = engine["race"]["lobbySlot"](0);
     const two = 2 / QUIET_HZ;

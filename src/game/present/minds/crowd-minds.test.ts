@@ -141,7 +141,7 @@ describe("given the log of what Needle was asked", () => {
     expect(crowd.thoughtNow(resident)!.by, "whose thought").toBe("needle");
   });
 
-  // mutation: sed -i 's/^    this.settle(null, VERDICT.late);/    this.verdicts[VERDICT.late]!++;/' src/game/present/minds/crowd-minds.ts
+  // mutation: sed -i 's/^    else this\.settle(null, VERDICT\.late);/    else this.verdicts[VERDICT.late]!++;/' src/game/present/minds/crowd-minds.ts
   it("when Needle runs out of time, then the log says so with no words of its own, her thought is the rules', and the status says why it rests", () => {
     const { crowd, resident } = asked();
     for (let frame = 0; frame < 16 * FRAME_HZ; frame++) crowd.frame(FRAME);
