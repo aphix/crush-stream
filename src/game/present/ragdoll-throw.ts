@@ -74,8 +74,10 @@ function turnToElevation(velocity: THREE.Vector3, elevation: number): void {
 
 /** The throwing layer: launching drivers, figures and passengers, the walker, knocked props, which world a run uses, and the mirror of the worker's answer. `RagdollSystem` adds the frame and camera on top. */
 export abstract class RagdollThrower extends RagdollStepper {
-  /** The props the run has knocked in the worker's world, each with the pose it was drawn in last (foot, turn; NaN before the first): what `takeOver` lays out here. */
-  protected readonly away = new Map<number, Float32Array>();
+  /** The props the run has knocked in the worker's world, each with the pose it was drawn in last (foot, turn; NaN before the first; null once taken away): what `takeOver` lays out here. */
+  protected readonly away = new Map<number, Float32Array | null>();
+  /** Per prop that stood again or was taken away in the worker's world, the last frame posted before that (`RagdollRemote.settle`). */
+  private readonly settledAt = new Map<number, number>();
   /** The ball a camera's sweep moves (`sightClear`), made at the first sweep and again for another radius. */
   private sightBall: Shape | null = null;
   private sightRadius = 0;
@@ -480,6 +482,30 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.props.knock(i, car, vx, vy, vz, at, leanX, leanZ);
   }
 
+  /** Prop or post `i` stands on its spot again (`RaceField.mend`), drawn swinging up there (`swing`) or at once. */
+  mendProp(i: number, swing: boolean): void {
+    this.tumble?.standUp?.(i, swing);
+    if (this.mode === "remote") {
+      this.away.delete(i);
+      this.settledAt.set(i, this.remote!.settle("mend", i));
+    } else this.props.mend(i);
+  }
+
+  /** Prop or post `i`, off its spot, is taken away: drawn no more and in nobody's reach until it stands again. */
+  takePropAway(i: number): void {
+    this.pick();
+    this.tumble?.hide?.(i);
+    if (this.mode === "remote") {
+      this.away.set(i, null);
+      this.settledAt.set(i, this.remote!.settle("takeAway", i));
+    } else this.dropProp(i);
+  }
+
+  private dropProp(i: number): void {
+    if (this.props.isPost(i)) this.breakPost(i);
+    this.props.takeAway(i);
+  }
+
   /**
    * Knockable prop `i` of the scene thrown by a hand from `at` at `v` m/s (the showcase's number keys): it flies as a knocked one,
    * meeting dummies and cars' parts the same way. This thread's world only, as a scene's solids are. False while it cannot fly yet.
@@ -530,6 +556,11 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.reset();
     for (const [i, x, z] of leans) this.tumble?.lean?.(i, x, z, true);
     for (const [i, pose] of away) {
+      if (pose === null) {
+        this.tumble?.hide?.(i);
+        this.dropProp(i);
+        continue;
+      }
       if (this.props.isPost(i)) this.breakPost(i);
       if (Number.isNaN(pose[0]!)) {
         this.props.knock(i, -1, 0, 0, 0);
@@ -728,6 +759,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     this.ropeReport.floats.set(r.ropes);
     if (r.thuds !== null) for (let k = 0; k < r.thuds.length; k += BODY_HIT_FLOATS) this.logBodyHit(r.thuds[k]!, r.thuds[k + 1]!, r.thuds[k + 2]!, r.thuds[k + 3]!, r.thuds[k + 4]!);
     for (let k = 0; k < r.props.length; k += PROP_FLOATS) {
+      if (r.seq <= (this.settledAt.get(r.props[k]!) ?? -1)) continue;
       this.tumble?.place(r.props[k]!, _p.fromArray(r.props, k + 1), _q.fromArray(r.props, k + 4));
       this.away.get(r.props[k]!)?.set(r.props.subarray(k + 1, k + PROP_FLOATS));
     }

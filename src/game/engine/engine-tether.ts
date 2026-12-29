@@ -297,6 +297,17 @@ export class TetherDirector {
     return this.host.offered();
   }
 
+  /** Whether placed prop `index` is an end of a cable, or the first end somebody holds. */
+  ties(index: number): boolean {
+    const { tethers } = this.host;
+    const code = thingCode(THING.prop, index);
+    for (let slot = 0; slot < MAX_TETHERS; slot++) {
+      if (!tethers.isAlive(slot)) continue;
+      for (let end = 0; end < 2; end++) if (tethers.endCar(slot, end) === RAPIER && tethers.thing(slot, end) === code) return true;
+    }
+    return this.holds.some((hold) => hold.held && hold.car === RAPIER && hold.thing === code);
+  }
+
   /** The post at (x, z), `top` its head's height (m, world), broke: every cable and held first end hooked to it as a fixed point is let go, not left hanging in the air. */
   postBroke(x: number, z: number, top: number): void {
     const { tethers } = this.host;

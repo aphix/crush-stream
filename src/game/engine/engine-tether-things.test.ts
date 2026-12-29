@@ -3,7 +3,7 @@ import type { LookRay, Meeting } from "../ai/civilians/civilian-look.ts";
 import * as THREE from "three";
 import { FRAME_HZ, MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot3 } from "../kernel/physics-core.js";
-import { RAPIER, TetherSet, WORLD } from "../contact/tether.ts";
+import { RAPIER, TetherSet, THING, thingCode, WORLD } from "../contact/tether.ts";
 import { ANIMAL_MESH_NAMES } from "../present/animal-figure.ts";
 import { CIVILIAN_FIGURES_NAME } from "../present/civilian-figure.ts";
 import { BOXES_MESH_NAME } from "../present/minigame-art.ts";
@@ -422,5 +422,19 @@ describe("given a cable tied to a lamp post as a fixed point, another tied to a 
     const { director, tethers, onPost, onWall, hold } = tied();
     director.postBroke(POST.x + 5, POST.z, POST.top);
     expect([tethers.isAlive(onPost), hold.held, tethers.isAlive(onWall)], "the post's cable, the held end, the wall's cable").toEqual([true, true, true]);
+  });
+
+  // mutation: sed -i 's/^    return this.holds.some((hold) => hold.held \&\& hold.car === RAPIER \&\& hold.thing === code);/    return false;/' src/game/engine/engine-tether.ts
+  // mutation: sed -i 's/ \&\& tethers.thing(slot, end) === code) return true;/) return false;/' src/game/engine/engine-tether.ts
+  it("when a bench is on one cable, another is the first end somebody holds and a body has the second's number, then both benches are tied and no other", () => {
+    const { director, tethers } = rig(new THREE.Scene());
+    const [CABLE, HELD, FREE] = [3, 5, 7];
+    const slot = tethers.open(0);
+    tethers.setEnd(slot, 0, WORLD, 0, 1, 0);
+    tethers.setEnd(slot, 1, RAPIER, 0, 0, 0, thingCode(THING.prop, CABLE));
+    tethers.fit(slot, []);
+    Object.assign(director["holds"][1]!, { held: true, car: RAPIER, thing: thingCode(THING.prop, HELD) });
+    Object.assign(director["holds"][0]!, { held: true, car: RAPIER, thing: thingCode(THING.doll, FREE) });
+    expect([CABLE, HELD, FREE].map((index) => director.ties(index)), "tied: on the cable, held, neither").toEqual([true, true, false]);
   });
 });

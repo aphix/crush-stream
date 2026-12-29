@@ -270,7 +270,7 @@ export class CrashEngine extends EngineGarage {
       this.emitHud();
     },
     resetLobbyCar: (i) => this.resetPeer(i),
-    resetLobbyScene: () => (this.showOpenWorld ? this.resetRoomCars() : this.randomizeAndReset()),
+    resetLobbyScene: () => (this.showOpenWorld ? this.resetRoom() : this.randomizeAndReset()),
     exitRace: (roomLeft = false) => {
       if (!this.race.active) return;
       if (roomLeft && this.showOpenWorld) {
@@ -1412,6 +1412,10 @@ export class CrashEngine extends EngineGarage {
         const post = this.race.postAt(index);
         if (post !== null) this.tether.postBroke(post.x, post.z, post.top);
       },
+      mendProp: (index, swing) => this.ragdolls.mendProp(index, swing),
+      takePropAway: (index) => this.ragdolls.takePropAway(index),
+      someoneAt: (isThere) => this.ragdolls.someoneAt(isThere) || [...this.netSeats.keys()].some((actor) => this.openWorld.playerPlace(actor, _actorSpot) && isThere(_actorSpot.x, _actorSpot.y, _actorSpot.z, false)),
+      hooked: (index) => this.tether.ties(index),
       buildArt: (track, placed, drawn, arm) => {
         this.queueWarm();
         const art = new TrackArt(track, placed, this.stage, thinScenery(drawn, sceneryShare(track.id, this.cine.tier, this.deviceClass === "desktop"), this.drawsFar(track.id)), reliefForTier(this.cine.tier, this.cine.marks.phone), this.deviceClass !== "desktop");
@@ -1874,10 +1878,11 @@ export class CrashEngine extends EngineGarage {
     if (!(byCar || afoot) || !this.race.placeNear(car, x, z, byCar ? body.yaw : _actorSpot.heading)) this.race.resetLobbyCar(car);
   }
 
-  /** The room's Reset scene in the open world: the host's car and every driving guest's fresh near where each is; the city, its clock and its seed run on. */
-  private resetRoomCars(): void {
+  /** The room's Reset scene in the open world: the host's car and every driving guest's fresh near where each is, and every prop whose spot is clear then stands again; the city, its clock and its seed run on, and nobody is taken out of what he does. */
+  private resetRoom(): void {
     this.playerReset();
     for (const actor of this.netSeats.keys()) if (this.desk.table.seatOf(actor) === SEAT_DRIVER) this.resetPeer(actor);
+    this.race.mendAll();
   }
 
   /** This player leaves his open-world room and stays in the city: the open world is a solo scene again, the other players' cars gone with them. */

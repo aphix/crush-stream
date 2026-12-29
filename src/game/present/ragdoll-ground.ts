@@ -286,9 +286,12 @@ export class GroundTiles {
 
   /** The pieces of post `index` are out of the world, and what leant on them is woken. */
   breakPost(index: number): void {
-    for (let at = 0; at < this.standing.length; at++) {
-      if (this.solids![at]!.post === index) removeColliders(this.world!, this.standing[at]!);
-    }
+    this.putPieces(index, false);
+  }
+
+  /** Broken post `index` is whole again: its pieces are in the world where a tile that has them is. */
+  mendPost(index: number): void {
+    if (this.broken.delete(index)) this.putPieces(index, true);
   }
 
   /** The pieces of prop `index` are in the world where a tile that has them is, or out of it; what leant on them is woken. */
@@ -296,6 +299,10 @@ export class GroundTiles {
     if (this.absent.has(index) !== stands) return;
     if (stands) this.absent.delete(index);
     else this.absent.add(index);
+    this.putPieces(index, stands);
+  }
+
+  private putPieces(index: number, stands: boolean): void {
     for (let at = 0; at < this.standing.length; at++) {
       if (this.solids![at]!.post !== index) continue;
       if (!stands) removeColliders(this.world!, this.standing[at]!);

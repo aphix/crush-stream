@@ -27,6 +27,9 @@ const SWAY_DAMPING = 0.6;
 const SWAY_STILL = 0.002;
 /** The longest step (s) the spring is taken in. */
 const SWAY_STEP = 1 / (2 * FRAME_HZ);
+/** One that stands again swings up from this far over (rad) at this rate (rad/s): slow enough to be seen, about 1.5 s until it is still. */
+const RISE_FROM = 1.4;
+const RISE_RATE = 8;
 /** A broken lamp's head: its glass dark (sRGB hex). */
 const DEAD_GLASS = 0x1f2226;
 
@@ -34,8 +37,8 @@ const FLOWN = 1;
 const HIDDEN = 2;
 const LEANT = 3;
 
-/** One leaning post as drawn: where its lean (rad, a plan vector the way its head went) is, how fast it goes, and where the sim has it. */
-type Sway = { x: number; z: number; vx: number; vz: number; toX: number; toZ: number; still: boolean };
+/** One leaning post, or a prop that swings up, as drawn: where its lean (rad, a plan vector the way its head went) is, how fast it goes, where it goes to, and its spring's rate (rad/s). */
+type Sway = { x: number; z: number; vx: number; vz: number; toX: number; toZ: number; rate: number; still: boolean };
 
 /** Told of a placement drawn off its rest: `by` the world transform from where it stood to where it is drawn, `broken` off its foot (null: it stands again). */
 type Follower = (index: number, by: THREE.Matrix4 | null, broken: boolean) => void;
@@ -182,9 +185,10 @@ export class PropTumble {
   lean(index: number, x: number, z: number, settled = false): void {
     if (this.moved[index] === FLOWN) return;
     let sway = this.sways.get(index);
-    if (sway === undefined) this.sways.set(index, (sway = { x: 0, z: 0, vx: 0, vz: 0, toX: 0, toZ: 0, still: true }));
+    if (sway === undefined) this.sways.set(index, (sway = { x: 0, z: 0, vx: 0, vz: 0, toX: 0, toZ: 0, rate: SWAY_RATE, still: true }));
     sway.toX = x;
     sway.toZ = z;
+    sway.rate = SWAY_RATE;
     if (settled) {
       sway.x = x;
       sway.z = z;
@@ -194,6 +198,21 @@ export class PropTumble {
     if (sway.still) this.swaying++;
     sway.still = false;
     this.moved[index] = LEANT;
+  }
+
+  /** Placement `index`, off its spot, leaning or hidden, stands there again: at once, or (`swing`) swinging up over the next frames (`frame`) out of its lean, or from lying at its foot. */
+  standUp(index: number, swing: boolean): void {
+    if (this.moved[index] === 0) return;
+    const { yaw } = this.placed[index]!;
+    const leant = this.sways.get(index);
+    this.putBack(index);
+    if (!swing) return;
+    this.lean(index, leant?.x ?? RISE_FROM * Math.sin(yaw), leant?.z ?? RISE_FROM * Math.cos(yaw), true);
+    const sway = this.sways.get(index)!;
+    sway.toX = 0;
+    sway.toZ = 0;
+    sway.rate = RISE_RATE;
+    this.drawSway(index, sway);
   }
 
   /** Once a drawn frame, `dt` s: the leaning posts that still move. Nothing to do, and nothing written, once they are still. */
@@ -206,24 +225,30 @@ export class PropTumble {
       if (sway.still) continue;
       this.ease(sway, dt);
       if (sway.still) this.swaying--;
-      const p = this.placed[index]!;
-      leanTurn(sway.x, sway.z, _q).multiply(_lean.setFromAxisAngle(_up, p.yaw));
-      const m = this.m4.compose(_p.set(p.x, p.y, p.z), _q, this.sc.set(p.sx, p.sy, p.sz));
-      this.grow(this.write(index, m, true), m);
-      this.follow(index, _p, _q, false);
+      if (sway.still && sway.toX === 0 && sway.toZ === 0) this.putBack(index);
+      else this.drawSway(index, sway);
     }
+  }
+
+  private drawSway(index: number, sway: Sway): void {
+    const p = this.placed[index]!;
+    leanTurn(sway.x, sway.z, _q).multiply(_lean.setFromAxisAngle(_up, p.yaw));
+    const m = this.m4.compose(_p.set(p.x, p.y, p.z), _q, this.sc.set(p.sx, p.sy, p.sz));
+    this.grow(this.write(index, m, true), m);
+    this.follow(index, _p, _q, false);
   }
 
   private ease(sway: Sway, dt: number): void {
     const steps = Math.ceil(dt / SWAY_STEP);
     const h = dt / steps;
+    const { rate } = sway;
     for (let step = 0; step < steps; step++) {
-      sway.vx += (SWAY_RATE * SWAY_RATE * (sway.toX - sway.x) - 2 * SWAY_DAMPING * SWAY_RATE * sway.vx) * h;
-      sway.vz += (SWAY_RATE * SWAY_RATE * (sway.toZ - sway.z) - 2 * SWAY_DAMPING * SWAY_RATE * sway.vz) * h;
+      sway.vx += (rate * rate * (sway.toX - sway.x) - 2 * SWAY_DAMPING * rate * sway.vx) * h;
+      sway.vz += (rate * rate * (sway.toZ - sway.z) - 2 * SWAY_DAMPING * rate * sway.vz) * h;
       sway.x += sway.vx * h;
       sway.z += sway.vz * h;
     }
-    if (Math.abs(sway.toX - sway.x) + Math.abs(sway.toZ - sway.z) > SWAY_STILL || Math.abs(sway.vx) + Math.abs(sway.vz) > SWAY_STILL * SWAY_RATE) return;
+    if (Math.abs(sway.toX - sway.x) + Math.abs(sway.toZ - sway.z) > SWAY_STILL || Math.abs(sway.vx) + Math.abs(sway.vz) > SWAY_STILL * rate) return;
     sway.x = sway.toX;
     sway.z = sway.toZ;
     sway.still = true;
@@ -242,10 +267,12 @@ export class PropTumble {
     const meshes = this.meshes[group]!;
     const lights = this.lights[group]!;
     const slot = this.slot[index]!;
+    const { x, y, z } = this.placed[index]!;
     countPart(COUNT.propsMoved, 1);
     for (let k = 0; k < meshes.length; k++) {
       if (lights[k] !== undefined && !first) continue;
-      meshes[k]!.setMatrixAt(slot, lights[k] === undefined ? m : _rest.makeScale(0, 0, 0));
+      // On its spot: at the origin it would be in its cell's bounds when they are read again (`putBack`).
+      meshes[k]!.setMatrixAt(slot, lights[k] === undefined ? m : _rest.makeScale(0, 0, 0).setPosition(x, y, z));
       meshes[k]!.instanceMatrix.needsUpdate = true;
       if (lights[k] === undefined) this.growOne(meshes[k]!, m);
     }
@@ -286,26 +313,40 @@ export class PropTumble {
     for (let k = 0; k < this.followers.length; k++) this.followers[k]!(index, _by, broken);
   }
 
-  /** Draw placement `index` no more (scaled to nothing where it stands: its cell's bounds hold), until the next `reset`. */
+  /** Draw placement `index` and what hangs on it no more (scaled to nothing where it stands: its cell's bounds hold), until it stands again (`standUp`, `reset`). */
   hide(index: number): void {
     const p = this.placed[index]!;
+    this.endSway(index);
     if (!this.moved[index]) this.moved[index] = HIDDEN;
-    this.write(index, this.m4.compose(_p.set(p.x, p.y, p.z), _q.identity(), _s.set(0, 0, 0)));
+    const nothing = this.m4.compose(_p.set(p.x, p.y, p.z), _q.identity(), _s.set(0, 0, 0));
+    this.write(index, nothing);
+    this.writeDeadHead(index, nothing);
+    for (let k = 0; k < this.followers.length; k++) this.followers[k]!(index, nothing, true);
+  }
+
+  /** A lamp's dark head, where its kind has them yet, drawn at `m`. */
+  private writeDeadHead(index: number, m: THREE.Matrix4): void {
+    const dead = this.deadHeads.get(this.cell[index]!);
+    if (dead === undefined) return;
+    dead.setMatrixAt(this.slot[index]!, m);
+    dead.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Placement `index` is drawn as it was placed, its lamp lit, and its cell's bounds hold what is drawn there now. */
+  private putBack(index: number): void {
+    const was = this.moved[index]!;
+    this.moved[index] = 0;
+    this.endSway(index);
+    if (PREFABS[this.placed[index]!.prefab].body !== "knock") this.knockOf[this.cell[index]!]![this.slot[index]!] = -1;
+    const meshes = this.write(index, restMatrix(this.placed[index]!, this.poses[index]!, this.m4));
+    if (was !== HIDDEN) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
+    this.writeDeadHead(index, _rest.makeScale(0, 0, 0));
+    for (let k = 0; k < this.followers.length; k++) this.followers[k]!(index, null, false);
   }
 
   /** Every prop drawn back in place (a restart), each cell's bounds its standing props' again. */
   reset(): void {
-    for (let i = 0; i < this.placed.length; i++) {
-      const was = this.moved[i]!;
-      if (!was) continue;
-      this.moved[i] = 0;
-      if (PREFABS[this.placed[i]!.prefab].body !== "knock") this.knockOf[this.cell[i]!]![this.slot[i]!] = -1;
-      const meshes = this.write(i, restMatrix(this.placed[i]!, this.poses[i]!, this.m4));
-      if (was !== HIDDEN) for (let k = 0; k < meshes.length; k++) meshes[k]!.computeBoundingSphere();
-      for (let k = 0; k < this.followers.length; k++) this.followers[k]!(i, null, false);
-    }
-    this.sways.clear();
-    this.swaying = 0;
+    for (let i = 0; i < this.placed.length; i++) if (this.moved[i] !== 0) this.putBack(i);
     for (const dead of this.deadHeads.values()) {
       dead.removeFromParent();
       dead.geometry.dispose();

@@ -7,10 +7,12 @@ import { firstMismatch } from "../kernel/compare-arrays.test-util.ts";
 import { FRAME_HZ, QUIET_HZ } from "../kernel/constants.ts";
 import { must } from "../kernel/must.test-util.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { RAPIER, THING, thingCode } from "../contact/tether.ts";
 import { DRIVER_CARS } from "../match/types.ts";
 import { makeFootRecord } from "../net/body-codec.ts";
 import { PAD_BUTTON } from "../vehicle/gamepad.ts";
 import { STYLE_CLASS } from "../vehicle/vehicle-classes.ts";
+import { PREFAB } from "../world/constants.ts";
 import { activeGround, setGround } from "../world/ground.ts";
 import { blankPoint, pointOn } from "../world/track.ts";
 import { INITIAL_HUD } from "../hud/hud-store.ts";
@@ -635,6 +637,37 @@ describe("given the open world with a guest in the room, the host at the wheel o
     expectRepairedNear(guest.slot, guest, guest.whole);
     expect(engine["desk"].table.driverOf(guest.slot), "who drives the guest's car").toBe(GUEST);
     expectSameCity([0, guest.slot], before);
+  });
+
+  // mutation: sed -i 's/^    this.race.mendAll();/    void 0;/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^      mendProp: (index, swing) => this.ragdolls.mendProp(index, swing),/      mendProp: () => {},/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^      hooked: (index) => this.tether.ties(index),/      hooked: () => false,/' src/game/engine/engine.ts
+  // mutation: sed -i 's/ || \[...this.netSeats.keys()\].some(.*isThere(_actorSpot.x, _actorSpot.y, _actorSpot.z, false)),/,/' src/game/engine/engine.ts
+  it("when the host presses Reset scene with four benches and a lamp off their spots, a guest on foot at the first bench and a hook held on the second, then those two stay down and the others are drawn as they were", async () => {
+    await engine["ragdolls"].preload();
+    reset();
+    runSeconds(engine, 0.2);
+    engine["desk"].table.leave(GUEST);
+    const race = engine["race"];
+    const benches = race.props.flatMap((prop, index) => (prop.prefab === PREFAB.bench && race.canStand(index) ? [index] : [])).slice(0, 4);
+    const things = [...benches, race.props.findIndex((prop, index) => prop.prefab === PREFAB.acornLamp && race.canStand(index))];
+    const moved = (): boolean[] => things.map((index) => race["art"]!.props["moved"][index] !== 0);
+    for (const index of things) race["flyFrom"](index);
+    runSeconds(engine, 0.5);
+    expect(moved(), "control: drawn off their spots").toEqual([true, true, true, true, true]);
+    const { x, z } = race.props[things[0]!]!;
+    const hold = engine.tether["holds"][GUEST]!;
+    Object.assign(hold, { held: true, car: RAPIER, thing: thingCode(THING.prop, things[1]!) });
+    try {
+      withGuestOnFoot({ x, z, across: 0 }, engine["openWorld"].crowdTime(), () => withGuestInRoster(() => engine["net"]["game"].resetLobbyScene()));
+    } finally {
+      hold.held = false;
+    }
+    runSeconds(engine, 2);
+    expect(things.map((index) => race.propKnocked(index)), "off their spots").toEqual([true, true, false, false, false]);
+    expect(moved(), "drawn off their spots").toEqual([true, true, false, false, false]);
+    expectHostAtHisWheel();
+    race.resetProps();
   });
 });
 

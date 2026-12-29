@@ -138,6 +138,7 @@ export abstract class RagdollStepper extends RagdollPool {
     for (const t of this.pending) if (t.age <= PENDING_MAX) this.spawn(t);
     this.pending.length = 0;
     this.wake();
+    this.props.harden(this.dolls, dt);
     const sceneOn = this.course !== null && activeGround() === this.course.ground;
     this.props.here(sceneOn);
     this.keepScenePatch(sceneOn);
