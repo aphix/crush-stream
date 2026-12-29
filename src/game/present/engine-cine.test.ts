@@ -263,6 +263,18 @@ describe("given a reel's crash camera in an open field holding the crane, and tw
     expect(cam["aim"].z, "the aim's z (m): the drivers' middle is 3.6").toBeCloseTo(3.6, 1);
   });
 
+  // mutation: sed -i 's/^    _aim.addScaledVector(_v, 1 \/ away);/    _aim.add(_v);/' src/game/present/engine-cine.ts
+  it("when one of two thrown drivers is nearer the eye than the other, then both are as far from the frame's middle", () => {
+    held(0, 5, 1.4, 3.3);
+    camera.updateMatrixWorld();
+    const out = [2, 7].map((z) => {
+      const p = new THREE.Vector3(0, 1, z).project(camera);
+      return Math.hypot(p.x * camera.aspect, p.y);
+    });
+    expect(out[0], "the farther one: out from the middle, in half heights").toBeGreaterThan(0.2);
+    expect(out[1]! / out[0]!, "the nearer one's share of that").toBeCloseTo(1, 2);
+  });
+
   it("when two drivers are thrown 12 m apart, then the lens is open to its cap 0.75 s before they land, the lead the reel gives it", () => {
     held(0, 12, 2.0, 2.75);
     expect(camera.fov, "the lens (deg) 0.75 s into the beat").toBeGreaterThanOrEqual(69.9);
