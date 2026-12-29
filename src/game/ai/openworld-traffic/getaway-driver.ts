@@ -5,6 +5,7 @@ import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
+import { Pedals } from "../pedals.ts";
 import { easeNow } from "../road-grip.ts";
 import { CourseDriver, isAlongStreet } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
@@ -53,6 +54,7 @@ export class GetawayDriver {
   private readonly street: Float64Array;
   private readonly side: Int8Array;
   private readonly out: DriveInput = idleDrive();
+  private readonly pedals = new Pedals();
 
   /** The police cars are cars `policeFrom` up to `policeEnd`. */
   constructor(size: number, driver: TrafficDriver, network: RoadNetwork, policeFrom: number, policeEnd: number) {
@@ -145,7 +147,7 @@ export class GetawayDriver {
     const input = this.course.drive(self, cars, dt);
     if (input === null) this.leaveCourse(slot);
     // The race's brain knows of nobody on foot.
-    else brakeForPeople(this.driver, self, self.x + self.vx, self.z + self.vz, input);
+    else brakeForPeople(this.driver, this.pedals, self, self.x + self.vx, self.z + self.vz, input);
     return input;
   }
 

@@ -4,6 +4,7 @@ import { idleDrive } from "../../vehicle/car-drive.ts";
 import type { HunterWorld } from "../cop-brain.ts";
 import { type AiCar, blankAiCar } from "../derby-ai.ts";
 import { HUNT, type HunterBrain } from "../hunter.ts";
+import { Pedals } from "../pedals.ts";
 import { PATROL_SLOTS } from "./crime-constants.ts";
 import type { PatrolCars } from "./patrol-cars.ts";
 import { brakeForPeople } from "./pursuit-driver.ts";
@@ -37,6 +38,7 @@ export class ChasePack {
   /** Per unit: the patrol car it drives, -1 for none. */
   private readonly slotOf = new Int8Array(UNITS).fill(-1);
   private readonly held: DriveInput = idleDrive();
+  private readonly pedals = new Pedals();
   private readonly world: HunterWorld = {
     // The brain drops a unit in on a road 70 m and more from the hunted: here a car joins from where it stands, the one nearest the hunted (one from the pool starts far enough off). A unit without one is down.
     park: (id, x, _y, z) => {
@@ -133,7 +135,7 @@ export class ChasePack {
     for (let at = 0; at < QUARRIES; at++) if (this.hunted[at] === 1 && this.quarryCar[at]! >= 0) copyCar(cars[this.quarryCar[at]!]!, this.views[at]!);
     const out = this.brain.think(view, this.views, dt);
     const hunted = this.views[this.nearest(view)]!;
-    brakeForPeople(this.street, self, hunted.x, hunted.z, out);
+    brakeForPeople(this.street, this.pedals, self, hunted.x, hunted.z, out);
     return out;
   }
 
