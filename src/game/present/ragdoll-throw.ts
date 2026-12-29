@@ -550,7 +550,7 @@ export abstract class RagdollThrower extends RagdollStepper {
     const placed = this.course?.placed ?? [];
     for (let i = 0; i < placed.length; i++) {
       if (!this.props.isPost(i) || this.away.has(i)) continue;
-      this.tumble?.leanOf?.(i, _leant.set(0, 0));
+      this.tumble?.leansTo?.(i, _leant.set(0, 0));
       if (_leant.x !== 0 || _leant.y !== 0) leans.push([i, _leant.x, _leant.y]);
     }
     this.reset();

@@ -190,6 +190,19 @@ describe("given two lamps and a bench knocked over in the worker's world", () =>
     sys["adopt"](result);
   }
 
+  // mutation: sed -i 's/this.tumble?.leansTo?.(i, _leant.set(0, 0));/this.tumble?.leanOf?.(i, _leant.set(0, 0));/' src/game/present/ragdoll-throw.ts
+  it("when he gets out on foot while a mended lamp still swings up, then it comes to stand upright all the same", () => {
+    inWorker();
+    const lean = new THREE.Vector2();
+    answer(8, LAMP);
+    sys.mendProp(LAMP, true);
+    tumble.frame(FRAME);
+    expect(tumble.leanOf(LAMP, lean).length(), "control: it swings (rad)").toBeGreaterThan(0.5);
+    manAt(63, 63);
+    run(3);
+    expect(tumble.leanOf(LAMP, lean).length(), "its lean (rad)").toBe(0);
+  });
+
   // mutation: sed -i 's/^      if (r.seq <= (this.settledAt.get(r.props\[k\]!) ?? -1)) continue;/      void 0;/' src/game/present/ragdoll-throw.ts
   it("when the lamp is mended and an answer to an earlier frame comes, then it stands on; one to a later frame moves it", () => {
     const sent = inWorker();

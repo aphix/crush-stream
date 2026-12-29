@@ -181,6 +181,12 @@ export class PropTumble {
     return sway === undefined ? out.set(0, 0) : out.set(sway.x, sway.z);
   }
 
+  /** The lean post `index` comes to rest at (rad, a plan vector) into `out`: none for one swinging up again. */
+  leansTo(index: number, out: THREE.Vector2): THREE.Vector2 {
+    const sway = this.sways.get(index);
+    return sway === undefined ? out.set(0, 0) : out.set(sway.toX, sway.toZ);
+  }
+
   /** Post `index` leans by the plan vector (`x`, `z`), rad: drawn easing there over the next frames (`frame`), or `settled`, there at the next one. */
   lean(index: number, x: number, z: number, settled = false): void {
     if (this.moved[index] === FLOWN) return;

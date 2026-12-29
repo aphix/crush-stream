@@ -15,7 +15,7 @@ import { PropReach } from "./ragdoll-prop-reach.ts";
 import { BOX, GroundHold, type GroundTiles } from "./ragdoll-ground.ts";
 
 /** What the props' world needs of their drawing: where one is placed, and all back on their spots. */
-export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf" | "standUp" | "hide">>;
+export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf" | "leansTo" | "standUp" | "hide">>;
 
 /** A knocked-out prop as the capture trace has it: its placement index and prefab, its middle (m) and its velocity (m/s). */
 export type PropTrace = { index: number; prefab: string; x: number; y: number; z: number; vx: number; vy: number; vz: number };
