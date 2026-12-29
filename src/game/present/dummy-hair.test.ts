@@ -3,7 +3,7 @@ import { OUTFIT, type DriverLook } from "./driver-look.ts";
 import { VIP_LOOK } from "./dummy-dress.ts";
 import { restFits } from "./dummy-fit.ts";
 import { BODY_VERTICES } from "./dummy-bodies.ts";
-import { herSkins, VIEWS, viewOf, viewsApart } from "./dummy-hair-view.test-util.ts";
+import { hairAt, herSkins, VIEWS, viewOf, viewsApart } from "./dummy-hair-view.test-util.ts";
 import { headAt, measureFace, measureHead, RIM_AT } from "./dummy-head.ts";
 import { loft, surfaceZ, type Lofted } from "./dummy-loft.ts";
 import { drawnRows, type Drawn } from "./dummy-pose.test-util.ts";
@@ -58,6 +58,56 @@ describe("given the people's hair", () => {
     expect(Math.max(...atEyes.map((row) => row.at.x)), `it reaches x = ${Math.max(...atEyes.map((row) => row.at.x)).toFixed(3)} m on her left`).toBeGreaterThanOrEqual(FRAME_X);
     expect(Math.min(...atEyes.map((row) => row.at.x)), `it reaches x = ${Math.min(...atEyes.map((row) => row.at.x)).toFixed(3)} m on her right`).toBeLessThanOrEqual(-FRAME_X);
     expect(Math.min(...hair.map((row) => row.at.y)), `it hangs to ${Math.min(...hair.map((row) => row.at.y)).toFixed(3)} m`).toBeGreaterThanOrEqual(HAIR_ENDS);
+  });
+});
+
+/** Her loose hair, bare-headed: its shells, and them as triangles. */
+const herShells = (): Shell[] => wearFor(BUILD.WOMAN, fits.woman).filter((shell) => shell.rings[0]![4] === ROLE.LOCKS && (shell.kinds & CAPPED) === 0);
+function herHair(): Lofted {
+  const hair: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
+  for (const shell of herShells()) loft(shell, hair);
+  return hair;
+}
+
+describe("given her long hair, seen from in front and from behind", () => {
+  const { position, index } = herHair();
+  const seen = (bearing: number): Uint8Array => viewOf(herSkins().near, { points: position, index }, bearing);
+  const face = measureFace(fits.woman);
+
+  // mutation: sed -i 's/line: 0.82, arc: 6,/line: 0.82, arc: 0,/' src/game/present/dummy-hair.ts
+  it("when her hairline is followed over her forehead, then it is an arc: highest at her parting, over a centimetre lower toward either temple, with no step of 6 mm or more between points 4 mm apart", () => {
+    const front = seen(VIEWS.front);
+    const lineAt = (x: number): number => hairAt(front, x).find((y) => y > face.brows.own)!;
+    const line = Array.from({ length: 21 }, (_, k) => lineAt(-0.036 + 0.004 * k));
+    const steepest = Math.max(...line.slice(1).map((y, k) => Math.abs(y - line[k]!)));
+    expect(lineAt(0.02) - lineAt(-0.036), "parting over her right temple (m)").toBeGreaterThan(0.01);
+    expect(lineAt(0.02) - lineAt(0.06), "parting over her left temple (m)").toBeGreaterThan(0.01);
+    expect(steepest, "the widest step (m)").toBeLessThan(0.0061);
+  });
+
+  // mutation: sed -i 's/  \[0.086, 0.1, 0.09, 0.096\],/  [0.086, 0.126, 0.09, 0.1],/' src/game/present/dummy-hair.ts
+  it("when it is measured beside her eyes, then it falls close to her head: under 11.5 cm out from her middle, where a helmet stood 13", () => {
+    const widest = Math.max(...Array.from({ length: position.length / 3 }, (_, v) => (Math.abs(position[v * 3 + 1]! - face.eyes.own) < EYE_BAND ? Math.abs(position[v * 3]!) : 0)));
+    expect(widest, "how far out it stands (m)").toBeLessThan(0.115);
+  });
+
+  // mutation: sed -i 's/Math.sin(WAVES \* Math.acos(ahead) -/Math.sin(WAVES * angle -/' src/game/present/dummy-hair.ts
+  it("when its left half is laid on its right behind her, then they are alike", () => {
+    let uneven = 0;
+    for (const { sides, rings } of herShells()) {
+      // Side k's angle runs from her left through her front to her right and round behind: behind her, side k faces the one as far from the end.
+      for (const ring of rings) for (let k = sides / 2; k < sides; k++) uneven = Math.max(uneven, Math.abs(ring[6]![k]! - ring[6]![(3 * sides) / 2 - 1 - k]!));
+    }
+    expect(uneven, "her left against her right (m)").toBeLessThan(0.0005);
+  });
+
+  // mutation: sed -i 's/^const END_JAG = 0.045;/const END_JAG = 0;/' src/game/present/dummy-hair.ts
+  it("when its ends are seen from behind, then they are locks: on either side of her nape a gap ends 2 cm over the lock beside it", () => {
+    const behind = seen(VIEWS.behind);
+    for (const side of [1, -1]) {
+      const [gap, lock] = [0.025, 0.045].map((x) => hairAt(behind, side * x)[0]!);
+      expect(gap! - lock!, `at x ${side < 0 ? "under" : "over"} 0: the gap's end over the lock's (m)`).toBeGreaterThan(0.02);
+    }
   });
 });
 
@@ -168,12 +218,11 @@ describe("given a bare-headed man's hair and skin, sliced level", () => {
 });
 
 /** Seen from six sides, the street body shows hair where the near body shows her skin, or skin where it shows hair, over at most this much in all (cm²). */
-const STREET_WRONG_CM2 = 245.2;
+const STREET_WRONG_CM2 = 180;
 
 describe("given her hair on the street body", () => {
-  it("when her standing head is seen from six sides, then hair and skin stand where the near body has them, but for 245 cm² in all: eight evenly spaced sides, uneven about her face, show 299", () => {
-    const hair: Lofted = { position: [], bones: [], roleKind: [], print: [], index: [], coarse: [] };
-    for (const shell of wearFor(BUILD.WOMAN, fits.woman)) if (shell.rings[0]![4] === ROLE.LOCKS && (shell.kinds & CAPPED) === 0) loft(shell, hair);
+  it("when her standing head is seen from six sides, then hair and skin stand where the near body has them, but for 180 cm² in all: eight evenly spaced sides, uneven about her face, show 338", () => {
+    const hair = herHair();
     const skins = herSkins();
     let wrong = 0;
     for (const bearing of Object.values(VIEWS)) {

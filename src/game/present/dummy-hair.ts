@@ -62,8 +62,19 @@ export function scalpHairline(away: number): number {
   return along(SHORT_HAIR.hairline, away) + PAINT_RISE;
 }
 
-/** Her lofted hair comes out of her skin this share of her head's height over the line its opening is drawn on; the painted hair's edge lies on that line, so the loft's own, a step a ring, lies on hair of its colour. */
-const HER_PAINT_UNDER = 0.03;
+/**
+ * Where her long hair opens round her face (m): under an arc that falls away from her side parting (`part`, on her left) as `arc` times the square of the way off it, `line` of her head's height over her chin at the
+ * parting, and ahead of an edge down each side, `side` rad from straight ahead at `eyes`, farther back below and farther ahead over them by `back` rad a metre, `backMost` rad at the most: over the temple, before
+ * the ear, under it at the jaw.
+ */
+const OPENING = { part: 0.02, line: 0.82, arc: 6, side: 1.16, eyes: 1.62, back: 2.6, backMost: 0.3 } as const;
+/** An edge round her head is measured at this radius (m). */
+const HEAD_ROUND = 0.085;
+/** The painted hair reaches this far (m) out from under the lofted hair's edge, which steps a ring at a time. */
+const HER_PAINT_UNDER = 0.004;
+/** Her parting shows as a line of scalp this wide (m, half) from the hairline back to `PART_BACK` m behind her middle. */
+const PART_HALF = 0.0013;
+const PART_BACK = 0.03;
 
 /** The men's painted hairline by direction, as `HairStyle.hairline`: at theirs in front, `PAINT_RISE` under where the loft comes out, and a little under it at the temple, over the edge where the scalp's own hair colour ends. */
 const PAINTED_HAIRLINE: Round = [0.82, 0.765, 0.545, 0.64, 0.42, 0.3];
@@ -77,7 +88,7 @@ export function hairEdges() {
   const tall = hers.top - hers.chin;
   return {
     his: { chin: asPrinted(his.chin), tall: asPrinted(his.top - his.chin), knots: KNOTS.map(asPrinted), line: PAINTED_HAIRLINE.map(asPrinted) },
-    hers: { line: asPrinted(hers.chin + (HER_HAIRLINE - HER_PAINT_UNDER) * tall), drop: asPrinted(FRINGE_DROP * tall), fringe: FRINGE_X.map(asPrinted), half: asPrinted(FACE_HALF - OPEN_SOFT / 4) },
+    hers: { ...OPENING, top: asPrinted(hers.chin + OPENING.line * tall), round: HEAD_ROUND, under: HER_PAINT_UNDER, partHalf: PART_HALF, partBack: PART_BACK },
   };
 }
 
@@ -94,13 +105,26 @@ float hisHairEdge(vec3 p, float ragged) {
 }`;
 }
 
-/** GLSL: the same for her, whose long hair opens round her face. */
+/** How far (m) her rest point (x, y, z) is into her long hair, under 0 in its opening; `top` is the hairline's height at her parting. */
+function intoHerHair(x: number, y: number, z: number, top: number): number {
+  const { part, arc, side, eyes, back, backMost } = OPENING;
+  const edge = side + Math.min(backMost, Math.max(-backMost, back * (eyes - y)));
+  return Math.max(y - top + arc * (x - part) ** 2, HEAD_ROUND * (Math.atan2(Math.abs(x), z) - edge));
+}
+
+/** GLSL: the same for her painted hair (`intoHerHair`), and how much of a point of her lofted hair is the scalp in her parting (`t`: a pixel's width, m). */
 export function herHairEdgeGlsl(): string {
-  const { line, drop, fringe, half } = hairEdges().hers;
+  const { top, part, arc, side, eyes, back, backMost, round, under, partHalf, partBack } = hairEdges().hers;
   return `
 float herHairEdge(vec3 p, float ragged) {
-  float line = ${glsl(line)} - ${glsl(drop)} * (1.0 - smoothstep(${glsl(fringe[1]!)}, ${glsl(fringe[0]!)}, p.x));
-  return p.z < 0.0 ? 1.0 : max(p.y + ragged - line, abs(p.x) + 0.3 * ragged - ${glsl(half)});
+  float edge = ${glsl(side)} + clamp(${glsl(back)} * (${glsl(eyes)} - p.y), ${glsl(-backMost)}, ${glsl(backMost)});
+  float off = p.x - ${glsl(part)};
+  return max(p.y + ragged - ${glsl(top)} + ${glsl(arc)} * off * off, ${glsl(round)} * (atan(abs(p.x), p.z) - edge) + 0.3 * ragged) + ${glsl(under)};
+}
+float herParting(vec3 p, float t) {
+  float half_ = max(${glsl(partHalf)}, 0.5 * t);
+  float line = 1.0 - smoothstep(0.5 * half_, 1.5 * half_, abs(p.x - ${glsl(part)}));
+  return line * min(1.0, ${glsl(partHalf)} / half_) * smoothstep(${glsl(-partBack)}, ${glsl(-partBack + 0.02)}, p.z) * step(${glsl(top)}, p.y);
 }`;
 }
 
@@ -141,22 +165,22 @@ function shortHair(fit: Fit, head: Head, style: HairStyle, kinds: number): Shell
 
 /**
  * Her hair's outline (m) by height over her chin: half width, and reach ahead of and behind its axis; eased between rows.
- * The widths are the reference's front view's; it rests on her shoulders `HAIR_END` m up.
+ * Beside her cheek it stands 1 to 3 cm off her head, as hair does that falls from the crown: 5 cm is a helmet. It rests on her shoulders `HAIR_END` m up.
  */
 const OUTLINE: readonly (readonly [over: number, halfWidth: number, ahead: number, behind: number])[] = [
-  [0.235, 0.065, 0.07, 0.07],
-  [0.206, 0.092, 0.085, 0.085],
-  [0.174, 0.106, 0.095, 0.095],
-  [0.13, 0.122, 0.095, 0.1],
-  [0.086, 0.126, 0.09, 0.1],
-  [0.048, 0.122, 0.085, 0.105],
-  [0, 0.126, 0.075, 0.11],
-  [-0.08, 0.13, 0.065, 0.11],
+  [0.235, 0.06, 0.07, 0.07],
+  [0.206, 0.082, 0.085, 0.085],
+  [0.174, 0.092, 0.095, 0.093],
+  [0.13, 0.099, 0.095, 0.097],
+  [0.086, 0.1, 0.09, 0.096],
+  [0.048, 0.098, 0.085, 0.096],
+  [0, 0.099, 0.075, 0.098],
+  [-0.08, 0.106, 0.065, 0.104],
 ];
 const HAIR_END = 1.42;
 /** It lies at least this far (m) off her head and neck, and this far over the top of her head. */
-const HAIR_THICK = 0.012;
-const CROWN_THICK = 0.022;
+const HAIR_THICK = 0.01;
+const CROWN_THICK = 0.02;
 /** It thickens to the crown's over the top of her head, from this share of its height. */
 const CROWN_FROM = 0.8;
 /** Under a cap it stands this far (m) off her head over the cap's rim (the cap's crown is 0.008 out, so the hair lies inside it), and is whole again by `JOIN_AT` of her head's height. */
@@ -166,27 +190,22 @@ const JOIN_AT = 0.62;
 const HAIR_AXIS_Z = -0.03;
 const HAIR_SIDES = 32;
 /** The street body keeps these of them: the same to her left and right of the face (side k faces 15 - k), which no even eighth of 32 is. */
-const STREET_SIDES = [4, 7, 8, 11, 16, 21, 26, 31] as const;
+const STREET_SIDES = [3, 5, 10, 12, 16, 21, 26, 31] as const;
 const HAIR_STEP = 0.012;
-/** Her face shows through it within this half width (m) in front, up to her hairline (a share of her head's height), her throat within `THROAT_HALF` under the chin; the opening's edge eases over `OPEN_SOFT` m across and `HAIRLINE_SOFT` of her head's height at the top. */
-const FACE_HALF = 0.058;
-const THROAT_HALF = 0.05;
-const HER_HAIRLINE = 0.8;
-const OPEN_SOFT = 0.012;
-const HAIRLINE_SOFT = 0.04;
-/** Her side parting sweeps a fringe this share of her head's height down over the right of her forehead (x under `FRINGE_X` m), as the reference's. */
-const FRINGE_DROP = 0.07;
-const FRINGE_X = [0.02, -0.04] as const;
-/** Over the face it dives to this share of the head's radius. */
+/** At the opening's edge it lies `EDGE_UNDER` m under her skin, rises to its whole depth over `EDGE_RISE` m of hair, so its edge is no wall, and over her face dives to `OPEN_SINK_SHARE` of the head's radius within `OPEN_DIVE` m. */
+const EDGE_UNDER = 0.002;
+const EDGE_RISE = 0.024;
+const OPEN_DIVE = 0.02;
 const OPEN_SINK_SHARE = 0.5;
-/** Its ends curl in onto her shoulders over the last `END_BAND` m, `TUCK_UNDER` m under the skin; the pole under them sits inside her. */
+/** Its ends curl in onto her shoulders over the last `END_BAND` m, `TUCK_UNDER` m under the skin, a lock's middle `END_JAG` m lower than the gap beside it; the pole under them sits inside her. */
 const END_BAND = 0.05;
+const END_JAG = 0.045;
 const TUCK_UNDER = 0.008;
 const END_POLE = 0.01;
-/** Its waves: `WAVES` strands round, `WAVE_DEPTH` m deep, twisting a whole turn every `WAVE_TURN` m down. */
+/** Its locks: `WAVES` round, `WAVE_DEPTH` m deep, alike on her left and right, each a whole lock's width farther back every `WAVE_TURN` m down. */
 const WAVES = 8;
-const WAVE_DEPTH = 0.006;
-const WAVE_TURN = 0.16;
+const WAVE_DEPTH = 0.0085;
+const WAVE_TURN = 0.3;
 /** Her head and neck under the hair: off the arms, within this |x| (m) of her middle (her trapezius under the ends, not her shoulders). */
 const UNDER_HAIR_X = 0.1;
 
@@ -204,17 +223,17 @@ function longRadius(under: number, k: number, y: number, head: Head, capped: boo
   const share = (y - head.chin) / (head.top - head.chin);
   const angle = angleOf(k, HAIR_SIDES);
   const [across, ahead] = [Math.cos(angle), Math.sin(angle)];
-  const x = under * across;
-  const hairline = HER_HAIRLINE - FRINGE_DROP * smooth(FRINGE_X[0], FRINGE_X[1], x);
-  const open = THROAT_HALF + (FACE_HALF - THROAT_HALF) * smooth(head.chin - OPEN_SOFT, head.chin + OPEN_SOFT, y);
-  const openness = ahead > 0 ? smooth(open + OPEN_SOFT, open - OPEN_SOFT, Math.abs(x)) * smooth(hairline + HAIRLINE_SOFT, hairline - HAIRLINE_SOFT, share) : 0;
+  const into = intoHerHair(under * across, y, HAIR_AXIS_Z + under * ahead, head.chin + OPENING.line * (head.top - head.chin));
   const [halfWidth, front, back] = outlineAt(y - head.chin);
   const volume = 1 / Math.sqrt((across / halfWidth) ** 2 + (ahead / (ahead > 0 ? front : back)) ** 2);
-  const wave = WAVE_DEPTH * Math.sin(WAVES * angle + (2 * Math.PI * (head.top - y)) / WAVE_TURN);
+  const crest = Math.sin(WAVES * Math.acos(ahead) - (2 * Math.PI * (head.top - y)) / WAVE_TURN);
+  const wave = WAVE_DEPTH * crest;
   const bare = Math.max(under + HAIR_THICK + (CROWN_THICK - HAIR_THICK) * smooth(CROWN_FROM, 1, share), volume) + wave;
   const hair = capped ? under + CAPPED_OUT + (bare - under - CAPPED_OUT) * smooth(RIM_AT, JOIN_AT, share) : bare;
-  const shown = under - TUCK_UNDER + (hair - under + TUCK_UNDER) * smooth(HAIR_END, HAIR_END + END_BAND, y);
-  return shown + (under * OPEN_SINK_SHARE - shown) * openness;
+  const end = HAIR_END + (END_JAG / 2) * (1 - crest);
+  const shown = under - TUCK_UNDER + (hair - under + TUCK_UNDER) * smooth(end, end + END_BAND, y);
+  const edge = under - EDGE_UNDER;
+  return into > 0 ? edge + (shown - edge) * smooth(0, EDGE_RISE, into) : edge + (under * OPEN_SINK_SHARE - edge) * smooth(0, OPEN_DIVE, -into);
 }
 
 /** Who wears the long hair: a girl on the plain body, whose head is 1 cm wider, has it over the whole skull too. */

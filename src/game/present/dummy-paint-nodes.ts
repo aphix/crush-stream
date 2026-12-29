@@ -324,9 +324,18 @@ function hisHairEdge(p: Rgb, ragged: Scalar): Scalar {
 }
 
 function herHairEdge(p: Rgb, ragged: Scalar): Scalar {
-  const { line: height, drop, fringe, half } = hairEdges().hers;
-  const edge = float(height).sub(float(1).sub(smoothstep(fringe[1]!, fringe[0]!, p.x)).mul(drop));
-  return select(p.z.lessThan(0), 1, max(p.y.add(ragged).sub(edge), abs(p.x).add(ragged.mul(0.3)).sub(half)));
+  const { top, part, arc, side, eyes, back, backMost, round, under } = hairEdges().hers;
+  const edge = clamp(float(eyes).sub(p.y).mul(back), -backMost, backMost).add(side);
+  const off = p.x.sub(part);
+  return max(p.y.add(ragged).sub(top).add(off.mul(off).mul(arc)), atan(abs(p.x), p.z).sub(edge).mul(round).add(ragged.mul(0.3))).add(under);
+}
+
+/** `herParting`: how much of a point of her lofted hair is the scalp in her parting. */
+export function partingAt(p: Rgb, pixel: Scalar): Scalar {
+  const { top, part, partHalf, partBack } = hairEdges().hers;
+  const half = max(pixel.mul(0.5), partHalf);
+  const line = rest(smoothstep(half.mul(0.5), half.mul(1.5), abs(p.x.sub(part))));
+  return faceNear(pixel).mul(line).mul(min(float(partHalf).div(half), 1)).mul(smoothstep(-partBack, -partBack + 0.02, p.z)).mul(step(top, p.y));
 }
 
 /** `HAIRLINE_FRAGMENT`'s two numbers at rest point `p` (`own`: the same point of her own build): how much of it is painted hair, and the strand there. */

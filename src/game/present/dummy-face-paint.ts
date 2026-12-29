@@ -41,6 +41,8 @@ const TILE_TEXELS = 128;
 const WET_ROUGHNESS = 0.12;
 /** The painted hairline's strands reach this far (m) into the skin and back. */
 const HAIR_RAGGED = 0.016;
+/** The scalp in a woman's parting lies between her locks: this share of her skin's light. */
+const PARTING_SHADE = 0.6;
 
 const asPrinted = (value: number): number => Number(n(value));
 /** What the node graph of the paint (`dummy-paint-nodes.ts`) reads of this file's GLSL, as it prints them. */
@@ -61,7 +63,7 @@ export const PAINT_LOOK = {
   tileTexels: TILE_TEXELS,
   wetRoughness: WET_ROUGHNESS,
   overSkin: asPrinted(1 / FACE_OVER_SKIN),
-  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
+  hair: { chin: asPrinted(head.chin), ragged: HAIR_RAGGED, parting: PARTING_SHADE, relief: asPrinted(FABRIC_RELIEF[FABRIC.HAIR] / STRANDS_FINER / 2), roughness: FABRIC_ROUGHNESS[FABRIC.HAIR], env: FABRIC_ENV[FABRIC.HAIR] },
 } as const;
 
 export const FACE_PAINT_COMMON = /* glsl */ `
@@ -282,6 +284,10 @@ if (vDollRole >= ${ON_BODY_MESH} && dollP.y > ${n(head.chin)} && dollPixel.x < $
   dollRoughness = mix(dollRoughness, ${n(FABRIC_ROUGHNESS[FABRIC.HAIR])}, hairOn);
   dollEnv = mix(dollEnv, ${n(FABRIC_ENV[FABRIC.HAIR])}, hairOn);
   dollSkin *= 1.0 - hairOn;
+}
+if (vDollRole == ${ROLE.LOCKS} && dollPixel.x < ${n(PAINT_GONE)}) {
+  float parted = faceNear(dollPixel.x) * herParting(vDollOwn.xyz, dollPixel.x);
+  diffuseColor.rgb = mix(diffuseColor.rgb, ${n(PARTING_SHADE)} * dollRow(${PALETTE_AT + ROLE.SKIN}, vDollSlot).rgb, parted);
 }`;
 
 /** The cast and the bandage run between these heights of the resting arm (m, the man's): from over the knuckles, and from the wrist, to under the elbow. */
