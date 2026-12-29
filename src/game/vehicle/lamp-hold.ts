@@ -25,7 +25,7 @@ const DAMPED_MIN = 1e-9;
 const DAMPED_MAX = 1e3;
 
 /** What wears a lens held here: the lamps on the body's skin, and their shares on the hood and the boot lid. */
-type HeldLamp = Parameters<typeof drawnLamp>[1];
+export type HeldLamp = Parameters<typeof drawnLamp>[1];
 
 /** A rigid lamp held to the skin all over its lens, each hold read from the face that was under it as built. Shared by every car of the style. */
 export interface LampHold {
@@ -89,7 +89,7 @@ function spreadOut(points: readonly THREE.Vector3[], count: number): number[] {
 }
 
 /** The faces of `skin` near the lens that look its way, three vertices each. */
-function facesUnder(skin: THREE.BufferGeometry, points: readonly THREE.Vector3[], out: THREE.Vector3): number[] {
+export function facesUnder(skin: THREE.BufferGeometry, points: readonly THREE.Vector3[], out: THREE.Vector3): number[] {
   const [positions, index] = [skin.getAttribute("position").array as Float32Array, skin.getIndex()!.array];
   const near = new THREE.Box3().setFromPoints([...points]).expandByScalar(REACH);
   const [tri, normal, faces]: [THREE.Triangle, THREE.Vector3, number[]] = [new THREE.Triangle(), new THREE.Vector3(), []];
@@ -104,7 +104,7 @@ function facesUnder(skin: THREE.BufferGeometry, points: readonly THREE.Vector3[]
 }
 
 /** Where `style`'s `kind` lamp on `side` is built in the frame of the skin it lies on. */
-function builtSeat(style: BodyStyle, kind: HeldLamp, side: number): { origin: THREE.Vector3; turn: THREE.Quaternion } {
+export function builtSeat(style: BodyStyle, kind: HeldLamp, side: number): { origin: THREE.Vector3; turn: THREE.Quaternion } {
   // A lid's share is drawn in its lid's own frame.
   if (kind === "hood" || kind === "boot") return { origin: new THREE.Vector3(), turn: new THREE.Quaternion() };
   return { origin: lampSeatAt(style, kind, side), turn: lampRest(kind, style, new THREE.Quaternion()) };

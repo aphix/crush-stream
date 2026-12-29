@@ -70,7 +70,7 @@ export function rideRim(position: Float32Array, rim: RimRide, skin: Float32Array
 
 /**
  * A dented car's body skin as drawn under its shut panels and the parts on it: what one hides is pushed in under it, so the skin of a dent never stands out through a hood, a lid, a door, a bumper, a grille, a plate or a lamp.
- * It is laid last, over the finished skin, and taken back (`raise`) before anything reads that skin or writes it again: a lamp, a cover, a tyre hold and the sim see the skin itself.
+ * It is laid over the finished skin and taken back (`raise`) before anything reads that skin or writes it again: a lamp's seat, a cover, a tyre hold and the sim see the skin itself. Only the lamps' units bend on it as it is drawn (`stand`).
  */
 export class SkinSink {
   private readonly ties: PanelTies;
@@ -85,6 +85,8 @@ export class SkinSink {
   private count = 0;
   /** Of each panel, then each part: made with `at`. */
   private depths: readonly Depths[] = [];
+  /** Counts the times the sinking was found anew: with the skin's own writes, when the skin as drawn last changed. */
+  finds = 0;
   private laid = false;
   /** The write of the skin, that of the panels' meshes and the panels' poses `sunk` was found for. */
   private skinAt = -1;
@@ -112,6 +114,24 @@ export class SkinSink {
       skin[o] = own[r]!;
       skin[o + 1] = own[r + 1]!;
       skin[o + 2] = own[r + 2]!;
+    }
+  }
+
+  /** While laid: each sunk vertex written `proud` m short of where it was put and at most `deepest` m in from where it stood before, no further out than that. */
+  stand(proud: number, deepest: number): void {
+    if (!this.laid) return;
+    const skin = this.skin.array as Float32Array;
+    const { at, own, sunk } = this;
+    for (let i = 0, r = 0; i < this.count; i++, r += 3) {
+      const o = at[i]!;
+      const x = own[r]! - sunk[r]!;
+      const y = own[r + 1]! - sunk[r + 1]!;
+      const z = own[r + 2]! - sunk[r + 2]!;
+      const depth = Math.sqrt(x * x + y * y + z * z);
+      const back = Math.min(1, Math.max(proud, depth - deepest) / Math.max(1e-9, depth));
+      skin[o] = sunk[r]! + x * back;
+      skin[o + 1] = sunk[r + 1]! + y * back;
+      skin[o + 2] = sunk[r + 2]! + z * back;
     }
   }
 
@@ -147,6 +167,7 @@ export class SkinSink {
     }
     this.keepFaces(skin);
     this.spread(skin);
+    this.finds++;
     if (before > 0 || this.count > 0) this.skin.needsUpdate = true;
     this.skinAt = this.writes.skinSerial;
   }

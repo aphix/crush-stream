@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 /** A cover face smaller than this (m²) carries nothing: a weight read across a sliver throws its vertex far off once the sliver bends. */
-const SLIVER = 1e-6;
+export const SLIVER = 1e-6;
 
 /** What lies on a bumper's cover between its grid's places (a lens, a dark intake), each vertex held to one cover face: it keeps its place in that face and its height over it however the cover bends. */
 export interface CoverTie {

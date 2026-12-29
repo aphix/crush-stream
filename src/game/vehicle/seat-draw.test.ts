@@ -140,6 +140,47 @@ describe("given a draw on the WebGL renderer", () => {
   });
 });
 
+describe("given a draw whose second seat of three draws a bent copy of its variant", () => {
+  const bentCopy = (): THREE.BufferGeometry => {
+    const bent = variant(3, 7);
+    bent.setIndex(VARIANTS[1]!.index);
+    return bent;
+  };
+  function pack(draw: SeatDraw, own: THREE.BufferGeometry | null): void {
+    draw.begin();
+    for (const s of [0, 1, 2]) draw.put(s, new THREE.Matrix4(), WHITE, undefined, s === 1 ? own : null);
+    draw.end();
+  }
+
+  // mutation: sed -i '/^      (position.array as Float32Array).set(places.array, start \* 3);/d' src/game/vehicle/seat-draw.ts
+  it("when the copy is written again, then only its own vertices are sent, where it now has them; packed unchanged, nothing is", () => {
+    const draw = seatDraw();
+    const bent = bentCopy();
+    pack(draw, bent);
+    uploaded(draw);
+    const places = bent.getAttribute("position") as THREE.BufferAttribute;
+    const drawn = draw.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const before = drawn.version;
+    pack(draw, bent);
+    expect(drawn.version, "sent with nothing written").toBe(before);
+    places.setX(0, 42);
+    places.needsUpdate = true;
+    pack(draw, bent);
+    // The first seat holds 6 vertices, the bent one 9.
+    expect([rangeOf(draw).start, rangeOf(draw).count], "first float sent, and how many").toEqual([18, 27]);
+    expect(drawn.getX(6), "the vertex moved").toBe(42);
+  });
+
+  // mutation: sed -i 's/    return this.packed\[i\] === this.built\[i\] && this.packedOwn\[i\] === this.builtOwn\[i\];/    return this.packed[i] === this.built[i];/' src/game/vehicle/seat-draw.ts
+  it("when the seat goes back to its variant, then the buffers equal a fresh pack's", () => {
+    const draw = seatDraw();
+    pack(draw, bentCopy());
+    expect(firstMismatch(buffers(draw).position, packedFresh([0, 1, 2]).position), "the control: bent, they do not").not.toBeUndefined();
+    pack(draw, null);
+    expect(firstMismatch(buffers(draw).position, packedFresh([0, 1, 2]).position), "positions").toBeUndefined();
+  });
+});
+
 describe("given a draw whose packed seats change from the middle", () => {
   it("when its third seat changes variant, then only the vertices from that seat on are written for upload and the buffers equal a fresh pack's", () => {
     const draw = new SeatDraw(VARIANTS, new THREE.MeshBasicMaterial(), 16, "none");

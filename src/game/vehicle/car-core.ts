@@ -45,6 +45,7 @@ import { bumperBare, CarCabin, CarUnderbody } from "./interior.ts";
 import type { CarCage } from "./car-cage.ts";
 import { CAR_STYLES, drawnStyle, type BodyStyle, type CarStyleId } from "./car-variants.ts";
 import { anchorOnSkin, poseOnSkin, type GlowKind, type SkinAnchor } from "./lamp-lights.ts";
+import { type BentLamp, lampBendOn } from "./lamp-bend.ts";
 import { type LampHold, lampHoldOf, poseLampHeld, skinMoved, unreadSkin } from "./lamp-hold.ts";
 import { castWithoutLamps, coverBox, showLamps } from "./bumper-lamps.ts";
 import { panelRegions, type PanelName, type PanelRegion } from "./car-panels.ts";
@@ -301,6 +302,8 @@ export interface Lamp {
   hold: LampHold;
   /** The skin its seat was last fitted on (`skinMoved`). */
   fittedOn: Float32Array;
+  /** Its unit's own shape on the skin as drawn (`bendLamps`). */
+  bend: BentLamp;
   /** Its unit's variant in the lamp batch (`drawnLamp`): 0, the platform housing. */
   variant: number;
 }
@@ -315,6 +318,8 @@ interface LampFitting {
   kind: "brake" | "marker" | "hood" | "boot";
   /** What seats it: the one facet of the skin under a small one, or, for a share, the lid's skin all over its lens and what of that it was last fitted on (`skinMoved`). */
   on: { anchor: SkinAnchor } | Pick<Lamp, "hold" | "fittedOn">;
+  /** A share's own shape on its lid's skin; null for a small one. */
+  bend: BentLamp | null;
   /** The lid it lies on, in whose own frame it is seated; null: the body's skin. */
   lid: THREE.Mesh | null;
   /** Its variant in the lamp batch (`drawnLamp`); 0 for the shared brake and marker units. */
@@ -434,9 +439,10 @@ function seatHeld(seat: THREE.Object3D, { hold, fittedOn }: Pick<Lamp, "hold" | 
 }
 
 /** Seats a lamp fitting on `skin`, its lid's or the body's, as that is now. */
-function seatLampFitting({ seat, on }: LampFitting, skin: ArrayLike<number>): void {
+function seatLampFitting({ seat, on, bend }: LampFitting, skin: ArrayLike<number>): void {
   if ("hold" in on) {
     seatHeld(seat, on, skin);
+    bend?.follow(skin, seat.matrix);
     return;
   }
   poseOnSkin(on.anchor, skin, seat.position, seat.quaternion);
@@ -975,6 +981,7 @@ export abstract class CarCore {
           sensors: head ? (side < 0 ? [1, 4] : [2, 5]) : side < 0 ? [16, 10] : [17, 11],
           hold,
           fittedOn: unreadSkin(hold),
+          bend: lampBendOn(this.style, kind, side, this.body.geometry),
           variant: drawnLamp(this.style, kind, side).variant,
         });
       }
@@ -987,7 +994,7 @@ export abstract class CarCore {
         seat.parent = lid;
         const lamp = this.lamps.find((l) => l.kind === (kind === "hood" ? "head" : "tail") && l.side === side)!;
         const hold = lampHoldOf(this.style, kind, side, lid.geometry);
-        this.lampFittings.push({ seat, kind, on: { hold, fittedOn: unreadSkin(hold) }, lid, variant: share.variant, share: { lamp, lid: null }, tint: null });
+        this.lampFittings.push({ seat, kind, on: { hold, fittedOn: unreadSkin(hold) }, bend: lampBendOn(this.style, kind, side, lid.geometry), lid, variant: share.variant, share: { lamp, lid: null }, tint: null });
       }
     }
     this.addLampFittings();
@@ -1021,11 +1028,11 @@ export abstract class CarCore {
         // On the gate's spoiler: seated in the lid's frame on its skin, so it opens, dents and tears with the gate.
         seat.parent = this.trunk;
         const anchor = anchorOnSkin(this.trunk.geometry, point.clone().sub(this.trunk.position), _lampQ.setFromAxisAngle(_up, yaw));
-        this.lampFittings.push({ seat, kind, on: { anchor }, lid: this.trunk, variant: 0, share: { lamp: null, lid: null }, tint: color });
+        this.lampFittings.push({ seat, kind, on: { anchor }, bend: null, lid: this.trunk, variant: 0, share: { lamp: null, lid: null }, tint: color });
         return;
       }
       const anchor = anchorOnSkin(this.body.geometry, point, _lampQ.setFromAxisAngle(_up, yaw));
-      this.lampFittings.push({ seat, kind, on: { anchor }, lid: null, variant: 0, share: null, tint: color });
+      this.lampFittings.push({ seat, kind, on: { anchor }, bend: null, lid: null, variant: 0, share: null, tint: color });
     };
     if (brake) {
       const glass = new THREE.Mesh(makeRearGlass(this.style), GLASS_PROBE);
@@ -1284,6 +1291,8 @@ export abstract class CarCore {
   protected resetLamps(): void {
     for (const lamp of this.lamps) lamp.intact = true;
     this.poseLamps();
+    this.bendLamps("head");
+    this.bendLamps("tail");
     this.poseLidFittings();
   }
 
@@ -1294,6 +1303,12 @@ export abstract class CarCore {
     for (const f of this.lampFittings) {
       if (f.lid === null) seatLampFitting(f, pos);
     }
+  }
+
+  /** Lays the head or tail lamps' units on the body's skin as it stands, each in its seat's frame. */
+  protected bendLamps(kind: Lamp["kind"]): void {
+    const pos = (this.body.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+    for (const l of this.lamps) if (l.kind === kind) l.bend.follow(pos, l.seat.matrix);
   }
 
   /** After the lids' skins are written: each lid fitting stands on its lid's dented skin. */
