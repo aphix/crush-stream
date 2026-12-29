@@ -454,11 +454,14 @@ export class RaceDirector extends RaceHudLayer {
   /** Per car id, the grid pedal (0-1) its driver held in the host's last message. */
   private readonly heardRev: number[] = [];
 
-  /** Seconds until the rules put car `id` back on the road; Infinity when they are not about to. */
+  /** Seconds until the rules put car `id` back on the road; Infinity when they are not about to: out of the race, or held for a quiet spot past its time. */
   respawnIn(id: number): number {
     const s = this.session;
     if (s === null || s.phase !== "racing") return Infinity;
-    for (let row = 0; row < s.cars.length; row++) if (s.cars[row]!.id === id) return s.cars[row]!.respawnAt === null ? Infinity : s.cars[row]!.respawnAt! - s.time;
+    for (let row = 0; row < s.cars.length; row++) {
+      const { id: car, status, respawnAt } = s.cars[row]!;
+      if (car === id) return status !== "respawning" || respawnAt === null || respawnAt < s.time ? Infinity : respawnAt - s.time;
+    }
     return Infinity;
   }
 

@@ -90,13 +90,18 @@ export class CarFades {
     return isMinePut;
   }
 
-  /** The wreck `car` is to be cleared away: it goes first, passing through the others, and may be put away once this is false. */
+  /** The wreck `car` is to be cleared away: it goes first, passing through the others, and is to be put away once this is false (`isCleared`). */
   clear(i: number, car: DeformableCar): boolean {
     if (this.phase[i] !== PHASE.cleared) {
       this.start(i, PHASE.cleared);
       car.ghost = true;
     }
     return this.left[i]! > 0;
+  }
+
+  /** Whether car `i` is a wreck that has gone (`clear`) and waits to be put away. */
+  isCleared(i: number): boolean {
+    return this.phase[i] === PHASE.cleared && this.left[i]! <= 0;
   }
 
   /** Whether car `i` is a wreck still going (`clear`); it is let be. */

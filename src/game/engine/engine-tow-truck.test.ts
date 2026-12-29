@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
+import { MAX_TETHERS } from "../kernel/constants.ts";
 import { hypot2 } from "../kernel/physics-core.js";
 import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
@@ -143,5 +144,32 @@ describe("given the real engine's city with its tow truck out", () => {
     } finally {
       door.step = step;
     }
+  });
+
+  // mutation: sed -i 's/ \&\& tethers.owner(slot) < 0;/;/' src/game/engine/engine.ts
+  // mutation: sed -i '/^          if (tethers.count === MAX_TETHERS) return -1;/d' src/game/engine/engine.ts
+  it("when the room's cables run out, then a hook that takes the truck's slot is not taken for its cable nor cut with it, and the truck takes nobody's", () => {
+    const { tethers } = rig.engine["world"];
+    const { desk } = tow() as unknown as { desk: { tie(truck: number, car: number, byNose: boolean): number; span(slot: number): number; cut(slot: number): void } };
+    const [truck, wreck] = [1, 2];
+    stand(truck, TRUCK_IN_LANE.x, TRUCK_IN_LANE.z, TRUCK_IN_LANE.yaw);
+    stand(wreck, CAR_IN_LANE.x, CAR_IN_LANE.z, TRUCK_IN_LANE.yaw);
+    for (let slot = 0; slot < MAX_TETHERS; slot++) if (tethers.isAlive(slot)) tethers.release(slot);
+    const cable = desk.tie(truck, wreck, true);
+    expect(desk.span(cable), "control: tied").toBeGreaterThan(0);
+    const player = 0;
+    for (let k = 0; k < MAX_TETHERS && tethers.owner(cable) !== player; k++) {
+      const slot = tethers.open(player);
+      tethers.setEnd(slot, 0, truck, 0, 0, 0);
+      tethers.setEnd(slot, 1, wreck, 0, 0, 0);
+    }
+    expect(tethers.count, "control: a full set").toBe(MAX_TETHERS);
+    expect(tethers.owner(cable), "control: his in its slot").toBe(player);
+    expect(desk.span(cable), "gone").toBe(-1);
+    desk.cut(cable);
+    expect(tethers.isAlive(cable), "his is left").toBe(true);
+    expect(desk.tie(truck, wreck, true), "none for the truck").toBe(-1);
+    for (let slot = 0; slot < MAX_TETHERS; slot++) tethers.release(slot);
+    for (const id of [truck, wreck]) rig.engine["storeTrafficCar"](rig.cars()[id]!, id, true);
   });
 });

@@ -75,6 +75,41 @@ describe("given the real engine in a race on the oval, the player at the wheel",
     expect([doors(), ragdolls.pickMesh.count > slot], "gone").toEqual([0, false]);
   });
 
+  // mutation: sed -i 's/ status !== "respawning" ||//' src/game/engine/engine-race.ts
+  // mutation: sed -i 's/ || respawnAt < s.time//' src/game/engine/engine-race.ts
+  it("when he is out of the race, or his reset is held past its time, as he waits for it, then his screen clears and stays clear", () => {
+    const session = race()["session"]!;
+    const mine = session.cars.find(({ id }) => id === race().self)!;
+    race().requestRespawn();
+    for (let t = 0; t < DONE_WITHIN_S && black() < 0.5; t += FRAME) rig.run(FRAME);
+    expect([mine.status, black() >= 0.5], "control: he waits, and it goes black").toEqual(["respawning", true]);
+    mine.respawnAt = session.time - FRAME;
+    expect(race().respawnIn(race().self), "held").toBe(Infinity);
+    mine.respawnAt = session.time + FADE_SECONDS / 4;
+    mine.status = "dnf";
+    expect(race().respawnIn(race().self), "out, its time still ahead").toBe(Infinity);
+    rig.run(3 * FADE_SECONDS);
+    expect([session.phase, black()], "out").toEqual(["racing", 0]);
+    mine.status = "racing";
+    mine.respawnAt = null;
+  });
+
+  // mutation: sed -i '/this.carFades.isCleared(id)) this.storeTrafficCar/d' src/game/engine/engine.ts
+  it("when the city clears a wreck away and does not ask again, as for one at the curb, then it is put away as soon as it has gone and does not come back", () => {
+    const id = rig.cars().findIndex((car) => car !== own());
+    const wreck = rig.cars()[id]!;
+    wreck.disable();
+    rig.engine["storeTrafficCar"](wreck, id);
+    expect([wreck.stored, wreck.group.visible, wreck.ghost], "control: going").toEqual([false, true, true]);
+    rig.run(FADE_SECONDS + 2 * FRAME);
+    // The race, not the city, says whether a car of its own is stored: what it is drawn as tells.
+    expect([wreck.group.visible, wreck.ghost], "gone").toEqual([false, false]);
+    rig.run(2);
+    expect(wreck.group.visible, "still").toBe(false);
+    rig.engine["standTrafficCar"](wreck, own().group.position.x + 12, own().group.position.z, 0, null);
+    rig.run(2 * FADE_SECONDS);
+  });
+
   // mutation: sed -i 's/    if (!atOnce \&\& car.crashed \&\& car.group.visible \&\& this.carFades.clear(id, car)) return;/    void atOnce;/' src/game/engine/engine.ts
   it("when the city clears a wreck away, then it goes as the wreck it is, others passing through it, and is stored once it has gone; a whole car is stored at once", () => {
     const id = rig.cars().findIndex((car) => car !== own());
