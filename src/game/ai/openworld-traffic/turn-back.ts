@@ -8,7 +8,7 @@ import type { AiCar } from "../derby-ai.ts";
 import type { ShutStreets } from "./shut-streets.ts";
 import type { StandingPass } from "./standing-pass.ts";
 import type { TrafficCables } from "./traffic-cables.ts";
-import { FOLLOW_GAP, FREE_SELF_SECONDS, GIVE_UP, STANDING_SPEED, STUCK_SECONDS } from "./traffic-constants.ts";
+import { FOLLOW_GAP, FREE_SELF_SECONDS, GIVE_UP, STANDING_SPEED } from "./traffic-constants.ts";
 import type { PeopleField, WalkerField } from "./traffic-sight.ts";
 import { laneAt } from "./trip-route.ts";
 
@@ -113,11 +113,6 @@ export class TurnBack {
   /** Whether car `id` is through with it, turned round or not, and waits for a new way from where it is: its old one may begin before or behind it. */
   wantsWay(id: number): boolean {
     return this.phase[id]! >= PHASE.turned;
-  }
-
-  /** Whether car `id` found no room to turn and has been where it is for `STUCK_SECONDS`: it can go neither on nor back. */
-  isStuck(id: number, self: AiCar, seconds: number): boolean {
-    return this.phase[id] === PHASE.stuck && seconds - this.stoodFrom[id]! > STUCK_SECONDS && hypot2(self.x - this.stoodX[id]!, self.z - this.stoodZ[id]!) <= MOVED_ON_M;
   }
 
   /** One step of car `self` on its way behind `lead` (null: no car holds it; `person`: somebody on foot does): counts how long it has stood, and once its driver has had enough begins the turn when there is room. `urgent`: on a call. */

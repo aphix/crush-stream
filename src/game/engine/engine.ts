@@ -86,7 +86,7 @@ import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RayNearest } from "./ray-nearest.ts";
 import { type AutoOrbit, autoOrbitOf } from "./engine-openworld-auto.ts";
-import { STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
+import { KERB_BESIDE, SIGHT_RADIUS, STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
 import { wearCarLook } from "../present/car-look.ts";
@@ -1723,7 +1723,7 @@ export class CrashEngine extends EngineGarage {
     this.restartCrash();
   }
 
-  /** A host closes his room: each other player's seat is free and his cars, his own and the one he last drove, are put away; one the host sits in or left stays, and as its passenger he takes the wheel. */
+  /** A host closes his room: each other player's seat is free and his cars, his own and the one he last drove, are put away; one the host sits in, left or has before his eyes stays, and as its passenger he takes the wheel. */
   private sendPeersAway(): void {
     const { desk } = this;
     for (let actor = 1; actor < MAX_CARS; actor++) {
@@ -1732,7 +1732,9 @@ export class CrashEngine extends EngineGarage {
       desk.table.leave(actor);
       for (const id of [actor, last]) {
         const car = this.live()[id];
-        if (car && id !== desk.myCar() && id !== this.drivenCar() && id !== this.onFoot.flow.car) this.storeTrafficCar(car, id);
+        if (!car || id === desk.myCar() || id === this.drivenCar() || id === this.onFoot.flow.car) continue;
+        const { x, z } = car.group.position;
+        if (!this.openWorld.sight.near(x, z, KERB_BESIDE) && !this.openWorld.sight.seen(x, z, SIGHT_RADIUS)) this.storeTrafficCar(car, id);
       }
     }
     if (desk.mySeat() > SEAT_DRIVER) desk.getIn(this.ownCar(), desk.myCar());

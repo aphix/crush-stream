@@ -77,8 +77,10 @@ export const PULL_OUT_GAP = { wanted: 4, least: 1.5, patience: 20, behind: 4.5 }
  * less than `mostTurned` rad by then. A car less than `byKerb` m to the street side of the spaces' line stands by the kerb, one farther out in the lane; `inLane` m off the lane's line it is in it, and `past` m from its space it is past the one it went round. Thought through in steps of `step` m, again every `askEvery` s.
  */
 export const PULL_OUT = { ahead: 11, beside: 2.2, byKerb: 1.5, near: 14, mostBack: 3, circle: 2.5, speed: 2, room: 0.3, inLane: 0.6, past: 16, mostTurned: 0.9, step: 0.15, askEvery: 0.5 } as const;
-/** A wreck, or a car on its roof, is towed away after this many seconds. */
+/** A wreck, or a car on its roof, is given up by whoever drove it after this many seconds: from then on it stands there as nobody's, until nobody sees it go or it is fetched. */
 export const TOW_SECONDS = 8;
+/** A car nobody has fetched is put away after this long (s), a whole game day, even while a player looks at it: else the pool could run out of cars for good. */
+export const FORGOTTEN_SECONDS = 1440;
 /** Seconds a car at a junction waits for a blocked box before it goes anyway (honking). */
 export const BOX_PATIENCE = 6;
 
@@ -86,6 +88,8 @@ export const BOX_PATIENCE = 6;
 export const KERB_REACH = 70;
 /** A kerb car is put away when unseen and farther than this (m) from every player: past `KERB_REACH`, or a space just out of reach would show and hide its car in turn. */
 export const KERB_KEEP = 90;
+/** No parked car this near (m) a player is taken for another place or a trip, though he looks the other way: he stands or drives right beside it. */
+export const KERB_BESIDE = 12;
 /** A pool car unseen for the grace is put away for a space this much (m) nearer a player than it is, when the pool is out. */
 export const KERB_EVICT_MARGIN = 15;
 /** Seconds between the kerb cars' and the movers' bookkeeping passes (spawns, departures, tows). */

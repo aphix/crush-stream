@@ -158,5 +158,5 @@ export function spotUnseen(context: TrafficContext, spot: number): boolean {
     const car = context.snaps[index]!;
     if ((context.ports.seated(car.id) || context.ports.ridden(car.id)) && hypot2(car.x - x, car.z - z) < SPAWN_CLEAR) return false;
   }
-  return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS);
+  return !spotBlocked(context, spot) && !sight.observe(context.probe, x, z, SIGHT_RADIUS, undefined, context.ports.hasGuest());
 }

@@ -1752,7 +1752,7 @@ describe("given kerb cars standing near the local player", () => {
     expect(carAtSpace(field, traffic, spot), "the next farthest").toBe(ids[ids.length - 2]);
   });
 
-  it("when a parked car is wrecked while it is dragged by a cable, then it stays, and is cleared away a while after the cable is off it", () => {
+  it("when a parked car is wrecked while it is dragged by a cable, then it stays, off the cable too while the player is near, and is cleared away once he is gone", () => {
     const { field, traffic, clock } = kerbWorld();
     runSeconds(field, traffic, clock, 4);
     const { first } = traffic["kerb"];
@@ -1768,10 +1768,11 @@ describe("given kerb cars standing near the local player", () => {
     runSeconds(field, traffic, clock, 3 * TOW_SECONDS);
     expect(cleared, "cleared away off the cable").toBe(false);
     field.roped.clear();
-    runSeconds(field, traffic, clock, TOW_SECONDS - 2);
-    expect(cleared, "as soon as it was cut loose").toBe(false);
-    runSeconds(field, traffic, clock, 4);
-    expect(cleared, "control: cleared away in the end").toBe(true);
+    runSeconds(field, traffic, clock, 60);
+    expect(cleared, "cleared away before the player's eyes").toBe(false);
+    field.cars[0]!.stand(4000, 4000, 0);
+    runSeconds(field, traffic, clock, 2);
+    expect(cleared, "cleared away with nobody near").toBe(true);
   });
 
   it("when the farthest spare is a human's, then it is never taken: the next farthest is moved", () => {
@@ -1986,7 +1987,7 @@ describe("given cars of the traffic held still in view for longer than they are 
   /** Nobody stands longer than this at one spot: two game hours. */
   const LONGEST_WAIT_S = 120;
 
-  function lane(): { field: FakeField; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
+  function lane(): { field: FakeField; sight: WatchedSight; traffic: OpenWorldTraffic; clock: Clock; first: number; walkers: { count: number; x: Float32Array; z: Float32Array } } {
     const field = quietField();
     const sight = new WatchedSight(field.ports);
     const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 4, kerb: 0, patrol: 0, ambulance: 0, service: 0 }, null);
@@ -1995,7 +1996,7 @@ describe("given cars of the traffic held still in view for longer than they are 
     const clock = new Clock();
     const first = traffic.spawnDrivenCar(3, traffic.nearestSpot(HOME.x, HOME.z), traffic.nearestSpot(WORK.x, WORK.z))!;
     runSeconds(field, traffic, clock, 4);
-    return { field, traffic, clock, first: first.index, walkers };
+    return { field, sight, traffic, clock, first: first.index, walkers };
   }
 
   /** Runs `seconds` and tells of cars `ids` whether one was ever put away, and the longest (s) each stood within 3 m of one spot. */
@@ -2278,7 +2279,9 @@ describe("given cars of the traffic held still in view for longer than they are 
   it("when a mover is queued behind a mover a walker holds, then both wait a game hour for him, both turn back within two, and neither is ever put away in view", () => {
     const run = lane();
     const lead = run.field.cars[run.first]!;
+    run.sight.watched = false;
     const second = run.traffic.spawnDrivenCar(4, run.traffic.nearestSpot(HOME.x, HOME.z), run.traffic.nearestSpot(WORK.x, WORK.z))!;
+    run.sight.watched = true;
     run.walkers.x[0] = lead.group.position.x + detSin(lead.yaw) * AHEAD_M;
     run.walkers.z[0] = lead.group.position.z + detCos(lead.yaw) * AHEAD_M;
     run.walkers.count = 1;
@@ -2308,12 +2311,16 @@ describe("given two cars of the traffic tied together by a cable in a street, th
   /** That street with the pair in it: each car so far (m) on from `pairX`, so far right of the street's middle, facing east on the right of it and west on the left; and trips along it both ways. */
   function street(...places: readonly [readonly [along: number, right: number], readonly [along: number, right: number]]) {
     const field = quietField();
-    const traffic = new OpenWorldTraffic([], field.ports, new WatchedSight(field.ports), { movers: 10, kerb: 0, patrol: 2, ambulance: 0, service: 0 }, null);
+    const sight = new WatchedSight(field.ports);
+    const traffic = new OpenWorldTraffic([], field.ports, sight, { movers: 10, kerb: 0, patrol: 2, ambulance: 0, service: 0 }, null);
     const clock = new Clock();
     const { laneStart } = traffic.parkingSpots;
     const spotIn = (column: number, row: number, heading: number, at: number): number => laneStart[junctionIndex(network, column, row) * HEADING_COUNT + heading]! + at;
     const drive = (from: number, to: number, urgent = false, resident = -1): DrivenCar => {
+      // The pool's parked cars are the ones sent: none is taken from under somebody's eyes.
+      sight.watched = false;
       const car = traffic.spawnDrivenCar(resident, from, to, { urgent });
+      sight.watched = true;
       must(car, "a car sets off");
       return car;
     };
@@ -2328,7 +2335,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     }
     for (const [at, [along, right]] of places.entries()) field.cars[pair[at]!.index]!.stand(pairX + along, middleZ + right, right > 0 ? Math.PI / 2 : -Math.PI / 2);
     field.tie(pair[0]!.index, pair[1]!.index);
-    return { field, traffic, clock, eastward, westward, fromSouth, pair };
+    return { field, sight, traffic, clock, eastward, westward, fromSouth, pair };
   }
 
   type Way = {
@@ -2506,7 +2513,7 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     expect(seen.ways[0]!.stood, "the longest (s) it stood at one spot").toBeLessThan(LONGEST_WAIT_S);
   });
 
-  it("when a driver before the pair can go neither on nor back, a car behind him and people beside him, then he stands there a minute and a half and is taken away, though a player looks on", () => {
+  it("when a driver before the pair can go neither on nor back, a car behind him and people beside him, then he is not taken away while a player looks on, and is as soon as nobody does", () => {
     const run = street([0, IN_LANE], [2, -IN_LANE]);
     const { field, traffic, clock } = run;
     const car = run.eastward(2);
@@ -2521,8 +2528,11 @@ describe("given two cars of the traffic tied together by a cable in a street, th
     runSeconds(field, traffic, clock, 200, () => {
       if (body.stored || hypot2(body.group.position.x - x, body.group.position.z - middleZ) > 20) goneAt = Math.min(goneAt, clock.seconds - stands);
     });
-    expect(goneAt, "seconds until he was gone").toBeGreaterThan(STUCK_SECONDS - 20);
-    expect(goneAt, "seconds until he was gone").toBeLessThan(180);
+    expect(goneAt, "seconds until he was gone, a player looking on").toBe(Infinity);
+    run.sight.watched = false;
+    field.cars[0]!.stand(4000, 4000, 0);
+    runSeconds(field, traffic, clock, 1);
+    expect(body.stored || hypot2(body.group.position.x - x, body.group.position.z - middleZ) > 20, "gone once nobody looks").toBe(true);
   });
 
   it("when a driver has backed down the shut street past where his trip began and can turn nowhere, for people stand all along it, then he goes on from where he is and stops behind a car that has come to stand before him", () => {

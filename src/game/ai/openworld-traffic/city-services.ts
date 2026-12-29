@@ -76,7 +76,7 @@ export class CityServices {
     this.last = seconds;
     for (let service = 0; service < this.duties.length; service++) {
       const duty = this.duties[service]!;
-      if (fresh && duty.handle !== null) this.putAway(duty);
+      if (fresh && duty.handle !== null) this.putAway(duty, true);
       this.tend(duty, seconds, fresh);
     }
   }
@@ -224,8 +224,8 @@ export class CityServices {
     this.desk.out(duty.service, duty.x, duty.z);
   }
 
-  private putAway(duty: Duty): void {
-    this.fleet.despawn(duty.handle!);
+  private putAway(duty: Duty, atOnce = false): void {
+    this.fleet.despawn(duty.handle!, atOnce);
     duty.handle = null;
   }
 

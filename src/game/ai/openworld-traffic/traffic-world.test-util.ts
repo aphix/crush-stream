@@ -41,7 +41,7 @@ export const HOLD: DriveInput = { throttle: 0, steer: 0, brake: 1, ebrake: false
 
 /** Sight when no field of view is known: no eye sees anything, and a player's car is near what lies within the radius of it. */
 export class ProximitySight {
-  readonly hideGrace = 0;
+  readonly hideGrace: number = 0;
   /** Every claim and every release, as (first, count), in order. */
   readonly claims: { first: number; count: number }[] = [];
   readonly releases: { first: number; count: number }[] = [];
