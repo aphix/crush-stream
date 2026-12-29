@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { hourOfDay } from "../../ai/civilians/civilian-clock.ts";
+import { NO_PLACE } from "../../ai/civilians/civilian-constants.ts";
 import type { CityState } from "../../ai/civilians/civilian-state.ts";
 import { SIGN } from "../../ai/civilians/feed-shown.ts";
 import { SIGN_SPOT_COUNT, signAt } from "../../ai/civilians/feed-signs.ts";
 import { SIGN_SPOT, SIGN_SPOTS, SIGNS } from "../../ai/civilians/resident-spine.ts";
+import { houseOnAir } from "../../ai/civilians/society-awake.ts";
 import { MAT } from "../../kernel/material-ids.ts";
 import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { tagMaterial } from "../../vehicle/material-class.ts";
@@ -13,8 +15,8 @@ import type { Placed } from "../../world/placements.ts";
 import { FACADE_GLOW } from "../facades.ts";
 import { LIGHT_ATTRIBUTE, NO_SLOT, PackedMesh } from "../interiors/interior-pack.ts";
 import { paintSignAtlas, SIGN_ATLAS } from "./feed-sign-atlas.ts";
-import type { SignShape } from "./feed-sign-pieces.ts";
-import { buildSignShape, buildStakeShape } from "./feed-sign-shapes.ts";
+import type { SignShape, Vec } from "./feed-sign-pieces.ts";
+import { buildLitBulbShape, buildSignShape, buildStakeShape, LAMP_LIGHT_AT } from "./feed-sign-shapes.ts";
 import { signStands, type SignStand } from "./feed-sign-stands.ts";
 
 type SignId = Exclude<keyof typeof SIGNS, "none">;
@@ -71,6 +73,10 @@ function signMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   return tagMaterial(material, MAT.GENERIC);
 }
 
+/** World x and z of the point `x` m along the front of `stand` and `z` m out of it. */
+const acrossX = (stand: SignStand, x: number, z: number): number => stand.x + detCos(stand.yaw) * x + detSin(stand.yaw) * z;
+const acrossZ = (stand: SignStand, x: number, z: number): number => stand.z - detSin(stand.yaw) * x + detCos(stand.yaw) * z;
+
 function atlasTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = SIGN_ATLAS.width;
@@ -99,6 +105,10 @@ export class FeedSignArt {
   /** On a lot without a building a window's card hangs on a post, and a tag lies on the ground. */
   private readonly stake = buildStakeShape();
   private readonly laidTag = buildSignShape("graffiti");
+  private readonly litBulb = buildLitBulbShape();
+  private packedBulb = NO_SLOT;
+  /** The work lamp on the radio's mast: whether it is lit, and where its light comes from. The engine lights the roof from there. */
+  readonly workLamp = { isLit: false, x: 0, y: 0, z: 0 };
   /** Per slot (`signAt`): the sign up there, and its and its post's place in the packed mesh (`NO_SLOT`: out of range). */
   private readonly up: Uint8Array;
   private readonly packed: Int32Array;
@@ -134,6 +144,7 @@ export class FeedSignArt {
   update(state: CityState, tick: number, eyeX: number, eyeZ: number): void {
     const hour = hourOfDay(tick, state.startHour);
     SIGN_FLICKER.value = FLICKER_LEAST + (1 - FLICKER_LEAST) * ((tick * FLICKER_STEP) % 1);
+    this.lightLamp(houseOnAir(state, tick));
     const changed = state !== this.state || state.signVersion !== this.version || hour !== this.hour || tick >= this.nextEnd;
     if (changed) this.read(state, tick, hour);
     if (!changed && hypot2(eyeX - this.eyeX, eyeZ - this.eyeZ) < RANGE_STEP) return;
@@ -176,18 +187,34 @@ export class FeedSignArt {
     }
   }
 
+  /** Lights the lamp on the mast of `house` (`NO_PLACE`: none) while the mast is drawn. */
+  private lightLamp(house: number): void {
+    const slot = house * SIGN_SPOT_COUNT + SIGN_SPOT.roof;
+    const isLit = house !== NO_PLACE && this.up[slot] === SIGN.mast && this.packed[slot] !== NO_SLOT;
+    if (isLit === this.workLamp.isLit) return;
+    this.workLamp.isLit = isLit;
+    this.signs.remove(this.packedBulb);
+    this.packedBulb = NO_SLOT;
+    if (!isLit) return;
+    const stand = this.stands[house]!;
+    const roof = stand.spots.roof!;
+    this.packedBulb = this.pack(this.litBulb, stand, roof);
+    this.workLamp.x = acrossX(stand, roof[0] + LAMP_LIGHT_AT[0], roof[2] + LAMP_LIGHT_AT[2]);
+    this.workLamp.y = roof[1] + LAMP_LIGHT_AT[1];
+    this.workLamp.z = acrossZ(stand, roof[0] + LAMP_LIGHT_AT[0], roof[2] + LAMP_LIGHT_AT[2]);
+  }
+
+  private pack(shape: SignShape, stand: SignStand, at: Vec): number {
+    return this.signs.add(shape.pieces, stand.yaw, acrossX(stand, at[0], at[2]), acrossZ(stand, at[0], at[2]), shape.light, at[1]);
+  }
+
   /** Packs the sign up in `slot`; nothing where the place has no such spot. */
   private put(slot: number, stand: SignStand): void {
     const spot = slot % SIGN_SPOT_COUNT;
     const at = stand.spots[SPOT_IDS[spot]!];
     if (at === undefined) return;
-    const cos = detCos(stand.yaw);
-    const sin = detSin(stand.yaw);
-    const x = stand.x + cos * at[0] + sin * at[2];
-    const z = stand.z - sin * at[0] + cos * at[2];
-    const shape = stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : this.shapes[this.up[slot]! - 1]!;
-    this.packed[slot] = this.signs.add(shape.pieces, stand.yaw, x, z, shape.light, at[1]);
-    if (stand.bare && spot === SIGN_SPOT.window) this.post[slot] = this.signs.add(this.stake.pieces, stand.yaw, x, z, this.stake.light, at[1]);
+    this.packed[slot] = this.pack(stand.bare && spot === SIGN_SPOT.paint ? this.laidTag : this.shapes[this.up[slot]! - 1]!, stand, at);
+    if (stand.bare && spot === SIGN_SPOT.window) this.post[slot] = this.pack(this.stake, stand, at);
   }
 
   private take(slot: number): void {
