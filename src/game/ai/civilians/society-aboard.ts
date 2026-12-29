@@ -24,7 +24,7 @@ function isAboard(state: CityState, resident: number, tick: number): boolean {
 }
 
 /** Whether `resident` is in at work by her row at `tick`, and as free to go out from it as one at home is (`isInAt`). */
-function isInAtWork(state: CityState, resident: number, tick: number): boolean {
+export function isInAtWork(state: CityState, resident: number, tick: number): boolean {
   const work = intAt(state, resident, RESIDENT_INT.work);
   if (work === NO_PLACE || intAt(state, resident, RESIDENT_INT.place) !== work || intAt(state, resident, RESIDENT_INT.alive) === 0) return false;
   return (intAt(state, resident, RESIDENT_INT.flags) & NOT_FREE) === 0 && tick >= intAt(state, resident, RESIDENT_INT.arriveTick) && intAt(state, resident, RESIDENT_INT.legPurpose) === NEED.work;

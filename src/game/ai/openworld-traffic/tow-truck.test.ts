@@ -28,6 +28,8 @@ class TowCity {
   /** How far up the door was each time the car on the cable was put away, and the farthest up it ever was. */
   readonly doorAtReset: number[] = [];
   highest = 0;
+  /** Who can take the truck out. */
+  driver = 1;
   private tied = -1;
   private length = 0;
 
@@ -44,7 +46,10 @@ class TowCity {
   private desk(): TowDesk {
     return {
       door: () => this.door.open,
-      car: () => {},
+      driver: () => this.driver,
+      takeOut: () => {},
+      comeIn: () => {},
+      gone: () => {},
       steady: () => {},
       tie: (_truck, car) => {
         this.tied = car;
@@ -135,6 +140,16 @@ describe("given the garage's tow truck and a wreck a player stands beside", () =
       expect(city.doorAtReset.join(), `${kind}: how far up the door was as it was put away`).toBe("0");
       expect(city.highest, `${kind}: the door went up for it`).toBe(1);
     }
+  });
+
+  // mutation: sed -i 's/^    if (driver < 0) return;/    void driver;/' src/game/ai/openworld-traffic/tow-truck.ts
+  it("when nobody in the city can drive the truck, then it stays in and the wreck waits, and once somebody can it is fetched", () => {
+    const { city, id } = cityWith("traffic");
+    city.wreck(id, LANE_SPOT);
+    city.driver = -1;
+    expect(city.run(3 * IN_LANE_S, () => city.tow.carIndex >= 0), "the truck is out with nobody at the wheel").toBe(Infinity);
+    city.driver = 1;
+    expect(city.run(TRIP_S, () => city.isBack(id)), "seconds until it is back").toBeLessThan(TRIP_S);
   });
 
   // mutation: sed -i 's/^const FETCH_AFTER = 120;/const FETCH_AFTER = 60;/' src/game/ai/openworld-traffic/tow-truck.ts

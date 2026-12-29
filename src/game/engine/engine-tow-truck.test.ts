@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { residentNameText } from "../ai/civilians/civilian-mood.ts";
 import { SERVICE } from "../ai/civilians/litter-table.ts";
 import { hypot2 } from "../kernel/physics-core.js";
+import { SEAT_DRIVER } from "../vehicle/car-seats.ts";
 import { GARAGE_DOOR } from "../world/openworld/garage-bay.ts";
 import { OnFootRig } from "./engine-onfoot.test-util.ts";
 
@@ -86,6 +88,12 @@ describe("given the real engine's city with its tow truck out", () => {
     group.position.y += 1.4;
     hook(id, TRUCK_IN_LANE);
     expect(up(id), "control: on its roof").toBeLessThan(-0.5);
+    const world = rig.engine["openWorld"];
+    const driver = world["people"].occupantAt(tow().carIndex, SEAT_DRIVER);
+    expect(driver, "who drives the truck").toBeGreaterThanOrEqual(0);
+    const { state } = world["crowd"]!;
+    const { title, lines } = world["carLook"].text(tow().carIndex, state, 0);
+    expect(`${title}, ${lines[1]}`, "the panel, the truck looked at").toBe(`Tow truck, driver: ${residentNameText(state, driver)}`);
     const door = rig.engine["openWorld"]["garageDoor"];
     let farthestIn = -Infinity;
     let openWhenGone = -1;

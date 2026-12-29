@@ -871,10 +871,14 @@ describe("given a resident's car leased for a drive whose rider is due at the fa
     expect(car.arrived, "stood in its space").toBe(false);
   });
 
+  // mutation: sed -i 's/ \&\& this.unseenAndFar(slot, car) \&\& !spotBlocked(this.context, this.spot\[slot\]!, id)) this.standInSpace(slot);/ \&\& !spotBlocked(this.context, this.spot[slot]!, id)) this.standInSpace(slot);/' src/game/ai/openworld-traffic/mover-fleet.ts
   it("when a player's car is near it at that second, then the car is not moved: it drives on and parks when it gets there", () => {
     const { field, traffic, clock, car } = dueCar(FAR_AWAY);
-    field.cars[0]!.stand(HOME.x, HOME.z + 10, 0);
-    runSeconds(field, traffic, clock, DUE_SECONDS + 1);
+    runSeconds(field, traffic, clock, DUE_SECONDS - 1);
+    const { x, z } = field.cars[car.index]!.group.position;
+    expect(car.arrived, "control: on the road the second before").toBe(false);
+    field.cars[0]!.stand(x - 30, z, Math.PI / 2);
+    runSeconds(field, traffic, clock, 2);
     expect(car.arrived, "still on the road at the second").toBe(false);
   });
 });

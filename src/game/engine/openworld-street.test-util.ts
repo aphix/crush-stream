@@ -7,8 +7,10 @@ import type { OnFootRig } from "./engine-onfoot.test-util.ts";
 
 /** Seconds the traffic needs to stand its first cars. */
 const SETTLE_S = 3;
-/** How far (m) from the player's own car a staged trip goes. */
-const TRIP_M = 80;
+/** How far (m) from the player's own car a staged trip goes: nearer to where the city starts him, the space that is free next to its end is the one it sets out from. */
+const TRIP_M = 120;
+/** A trip gets a car within this long (s): the time one parked must have been out of sight, and a look or two more. */
+const LEASE_WAIT_S = 8;
 const GROWN_UP = 18;
 /** The hour a car sets out about town at: before six nobody has time for the round, and its driver would have no name. */
 const ABOUT_HOUR = 7;
@@ -34,13 +36,22 @@ export function somebodies(rig: OnFootRig, count: number): number[] {
   return found;
 }
 
+/** The car `ask` leases: asked for again as the traffic asks, until one that is parked has been out of the player's sight long enough to be taken from where it stands. */
+export function leased(rig: OnFootRig, ask: () => DrivenCar | null): DrivenCar {
+  for (let waited = 0; waited < LEASE_WAIT_S; waited += 0.5) {
+    const trip = ask();
+    if (trip !== null) return trip;
+    rig.run(0.5);
+  }
+  throw new Error(`the traffic has no car for a trip: ${JSON.stringify(rig.engine["openWorld"]["traffic"]!.counts())}`);
+}
+
 /** A car on a trip of `driver`'s (-1: leased to nobody), stood `aheadM` m ahead of the player's own in its lane. */
 function driven(rig: OnFootRig, driver: number, aheadM: number): DrivenCar {
   const traffic = rig.engine["openWorld"]["traffic"]!;
   const own = rig.cars()[0]!.group;
   const { x, z } = own.position;
-  const trip = traffic.spawnDrivenCar(driver, traffic.nearestSpot(x, z), traffic.nearestSpot(x + TRIP_M, z));
-  if (trip === null) throw new Error(`the traffic has no car for a trip: ${JSON.stringify(traffic.counts())}`);
+  const trip = leased(rig, () => traffic.spawnDrivenCar(driver, traffic.nearestSpot(x, z), traffic.nearestSpot(x + TRIP_M, z)));
   const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(own.quaternion);
   rig.cars()[trip.index]!.spawnFacing(x + aheadM * ahead.x, z + aheadM * ahead.z, Math.atan2(ahead.x, ahead.z), 0);
   return trip;
