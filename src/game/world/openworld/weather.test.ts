@@ -44,7 +44,7 @@ describe("given two machines in one room, each working out the weather from the 
     let different = 0;
     for (let minute = 0; minute < 10 * DAY; minute += 7) {
       weatherAt(SEEDS[0]!, minute, "auto", lived);
-      weatherAt(SEEDS[0]!, minute, "auto", Object.assign(joined, { rain: 1, storm: 1, fog: 1, cover: 1, wind: 1, wet: 1, cold: 1 }));
+      weatherAt(SEEDS[0]!, minute, "auto", Object.assign(joined, { rain: 1, flakes: 1, storm: 1, fog: 1, cover: 1, wind: 1, wet: 1, ice: 1, cold: 1 }));
       weatherAt(SEEDS[1]!, minute, "auto", elsewhere);
       for (const kind of KINDS) if (!Object.is(lived[kind], joined[kind])) misses.note(`${kind} at minute ${minute}: ${lived[kind]} and ${joined[kind]}`);
       if (lived.rain !== elsewhere.rain) different++;
@@ -118,6 +118,44 @@ describe("given a month of weather in forty cities", () => {
   });
 });
 
+describe("given a month of the cold and the mild spells of forty cities", () => {
+  // mutation: sed -i 's/^  out.flakes = smooth(.*/  out.flakes = 0;/' src/game/world/openworld/weather.ts
+  // mutation: sed -i 's/^  out.storm \*= 1 - out.flakes;/  void 0;/' src/game/world/openworld/weather.ts
+  it("when what falls is read against the cold, then a mild one is all rain on a street without ice, a cold one glazes the street, a colder one is sleet and the coldest all snow with no thunder in it; most cities have some of it within a week", () => {
+    const misses = new Misses();
+    const now = newWeather();
+    const seen = { mild: 0, glazed: 0, sleet: 0, snow: 0 };
+    let citiesInAWeek = 0;
+    for (const seed of SEEDS) {
+      let isEarly = false;
+      for (const spell of spellsOf(seed, FIRST_NOON, FIRST_NOON + DAYS * DAY)) {
+        for (let minute = spell.from + 20; minute < spell.to; minute += 10) {
+          const { rain, flakes, storm, ice, cold } = weatherAt(seed, minute, "auto", now);
+          if (rain === 0) continue;
+          if (cold < 0.55) {
+            seen.mild++;
+            if (flakes !== 0 || ice !== 0) misses.note(`seed ${seed} at ${minute}: ${flakes} snow, ${ice} ice at a cold of ${cold}`);
+          } else if (cold > 0.62 && cold < 0.65) {
+            seen.glazed++;
+            if (!(ice > 0.5) || flakes !== 0) misses.note(`seed ${seed} at ${minute}: ${ice} ice at a cold of ${cold}`);
+          } else if (cold > 0.68 && cold < 0.72) {
+            seen.sleet++;
+            if (!(flakes > 0.1 && flakes < 0.9)) misses.note(`seed ${seed} at ${minute}: ${flakes} snow at a cold of ${cold}`);
+          } else if (cold > 0.76) {
+            seen.snow++;
+            if (flakes !== 1 || storm !== 0) misses.note(`seed ${seed} at ${minute}: ${flakes} snow, ${storm} storm at a cold of ${cold}`);
+          }
+          isEarly ||= (flakes > 0 || ice > 0.3) && minute < FIRST_NOON + 7 * DAY;
+        }
+      }
+      if (isEarly) citiesInAWeek++;
+    }
+    expect(misses.count, misses.report("what falls goes by the cold")).toBe(0);
+    for (const kind of ["mild", "glazed", "sleet", "snow"] as const) expect(seen[kind], `${kind}: looks`).toBeGreaterThan(20);
+    expect(citiesInAWeek, "cities of 40 with frozen weather in their first week").toBeGreaterThan(20);
+  });
+});
+
 describe("given a dry street when it begins to rain", () => {
   const seed = SEEDS.find((candidate) => spellsOf(candidate, FIRST_NOON, FIRST_NOON + DAY)[0]?.rain)!;
   const spell = spellsOf(seed, FIRST_NOON, FIRST_NOON + DAY)[0]!;
@@ -151,7 +189,9 @@ describe("given a weather the player picked", () => {
           if (now.cold !== weatherAt(seed, minute, "auto", newWeather()).cold) misses.note(`${choice}: cold at minute ${minute}`);
         }
       }
-      expect(first.rain > 0, `${choice} rains`).toBe(choice === "rain" || choice === "storm");
+      expect(first.rain > 0, `${choice} rains`).toBe(choice !== "clear" && choice !== "fog");
+      expect(first.flakes, `${choice}: the share that falls as snow`).toBe(choice === "snow" ? 1 : choice === "sleet" ? 0.5 : 0);
+      expect(first.ice > 0, `${choice} glazes the ground`).toBe(choice === "ice" || choice === "sleet");
       expect(first.fog > 0, `${choice} is foggy`).toBe(choice === "fog");
       expect(first.storm > 0, `${choice} thunders`).toBe(choice === "storm");
     }

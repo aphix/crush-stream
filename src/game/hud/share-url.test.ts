@@ -239,7 +239,7 @@ describe("given the boost zoom setting in a share link (bzoom)", () => {
 describe("given the Weather setting in a share link", () => {
   // mutation: sed -i 's/^  weather: pick(WEATHER_CHOICES, D.weather),/  weather: pick(["auto"] as const, "auto"),/' src/game/hud/share-url.ts
   it("when each weather is picked, then the link names it and reads it back; the city's own is left out, and a weather there is none of reads as the city's own", () => {
-    for (const weather of ["clear", "rain", "storm", "fog"] as const) {
+    for (const weather of ["clear", "rain", "storm", "fog", "sleet", "ice", "snow"] as const) {
       expect(encodeShare({ ...DEFAULTS, weather }), `the link for ${weather}`).toBe(`weather=${weather}`);
       expect(decodeShare(`#weather=${weather}`).weather, `${weather} read back`).toBe(weather);
     }

@@ -65,6 +65,28 @@ describe("given the city's weather as the engine draws it", () => {
     }
   });
 
+  // mutation: sed -i 's/^    this.rain = this.falls \* .*/    this.rain = this.falls;/' src/game/engine/engine-weather.ts
+  // mutation: sed -i 's/^const FLAKE_FALL = 1.4;/const FLAKE_FALL = 9;/' src/game/present/rain.ts
+  it("when it snows, then it falls in one draw of no more pieces than a storm has, far slower than rain, and is hardly heard", () => {
+    const { weather, pick, added } = city();
+    const drawn = () => added().filter((object): object is THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial> => object instanceof THREE.Mesh && object.visible);
+    pick("storm");
+    weather.frame(...FRAME);
+    const stormy = drawn()[0]!.geometry.instanceCount;
+    pick("snow");
+    expect(drawn(), "draws in snow").toHaveLength(1);
+    const { uFlakes, uDrifted, uFallen } = drawn()[0]!.material.uniforms;
+    const from = { flake: uDrifted!.value.y, drop: uFallen!.value.y };
+    weather.frame(...FRAME);
+    expect(drawn()[0]!.geometry.instanceCount, "flakes").toBeLessThanOrEqual(stormy);
+    expect(drawn()[0]!.geometry.instanceCount, "flakes").toBeGreaterThan(stormy / 2);
+    expect(uFlakes!.value.x, "the share of it that is snow").toBe(1);
+    expect(from.flake - uDrifted!.value.y, "what a flake fell").toBeGreaterThan(0);
+    expect(from.flake - uDrifted!.value.y, "what a flake fell").toBeLessThan((from.drop - uFallen!.value.y) / 5);
+    expect(weather.rain, "rain heard").toBeGreaterThan(0);
+    expect(weather.rain, "rain heard").toBeLessThan(0.1);
+  });
+
   // mutation: sed -i 's/this.density \/ this.reach + this.haze;/this.density \/ this.reach;/' src/game/present/player-quality.ts
   it("when fog comes, then what stands 60 m off is nine tenths gone at every draw distance, what stands 5 m off is not, and leaving the city gives the course its own fog back", () => {
     const { weather, view, scene, pick } = city();

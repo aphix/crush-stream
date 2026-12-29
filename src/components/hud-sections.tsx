@@ -236,7 +236,7 @@ function PlaybackSection({ state, engine }: HudProps) {
             Weather
             <ChangedDot on={ch("weather")} />
           </span>
-          <div className={cn(TRACK, "grid-cols-5")} role="group" aria-label="Weather">
+          <div className={cn(TRACK, "grid-cols-4")} role="group" aria-label="Weather">
             {WEATHER_CHOICES.map((choice) => (
               <Button
                 key={choice}

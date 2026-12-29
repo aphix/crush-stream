@@ -80,20 +80,22 @@ export class OpenWorldWeather {
     return WEATHER_CHOICES[crowd.state.weather] ?? "auto";
   }
 
-  /** How far the drawn weather is from where it is going; the wind counts only under clouds, since nothing in a clear city shows it. */
+  /** How far the drawn weather is from where it is going; the wind counts only under clouds and the flakes only while something falls, since nothing in a clear city shows them. */
   private left(): number {
     const { now, due } = this;
-    return Math.max(Math.abs(due.rain - now.rain), Math.abs(due.storm - now.storm), Math.abs(due.fog - now.fog), Math.abs(due.cover - now.cover), Math.abs(due.wind - now.wind) * due.cover, Math.abs(due.wet - now.wet));
+    return Math.max(Math.abs(due.rain - now.rain), Math.abs(due.storm - now.storm), Math.abs(due.fog - now.fog), Math.abs(due.cover - now.cover), Math.abs(due.wind - now.wind) * due.cover, Math.abs(due.wet - now.wet), Math.abs(due.ice - now.ice), Math.abs(due.flakes - now.flakes) * due.rain);
   }
 
   private ease(share: number): void {
     const { now, due } = this;
     now.rain += (due.rain - now.rain) * share;
+    now.flakes += (due.flakes - now.flakes) * share;
     now.storm += (due.storm - now.storm) * share;
     now.fog += (due.fog - now.fog) * share;
     now.cover += (due.cover - now.cover) * share;
     now.wind += (due.wind - now.wind) * share;
     now.wet += (due.wet - now.wet) * share;
+    now.ice += (due.ice - now.ice) * share;
     now.cold += (due.cold - now.cold) * share;
   }
 }
