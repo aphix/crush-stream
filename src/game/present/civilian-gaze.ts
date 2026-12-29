@@ -101,6 +101,7 @@ export class CrowdGaze {
   /** Her eyes' turn in her head (rad, toward her +x positive) and their pitch (down positive): on a new look they get there first and hold it while the head catches up (Andrist 2012), so they are back near the middle once it has. */
   readonly eyeYaw: Float32Array;
   readonly eyePitch: Float32Array;
+  readonly aimless: Uint8Array;
   /** Where her eyes point from her facing (yaw, pitch, `EYED` a civilian): moved at the saccade's rate. */
   private readonly eyeAngle: Float32Array;
   private readonly eyeGoal = new Float64Array(EYED);
@@ -155,6 +156,7 @@ export class CrowdGaze {
     this.traitKnown = new Uint8Array(capacity);
     this.eyeYaw = new Float32Array(capacity);
     this.eyePitch = new Float32Array(capacity);
+    this.aimless = new Uint8Array(capacity).fill(1);
     this.eyeAngle = new Float32Array(capacity * EYED);
   }
 
@@ -372,6 +374,7 @@ export class CrowdGaze {
 
   /** The goal angles: toward her look, else her partner's face, else ahead (a walker's eyes on the path a little down). */
   private aim(civilian: number, poses: CrowdPoses): void {
+    this.aimless[civilian] = 0;
     if (this.target(civilian, poses)) {
       this.goalTowards(civilian, poses);
       return;
@@ -382,6 +385,7 @@ export class CrowdGaze {
       this.goalTowards(civilian, poses);
       return;
     }
+    this.aimless[civilian] = 1;
     this.goal[YAW] = 0;
     this.goal[PITCH] = poses.speed[civilian]! > WALKING_ABOVE ? WALK_LOOK_DOWN : 0;
     this.goal[TORSO] = 0;

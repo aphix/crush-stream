@@ -913,7 +913,7 @@ describe("given bodies standing for two civilians whose gaze is turned", () => {
     headPitch[0] = 0.25;
     headYaw[1] = -0.5;
     headYaw[5] = 1;
-    bodies.aimNecks(headYaw, torsoTwist, headPitch, new Float32Array(CAPACITY), new Float32Array(CAPACITY));
+    bodies.aimNecks({ headYaw, torsoTwist, headPitch, eyeYaw: new Float32Array(CAPACITY), eyePitch: new Float32Array(CAPACITY), aimless: new Uint8Array(CAPACITY) });
     expect(host.necks.get(bodies.slotOf(0)), "her neck").toEqual({ turn: 0.75, nod: 0.25 });
     expect(host.necks.get(bodies.slotOf(1)), "his neck").toEqual({ turn: -0.5, nod: 0 });
     expect(host.necks.size, "necks turned: the one 40 m off has no body").toBe(2);
@@ -930,7 +930,7 @@ describe("given bodies standing for two civilians whose gaze is turned", () => {
     eyePitch[0] = -0.125;
     eyeYaw[1] = -0.5;
     const still = new Float32Array(CAPACITY);
-    bodies.aimNecks(still, still, still, eyeYaw, eyePitch);
+    bodies.aimNecks({ headYaw: still, torsoTwist: still, headPitch: still, eyeYaw, eyePitch, aimless: new Uint8Array(CAPACITY) });
     expect(host.eyes.get(bodies.slotOf(0)), "her eyes").toEqual({ yaw: 0.25, pitch: -0.125 });
     expect(host.eyes.get(bodies.slotOf(1)), "his eyes").toEqual({ yaw: -0.5, pitch: 0 });
   });

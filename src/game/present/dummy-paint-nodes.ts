@@ -5,7 +5,7 @@ import { FABRIC_MAP } from "./dummy-cloth.ts";
 import { PAINT_LOOK, WRAP_LOOK } from "./dummy-face-paint.ts";
 import { hairEdges } from "./dummy-hair.ts";
 import { MARK, PERSON_LOOK } from "./dummy-person.ts";
-import { BUILD, FACE_AT, FLAGS_AT, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "./dummy-rig.ts";
+import { BUILD, FACE_AT, FLAGS_AT, LIDS_AT, ORBS_AT, PERSON_AT } from "./dummy-rig.ts";
 
 /**
  * The node graph of the paint on a face, of the painted hairline, of a wrapped forearm (`dummy-face-paint.ts`) and of an artist's clothes: the same shapes in metres, term for term, and `dummy-nodes.test.ts` works both out side by side.
@@ -117,12 +117,15 @@ type FacePoint = {
   wide: Scalar;
   /** How far her irises are turned (m). */
   turn: Vec2;
+  /** How far shut her lids are. */
+  shut: Scalar;
 };
 
 function facePoint(row: RowReader, slot: Int, word: Int, p: Vec2, t: Scalar): FacePoint {
   const person = row(PERSON_AT, slot);
   const made = row(FACE_AT, slot);
-  const locks = row(PALETTE_AT + ROLE.LOCKS, slot).rgb;
+  const lids = row(LIDS_AT, slot);
+  const locks = lids.rgb;
   const hers = flag(marked(int(row(FLAGS_AT, slot).x.add(0.5)), BUILD.WOMAN));
   const child = float(1).sub(smoothstep(8, 17, person.z));
   const side = select(p.x.lessThan(0), -1, 1);
@@ -148,6 +151,7 @@ function facePoint(row: RowReader, slot: Int, word: Int, p: Vec2, t: Scalar): Fa
     struck: flag(marked(word, MARK.blackEye).and(side.equal(struckSideOf(word)))),
     wide: made.z.mul(0.5).add(0.8).mul(float(1).sub(hers.mul(0.1)).sub(child.mul(0.1))),
     turn: vec2(side.mul(row(ORBS_AT, slot).w), row(ORBS_AT + 1, slot).w.negate()).mul(PAINT_LOOK.eyeball),
+    shut: lids.w,
   };
 }
 
@@ -230,21 +234,22 @@ function hairPainted({ p, q, atBrows, t, made, hair, hers, old }: FacePoint, col
   return mix(chin, min(hair, vec3(0.4)).mul(vec3(1.04, 0.84, 0.72)).mul(strand.mul(0.6).add(0.34)), min(brow, 1).mul(made.x.mul(0.16).add(0.76)));
 }
 
-/** The opening between an eye's two lids at a point `e` from its middle: where the lids are, how open it is there, and how far along the eye it reaches. */
-type Eye = { e: Vec2; upper: Scalar; lower: Scalar; reach: Scalar; opening: Scalar };
+/** The opening between an eye's two lids at a point `e` from its middle: where the lids are (the upper one also `lifted`, as it is when open), how open it is there, and how far along the eye it reaches. */
+type Eye = { e: Vec2; lifted: Scalar; upper: Scalar; lower: Scalar; reach: Scalar; opening: Scalar };
 
-function eyeOf({ atEyes, t, hers, child, old, drunk, struck }: FacePoint): Eye {
+function eyeOf({ atEyes, t, hers, child, old, drunk, struck, shut }: FacePoint): Eye {
   const x = atEyes.x.sub(PAINT_LOOK.eyeX);
   const e = vec2(x, atEyes.y.sub(hers.mul(0.06).add(0.03).mul(x)));
   const open = hers.mul(0.18).add(child.mul(0.24)).sub(old.mul(0.12)).sub(drunk.mul(0.34)).add(0.9).mul(less(0.55, struck));
   const reach = rest(squared(e.x.div(0.0152)));
-  const upper = open.mul(reach).mul(0.006).mul(less(9, e.x));
+  const lifted = open.mul(reach).mul(0.006).mul(less(9, e.x));
   const lower = open.mul(reach).mul(mm(-3.7));
-  return { e, upper, lower, reach, opening: within(upper.sub(e.y), t).mul(within(e.y.sub(lower), t)).mul(step(abs(e.x), 0.0152)) };
+  const upper = mix(lifted, lower, shut);
+  return { e, lifted, upper, lower, reach, opening: within(upper.sub(e.y), t).mul(within(e.y.sub(lower), t)).mul(step(abs(e.x), 0.0152)) };
 }
 
 /** White, iris, pupil and a glint; then over the face the lids' shade, the eye in its opening, the crease and the lashes. */
-function eyePainted({ p, t, iris, lips, hers, old, drunk, side, turn }: FacePoint, { e, upper, lower, reach, opening }: Eye, skin: Rgb, under: Rgb): Rgb {
+function eyePainted({ p, t, iris, lips, hers, old, drunk, side, turn, shut }: FacePoint, { e, lifted, upper, lower, reach, opening }: Eye, skin: Rgb, under: Rgb): Rgb {
   const ball = e.sub(vec2(0, 0.001)).sub(turn);
   const r = length(ball);
   const white = mix(vec3(0.54, 0.49, 0.45), vec3(0.52, 0.34, 0.29), drunk.mul(0.7).add(old.mul(0.2))).mul(less(0.45, squared(e.x.div(0.0152))));
@@ -256,10 +261,10 @@ function eyePainted({ p, t, iris, lips, hers, old, drunk, side, turn }: FacePoin
   eye = eye.add(exp(dot(glint, glint).negate().div(squared(max(0.001, t.mul(0.6))))).mul(min(1, float(0.0016).div(t))).mul(0.85));
   // From farther off the lashes' shade fills more of a pixel than their line does.
   eye = eye.mul(less(0.35, smoothstep(0.0008, 0.0026, t)));
-  const shadow = lips.w.mul(band(e.y, upper, upper.add(0.007), 0.0016)).mul(smoothstep(-0.1, 0.5, reach));
+  const shadow = lips.w.mul(band(e.y, upper, lifted.add(0.007), 0.0016)).mul(smoothstep(-0.1, 0.5, reach));
   const corners = within(float(0.0162).sub(abs(e.x)), 0.001);
-  const crease = line(e.y.sub(upper).sub(0.003).sub(hers.mul(0.0008)), 0.001, t).mul(smoothstep(-0.05, 0.35, reach));
-  const lash = line(e.y.sub(max(upper, -0.0004)), hers.mul(0.0005).add(lips.w.mul(0.0007)).add(0.001), t).mul(corners);
+  const crease = line(e.y.sub(lifted).sub(0.003).sub(hers.mul(0.0008)), 0.001, t).mul(smoothstep(-0.05, 0.35, reach));
+  const lash = line(e.y.sub(mix(max(lifted, -0.0004), min(lower, 0.0004), shut)), hers.mul(0.0005).add(lips.w.mul(0.0007)).add(0.001), t).mul(corners);
   const wingtip = hers.mul(line(e.y.sub(0.001).sub(e.x.sub(0.0135).mul(0.55)), lips.w.mul(0.0005).add(0.0008), t)).mul(band(e.x, 0.0135, lips.w.mul(0.0025).add(0.0168), 0.001));
   let colour: Rgb = mix(under, skin.mul(vec3(0.52, 0.34, 0.36)), shadow.mul(0.75));
   colour = mix(colour, eye, opening).mul(less(old.mul(0.14).add(0.34), crease));

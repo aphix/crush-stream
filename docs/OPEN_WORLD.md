@@ -373,7 +373,12 @@ civilian within `FAR_DRAW` of the eye.
   her head is on, so a partner walking round her does not flip her head across.
 - **Eyes** (`eyeYaw`, `eyePitch`, Andrist 2012): they jump at 500 deg/s to a look starting within the head's 67 ms latency, else
   to where the head is going, and are drawn relative to the head as it is, so they hold the target while it turns and end at the
-  share it did not take; within 30 deg across and 20 up or down (the head turns on past its share until the eyes reach). Ahead, they are centred.
+  share it did not take; within 30 deg across and 20 up or down (the head turns on past its share until the eyes reach). With nothing to
+  look at (`aimless`) they wander slowly, up to 6 deg across and 3 up or down, about where the head points.
+- **Blinks** (`DummyEyes`, every `DummyMesh`: civilians near the eye, players, drivers and passengers, thrown dummies): 2 to 6 s apart, 0.15 s
+  each, about one in seven a double one, each a pure draw of the person's number and the dummies' clock, so slow motion slows them too.
+  Asleep the eyes are shut; whoever is down, thrown or slumped in a seat keeps them open and still. How far the lids are shut rides in the
+  row's hair colour texel (its w), which the paint reads anyway; it is written with the head's pose, so no row is sent more often.
 - **Drawn**: a near dummy adds `headYaw`, `headPitch` and `torsoTwist` to the clip's channels before its solves (`applyGaze`) and
   carries the eye turn in its pose row (the orb texels' w, `DummyMesh.eyes`): the fragment warps the face print round each pupil
   (`dollEyes`: a Gaussian 3 by 1.5 texels, the iris moved by a 12 mm eyeball's arc), so the lids stay and the iris moves; the painted

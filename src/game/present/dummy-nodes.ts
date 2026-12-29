@@ -9,7 +9,7 @@ import { EYE_U } from "./dummy-head.ts";
 import { PAINT_LOOK } from "./dummy-face-paint.ts";
 import { facedColour, faceNear, hairlineAt, paintedFace, splashed, wrapAt, wrapTurnAt } from "./dummy-paint-nodes.ts";
 import { MARK } from "./dummy-person.ts";
-import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
+import { ARMPIT_MIX, ARMPIT_RAISE_FROM, ARMPIT_RAISE_TO, ARMPIT_TOP_FULL_Y, ARMPIT_TOP_GONE_Y, BONES_ATTRIBUTE, BUILD, CAPPED, CUTS_AT, EVERY_BUILD, FLAGS_AT, KINDS_ATTRIBUTE, LEFT_ARM, LIDS_AT, NORMAL_PORTLY_ATTRIBUTE, RIGHT_ARM, SHOULDER_JOINTS, TORSO, NORMAL_WOMAN_ATTRIBUTE, OPTIONAL, ORBS_AT, PALETTE_AT, PERSON_AT, PRINT_ATTRIBUTE, ROLE, SHAPE_PORTLY_ATTRIBUTE, SHAPE_WOMAN_ATTRIBUTE } from "./dummy-rig.ts";
 import { DOLL_DEPTH_NODE_PATCH, DOLL_LOOK, DOLL_NODE_PATCH, DOLL_SHADOW, dollInputsOf, SKIN_SSS } from "./dummy-shader.ts";
 import { FACE_RELIEF, faceReliefMap, PRINT_CELL, PRINT_CELLS, PRINT_TEXELS, printMap } from "./dummy-texture.ts";
 import { RIM_LIGHT } from "./rim-light.ts";
@@ -351,14 +351,14 @@ function decalOf(held: HeldValues, v: DollVaryings, kit: Int, point: Rgb, normal
   };
 }
 
-/** The face print's iris warp: each iris moves by the slot's eye turn, fading toward the lids, which stay put. */
-function warpedEyes(row: RowReader, slot: Int, uv: Vec2): Vec2 {
+/** The face print's iris warp (`dollEyes`: each iris moves by the slot's eye turn, fading toward the lids, which stay put), and how much of the ink a shut lid leaves. */
+function warpedEyes(row: RowReader, slot: Int, uv: Vec2): { uv: Vec2; inked: Scalar } {
   const { eyes } = DOLL_LOOK;
   const off = vec2(abs(uv.x.sub(0.5)).sub(EYE_U).div(eyes.spreadU), uv.y.sub(eyes.v).div(eyes.spreadV));
   const spread = dot(off, off);
+  const share = select(spread.greaterThan(eyes.warpEnd), 0, exp(spread.mul(-0.5)));
   const turn = vec2(row(ORBS_AT, slot).w, row(ORBS_AT + 1, slot).w);
-  const warped = uv.sub(exp(spread.mul(-0.5)).mul(eyes.shiftPerRad).mul(vec2(turn.x, turn.y.negate())));
-  return asNode(select(spread.greaterThan(eyes.warpEnd), uv, warped), "vec2");
+  return { uv: uv.sub(share.mul(eyes.shiftPerRad).mul(vec2(turn.x, turn.y.negate()))), inked: float(1).sub(share.mul(row(LIDS_AT, slot).w)) };
 }
 
 /** What a pixel spans at a fragment (m): `facing` the eye, `along` the turned face (at most three times that), `turn` of a bandage's turns; and how far along those turns it lies. */
@@ -384,11 +384,12 @@ function printOf(held: HeldValues, row: RowReader, v: DollVaryings, pixel: Pixel
   const uv = clamp(v.print.xy, inset, 1 - inset);
   const cell = floor(v.print.z.add(0.5));
   const eyeless = cell.lessThan(PRINT_CELL.BADGE - 0.5).and(cell.notEqual(PRINT_CELL.CAP_MAN));
-  const inkUv = select(eyeless, warpedEyes(row, v.slot, asNode(uv, "vec2")), uv);
+  const warped = warpedEyes(row, v.slot, asNode(uv, "vec2"));
+  const inkUv = select(eyeless, warped.uv, uv);
   const ink = held.hold(asNode(texture(printMap()).sample(vec2(inkUv.x, cell.add(inkUv.y).div(PRINT_CELLS))), "vec4"));
   const relief = held.hold(asNode(texture(faceReliefMap()).sample(uv).r, "float"));
   const share = max(v.print.w, 0);
-  const weight = ink.a.mul(share);
+  const weight = ink.a.mul(select(eyeless, warped.inked, 1)).mul(share);
   const isFace = v.print.w.greaterThan(0).and(v.print.z.lessThan(PRINT_CELL.BADGE - 0.5));
   const near = faceNear(pixel.facing);
   const isPainted = isFace.and(near.greaterThan(0));

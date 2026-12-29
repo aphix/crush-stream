@@ -10,6 +10,7 @@ import type { Placed } from "../world/placements.ts";
 import { type ActivityPose, isAtCarDoor, poseActivity, readCarried } from "./civilian-anim.ts";
 import type { PoseSmoothing } from "./civilian-anim-smoothing.ts";
 import type { CrowdGaze } from "./civilian-gaze.ts";
+import { EYES_KEPT } from "./dummy-eyes.ts";
 import type { DummyMesh } from "./ragdoll-mesh.ts";
 import { ROAD_LIFT } from "./track-mesh.ts";
 
@@ -192,7 +193,8 @@ export function poseCivilian(mesh: DummyMesh, slot: number, poses: CrowdPoses, c
     pose.gazePitch = gaze.headPitch[civilian]!;
     pose.gazeTorso = gaze.torsoTwist[civilian]!;
   }
-  mesh.eyes(slot, gaze === null ? 0 : gaze.eyeYaw[civilian]!, gaze === null ? 0 : gaze.eyePitch[civilian]!);
+  mesh.keepEyes(slot, pose.activity === ACTIVITY.asleep ? EYES_KEPT.asleep : EYES_KEPT.awake);
+  mesh.eyes(slot, gaze === null ? 0 : gaze.eyeYaw[civilian]!, gaze === null ? 0 : gaze.eyePitch[civilian]!, gaze === null || gaze.aimless[civilian] === 1);
   const partner = poses.partner[civilian]!;
   pose.hasPartner = partner >= 0 && partner < poses.count;
   if (pose.hasPartner) {

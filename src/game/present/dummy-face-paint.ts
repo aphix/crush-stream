@@ -3,7 +3,7 @@ import { restFits } from "./dummy-fit.ts";
 import { herHairEdgeGlsl, hisHairEdgeGlsl } from "./dummy-hair.ts";
 import { EYE_U, FACE_HALF_WIDTH, hisFace, measureHead, printTall, printV } from "./dummy-head.ts";
 import { DRUNK_GLSL, MARK, SPIRITS_GLSL, STRUCK_SIDE_GLSL } from "./dummy-person.ts";
-import { BUILD, FACE_AT, FLAGS_AT, ON_BODY_MESH, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "./dummy-rig.ts";
+import { BUILD, FACE_AT, FLAGS_AT, LIDS_AT, ON_BODY_MESH, ORBS_AT, PALETTE_AT, PERSON_AT, ROLE } from "./dummy-rig.ts";
 import { FACE_OVER_SKIN } from "./dummy-texture.ts";
 
 /**
@@ -110,7 +110,8 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   vec4 made = dollRow(${FACE_AT}, slot);
   vec4 iris = dollRow(${FACE_AT + 1}, slot);
   vec4 lips = dollRow(${FACE_AT + 2}, slot);
-  vec3 hair = dollRow(${PALETTE_AT + ROLE.LOCKS}, slot).rgb;
+  vec4 locks = dollRow(${LIDS_AT}, slot);
+  vec3 hair = locks.rgb;
   // Dyed hair (more blue than green) grows out brown on a face.
   if (hair.b > 1.1 * hair.g) hair = vec3(0.045, 0.026, 0.016);
   bool woman = (int(dollRow(${FLAGS_AT}, slot).x + 0.5) & ${BUILD.WOMAN}) != 0;
@@ -196,8 +197,10 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   e.y -= (0.03 + 0.06 * hers) * e.x;
   float open = (0.90 + 0.18 * hers + 0.24 * child - 0.12 * old - 0.34 * drunk) * (1.0 - 0.55 * struck);
   float reach = 1.0 - pow(e.x / 0.0152, 2.0);
-  float upper = 0.0060 * open * reach * (1.0 - 9.0 * e.x);
+  // The upper lid comes down to the lower one and takes its lashes along.
+  float lifted = 0.0060 * open * reach * (1.0 - 9.0 * e.x);
   float lower = -0.0037 * open * reach;
+  float upper = mix(lifted, lower, locks.w);
   float opening = faceIn(upper - e.y, t) * faceIn(e.y - lower, t) * step(abs(e.x), 0.0152);
   vec2 turn = vec2(side * dollRow(${ORBS_AT}, slot).w, -dollRow(${ORBS_AT + 1}, slot).w) * ${n(EYEBALL)};
   vec2 ball = e - vec2(0.0, 0.0010) - turn;
@@ -212,14 +215,14 @@ FacePaint paintFace(vec3 skin, vec2 p, float t, int slot, int word) {
   eye += vec3(0.85) * exp(-dot(glint, glint) / pow(max(0.0010, 0.6 * t), 2.0)) * min(1.0, 0.0016 / t);
   // From farther off the lashes' shade fills more of a pixel than their line does.
   eye *= 1.0 - 0.35 * smoothstep(0.0008, 0.0026, t);
-  float shadow = lips.w * faceBand(e.y, upper, upper + 0.0070, 0.0016) * smoothstep(-0.1, 0.5, reach);
+  float shadow = lips.w * faceBand(e.y, upper, lifted + 0.0070, 0.0016) * smoothstep(-0.1, 0.5, reach);
   face.colour = mix(face.colour, skin * vec3(0.52, 0.34, 0.36), 0.75 * shadow);
   face.colour = mix(face.colour, eye, opening);
   face.wet = opening;
   float corners = faceIn(0.0162 - abs(e.x), 0.0010);
-  float crease = faceLine(e.y - upper - 0.0030 - 0.0008 * hers, 0.0010, t) * smoothstep(-0.05, 0.35, reach);
+  float crease = faceLine(e.y - lifted - 0.0030 - 0.0008 * hers, 0.0010, t) * smoothstep(-0.05, 0.35, reach);
   face.colour *= 1.0 - (0.34 + 0.14 * old) * crease;
-  float lash = faceLine(e.y - max(upper, -0.0004), 0.0010 + 0.0005 * hers + 0.0007 * lips.w, t) * corners;
+  float lash = faceLine(e.y - mix(max(lifted, -0.0004), min(lower, 0.0004), locks.w), 0.0010 + 0.0005 * hers + 0.0007 * lips.w, t) * corners;
   float wingtip = hers * faceLine(e.y - 0.0010 - 0.55 * (e.x - 0.0135), 0.0008 + 0.0005 * lips.w, t) * faceBand(e.x, 0.0135, 0.0168 + 0.0025 * lips.w, 0.0010);
   face.colour = mix(face.colour, vec3(0.014, 0.009, 0.007), min(1.0, (0.92 * lash + 0.8 * wingtip)));
   face.colour *= 1.0 - (0.34 + 0.2 * lips.w) * faceLine(e.y - min(lower, 0.0004), 0.0007, t) * corners;
