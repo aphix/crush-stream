@@ -3,7 +3,7 @@ import { SECTOR } from "../../world/openworld/walk-graph.ts";
 import { ACTIVITY } from "./civilian-activity.ts";
 import { ALONE_AGE } from "./civilian-ages.ts";
 import { fitnessOf } from "./civilian-body.ts";
-import { hourOfDay } from "./civilian-clock.ts";
+import { hourOfDay, tickAt } from "./civilian-clock.ts";
 import { CENTIMETRES_PER_METRE, DECISION_HZ, FLAG, MAX_PATH_NODES, MAX_WAITS, NEED, NEVER_TICK, NO_PLACE, PURPOSE, RESIDENT_FLOAT, RESIDENT_FLOAT_STRIDE, RESIDENT_INT, RESIDENT_INT_STRIDE, SPECIES, STREAM, TICKS_PER_GAME_HOUR } from "./civilian-constants.ts";
 import { WALKER_BEARING_STEPS } from "./civilian-crowd-constants.ts";
 import { residentDraws } from "./civilian-draws.ts";
@@ -326,6 +326,68 @@ function relieve(state: CityState, dog: number, tick: number): void {
   else stopFor(state, walker, tick, pose.x, pose.z, pose.x, pose.z, x, z, ACTIVITY.pickUp, BAG_TICKS);
 }
 
+/** A dog whose leash was let go stands there a moment (ticks), then trots home (m/s). */
+const STARTLED_TICKS = 2 * DECISION_HZ;
+const HOMEWARD_PACE = 2.2;
+
+/** `walker` has no hand left for a leash from crowd second `seconds` on: she runs, is arrested, lies in the street or drives off. The dog she is out with is left where she is on her way, which her row still says. */
+export function slipLeash(state: CityState, walker: number, seconds: number): void {
+  const { dogs, pose } = state;
+  const dog = dogOutWith(state, walker);
+  if (dog < 0) return;
+  const isOut = legPose(state, walker, seconds, pose);
+  const tick = tickAt(seconds);
+  letGo(state, dog, tick);
+  if (!isOut) return;
+  dogs.set(dog, DOG.loose, 1);
+  dogs.set(dog, DOG.node, pose.to);
+  dogs.set(dog, DOG.before, pose.from);
+  dogs.set(dog, DOG.toX, Math.round(pose.x * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.toZ, Math.round(pose.z * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.departTick, tick);
+  dogs.set(dog, DOG.arriveTick, tick);
+  dogs.set(dog, DOG.nextTick, tick + STARTLED_TICKS);
+}
+
+/** Dog `dog`, by itself, goes on from where it is to the walk graph's node `to` at `pace` m/s, by way of `before`; the tick it is there. */
+export function trotTo(state: CityState, dog: number, before: number, to: number, pace: number, tick: number): number {
+  const { dogs } = state;
+  const { nodeX, nodeZ } = state.map.graph;
+  const fromX = dogs.get(dog, DOG.toX);
+  const fromZ = dogs.get(dog, DOG.toZ);
+  const arrive = tick + Math.ceil((hypot2(nodeX[to]! - fromX / CENTIMETRES_PER_METRE, nodeZ[to]! - fromZ / CENTIMETRES_PER_METRE) / pace) * DECISION_HZ);
+  dogs.set(dog, DOG.fromX, fromX);
+  dogs.set(dog, DOG.fromZ, fromZ);
+  dogs.set(dog, DOG.toX, Math.round(nodeX[to]! * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.toZ, Math.round(nodeZ[to]! * CENTIMETRES_PER_METRE));
+  dogs.set(dog, DOG.departTick, tick);
+  dogs.set(dog, DOG.arriveTick, arrive);
+  dogs.set(dog, DOG.before, before);
+  dogs.set(dog, DOG.node, to);
+  return arrive;
+}
+
+const homeward = new Uint16Array(MAX_PATH_NODES);
+
+/** Loose dog `dog` goes on to the next corner of its way home, and is in once it is at the door: from then on somebody takes it out again. */
+function trotHome(state: CityState, dog: number, tick: number): void {
+  const { dogs } = state;
+  if (tick < dogs.get(dog, DOG.nextTick)) return;
+  const at = dogs.get(dog, DOG.node);
+  const door = state.index.doorNode[dogs.get(dog, DOG.home)]!;
+  const isAtNode = dogs.get(dog, DOG.toX) === Math.round(state.map.graph.nodeX[at]! * CENTIMETRES_PER_METRE) && dogs.get(dog, DOG.toZ) === Math.round(state.map.graph.nodeZ[at]! * CENTIMETRES_PER_METRE);
+  const count = isAtNode && at === door ? 1 : state.finder.find(at, door, state.fear, 0, homeward, 0, MAX_PATH_NODES);
+  if (count === 0 || (count === 1 && isAtNode)) {
+    dogs.set(dog, DOG.loose, 0);
+    dogs.set(dog, DOG.walkedTick, tick);
+    return;
+  }
+  // Let go between two corners it makes for the one that is on its way.
+  const before = dogs.get(dog, DOG.before);
+  const next = isAtNode || (count > 1 && homeward[1] === before) ? homeward[1]! : at;
+  dogs.set(dog, DOG.nextTick, trotTo(state, dog, at, next, HOMEWARD_PACE, tick));
+}
+
 /** What a dog has its nose at: a stray (`NOBODY`: a post, a tree or a hydrant) and where. A scratch. */
 const scent = { dog: NOBODY, x: 0, z: 0 };
 /** How far (m) short of another dog's middle, or of half way to it, its nose is at. */
@@ -420,5 +482,6 @@ function stepWalk(state: CityState, dog: number, tick: number): void {
 /** One tick of dog `dog`, which has a home; `isAsked`: in this tick somebody at home may think of it. */
 export function stepHomeDog(state: CityState, dog: number, tick: number, isWalkTime: boolean, isAsked: boolean): void {
   if (state.dogs.get(dog, DOG.out) !== NOBODY) stepWalk(state, dog, tick);
+  else if (state.dogs.get(dog, DOG.loose) === 1) trotHome(state, dog, tick);
   else if (isWalkTime) takeOut(state, dog, tick, isAsked);
 }

@@ -38,6 +38,8 @@ export const DOG = {
   hurtTick: 23,
   knockX: 24,
   knockZ: 25,
+  /** 1 for a dog with a home whose person let go of the leash in the street: it goes home by itself. */
+  loose: 26,
 } as const;
 export const DOG_INTS = Object.keys(DOG).length;
 

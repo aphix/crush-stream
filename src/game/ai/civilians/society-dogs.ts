@@ -15,7 +15,7 @@ import { giveHome, hasDog, HUNGRY_AFTER_TICKS, isPersonOf, putOnStreet, whelp } 
 import { DOG, DOG_NAME_COUNT, NOBODY, playerOwner, STREET } from "./dog-table.ts";
 import { isCrossingBetween } from "./society-crossing.ts";
 import { isActing } from "./society-cues.ts";
-import { dogOutWith, isInForDog, letGo, stepHomeDog, stopFor, TO_SPARE_TICKS } from "./society-dog-walks.ts";
+import { dogOutWith, isInForDog, letGo, stepHomeDog, stopFor, TO_SPARE_TICKS, trotTo } from "./society-dog-walks.ts";
 import { isFreePerson } from "./society-reactions.ts";
 import { isHourIn } from "./society-venues.ts";
 
@@ -116,7 +116,7 @@ function cornerNearest(state: CityState, node: number, friend: number): number {
 /** The stray goes on to a neighbouring corner of its own block: toward its friend's door, or any but the one it came from unless there is no other. */
 function trotOn(state: CityState, dog: number, tick: number): void {
   const { dogs, index } = state;
-  const { edgeStart, edgeTo, nodeX, nodeZ } = state.map.graph;
+  const { edgeStart, edgeTo } = state.map.graph;
   const node = dogs.get(dog, DOG.node);
   const before = dogs.get(dog, DOG.before);
   const draw = residentDraws(state.seed, dog, STREAM.pets, tick);
@@ -131,15 +131,7 @@ function trotOn(state: CityState, dog: number, tick: number): void {
   }
   const friend = dogs.get(dog, DOG.friend);
   if (friend >= 0 && draw() < KEEPS_NEAR) to = cornerNearest(state, node, friend);
-  const arrive = tick + Math.ceil((hypot2(nodeX[to]! - nodeX[node]!, nodeZ[to]! - nodeZ[node]!) / STRAY_PACE) * DECISION_HZ);
-  dogs.set(dog, DOG.fromX, dogs.get(dog, DOG.toX));
-  dogs.set(dog, DOG.fromZ, dogs.get(dog, DOG.toZ));
-  dogs.set(dog, DOG.toX, Math.round(nodeX[to]! * CENTIMETRES_PER_METRE));
-  dogs.set(dog, DOG.toZ, Math.round(nodeZ[to]! * CENTIMETRES_PER_METRE));
-  dogs.set(dog, DOG.departTick, tick);
-  dogs.set(dog, DOG.arriveTick, arrive);
-  dogs.set(dog, DOG.before, node);
-  dogs.set(dog, DOG.node, to);
+  const arrive = trotTo(state, dog, node, to, STRAY_PACE, tick);
   dogs.set(dog, DOG.nextTick, arrive + Math.round(REST_TICKS.least + (REST_TICKS.most - REST_TICKS.least) * draw()));
 }
 
@@ -266,6 +258,7 @@ export function knockDog(state: CityState, dog: number, x: number, z: number, st
   if (!dogs.isWell(dog)) return;
   if (dogs.get(dog, DOG.out) !== NOBODY) letGo(state, dog, struck);
   dogs.set(dog, DOG.feeder, NOBODY);
+  dogs.set(dog, DOG.loose, 0);
   dogs.set(dog, DOG.hurtTick, struck);
   dogs.set(dog, DOG.knockX, Math.round(x * CENTIMETRES_PER_METRE));
   dogs.set(dog, DOG.knockZ, Math.round(z * CENTIMETRES_PER_METRE));
@@ -299,7 +292,7 @@ export function stepDogs(state: CityState, tick: number): void {
     }
     const isAsked = isWalkTime && (tick + dog * ASK_STEP) % ASK_EVERY_TICKS === 0;
     if (dogs.get(dog, DOG.owner) >= 0) {
-      if (dogs.get(dog, DOG.out) === NOBODY) passOn(state, dog, tick);
+      if (dogs.get(dog, DOG.out) === NOBODY && dogs.get(dog, DOG.loose) === 0) passOn(state, dog, tick);
       if (dogs.get(dog, DOG.owner) !== STREET) stepHomeDog(state, dog, tick, isWalkTime, isAsked);
     } else if (dogs.get(dog, DOG.owner) !== STREET) continue;
     else if (dogs.get(dog, DOG.feeder) !== NOBODY) {
