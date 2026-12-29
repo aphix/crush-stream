@@ -16,10 +16,10 @@ const DASH = { done: 13, seconds: 3, turning: 5.5, over: 0.3, room: 16, beside: 
 /** The nitro she keeps for later. */
 const DASH_LEAVES = 0.3;
 /**
- * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `back` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
+ * Not `moved` m on for `chased` s with the police behind her, `free` s without, she is boxed in: she shoves ahead for `ahead` s and back for `rolls` s by turns at up to `speed` m/s, her nose `off` rad (at `turn` rad/s) out of the
  * street's line to its middle, in the second half of the time to its curb, until she is `out` m from there. After `seconds` of it she gets out. Slower than rolling back in a space (`SHUFFLE.speed`) is not getting on.
  */
-export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, back: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, seconds: 8 } as const;
+export const SHOVE = { moved: 0.5, chased: 1, free: 4, ahead: 1, rolls: 0.8, speed: 8, off: 0.6, turn: 2, out: 6, seconds: 8 } as const;
 const QUARTER_TURN = Math.PI / 2;
 
 /** What she is doing at the wheel. */
@@ -195,7 +195,7 @@ export class GetawayDriver {
     }
     if (seconds >= this.pushUntil[slot]!) {
       this.push[slot] = -this.push[slot]!;
-      this.pushUntil[slot] = seconds + (this.push[slot] === 1 ? SHOVE.ahead : SHOVE.back);
+      this.pushUntil[slot] = seconds + (this.push[slot] === 1 ? SHOVE.ahead : SHOVE.rolls);
     }
     const way = this.push[slot]!;
     const side = since < SHOVE.seconds / 2 ? this.side[slot]! : -this.side[slot]!;

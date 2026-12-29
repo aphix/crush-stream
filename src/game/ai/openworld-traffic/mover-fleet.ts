@@ -339,6 +339,7 @@ export class MoverFleet {
   evade(carId: number, chaserId: number): boolean {
     const slot = carId - this.first;
     if (slot < 0 || slot >= this.size || this.state[slot] !== MOVER.driving || this.kindOf(slot) !== LEASE.ambient || heldByHuman(this.context, carId)) return false;
+    if (this.stolen[slot] === 1 && this.chaser[slot]! < 0) this.behave(carId, MANNER.bolts, STOLEN_BOLTS_SECONDS);
     this.chaser[slot] = chaserId;
     return true;
   }

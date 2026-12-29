@@ -69,6 +69,64 @@ describe("given a chase of the player that has come to the pack", () => {
   });
 });
 
+describe("given a car of the traffic the whole force hunts", () => {
+  function hunted(): { run: Harness; car: number } {
+    const hunt = chased(CHASE_STEP.hunt);
+    hunt.run.street!.traffic[hunt.car] = true;
+    drive(hunt, 12);
+    return hunt;
+  }
+
+  /** The police car nearest `car` that can drive and is after somebody. */
+  function nearestPolice({ run, car }: { run: Harness; car: number }): number {
+    const { snaps, leased, sirens } = run.street!;
+    const gap = (at: number): number => Math.hypot(snaps[at]!.x - snaps[car]!.x, snaps[at]!.z - snaps[car]!.z);
+    return [...leased].filter((at) => snaps[at]!.alive && sirens[at]).sort((a, b) => gap(a) - gap(b))[0]!;
+  }
+
+  // mutation: sed -i 's/^      if (!car.alive || gap >= nearestGap) continue;/      if (gap >= nearestGap) continue;/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when the police car it runs from is wrecked, then it runs from the nearest of the others from the next step on", () => {
+    const hunt = hunted();
+    const { evading, snaps } = hunt.run.street!;
+    const first = evading[hunt.car]!;
+    expect(first, "the car it runs from at first").toBe(nearestPolice(hunt));
+    snaps[first]!.alive = false;
+    runFor(hunt.run, 0.1);
+    expect(evading[hunt.car], "and after that one's wreck").toBe(nearestPolice(hunt));
+    expect(evading[hunt.car], "control: another one").not.toBe(first);
+  });
+
+  // mutation: sed -i 's/^    this.ports.endEvade(carIndex);$//' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when the chase is over, then its driver is back in traffic at once, though the pack had sent its last car after somebody else", () => {
+    const { run, car } = hunted();
+    for (let slot = 0; slot < PATROL_SLOTS; slot++) run.scene["patrol"]!.setHunted(slot, -1);
+    expect(run.street!.evading[car], "control: it was running").toBeGreaterThanOrEqual(0);
+    run.scene.foot.ladder.close(RUNG.player);
+    runFor(run, 0.2);
+    expect(run.street!.evading[car], "nobody it runs from").toBe(-1);
+  });
+
+  // mutation: sed -i 's/^    if (this.isNearestAfter(slot, target)) this.ports.evade(target, this.handle\[slot\]!);$//' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when the pack takes it on from nobody, then its driver runs from the next step on", () => {
+    const { run, car } = hunted();
+    run.street!.evading[car] = -1;
+    runFor(run, 0.1);
+    expect(run.street!.evading[car]).toBeGreaterThanOrEqual(0);
+  });
+
+  // mutation: sed -i 's/ \&\& this.placeOf(PATROL_SLOTS, target) === 0) this.ports.endEvade(target);/) this.ports.endEvade(target);/' src/game/ai/openworld-crime/patrol-cars.ts
+  it("when one police car goes off it and others stay, then its driver is not told that nobody is after it; when the last one goes, it is", () => {
+    const { run, car } = hunted();
+    const patrol = run.scene["patrol"]!;
+    const [first, ...others] = Array.from({ length: PATROL_SLOTS }, (_, slot) => slot).filter((slot) => patrol.isHunting(slot));
+    expect(others.length, "control: cars that stay").toBeGreaterThan(0);
+    patrol.dismiss(first!, run.now);
+    expect(run.street!.evading[car], "with others after it").toBeGreaterThanOrEqual(0);
+    for (const slot of others) patrol.dismiss(slot, run.now);
+    expect(run.street!.evading[car], "with none").toBe(-1);
+  });
+});
+
 describe("given a player the whole force hunts who gets out of sight", () => {
   // mutation: sed -i 's/^    while (this.size > most) this.dropFarthest();/    void 0;/' src/game/ai/openworld-crime/chase-pack.ts
   it("when the chase comes down step by step, then the pack goes with it: two cars, then the ones that look for him, then none", () => {
