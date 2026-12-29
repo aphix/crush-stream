@@ -30,8 +30,9 @@ function room() {
   const hw = makeWorld();
   const gw = makeWorld();
   const game = worldGame(hw, "Ann").game;
+  const his = worldGame(gw, "Zed");
   const host = new NetPlay(game, { connect: hub.connect, now: () => now });
-  const guest = new NetPlay(worldGame(gw, "Zed").game, { connect: hub.connect, now: () => now });
+  const guest = new NetPlay(his.game, { connect: hub.connect, now: () => now });
   open.push(host, guest);
   host.hostRoom({ kind: "openworld", code: "R", tx: "bc", minPlayers: 1, course: "", playlist: [], autoNext: true });
   const state = { acc: 0 };
@@ -56,7 +57,7 @@ function room() {
     expect(guest.status().car, "the guest got car 1").toBe(1);
   };
   step(5);
-  return { hub, hw, gw, game, host, guest, step, join, ends };
+  return { hub, hw, gw, game, log: his.log, host, guest, step, join, ends };
 }
 
 /** How far (m) before the prop the car starts (at `NOSE_TO_IT`, its nose just short of it: a lobby's car is braked, and a slow one would come to it slower), how far beyond it its way must be clear, and how near (m) a neighbour's edge may come to the way: half a car and a hand. */
@@ -151,22 +152,28 @@ describe("given a host and a guest in the open world", () => {
     expect(seen.length, "knocks on the guest's machine").toBe(0);
   });
 
-  it("when a guest joins after the lamp broke, then it is down on his machine too; when the host resets the room, then it stands on both", () => {
+  // mutation: sed -i 's/this.colliders.some((c) => c.index === i \&\& (this.carOn(c) || /this.colliders.some((c) => c.index === i \&\& (/' src/game/engine/engine-race-field.ts
+  it("when a guest joins after the lamp broke, then it is down on his machine too; when the host resets the room, then it stands on both once his car is off it, and the guest's scene is never cleared", () => {
     const s = room();
     const index = driveAt(s.hw, PREFAB.acornLamp, 15);
     s.step(45);
     expect(s.hw.race.propKnocked(index), "control: the host's is broken").toBe(true);
     s.join();
     expect(s.gw.race.propKnocked(index), "broken on the late guest's machine").toBe(true);
-    s.game.resetLobbyScene();
-    s.step(30);
-    expect([s.hw.race.propKnocked(index), s.gw.race.propKnocked(index)], "broken after the reset: host, guest").toEqual([false, false]);
+    const { x, z } = s.hw.race["placed"][index]!;
+    const car = s.hw.live()[0]!;
+    expect(hypot2(car.group.position.x - x, car.group.position.z - z), "control: his car stopped over it (m)").toBeLessThan(2);
+    for (const stands of [false, true]) {
+      if (stands) car.spawnFacing(x + 8, z, 0, 0);
+      s.game.resetLobbyScene();
+      s.step(30);
+      expect([s.hw.race, s.gw.race].map((race) => race.propKnocked(index)).join(), `broken after the reset, his car ${stands ? "off it" : "on it"}: host, guest`).toBe(stands ? "false,false" : "true,true");
+    }
+    expect(s.log.cleared, "scenes cleared on the guest's machine").toBe(0);
   });
 
-  // mutation: sed -i 's/^    this.propsOut.joined(this.now() \/ 1000);/    void 0;/' src/game/net/net-play.ts
-  it("when a lamp and a bin fall in 3.2 s of silence, in which the guest gives his host up, then he has his seat again and both are down on his machine too", () => {
-    const s = room();
-    s.join(80);
+  /** The guest has long joined; the link is silent while `meanwhile` runs (3.2 s of it), so that he gives his host up, and is heard for two seconds after. */
+  function silentWhile(s: ReturnType<typeof room>, meanwhile: () => void): void {
     s.hub.impair(...s.ends(), { delay: 10 });
     // Past the ten seconds in which a new guest is told of the props again and again.
     s.step(300);
@@ -176,11 +183,7 @@ describe("given a host and a guest in the open world", () => {
       s.step(1);
     }
     s.hub.setCut(...s.ends(), true);
-    const fallen = [PREFAB.acornLamp, PREFAB.litterBin].map((prefab) => {
-      const index = driveAt(s.hw, prefab, 15);
-      s.step(48);
-      return index;
-    });
+    meanwhile();
     s.hub.setCut(...s.ends(), false);
     let lost = false;
     let inRace = true;
@@ -192,10 +195,63 @@ describe("given a host and a guest in the open world", () => {
     expect(lost, "control: he gave his host up").toBe(true);
     expect(inRace, "control: he never left the race").toBe(true);
     expect(s.guest.status().problem, "his link after it").toBeNull();
+  }
+
+  // mutation: sed -i 's/^    this.propsOut.joined(this.now() \/ 1000);/    void 0;/' src/game/net/net-play.ts
+  it("when a lamp and a bin fall in 3.2 s of silence, in which the guest gives his host up, then he has his seat again and both are down on his machine too", () => {
+    const s = room();
+    s.join(80);
+    let fallen: number[] = [];
+    silentWhile(s, () => {
+      fallen = [PREFAB.acornLamp, PREFAB.litterBin].map((prefab) => {
+        const index = driveAt(s.hw, prefab, 15);
+        s.step(48);
+        return index;
+      });
+    });
     for (const [n, index] of fallen.entries()) {
       expect(s.hw.race.propKnocked(index), `control: thing ${n} is off its spot on the host's`).toBe(true);
       expect(s.gw.race.propKnocked(index), `thing ${n} is off its spot on the guest's`).toBe(true);
     }
+  });
+
+  // mutation: sed -i 's/^    this.propsOut.joined(this.now() \/ 1000);/    void 0;/' src/game/net/net-play.ts
+  it("when a lamp stands up again in 3.2 s of silence and a bin that lay stays down, then on the guest's machine it is the same", () => {
+    const s = room();
+    s.join(80);
+    const lamp = driveAt(s.hw, PREFAB.acornLamp, 15);
+    s.step(48);
+    const bin = driveAt(s.hw, PREFAB.litterBin, 15);
+    s.step(48);
+    expect([s.gw.race.propKnocked(lamp), s.gw.race.propKnocked(bin)], "control: both down there").toEqual([true, true]);
+    silentWhile(s, () => {
+      s.step(48);
+      s.hw.race.mend(lamp);
+      s.step(48);
+    });
+    expect([s.hw.race, s.gw.race].map((race) => [race.propKnocked(lamp), race.propKnocked(bin)].join()).join(" "), "lamp and bin down: host, guest").toBe("false,true false,true");
+  });
+
+  // mutation: sed -i 's/^      if (isAway || moved.find(i) >= 0) this.fell(i);/      if (moved.find(i) >= 0) this.fell(i);/' src/game/engine/engine-race-field.ts
+  // mutation: sed -i 's/^    this.repairs\[i\] = word;/    void 0;/' src/game/engine/engine-race-field.ts
+  it("when a guest joins with one bench down, one taken away, one mended and one mended and down again, then he sees the first and the last topple once, one gone and one standing, and the taken one stands up later", () => {
+    const s = room();
+    const seen = knocksOf(s.gw);
+    const mended: string[] = [];
+    s.gw.onMend = (index, swing) => void mended.push(`${index} ${swing === null ? "gone" : "up"}`);
+    const [down, away, up, again] = [...s.hw.race["placed"].entries()].filter(([, p]) => p.prefab === PREFAB.bench).map(([index]) => index) as [number, number, number, number];
+    for (const index of [down, away, up, again]) s.hw.race.hookProp(index);
+    s.hw.race.takeAway(away);
+    for (const index of [up, again]) s.hw.race.mend(index);
+    s.hw.race.hookProp(again);
+    s.step(5);
+    s.join();
+    expect(seen.map((knock) => knock.index).join(), "those that topple").toBe(`${down},${again}`);
+    expect([down, away, up, again].map((index) => s.gw.race.propKnocked(index)), "off their spots").toEqual([true, true, false, true]);
+    s.hw.race.mend(away);
+    s.step(30);
+    expect(s.gw.race.propKnocked(away), "the taken one, mended").toBe(false);
+    expect(mended.join(), "what he saw of it").toBe(`${away} gone,${away} up`);
   });
 
   it("when a message about the props is cut short, too long or of no clock, then the guest keeps what he has", () => {
@@ -207,6 +263,9 @@ describe("given a host and a guest in the open world", () => {
     const queue = new PropsQueue();
     const refuse = (name: string, bytes: Uint8Array): void => expect(() => queue.take(new Reader().reset(bytes)), name).toThrow(RangeError);
     refuse("cut short", good.slice(0, -1));
+    const unsaid = good.slice();
+    unsaid[good.length - 2] = 1;
+    refuse("a mended prop named and not there", unsaid);
     refuse("a byte too long", Uint8Array.from([...good, 0]));
     const noClock = good.slice();
     noClock.set(new Uint8Array(Float64Array.of(NaN).buffer), 1);
@@ -226,7 +285,7 @@ function waterOf(w: World, on = w): CourseHydrants {
 }
 
 describe("given a host and a guest in the open world, each drawing its hydrants' water", () => {
-  // mutation: sed -i 's/^      if (fresh) this.hydrants?.burst(i);/      void fresh;/' src/game/engine/engine-race-field.ts
+  // mutation: sed -i 's/^      if (fresh \&\& !isAway) this.hydrants?.burst(i);/      void fresh;/' src/game/engine/engine-race-field.ts
   it("when the host's car breaks a hydrant, then its water runs on both machines", () => {
     const s = room();
     s.join();
@@ -235,6 +294,26 @@ describe("given a host and a guest in the open world, each drawing its hydrants'
     s.step(45);
     expect(s.hw.race.propKnocked(index), "control: the host's is broken").toBe(true);
     expect([host.active, guest.active], "water: host, guest").toEqual([true, true]);
+  });
+
+  // mutation: sed -i 's/^    this.hydrants?.mend(i);/    void 0;/' src/game/engine/engine-race-field.ts
+  // mutation: sed -i 's/^    const row = this.whose.indexOf(index);/    const row = this.whose.findIndex((at) => at >= 0);/' src/game/present/hydrant-water.ts
+  it("when two are broken and the one that broke last is mended, then its water stops and the other's runs on, on both machines; when that one is mended too, none runs", () => {
+    const s = room();
+    s.join();
+    const waters = [waterOf(s.hw), waterOf(s.gw)];
+    const running = (): string => waters.map((water) => [...water["whose"]].filter((index) => index >= 0).join()).join(" | ");
+    const first = driveAt(s.hw, PREFAB.hydrant, 20);
+    s.step(45);
+    const second = driveAt(s.hw, PREFAB.hydrant, 20);
+    s.step(45);
+    expect(running(), "control: hydrants whose water runs, host and guest").toBe(`${first},${second} | ${first},${second}`);
+    s.hw.race.mend(second);
+    s.step(30);
+    expect(running(), "one mended").toBe(`${first} | ${first}`);
+    s.hw.race.mend(first);
+    s.step(30);
+    expect(waters.map((water) => water.active), "water, both mended: host, guest").toEqual([false, false]);
   });
 
   // mutation: sed -i 's/^      this.art?.props.lean(index, x, z);/      this.hydrants?.burst(index);/' src/game/engine/engine-race-field.ts
@@ -273,8 +352,8 @@ describe("given a guest's queue of the host's props", () => {
     const queue = new PropsQueue();
     const told: boolean[] = [];
     const state = { reel: false };
-    const race = Object.assign(Object.create(w.race) as typeof w.race, { hearProps: (_key: unknown, _moved: unknown, fresh: boolean) => told.push(fresh) > 0 });
-    const game = { race: () => race, reelPlaying: () => state.reel, clearScene: () => {} };
+    const race = Object.assign(Object.create(w.race) as typeof w.race, { hearProps: (_key: unknown, _moved: unknown, fresh: boolean) => void told.push(fresh) });
+    const game = { race: () => race, reelPlaying: () => state.reel };
     const send = (time: number): void => {
       const out = new Writer();
       writeProps(out, w.race, time);

@@ -90,7 +90,7 @@ function fakeGame(raceApplied?: number[], playerName = "") {
         showLobby(_trackId: string): void {},
         propsSerial: 0,
         writeProps(): void {},
-        hearProps: (): boolean => true,
+        hearProps: (): void => {},
         courseId: "havana",
         survivalCourses: [{ id: "havana", name: "Havana" }],
         seatLobby(_self: number): void {},

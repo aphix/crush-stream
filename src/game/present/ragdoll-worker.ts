@@ -115,6 +115,8 @@ function handle(world: RagdollSystem, m: ToWorker): void {
     spawned.length = 0;
     world.takeStrikes();
   } else if (m.type === "knock") world.knockProp(m.prop, m.car, m.vx, m.vy, m.vz, m.at, m.leanX, m.leanZ);
+  else if (m.type === "mend") world.mendProp(m.prop, false);
+  else if (m.type === "takeAway") world.takePropAway(m.prop);
   else if (m.type === "throw") throwDummy(world, m);
   else if (m.type === "rope" || m.type === "ropeCut" || m.type === "ropeReel") world.holdRope(m);
   else if (m.type === "cage") {

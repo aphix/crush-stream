@@ -32,8 +32,8 @@ class HydrantWater {
   private readonly hydrants: ReadonlyMap<number, Placed>;
   /** The hydrants off their foot. */
   private readonly broken = new Set<number>();
-  /** Per row of `spray` and `puddles`: whether a hydrant has it. */
-  private readonly taken = new Uint8Array(MOST);
+  /** Per row of `spray` and `puddles`: the hydrant (placement) that has it, -1 for none. */
+  private readonly whose = new Int32Array(MOST).fill(-1);
 
   constructor(hydrants: ReadonlyMap<number, Placed>, material: THREE.Material) {
     this.hydrants = hydrants;
@@ -50,8 +50,8 @@ class HydrantWater {
     if (hydrant === undefined) return;
     const { spouts } = this.spray;
     let row = 0;
-    for (let other = 1; other < MOST && this.taken[row] === 1; other++) if (this.taken[other] === 0 || spouts[other * SPOUT.size + SPOUT.age]! > spouts[row * SPOUT.size + SPOUT.age]!) row = other;
-    this.taken[row] = 1;
+    for (let other = 1; other < MOST && this.whose[row]! >= 0; other++) if (this.whose[other]! < 0 || spouts[other * SPOUT.size + SPOUT.age]! > spouts[row * SPOUT.size + SPOUT.age]!) row = other;
+    this.whose[row] = index;
     this.active = true;
     const at = row * SPOUT.size;
     spouts[at + SPOUT.x] = hydrant.x;
@@ -85,7 +85,7 @@ class HydrantWater {
   frame(dt: number, eye: ArrayLike<number>, share: number, shade: number): void {
     const { spouts } = this.spray;
     for (let row = 0; row < MOST; row++) {
-      if (this.taken[row] === 0) continue;
+      if (this.whose[row]! < 0) continue;
       const age = spouts[row * SPOUT.size + SPOUT.age]! + dt;
       const dried = (age - FLOW.end) / DRY_SECONDS;
       if (dried >= 1) {
@@ -100,18 +100,26 @@ class HydrantWater {
     this.spray.draw(eye, share, shade);
   }
 
+  /** Hydrant `index` is whole again: its water and its puddle are gone. */
+  mend(index: number): void {
+    const row = this.whose.indexOf(index);
+    if (row >= 0) this.end(row);
+    // `frame` is not called any more, so the last drops would stay drawn.
+    if (!this.active) this.reset();
+  }
+
   /** Every hydrant whole again: no water, no puddle (the stubs go as the props are drawn back). */
   reset(): void {
-    for (let row = 0; row < MOST; row++) if (this.taken[row] === 1) this.end(row);
+    for (let row = 0; row < MOST; row++) if (this.whose[row]! >= 0) this.end(row);
     this.spray.mesh.visible = false;
     this.spray.mesh.frustumCulled = false;
   }
 
   private end(row: number): void {
-    this.taken[row] = 0;
+    this.whose[row] = -1;
     this.spray.spouts[row * SPOUT.size + SPOUT.flow] = 0;
     this.puddles.lift(row);
-    this.active = this.taken.includes(1);
+    this.active = this.whose.some((index) => index >= 0);
   }
 
   dispose(): void {

@@ -138,6 +138,12 @@ export class RagdollRemote {
     this.send({ type: "knock", prop, car, vx, vy, vz, at, leanX, leanZ });
   }
 
+  /** Prop `prop` stands on its spot again, or is taken away; returns the last frame posted before that: its answer still has the prop where it lay. */
+  settle(type: "mend" | "takeAway", prop: number): number {
+    this.send({ type, prop });
+    return this.posted;
+  }
+
   /** A tether command for the ropes in the world (`RagdollThrower.ropeAttach`): the world is answering every frame until they are gone. */
   rope(m: RopeMessage): void {
     this.commanded = true;

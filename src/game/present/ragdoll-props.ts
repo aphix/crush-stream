@@ -5,7 +5,7 @@ import { readLinvel, type Rapier } from "../kernel/rapier.ts";
 import { PREFABS } from "../world/catalog.ts";
 import { PREFAB } from "../world/constants.ts";
 import { activeGround } from "../world/ground.ts";
-import { propColliders, type Placed, type PropCollider } from "../world/placements.ts";
+import { colliderGap, propColliders, type Placed, type PropCollider } from "../world/placements.ts";
 import { AIR_ANGULAR, AIR_LINEAR, blendPose, type Doll, readPose } from "./ragdoll-body.ts";
 import { leanTurn } from "./post-lean.ts";
 import type { PropTumble } from "./prop-tumble.ts";
@@ -15,7 +15,7 @@ import { PropReach } from "./ragdoll-prop-reach.ts";
 import { BOX, GroundHold, type GroundTiles } from "./ragdoll-ground.ts";
 
 /** What the props' world needs of their drawing: where one is placed, and all back on their spots. */
-export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf">>;
+export type PropDraw = Pick<PropTumble, "place" | "reset"> & Partial<Pick<PropTumble, "lean" | "leanOf" | "standUp" | "hide">>;
 
 /** A knocked-out prop as the capture trace has it: its placement index and prefab, its middle (m) and its velocity (m/s). */
 export type PropTrace = { index: number; prefab: string; x: number; y: number; z: number; vx: number; vy: number; vz: number };
@@ -31,10 +31,15 @@ export type PropTrace = { index: number; prefab: string; x: number; y: number; z
  * own drawn shape at its real length, from the pose it stood at.
  */
 
-/** Per placement: standing on its spot, knocked but not flying yet (no world, or not here), flying or lying where it fell. */
+/** Per placement: standing on its spot, knocked but not flying yet (no world, or not here), flying or lying where it fell, taken away. */
 const STAND = 0;
 const DUE = 1;
 const OUT = 2;
+const GONE = 3;
+/** One that stands again is solid after this long (s): as long as `PropTumble.standUp` takes to swing it up. */
+const RISE_S = 1.5;
+/** A man on his feet needs this much room (m) round his middle. */
+const STANDS_CLEAR = 0.5;
 /** Friction of a knocked prop's own shape. */
 const FRICTION = 0.8;
 /**
@@ -60,6 +65,21 @@ const REST_SPIN = 0.1;
 const REST_FOR = 0.25;
 /** A standing dummy's farthest point from his torso's middle (m): his feet's soles 1.11 m under it, a foot's toe 0.22 m ahead (`PARTS`). */
 const DOLL_SPAN = 1.15;
+
+/** Whether somebody whose torso is at (x, y, z) is where piece `c` of a prop would stand; `lies`: his legs reach as far as he is long. */
+export function inTheWay(c: PropCollider, x: number, y: number, z: number, lies: boolean): boolean {
+  return colliderGap(c, x, z) < (lies ? DOLL_SPAN : STANDS_CLEAR) && y > c.base - STANDS_CLEAR && y < c.top + DOLL_SPAN;
+}
+
+function isBlocked(pieces: readonly PropCollider[], dolls: readonly Doll[]): boolean {
+  for (let s = 0; s < dolls.length; s++) {
+    const d = dolls[s]!;
+    if (!d.live) continue;
+    for (let k = 0; k < pieces.length; k++) if (inTheWay(pieces[k]!, d.cur[0]!, d.cur[1]!, d.cur[2]!, !d.driven)) return true;
+  }
+  return false;
+}
+
 /** How far out (m) a knocked prop looks at a coming touch of a dummy, the near (m) that counts as on him, and how far (m) past their reaches he must get before it may strike him again: as a loose part's (`LooseProxies`). */
 const TOUCH_SEE = 0.15;
 const TOUCH_SKIN = 0.005;
@@ -229,6 +249,8 @@ export class PropBodies {
   private draw: PropDraw | null = null;
   /** Where the props that lie as another world left them (`lay`) go once they are out here. */
   private readonly laid = new Map<number, Float32Array>();
+  /** The props that stand again and that nobody meets yet: for how long (s) each has stood, and its pieces. */
+  private readonly rising = new Map<number, { stood: number; pieces: readonly PropCollider[] }>();
   /** The standing bodies are in the world. */
   private built = false;
   /** Per placement (null: not knockable): its body, its footprint colliders (one per piece of its prefab's collider), its own shape's colliders. */
@@ -236,7 +258,7 @@ export class PropBodies {
   private feet: Collider[][] = [];
   private own: Collider[][] = [];
   /**
-   * Per placement: `STAND`/`DUE`/`OUT`, the knock's velocity (3), the car it lets by (-1: none): the one that knocked it,
+   * Per placement: `STAND`/`DUE`/`OUT`/`GONE`, the knock's velocity (3), the car it lets by (-1: none): the one that knocked it,
    * for `grace` s, or one squeezing it (`press`, `held`) while that car's box still covers it (`covers`, set by `press`
    * each frame and cleared by `advance`); sim s since its knock, half its height (m).
    */
@@ -311,6 +333,7 @@ export class PropBodies {
   set(placed: readonly Placed[], draw: PropDraw | null): void {
     this.unbuild();
     this.laid.clear();
+    this.rising.clear();
     this.count = 0;
     const n = placed.length;
     this.placed = placed;
@@ -358,9 +381,12 @@ export class PropBodies {
   clear(): void {
     this.inHand.fill(0);
     this.laid.clear();
-    for (let k = 0; k < this.count; k++) this.stand(this.out[k]!);
+    for (let i = 0; i < this.state.length; i++) {
+      if (this.state[i] === STAND) continue;
+      this.state[i] = STAND;
+      this.stand(i);
+    }
     this.count = 0;
-    this.state.fill(STAND);
     if (this.built) this.gated.restore(this);
     this.dropGround();
     this.draw?.reset();
@@ -375,6 +401,7 @@ export class PropBodies {
       if (this.built) {
         this.unbuild();
         this.state.fill(STAND);
+        this.rising.clear();
         this.count = 0;
         this.draw?.reset();
       }
@@ -392,7 +419,8 @@ export class PropBodies {
 
   /** Knockable prop or broken post `i` (`at`, `leanX`, `leanZ`: `RagdollThrower.knockProp`) knocked by car `car` (-1: none) at (vx, vy, vz) m/s: it flies now, or once its world is here; one already out takes the new velocity where it is. */
   knock(i: number, car: number, vx: number, vy: number, vz: number, at = -1, leanX = 0, leanZ = 0): void {
-    if (this.knockable[i] !== 1 && this.posts[i] !== 1) return;
+    if ((this.knockable[i] !== 1 && this.posts[i] !== 1) || this.state[i] === GONE) return;
+    this.rising.delete(i);
     this.hitAt[i] = at;
     this.leant[i * 2] = leanX;
     this.leant[i * 2 + 1] = leanZ;
@@ -403,6 +431,49 @@ export class PropBodies {
     this.held[i] = 0;
     if (this.state[i] === STAND) this.state[i] = DUE;
     if (this.built) this.fly(i);
+  }
+
+  /** Prop or broken post `i` stands on its spot again, whatever it did since; nobody meets it yet (`harden`). */
+  mend(i: number): void {
+    if (this.state[i] === STAND) return;
+    this.pull(i);
+    this.state[i] = STAND;
+    this.rising.set(i, { stood: 0, pieces: propColliders([this.placed[i]!]) });
+    this.stand(i);
+  }
+
+  /** Prop or broken post `i` is taken away: it lies nowhere, and nothing knocks, holds or ties it until `mend`. */
+  takeAway(i: number): void {
+    if (this.state[i] === GONE) return;
+    this.pull(i);
+    this.rising.delete(i);
+    this.state[i] = GONE;
+    this.stand(i);
+  }
+
+  /** Once a frame, `dt` s: one that stands again is solid once it has swung up and nobody of `dolls` is in its way, since a solid throws out whoever is in it. */
+  harden(dolls: readonly Doll[], dt: number): void {
+    if (this.rising.size === 0) return;
+    for (const [i, rise] of this.rising) {
+      rise.stood += dt;
+      if (rise.stood < RISE_S || isBlocked(rise.pieces, dolls)) continue;
+      this.rising.delete(i);
+      if (this.posts[i] === 1) this.tiles.mendPost(i);
+      else this.stand(i);
+    }
+  }
+
+  /** Prop `i` flies and lies no more, and is in nobody's hands. */
+  private pull(i: number): void {
+    this.inHand[i] = 0;
+    this.laid.delete(i);
+    const hold = this.under.get(i);
+    if (hold !== undefined) this.tiles.drop(hold);
+    this.under.delete(i);
+    const at = this.out.subarray(0, this.count).indexOf(i);
+    if (at < 0) return;
+    this.out.copyWithin(at, at + 1, this.count);
+    this.count--;
   }
 
   /** Prop or broken post `i` lies where `pose` (its foot x, y, z in m, then its turn) has it, knocked there in another world: once its world is here. */
@@ -433,7 +504,7 @@ export class PropBodies {
 
   /** Knockable prop `i` is in somebody's hands, meeting nothing, as `held` says. Called and drawn each frame, after the dummies are posed. False while its bodies are not built. */
   hold(i: number, held: HeldPose): boolean {
-    if (!this.built || this.knockable[i] !== 1) return false;
+    if (!this.built || this.knockable[i] !== 1 || this.state[i] === GONE) return false;
     const o = i * 7;
     const from = this.liftedFrom;
     if (this.inHand[i] === 0) {
@@ -875,7 +946,7 @@ export class PropBodies {
     this.built = false;
   }
 
-  /** Prop `i` fixed on its spot, standing; a post, a solid of the course again, has no body there. */
+  /** Prop `i` fixed on its spot, standing (one taken away or still `rising` meets nothing there); a post, a solid of the course again, has no body there. */
   private stand(i: number): void {
     if (this.posts[i] === 1) {
       this.inWorld(i, false);
@@ -883,8 +954,10 @@ export class PropBodies {
     }
     const body = this.bodies[i];
     if (!body) return;
+    this.leant.fill(0, i * 2, i * 2 + 2);
     this.seat(i, body);
-    for (const f of this.feet[i]!) f.setCollisionGroups(this.footGroups);
+    const groups = this.state[i] === GONE || this.rising.has(i) ? NONE : this.footGroups;
+    for (const f of this.feet[i]!) f.setCollisionGroups(groups);
     for (const c of this.own[i]!) c.setCollisionGroups(NONE);
   }
 
