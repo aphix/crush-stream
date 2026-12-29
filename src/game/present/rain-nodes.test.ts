@@ -10,7 +10,7 @@ import { buildShader, shaderRenderer, textureReads, upscalerRenderer, vertexAttr
 
 beforeAll(provideNodePatches);
 
-const cover = new RainCover(20, 10, [], []);
+const cover = new RainCover(20, 10, [], [], []);
 const rain = new Rain(cover);
 
 function nodes() {
