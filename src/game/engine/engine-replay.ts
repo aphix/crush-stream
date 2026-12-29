@@ -75,8 +75,11 @@ export class ClipSim {
   /**
    * The focus car's travel direction (flat, unit: its velocity, its body's heading when nearly still), low-passed per
    * step by `foldHeading`: a wreck's own velocity swings 4° and more between frames, which a camera behind it must not copy.
+   * As drawn: between the last run step's two ends (`headingFrom`, `headingTo`), as the cars are, or a slow-mo camera steps aside once a step.
    */
   readonly heading = new THREE.Vector2();
+  private readonly headingFrom = new THREE.Vector2();
+  private readonly headingTo = new THREE.Vector2();
   /** Clip seconds the recording runs. */
   readonly length: number;
   private key = 0;
@@ -345,7 +348,7 @@ export class ClipSim {
     // The cars go back on the sim's own poses before they are respawned (a drawn pose written back after it would undo the respawn).
     this.blend.restore();
     this.blend.forget(this.cars);
-    this.heading.set(0, 0);
+    this.headingTo.set(0, 0);
     this.firstHit = -1;
     this.pairAt.fill(-Infinity);
     this.wallAt.fill(-Infinity);
@@ -355,7 +358,9 @@ export class ClipSim {
     const { knocked, leans } = this.course[0]!;
     this.restoreKnocks?.(knocked);
     this.restoreLeans?.(leans);
-    foldHeading(this.heading, this.cars[this.subject]!, 0);
+    foldHeading(this.headingTo, this.cars[this.subject]!, 0);
+    this.headingFrom.copy(this.headingTo);
+    this.heading.copy(this.headingTo);
     this.aliveA = this.cars[this.clip.firstA]!.deform.drivetrainAlive;
     this.key = 1;
   }
@@ -429,7 +434,8 @@ export class ClipSim {
       this.time += h;
       this.step++;
       this.blend.end(cars);
-      foldHeading(this.heading, this.cars[this.subject]!, h);
+      this.headingFrom.copy(this.headingTo);
+      foldHeading(this.headingTo, this.cars[this.subject]!, h);
     }
     loadEpicenter(savedEpicenter);
     HANDLING.realism = saved;
@@ -447,6 +453,7 @@ export class ClipSim {
     const span = this.time - this.stepAt;
     const u = span > 1e-9 ? Math.min(1, Math.max(0, (until - this.stepAt) / span)) : 1;
     this.blend.present(this.cars, u);
+    this.heading.lerpVectors(this.headingFrom, this.headingTo, u).normalize();
   }
 
   /** The course's wall or a prop touched the clip's car in race slot `slot`, closing at `closing` m/s (`RaceField.onWallHit`). */

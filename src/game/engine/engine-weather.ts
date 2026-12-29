@@ -115,7 +115,7 @@ export class EngineWeather {
     if (this.hasBolt) this.art?.bolt.glow(Math.sqrt(strength));
   }
 
-  /** Once a drawn frame, after the camera has moved. `height`: the picture's (px); `inCabin`: the eye is in a car; `car`: the watched car, whose headlamps light the rain. `wallDt`: the page's own seconds, which a flash fades by. */
+  /** Once a drawn frame, after the camera has moved. `height`: the picture's (px); `inCabin`: the eye is in a car; `car`: the watched car, whose headlamps light the rain. `wallDt`: the page's own seconds, which a flash fades by and the eye moves by. */
   frame(dt: number, wallDt: number, tier: FxTier, height: number, inCabin: boolean, car: THREE.Object3D | null): void {
     if (this.flash > 0) this.fade(wallDt);
     if (this.art === null || this.haze === 0) return;
@@ -135,7 +135,7 @@ export class EngineWeather {
       air.beam = beam;
     }
     const pixel = (2 * detTan(THREE.MathUtils.degToRad(camera.fov) / 2)) / height;
-    this.art.rain.frame(camera, dt, tier, stage.phone, pixel, inCabin, air);
+    this.art.rain.frame(camera, dt, wallDt, tier, stage.phone, pixel, inCabin, air);
   }
 
   private fade(wallDt: number): void {

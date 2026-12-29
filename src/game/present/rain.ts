@@ -205,8 +205,11 @@ export class Rain {
     this.mesh.visible = rain > 0;
   }
 
-  /** Once a frame while it rains: `dt` seconds of the world's own time pass (none while it stands still). `pixel`: a pixel's width (m) a metre off; `inCabin`: the eye is in a car. */
-  frame(camera: THREE.Camera, dt: number, tier: FxTier, phone: boolean, pixel: number, inCabin: boolean, light: RainLight): void {
+  /**
+   * Once a frame while it rains: `dt` seconds of the world's own time pass (none while it stands still) in `wallDt` of the page's, which the eye moves by: over the
+   * world's, slow motion made a creeping camera's every step a streak across the view. `pixel`: a pixel's width (m) a metre off; `inCabin`: the eye is in a car.
+   */
+  frame(camera: THREE.Camera, dt: number, wallDt: number, tier: FxTier, phone: boolean, pixel: number, inCabin: boolean, light: RainLight): void {
     const { uEye, uMiddle, uFallen, uStreak, uDrifted, uTrail, uFlakes, uView, uSky, uLamp, uBeamAt, uBeamAlong } = this.uniforms;
     this.mesh.geometry.instanceCount = Math.round(DROPS[tier] * (phone ? PHONE_SHARE : 1) * this.amount);
     const eye = uEye.value.setFromMatrixPosition(camera.matrixWorld);
@@ -215,7 +218,7 @@ export class Rain {
     carry(uFallen.value, this.fall, RAIN.box, dt);
     carry(uDrifted.value, this.drift, RAIN.flakeBox, dt);
     if (dt > 0) {
-      _run.copy(eye).sub(this.eyeWas).divideScalar(dt);
+      _run.copy(eye).sub(this.eyeWas).divideScalar(wallDt);
       if (_run.length() > CUT_SPEED) _run.set(0, 0, 0);
       uStreak.value.copy(this.fall).sub(_run).multiplyScalar(EXPOSURE_S).clampLength(0, STREAK_MAX);
       const flake = 2 * RAIN.flake;
