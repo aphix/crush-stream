@@ -105,13 +105,16 @@ describe("given a runner and the officer after her with something low across the
     const over = chaseOver({ top: 0.85, thick: 0.1 });
     const free = chaseOver({ top: 0.85, thick: 0.1, is: "knocked over" });
     expect(free.runner.hop + free.officer.hop, "control: nobody hops over a railing that lies").toBe(0);
+    expect(Math.min(over.runner.hop, over.officer.hop), "control: seconds each is over one that stands").toBeGreaterThan(0.3);
     for (const who of ["runner", "officer"] as const) expect(Math.abs(over[who].after - over[who].before - (free[who].after - free[who].before)), `${who}: seconds`).toBeLessThan(0.5);
     expect(Math.abs(over.officer.after - over.runner.after - (free.officer.after - free.runner.after)), "the officer on her (s)").toBeLessThan(1);
   });
 
   // mutation: sed -i 's/  if (onHand) {/  if (!onHand) {/' src/game/present/civilian-anim-clips-hop.ts
   it("when the railing is as high as a hand needs, then her palm is on its top", () => {
-    expect(chaseOver({ top: 0.85, thick: 0.1 }).runner.palm, "metres from its top").toBeLessThan(0.08);
+    const { runner } = chaseOver({ top: 0.85, thick: 0.1 });
+    expect(runner.hop, "control: seconds over it").toBeGreaterThan(0.3);
+    expect(runner.palm, "metres from its top").toBeLessThan(0.08);
   });
 
   // mutation: sed -i 's/^const ROOM_TO_RISE = 1;/const ROOM_TO_RISE = 0;/' src/game/ai/openworld-crime/foot-walkers.ts

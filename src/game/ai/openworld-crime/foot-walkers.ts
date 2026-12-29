@@ -143,6 +143,8 @@ export class FootWalkers {
     const z = this.z[walker]!;
     if (hurdles === null || this.y[walker]! > 0 || pace <= COP_PATROL_SPEED || !hurdles.find(x, z, dirX, dirZ, LOOK, true)) return gap;
     if (gap <= hurdles.near) return Math.min(gap, Math.max(0, hurdles.near - KEEPS_OFF));
+    // From beyond a bench she would only turn back to a place on it.
+    if (gap < hurdles.far) return gap;
     const { faceX, faceZ } = hurdles;
     const square = dirX * faceX + dirZ * faceZ;
     const takesOff = HOP.before + pace * dt;
@@ -161,15 +163,18 @@ export class FootWalkers {
       }
     }
     const { near, far } = hurdles;
-    const back = Math.min(ROOM_TO_RISE + 0.01 - near, pace * dt);
-    if (near < ROOM_TO_RISE && this.straightClear(x, z, x - wayX * back, z - wayZ * back)) {
+    const room = ROOM_TO_RISE + 0.01 - near;
+    const back = Math.min(room, pace * dt);
+    // With something else next from back there she would run up and step back for good.
+    if (near < ROOM_TO_RISE && this.straightClear(x, z, x - wayX * back, z - wayZ * back) && hurdles.find(x - wayX * room, z - wayZ * room, wayX, wayZ, LOOK, true) && hurdles.near > ROOM_TO_RISE) {
       this.yaw[walker] = detAtan2(wayX, wayZ);
       this.x[walker] = x - wayX * back;
       this.z[walker] = z - wayZ * back;
       this.carry(walker, back, dt);
       return -1;
     }
-    const lands = far + Math.max(LANDS_LEAST, Math.min(HOP.after, gap - far));
+    let lands = far + Math.max(LANDS_LEAST, Math.min(HOP.after, gap - far));
+    if (hurdles.find(x + wayX * far, z + wayZ * far, wayX, wayZ, lands - far, true)) lands = far + LANDS_LEAST;
     if (!this.straightClear(x, z, x + wayX * lands, z + wayZ * lands)) return gap;
     this.yaw[walker] = detAtan2(wayX, wayZ);
     this.hopLeft[walker] = lands;

@@ -173,6 +173,11 @@ describe("given the open world in play on the real engine", () => {
     expect(world["bodies"]!["size"], "bodies").toBe(6);
   });
 
+  // mutation: sed -i '/^        hurdles: () => this.race.courseHurdles(),$/d' src/game/engine/engine.ts
+  it("when the open world is up, then its law has the city's fences and benches for a foot chase to go over", () => {
+    expect(engine["openWorld"]["law"]!["scene"].foot.walkers.hurdles?.["solids"].length ?? 0, "things on the course").toBeGreaterThan(500);
+  });
+
   it("when the open world runs, then the HUD carries its clock as a whole game minute of the day, and no other scene has one", () => {
     runSeconds(engine, 1);
     const minute = hud.get().gameMinute;
