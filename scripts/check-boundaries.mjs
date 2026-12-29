@@ -44,7 +44,7 @@ const SCENE_GRAPH = /^(Mesh|InstancedMesh|SkinnedMesh|Object3D|Scene|Group|Line|
 // Per-frame entry points (the frame flow in docs/ARCHITECTURE.md) and the per-pair/per-slice
 // queries they call. Their bodies allocate nothing.
 const HOT = {
-  "src/game/present/feed-signs/feed-sign-art.ts": ["update"],
+  "src/game/present/feed-signs/feed-sign-art.ts": ["update", "lightLamp"],
   "src/game/engine/engine-input.ts": ["footResetDue"],
   "src/game/vehicle/cage-kernel.ts": ["rasteriseInKernel", "planFieldInKernel"],
   "src/game/net/body-codec.ts": ["clearBodyFrame", "addBodyRecord", "addHidden", "writeBodyFrame", "readBodyFrame", "copyBodyFrame", "writeFoot", "readFoot", "recordBytes", "recordIsSound", "packArms", "heldOfArms", "shotsOfArms"],
@@ -373,7 +373,7 @@ const HOT = {
   "src/game/ai/civilians/society-commuters.ts": ["fillCommuterFeed", "driverStopped"],
   "src/game/ai/civilians/society-aboard.ts": ["read", "at"],
   "src/game/ai/civilians/society-activity.ts": ["readActivity", "readWalk", "readOutdoor", "readIndoors", "readSitting", "readStoopSitting", "walkStoop", "readFight", "fightEndTick", "stepAside", "standAtDoor", "outAtDoor", "companionIsHere", "readFlinch", "standAt", "readWatcher", "faceHazard", "stepBack", "bearingYaw", "swingLandingIn", "findWalkerStrike", "readRoom", "readBuying", "placeAt", "spotOf", "readLeaving", "readGraveside", "readAsleep", "walkTogether", "isBaby", "readHand", "readOnRoof", "readSeatAt", "standOnOwnFloor", "readAtEasel", "walkRoof", "readRoofSpot"],
-  "src/game/ai/civilians/society-awake.ts": ["isAsleep", "isOnAir"],
+  "src/game/ai/civilians/society-awake.ts": ["isAsleep", "isOnAir", "houseOnAir"],
   "src/game/world/openworld/graveyard.ts": ["mournerWay"],
   "src/game/present/life-art.ts": ["update", "stageOf"],
   "src/game/ai/civilians/society-act-reader.ts": ["playAct", "readStreetAct", "readWalkingAct", "hasCompany", "isSociable", "seatedBeside", "isInRoom", "readRoomAct"],

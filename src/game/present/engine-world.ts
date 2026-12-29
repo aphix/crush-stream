@@ -10,6 +10,7 @@ import { ACORN_LAMP } from "../world/street-kit.ts";
 import { LAMP_POOL } from "./constants.ts";
 import { dayGradeAt, lightElevation, makeDayGrade, sunNeedsHop } from "./day-cycle.ts";
 import { FACADE_GLOW } from "./facades.ts";
+import { setRimNight } from "./rim-light.ts";
 import { rowElevation, SKY_LOOKS, SkyDome, skyDetailFor, type SkyDetail, type SkyMode } from "./sky-dome.ts";
 import { SANDBOX_SKY } from "./sky-procedural.ts";
 import type { FxTier } from "./engine-post.ts";
@@ -733,6 +734,7 @@ export class WorldStage {
     const lamps = this.lamps;
     lampHead.emissiveIntensity = mixScalar(day.lamp, SUNSET.lamp, NIGHT.lamp, warm, lamps);
     FACADE_GLOW.value = mixScalar(day.glow, SUNSET.glow, NIGHT.glow, warm, this.windows);
+    setRimNight(this.windows);
     lampPool.visible = cycling ? lamps > 0 : this.night;
     // No bloom at these tiers: the ground pool is a lamp's only spill.
     lampPool.opacity = Math.min(1, LAMP_POOL_OPACITY * (cycling ? lamps : 1) * (this.skyTier === "off" || this.skyTier === "minimal" ? NO_BLOOM_POOL_GAIN : 1));

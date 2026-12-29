@@ -215,10 +215,15 @@ type PlaceSigns = {
   dispose(): void;
 };
 
+/** A lamp of the street the engine lights with its own light: where it is and whether it is lit. */
+type WorkLamp = { readonly isLit: boolean; readonly x: number; readonly y: number; readonly z: number };
+
 /** What people's feeds leave on homes and in streets, drawn: `update` once a frame with the crowd's rows and tick. */
 type FeedSigns = {
   /** How near the eye is to a party's music (0-1). */
   readonly music: number;
+  /** The lamp on the pirate radio's mast: lit while it is on the air and near enough to be drawn. */
+  readonly workLamp: WorkLamp;
   update(state: CityState, tick: number, eyeX: number, eyeZ: number): void;
   dispose(): void;
 };
@@ -1908,6 +1913,12 @@ export class OpenWorldDirector {
   /** How loud a party's or the club's music is where the player is (0-1), for the background sound. */
   partyMusic(): number {
     return this.feedSigns?.music ?? 0;
+  }
+
+  /** The pirate radio's lamp while it is lit, else null. */
+  litWorkLamp(): WorkLamp | null {
+    const lamp = this.feedSigns?.workLamp;
+    return lamp?.isLit === true ? lamp : null;
   }
 
   /** The game clock for the HUD, whole minutes since midnight; null until the crowd's first frame. A client reads the host's clock. */

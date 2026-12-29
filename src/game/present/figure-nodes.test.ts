@@ -171,11 +171,12 @@ describe("given the dummies' materials on the WebGPU path", () => {
 });
 
 describe("given the far civilians, the cats and dogs and the purses on the WebGPU path", () => {
-  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, and it reads eleven vertex attributes (the six of its geometry and the instance matrix and colour)", () => {
+  // mutation: sed -i '/^  look.add(look.lightsEnds, rank, (builder) => builder.context.reflectedLight.directSpecular.addAssign(rimLit()));/d' src/game/present/figure-nodes.ts
+  it("when a far figure's node material is built, then its limbs swing and its head turns before the instance matrix, its colours pick by role, its edges take the people's rim, and it reads eleven vertex attributes (the six of its geometry and the instance matrix and colour)", () => {
     const { mesh } = civilianFigures(64);
     const node = patched(mesh.material);
     const layers = layersOf(node);
-    expect([layers.positions, layers.normalLocals, layers.colours]).toEqual([1, 1, 1]);
+    expect([layers.positions, layers.normalLocals, layers.colours, layers.lightsEnds]).toEqual([1, 1, 1, 1]);
     expect(vertexAttributes(buildShader(shaderRenderer(element()), mesh, node)), "attributes").toBe(11);
   });
 
