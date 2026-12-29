@@ -12,7 +12,7 @@ import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
-import { CRIMINAL_INTEREST, GETAWAY_INTEREST, LYING_SHOT, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
+import { COP_RUN_SPEED, CRIMINAL_INTEREST, GETAWAY_INTEREST, LYING_SHOT, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
 import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
 
@@ -43,11 +43,25 @@ export type AutoWorld = {
 
 const _at = { x: 0, y: 0, z: 0 };
 
-/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them). */
-export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number };
+/** What a subject does, as the camera films it: standing or sitting, with somebody, on foot, at a run, at the wheel, in a police chase, lying in the street, or a place and no person. */
+export const FILM = { still: 0, pair: 1, walk: 2, run: 3, drive: 4, chase: 5, down: 6, spot: 7 } as const;
+export type FilmDoing = (typeof FILM)[keyof typeof FILM];
+
+/** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them); how it moves (m/s), what it does and its car. */
+export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number; vx: number; vz: number; doing: FilmDoing; car: DeformableCar | null };
 
 export function newAutoPose(): AutoPose {
-  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0 };
+  return { x: 0, y: 0, z: 0, yaw: 0, back: 0, height: 0, aimUp: 0, vx: 0, vz: 0, doing: FILM.still, car: null };
+}
+
+/** Slower than this (m/s) somebody on foot stands. */
+const STANDING_SPEED = 0.3;
+
+function isNearOne(poses: CrowdPoses, x: number, z: number, within: number): boolean {
+  for (let at = 0; at < poses.count; at++) {
+    if (poses.shown[at] === 1 && (poses.x[at]! - x) ** 2 + (poses.z[at]! - z) ** 2 < within * within) return true;
+  }
+  return false;
 }
 
 /**
@@ -107,6 +121,13 @@ export class OpenWorldScan {
     if (crowd === null) return false;
     if (kind === SUBJECT.civilian) return this.lyingPose(crowd.poses, false, id, out) || this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
     return kind === SUBJECT.wreck ? this.wreckPose(crowd, id, out) : this.knockPose(crowd, id, out);
+  }
+
+  /** Whether anybody on foot stands within `within` m of (x, z). */
+  isSomebodyNear(x: number, z: number, within: number): boolean {
+    const crowd = this.world.crowd();
+    const cops = this.world.cops();
+    return (crowd !== null && isNearOne(crowd.poses, x, z, within)) || (cops !== null && isNearOne(cops, x, z, within));
   }
 
   /** The bubble for the subject: a civilian's or a driver's own line and life log, a cop's, a wrecked building's; null when it has gone. */
@@ -188,6 +209,11 @@ export class OpenWorldScan {
     out.y = poses.feetY[index]!;
     out.z = poses.z[index]!;
     out.yaw = poses.yaw[index]!;
+    const speed = poses.speed[index]!;
+    out.vx = detSin(out.yaw) * speed;
+    out.vz = detCos(out.yaw) * speed;
+    out.car = null;
+    out.doing = speed >= COP_RUN_SPEED ? FILM.run : speed >= STANDING_SPEED ? FILM.walk : poses.partner[index]! >= 0 ? FILM.pair : FILM.still;
     out.back = PERSON_SHOT.back;
     out.height = PERSON_SHOT.height;
     out.aimUp = PERSON_SHOT.aimUp;
@@ -201,6 +227,10 @@ export class OpenWorldScan {
     out.y = _at.y;
     out.z = _at.z;
     out.yaw = poses.yaw[id]!;
+    out.vx = 0;
+    out.vz = 0;
+    out.car = null;
+    out.doing = FILM.down;
     out.back = LYING_SHOT.back;
     out.height = LYING_SHOT.height;
     out.aimUp = LYING_SHOT.aimUp;
@@ -238,6 +268,10 @@ export class OpenWorldScan {
     out.y = car.group.position.y;
     out.z = car.group.position.z;
     out.yaw = detAtan2(car.fwdFlat.x, car.fwdFlat.z);
+    out.vx = car.velocity.x;
+    out.vz = car.velocity.z;
+    out.car = car;
+    out.doing = car.sirens || this.world.isGetaway(index) ? FILM.chase : FILM.drive;
     out.back = shot.dist;
     out.height = shot.height;
     out.aimUp = shot.aimUp;
@@ -274,6 +308,10 @@ export class OpenWorldScan {
   }
 
   private spotShot(out: AutoPose): void {
+    out.vx = 0;
+    out.vz = 0;
+    out.car = null;
+    out.doing = FILM.spot;
     out.back = SPOT_SHOT.back;
     out.height = SPOT_SHOT.height;
     out.aimUp = SPOT_SHOT.aimUp;

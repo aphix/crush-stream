@@ -296,7 +296,7 @@ describe("given the Auto camera with nothing in the world", () => {
 });
 
 const OPEN: Sight = { ground: FLAT_GROUND, path: null, wallTop: 0, rim: Infinity, occ: [] };
-const SHOT = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, back: 4, height: 2, aimUp: 1.3 };
+const SHOT = { ...newAutoPose(), back: 4, height: 2, aimUp: 1.3 };
 const WALL = occluder(0, -2, 0, 5, 0.5, false, 0, 10);
 const REACH_TOLERANCE_M = 0.05;
 /** Where the shot's rig puts the eye on open ground: behind him by the shot's distance and over his feet by its height. */

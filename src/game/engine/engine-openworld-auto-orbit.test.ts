@@ -108,10 +108,11 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     run(auto, camera, orbit, 1);
     const subject = named(auto);
     orbit.holding = true;
+    run(auto, camera, orbit, DT);
     camera.position.set(100, 5, 100);
     expect(run(auto, camera, orbit, HOLD_MAX_SECONDS + 3), "the Auto camera has the view while he holds it").toBe(true);
     expect(named(auto), "still the subject he turned the view round").toBe(subject);
-    expect(orbit.orbited, "frames the orbit placed the camera").toBe(Math.round((HOLD_MAX_SECONDS + 3) * FRAME_HZ));
+    expect(orbit.orbited, "frames the orbit placed the camera").toBe(1 + Math.round((HOLD_MAX_SECONDS + 3) * FRAME_HZ));
     expect([camera.position.x, camera.position.y, camera.position.z].join(" "), "the Auto camera left the camera where the orbit put it").toBe("100 5 100");
   });
 
@@ -123,6 +124,7 @@ describe.each(KINDS)("given the Auto camera following $it", ({ kind, parts }) =>
     run(auto, camera, orbit, 1);
     const subject = named(auto);
     orbit.holding = true;
+    run(auto, camera, orbit, DT);
     camera.position.set(100, 5, 100);
     run(auto, camera, orbit, 1);
     orbit.holding = false;

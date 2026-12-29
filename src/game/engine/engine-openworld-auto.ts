@@ -4,7 +4,7 @@ import { AutoCandidates, AutoDirector, SUBJECT, type SubjectKind } from "../ai/o
 import { type AutoWorld, newAutoPose, OpenWorldScan } from "../ai/openworld-auto/auto-scan.ts";
 import type { LookText } from "../ai/civilians/civilian-look.ts";
 import type { ChaseCamera } from "../present/engine-camera.ts";
-import { AutoFollowCam } from "../present/openworld-auto-cam.ts";
+import { CityFilmCam } from "../present/city-film-cam.ts";
 import type { Sight } from "../present/spectate-cam.ts";
 
 /** What the Auto camera asks of the orbit camera that takes the view while the player turns it: the ride-along's (`ChaseCamera`'s drag and orbit), the one control path every followed thing has. */
@@ -46,12 +46,12 @@ function sideOf(seed: number, cuts: number): number {
 
 /**
  * The open world's Auto camera: one subject at a time (a civilian, a foot cop, a driver, a wrecked place), held 5 to 10 seconds, then a cut to the most interesting
- * other thing happening (`AutoDirector`), framed over the shoulder or behind the car (`AutoFollowCam`); its look-at bubble is the followed subject's. Local to the viewer.
+ * other thing happening (`AutoDirector`), filmed from spots round them or followed from behind (`CityFilmCam`); its look-at bubble is the followed subject's. Local to the viewer.
  */
 export class OpenWorldAuto {
   private readonly director: AutoDirector;
   private readonly scan: OpenWorldScan;
-  private readonly cam = new AutoFollowCam();
+  private readonly cam: CityFilmCam;
   private readonly pose = newAutoPose();
   private readonly seed: number;
   private framedCuts = -1;
@@ -79,6 +79,7 @@ export class OpenWorldAuto {
     this.ringDistance = new Float32Array(capacity);
     this.ringPeer = new Uint8Array(capacity);
     this.seed = seed;
+    this.cam = new CityFilmCam(seed, (x, z, within) => this.scan.isSomebodyNear(x, z, within));
   }
 
   /** Auto came on: the director forgets who it followed. */
@@ -162,6 +163,7 @@ export class OpenWorldAuto {
     }
     _look.set(this.pose.x, this.pose.y + this.pose.aimUp, this.pose.z);
     const held = orbit.held(wallDt);
+    if (held && !this.wasHeld && this.framedCuts === this.director.cuts) this.cam.yieldTo(camera, this.pose, sight, orbit.lens());
     orbit.aim(_look);
     if (held) {
       this.director.hold(this.watching ? Infinity : MANUAL_HOLD_SECONDS);
@@ -177,7 +179,7 @@ export class OpenWorldAuto {
       this.framedCuts = this.director.cuts;
       this.cam.cut(sideOf(this.seed, this.director.cuts));
     }
-    this.cam.update(camera, this.pose, sight, wallDt, orbit.lens());
+    this.cam.update(camera, this.pose, sight, wallDt, orbit.lens(), this.director.left);
     return true;
   }
 

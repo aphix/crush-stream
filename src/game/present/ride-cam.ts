@@ -130,7 +130,7 @@ const _prevQ = new THREE.Quaternion();
 const _orbit = new THREE.Vector3();
 
 /** Is the ground or a solid at `eye`, or on the straight line from it to `target` (up to `VIEW_STOP` m short of it)? */
-function viewBlocked(sight: Sight, eye: THREE.Vector3, target: THREE.Vector3): boolean {
+export function viewBlocked(sight: Sight, eye: THREE.Vector3, target: THREE.Vector3): boolean {
   const length = eye.distanceTo(target);
   const near = gather(sight, eye.x, eye.z, target.x, target.z, VIEW_PAD);
   for (let reach = 0; reach < length - VIEW_STOP; reach += VIEW_STEP) {

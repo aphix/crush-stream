@@ -83,6 +83,11 @@ export class AutoDirector {
     this.seed = seed;
   }
 
+  /** How long (s) the subject stays on screen yet if nothing cuts in. */
+  get left(): number {
+    return this.holdFor - this.heldFor;
+  }
+
   /** A new run of the camera: its seed, no subject, no memory. */
   start(seed: number): void {
     this.seed = seed;
