@@ -232,6 +232,7 @@ describe("given the player on foot in the open world", () => {
   it("when a cop holds him the whole hold, then the engine's ports hear the arrest, his cop leading him, and where he is set down", () => {
     const heard = { busted: 0, led: 0, delivered: 0 };
     const { director, crowd } = playerWithCop({
+      held: () => {},
       busted: () => void heard.busted++,
       led: () => void heard.led++,
       taken: () => {},
@@ -271,7 +272,7 @@ describe("given the host's own player on foot beside a cop while the crowd is st
     const walker = { x: START_X, z: START_X };
     const heard = { busts: 0 };
     const { director } = directorWith({
-      law: { ...idleLawPorts(), footArrest: { busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
+      law: { ...idleLawPorts(), footArrest: { held: () => {}, busted: () => void heard.busts++, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} } },
       actorPlace: (actor, out) => {
         out.x = walker.x;
         out.z = walker.z;

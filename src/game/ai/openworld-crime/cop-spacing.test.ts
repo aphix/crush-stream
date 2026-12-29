@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { FACE_GAP, FOOT_COP_COUNT, STAND_OFF } from "./crime-constants.ts";
+import { FACE_GAP, FOOT_COP_COUNT, FOOT_HOLD_REACH } from "./crime-constants.ts";
 import { harness, runFor, STEP_SECONDS, type Harness } from "./crime-fixture.test-util.ts";
+import type { FootDoes } from "./offence-source.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { WILL } from "./suspect-will.ts";
 
@@ -11,11 +12,13 @@ const PLAYER_AT = 65;
 const TURNED = 0.2;
 /** The hold is over before the first cop has him: rows about where cops stand look at the seconds before that. */
 const BEFORE_CUFFS_SECONDS = 9;
+/** With a gun in his hand nobody lays hands on him. */
+const armed = { lies: false, strains: false, leaps: false, armed: true };
 
 /** The player on foot in the middle of the street with two cops who come for him, from one side both. */
-function comeFor(seed: number, copX: readonly number[] = [50, 45, 0]): Harness {
-  const run = harness(copX, { seed });
-  run.scene.setFoot(true, PLAYER_AT, 0, 1, 0, 0);
+function comeFor(seed: number, does?: FootDoes): Harness {
+  const run = harness([50, 45, 0], { seed });
+  run.scene.setFoot(true, PLAYER_AT, 0, 1, 0, 0, 0, 0, does);
   runFor(run, STEP_SECONDS);
   run.scene.playerFought(run.now);
   return run;
@@ -30,14 +33,14 @@ function nearestCop(run: Harness, x: number, z: number): number {
 
 describe("given two cops who come for a player on foot from the same side", () => {
   // mutation: sed -i 's/^const SIDE_FREE_COS = -0.17;/const SIDE_FREE_COS = 1;/' src/game/ai/openworld-crime/cop-spacing.ts
-  it("when he stands still, then each stops at arm's length on a side of his own, a hundred degrees and more apart", () => {
+  it("when he stands still with a gun in his hand, then each stops short of it on a side of his own, a hundred degrees and more apart", () => {
     for (const seed of SEEDS) {
-      const run = comeFor(seed);
+      const run = comeFor(seed, armed);
       runFor(run, BEFORE_CUFFS_SECONDS);
       const { cops, walkers, table } = run.scene.foot;
       const bearings = [0, 1].map((index) => {
         const cop = table.copAt(0, index);
-        expect(cops.gapTo(cop, PLAYER_AT, 0), `seed ${seed}: cop ${index} is in reach`).toBeLessThan(STAND_OFF + 0.1);
+        expect(cops.gapTo(cop, PLAYER_AT, 0), `seed ${seed}: cop ${index} is in reach`).toBeLessThan(FOOT_HOLD_REACH);
         return { x: walkers.x[cop]! - PLAYER_AT, z: walkers.z[cop]! };
       });
       const [first, second] = bearings as [{ x: number; z: number }, { x: number; z: number }];
@@ -50,7 +53,6 @@ describe("given two cops who come for a player on foot from the same side", () =
   it("when he walks and runs up and down among them, then none is ever nearer to his middle than arm's length", () => {
     for (const seed of SEEDS) {
       const run = comeFor(seed);
-      runFor(run, 3);
       let x = PLAYER_AT;
       let least = Infinity;
       for (let step = 0; step < 300; step++) {

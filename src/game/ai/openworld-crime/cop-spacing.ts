@@ -1,4 +1,4 @@
-import { hypot2 } from "../../kernel/physics-core.js";
+import { detCos, detSin, hypot2 } from "../../kernel/physics-core.js";
 import { isHeldMode, SUBJECT_MODE, type CaseTable } from "./case-table.ts";
 import { COPS_PER_CASE, CRIME_STEP_SECONDS, FACE_GAP, FOOT_COP_COUNT, HOLD_HEIGHT } from "./crime-constants.ts";
 import { COP_MODE, type FootCops } from "./foot-cops.ts";
@@ -88,7 +88,8 @@ export class CopSpacing {
       if (!this.givesWay(cop)) continue;
       for (let other = 0; other < FOOT_COP_COUNT; other++) {
         if (other === cop || !cops.onStreet(other) || (other > cop && this.givesWay(other)) || Math.abs(walkers.y[other]! - walkers.y[cop]!) > HOLD_HEIGHT) continue;
-        this.giveWay(cop, walkers.x[other]!, walkers.z[other]!, PASS_GAP, 0, 0);
+        const pace = walkers.speed[other]!;
+        this.giveWay(cop, walkers.x[other]!, walkers.z[other]!, PASS_GAP, detSin(walkers.yaw[other]!) * pace, detCos(walkers.yaw[other]!) * pace);
       }
       // Last, so that another cop's elbow never pushes him into the one they stand round.
       this.keepOffSuspects(cop);

@@ -264,6 +264,9 @@ export type Harness = {
   /** The cars the host was asked to put near where a player was set down. */
   placed: CarPlacing[];
   /** What the engine was told of the player this machine is (`self`, actor 0 unless the harness says): the crowd seconds he was busted at, where his cop led him on the way, the patrol cars that took him (engine indexes) and where he was set down. */
+  /** Each grip of a player on foot the host told of (-1: he is loose), and what his own machine heard of it. */
+  grips: { actor: number; cop: number; seconds: number }[];
+  footHeld: boolean[];
   footBusts: number[];
   footLed: Spot[];
   footTaken: number[];
@@ -310,6 +313,8 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   const droveOffs: Ride[] = [];
   const footFreed: Harness["footFreed"] = [];
   const footBusts: number[] = [];
+  const grips: Harness["grips"] = [];
+  const footHeld: boolean[] = [];
   const footLed: Spot[] = [];
   const footTaken: number[] = [];
   const footDelivered: { x: number; z: number; yaw: number; letGo: boolean }[] = [];
@@ -345,6 +350,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
     },
     getaway: street,
     footArrest: {
+      held: (on) => void footHeld.push(on),
       busted: (seconds) => void footBusts.push(seconds),
       led: (x, z) => void footLed.push({ x, z }),
       taken: (carIndex) => void footTaken.push(carIndex),
@@ -352,6 +358,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
       freed: (x, z, yaw) => void footFreed.push({ x, z, yaw }),
     },
     footChased: (actor, cop, seconds) => void chased.push({ actor, cop, seconds }),
+    footGripped: (actor, cop, seconds) => void grips.push({ actor, cop, seconds }),
     footArrested: (actor, cop, seconds) => void arrested.push({ actor, cop, seconds }),
     chaseStep: (actor, step, seconds) => void chaseSteps.push({ actor, step, seconds }),
     driverActor: (car) => (street !== null && street.residents[car] === -1 && !street.leased.has(car) && !street.left.has(car) ? 0 : -1),
@@ -388,7 +395,7 @@ export function harness(copX: readonly number[], options: HarnessOptions = {}): 
   };
   const scene = new CrimeScene(options.map ?? lineCity(options.station ?? false), offences, ports, options.seed ?? 7);
   for (let cop = 0; cop < FOOT_COP_COUNT - 1; cop++) scene.foot.walkers.place(cop, copX[cop] ?? 0, 0);
-  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
+  return { scene, offences, poses: createCrowdPoses(RESIDENTS), busts, jaywalks, copDowns, rans, gotAways, resisteds, carsCame, rodes, alighteds, wreckeds, brokeOuts, droveOffs, footFreed, chased, arrested, placed, grips, footHeld, footBusts, footLed, footTaken, footDelivered, cars: [], signals, playerBusts, chaseSteps, driversOut, street, now: 0, authority: options.authority ?? true };
 }
 
 /** A car at the kerb of the line city's sidewalk has its middle this far (m) off the sidewalk's line. */
@@ -411,7 +418,7 @@ export function kerbCar(parked: { x: number }): ArrestCars {
 }
 
 /** The player's arrest ports for a harness that does not look at them. */
-export const IDLE_FOOT_ARREST: FootArrestPorts = { busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} };
+export const IDLE_FOOT_ARREST: FootArrestPorts = { held: () => {}, busted: () => {}, led: () => {}, taken: () => {}, delivered: () => {}, freed: () => {} };
 
 /** Runs the harness `seconds` more: each step the crowd's poses are written where the society stands the residents (the crowd's own step), the street's cars drive, then the law steps. */
 export function runFor(harnessed: Harness, seconds: number): void {

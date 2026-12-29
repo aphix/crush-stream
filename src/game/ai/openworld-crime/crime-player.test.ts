@@ -63,7 +63,7 @@ describe("the player on foot is a subject of the law", () => {
     expect(run.scene.footChaseOf(strip()), "no chase on a client").toBe(false);
   });
 
-  it("a cop beside him while he stands fills the bust hold as a car's, and it empties the moment he moves off", () => {
+  it("a cop beside him while he stands fills the bust hold as a car's, and it empties once he has torn himself loose", () => {
     const run = onCrossing();
     runFor(run, 8);
     const out = strip();
@@ -71,9 +71,9 @@ describe("the player on foot is a subject of the law", () => {
     expect(out.hold, "a hold has run").toBeGreaterThan(0);
     expect(out.hold * BUST_SECONDS + out.left, "the meter and the countdown are one hold").toBeCloseTo(BUST_SECONDS, 6);
     run.scene.setFoot(true, PLAYER_X, 0, 1, 0, FOOT_HOLD_SPEED + 1);
-    runFor(run, 0.5);
+    runFor(run, 1);
     expect(run.scene.footChaseOf(out), "chased still").toBe(true);
-    expect(out.hold, "the hold is over with his pace").toBe(0);
+    expect(out.hold, "the hold is over with the grip").toBe(0);
     expect(out.left, "and starts again from all of it").toBe(BUST_SECONDS);
   });
 

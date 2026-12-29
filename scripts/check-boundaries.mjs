@@ -301,6 +301,7 @@ const HOT = {
   "src/game/ai/openworld-crime/getaways.ts": ["step", "hasCar", "isPlanStep", "stepIn", "giveUp", "swingDoors", "poseIn"],
   "src/game/ai/openworld-crime/chase-ladder.ts": ["add", "tick", "hideLeft"],
   "src/game/ai/openworld-crime/chases.ts": ["step", "stepPlayer", "stepDriver", "goOnFoot", "keepCar", "sendCars", "addRunner", "addQuarry", "lookForStolen", "onFoot", "atWheel", "isSeen", "goOnBeside", "runsByCar"],
+  "src/game/ai/openworld-crime/player-hold.ts": ["step", "nearestCop", "dropLost", "stepHeld", "bearingOf", "moveIn"],
   "src/game/ai/openworld-crime/cop-spacing.ts": ["aimRound", "findTaken", "isFree", "keepApart", "givesWay", "keepOffPlayers", "keepOffSuspects", "giveWay", "standAt"],
   "src/game/ai/openworld-crime/chase-pack.ts": ["step", "drive", "nearest", "look", "dropFarthest"],
   "src/game/ai/openworld-crime/foot-cops.ts": ["step", "patrol", "run", "noCornerNearer", "replanIfAimMoved", "nearestFree", "isFree", "nearestOfCase", "nextCorner", "isRecent", "remember", "hasStopped"],

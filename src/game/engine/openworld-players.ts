@@ -2,7 +2,8 @@ import { createCrowdPoses } from "../ai/civilians/crowd-poses.ts";
 import type { CrowdWalkers } from "../ai/civilians/crowd-walkers.ts";
 import { detAtan2, detCos, detSin, hypot2 } from "../kernel/physics-core.js";
 import { SPRINT_SPEED } from "../present/walker-locomotion.ts";
-import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, heldOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
+import type { FootDoes } from "../ai/openworld-crime/offence-source.ts";
+import { addBodyRecord, BODY_FLAG, BODY_KIND, BODY_POSTURE, DID_HARM, DOING, doingOf, GRASP, packArms, PLAYER_FLAG, SHOT_COUNT_MASK, shotsOfArms, heldOfArms, type BodyFrame, type BodyMotion, type FootRecord } from "../net/body-codec.ts";
 import { BODIES_SILENT_S, HALF_SEQUENCE } from "../net/net-constants.ts";
 import type { DriverLook } from "../present/driver-look.ts";
 import type { SightPlayer } from "../present/openworld-sight.ts";
@@ -233,6 +234,13 @@ export class OpenWorldPlayers {
     out.velocityX = this.motion[car]!.vx;
     out.velocityZ = this.motion[car]!.vz;
     return true;
+  }
+
+  /** Host: what player `car` on foot does that the law asks after, but for what he holds. */
+  doesOf(car: number, out: FootDoes): void {
+    out.lies = this.motion[car]!.posture !== BODY_POSTURE.stand;
+    out.leaps = this.saysDoing[car] === DOING.leap;
+    out.strains = this.saysDoing[car] === DOING.grasped && this.saysAt[car] === GRASP.pulls;
   }
 
   /**

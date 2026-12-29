@@ -1,5 +1,6 @@
 import { hypot2 } from "../../kernel/physics-core.js";
 import type { WalkGraph } from "../../world/openworld/walk-graph.ts";
+import { ACTIVITY_SECONDS } from "../civilians/civilian-activity.ts";
 import type { PathFinder } from "../civilians/walk-path.ts";
 import { CAR_COP, COPS_PER_CASE, CAR_COP_BACK_REACH, COP_PATROL_SPEED, COP_REPLAN_STEPS, COP_RUN_SPEED, CRIME_HZ, CRIME_STEP_SECONDS, ESCORT_SPEED, CRIME_STREAM, FOOT_COP_COUNT, PATROL_COPS, PATROL_LEG_MAX, PATROL_LEG_MIN, PATROL_PAUSE_SECONDS, PATROL_PAUSE_SPAN, PATROL_RECENT, PATROL_TRIES, STRAIGHT_APPROACH } from "./crime-constants.ts";
 import type { CaseTable } from "./case-table.ts";
@@ -8,6 +9,9 @@ import type { FootWalkers } from "./foot-walkers.ts";
 
 /** A corner this much (m) nearer to the aim than the cop is, is still worth walking to. */
 const CORNER_SLACK = 0.1;
+
+/** A cop somebody shook off needs this long (s) before he goes for him again: the length of the clip he takes the blow in. */
+const DAZED_SECONDS = ACTIVITY_SECONDS.hit;
 
 export const COP_MODE = { patrol: 0, respond: 1, grip: 2, returning: 3, off: 4, escort: 5, down: 6, riding: 7 } as const;
 
@@ -35,6 +39,8 @@ export class FootCops {
   /** Per cop: where his beat starts, and the crowd second a car's knock leaves him off the street until. */
   private readonly beatNode = new Int32Array(FOOT_COP_COUNT);
   private readonly downUntil = new Float64Array(FOOT_COP_COUNT);
+  /** Per cop: the crowd second until which he is still finding his feet after somebody shook him off. */
+  private readonly dazedUntil = new Float64Array(FOOT_COP_COUNT);
   /** Per cop: how far (m) from his aim he leaves the sidewalk graph and closes in straight. */
   private readonly straightReach = new Float64Array(FOOT_COP_COUNT).fill(STRAIGHT_APPROACH);
 
@@ -132,6 +138,20 @@ export class FootCops {
     this.walkers.speed[cop] = 0;
   }
 
+  /** Somebody shook cop `cop` off at crowd second `seconds`. */
+  daze(cop: number, seconds: number): void {
+    this.dazedUntil[cop] = seconds + DAZED_SECONDS;
+  }
+
+  isDazed(cop: number, seconds: number): boolean {
+    return seconds < this.dazedUntil[cop]!;
+  }
+
+  /** How long (s) ago cop `cop`, dazed still, was shaken off. */
+  dazedFor(cop: number, seconds: number): number {
+    return DAZED_SECONDS - (this.dazedUntil[cop]! - seconds);
+  }
+
   /** A car ran cop `cop` down: he is off the street until crowd second `until`, his case's work dropped. */
   knockDown(cop: number, until: number): void {
     this.caseOf[cop] = -1;
@@ -188,7 +208,8 @@ export class FootCops {
         this.patrol(cop);
         break;
       case COP_MODE.respond:
-        this.run(cop, stepIndex, COP_RUN_SPEED);
+        if (this.isDazed(cop, stepIndex * CRIME_STEP_SECONDS)) this.walkers.speed[cop] = 0;
+        else this.run(cop, stepIndex, COP_RUN_SPEED);
         break;
       case COP_MODE.escort:
         this.run(cop, stepIndex, ESCORT_SPEED);

@@ -202,6 +202,11 @@ export class FootLaw {
     if (this.authority) this.ports.footChased(actor, cop, seconds);
   }
 
+  /** The host's event that foot cop `cop` has hold of player `actor`, or that nobody has (-1). */
+  raiseGrip(actor: number, cop: number, seconds: number): void {
+    if (this.authority) this.ports.footGripped(actor, cop, seconds);
+  }
+
   /** The host's event that foot cop `cop` has player `actor` in custody. */
   raiseFootArrested(actor: number, cop: number, seconds: number): void {
     if (this.authority) this.ports.footArrested(actor, cop, seconds);

@@ -105,7 +105,8 @@ import { EVENT_LOG_CAPACITY } from "../ai/civilians/civilian-crowd-constants.ts"
 import { MAX_CARS } from "../scenes/fleet.ts";
 import { KILL_HITS_MIN, KILL_HITS_SPREAD } from "../scenes/lawn-guard.ts";
 import { STRAIGHT_UP } from "../kernel/scalar.ts";
-import type { Gun } from "./engine-onfoot-arms.ts";
+import type { FootDoes } from "../ai/openworld-crime/offence-source.ts";
+import { gunAt, type Gun } from "./engine-onfoot-arms.ts";
 import { PlayerBlows } from "./engine-openworld-acts.ts";
 import { NamedThings, type Placed } from "./engine-openworld-named.ts";
 import { NAMED, type Named } from "../net/act-codec.ts";
@@ -307,7 +308,7 @@ export type OpenWorldPorts = {
   /** The signs people's feeds leave, in the scene; absent: they stand unseen (a harness without art). */
   makeFeedSigns?(places: readonly Place[]): FeedSigns;
   /** What the police need of the engine (the course's solids, a busted player, the light bars, sight lines past the buildings); absent: no police. */
-  law?: Pick<LawEnginePorts, "solids" | "hunters" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest">;
+  law?: Pick<LawEnginePorts, "solids" | "hunters" | "playerBusted" | "sirens" | "lineOfSight" | "footArrest" | "actorDoes">;
   /** What culling reads of the engine. */
   cull: OpenWorldCullPorts;
   /** The dummies' world the civilians near a player have bodies in; absent: they are drawn by the crowd's art alone. */
@@ -927,6 +928,12 @@ export class OpenWorldDirector {
   /** Whether player `actor` did harm lately, by this machine's own word at the authority. */
   harmedBy(actor: number): boolean {
     return this.players?.didHarm(actor, this.crowdTime(), false, null) === true;
+  }
+
+  /** Host: what guest `actor` on foot does that the law asks after, as his machine last sent it, into `out`. */
+  playerDoes(actor: number, out: FootDoes): void {
+    this.players?.doesOf(actor, out);
+    out.armed = gunAt(this.playerHolds(actor)) !== null;
   }
 
   /** The gun, or whatever else, in player `actor`'s hands by his record (`HELD`). */

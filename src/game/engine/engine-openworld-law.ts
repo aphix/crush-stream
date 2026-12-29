@@ -14,7 +14,7 @@ import { COP_SIGHT, FACING_SPEED, FOOT_COP_COUNT, MAX_HELD, MAX_SUBJECTS } from 
 import { addHidden, BODY_KIND, type BodyFrame } from "../net/body-codec.ts";
 import { writePoseRows, type OpenWorldShared } from "./openworld-shared.ts";
 import { personOf } from "./people-index.ts";
-import type { FootArrestPorts, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
+import type { FootArrestPorts, FootDoes, GetawayPorts, LineOfSight } from "../ai/openworld-crime/offence-source.ts";
 import { NuisanceWatch } from "../ai/openworld-crime/nuisance-watch.ts";
 import { StateOffenceSource } from "../ai/openworld-crime/state-offence-source.ts";
 import { TrafficPatrolPorts, type TrafficApi } from "../ai/openworld-crime/traffic-patrol-ports.ts";
@@ -87,6 +87,8 @@ export type LawEnginePorts = {
   playerBusted(carIndex: number, seconds: number): void;
   /** Where actor `actor` (a car index) stands on foot into `out`; false while he is in a car (on the host, from the moment he has a seat in one), or is not known on this machine. */
   actorPlace(actor: number, out: ActorPlace): boolean;
+  /** What actor `actor` on foot does that the law asks after, into `out`; none: he stands or walks and holds no gun. */
+  actorDoes?(actor: number, out: FootDoes): void;
   /** The actor (car index) this machine's own player is. */
   ownActor(): number;
   /** The host puts actor `actor`'s car fresh on the road nearest (x, z), facing `yaw`: where the law sets a released player down. False where there is no clear spot. */
@@ -109,6 +111,7 @@ export class OpenWorldLaw {
   private readonly unlisten: (() => void) | null;
   /** A client's view of the host's patrol cars (it has no traffic); null where the law has the traffic's own. */
   private readonly rides: ArrestRides | null;
+  private readonly does: FootDoes = { lies: false, strains: false, leaps: false, armed: false };
   private readonly place: ActorPlace = { x: 0, y: 0, z: 0, heading: 0, velocityX: 0, velocityZ: 0 };
   /** Per actor, the way he last moved (a unit vector): which way he faces while he stands still. */
   private readonly facingX = new Float64Array(PLAYER_ACTORS);
@@ -157,6 +160,7 @@ export class OpenWorldLaw {
         },
         getaway: ports.getaway,
         footChased: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footChase, playerCopSubject(actor, cop), seconds),
+        footGripped: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footGrip, playerCopSubject(actor, cop), seconds),
         footArrested: (actor, cop, seconds) => crowd.raiseEvent(EVENT_KIND.footArrest, playerCopSubject(actor, cop), seconds),
         chaseStep: (actor, step, seconds) => crowd.raiseEvent(EVENT_KIND.chaseStep, actor * CHASE_STEP_STRIDE + step, seconds),
         driverActor: (carIndex) => ports.driverActor(carIndex),
@@ -274,7 +278,7 @@ export class OpenWorldLaw {
 
   /** Before the law's step: where each actor on foot stands and moves (`actorPlace`, his walker's own velocity: a displacement over the crowd's step is cut unevenly by the physics slices), for the law to judge on the host and to follow the host's events elsewhere. */
   private feedFoot(): void {
-    const { place, facingX, facingZ } = this;
+    const { place, does, facingX, facingZ } = this;
     for (let actor = 0; actor < PLAYER_ACTORS; actor++) {
       const there = this.ports.actorPlace(actor, place);
       const speed = hypot2(place.velocityX, place.velocityZ);
@@ -282,8 +286,9 @@ export class OpenWorldLaw {
         facingX[actor] = place.velocityX / speed;
         facingZ[actor] = place.velocityZ / speed;
       }
+      if (there) this.ports.actorDoes?.(actor, does);
       const feet = place.y - TORSO_ABOVE_FEET;
-      this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor, feet < 0 && feet > -LIES_LOW ? 0 : feet);
+      this.scene.setFoot(there, place.x, place.z, facingX[actor]!, facingZ[actor]!, there ? speed : 0, actor, feet < 0 && feet > -LIES_LOW ? 0 : feet, does);
     }
   }
 
@@ -348,9 +353,9 @@ export class OpenWorldLaw {
       const kind = log[at]!;
       const subject = log[at + 1]!;
       if (kind === EVENT_KIND.chaseStep) this.hearChaseStep(subject, log[at + 2]!);
-      if (kind !== EVENT_KIND.footChase && kind !== EVENT_KIND.footArrest) continue;
       if (kind === EVENT_KIND.footChase) this.scene.hearFootChase(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
-      else this.scene.hearFootArrest(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
+      else if (kind === EVENT_KIND.footGrip) this.scene.hearFootGrip(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
+      else if (kind === EVENT_KIND.footArrest) this.scene.hearFootArrest(actorOfCopSubject(subject), copOfCopSubject(subject), log[at + 2]!);
     }
   }
 

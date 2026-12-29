@@ -8,6 +8,7 @@ import { createCrowdPoses, type CrowdPoses } from "../civilians/crowd-poses.ts";
 import { SUBJECT_MODE } from "./case-table.ts";
 import { BUST_REACH, COP_LOOK, CRIME_STEP_SECONDS, FOOT_COP_COUNT, GRIP_SECONDS, SUBJECTS_PER_CASE } from "./crime-constants.ts";
 import type { FootLaw } from "./foot-law.ts";
+import { HOLD } from "./player-hold.ts";
 
 /** The driver's door of a patrol car on the flat street the law walks: its seat's height and its floor's are what a cop and his suspect get in and out by. */
 const PATROL_DOOR: DoorSpot = { x: 0, z: 0, yaw: 0, feetY: 0, surfaceY: 0, floorY: 0 };
@@ -111,6 +112,27 @@ function writeBlow(law: FootLaw, slot: number, suspect: boolean, poses: CrowdPos
   poses.activityLeft[index] = ACTIVITY_SECONDS.swing - poses.activityClock[index]!;
 }
 
+/** Pose `index` acts `activity`, `clock` s into it, for as long as it is written. */
+function writeOn(poses: CrowdPoses, index: number, activity: number, clock: number): void {
+  poses.activity[index] = activity;
+  poses.activityClock[index] = clock;
+  poses.activityLeft[index] = ACTIVITY_OPEN_ENDED;
+}
+
+/** The cops with their hands on a player on foot, and the ones he has just shaken off. */
+function writeHolds(law: FootLaw, poses: CrowdPoses): void {
+  const { cops } = law;
+  for (let cop = 0; cop < FOOT_COP_COUNT; cop++) if (cops.onStreet(cop) && cops.isDazed(cop, law.seconds)) writeOn(poses, cop, ACTIVITY.hit, cops.dazedFor(cop, law.seconds));
+  for (let actor = 0; actor < law.players.length; actor++) {
+    const { kind, hands, gripAt } = law.players[actor]!.hold;
+    if (kind === HOLD.none) continue;
+    for (let which = 0; which < hands.length; which++) {
+      if (hands[which]! < 0 || gripAt[which] === Infinity) continue;
+      writeOn(poses, hands[which]!, kind === HOLD.ground ? ACTIVITY.kneel : which === 0 ? ACTIVITY.arresting : ACTIVITY.escorting, law.seconds - gripAt[which]!);
+    }
+  }
+}
+
 /** Pose `index` acts `activity` on the clock of subject slot `slot`'s phase (the grip, or the walk away): the grip's clips end with the cuffs, the walk's loop. */
 function writeArrestActivity(law: FootLaw, slot: number, activity: number, poses: CrowdPoses, index: number): void {
   poses.activity[index] = activity;
@@ -133,6 +155,7 @@ export function fillCopPoses(law: FootLaw, poses: CrowdPoses, share: number, sto
     if (stoops !== null) stoops.liftFeet(poses.x, poses.z, poses.feetY, cop);
     writeArrestActivity(law, 0, ACTIVITY.none, poses, cop);
   }
+  writeHolds(law, poses);
   for (let slot = 0; slot < table.mode.length; slot++) {
     const mode = table.mode[slot]!;
     if (mode === SUBJECT_MODE.arguing || mode === SUBJECT_MODE.fighting) {

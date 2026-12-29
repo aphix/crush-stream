@@ -29,6 +29,9 @@ const ARRIVE_RATE = 3;
 const ARRIVE_SPEED = 0.5;
 /** Led by the law he walks at `WALK_SPEED` (a hair over the cop's escort pace) to where his cop leads him, and stands once within this far (m) of it. */
 const LED_REACH = 0.5;
+/** In a cop's grip he gets no farther than this pace (m/s), and a push of so much (0 to 1) is a hard pull. */
+const STRAIN_SPEED = 0.6;
+const PULLS_HARD = 0.5;
 
 const _torso = new THREE.Vector3();
 
@@ -43,6 +46,8 @@ export class OnFootSteer {
   private intentSeeded = false;
   /** His hands are full of something heavy: he walks, and neither runs nor sprints. */
   laden = false;
+  /** A cop has hold of him: he only strains against it. */
+  isHeld = false;
   /** A car's door is offered to him (the prompt): sprinting to it he does not go over the car. */
   atDoor = false;
   /** The heading he turns to for a shot (`faceToward`), and the seconds that turn still holds him. */
@@ -108,6 +113,12 @@ export class OnFootSteer {
     return hypot2(intent.forward, intent.strafe) >= WALK_STOP;
   }
 
+  /** Whether he pushes hard to get away. */
+  pullsHard(): boolean {
+    const intent = this.pushed();
+    return hypot2(intent.forward, intent.strafe) > PULLS_HARD;
+  }
+
   /** The walk controls as they are pushed: on a ladder ahead is up. */
   pushed(): WalkIntent {
     const { keys, pad, touch } = this.host;
@@ -143,7 +154,7 @@ export class OnFootSteer {
     if (this.arms.aiming) {
       // Aiming: he faces where the camera looks and walks forward only, at no more than a walk.
       walker.heading = detAtan2(ahead, side);
-      walker.command = intent.forward > 0.5 ? Math.min(this.pace(intent, reach), WALK_SPEED) : 0;
+      walker.command = intent.forward > 0.5 ? Math.min(this.pace(intent, reach), this.isHeld ? STRAIN_SPEED : WALK_SPEED) : 0;
       if (reach >= WALK_STOP) walker.ask();
       this.intentSeeded = false;
       return;
@@ -166,7 +177,7 @@ export class OnFootSteer {
     const z = side * this.smoothAhead + ahead * this.smoothSide;
     walker.heading = detAtan2(x, z);
     const pace = this.pace(intent, reach);
-    walker.command = this.laden ? Math.min(WALK_SPEED, pace) : pace;
+    walker.command = Math.min(this.isHeld ? STRAIN_SPEED : this.laden ? WALK_SPEED : SPRINT_SPEED, pace);
     walker.ask();
     if (walker.command === SPRINT_SPEED) walker.sprints(this.atDoor);
   }

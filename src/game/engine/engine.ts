@@ -998,7 +998,9 @@ export class CrashEngine extends EngineGarage {
         solids: () => this.race.courseObstacles(),
         hunters: (racers, units) => this.race.courseHunters(racers, units),
         playerBusted: (carIndex) => this.race.resetLobbyCar(carIndex),
+        actorDoes: (actor, out) => (actor === this.ownCar() ? this.onFoot.does(out) : this.openWorld.playerDoes(actor, out)),
         footArrest: {
+          held: (isHeld) => this.onFoot.held(isHeld),
           busted: () => this.onFoot.arrest(),
           led: (x, z) => this.onFoot.lead(x, z),
           taken: (carIndex) => this.onFoot.take(carIndex),

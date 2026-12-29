@@ -20,14 +20,15 @@ import { StreetShouts } from "./engine-onfoot-shout.ts";
 import { ENTRY } from "./engine-openworld-seats.ts";
 import { SEAT_KEYS, TETHER_KEYS } from "./engine-keys.ts";
 import { OnFootSteer } from "./engine-onfoot-steer.ts";
-import { OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
+import type { FootDoes } from "../ai/openworld-crime/offence-source.ts";
+import { gunAt, OnFootArms, type Gun } from "./engine-onfoot-arms.ts";
 import { OnFootHands } from "./engine-onfoot-hands.ts";
 import { OnFootCell } from "./engine-onfoot-cell.ts";
 import type { HeldIn } from "./engine-openworld-cells.ts";
 import { type InteractHost, OnFootInteract } from "./engine-onfoot-interact.ts";
 import { HELD } from "../world/openworld/held-items.ts";
 import { LookRay } from "../ai/civilians/civilian-look.ts";
-import type { BodyMotion } from "../net/body-codec.ts";
+import { GRASP, type BodyMotion } from "../net/body-codec.ts";
 import type { BodyHost } from "./openworld-bodies.ts";
 import { dragOwnWalker, knockOwnWalker, STRIKE_COOLDOWN } from "./onfoot-shared.ts";
 
@@ -129,6 +130,7 @@ const ENTRY_TEXT: Readonly<Record<number, { text: string; verb: string }>> = {
   [ENTRY.ride]: { text: "ride along", verb: "Ride" },
 };
 const HOLD_ON_TEXT = "hold on: keep pressing";
+const HELD_TEXT = "A cop has you: pull away, jump or punch to get loose";
 /** The steps the bar of a fight for a wheel is told in: the HUD hears of whole ones only. */
 const GRIP_SHOWN = 16;
 
@@ -162,6 +164,8 @@ export class OnFootDirector {
   readonly interact: OnFootInteract;
   /** His hold in a cell of the police station, at the end of an arrest. */
   readonly cell = new OnFootCell();
+  /** A cop has laid hands on him: he can only strain, leap or strike out. */
+  private isHeld = false;
   /** The seats side of his trip: the door, a passenger's seat, what he waits for the host to answer (`OnFootRide`). */
   private readonly ride: OnFootRide;
 
@@ -199,6 +203,15 @@ export class OnFootDirector {
   /** A car or shot of the host struck him (`MSG.bodies`, `struck`): he is knocked limp, launched at (vx, vy, vz) m/s; false while that cannot be (not on foot, struck just now). */
   knocked(vx: number, vy: number, vz: number): boolean {
     return knockOwnWalker(this.host.ragdolls, this.flow, this.strike, vx, vy, vz);
+  }
+
+  /** What the law asks after of him (`FootDoes`), into `out`. */
+  does(out: FootDoes): void {
+    const { walker } = this.host.ragdolls;
+    out.lies = !walker.up;
+    out.leaps = walker.state === "leap";
+    out.strains = this.isHeld && this.interact.at === GRASP.pulls;
+    out.armed = gunAt(this.hands.held) !== null;
   }
 
   /** The host's cable holds his body at `t` (`MSG.bodies`, `roped`): he is knocked if he stands and follows `t` while he lies. */
@@ -288,8 +301,18 @@ export class OnFootDirector {
     return true;
   }
 
+  /** A cop has laid hands on him, or he is loose again: what he was busy with is over. */
+  held(on: boolean): void {
+    if (on && this.flow.phase !== "onFoot") return;
+    this.isHeld = on;
+    this.steer.isHeld = on;
+    if (!on) this.interact.letGo();
+    else if (this.hands.full) this.hands.drop();
+  }
+
   /** The law has him (open world, host and solo): his walker is led where it takes him and nothing he presses acts until it sets him down (`deliver`). */
   arrest(): void {
+    this.held(false);
     const wasOnFoot = this.flow.active;
     if (!wasOnFoot && !this.outOfTheCar()) return;
     this.cell.end();
@@ -420,6 +443,7 @@ export class OnFootDirector {
    */
   reset(): void {
     this.cell.end();
+    this.held(false);
     const desk = this.host.desk();
     desk?.tripEnded();
     if (this.ride.passenger && this.flow.phase === "exiting" && desk?.myCar() === -1) {
@@ -544,6 +568,7 @@ export class OnFootDirector {
       if (this.host.canBreakOut()) this.host.breakOut();
       return;
     }
+    if (this.isHeld) return;
     const sense = this.senseWorld();
     // Pressing for a wheel somebody holds on to does not wait for the host's word on the last press.
     if (sense === null || (this.ride.waiting && !this.fights())) return;
@@ -667,7 +692,13 @@ export class OnFootDirector {
     this.refusalLeft = Math.max(0, this.refusalLeft - wallDt);
     this.arms.pad(this.host.pad, this.host.touch, this.host.keys.has("Tab"), this.host.available());
     this.arms.frame(wallDt);
-    if (!this.armed()) this.interact.release();
+    // Led on foot he is in cuffs; on foot otherwise only a cop's grip is his figure's business (below).
+    const isLed = flow.phase === "arrested" && this.cell.index < 0 && this.host.ragdolls.walker.active;
+    if (isLed) this.interact.grasped(GRASP.cuffed, wallDt);
+    else {
+      if (!this.isHeld) this.interact.letGo();
+      if (!this.armed()) this.interact.release();
+    }
     this.steer.laden = this.hands.load.index >= 0;
     this.steer.atDoor = this.reach;
     // Both hands on whoever holds on to his wheel.
@@ -699,7 +730,8 @@ export class OnFootDirector {
       this.interact.isSeen = this.footView !== "first";
       if (this.host.available() && this.isJumpHeld()) ragdolls.walker.holdsJump();
       if (!this.host.available()) ragdolls.walker.command = 0;
-      else if (!this.armed() || !this.interact.hold(wallDt)) this.steer.walk(wallDt, this.armed());
+      if (this.isHeld) this.interact.grasped(this.host.available() && this.steer.pullsHard() ? GRASP.pulls : GRASP.held, wallDt);
+      if (this.host.available() && (this.isHeld || !this.armed() || !this.interact.hold(wallDt))) this.steer.walk(wallDt, this.armed());
       this.runDown();
     } else ragdolls.walker.command = 0;
     const car = flow.car;
@@ -852,6 +884,7 @@ export class OnFootDirector {
     if (!this.host.available()) return null;
     const key = this.host.openWorld() ? "F" : "Enter";
     if (this.flow.phase === "arrested") return this.host.canBreakOut() ? `${key} or Y: climb out and run` : "Under arrest";
+    if (this.isHeld) return HELD_TEXT;
     if (this.flow.phase === "onFoot") return this.fights() ? `${key} or Y: ${HOLD_ON_TEXT}` : this.reach ? `${key} or Y: ${ENTRY_TEXT[this.ride.entry]!.text}` : this.noCarText();
     if (this.fights()) return `W or RT: ${HOLD_ON_TEXT}`;
     if (this.seatedIndex() < 0) return null;
