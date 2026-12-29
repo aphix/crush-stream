@@ -476,6 +476,18 @@ describe("given snow on the street", () => {
     expect(marks["quads"], "a foot in a room").toBe(1);
   });
 
+  // mutation: sed -i 's/^    const byFoot = this.afoot \&\& .*/    const byFoot = this.afoot;/' src/game/present/engine-marks.ts
+  it("when he stands still and the lens is 40 m from him, then the fine window lies where it looks, not toward him", () => {
+    MATERIAL_SNOW.value = 1;
+    SNOW_RELIEF.value = 1;
+    const { marks, renderer } = settledMarks();
+    marks.walk([walkerWith(false), walkerWith(false), walkerWith(false), walkerWith(false)]);
+    marks.flush(renderer, 0.001, 49, 0, 40, 0);
+    const { x, z } = SNOW_MAP_UNIFORMS.uSnowRect.value;
+    expect(x + 0.5 / z, "the window's middle (m)").toBeGreaterThan(45);
+    SNOW_RELIEF.value = 0;
+  });
+
   /** Dummies in slot 0 alone, every part a limb on the ground at x = 1, 0.2 m apart along z. */
   const dummies = { count: 1, isPosed: (slot: number) => slot === 0, partPose: (_slot: number, part: number, at: THREE.Vector3, turn: THREE.Quaternion) => (at.set(1, 0.05, part * 0.2), turn.identity()), partHalf: (_slot: number, _part: number, out: THREE.Vector3) => out.set(0.05, 0.05, 0.14) };
 

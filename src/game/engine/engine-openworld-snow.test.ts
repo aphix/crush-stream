@@ -79,6 +79,22 @@ describe("given the city's own arts and lying snow", () => {
     for (const [name, { art, poses, row }] of Object.entries(tables())) expect(printsOver(art, poses, row, name.startsWith("suspect")), `prints of the ${name}`).toBeGreaterThanOrEqual(5);
   });
 
+  // mutation: sed -i 's/^    if (!this.highlights.playing \&\& (this.view.flying .*/    void 0;/' src/game/engine/engine.ts
+  // mutation: sed -i 's/^    const far = _seen.y < 0 ? .*/    const far = SEEN_AHEAD;/' src/game/present/engine-cine.ts
+  it("when the free view films a street 200 m from his car, then the marks' windows go by the ground it looks at, not by the car", () => {
+    const { engine } = rig;
+    engine["view"].enterFree();
+    must(engine["view"].flying, "the free view");
+    const { x, z } = rig.cars()[0]!.group.position;
+    const street = new THREE.Vector3(x > 0 ? x - 200 : x + 200, 0, z);
+    engine["camera"].position.set(street.x - 5, 3, street.z);
+    engine["camera"].lookAt(street);
+    engine["camera"].updateMatrixWorld(true);
+    const at = engine["markFocus"]();
+    expect(Math.abs(at.x - street.x), "metres off along the view").toBeLessThan(1);
+    expect(Math.abs(at.z - street.z), "metres off across it").toBeLessThan(1);
+  });
+
   // mutation: sed -i 's/^      applyMarkMap(mat);/      void mat;/' src/game/present/track-art.ts
   // mutation: sed -i 's/^  applySnowTracks(material);/  void material;/' src/game/present/prefabs.ts
   it("when the ground's materials are read, then all of it that people walk on shows what is pressed into its snow: the terrain (the alleys' asphalt, the lawns), the roads, the sidewalks", () => {

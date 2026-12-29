@@ -713,8 +713,10 @@ export class SkidMarks {
     const fineRect = SNOW_MAP_UNIFORMS.uSnowRect.value;
     const fineX = fineRect.x;
     const fineZ = fineRect.y;
-    const towardX = (this.afoot ? this.footX : focusX) - eyeX;
-    const towardZ = (this.afoot ? this.footZ : focusZ) - eyeZ;
+    // His own feet, unless the lens has left him.
+    const byFoot = this.afoot && hypot2(this.footX - eyeX, this.footZ - eyeZ) < FINE_AHEAD;
+    const towardX = (byFoot ? this.footX : focusX) - eyeX;
+    const towardZ = (byFoot ? this.footZ : focusZ) - eyeZ;
     const ahead = FINE_AHEAD / Math.max(FINE_AHEAD, hypot2(towardX, towardZ));
     const fineMoved = this.fine.place(MATERIAL_SNOW.value > 0 ? SNOW_RELIEF.value : 0, eyeX + towardX * ahead, eyeZ + towardZ * ahead);
     if (MATERIAL_SNOW.value > 0 && (wiped || fineMoved || (due && ++this.fadesSince >= AGAIN_FADES))) {

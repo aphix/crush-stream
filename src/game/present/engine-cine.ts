@@ -1,4 +1,5 @@
 import { hypot2 } from "../kernel/physics-core.js";
+import { activeGround } from "../world/ground.ts";
 import { lapPart, PART } from "../kernel/frame-parts.ts";
 import * as THREE from "three";
 import type { DeformableCar } from "../vehicle/car.ts";
@@ -78,6 +79,9 @@ const _side = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _eye = new THREE.Vector3();
 const _foot = new THREE.Vector3();
+const _seen = new THREE.Vector3();
+/** A view along the ground looks at a point this far (m) ahead. */
+const SEEN_AHEAD = 30;
 /** The hit holds still: `camUsable`'s target velocity for a crash-cam eye. */
 const STILL = { x: 0, y: 0, z: 0 };
 /** Impact-axis turns (cos, sin) tried in order for a clear crash cam: as hit, reversed, then the quarter turns. */
@@ -794,6 +798,17 @@ export class Cinematics {
     const on = this.crash.direct(camera, wallDt, allowed, hold, lens);
     this.post.letterbox = this.crash.letterbox;
     return on;
+  }
+
+  /** Where the middle of `camera`'s view meets the ground, no further than `SEEN_AHEAD` (level): a scratch, good until the next call. */
+  groundSeen(camera: THREE.Camera): THREE.Vector3 {
+    const { position } = camera;
+    camera.getWorldDirection(_seen);
+    const level = hypot2(_seen.x, _seen.z);
+    const over = Math.max(0, position.y - activeGround().heightAt(position.x, position.z));
+    const far = _seen.y < 0 ? Math.min(SEEN_AHEAD, (over * level) / -_seen.y) : SEEN_AHEAD;
+    const share = level > 0 ? far / level : 0;
+    return _seen.set(position.x + _seen.x * share, 0, position.z + _seen.z * share);
   }
 
   /**
