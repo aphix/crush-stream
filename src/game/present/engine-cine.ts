@@ -28,6 +28,7 @@ import { camUsable, sightLine, type Sight } from "./spectate-cam.ts";
 import { leadTarget } from "./crash-cam-lead.ts";
 import { AIM_UP, aimSink, CAR_HIT, hitFoot, type HitSource } from "./hit-foot.ts";
 import type { Ultra } from "./ultra/ultra.ts";
+import { nearMetal } from "./lens-metal.ts";
 import { FX_REACH, type Witness } from "./witness.ts";
 import { NO_FLOOR } from "../world/ground.ts";
 import { SLOMO_HOLD } from "../match/phase.ts";
@@ -347,6 +348,8 @@ function holdAim(hold: CrashHold, at: THREE.Vector3, t: number, car: THREE.Vecto
 export class CrashCam {
   /** Wall seconds into the crash cam; < 0 when it is not running. */
   camT = -1;
+  /** The cars as they stand this frame: a cut ends once its eye is in the metal of one (`nearMetal`). */
+  cars: readonly DeformableCar[] = [];
   /** The letterbox's share this frame (0 to 1), set by `direct`. */
   letterbox = 0;
   private readonly reduceMotion: boolean;
@@ -431,6 +434,28 @@ export class CrashCam {
     this.retargeting = true;
   }
 
+  /** Whether cut `cut`'s eye at `eyeT` is in a car's metal; the cut has no eye from then on. */
+  private loseToMetal(cut: number, eyeT: number): boolean {
+    if (this.camReach[cut] === 0) return false;
+    crashEye(_eye, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
+    if (!nearMetal(this.cars, _eye)) return false;
+    this.camReach[cut] = 0;
+    return true;
+  }
+
+  /** On to the start of the next cut that has an eye; false when none is left, or the pick is not done. */
+  skipToEye(): boolean {
+    if (this.pick.pending) return false;
+    const stretch = (this.end - CUTS[0]) / (CUTS[3] - CUTS[0]);
+    for (let cut = 1; cut < 3; cut++) {
+      const at = CUTS[0] + (CUTS[cut]! - CUTS[0]) * stretch;
+      if (at <= this.camT || this.camReach[cut] === 0) continue;
+      this.camT = at;
+      return true;
+    }
+    return false;
+  }
+
   /** Off, with no letterbox. */
   reset(): void {
     this.camT = -1;
@@ -510,6 +535,7 @@ export class CrashCam {
         }
         this.held = heldCut(s, this.camAt, this.camN, this.camReach, hold.target, this.held, l, ahead, this.firstAt);
       }
+      while (this.held >= 0 && this.loseToMetal(this.held, CUTS[this.held]!)) this.held = heldCut(hold.sight(), this.camAt, this.camN, this.camReach, hold.target, this.held);
       cut = this.held;
       // A cut is a new shot: it begins on its subject, not gliding there from where the last shot aimed.
       if (cut !== this.widenCut) {
@@ -525,8 +551,8 @@ export class CrashCam {
       this.aimSet = true;
       aim = this.aim;
     }
-    // No usable eye on this cut (a wall or a building in the way, all round): the chase / reel camera keeps the shot.
-    if (cut < 0 || this.camReach[cut] === 0) return false;
+    // No usable eye on this cut (a wall or a building in the way all round, a car's metal at it): the chase / reel camera keeps the shot.
+    if (cut < 0 || this.loseToMetal(cut, eyeT) || this.camReach[cut] === 0) return false;
     let fov = crashEye(camera.position, eyeT, this.camAt, this.camN, this.reduceMotion ? 0 : 1, this.camReach[cut]!);
     if (hold) {
       // The lens opens (never past `WIDEN_MAX`) to keep every beat of the moment in the frame of the narrowest screen, eased at `WIDEN_RATE`.

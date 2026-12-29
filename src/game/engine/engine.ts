@@ -90,6 +90,8 @@ import { SeatRiders } from "../present/seat-riders.ts";
 import { SeatTable } from "../scenes/seat-table.ts";
 import { RayNearest } from "./ray-nearest.ts";
 import { type AutoOrbit, autoOrbitOf } from "./engine-openworld-auto.ts";
+import { CityCine } from "./engine-city-cine.ts";
+import { ChaseSolids } from "../present/chase-solids.ts";
 import { KERB_BESIDE, SIGHT_RADIUS, STORE_AT } from "../ai/openworld-traffic/traffic-constants.ts";
 import { trafficPaintCode, trafficPaintOf } from "../ai/openworld-traffic/traffic-look.ts";
 import { TrafficLightArt } from "../present/traffic-lights.ts";
@@ -303,6 +305,7 @@ export class CrashEngine extends EngineGarage {
     playReel: (reel, startAt) => this.highlights.play(reel, startAt),
     reelPlaying: () => this.highlights.playing,
     launchEjection: (e) => {
+      this.cityCine.threw(e.car);
       if (e.car !== this.awayCar() && !this.onFoot.takeEjected(e)) this.ragdolls.launch(e, this.live());
     },
     meterOf: (i) => this.meterOf(i),
@@ -327,6 +330,8 @@ export class CrashEngine extends EngineGarage {
   protected readonly podium: PodiumDirector;
   /** The open world's society and crowd (docs/OPEN_WORLD.md). */
   private readonly openWorld: OpenWorldDirector;
+  /** The crash cinematic in the open world. */
+  private readonly cityCine: CityCine;
   /** What every player on foot does at the host, and a guest's way to tell it (`MSG.act`). */
   private readonly acts: OpenWorldActs;
   /** The bins and boxes players carry. */
@@ -348,7 +353,8 @@ export class CrashEngine extends EngineGarage {
     this.blend.begin(cars);
     this.fixedStep(h);
     this.elapsedSim += h;
-    settleStep(cars, h, this.clock.wallSinceImpact > 0.2);
+    // The clock runs in the open world only for a cinematic, and wrecks slide there as they do without one.
+    settleStep(cars, h, !this.showOpenWorld && this.clock.wallSinceImpact > 0.2);
     lap(phases, PHASE.settle);
     this.blend.end(cars);
   };
@@ -709,6 +715,7 @@ export class CrashEngine extends EngineGarage {
     this.podium = this.makePodium();
     this.weatherArt = new EngineWeather({ scene: this.scene, stage: this.stage, camera: this.camera, view: this.quality.view, gpu: this.webgpu !== null, placed: () => this.race.props, queueWarm: () => this.queueWarm(), thunder: (distance) => void (this.audioOn && this.audio.thunder(distance)), followPosts: (told) => this.race.followPosts(told), reduceMotion: () => this.clock.reduceMotion });
     this.openWorld = this.makeOpenWorld();
+    this.cityCine = this.makeCityCine();
     this.desk = new OpenWorldSeats({
       cars: () => this.live(),
       poles: () => this.poles,
@@ -1433,6 +1440,35 @@ export class CrashEngine extends EngineGarage {
     });
   }
 
+  private makeCityCine(): CityCine {
+    const solids = new ChaseSolids(() => {});
+    return new CityCine({
+      ragdolls: this.ragdolls,
+      camera: this.camera,
+      clock: this.clock,
+      pad: this.pad.state,
+      cine: this.cine,
+      now: () => this.elapsedWall,
+      offered: () => this.showOpenWorld && !this.race.menuOpen && !this.view.flying && this.autoSlomo && this.clock.userTimeScale === null && this.cine.tier !== "off",
+      car: () => this.carOnScreen(),
+      alone: () => !this.net.client && this.netSeats.size === 0,
+      firstCrash: (contact, normal, closing) => this.beginCinematic(contact, normal, closing, true),
+      laterCrash: (contact, normal) => this.laterCrash(contact, normal),
+      crashSight: () => this.crashSight(),
+      thrownFrom: (car) => (this.onFoot.active && this.onFoot.flow.car === car ? WALKER_SLOT : this.ragdolls.thrownSlot(car)),
+      cars: () => this.live(),
+      solids: () => solids.frame(this.race.courseSight(), false, this.live(), null),
+      isSomebodyNear: (x, z, within) => this.openWorld.isSomebodyNear(x, z, within),
+      lens: () => this.view.lens,
+    });
+  }
+
+  /** The car the open world's camera is on: the one Auto follows, else the one he sits in or follows; -1 while he is on foot. */
+  private carOnScreen(): number {
+    if (this.openWorld.autoOn && this.openWorld.autoCar >= 0) return this.openWorld.autoCar;
+    return this.onFoot.active || this.seat.mode === "global" ? -1 : this.seat.carIndex;
+  }
+
   private makeHighlights(): ReelDirector {
     return new ReelDirector({
       carsOf: (clip) => clip.cars.map((c) => this.cars[c.slot]!),
@@ -1582,6 +1618,7 @@ export class CrashEngine extends EngineGarage {
     this.sparks.dispose();
     this.fountains.dispose();
     this.debris.dispose();
+    this.cityCine.stop(false);
     this.cine.dispose();
     this.glassDots.dispose();
     this.smoke.dispose();
@@ -2457,8 +2494,10 @@ export class CrashEngine extends EngineGarage {
   /** Each car-pair hit: the scene's own hook (the derby's credit, the race recorder, the Lab's), then the shake of whichever of the two is watched. */
   private readonly pairHit = (a: number, b: number, hit: ContactHit): void => {
     if (this.derbyMode) this.derbyHit(a, b, hit);
-    else if (this.race.active) this.race.pairHit(a, b, hit);
-    else if (this.showLab) this.lab.pairHit(a, b, hit);
+    else if (this.race.active) {
+      this.race.pairHit(a, b, hit);
+      if (this.showOpenWorld && this.crashCounts(a, b, hit)) this.cityCine.hit(a, b, hit);
+    } else if (this.showLab) this.lab.pairHit(a, b, hit);
     else if (this.sceneId === "fleet") this.fleetHit(a, b, hit);
     this.noteHit(a, hit.impulse);
     this.noteHit(b, hit.impulse);
@@ -2548,6 +2587,7 @@ export class CrashEngine extends EngineGarage {
   private throwDriver(e: Ejection, cars: readonly DeformableCar[], release?: ReleaseScale): void {
     if (e.car !== this.awayCar() && !this.onFoot.takeEjected(e)) this.ragdolls.launch(e, cars, true, release);
     this.desk.driverEjected(e.car);
+    this.cityCine.threw(e.car);
     if (this.showOpenWorld) this.openWorld.driverThrown(e.car, e.pos);
     if (this.minigameMode !== null) this.minigames.noteThrown();
     if (this.race.active) this.race.recorder.eject(e);
@@ -2744,7 +2784,7 @@ export class CrashEngine extends EngineGarage {
     this.ragdolls.unfadeRide(this.camera);
     this.aimRigs(wallDt);
     this.ragdolls.fadeRide(this.camera, wallDt, !this.highlights.playing);
-    if (this.highlights.playing) return;
+    if (this.highlights.playing || this.cityCine.on) return;
     const back = this.view.rear && !this.view.flying && !this.onFoot.active ? this.followedCar() : null;
     if (back?.group.visible) this.view.lookBack(back, this.chaseSight(true), wallDt);
   }
@@ -2760,6 +2800,7 @@ export class CrashEngine extends EngineGarage {
     this.cabinEye = false;
     // Driving is not spectating: the free view ends where a seat takes the wheel.
     if (this.seat.mode === "drive") this.view.leaveFree();
+    this.cine.crash.cars = this.live();
     if (this.highlights.playing) {
       // The reel frames its own shots: the crash cam over the hit while its window is open, then the subject's thrown driver's ride-along.
       this.reelFov ??= this.camera.fov;
@@ -2768,6 +2809,7 @@ export class CrashEngine extends EngineGarage {
       if (this.view.flying) this.flyFree(wallDt);
       return;
     }
+    if (this.cityCine.aim()) return;
     // The crash cam plays its cuts first (letterbox, bars and clock too); a thrown driver's ride-along, which opens on his
     // exit's windshield and then frames the dummy, waits for its window to close (the range's own dummy cam rides at once).
     // A drag hands the ride to the orbit around the dummy, the ride's cuts waiting; the ride then picks up from the user's view.
@@ -2786,7 +2828,7 @@ export class CrashEngine extends EngineGarage {
       return;
     }
     // The Range's ride takes the camera while the crash cam cuts (it does not wait for it): the ride's lens is the shot's, not the cut's.
-    const cut = this.cine.direct(this.camera, wallDt, !this.view.flying && !this.view.userFramed && this.seat.mode !== "drive", null, !(this.showRange && this.ragdolls.rideAlong));
+    const cut = !this.cityCine.on && this.cine.direct(this.camera, wallDt, !this.view.flying && !this.view.userFramed && this.seat.mode !== "drive", null, !(this.showRange && this.ragdolls.rideAlong));
     if (this.view.flying) {
       // The free eye ignores the target, but the Auto director must still move the named car when it finishes (no cuts: the camera makes none).
       if (this.race.auto) this.race.autoStep(-1, true);
