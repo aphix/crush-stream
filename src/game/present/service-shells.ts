@@ -133,6 +133,8 @@ export const AMBULANCE_BOX = { half: 0.95, back: -2.55, front: -0.57, top: 2.28,
 const ARCH = { z: -CAR_STYLES.pickup.dims.wheelbase / 2, y: CAR_STYLES.pickup.dims.wheel.radius, radius: 0.49, lip: 0.09, sides: 8 } as const;
 /** What lies on a face of the box stands this proud of it (m). */
 const PROUD = 0.014;
+/** The box's roof edge is cut off this far (m), front and back. */
+const ROOF_CUT = 0.055;
 const RESCUE_RED = 0xc4242b;
 const LENS_RED = 0x7a1418;
 const LENS_BLUE = 0x1c2f7a;
@@ -177,7 +179,7 @@ function ambulanceBody(): Piece[] {
     const lip = new THREE.RingGeometry(ARCH.radius, ARCH.radius + ARCH.lip, ARCH.sides, 1, foot, Math.PI - 2 * foot).rotateY((side * Math.PI) / 2);
     return [
       flat(side, middle, long, band[0], band[1], RESCUE_RED, MAT.PAINTED_METAL),
-      flat(side, (front + back) / 2, front - back - 0.06, top - 0.045, top - 0.02, STEEL, MAT.PAINTED_METAL),
+      flat(side, (front + back) / 2, front - back - 0.06, top - ROOF_CUT, top - ROOF_CUT / 2, STEEL, MAT.PAINTED_METAL),
       [lip.translate(side * (half + 4 * PROUD), ARCH.y, ARCH.z), KICK_PLATE, MAT.PAINTED_METAL],
       // The compartment behind the wheel, and the white scene lights beside the flashing ones.
       flat(side, -2.16, 0.6, 0.82, 0.845, STEEL, MAT.PAINTED_METAL),
@@ -189,7 +191,7 @@ function ambulanceBody(): Piece[] {
   });
   const kerb = -1;
   return [
-    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - 0.05], [front - 0.05, top], [back + 0.05, top], [back, top - 0.05], [back, sill], ...arch], BUS_WHITE, MAT.PAINTED_METAL, half),
+    hull([[-0.62, sill], [-0.62, 1.16], [front, 1.16], [front, top - ROOF_CUT], [front - ROOF_CUT, top], [back + ROOF_CUT, top], [back, top - ROOF_CUT], [back, sill], ...arch], BUS_WHITE, MAT.PAINTED_METAL, half),
     // The way in, the plate and the step under it, and what is on the back beside and over the doors.
     [box(2 * hinge, high - low, 0.02, 0, (low + high) / 2, back - 0.004), HOPPER, MAT.RUBBER],
     flat(0, 0, 2 * half - 0.02, sill + 0.01, low - 0.01, KICK_PLATE, MAT.PAINTED_METAL),
@@ -199,7 +201,7 @@ function ambulanceBody(): Piece[] {
       flat(0, side * 0.82, 0.18, 1.7, 1.84, AMBER, MAT.PLASTIC),
       flat(0, side * 0.82, 0.16, 0.68, 0.84, RESCUE_RED, MAT.PLASTIC),
       flat(0, side * 0.36, 0.24, 2.05, 2.21, LAMP_WHITE, MAT.GLASS),
-      [box(0.03, 0.5, 0.03, side * 0.76, 1.4, back - 0.05), STEEL, MAT.PAINTED_METAL],
+      [box(0.03, 0.5, 0.03, side * 0.76, 1.4, back - ROOF_CUT), STEEL, MAT.PAINTED_METAL],
       [new THREE.PlaneGeometry(0.24, 0.1).translate(side * 0.36, 2.13, front + PROUD), LAMP_WHITE, MAT.GLASS],
     ]),
     // The side door: its frame, its window, its handle and the rail beside it.
