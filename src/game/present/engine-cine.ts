@@ -80,8 +80,9 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _eye = new THREE.Vector3();
 const _foot = new THREE.Vector3();
 const _seen = new THREE.Vector3();
-/** A view along the ground looks at a point this far (m) ahead: on a phone the marks' map reaches 51 m round it, and whoever turns about sees his own trail. */
+/** A view along the ground looks at a point this far (m) ahead, so whoever turns about sees his own trail; one from above, at the ground it meets, up to this many times its height off. */
 const SEEN_AHEAD = 10;
+const SEEN_FROM_ABOVE = 3;
 /** The hit holds still: `camUsable`'s target velocity for a crash-cam eye. */
 const STILL = { x: 0, y: 0, z: 0 };
 /** Impact-axis turns (cos, sin) tried in order for a clear crash cam: as hit, reversed, then the quarter turns. */
@@ -800,13 +801,13 @@ export class Cinematics {
     return on;
   }
 
-  /** Where the middle of `camera`'s view meets the ground, no further than `SEEN_AHEAD` (level): a scratch, good until the next call. */
+  /** Where the middle of `camera`'s view meets the ground, no further than `SEEN_AHEAD` or, from above, `SEEN_FROM_ABOVE` (level): a scratch, good until the next call. */
   groundSeen(camera: THREE.Camera): THREE.Vector3 {
     const { position } = camera;
     camera.getWorldDirection(_seen);
     const level = hypot2(_seen.x, _seen.z);
     const over = Math.max(0, position.y - activeGround().heightAt(position.x, position.z));
-    const far = _seen.y < 0 ? Math.min(SEEN_AHEAD, (over * level) / -_seen.y) : SEEN_AHEAD;
+    const far = _seen.y < 0 ? Math.min(Math.max(SEEN_AHEAD, SEEN_FROM_ABOVE * over), (over * level) / -_seen.y) : SEEN_AHEAD;
     const share = level > 0 ? far / level : 0;
     return _seen.set(position.x + _seen.x * share, 0, position.z + _seen.z * share);
   }

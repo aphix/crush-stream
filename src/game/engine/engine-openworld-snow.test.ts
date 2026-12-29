@@ -136,6 +136,20 @@ describe("given the city's own arts and lying snow", () => {
     }
   });
 
+  // Seen in review, 2026-12-29: from 60 m up the windows stayed under the eye, and the cars in the picture left no tracks.
+  // mutation: sed -i 's/Math.max(SEEN_AHEAD, SEEN_FROM_ABOVE . over)/SEEN_AHEAD/' src/game/present/engine-cine.ts
+  it("when the lens looks down from 40 m up at a street 50 m off, then the windows go by that street", () => {
+    const { engine } = rig;
+    engine["view"].enterFree();
+    const { x, z } = rig.cars()[engine["seat"].carIndex]!.group.position;
+    const camera = engine["camera"];
+    camera.position.set(x, 40, z);
+    camera.lookAt(x > 0 ? x - 50 : x + 50, 0, z);
+    camera.updateMatrixWorld(true);
+    expect(Math.abs(engine["markFocus"]().x - x), "metres off, level").toBeCloseTo(50, 0);
+    engine["view"].leaveFree();
+  });
+
   // mutation: sed -i 's/^const SEEN_AHEAD = 10;/const SEEN_AHEAD = 30;/' src/game/present/engine-cine.ts
   it("when the lens looks level down a street, then the windows go by the ground 10 m ahead, so a phone's still holds the trail 40 m behind him", () => {
     const { engine } = rig;
