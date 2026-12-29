@@ -1108,10 +1108,10 @@ export class MoverFleet {
     return slot >= 0 && slot < this.size && this.isLeft(id) ? this.leftOwner[slot]! : NO_RESIDENT;
   }
 
-  /** Car `id` on a trip, or one somebody on the run has parked, has nobody at its wheel any more: the trip is over and it stays where it stops, empty, until a player takes it or nobody sees it go. False for any other car. */
+  /** Car `id` on a trip, one of the city's own at a stop, or one somebody on the run has parked, has nobody at its wheel any more: the trip is over and it stays where it stops, empty, until a player takes it or nobody sees it go. False for any other car. */
   abandon(id: number): boolean {
     const slot = id - this.first;
-    if (slot < 0 || slot >= this.size || (this.state[slot] !== MOVER.driving && !this.isStolenParked(id))) return false;
+    if (slot < 0 || slot >= this.size || (this.state[slot] !== MOVER.driving && !(this.state[slot] === MOVER.parked && this.kindOf(slot) === LEASE.service) && !this.isStolenParked(id))) return false;
     this.leaveEmpty(slot);
     return true;
   }

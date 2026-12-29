@@ -42,7 +42,7 @@ function middleOf({ object, shape }: LooseBody, out: { x: number; y: number; z: 
 
 const _middle = { x: 0, y: 0, z: 0 };
 
-/** The street sweeper's mouth: loose car parts and litter near it slide in and are gone. The host's word is what counts for a part (`PartNetState`); a guest's copy of it slides alike and goes when the host's has. */
+/** The street sweeper's mouth: loose car parts and litter near it slide in and are gone. A part is gone for good by the host's word (`PartNetState`); a guest's own copy of it, which may lie elsewhere, goes in alike. */
 export class StreetSweeper {
   private x = 0;
   private z = 0;
@@ -53,8 +53,8 @@ export class StreetSweeper {
   private readonly slidX = new Float64Array(LITTER_CAP);
   private readonly slidZ = new Float64Array(LITTER_CAP);
 
-  /** Once a step of `dt` s, a guest's once a frame: `car` is the sweeper (undefined: none), `cars` everybody's. `takes`: this machine has the city, and what reaches the mouth is gone. */
-  step(car: DeformableCar | undefined, cars: readonly DeformableCar[], walkers: OnFoot, dt: number, takes: boolean): void {
+  /** Once a step of `dt` s, a guest's once a frame: `car` is the sweeper (undefined: none), `cars` everybody's. */
+  step(car: DeformableCar | undefined, cars: readonly DeformableCar[], walkers: OnFoot, dt: number): void {
     if (car === undefined || car.stored || isWreck(car) || dt <= 0) return;
     const { position } = car.group;
     const x = position.x + detSin(car.yaw) * MOUTH_AHEAD;
@@ -69,20 +69,19 @@ export class StreetSweeper {
       if (from.stored || from.vaporized) continue;
       for (let part = 0; part < LOOSE_BODIES; part++) {
         const body = from.looseBody(part);
-        if (body !== null) this.draw(body, position.y, walkers, takes);
+        if (body !== null) this.draw(body, position.y, walkers);
       }
     }
   }
 
-  private draw(body: LooseBody, ground: number, walkers: OnFoot, takes: boolean): void {
+  private draw(body: LooseBody, ground: number, walkers: OnFoot): void {
     middleOf(body, _middle);
     const dx = this.x - _middle.x;
     const dz = this.z - _middle.z;
     const gap = hypot2(dx, dz);
     if (gap > SWEEP_REACH || Math.abs(_middle.y - ground) > LOW || isUnderfoot(walkers, _middle.x, _middle.z, body.shape.reach)) return;
     if (gap <= IN_MOUTH) {
-      if (takes) body.object.visible = false;
-      else body.velocity.set(this.velocityX, 0, this.velocityZ);
+      body.object.visible = false;
       return;
     }
     // It lies flat as it slides: the wind of its way would lift a bonnet.

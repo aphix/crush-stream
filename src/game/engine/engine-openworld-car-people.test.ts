@@ -387,6 +387,29 @@ describe("given the city's street sweeper, out by night", () => {
   });
 });
 
+describe("given the city's sweepers, who work at the bus stop, out of doors", () => {
+  // mutation: sed -i 's/^        if (poses.shown\[resident\] === 0 || state.map.places\[depot\]!.openAir === undefined) return resident;/        return resident;/' src/game/ai/civilians/society-tow.ts
+  it("when a driver is looked for all day long, then nobody is taken who is drawn standing at the stop, and somebody else is found meanwhile", () => {
+    const { crowd, people } = machine(2);
+    const { state, poses } = crowd;
+    const depot = state.index.placeByName.get(PLACE_NAMES.busStop)!;
+    const stands = (resident: number): boolean => poses.shown[resident] !== 0 && state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place] === depot;
+    let vanished = 0;
+    let others = 0;
+    while (crowd.crowdSeconds < DAY_S) {
+      crowd.step(crowd.crowdSeconds + STEP, [], true);
+      let staffStand = 0;
+      for (let resident = state.cast.length; resident < state.capacity; resident++) if (state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.work] === depot && stands(resident)) staffStand++;
+      if (staffStand === 0) continue;
+      const driver = people.towDriver(EVENT_KIND.sweepOut);
+      if (driver >= 0 && stands(driver)) vanished++;
+      else if (driver >= 0) others++;
+    }
+    expect(vanished, "times one was taken from the stop").toBe(0);
+    expect(others, "control: times another was found with one of them standing there").toBeGreaterThan(0);
+  });
+});
+
 /** From two to four in the afternoon in the city `seed` of `device`, a day old as the game opens it, with its real traffic, step by step: from three on, the cars out about town, those with somebody of the city at the wheel, and what must not be. */
 function afternoon(device: "desktop" | "phone", seed: number) {
   const crowd = newCrowd(map, POPULATION[POPULATION_TIER[device]], seed);

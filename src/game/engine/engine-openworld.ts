@@ -1165,7 +1165,7 @@ export class OpenWorldDirector {
       this.serviceCars.disown(this.crowd);
       this.traffic.step(this.seconds, dt);
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), dt);
-      this.sweeper.step(this.sweeperCar(), this.ports.cars(), this.crowd.walkers, dt, true);
+      this.sweeper.step(this.sweeperCar(), this.ports.cars(), this.crowd.walkers, dt);
       this.people.note(this.traffic);
       this.shotSeats.step(this.seconds, dt);
       this.people.letOut(this.traffic, this.ports.cars(), dt, this.leaves);
@@ -1243,7 +1243,7 @@ export class OpenWorldDirector {
       this.law?.hearRides();
       this.clientDoors.frame(crowd.poses, this.law?.copPoses ?? null, this.ports.cars(), wallDt);
       this.garageDoor.step(this.ports.cars()[this.serviceCars.carOf[TOW_CAR]!], this.ports.cars(), wallDt);
-      this.sweeper.step(this.sweeperCar(), this.ports.cars(), crowd.walkers, wallDt, false);
+      this.sweeper.step(this.sweeperCar(), this.ports.cars(), crowd.walkers, wallDt);
     }
     if (!client && this.players !== null && this.shared !== null) {
       this.players.clearRows();

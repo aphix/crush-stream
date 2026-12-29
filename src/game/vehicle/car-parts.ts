@@ -1762,10 +1762,14 @@ export abstract class CarParts extends CarGlass {
     return _floor;
   }
 
-  /** A torn shell counts against the car's cap: past `LIVE_SHELLS` the oldest stops being drawn. */
+  /** A torn shell counts against the car's cap while it is drawn: past `LIVE_SHELLS` the oldest stops being. One the street sweeper took stays in the list, not drawn: that tells the two apart (`PART_GONE`). */
   private trackShell(p: DetachPart): void {
     this.liveShells.push(p);
-    if (this.liveShells.length > LIVE_SHELLS) this.liveShells.shift()!.object.visible = false;
+    let drawn = 0;
+    for (const { object } of this.liveShells) if (object.visible) drawn++;
+    if (drawn <= LIVE_SHELLS) return;
+    const oldest = this.liveShells.findIndex(({ object }) => object.visible);
+    this.liveShells.splice(oldest, 1)[0]!.object.visible = false;
   }
 
   /** Lays on the drawn skins any tyre-hold lift a car no camera sees still owes (`DeformableCar`), before a shell is drawn on them. */
@@ -1926,7 +1930,7 @@ export abstract class CarParts extends CarGlass {
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i]!;
       const s = p.swing;
-      out.flags[i] = (p.detached ? 1 : 0) | (p.folding ? 2 : 0) | (s?.latched ? 4 : 0) | (p.detached && !p.object.visible ? PART_GONE : 0);
+      out.flags[i] = (p.detached ? 1 : 0) | (p.folding ? 2 : 0) | (s?.latched ? 4 : 0) | (p.detached && !p.object.visible && (!p.region || this.liveShells.includes(p)) ? PART_GONE : 0);
       out.hinge[i * 3] = p.hingeT;
       // Parts with no swing leave slots 1 and 2 free: they carry the host's wind wear and dent cap (`1 − hingeMax`, so 0 is "uncapped"
       // and old data reads as before), which a headless replay re-simulating from a keyframe needs to tear the same parts at the same time.

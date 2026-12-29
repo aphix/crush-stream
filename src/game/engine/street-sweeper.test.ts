@@ -61,7 +61,7 @@ function street(cars: DeformableCar[], walkers: { count: number; x: number[]; z:
   const run = (seconds: number, speed: number, each?: () => void): void => {
     for (let frame = 0; frame < seconds * FRAME_HZ; frame++) {
       truck.velocity.set(0, truck.velocity.y, speed);
-      if (speed > 0) mouth.step(truck, all, walkers, FRAME, true);
+      if (speed > 0) mouth.step(truck, all, walkers, FRAME);
       tickWorld(world, FRAME);
       each?.();
     }
@@ -121,7 +121,7 @@ describe("given a street with some twenty car parts and wheels lying in it, and 
     expect(bodies.every(({ object }) => object.visible)).toBe(true);
   });
 
-  // mutation: sed -i 's/ | (p.detached \&\& !p.object.visible ? PART_GONE : 0);/;/' src/game/vehicle/car-parts.ts
+  // mutation: sed -i 's/ | (p.detached \&\& !p.object.visible .* ? PART_GONE : 0);/;/' src/game/vehicle/car-parts.ts
   // mutation: sed -i 's/^      if (loose \&\& (f \& PART_GONE) !== 0) p.object.visible = false;$//' src/game/vehicle/car.ts
   // mutation: sed -i 's/w.visible = ((parts.wheelLoose >> (i + WHEEL_GONE)) \& 1) === 0;/w.visible = true;/' src/game/vehicle/car.ts
   it("when the host's sweeper has gone by, then a guest who had copies of the parts of his own, elsewhere, has the same ones gone, and one who joins after it too; the car made whole has all of them on again", () => {
@@ -151,16 +151,59 @@ describe("given a street with some twenty car parts and wheels lying in it, and 
     expect(guest["parts"].every(({ object, detached }) => object.visible && !detached), "every part on the guest's car").toBe(true);
   });
 
-  // mutation: sed -i 's/      if (takes) body.object/      if (true) body.object/' src/game/engine/street-sweeper.ts
-  it("when a guest's copy comes into the mouth before the host's word of it, then it is drawn there until that comes", () => {
-    const cars = tornCars(1);
-    const [body] = looseOf(cars);
-    const truck = pickup();
-    body!.object.position.set(0, 0.3, FROM + 1.9);
-    new StreetSweeper().step(truck, cars, NOBODY, FRAME, false);
-    expect(body!.object.visible).toBe(true);
-    new StreetSweeper().step(truck, cars, NOBODY, FRAME, true);
-    expect(body!.object.visible, "the host's").toBe(false);
+  // mutation: sed -i 's/^      body.object.visible = false;/      body.velocity.set(this.velocityX, 0, this.velocityZ);/' src/game/engine/street-sweeper.ts
+  it("when a guest's own copies lie in its way and the host's lie elsewhere, then the copies are gone too, and none goes along under the bumper however often the host tells of his", () => {
+    const [host] = tornCars(1);
+    const told = sentAll(host!, 1, 1).cars[0]!;
+    const guest = makeCar();
+    launch(guest, 40, 0, 0, 0, 0);
+    guest.takeNetState(told.deform, told.parts);
+    const copies = looseOf([guest]).slice(0, -1);
+    expect(copies.length, "control: copies").toBeGreaterThan(5);
+    lay(copies, () => 1);
+    const { run, pass } = street([guest]);
+    run(2, 0);
+    let frame = 0;
+    pass(() => {
+      if (++frame % FRAME_HZ === 0) guest.takeNetState(told.deform, told.parts);
+    });
+    expect(copies.filter(({ object }) => object.visible).length, "copies drawn").toBe(0);
+    expect(goneOf(host!), "the host's own are not gone").not.toContain("1");
+  });
+});
+
+describe("given a car four of whose panels came off in the reverse of their order", () => {
+  /** The panels of `car` that lie drawn in the street. */
+  const drawnOf = (car: DeformableCar): string => car["parts"].filter(({ region, detached, object }) => region && detached && object.visible).map(({ name }) => name).join();
+  const torn = (count: number): DeformableCar => {
+    const car = makeCar();
+    launch(car, 40, 0, 0, 0, 0);
+    for (const panel of car["parts"].filter(({ region }) => region).slice(0, count).reverse()) car["detachPart"](panel, 0);
+    return car;
+  };
+  const joinerOf = (host: DeformableCar): DeformableCar => {
+    const joiner = makeCar();
+    const { deform, parts } = sentAll(host, 1, 1).cars[0]!;
+    joiner.takeNetState(deform, parts);
+    return joiner;
+  };
+
+  // mutation: sed -i 's/ \&\& (!p.region || this.liveShells.includes(p)) ? PART_GONE/ ? PART_GONE/' src/game/vehicle/car-parts.ts
+  it("when somebody joins, with no sweeper anywhere, then two of them are drawn on his machine as on the host's", () => {
+    const host = torn(4);
+    expect(drawnOf(host).split(",").length, "the host's").toBe(2);
+    expect(goneOf(host), "none is told as swept").not.toContain("1");
+    expect(drawnOf(joinerOf(host)).split(",").length, "who joins").toBe(2);
+  });
+
+  // mutation: sed -i 's/^    if (drawn <= LIVE_SHELLS) return;/    if (this.liveShells.length <= LIVE_SHELLS) return;/' src/game/vehicle/car-parts.ts
+  it("when the sweeper took one of two and another comes off, then the two left are drawn on both machines", () => {
+    const host = torn(2);
+    const [taken, , next] = host["parts"].filter(({ region }) => region);
+    taken!.object.visible = false;
+    host["detachPart"](next!, 0);
+    expect(drawnOf(host).split(",").length, "the host's").toBe(2);
+    expect(drawnOf(joinerOf(host)), "who joins").toBe(drawnOf(host));
   });
 });
 
@@ -191,7 +234,7 @@ describe("given a cup, a can on a bench and a bottle across the street", () => {
     let lifted = false;
     for (let z = FROM; z < TO; z += SPEED * FRAME) {
       truck.group.position.z = z;
-      mouth.step(truck, [], NOBODY, FRAME, false);
+      mouth.step(truck, [], NOBODY, FRAME);
       mouth.drawLitter(truck, table, NOBODY, FRAME, () => lifted, (slot, x, at) => void slid.push({ slot, gap: hypot2(x, at - z - 1.9) }), (x, at) => {
         lifted = true;
         gone.push(`${x},${at}`);

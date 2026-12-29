@@ -226,6 +226,29 @@ describe("given the street sweeper of a desktop's city at a quarter to ten on a 
     expect(world.crewTold.length, "called out meanwhile").toBe(told);
   });
 
+  // mutation: sed -i 's/ \&\& !(this.state\[slot\] === MOVER.parked \&\& this.kindOf(slot) === LEASE.service)//' src/game/ai/openworld-traffic/mover-fleet.ts
+  it("when whoever drives it, or the bus, is taken out at a stop, then the car stays there with nobody in it, and the outage is told once", () => {
+    for (const service of [SERVICE.sweeper, SERVICE.bus]) {
+      const world = new ServiceWorld("desktop", EVENING);
+      const stops = service === SERVICE.bus ? world.transit.bus.spots : world.transit.sweeps[0]!.spots;
+      const isAtStop = (): boolean => stops.some((spot) => world.standsIn(service, spot));
+      for (let second = 0; second < 90 && !isAtStop(); second++) world.run(1);
+      expect(isAtStop(), "control: it stands at a stop").toBe(true);
+      const id = world.carOf[service]!;
+      const car = world.field.cars[id]!;
+      const { x, z } = car.group.position;
+      // He stays by it, so it is not put away.
+      world.field.cars[0]!.stand(x + 8, z + 8, 0);
+      expect(world.traffic.isEmptyCar(id), "control: somebody is in it").toBe(false);
+      world.traffic.abandon(id);
+      let farthest = 0;
+      world.run(REPAIR_SECONDS - 40, () => void (farthest = Math.max(farthest, hypot2(car.group.position.x - x, car.group.position.z - z))));
+      expect(farthest, `service ${service}: how far it went (m)`).toBeLessThan(0.5);
+      expect(world.traffic.isEmptyCar(id), "nobody in it").toBe(true);
+      expect(world.outs.filter((out) => out.service === service).length, "outages told").toBe(1);
+    }
+  });
+
   // mutation: sed -i '/^      if (fresh \&\& duty.handle !== null) this.putAway(duty, true);/d' src/game/ai/openworld-traffic/city-services.ts
   it("when the clock is moved on to the next noon by hand, then it is in at once, with a player beside it too", () => {
     const world = new ServiceWorld("desktop", EVENING);

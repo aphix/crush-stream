@@ -75,7 +75,7 @@ function isOnCall(state: CityState, resident: number, depot: number, tick: numbe
   return intAt(state, resident, RESIDENT_INT.groupKind) === GROUP.none && mayDrive(state, resident, tick) && !mindsChildren(state, resident, tick);
 }
 
-/** Who can take the garage's tow truck (the street sweeper: `kind` `sweepOut`, whose people are the city's sweepers) out at `tick`, -1 for nobody: one of its people at work, else one at home, else anybody free to drive (`canDriveAbout`). `isSeen`: whether a player is near (x, z), who would see her gone. */
+/** Who can take the garage's tow truck (the street sweeper: `kind` `sweepOut`, whose people are the city's sweepers) out at `tick`, -1 for nobody: one of its people at work, else one at home, else anybody free to drive (`canDriveAbout`). `isSeen`: whether a player is near (x, z), who would see her gone; nobody is taken who is drawn standing in the open, as at the bus stop, where she is seen from afar. */
 export function towDriverAt(state: CityState, poses: CrowdPoses, tick: number, isSeen: (x: number, z: number) => boolean, kind: number = EVENT_KIND.towOut): number {
   const depot = state.index.placeByName.get(TRUCKS[kind]!.depot);
   let atHome = NOBODY;
@@ -84,8 +84,9 @@ export function towDriverAt(state: CityState, poses: CrowdPoses, tick: number, i
     const isDrawn = poses.shown[resident] !== 0 || poses.abed[resident] !== 0;
     if (poses.atWheel[resident] !== 0 || (isDrawn && isSeen(poses.x[resident]!, poses.z[resident]!))) continue;
     if (depot !== undefined && isOnCall(state, resident, depot, tick)) {
-      if (intAt(state, resident, RESIDENT_INT.place) === depot) return resident;
-      if (atHome === NOBODY) atHome = resident;
+      if (intAt(state, resident, RESIDENT_INT.place) === depot) {
+        if (poses.shown[resident] === 0 || state.map.places[depot]!.openAir === undefined) return resident;
+      } else if (atHome === NOBODY) atHome = resident;
     } else if (atHome === NOBODY && other === NOBODY && canDriveAbout(state, resident, poses, tick, CALL_TICKS)) other = resident;
   }
   return atHome !== NOBODY ? atHome : other;
