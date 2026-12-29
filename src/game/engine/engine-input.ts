@@ -172,6 +172,24 @@ export abstract class EngineInput extends EngineRigs {
     this.emitHud();
   }
 
+  /** Whether the sound was on when a bench took it over; null: none has. */
+  private soundBefore: boolean | null = null;
+
+  /** The bench's sound: on or off with nothing let through to the speakers, or (null) the player's own put back as the bench found it. The first `true` must come from a tap. */
+  setBenchSound(on: boolean | null): void {
+    this.soundBefore ??= this.audioOn;
+    if (on !== null) void this.audio.mute(true);
+    if (this.audioOn !== (on ?? this.soundBefore)) this.toggleAudio();
+    if (on !== null) return;
+    void this.audio.mute(false);
+    this.soundBefore = null;
+  }
+
+  /** The audio clock (s): 0 until the first sound. */
+  benchSoundClock(): number {
+    return this.audio.clock;
+  }
+
   /**
    * Cinematic FX quality (`FX_TIERS`): off and minimal draw straight to the canvas; minimal adds tyre marks and the crash cam, low / high / ultra the
    * post chain. The user's pick turns the auto tier off. A pick of Ultra switches once it is loaded and warmed (`pickUltra`), a few frames later:

@@ -1,7 +1,7 @@
 /** Two runs of the bench loop side by side, map by map: the lines `fetch-submissions.mjs --pair` prints. */
 
 /** The stretches of a run (the bench's own `PAGE_PHASES`): a hitch row holds an index into them. */
-const STRETCHES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time", "ab-fx-scale"];
+const STRETCHES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time", "ab-fx-scale", "ab-sound"];
 const WARM = "warm";
 const WINDOW = "window";
 const SKY = "ab-sky";

@@ -2,6 +2,8 @@
 
 /** The FX tier id of the Ultra look (`FxTier` in engine-post.ts lists every tier). */
 export const FX_TIER_ULTRA = "ultra";
+/** `?voices=N` (0-8) overrides the engine voice count: the bench knob; 0 is no engine audio. */
+export const VOICES_PARAM = "voices";
 /** Slow windows in a row that step the detail rung down: one hitch, however long, ends only one window, so it never steps. */
 export const SLOW_WINDOWS = 2;
 /** The name of a lamp's night light pool decal (`Object3D.name`): `makeLamp` names it, the prefab builder shares it with the scene and `syncPools` hides it with a knocked pole. */

@@ -3,8 +3,9 @@ import type { QualityPicks } from "../present/player-quality.ts";
 import { benchPlan, leaderAhead, type BenchPlan } from "./engine-bench-plan.ts";
 import { watchPage, type PageWatch } from "./engine-bench-page.ts";
 import { warmUp } from "./engine-bench-warm.ts";
+import { soundAb, unlockSound, type SoundEngine } from "./bench-sound-ab.ts";
 import { timeAb } from "./bench-time-ab.ts";
-import { describeBench, DETAIL_ARMS, PACE_ARM, PAGE_PHASES, PHASE_AB_DETAIL, PHASE_AB_DRAW, PHASE_AB_FX, PHASE_AB_PACE, PHASE_AB_FX_SCALE, PHASE_AB_SHADOW, PHASE_AB_SKY, PHASE_REPLAY, PHASE_SWEEP, PHASE_WARM, PHASE_WINDOW, QUALITY_ARM, SKY_ARM, stat, type BenchResult, type Block, type LongTasks, type RunOptions, type SkyPin } from "./engine-bench-report.ts";
+import { describeBench, DETAIL_ARMS, PACE_ARM, PAGE_PHASES, PHASE_AB_DETAIL, PHASE_AB_DRAW, PHASE_AB_FX, PHASE_AB_PACE, PHASE_AB_FX_SCALE, PHASE_AB_SHADOW, PHASE_AB_SKY, PHASE_REPLAY, PHASE_SWEEP, PHASE_WARM, PHASE_WINDOW, QUALITY_ARM, SKY_ARM, soundVoid, stat, type BenchResult, type Block, type LongTasks, type RunOptions, type SkyPin } from "./engine-bench-report.ts";
 import { CLIP_WAIT_S, CRASH_GAP, CRASH_SPEED, ragdollCost, REPLAY_SETTLE_S, REPLAY_TIER_S, START_WAIT_S, type ReplayFrames } from "./engine-bench-replay.ts";
 import { BENCH, QUICK, blocksOf, CAP, deviceOf, dressingOf, matrixCells, readBattery, replayResult, RUNG_SLOTS, pageStateOf, rungSlot, settingsOf, skyModeOf, skyPinOf, summarize, tap, timerStep, topTier, watchLongTasks, watchWork, windowGpuMs, WINDOW_BLOCK, wrecks, type BenchParts, type ReplayArm, type Samples, type Tap, type Window } from "./bench-measure.ts";
 import { frameCalls, rendererKind } from "./bench-renderer.ts";
@@ -27,7 +28,7 @@ import { SettleWatch, type SettleResult } from "./bench-settle.ts";
 import { endSweep, setDetailArm, sweep, type SweepEngine } from "./bench-sweep.ts";
 
 /** What `runBench` drives: the real engine, by its public face. */
-interface BenchEngine extends SweepEngine, SceneEngine {
+interface BenchEngine extends SweepEngine, SceneEngine, SoundEngine {
   readonly ready: Promise<void>;
   readonly pace: SimPacer;
   fadeScenes: boolean;
@@ -86,6 +87,8 @@ const CARD_ATTRIBUTE = "data-bench-card";
  */
 function overlay(loopProgress: string | null): {
   set(text: string): void;
+  /** A button under the text, gone once pressed; `act` runs inside the press, where a browser lets a page start its sound. */
+  press(label: string, act: () => void): Promise<void>;
   /** The label of the arm the page is running (epicenter on or off): kept up to date by the bench's frames and by every `set`. */
   badge: ArmBadge;
   done(lines: string[], details: () => string, submit: () => void): void;
@@ -112,6 +115,18 @@ function overlay(loopProgress: string | null): {
       pre.textContent = loopProgress === null ? text : `${text} · ${loopProgress}`;
       badge.sync();
     },
+    press: (label, act) =>
+      new Promise((resolve) => {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.style.cssText = `${BENCH_BUTTON_STYLE};pointer-events:auto;min-height:44px`;
+        button.onclick = () => {
+          button.remove();
+          act();
+          resolve();
+        };
+        root.append(button);
+      }),
     done: (lines, details, submit) => {
       pre.textContent = lines.join("\n");
       root.style.pointerEvents = "auto";
@@ -382,8 +397,9 @@ export async function runBench(engine: BenchEngine, hud: () => CrashHudState, se
   try {
     return await benchStep(engine, hud, search, opts);
   } finally {
-    // A step that threw part way leaves nothing held: the page plays on adapting as ever.
+    // A step that threw part way leaves nothing held: the page plays on adapting as ever, with the player's own sound.
     engine.holdAdaptive(false);
+    engine.setBenchSound(null);
   }
 }
 
@@ -397,6 +413,7 @@ async function benchStep(engine: BenchEngine, hud: () => CrashHudState, search: 
   const timerStepMs = timerStep();
   const batteryStart = await readBattery();
   await engine.ready;
+  if (plan.sound) await unlockSound(engine, ui);
   if (plan.ultra && !(await engine.loadUltra())) throw new Error("CRUSH BENCH: ultra=1, but the Ultra look did not load (see the console)");
   // The player's Sky setting and procedural sky, put back when the run ends; the run itself pins the sky explicitly (`skyPinOf`, `pinSky`).
   const sky0 = skyModeOf(hud() as unknown as Record<string, unknown>);
@@ -458,8 +475,12 @@ async function benchStep(engine: BenchEngine, hud: () => CrashHudState, search: 
   // The run holds the tier (`holdAdaptive`): Auto picked nothing, so the card says so rather than echo the HUD's Auto.
   const settings = { ...settingsOf(parts, hud() as unknown as Record<string, unknown>, top), fxAuto: false, skyPlayer: sky0, skyPin: pin };
   const summary = summarize(parts, plan, s, w, setupMs);
+  // The tier the window mostly ran is held, as for every other A/B.
+  if (plan.sound) engine.setFxTier(top);
+  const sound = plan.sound ? await soundAb(engine, parts, t, beat, page, ui) : null;
+  const soundSwitches = sound?.run.switches ?? [];
   const tail = plan.extended ? await extendedTail(engine, parts, plan, t, beat, page, ui, fxTiers, top, pin) : null;
-  const leaderEndM = tail ? tail.leaderEndM : leaderWindowM;
+  const leaderEndM = tail ? tail.leaderEndM : leaderAhead(parts, plan);
   const pageEvents = page.stop();
   const pageSeconds = page.seconds();
   engine.holdAdaptive(false);
@@ -491,7 +512,7 @@ async function benchStep(engine: BenchEngine, hud: () => CrashHudState, search: 
     frameCounts: card.frameCounts,
     hitches: beat.hitches.table(),
     sweepHitches,
-    switches: tail && windowStart ? [{ stretch: PAGE_PHASES[PHASE_WINDOW], arm: "start", round: 1, ...windowStart }, ...tail.pace.switches, ...tail.detail.switches, ...tail.fx.switches, ...(tail.sky?.switches ?? []), ...tail.draw.switches, ...tail.fxScale.switches, ...tail.shadow.switches, ...(tail.time?.switches ?? [])] : [],
+    switches: tail && windowStart ? [{ stretch: PAGE_PHASES[PHASE_WINDOW], arm: "start", round: 1, ...windowStart }, ...tail.pace.switches, ...tail.detail.switches, ...tail.fx.switches, ...(tail.sky?.switches ?? []), ...tail.draw.switches, ...tail.fxScale.switches, ...tail.shadow.switches, ...(tail.time?.switches ?? []), ...soundSwitches] : soundSwitches,
     strip: plan.strip ? { spec: plan.strip, body: plan.body, racers: plan.racers, leaderWindowM, leaderEndM } : null,
     labThrown: plan.lab ? w.thrown : null,
     settings,
@@ -502,6 +523,7 @@ async function benchStep(engine: BenchEngine, hud: () => CrashHudState, search: 
     abDraw: tail && qualityBlocks(blocksOf(tail.draw, gpu)),
     abFxScale: tail && blocksOf(tail.fxScale, gpu),
     abShadow: tail && qualityBlocks(blocksOf(tail.shadow, gpu)),
+    abSound: sound && { blocks: blocksOf(sound.run, gpu), clock: sound.clock, void: soundVoid(sound.clock) },
     abTime: abTime && (Object.fromEntries(Object.keys(TIME_OF_DAY).map((key) => [key, abTime[key]!])) as NonNullable<BenchResult["abTime"]>),
     device,
     dressing: dressingOf(parts.renderer, loaded),

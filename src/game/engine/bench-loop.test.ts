@@ -192,6 +192,20 @@ describe("given a loop whose state is in the address of its bench page", () => {
     expect([...loops].join(","), "both cycles ran").toBe("1,2");
   });
 
+  // mutation: sed -i 's/SUN_EDGE_QUERY, SOUND_QUERY, VOICES_PARAM, GPU_PARAM\];/SUN_EDGE_QUERY, GPU_PARAM];/' src/game/engine/bench-loop.ts
+  it("when a loop starts from ?bench=strip&sound=1&voices=2, then every step still measures the sound, with that many engine voices", () => {
+    const custom = "?bench=strip&sound=1&voices=2&maps=strip,city";
+    let href = new URL(custom, base).toString();
+    let steps = 0;
+    for (let run = runFromPage(custom, "k3x9q2"); run !== null && run.loop <= 2; run = advance(run)) {
+      href = stepHref(href, run);
+      expect(benchPlan(searchOf(href))!.sound, `${run.loop} ${stepOf(run).id}: the sound A/B`).toBe(true);
+      expect(new URLSearchParams(searchOf(href)).get("voices"), `${run.loop} ${stepOf(run).id}: voices`).toBe("2");
+      steps++;
+    }
+    expect(steps, "steps of two cycles").toBe(4);
+  });
+
   it("when a loop starts from ?bench=city&scenery=0 or &scenery=draw0, then every step's address keeps the arm, a bare address reads the service on, draw0 places the default's props with no drawn scenery and 0 places the authored props alone", () => {
     for (const [value, arm] of [["0", SCENERY_ARM.off], ["draw0", SCENERY_ARM.draw0]] as const) {
       const search = `?bench=city&scenery=${value}&extended=1`;

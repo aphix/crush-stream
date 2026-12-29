@@ -1,8 +1,8 @@
-import { FX_TIER_ULTRA } from "../present/constants.ts";
+import { FX_TIER_ULTRA, VOICES_PARAM } from "../present/constants.ts";
 import { FX_TIERS } from "../present/engine-post.ts";
 import { TRACK_ID } from "../world/constants.ts";
 import { GPU_PARAM, RENDERER, rendererNamed, type RendererKind } from "../kernel/renderer-kind.ts";
-import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EPI_STEP_SUFFIX, EXTENDED_QUERY, QUALITY_QUERY, SCENERY_QUERY, STRIP_QUERY, SUN_EDGE_QUERY, ULTRA_QUERY } from "./constants.ts";
+import { BENCH_KIND, BENCH_QUERY, COURSE_QUERY, EPI_QUERY, EPI_STEP_SUFFIX, EXTENDED_QUERY, QUALITY_QUERY, SCENERY_QUERY, SOUND_QUERY, STRIP_QUERY, SUN_EDGE_QUERY, ULTRA_QUERY } from "./constants.ts";
 import type { RunOptions } from "./engine-bench-report.ts";
 
 /**
@@ -151,8 +151,8 @@ export function withOptions(search: string, options: BenchOptions): string {
   return `?${q.toString()}`;
 }
 
-/** The params a bench address carries to every page it leads to (the entry, the chooser, each step, a reload onto a new build): the strip's shape, the quality arms, the scenery, the sun's edge and the renderer. */
-const CARRIED_QUERY: readonly string[] = [...Object.values(STRIP_QUERY), ...Object.values(QUALITY_QUERY), SCENERY_QUERY, SUN_EDGE_QUERY, GPU_PARAM];
+/** The params a bench address carries to every page it leads to (the entry, the chooser, each step, a reload onto a new build): the strip's shape, the quality arms, the scenery, the sun's edge, the sound's A/B with its voice count and the renderer. */
+const CARRIED_QUERY: readonly string[] = [...Object.values(STRIP_QUERY), ...Object.values(QUALITY_QUERY), SCENERY_QUERY, SUN_EDGE_QUERY, SOUND_QUERY, VOICES_PARAM, GPU_PARAM];
 
 /** `params`'s values for every carried param (`CARRIED_QUERY`) as `name=value` pairs. */
 function carried(params: URLSearchParams): string[] {

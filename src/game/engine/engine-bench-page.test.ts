@@ -138,8 +138,8 @@ describe("given the bench page with a stub document and window (the page's state
     expect(firstMismatch([PHASE_WARM, PHASE_WINDOW, PHASE_AB_PACE, PHASE_AB_DETAIL, PHASE_AB_FX, PHASE_AB_SKY, PHASE_REPLAY].map((i) => PAGE_PHASES[i]), ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay"])).toBeUndefined();
   });
 
-  test("when the phases are listed, then every index a posted card already names is unchanged and the FX × render scale matrix is the one after the last", () => {
-    expect(PAGE_PHASES.join(" ")).toBe("warm window ab-pace ab-detail ab-fx ab-sky replay sweep ab-draw ab-scale ab-shadow ab-time ab-fx-scale");
+  test("when the phases are listed, then every index a posted card already names is unchanged and the sound A/B is the one after the last", () => {
+    expect(PAGE_PHASES.join(" ")).toBe("warm window ab-pace ab-detail ab-fx ab-sky replay sweep ab-draw ab-scale ab-shadow ab-time ab-fx-scale ab-sound");
     expect(PAGE_PHASES[PHASE_AB_TIME]).toBe("ab-time");
     expect(PAGE_PHASES[PHASE_AB_FX_SCALE]).toBe("ab-fx-scale");
   });

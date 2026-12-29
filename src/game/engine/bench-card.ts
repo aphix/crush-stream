@@ -19,6 +19,7 @@ export const DECIMALS: Readonly<Record<string, number>> = {
   p99: 2,
   max: 2,
   cpuMs: 2,
+  audioMs: 3,
   drawMs: 2,
   ms: 2,
   simMs: 2,

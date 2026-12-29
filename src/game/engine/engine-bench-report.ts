@@ -31,6 +31,30 @@ export type SkyPin = (typeof SKY_ARM)[keyof typeof SKY_ARM];
 export const QUALITY_ARM = { auto: "auto", max: "max" } as const;
 type QualityBlocks = { auto: Block; max: Block };
 
+/** The sound A/B's blocks in order, each its own arm: the two alike say how far the race alone moves a reading. */
+export const SOUND_ARMS = [{ key: "off 1", on: false }, { key: "on 1", on: true }, { key: "on 2", on: true }, { key: "off 2", on: false }] as const;
+type SoundArm = (typeof SOUND_ARMS)[number]["key"];
+
+/** The sound A/B (`&sound=1`), nothing let through to the speakers: its blocks, the share of each block's wall time the audio clock moved, and why the reading says nothing (null: it holds). */
+export interface SoundAb {
+  blocks: Record<string, Block>;
+  clock: Record<string, number>;
+  void: string | null;
+}
+
+/** The audio clock ran through a block when it covered this share of it: starting takes a moment, and a page without a tap's leave never starts. */
+const CLOCK_RAN = 0.5;
+
+/** Why a sound A/B says nothing, null when it holds: the clock must run in every block with the sound on, and stand in every one with it off. */
+export function soundVoid(clock: SoundAb["clock"]): string | null {
+  for (const { key, on } of SOUND_ARMS) {
+    const ran = clock[key]! >= CLOCK_RAN;
+    if (on && !ran) return `the audio clock stood still in "${key}": the browser played nothing`;
+    if (!on && ran) return `the audio clock ran on in "${key}": the sound was not off`;
+  }
+  return null;
+}
+
 /** The time-of-day A/B's arms, the keys of `BenchResult.abTime` (`TIME_OF_DAY`'s keys: each a race's whole look, held at the window's FX tier and sky pin). */
 type TimeArm = keyof typeof TIME_OF_DAY;
 
@@ -58,6 +82,8 @@ export interface Block {
   msPerStep: number;
   stepsPerFrame: number;
   cpuMs: number;
+  /** Of it, the frame's `audio` part: what moving the voices costs the page's own thread (0 with the sound off; absent on an older card). */
+  audioMs?: number;
   drawMs: number;
   /** Mean draw time on the GPU (timer query), null where the device has none. */
   gpuMs: number | null;
@@ -130,7 +156,7 @@ const dressingLine = (d: BenchDressing, scenery: SceneryArm = SCENERY_ARM.on): s
   `dressing place ${d.placeMs.toFixed(1)} ms solid ${d.solid} drawn ${d.drawn} groups ${d.drawGroups} geom ${d.geometries} tex ${d.textures}   scenery ${scenery === SCENERY_ARM.on ? scenery : scenery.toUpperCase()}`;
 
 /** The stretches of a run in order: the grid and warm-up, the sampled window, the A/Bs, then the replay of the run's own crash (`PAGE_PHASES[PHASE_WARM]` ...). Indices only grow (posted cards name them): the quality and time-of-day A/Bs run before the replay but come last. */
-export const PAGE_PHASES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time", "ab-fx-scale"] as const;
+export const PAGE_PHASES = ["warm", "window", "ab-pace", "ab-detail", "ab-fx", "ab-sky", "replay", "sweep", "ab-draw", "ab-scale", "ab-shadow", "ab-time", "ab-fx-scale", "ab-sound"] as const;
 export const PHASE_WARM = 0;
 export const PHASE_WINDOW = 1;
 export const PHASE_AB_PACE = 2;
@@ -144,6 +170,7 @@ export const PHASE_AB_SHADOW = 10;
 export const PHASE_AB_TIME = 11;
 /** Every FX tier at render scales 0.5, 1 and 2 (`abFxScale`); `ab-scale` stays the older cards' Auto-vs-2 A/B. */
 export const PHASE_AB_FX_SCALE = 12;
+export const PHASE_AB_SOUND = 13;
 
 /** Mean and 95th percentile of one reading (ms). */
 export interface Pair {
@@ -379,6 +406,8 @@ export interface BenchResult {
   abShadow?: QualityBlocks | null;
   /** The race's time of day pinned (day, sunset, night) at the window's tier, run after the shadows A/B (null: the Lab, which has no race; absent on an older card). */
   abTime?: Record<TimeArm, Block> | null;
+  /** What the game's sound costs a frame (null: the page did not ask with `&sound=1`; absent on an older card). */
+  abSound?: SoundAb | null;
   /** The cosmetic Rapier world (the thrown drivers' and knocked props'): `world.step()` over the sampled window, and the world's size. */
   ragdoll: RagdollCost;
   /** What dressing the course cost and the scene holds: null on the Lab and on a card from before it. */
@@ -485,6 +514,25 @@ function timeArmLines(ab: Record<TimeArm, Block>): string[] {
   const title = "A/B time of day pinned: ";
   return Object.keys(TIME_OF_DAY).map((key, i) => `${i ? " ".repeat(title.length) : title}${arm(key, ab[key as TimeArm])}`);
 }
+/** One reading of the sound A/B: how much more it is with the sound on, and how far the two like blocks lie apart. */
+function soundCost(blocks: SoundAb["blocks"], reading: (b: Block) => number): string {
+  const of = (key: SoundArm): number => reading(blocks[key]!);
+  const cost = (of("on 1") + of("on 2") - of("off 1") - of("off 2")) / 2;
+  const spread = Math.max(Math.abs(of("on 1") - of("on 2")), Math.abs(of("off 1") - of("off 2")));
+  return `${cost >= 0 ? "+" : ""}${cost.toFixed(2)} ms (like blocks ${spread.toFixed(2)} apart: ${Math.abs(cost) > spread ? "OUTSIDE" : "within"} the spread)`;
+}
+
+/** The sound A/B on the card: each block's frame, cpu and audio part with the audio clock's share, then what the sound costs, or why the reading is void. */
+function soundLines(ab: SoundAb): string[] {
+  const title = "A/B sound, shut before the speakers: ";
+  const frameMs = (b: Block): number => (1000 * b.wallS) / Math.max(1, b.frames);
+  const rows = SOUND_ARMS.map(({ key }, i) => {
+    const b = ab.blocks[key]!;
+    return `${i ? " ".repeat(title.length) : title}${key.padEnd(5)}  ${frameMs(b).toFixed(2)} ms a frame, cpu ${b.cpuMs.toFixed(2)}, audio part ${b.audioMs!.toFixed(3)}, audio clock ran ${Math.round(100 * ab.clock[key]!)} % of it`;
+  });
+  return [...rows, ab.void === null ? `sound costs a frame ${soundCost(ab.blocks, frameMs)}, cpu ${soundCost(ab.blocks, (b) => b.cpuMs)}` : `SOUND READING VOID: ${ab.void}`];
+}
+
 const pair = (p: Pair): string => `${f1(p.mean)}/${f1(p.p95)}`;
 const ragdollLine = (g: RagdollCost): string => `ragdoll world: ${g.steps} steps, step ${g.stepMs.mean.toFixed(2)} ms mean / ${g.stepMs.p95.toFixed(2)} p95, ${g.colliders} colliders, ${g.bodies} bodies`;
 /** The replay's lines: the clip and a row per FX tier (mean/p95 ms), or why there is none. */
@@ -631,6 +679,7 @@ export function describeBench(r: BenchResult): string[] {
       ...(r.abTime ? timeArmLines(r.abTime) : []),
         ]
       : [`quick bench: the window alone (no A/B blocks, no replay: the extended bench has them)`]),
+    ...(r.abSound ? soundLines(r.abSound) : []),
     ...(r.run.extended ? replayLines(r.replay, r.replayWhy) : []),
     `${d.gpu}${d.gpuMasked ? "   [masked by the browser: not the real GPU]" : ""}   load: options ${f1(r.setupMs.options)} ms, start ${f1(r.setupMs.start)} ms`,
     `${d.cores} cores${d.memoryGB ? `, ${d.memoryGB} GB` : ""}  screen ${d.screen} @${d.dpr}  canvas ${d.canvas}  timer step ${f1(d.timerStepMs)} ms   ${deviceStateText(r.longTasks, d.battery)}`,

@@ -199,6 +199,16 @@ Under `auto` the sky follows the FX tier (`skyDetailFor(mode, tier, procedural)`
 
 **Which arm is running.** The card's top left, on a phone too, starts with a label that says `EPICENTER ON` (amber) or `epicenter off` (grey) (`ArmBadge`, `bench-badge.ts`). It reads the knob itself, once a frame (one read and a compare; the page is written only when the arm changes), so it changes in the frame after the in-page loop's step switches the knob (`enterBenchScene`) and while the warm-up sweep turns the activation on and off. The card's header line says `epicenter ON`/`off` and `settings.epicenter` is now read from the knob, not from the HUD's copy of it (`bench-badge.test.ts`, a row in `bench-frame.test.ts` that turns the knob between two frames, a row in `bench-scene.test.ts` that enters the loop's steps in turn).
 
+### What the sound costs: `&sound=1`
+
+A bench runs with the sound off, so the frame's `audio` part reads 0 and nothing said what a phone pays for it. `?bench=strip&sound=1&maps=strip&keep=0` (any bench, quick or extended; the loop carries `sound` and `voices` to every step) adds an A/B after the window: the sound **off, on, on, off**, a 5 s block each after its settle (`soundAb` in `bench-sound-ab.ts`; about 35 s more a page), at the tier the window mostly ran.
+
+**Nothing is heard.** The engine makes all the sound, music included, and the last node before the speakers is at 0 from before the first sound until the sound has stopped again (`GameAudio.mute`). It is the last one on purpose: after a gain of 0 a browser skips the filters and compressors, and the reading would be too low. The player's own sound is put back as the bench found it (`EngineInput.setBenchSound`).
+
+**One tap.** A phone's browser lets a page sound only from a tap, so the first step shows a button before it loads its scene and starts the sound inside the press; the page's later steps ask for none.
+
+**The card** prints each block's ms a frame, cpu ms and `audio` part and how much of the block the audio clock moved, then what the sound costs a frame and in cpu, each with how far the two like blocks lie apart: only a cost OUTSIDE that spread is one. On a display's refresh limit the ms a frame cannot move, so read the cpu. `result.abSound` holds the blocks, the clock's shares and `void`: the reading is **void** when the clock stood still in a block with the sound on (the browser played nothing) or ran in one with it off. The audio thread's own time is not in it: no browser tells a page, it shows only in what it takes from the frame. The first knob to turn if the cost is real is `&voices=N` (3 engine voices on a phone, 6 on a desktop, [`ARCHITECTURE.md`](ARCHITECTURE.md)).
+
 ### The quality knobs
 
 The player's Draw distance, Render scale and Shadows (each Auto by default: [`CONTROLS.md`](CONTROLS.md), [`CINEMATIC.md`](CINEMATIC.md)) change what a frame costs, so a bench holds them the way it holds the sky: named, and never left to the device's saved picks.

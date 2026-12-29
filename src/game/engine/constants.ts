@@ -24,6 +24,8 @@ export const QUALITY_QUERY = { draw: "draw", scale: "scale", shadow: "shadow" } 
 export const SCENERY_QUERY = "scenery";
 /** The page query `?sunedge=0`: desktop High keeps its plain sun shadow edge for the session, the soft edge's own A/B; read at boot, a loop carries it. */
 export const SUN_EDGE_QUERY = "sunedge";
+/** The page query `?sound=1`: a bench also measures what the game's sound costs a frame, with nothing let through to the speakers; a loop carries it. */
+export const SOUND_QUERY = "sound";
 /** The bench card's look (the card, the chooser before a loop): a dark panel top-left over the game. */
 export const BENCH_CARD_STYLE =
   "position:fixed;left:8px;top:8px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;z-index:99999;padding:8px 10px;" +
