@@ -12,7 +12,7 @@ import { offenceOf, offenceText } from "../civilians/society-custody.ts";
 import type { CrowdPoses } from "../civilians/crowd-poses.ts";
 import { ACTIVITY, activityLine } from "../civilians/civilian-activity.ts";
 import { AMBULANCE } from "../openworld-traffic/ambulance.ts";
-import { CRIMINAL_INTEREST, GETAWAY_INTEREST, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
+import { CRIMINAL_INTEREST, GETAWAY_INTEREST, LYING_SHOT, PERSON_SHOT, SPOT_SHOT, WANTED_INTEREST } from "./auto-constants.ts";
 import { type AutoCandidates, SUBJECT, type SubjectKind } from "./auto-director.ts";
 import { activityInterest, ambulanceInterest, copInterest, driverInterest, eventInterest, moodInterest } from "./auto-interest.ts";
 
@@ -31,11 +31,17 @@ export type AutoWorld = {
   /** The engine's index of the ambulance's car (-1 when none is out) and where its call is (`AMBULANCE`). */
   ambulanceCar(): number;
   ambulanceState(): number;
+  /** Whom the ambulance came for; -1 for nobody, or on a client, which is not told. */
+  ambulanceVictim(): number;
+  /** Where civilian (or, `cop`, foot cop) `id`'s torso is into `out` when that is not where the poses have them: lying where they were thrown, getting up, dragged. */
+  strayedAt(cop: boolean, id: number, out: { x: number; y: number; z: number }): boolean;
   /** Engine car `carIndex` is a viewer's own (a seated player's car), never followed. */
   isPlayerCar(carIndex: number): boolean;
   /** The name of the player in engine car `carIndex` when it is another player's (a seated peer's, in a room), else null. */
   peerName(carIndex: number): string | null;
 };
+
+const _at = { x: 0, y: 0, z: 0 };
 
 /** Where the camera stands round a subject: its spot on the ground, the way it faces, and the shot (m behind, over its feet, aimed over them). */
 export type AutoPose = { x: number; y: number; z: number; yaw: number; back: number; height: number; aimUp: number };
@@ -81,10 +87,10 @@ export class OpenWorldScan {
     const crowd = this.world.crowd();
     switch (kind) {
       case SUBJECT.civilian:
-        return crowd !== null && (crowd.poses.shown[id] === 1 || (id === this.picked && this.isAlive(crowd, id)));
+        return crowd !== null && (crowd.poses.shown[id] === 1 || this.world.strayedAt(false, id, _at) || (id === this.picked && this.isAlive(crowd, id)));
       case SUBJECT.cop: {
         const cops = this.world.cops();
-        return cops !== null && cops.shown[id] === 1;
+        return cops !== null && (cops.shown[id] === 1 || this.world.strayedAt(true, id, _at));
       }
       case SUBJECT.driver:
         return this.watchableCar(id);
@@ -97,9 +103,9 @@ export class OpenWorldScan {
   poseOf(kind: SubjectKind, id: number, out: AutoPose): boolean {
     const crowd = this.world.crowd();
     if (kind === SUBJECT.driver) return this.carPose(id, out);
-    if (kind === SUBJECT.cop) return this.world.cops() !== null && this.personPose(this.world.cops()!, id, out);
+    if (kind === SUBJECT.cop) return this.world.cops() !== null && (this.lyingPose(this.world.cops()!, true, id, out) || this.personPose(this.world.cops()!, id, out));
     if (crowd === null) return false;
-    if (kind === SUBJECT.civilian) return this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
+    if (kind === SUBJECT.civilian) return this.lyingPose(crowd.poses, false, id, out) || this.personPose(crowd.poses, id, out) || (id === this.picked && this.isAlive(crowd, id) && this.hiddenPose(crowd, id, out));
     return kind === SUBJECT.wreck ? this.wreckPose(crowd, id, out) : this.knockPose(crowd, id, out);
   }
 
@@ -188,14 +194,39 @@ export class OpenWorldScan {
     return true;
   }
 
+  /** Somebody whose body is not where `poses` has them: over the body, from the side they last faced. */
+  private lyingPose(poses: CrowdPoses, cop: boolean, id: number, out: AutoPose): boolean {
+    if (id >= poses.count || !this.world.strayedAt(cop, id, _at)) return false;
+    out.x = _at.x;
+    out.y = _at.y;
+    out.z = _at.z;
+    out.yaw = poses.yaw[id]!;
+    out.back = LYING_SHOT.back;
+    out.height = LYING_SHOT.height;
+    out.aimUp = LYING_SHOT.aimUp;
+    return true;
+  }
+
   private isAlive(crowd: CivilianCrowd, resident: number): boolean {
     return crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.alive] === 1;
   }
 
-  /** Somebody who is not drawn: the car she drives, else the front of the place she is in or bound for. */
-  private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+  /** The car resident `resident` drives, -1 for none. */
+  carOf(resident: number): number {
     const cars = this.world.cars();
-    for (let index = 0; index < cars.length; index++) if (this.world.residentAt(index) === resident) return this.carPose(index, out);
+    for (let index = 0; index < cars.length; index++) if (this.world.residentAt(index) === resident) return index;
+    return -1;
+  }
+
+  /** Who drives car `car`, -1 for nobody the city knows. */
+  driverOf(car: number): number {
+    return this.world.residentAt(car);
+  }
+
+  /** Somebody who is not drawn: the ambulance that took her, the car she drives, else the front of the place she is in or bound for. */
+  private hiddenPose(crowd: CivilianCrowd, resident: number, out: AutoPose): boolean {
+    const car = this.world.ambulanceVictim() === resident ? this.world.ambulanceCar() : this.carOf(resident);
+    if (car >= 0) return this.carPose(car, out);
     return this.wreckPose(crowd, crowd.state.ints[resident * RESIDENT_INT_STRIDE + RESIDENT_INT.place]!, out);
   }
 

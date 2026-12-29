@@ -66,6 +66,9 @@ export class OpenWorldAuto {
   private ringAt = NO_SUBJECT;
   private ringAge = Infinity;
   private readonly ringPose = newAutoPose();
+  /** The car on screen and who last drove it, -1 for nobody the city knows: whoever gets out of it is followed on. */
+  private car = NO_SUBJECT;
+  private driver = NO_SUBJECT;
   /** How long (s) the player's pick or turn of the view holds the subject. */
   private manualHold = MANUAL_HOLD_SECONDS;
 
@@ -128,10 +131,28 @@ export class OpenWorldAuto {
   /** One frame of the director; true when it cut to another subject. */
   step(wallDt: number): boolean {
     this.ringAge += wallDt;
+    this.followThrough();
     const cut = this.director.step(wallDt, this.scan);
     // Whom the player picked by name is no more: his camera is his again.
     if (cut) this.scan.picked = NO_SUBJECT;
     return cut;
+  }
+
+  /** Whoever leaves the car on screen, or gets into one, stays on screen. */
+  private followThrough(): void {
+    const { kind, id } = this.director;
+    if (kind === SUBJECT.driver) {
+      const driver = this.scan.driverOf(id);
+      if (id !== this.car || driver >= 0) this.driver = driver;
+      else if (this.driver >= 0 && this.scan.watchable(SUBJECT.civilian, this.driver)) this.director.become(SUBJECT.civilian, this.driver);
+      this.car = id;
+      return;
+    }
+    this.car = NO_SUBJECT;
+    if (kind !== SUBJECT.civilian || this.watching || this.scan.watchable(SUBJECT.civilian, id)) return;
+    const car = this.scan.carOf(id);
+    if (car < 0 || !this.scan.watchable(SUBJECT.driver, car)) return;
+    this.director.become(SUBJECT.driver, car);
   }
 
   /** The bubble for the subject on screen; null when there is none. */

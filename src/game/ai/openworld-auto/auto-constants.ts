@@ -53,5 +53,7 @@ export const DRIVER_FULL_SPEED = 20;
 export const DRIVER_STOPPED_SPEED = 0.5;
 /** Where the camera stands round a person (m): behind him, over his feet, aimed at his chest. */
 export const PERSON_SHOT = { back: 3.6, height: 1.9, aimUp: CHEST_HEIGHT } as const;
+/** Where it stands round somebody who lies in the street, or gets up from it: over his torso, wherever that is. */
+export const LYING_SHOT = { back: 3.6, height: 1.3, aimUp: 0.15 } as const;
 /** Where it stands round a spot, the front of a wrecked building or where someone was knocked down (m). */
 export const SPOT_SHOT = { back: 12, height: 3.2, aimUp: 2.5 } as const;

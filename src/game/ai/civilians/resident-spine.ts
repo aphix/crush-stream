@@ -280,6 +280,8 @@ export const EVENT_KINDS = {
   getaway: { about: "a suspect on the run drove off in a car", remark: "the getaway", brain: [`${CHASE}applyGetaway`] },
   carStolen: { about: "a suspect on the run took a resident's car", remark: "the stolen car", brain: [`${CHASE}applyCarStolen`] },
   weather: { about: "the host picked the weather", remark: null, brain: [`${EVENTS}completeEvents`] },
+  // WatchCam
+  fell: { about: "someone was knocked off their feet and gets up again", remark: "someone taking a fall", brain: ["ai/civilians/society-falls.ts#applyFall"] },
 } as const satisfies Readonly<Record<string, EventKindRow>>;
 
 /**

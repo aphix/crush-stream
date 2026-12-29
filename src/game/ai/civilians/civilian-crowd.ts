@@ -235,11 +235,22 @@ export class CivilianCrowd {
 
   /** A player left litter at (x, z) (`litterDown`, `what` its `litterSubject`) or picked it up (`litterUp`); a client's call does nothing. */
   raiseLitter(kind: number, what: number, x: number, z: number): void {
-    if (!this.authority) return;
-    this.log.logHostEvent(kind, what, this.seconds);
+    this.raiseAt(kind, what, x, z);
+  }
+
+  /** `resident`'s body fell to the ground at (x, z) with no knock of the crowd's (`EVENT_KIND.fell`): she gets up and goes on from there. Whether it is in the log: a client's call does nothing. */
+  raiseFall(resident: number, x: number, z: number): boolean {
+    return this.raiseAt(EVENT_KIND.fell, resident, x, z);
+  }
+
+  /** The host's event `kind` with subject `subject` at (x, z): it and its spot go into the log; false for a client. */
+  private raiseAt(kind: number, subject: number, x: number, z: number): boolean {
+    if (!this.authority) return false;
+    this.log.logHostEvent(kind, subject, this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotX, spotSubject(x), this.seconds);
     this.log.logHostEvent(EVENT_KIND.spotZ, spotSubject(z), this.seconds);
     this.log.postBatch();
+    return true;
   }
 
   /** `resident` came out of a car at `spot`, `how` (`OUT_HOW`), the car behind her as she looks along `away`: the event, and she is drawn there from this instant. A client's call does nothing. */

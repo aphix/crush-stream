@@ -116,6 +116,12 @@ export class AutoDirector {
     this.hold(seconds);
   }
 
+  /** The subject goes on as another: a driver who got out, somebody who got in. No cut, the same hold. */
+  become(kind: SubjectKind, id: number): void {
+    this.kind = kind;
+    this.id = id;
+  }
+
   /** The player is turning the view round the subject: it is kept for `seconds` more, however many cuts it was due. */
   hold(seconds: number): void {
     if (this.kind === NONE) return;

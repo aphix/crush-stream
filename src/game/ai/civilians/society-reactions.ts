@@ -304,7 +304,7 @@ const SHORTEST_STAY = 30 * DECISION_HZ;
  * `resident` arrives `later` ticks after she would have, and leaves the place when she would have, but stays `SHORTEST_STAY` first, or the whole of a shorter stay: with half a second left of it she was drawn through the room and out again at
  * 30 m/s. A place that shuts before then she finds closed or leaves as it shuts (`stayOnArrival`).
  */
-function arriveLater(state: CityState, resident: number, later: number): void {
+export function arriveLater(state: CityState, resident: number, later: number): void {
   const base = resident * RESIDENT_INT_STRIDE;
   const { ints } = state;
   const stay = Math.max(0, ints[base + RESIDENT_INT.nextDecisionTick]! - ints[base + RESIDENT_INT.arriveTick]!);

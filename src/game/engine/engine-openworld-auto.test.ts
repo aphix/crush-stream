@@ -41,7 +41,7 @@ function shownResidents(crowd: CivilianCrowd): number[] {
   return Array.from({ length: crowd.poses.count }, (_, resident) => resident).filter((resident) => crowd.poses.shown[resident] === 1);
 }
 
-type Fleet = { cars: DeformableCar[]; resident: Map<number, number>; yours: Set<number>; ambulance: { car: number; state: number } };
+type Fleet = { cars: DeformableCar[]; resident: Map<number, number>; yours: Set<number>; ambulance: { car: number; state: number }; lying?: Map<number, { x: number; y: number; z: number }> };
 
 /** The Auto camera over `crowd` and `fleet`'s cars, no foot cops. */
 function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } }): OpenWorldAuto {
@@ -54,6 +54,8 @@ function autoOver(crowd: CivilianCrowd | null, fleet: Fleet = { cars: [], reside
     cars: () => fleet.cars,
     ambulanceCar: () => fleet.ambulance.car,
     ambulanceState: () => fleet.ambulance.state,
+    ambulanceVictim: () => -1,
+    strayedAt: (cop, id, out) => !cop && fleet.lying?.has(id) === true && Object.assign(out, fleet.lying.get(id)) !== null,
     isPlayerCar: (carIndex) => fleet.yours.has(carIndex),
     peerName: () => null,
   };
@@ -120,6 +122,51 @@ describe("given a name clicked in the panels", () => {
     auto.step(FRAME_S);
     expect(auto.subject?.id === she && auto.subject.kind === SUBJECT.civilian, "still on one who is no more").toBe(false);
     expect(auto.watching, "his camera is his again").toBe(false);
+  });
+});
+
+describe("given the Auto camera on somebody whose body is not where the crowd has her", () => {
+  // mutation: sed -i 's/if (kind === SUBJECT.civilian) return this.lyingPose(crowd.poses, false, id, out) ||/if (kind === SUBJECT.civilian) return/' src/game/ai/openworld-auto/auto-scan.ts
+  it("when she lies 5 m from where her row walks on, and when the crowd hides her there for the hospital, then the camera stays on the body, with no cut", () => {
+    const crowd = morning();
+    const [her] = shownResidents(crowd);
+    const lying = new Map([[her!, { x: crowd.poses.x[her!]! + 5, y: 0.2, z: crowd.poses.z[her!]! }]]);
+    const auto = autoOver(crowd, { cars: [], resident: new Map(), yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle }, lying });
+    auto.watch(her!);
+    const cuts = auto.cuts;
+    const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 500);
+    const orbit: AutoOrbit = { held: () => false, aim: (look) => aimed.copy(look), orbit() {}, release() {}, lens: () => 50 };
+    const aimed = new THREE.Vector3();
+    for (const shown of [1, 0]) {
+      crowd.poses.shown[her!] = shown;
+      expect(auto.step(FRAME_S), `shown ${shown}: a cut`).toBe(false);
+      expect(auto.aim(camera, OPEN, FRAME_S, orbit), "framed").toBe(true);
+      expect(aimed.x - crowd.poses.x[her!]!, `shown ${shown}: metres from her row to the aim`).toBeCloseTo(5, 5);
+      expect(aimed.y, "the aim is at the ground, over the body").toBeLessThan(0.6);
+    }
+    expect(auto.cuts).toBe(cuts);
+    expect(auto.subject!.id).toBe(her);
+  });
+
+  // mutation: sed -i 's/^    this.followThrough();//' src/game/engine/engine-openworld-auto.ts
+  it("when the driver on screen is hauled out of her car, then the camera is on her and not on the empty car, with no cut", () => {
+    const crowd = morning();
+    const [her] = shownResidents(crowd);
+    crowd.poses.shown[her!] = 0;
+    const cars = [pooledCar(0)];
+    launch(cars[0]!, 0, 0, 0, 0, DRIVING_MPS);
+    const resident = new Map([[0, her!]]);
+    const auto = autoOver(crowd, { cars, resident, yours: new Set(), ambulance: { car: -1, state: AMBULANCE.idle } });
+    auto["director"].follow(SUBJECT.driver, 0, 30);
+    const cuts = auto.cuts;
+    auto.step(FRAME_S);
+    expect(auto.subject!.kind, "at the wheel").toBe(SUBJECT.driver);
+    resident.clear();
+    crowd.poses.shown[her!] = 1;
+    auto.step(FRAME_S);
+    expect(auto.subject!.kind, "out of the car").toBe(SUBJECT.civilian);
+    expect(auto.subject!.id, "who she is").toBe(her);
+    expect(auto.cuts).toBe(cuts);
   });
 });
 

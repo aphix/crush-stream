@@ -57,6 +57,7 @@ import { dropLitter, litterNear, takeLitter } from "./society-litter.ts";
 import { applyServiceOut, leaveCar } from "./society-outage.ts";
 import { isOutOfCar, OUT_HOW } from "./out-of-car.ts";
 import { applyOutOfCar } from "./society-out-of-car.ts";
+import { applyFall } from "./society-falls.ts";
 import { releaseSeat } from "./society-seats.ts";
 
 function intAt(state: CityState, resident: number, field: number): number {
@@ -154,7 +155,7 @@ export function queueEvents(state: CityState, postTick: number, events: ArrayLik
       if (!subjectInRange(state, EVENT_KIND.knock, subject)) continue;
       if (party === EVENT_KIND.alongside && subjectInRange(state, EVENT_KIND.knock, named)) subject += state.capacity * (named + 1);
     }
-    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) {
+    if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp || kind === EVENT_KIND.fell) {
       const x = partyAt(events, at + EVENT_TRIPLE, EVENT_KIND.spotX, seconds);
       const z = partyAt(events, at + 2 * EVENT_TRIPLE, EVENT_KIND.spotZ, seconds);
       if (x < 0 || z < 0 || !(subject >= 0 && subject < WORD)) continue;
@@ -188,6 +189,7 @@ export function subjectInRange(state: CityState, kind: number, subject: number):
   if (kind === EVENT_KIND.wreck) return subject < state.index.placeCount && state.index.doorNode[subject]! >= 0;
   if (kind === EVENT_KIND.danger) return subject < state.index.nodeCount;
   if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) return subject % LITTER_KINDS < LITTER_COUNT && subject % LITTER_KINDS !== LITTER.mess;
+  if (kind === EVENT_KIND.fell) return subject % WORD < state.capacity;
   if (kind === EVENT_KIND.serviceOut) return subject < 2 * state.index.nodeCount;
   if (kind === EVENT_KIND.weather) return subject < WEATHER_CHOICES.length;
   // Whether there is a dog in that slot is asked when it eats (`eatFromPlayer`), at the same tick on every machine.
@@ -283,6 +285,7 @@ function changeNamed(state: CityState, event: PendingEvent, tick: number): void 
   } else if (kind === EVENT_KIND.jaywalk) applyJaywalk(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.serviceOut) applyServiceOut(state, subject, seconds, tick);
   else if (kind === EVENT_KIND.litterDown || kind === EVENT_KIND.litterUp) applyLitter(state, kind, subject, tick);
+  else if (kind === EVENT_KIND.fell) applyFall(state, subject % WORD, metresOf(Math.floor(subject / WORD) % WORD), metresOf(Math.floor(subject / (WORD * WORD))), seconds, tick);
   else if (kind === EVENT_KIND.sentHome) applySentHome(state, subject, tick);
   else if (kind === EVENT_KIND.outOfCar) applyOutOfCar(state, subject, tick);
   else if (kind === EVENT_KIND.ran) {
