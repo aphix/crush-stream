@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { QUIET_HZ } from "../../kernel/constants.ts";
 import { hypot2 } from "../../kernel/physics-core.js";
-import { idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
+import { applyDrive, idleDrive, type DriveInput } from "../../vehicle/car-drive.ts";
 import type { CarStyleId } from "../../vehicle/car-variants.ts";
 import { makeCar } from "../../vehicle/ground-probe.test-util.ts";
 import { carClass, classStats } from "../../vehicle/vehicle-classes.ts";
@@ -11,7 +11,8 @@ import { openWorldGeometry } from "../../world/openworld/openworld-layout.ts";
 import { buildParkingSpots } from "../../world/openworld/openworld-parking.ts";
 import { buildRoadNetwork, HEADING, HEADING_COUNT, junctionIndex } from "../../world/openworld/openworld-roads.ts";
 import { blankAiCar } from "../derby-ai.ts";
-import { rig } from "../hunter-rig.test-util.ts";
+import { Obstacles } from "../obstacles.ts";
+import { FAR, rig } from "../hunter-rig.test-util.ts";
 import { applyAiDrive } from "../input-fade.ts";
 import { PursuitDriver } from "../openworld-crime/pursuit-driver.ts";
 import { CRUISE_SPEED, EVERYDAY_BODIES } from "./traffic-constants.ts";
@@ -255,5 +256,120 @@ describe("given a police car of the pack at 20 m/s, whom it hunts 30 m off to it
     expect(steers[0], "of its lock, in the dry").toBeGreaterThan(0.9);
     expect(steers[1], "of its lock, on ice").toBeLessThan(0.6);
     expect(steers[1], "it still turns").toBeGreaterThan(0.1);
+  });
+});
+
+/** How fast (m/s) a police car of the pack that comes up at 25 m/s meets a player `gap` m ahead of it who does `pace` m/s and stands on his brakes: the difference of their speeds as they touch, 0 when they do not. */
+function meets(gap: number, pace: number): number {
+  const pack = rig();
+  pack.run(0.25);
+  for (const unit of pack.cars.slice(2)) Object.assign(unit, { x: FAR, z: FAR });
+  const [quarry, cop] = [pack.cars[0]!, pack.cars[1]!];
+  const police = new RealCar("police");
+  police.real.spawnFacing(0, 0, 0, 25);
+  police.velocity.z = 25;
+  const player = makeCar("sedan");
+  player.spawnFacing(0, gap, 0, pace);
+  for (let step = 0; step * DT < 20; step++) {
+    police.snapshot(cop.id, cop);
+    Object.assign(quarry, { x: player.group.position.x, z: player.group.position.z, yaw: player.yaw, vx: player.velocity.x, vz: player.velocity.z });
+    if (hypot2(quarry.x - cop.x, quarry.z - cop.z) < 4.7) return hypot2(quarry.vx - cop.vx, quarry.vz - cop.vz);
+    police.run(pack.brain.think(cop, pack.cars, DT), DT);
+    applyDrive(player, { ...idleDrive(), brake: 1 }, DT);
+    player.integrate(DT);
+  }
+  return 0;
+}
+
+describe("given a police car of the pack at 25 m/s behind a player on sheer ice", () => {
+  // mutation: sed -i 's/^  return DRIVE.brake \* ease \* ease;/  return DRIVE.brake + 0 * ease;/' src/game/ai/road-grip.ts
+  it("when he has stopped 80 m ahead to give up, then it touches him at no more than a walking pace", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    expect(meets(80, 0), "m/s").toBeLessThan(5);
+  });
+
+  // mutation: sed -i 's/away > 0 \&\& activeGround().slick < 1/false/' src/game/ai/hunter.ts
+  it("when he drives 50 m ahead of it and stands on his brakes, then it has kept back far enough to touch him slower than would throw him out", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    expect(meets(50, 25), "m/s").toBeLessThan(9);
+  });
+});
+
+describe("given a police car on its way along a street in which a car stands", () => {
+  // mutation: sed -i 's/ahead > CAR_AVOID_LOOK \/ easeNow() ||/ahead > CAR_AVOID_LOOK ||/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when the road is sheer ice and that car is 100 m ahead, then it stops short of it", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    const car = new RealCar("police");
+    car.stand(0, 0, 0);
+    const police = new PursuitDriver(null, { clearOfPeople: (_x, _z, _yaw, look) => look });
+    const self = blankAiCar(1);
+    const stander = { ...blankAiCar(2), z: 100 };
+    const out = idleDrive();
+    let gap = Infinity;
+    let top = 0;
+    for (let step = 0; step * DT < 20; step++) {
+      car.snapshot(self.id, self);
+      police.drive(0, self, [self, stander], -1, 0, 300, 0, 0, 0, Infinity, DT, out);
+      car.run(out, DT);
+      gap = Math.min(gap, cornerGap(self, stander));
+      top = Math.max(top, car.speed);
+    }
+    expect(top, "control: it came fast (m/s)").toBeGreaterThan(12);
+    expect(gap, "metres short of it").toBeGreaterThan(0.2);
+    expect(gap, "control: it came up to it").toBeLessThan(5);
+  });
+});
+
+describe("given a police car on its way to somebody behind a house 24 m wide", () => {
+  // mutation: sed -i 's/LOOK_MIN, LOOK_MAX) \/ easeNow()/LOOK_MIN, LOOK_MAX)/' src/game/ai/openworld-crime/pursuit-driver.ts
+  it("when the road is sheer ice and the house is 150 m ahead, then it goes round it", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    const house = { index: 0, prefab: "building", body: "solid", x: 0, z: 155, yaw: 0, kind: "box", r: 13, hx: 12, hz: 5, mass: 0, base: 0, top: 14, ends: 3 } as const;
+    const police = new PursuitDriver(new Obstacles([house]), { clearOfPeople: (_x, _z, _yaw, look) => look });
+    const car = new RealCar("police");
+    car.stand(0, 0, 0);
+    const self = blankAiCar(1);
+    const out = idleDrive();
+    let clear = Infinity;
+    for (let step = 0; step * DT < 40 && self.z < 175; step++) {
+      car.snapshot(self.id, self);
+      police.drive(0, self, [self], -1, 0, 250, 0, 0, 0, Infinity, DT, out);
+      car.run(out, DT);
+      clear = Math.min(clear, Math.max(Math.abs(self.x - house.x) - house.hx, Math.abs(self.z - house.z) - house.hz));
+    }
+    expect(self.z, "it is past the house").toBeGreaterThan(170);
+    expect(clear, "metres from its middle to the walls").toBeGreaterThan(1);
+  });
+});
+
+describe("given a car that comes up behind one that stands for good in the middle of its street", () => {
+  // mutation: sed -i 's/PASS_SPEED \* easeNow()/PASS_SPEED/' src/game/ai/openworld-traffic/standing-pass.ts
+  it("when the road is sheer ice, then it goes round it at half its dry pace, clear of it, and on along its lane", () => {
+    FLAT_GROUND.setFrost(1, 0);
+    const junction = junctionIndex(network, 1, 1);
+    const from = junctionIndex(network, 0, 1);
+    const route = new TripRoute();
+    if (!planner.plan(route, spots.laneStart[from * HEADING_COUNT + HEADING.east]! + 1, spots.laneStart[junction * HEADING_COUNT + HEADING.east]! + 3)) throw new Error("fixture: no way east");
+    const lane = network.junctionZ[junction]! + network.laneOffset;
+    const stander = { ...blankAiCar(2), x: (network.junctionX[from]! + network.junctionX[junction]!) / 2 - 10, z: lane, yaw: Math.PI / 2 };
+    const car = new RealCar("sedan");
+    car.stand(stander.x - 15, lane, Math.PI / 2);
+    const driver = new TrafficDriver(network);
+    const self = blankAiCar(1);
+    driver.forget(self.id);
+    car.snapshot(self.id, self);
+    let gap = Infinity;
+    let beside = 0;
+    for (let step = 0; step * DT < 60 && self.x < stander.x + 25; step++) {
+      car.snapshot(self.id, self);
+      car.run(driver.think(self, route, classStats("sedan"), [self, stander], step * DT, DT, false), DT);
+      gap = Math.min(gap, cornerGap(self, stander), cornerGap(stander, self));
+      if (driver.pass.passes(self.id)) beside = Math.max(beside, car.speed);
+    }
+    expect(self.x, "it is past").toBeGreaterThanOrEqual(stander.x + 25);
+    expect(gap, "metres between the two").toBeGreaterThan(0.2);
+    expect(beside, "control: m/s on its way round").toBeGreaterThan(1);
+    expect(beside, "m/s on its way round").toBeLessThan(2.6);
+    expect(Math.abs(self.z - lane), "metres off its lane's line").toBeLessThan(0.6);
   });
 });

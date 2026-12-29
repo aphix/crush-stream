@@ -284,6 +284,22 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     }
   });
 
+  // mutation: sed -i 's/this.field.length || activeGround().slick < 1) return null;/this.field.length) return null;/' src/game/ai/openworld-traffic/city-course.ts
+  it("when the road freezes while the race's brain has her, then she is off the course at once", () => {
+    const { field, traffic, clock, id } = onCourse();
+    const { first } = traffic["movers"];
+    const getaway = traffic["movers"]["getaway"];
+    try {
+      runSeconds(field, traffic, clock, 1);
+      expect(getaway["does"][id - first], "control: the race's brain has her").toBe(1);
+      FLAT_GROUND.setFrost(1, 0);
+      stepField(field, traffic, clock);
+      expect(getaway["does"][id - first], "she follows the streets").toBe(0);
+    } finally {
+      FLAT_GROUND.setFrost(0, 0);
+    }
+  });
+
   // mutation: sed -i 's/^    else brakeForPeople(.*$//' src/game/ai/openworld-traffic/getaway-driver.ts
   it("when somebody stands on the course ahead of her, then the race's brain does not take her over him", () => {
     const { field, traffic, clock, car } = onCourse();
@@ -308,6 +324,20 @@ describe("given somebody on the run at the wheel of a stolen car", () => {
     const { away, gaveUpAfter } = boxedIn(run, 8, (speed) => (speed > 0.4 ? ++pushes : pushes) > 20);
     expect(away, "how far she is from there (m)").toBeGreaterThan(SHOVE.out);
     expect(gaveUpAfter, "she has not given the car up").toBe(Infinity);
+  });
+
+  // mutation: sed -i 's/ > (SHOVE.speed \* easeNow()) \/ 2;/ > SHOVE.speed \/ 2;/' src/game/ai/openworld-traffic/getaway-driver.ts
+  it("when the road is sheer ice and what boxes her in gives way after three seconds, then she gets away all the same", () => {
+    const run = stolen();
+    try {
+      FLAT_GROUND.setFrost(1, 0);
+      let held = 0;
+      const { away, gaveUpAfter } = boxedIn(run, 14, () => ++held > 3 / STEP_SECONDS);
+      expect(gaveUpAfter, "she has not given the car up").toBe(Infinity);
+      expect(away, "how far she is from there (m)").toBeGreaterThan(SHOVE.out);
+    } finally {
+      FLAT_GROUND.setFrost(0, 0);
+    }
   });
 
   // mutation: sed -i 's/^    if (since > SHOVE.seconds) {$/    if (false) {/' src/game/ai/openworld-traffic/getaway-driver.ts

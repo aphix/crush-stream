@@ -91,9 +91,9 @@ export class CourseDriver {
     return this.way === OFF ? 0 : this.brains[this.way]!.meter[HER]!;
   }
 
-  /** One step of car `self` on the course; null once it is off it, or stands. */
+  /** One step of car `self` on the course; null once it is off it, or stands, or the road freezes. */
   drive(self: AiCar, cars: readonly AiCar[], dt: number): DriveInput | null {
-    if (this.way === OFF || cars.length !== this.field.length) return null;
+    if (this.way === OFF || cars.length !== this.field.length || activeGround().slick < 1) return null;
     const { path } = courses()[this.way]!;
     projectPath(path, self.x, self.z, this.at.k, this.at);
     this.slowFor = hypot2(self.vx, self.vz) < LOST.speed ? this.slowFor + dt : 0;

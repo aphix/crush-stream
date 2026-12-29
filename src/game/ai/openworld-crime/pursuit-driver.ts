@@ -139,7 +139,7 @@ export class PursuitDriver {
       const dx = other.x - self.x;
       const dz = other.z - self.z;
       const ahead = dx * forwardX + dz * forwardZ;
-      if (ahead <= 0 || ahead > CAR_AVOID_LOOK || Math.abs(dx * forwardZ - dz * forwardX) > CAR_AVOID_SWATH) continue;
+      if (ahead <= 0 || ahead > CAR_AVOID_LOOK / easeNow() || Math.abs(dx * forwardZ - dz * forwardX) > CAR_AVOID_SWATH) continue;
       const along = Math.max(0, other.vx * forwardX + other.vz * forwardZ);
       limit = Math.min(limit, along + Math.sqrt(2 * CAR_AVOID_DECEL * easeNow() * Math.max(0, ahead - CAR_AVOID_GAP)));
     }
@@ -150,7 +150,7 @@ export class PursuitDriver {
   private solidLimit(self: AiCar, speed: number): number {
     const obstacles = this.obstacles;
     if (obstacles === null) return Infinity;
-    const look = clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX);
+    const look = clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX) / easeNow();
     const run = obstacles.run(self.x, self.z, self.yaw, look);
     return run >= look ? Infinity : Math.max(SOLID_CREEP, Math.sqrt(2 * CAR_STOP_DECEL * easeNow() * run));
   }
@@ -163,7 +163,7 @@ export class PursuitDriver {
 
   /** The heading nearest `want` whose way is clear for the next stretch (`clearRun`); the one with the longest clear run when none is, each radian of bend costing `AVOID_TURN_COST` m. */
   private openHeading(slot: number, self: AiCar, want: number, speed: number, aimDistance: number): number {
-    const length = Math.min(aimDistance, clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX));
+    const length = Math.min(aimDistance, clamp(speed * LOOK_PER_SPEED + LOOK_BASE, LOOK_MIN, LOOK_MAX) / easeNow());
     let best = want;
     let bestScore = this.clearRun(self, want, length);
     if (bestScore >= length) return want;

@@ -5,6 +5,7 @@ import type { ClassStats } from "../../vehicle/vehicle-classes.ts";
 import type { RoadNetwork } from "../../world/openworld/openworld-roads.ts";
 import type { AiCar } from "../derby-ai.ts";
 import { brakeForPeople } from "../openworld-crime/pursuit-driver.ts";
+import { easeNow } from "../road-grip.ts";
 import { CourseDriver } from "./city-course.ts";
 import { PERSON_GAP, PERSON_REACH } from "./traffic-constants.ts";
 import type { TrafficDriver } from "./traffic-driver.ts";
@@ -196,7 +197,7 @@ export class GetawayDriver {
       return out;
     }
     // Ahead she pushes on for as long as it gets her anywhere.
-    const goesOn = this.push[slot] === 1 && hypot2(self.vx, self.vz) > SHOVE.speed / 2;
+    const goesOn = this.push[slot] === 1 && hypot2(self.vx, self.vz) > (SHOVE.speed * easeNow()) / 2;
     if (seconds >= this.pushUntil[slot]! && !goesOn) {
       this.push[slot] = -this.push[slot]!;
       this.pushUntil[slot] = seconds + (this.push[slot] === 1 ? SHOVE.ahead : SHOVE.rolls);
